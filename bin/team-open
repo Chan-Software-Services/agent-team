@@ -74,10 +74,10 @@
 # edited. Then, under ~/.local/state/agent-team/topic-open.lock (flock, waiting up to
 # TEAM_TOPIC_OPEN_WAIT_SECONDS, default 60, then exit 75), held to the opened append so two opens
 # at once never both take the last place: no task's opened names the message as its
-# discord_message ("message <id> already opened T<n>"), and fewer than TOPIC_MAX_OPEN (2) topic
+# message ("message <id> already opened T<n>"), and fewer than TOPIC_MAX_OPEN (2) topic
 # tasks are open. A topic opens no thread under #coordinator (no team-thread call, no thread event)
 # and writes no plan.md, which team-topic open writes from its own template, and its opened and
-# printed facts carry discord_message and discord_channel, and no thread. A topic left half open
+# printed facts carry message and channel, and no thread. A topic left half open
 # says, after its finish line, that the rerun reads Daniel's message again, so once it is over an
 # hour old only a new message of theirs, given as --daniel and --channel, finishes it.
 # --story names the backlog story the task builds, whose file must be in the team home's
@@ -314,7 +314,7 @@ if [[ -n $queued_given ]]; then
   # ready, the project, size, title and summary, then the file and summary of each item that comes
   # with it; or refuse and why; each ending in a NUL.
   mapfile -d '' -t item < <(jq -j -L "$TEAM_LIB" --arg f "$queued_file" --argjson queued "$is_queued" '
-    include "queue"; include "ledger";
+    include "queue"; include "ledger"; include "upcast";
     (first(.ready[] | select(.file == $f)) // null) as $ready
     | (first(.waiting[] | select(.file == $f)) // null) as $waiting
     | (first(.opened[] | select(.file == $f)) // null) as $opened
@@ -471,7 +471,7 @@ if [[ $path == topic ]]; then
   fi
   used='' topics=()
   if [[ -e $ledger ]]; then
-    used=$(ledger_jq 'first(ledger_events[] | select(.event == "opened" and (.discord_message | tostring) == $m) | .task) // empty' \
+    used=$(ledger_jq 'first(ledger_events[] | select(.event == "opened" and (.message | door_id | tostring) == $m) | .task) // empty' \
       -nRr --arg m "$daniel" "$ledger")
     mapfile -t topics < <(ledger_jq 'ledger_events | by_task | to_entries[] | select(.value | is_open and is_topic)
       | .key' -nRr "$ledger" | sort -V)
@@ -1122,7 +1122,7 @@ else
       title: $title, branch: $branch, base: $base, base_sha: $base_sha, worktree: $worktree}
       + (if $story == "" then {} else {story: $story} end)
       + (if $builder_model_given == "" then {} else {builder_model: $builder_model} end)
-      + (if $daniel == "" then {} else {discord_message: $daniel, discord_channel: $channel} end)')"
+      + (if $daniel == "" then {} else {message: $daniel, channel: $channel} end)')"
 
   [[ -z $queued_given ]] || link_queued
 
@@ -1136,7 +1136,7 @@ else
       + {plan: $plan}
       + (if $story == "" then {} else {story: $story} end)
       + {builder_model: $builder_model}
-      + (if $daniel == "" then {} else {discord_message: $daniel, discord_channel: $channel} end)'
+      + (if $daniel == "" then {} else {message: $daniel, channel: $channel} end)'
 fi
 
 # Overlap between tasks is the coordinator's judgment: show the project's other open tasks, each

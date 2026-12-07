@@ -115,7 +115,7 @@ fn a_torn_last_line_stops_the_replay_as_the_append_does() {
 fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
     let newer = format!(
         "{OPENED}\n{}\n",
-        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "v": 2})
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "conversation", "v": 3})
     );
     let error = replay::replay(newer.as_bytes()).expect_err("a newer line");
     assert_eq!(error.class, Class::Unavailable);
@@ -123,7 +123,7 @@ fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
         error.reason,
         Reason::NewerSchema {
             line: 2,
-            version: 2
+            version: 3
         }
     );
 }
@@ -213,7 +213,7 @@ fn the_key_index_holds_each_reports_first_event_as_its_append_answered() {
     assert_eq!(replay.keys.len(), 1);
     let held = replay.keys.get("r-1").expect("r-1");
     assert_eq!(held.task, "T1");
-    assert_eq!(held.kind, "thread");
+    assert_eq!(held.kind, "conversation");
     assert!(held.warnings.is_empty());
     assert_eq!(
         *held,
@@ -221,7 +221,7 @@ fn the_key_index_holds_each_reports_first_event_as_its_append_answered() {
             push: held.push,
             inbox: held.inbox,
             task: "T1".to_owned(),
-            kind: "thread".to_owned(),
+            kind: "conversation".to_owned(),
             warnings: Vec::new(),
         }
     );

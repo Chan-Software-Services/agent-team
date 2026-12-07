@@ -168,9 +168,9 @@ section() {
 @test "an open topic shows topic in place of a phase, in the text and in --json, while team-state names its path and phase" {
   opened T3
   event T5 opened '{project: "proj", path: "topic", type: "research", title: "Talk", branch: "research/T5-talk",
-    base: "main", base_sha: "0123456", worktree: "/w/1", discord_message: "1563000000000000005",
-    discord_channel: "1563000000000000006"}'
-  event T5 interview-thread '{discord_thread: "1563000000000000007"}'
+    base: "main", base_sha: "0123456", worktree: "/w/1", message: "1563000000000000005",
+    channel: "1563000000000000006"}'
+  event T5 interview-conversation '{conversation: "1563000000000000007"}'
   launch T5 topic 5a5a5a5a
   sessions "$(session 5a5a5a5a T5-topic idle)"
   run_bin -0 team-snapshot
@@ -435,8 +435,8 @@ owner/proj"
 
 @test "an ops session's pending ask shows by its fixed line, and its question with no text breaks nothing" {
   opened T5
-  event T5 question '{role: "ops", chars: 71, discord_message: "1564000000000000001"}'
-  event T5 asked '{id: "write-1", text: "An ops question of 71 characters, in T5'"'"'s thread.", discord_message: "1564000000000000001"}'
+  event T5 question '{role: "ops", chars: 71, message: "1564000000000000001"}'
+  event T5 asked '{id: "write-1", text: "An ops question of 71 characters, in T5'"'"'s thread.", message: "1564000000000000001"}'
   event T5 question '{role: "ops", chars: 28}'
   run_bin -0 team-snapshot
   assert_equal "$(section "Pending asks")" "Pending asks (1):
@@ -467,7 +467,7 @@ Current items: none"
 # (merge-default-withdrawn) or its giving back (merge-default-restored) for <scope> (task, a
 # project or all), in #coordinator, logged under <task>.
 said() {
-  event "$1" "$2" "{ts: \"$5\", scope: \"$3\", discord_message: \"$4\", discord_channel: \"1562486564871995482\"}"
+  event "$1" "$2" "{ts: \"$5\", scope: \"$3\", message: \"$4\", channel: \"1562486564871995482\"}"
 }
 
 # The line of a withdrawal of the default word for <whom>, in <message> at <ts>, logged under <task>:
@@ -490,7 +490,7 @@ $(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
 $(withdrawn_line "project conv" 1564100000000000002 2026-10-22T04:00:00Z T4)
 Live team sessions: none"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '.default_withdrawn | map([.task, .scope, .discord_message])' <<<"$output")" \
+  assert_equal "$(jq -c '.default_withdrawn | map([.task, .scope, .message.id])' <<<"$output")" \
     '[["T3","task","1564100000000000001"],["T4","conv","1564100000000000002"]]'
 
   # A withdrawal of every project decides for every PR, so it stands alone; its giving back ends it.
@@ -504,7 +504,7 @@ Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c .default_withdrawn <<<"$output")" '[]'
   # The retired standing word's events are history: no line names them.
-  event T4 merge-standing '{project: "all", discord_message: "1564100000000000005", discord_channel: "1562486564871995482"}'
+  event T4 merge-standing '{project: "all", message: "1564100000000000005", channel: "1562486564871995482"}'
   run_bin -0 team-snapshot
   [[ $output != *"merge word"* ]]
 }

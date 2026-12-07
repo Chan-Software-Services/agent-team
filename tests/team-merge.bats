@@ -33,7 +33,7 @@ load helpers/merge
   assert_equal "$(merged_events)" "$(jq -cn --arg m "$merge" --arg h "$head" '{task: "T14", event: "merged",
     pr: 5, merge: $m, head: $h,
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
-    project: "proj", branch: "feat/T14-tooling", discord_message: "1562661774950400000", discord_channel: "1563",
+    project: "proj", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: "https://github.com/owner/proj/pull/5", approval: "head"}')"
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg m "$merge" --arg h "$head" '{task: "T14",
     pr: "https://github.com/owner/proj/pull/5", merge: $m, head: $h,
@@ -231,7 +231,7 @@ ticket() {
   run_bin -0 team-inbox
   assert_equal "$(waiting_items_shown | head -n 1)" \
     "- **1** T14 The tooling: ready to merge <https://github.com/owner/proj/pull/5> - unblocks 2 (1 task, 1 PR)"
-  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", discord_message: "1562661774950400000", head: "a1b2c3d4"}'
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000", head: "a1b2c3d4"}'
   : >"$STUB_FIXTURES/inbox/calls"
   run_bin -0 --separate-stderr team-merge T14
   [[ $stderr != *"waiting.md"* ]]
@@ -291,7 +291,7 @@ https://discord.com/api/v10/channels/1562486564871995482/messages/15626617749504
 }
 
 @test "a task without a thread has its word looked up in #coordinator only" {
-  jq -c 'select(.event != "thread")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  jq -c 'select(.event != "conversation")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   approved_by 757 1562486564871995482
   run_bin -0 team-merge T14
   assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1562486564871995482/messages/1562661774950400000"
@@ -356,8 +356,8 @@ proj_moved() {
   jq -c 'select(.event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   event T14 pr '{url: "https://github.com/other/repo/pull/5", head: "b2c3d4e5"}'
-  event T14 merge-approved '{url: "https://github.com/other/repo/pull/5", discord_message: "1562661774950400000"}'
-  event T14 merge-approved '{pr: 5, discord_message: "1562661774950400000"}'
+  event T14 merge-approved '{url: "https://github.com/other/repo/pull/5", message: "1562661774950400000"}'
+  event T14 merge-approved '{pr: 5, message: "1562661774950400000"}'
   run_bin -1 --separate-stderr team-merge T14 --pr https://github.com/owner/proj/pull/5
   assert_contains "$stderr" "  no merge-approved event for https://github.com/owner/proj/pull/5: Daniel's word is not recorded"
   no_merge_call
@@ -366,7 +366,7 @@ proj_moved() {
 
 @test "an approval sent before the PR's pr event is refused without asking Discord" {
   # 1562631575961600000 is 01:00, an hour before the pr event at 02:00.
-  jq -c 'if .event == "merge-approved" then .discord_message = "1562631575961600000" else . end' \
+  jq -c 'if .event == "merge-approved" then .message = "1562631575961600000" else . end' \
     "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   refused "Discord message 1562631575961600000 was sent at 2026-10-22T01:00:00Z, before the pr event of https://github.com/owner/proj/pull/5 at 2026-10-22T02:00:00Z, so it is not Daniel's word on this PR"
@@ -386,7 +386,7 @@ proj_moved() {
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   review "$approved" findings
   review "$head" pass
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", discord_message: \"1562661774950400000\", head: \"$head\"}"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$head\"}"
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r .head)" "$head"
 }
@@ -398,7 +398,7 @@ proj_moved() {
   # The review of B at 03:30, after the message at 03:00; a pr event of B after it does not move it.
   ledger_line --arg h "$head" '{ts: "2026-10-22T03:30:00Z", task: "T14", event: "review", verdict: "pass", head: $h}'
   ledger_line --arg h "$head" '{ts: "2026-10-22T04:00:00Z", task: "T14", event: "pr", url: "https://github.com/owner/proj/pull/5", head: $h}'
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", discord_message: \"1562661774950400000\", head: \"$head\"}"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$head\"}"
   refused "Discord message 1562661774950400000 was sent at 2026-10-22T03:00:00Z, before the review event of https://github.com/owner/proj/pull/5 at ${head:0:7} at 2026-10-22T03:30:00Z, so it is not Daniel's word on this PR"
   assert_equal "$(stub_calls curl)" ""
 }
@@ -427,7 +427,7 @@ proj_moved() {
   jq -c 'select(.event != "review" and .event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   review "$head" pass
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", discord_message: \"1562661774950400000\", head: \"$approved\"}"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
   refused "the merges of the base since Daniel's word on ${approved:0:7} are not clean: ${head:0:7} conflicted when merged" \
     "the head ${head:0:7} is ${approved:0:7}, Daniel's word, with merges of the base, but no passing review of ${head:0:7} is logged after the word: review it, or ask again"
 }
@@ -488,7 +488,7 @@ proj_moved() {
   jq -c 'select(.event != "review" and .event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   review "$rereviewed" pass
-  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", discord_message: \"1562661774950400000\", head: \"$approved\"}"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
   refused "$why"
 }
 
@@ -556,9 +556,9 @@ proj_moved() {
 }
 
 @test "an approval whose message is not a Discord message id is refused without asking Discord" {
-  jq -c 'if .event == "merge-approved" then .discord_message = "1562661774950400000/../x" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  jq -c 'if .event == "merge-approved" then .message = "1562661774950400000/../x" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-  refused "merge-approved names discord_message '1562661774950400000/../x', which is not a Discord message id"
+  refused "merge-approved names message '1562661774950400000/../x', which is not a Discord message id"
   assert_equal "$(stub_calls curl)" ""
 }
 
@@ -1272,7 +1272,7 @@ team-merge: relaunch on a resume brief each that has work left: T20-reviewer"
   echo "# T14 spec, edited" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   files src/tooling.py .github/workflows/test.yml
   run_bin -0 team-merge T14
-  assert_equal "$(merged_events | jq -r '[.approval, .discord_message] | join(" ")')" "head 1562661774950400000"
+  assert_equal "$(merged_events | jq -r '[.approval, .message.id] | join(" ")')" "head 1562661774950400000"
   assert_equal "$(posts)" ""
   [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))') ]]
 }

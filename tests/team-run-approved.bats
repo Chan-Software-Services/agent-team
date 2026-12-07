@@ -60,7 +60,7 @@ answer() {
   m=$(next_message)
   message "$m" 757 "$2"
   jq -nc --arg ts "$(date -u +%FT%TZ)" --arg id "$1" --arg text "$2" --arg m "$m" --arg n "${3:-}" \
-    '{ts: $ts, task: "T7", event: "answered", id: $id, answer: $text, discord_message: $m}
+    '{ts: $ts, task: "T7", event: "answered", id: $id, answer: $text, message: $m}
      + if $n == "" then {} else {item: ($n | tonumber)} end' >>"$TEAM_HOME/ledger.jsonl"
   echo "$m"
 }
@@ -103,7 +103,7 @@ approve() {
 asked_about() {
   jq -nc --arg ts "$(date -u +%FT%TZ)" --arg id "$1" --arg text "$2" --arg script "$3" --arg sha256 "$(hash_of "$3")" \
     --arg m "$(next_message)" \
-    '{ts: $ts, task: "T7", event: "asked", id: $id, text: $text, script: $script, sha256: $sha256, discord_message: $m}' >>"$TEAM_HOME/ledger.jsonl"
+    '{ts: $ts, task: "T7", event: "asked", id: $id, text: $text, script: $script, sha256: $sha256, message: $m}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 # The ts of the latest asked of <id>: asked_at <id>
@@ -446,7 +446,7 @@ ran"
   m=$(next_message)
   message "$m" 757 yes
   asked_about early run-it "$WT/scripts/fix.sh"
-  jq -nc --arg m "$m" '{ts: "2026-11-01T10:00:00Z", task: "T7", event: "answered", id: "early", answer: "yes", discord_message: $m}' >>"$TEAM_HOME/ledger.jsonl"
+  jq -nc --arg m "$m" '{ts: "2026-11-01T10:00:00Z", task: "T7", event: "answered", id: "early", answer: "yes", message: $m}' >>"$TEAM_HOME/ledger.jsonl"
   prefix="T7's ask early, at $(asked_at early), runs nothing on Daniel's latest answer: Discord message $m was sent at"
   run_bin -1 team-run-approved T7 early
   assert_contains "$output" "team-run-approved: $prefix"

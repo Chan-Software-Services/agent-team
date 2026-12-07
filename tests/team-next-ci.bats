@@ -403,12 +403,12 @@ launched T7-builder c0000001"
   event ci "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h, outcome: "failed", failed: []}')"
   refused "team-next: the checks of ${sha:0:8} failed and went back as a round on 2026-11-01T10:00:00Z" T7 --ci
   event ci "$(jq -cn --arg url "$url" --arg h "$sha" '{url: $url, head: $h, outcome: "passed"}')"
-  event held '{reason: "Daniel: not now", cause: "daniel-hold", discord_message: "1563000000000000044"}'
+  event held '{reason: "Daniel: not now", cause: "daniel-hold", message: "1563000000000000044"}'
   refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): Daniel: not now" T7 --ci
-  event resumed '{id: "held-1", discord_message: "1563000000000000046"}'
+  event resumed '{id: "held-1", message: "1563000000000000046"}'
   event asked '{id: "scope", text: "Which scope?"}'
   refused "T7 has an unanswered ask, scope, since 2026-11-01T10:00:00Z" T7 --ci
-  event answered '{id: "scope", text: "This one.", discord_message: "1563000000000000045"}'
+  event answered '{id: "scope", text: "This one.", message: "1563000000000000045"}'
   event closed '{archive: [], returned: [], kept: []}'
   refused "T7 is closed" T7 --ci
   assert_equal "$(stub_calls team-ci-wait)" ""
@@ -423,12 +423,12 @@ launched T7-builder c0000001"
   reruns_on_github "$sha"
   # Daniel's hold logged while the checks went green: no ci, no merge line.
   ci_ends passed
-  during_wait held '{reason: "Daniel: not now", cause: "daniel-hold", discord_message: "1563000000000000044"}'
+  during_wait held '{reason: "Daniel: not now", cause: "daniel-hold", message: "1563000000000000044"}'
   run_bin -1 --separate-stderr team-next T7 --ci
   assert_equal "$output" ""
   assert_contains "$stderr" "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): Daniel: not now"
   assert_equal "$(ci_logged)" ""
-  event resumed '{id: "held-1", discord_message: "1563000000000000046"}'
+  event resumed '{id: "held-1", message: "1563000000000000046"}'
   # An ask logged while the checks failed as infrastructure: nothing is rerun.
   ci_ends "$(infra "test-shards (1)" never-started 8 20)" passed
   during_wait asked '{id: "scope", text: "Which scope?"}'
@@ -437,7 +437,7 @@ launched T7-builder c0000001"
   assert_contains "$stderr" "T7 has an unanswered ask, scope, since 2026-11-01T10:00:00Z"
   assert_equal "$(rerun_calls)" ""
   assert_equal "$(reruns_logged)" ""
-  event answered '{id: "scope", text: "This one.", discord_message: "1563000000000000045"}'
+  event answered '{id: "scope", text: "This one.", message: "1563000000000000045"}'
   # A findings review of the head logged while the checks failed as the PR's own: no round.
   ci_ends "$(jq -cn '{name: "lint", class: "pr", kind: "failed", state: "FAILURE", link: null, run: null, job: null, step: "Lint", rerun: null}')"
   during_wait review "{verdict: \"findings\", head: \"$sha\", sent_back: [1], findings: {blocking: 1}}"

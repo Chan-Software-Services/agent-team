@@ -31,7 +31,7 @@
 # as team-capacity --help says.
 # shellcheck shell=bash
 
-READING_HELD='include "ledger"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
+READING_HELD='include "ledger"; include "upcast"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)'
 
 # The registry, read once, as the header's read_registry says.

@@ -2,12 +2,13 @@ use std::borrow::Cow;
 
 use serde_json::{Map, Number, Value};
 
-use crate::contract::{CONTRACT, FieldType, whole_number, whole_number_string};
+use crate::contract::{CONTRACT, FieldType, whole_number_string};
 use crate::error::{Error, Reason};
 use crate::event::{Event, EventKind};
-use crate::ids::{TaskId, Ts, digits};
+use crate::ids::{TaskId, Ts};
+use crate::rename;
 
-pub const CURRENT_VERSION: u64 = 1;
+pub const CURRENT_VERSION: u64 = rename::VERSION;
 
 pub fn version(number: usize, line: &Value) -> Result<u64, Error> {
     match line.get("v") {
@@ -36,11 +37,12 @@ pub fn upcast(number: usize, line: &Value) -> Result<Event, Error> {
         .map_err(|error| unreadable(number, error.to_string()))?;
     let task = TaskId::new(text(number, line, "task")?)
         .map_err(|error| unreadable(number, error.to_string()))?;
-    let kind = text(number, line, "event")?;
+    let line = rename::wire_upcast(line);
+    let kind = text(number, &line, "event")?;
     let read = if version == 0 {
-        Cow::Owned(from_version_0(kind, line))
+        Cow::Owned(from_version_0(kind, &line))
     } else {
-        Cow::Borrowed(line)
+        Cow::Borrowed(&line)
     };
     let kind = EventKind::read(kind, &read)
         .map_err(|error| unreadable(number, format!("a {kind}: {error}")))?;
@@ -59,10 +61,10 @@ fn from_version_0(kind: &str, line: &Value) -> Value {
             .find(|(field, _)| field == name)
             .map(|(_, want)| *want);
         let value = match want {
-            Some(FieldType::Id) => id_from_number(value),
             Some(FieldType::Numbers) => numbers_from_strings(value),
             Some(
-                FieldType::String
+                FieldType::Id
+                | FieldType::String
                 | FieldType::Number
                 | FieldType::Array
                 | FieldType::Object
@@ -75,20 +77,6 @@ fn from_version_0(kind: &str, line: &Value) -> Value {
         upgraded.insert(name.clone(), value);
     }
     Value::Object(upgraded)
-}
-
-fn id_from_number(value: &Value) -> Value {
-    match value {
-        Value::Number(id) if whole_number(value) && digits(&id.to_string()) => {
-            Value::String(id.to_string())
-        }
-        Value::Null
-        | Value::Bool(_)
-        | Value::Number(_)
-        | Value::String(_)
-        | Value::Array(_)
-        | Value::Object(_) => value.clone(),
-    }
 }
 
 fn numbers_from_strings(value: &Value) -> Value {

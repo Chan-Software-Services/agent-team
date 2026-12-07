@@ -370,7 +370,7 @@ queue_jq() {
     --rawfile cites <( ((${#plans[@]} == 0)) || grep -oHE '^From the queue: `tasks/queued/[A-Za-z0-9][A-Za-z0-9._-]*\.md`' -- "${plans[@]}" || true) \
     --rawfile current <(cat "$index" 2>/dev/null || true) \
     --arg today "$today" \
-    'include "queue"; include "ledger";
+    'include "queue"; include "ledger"; include "upcast";
     (if $registry_error == "" then $names | split("\n") | map(select(. != "")) else null end) as $projects
     | [$left | split("\n")[] | capture("/(?<task>T[1-9][0-9]*)/queued/(?<file>[^/]+)$")] as $left
     | [$cites | split("\n")[] | capture("/(?<task>T[1-9][0-9]*)/plan\\.md:From the queue: `tasks/queued/(?<file>[^/`]+)`$")] as $cites
@@ -475,14 +475,14 @@ edit_take() {
 
 # Whether <file>'s front matter holds an opened: key: front_opened <file>
 front_opened() {
-  jq -L "$TEAM_LIB" -Rne 'include "queue"; include "ledger"; [inputs] | queue_front_keys | has("opened")' "$1" >/dev/null
+  jq -L "$TEAM_LIB" -Rne 'include "queue"; include "ledger"; include "upcast"; [inputs] | queue_front_keys | has("opened")' "$1" >/dev/null
 }
 
 # Run <program> with queue.jq, $project and $task being those notes records for, over stdin's
 # lines when it reads inputs, printing its strings raw: notes_jq <program> [<jq option>...]
 notes_jq() {
   jq -L "$TEAM_LIB" -Rnr --arg project "$notes_project" --arg task "$notes_task" "${@:2}" \
-    'include "queue"; include "ledger"; '"$1"
+    'include "queue"; include "ledger"; include "upcast"; '"$1"
 }
 
 # Where notes' section goes, as the queue now is: sets notes_recorded to the item that holds the

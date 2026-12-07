@@ -38,7 +38,7 @@
 #   --name      write tasks/T<n>/brief-<suffix>.md (kebab case) instead of tasks/T<n>/brief.md
 #   --force     replace an existing brief
 # Placeholders are {{key}}. The task's facts fill task, title, path, project, repo, base, branch,
-# worktree, task_dir, plan, thread, interview_thread (the task's latest interview-thread, unset
+# worktree, task_dir, plan, thread, interview_thread (the task's latest interview-conversation, unset
 # without one), team_home, team_code (this code checkout, where a brief points for code such as
 # sops/), team_bin, local_checks (the project's, each in backticks and joined with ", ", or
 # "none"), tests (the tests a builder runs: with the project's changed_tests, "Run only the tests
@@ -277,8 +277,8 @@ json_vars --ledger title='map(select(.event == "opened")) | first | .title | tos
   path='map(select(.event == "opened")) | first | .path | tostring' \
   worktrees='[open_worktrees(.[]; $home) | select(.ticket == null)] | tojson' \
   ticket_wt='[open_worktrees(.[]; $home) | select($ticket != "" and .ticket == $ticket)] | last | tojson' \
-  thread='map(select(.event == "thread")) | last | .discord_thread // empty' \
-  interview='map(select(.event == "interview-thread")) | last | .discord_thread // empty' \
+  thread='map(select(.event == "conversation")) | last | .conversation | door_id // empty' \
+  interview='map(select(.event == "interview-conversation")) | last | .conversation | door_id // empty' \
   -- --arg ticket "$ticket" <<<"$events"
 
 # A path under $HOME, as ~/...

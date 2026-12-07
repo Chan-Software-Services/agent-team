@@ -165,7 +165,7 @@ rm 4f2a9c1e archive:2 worktrees:2"
   assert_equal "$(events worktree-returned)" "$(jq -cn --arg wt "$slot" \
     '{task: "T1", event: "worktree-returned", project: "home", worktree: $wt, branch: "feat/T1-work"}')"
   assert_equal "$(events closed)" "$(jq -cn --arg wt "$slot" \
-    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: [], threads: ["1563000000000000001"]}')"
+    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: [], conversations: [{door: "discord", id: "1563000000000000001"}]}')"
   check_passes_unchained
   run_bin -0 team-state T1
   assert_contains "$output" "closed"
@@ -304,7 +304,7 @@ T2"
   mkdir -p "$slot/.scratch/task"
   echo "spec" >"$slot/.scratch/task/spec.md"
   work_and_push "$slot" feature.txt
-  echo '{"ts":"2026-10-01T10:00:02Z","task":"T1","event":"interview-thread","discord_thread":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:02Z","task":"T1","event":"interview-conversation","conversation":"5555"}' >>"$TEAM_HOME/ledger.jsonl"
   echo '{"allowFrom": ["757"], "groups": {}}' >"$HOME/.claude/channels/discord/access.json"
   export SKETCH=$BATS_TEST_TMPDIR/sketch.png
   printf '\x89PNG\r\n\x1a\nsketch' >"$SKETCH"
@@ -895,7 +895,7 @@ SH
   [[ -f $wt/.scratch/task/spec.md ]]
   assert_equal "$(events worktree-returned)" ""
   assert_equal "$(events closed)" "$(jq -cn --arg wt "$wt" \
-    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [], kept: [$wt], threads: ["1563000000000000001"]}')"
+    '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [], kept: [$wt], conversations: [{door: "discord", id: "1563000000000000001"}]}')"
   assert_equal "$(claude_actions)" '["stop","4f2a9c1e"]
 ["rm","4f2a9c1e"]'
 }
@@ -1240,7 +1240,7 @@ ops_session() {
 ["rm","4f2a9c1e"]'
   assert_equal "$(events closed)" "$(jq -cn --arg wt "$wt" \
     '{task: "T1", event: "closed", archive: ["tasks/T1/scratch"], returned: [$wt], kept: [],
-      threads: ["1563000000000000001"]}')"
+      conversations: [{door: "discord", id: "1563000000000000001"}]}')"
 }
 
 @test "a failed team-ops-end stops the close half closed with its reason, and a second close after the fix completes" {
@@ -1351,7 +1351,7 @@ $conv_wt"
      {task: "T1", event: "worktree-returned", project: "conv", worktree: $c, branch: "feat/T1-move"}' | jq -c .)"
   assert_equal "$(events closed)" "$(jq -cn --arg h "$home_wt" --arg c "$conv_wt" \
     '{task: "T1", event: "closed", archive: ["tasks/T1/scratch", "tasks/T1/scratch-conv"], returned: [$h, $c], kept: [],
-      threads: ["1563000000000000001"]}')"
+      conversations: [{door: "discord", id: "1563000000000000001"}]}')"
   check_passes_unchained
 }
 
@@ -2184,7 +2184,7 @@ main"
 # threaded_task <thread's seconds ago> <interview's seconds ago>
 threaded_task() {
   run_bin -0 team-open home feature feat work "Do the work"
-  ledger_line '{ts: "2026-10-22T02:01:00Z", task: "T1", event: "interview-thread", discord_thread: "1563000000000000702"}'
+  ledger_line '{ts: "2026-10-22T02:01:00Z", task: "T1", event: "interview-conversation", conversation: "1563000000000000702"}'
   threads_discord
   thread 1563000000000000001 "$COORDINATOR" "T1 · home · Do the work" "$1"
   thread 1563000000000000702 "$INTERVIEW" "T1 · home · Do the work" "$2"
@@ -2193,7 +2193,7 @@ threaded_task() {
 @test "a close names the task's threads on closed, archives each the rule allows and leaves the rest to the heartbeat" {
   threaded_task 172800 7200
   run_bin -0 --separate-stderr team-close T1
-  assert_equal "$(events closed | jq -c .threads)" '["1563000000000000001","1563000000000000702"]'
+  assert_equal "$(events closed | jq -c .conversations)" '[{"door":"discord","id":"1563000000000000001"},{"door":"discord","id":"1563000000000000702"}]'
   assert_contains "$stderr" "team-close: archived T1's thread 1563000000000000001"
   assert_contains "$stderr" "team-close: keeps T1's interview thread 1563000000000000702 in view: its last message is 2 h old, under a day; the heartbeat archives it once the rule allows (team-thread archive)"
   assert_equal "$(archived_threads)" "1563000000000000001"

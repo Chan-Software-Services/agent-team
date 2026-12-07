@@ -88,8 +88,8 @@ EOF
       ($other_thread): {id: $other_thread, type: 11, parent_id: $other, name: "y"}}' >"$BATS_TEST_TMPDIR/channels.json"
   cat >>"$TEAM_HOME/ledger.jsonl" <<LEDGER
 {"ts":"2026-10-01T10:00:00Z","task":"T12","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Widget counts","branch":"feat/T12-widget-counts","base":"dev","base_sha":"0123456","worktree":"$WT"}
-{"ts":"2026-10-01T10:00:01Z","task":"T12","event":"thread","discord_thread":"$TASK_THREAD"}
-{"ts":"2026-10-01T10:00:02Z","task":"T12","event":"interview-thread","discord_thread":"$INTERVIEW_THREAD"}
+{"ts":"2026-10-01T10:00:01Z","task":"T12","event":"conversation","conversation":"$TASK_THREAD"}
+{"ts":"2026-10-01T10:00:02Z","task":"T12","event":"interview-conversation","conversation":"$INTERVIEW_THREAD"}
 LEDGER
   echo "{\"dmPolicy\": \"allowlist\", \"allowFrom\": [\"$OWNER_CHAT_ID\"], \"groups\": {}}" \
     >"$HOME/.claude/channels/discord/access.json"

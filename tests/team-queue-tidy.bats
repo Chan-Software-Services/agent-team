@@ -156,7 +156,7 @@ index.md is not queued
 }
 
 @test "take refuses a task with no opened in the ledger, writing nothing" {
-  event T9 thread '{discord_thread: "1"}'
+  event T9 conversation '{conversation: "1"}'
   committed
   run_bin -1 --separate-stderr team-queue take T9 node-pin.md
   assert_equal "$output" "T9 has no opened in the ledger"

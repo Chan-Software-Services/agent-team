@@ -2,7 +2,9 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use serde::de;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use crate::error::{Error, Reason};
 
@@ -283,9 +285,17 @@ impl From<ExternalRef> for ExternalRefWire {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(into = "DoorRefWire")]
 pub struct DoorRef(ExternalRef);
+
+#[derive(Serialize)]
+struct DoorRefWire {
+    door: &'static str,
+    id: String,
+}
+
+pub const DOOR_PREFIX: &str = "door-";
 
 impl DoorRef {
     pub fn new(reference: ExternalRef) -> Result<Self, Error> {
@@ -300,6 +310,30 @@ impl DoorRef {
         Self::new(ExternalRef::new(Adapter::DoorDiscord, id)?)
     }
 
+    pub fn of(door: &str, id: impl Into<String>) -> Result<Self, Error> {
+        let adapter: Adapter = format!("{DOOR_PREFIX}{door}").parse()?;
+        Self::new(ExternalRef::new(adapter, id)?)
+    }
+
+    pub fn read(value: &Value) -> Result<Self, String> {
+        let refused = |error: Error| error.to_string();
+        match value {
+            Value::Object(fields) => match (fields.get("door"), fields.get("id")) {
+                (Some(Value::String(door)), Some(Value::String(id))) => {
+                    Self::of(door, id.clone()).map_err(refused)
+                }
+                (Some(_) | None, Some(_) | None) => Err(format!(
+                    "a door's reference is {{\"door\": <its door>, \"id\": <its id>}}, not {value}"
+                )),
+            },
+            Value::String(id) => Self::discord(id.clone()).map_err(refused),
+            Value::Number(id) => Self::discord(id.to_string()).map_err(refused),
+            Value::Null | Value::Bool(_) | Value::Array(_) => Err(format!(
+                "a door's reference is {{\"door\": <its door>, \"id\": <its id>}}, not {value}"
+            )),
+        }
+    }
+
     #[must_use]
     pub fn reference(&self) -> &ExternalRef {
         &self.0
@@ -308,6 +342,15 @@ impl DoorRef {
     #[must_use]
     pub fn adapter(&self) -> Adapter {
         self.0.adapter
+    }
+
+    #[must_use]
+    pub fn door(&self) -> &'static str {
+        self.0
+            .adapter
+            .name()
+            .strip_prefix(DOOR_PREFIX)
+            .unwrap_or_else(|| self.0.adapter.name())
     }
 
     #[must_use]
@@ -322,17 +365,19 @@ impl fmt::Display for DoorRef {
     }
 }
 
-impl TryFrom<String> for DoorRef {
-    type Error = Error;
-
-    fn try_from(id: String) -> Result<Self, Error> {
-        Self::discord(id)
+impl<'de> Deserialize<'de> for DoorRef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        Self::read(&value).map_err(de::Error::custom)
     }
 }
 
-impl From<DoorRef> for String {
-    fn from(reference: DoorRef) -> String {
-        reference.0.id
+impl From<DoorRef> for DoorRefWire {
+    fn from(reference: DoorRef) -> Self {
+        Self {
+            door: reference.door(),
+            id: reference.0.id,
+        }
     }
 }
 
@@ -495,19 +540,48 @@ mod tests {
     }
 
     #[test]
-    fn door_ref_is_a_door_and_its_wire_is_the_id() {
+    fn door_ref_is_a_door_and_its_wire_names_its_door() {
         let message = DoorRef::discord("1234567890123456789").unwrap();
         assert_eq!(message.adapter(), Adapter::DoorDiscord);
+        assert_eq!(message.door(), "discord");
         assert_eq!(message.id(), "1234567890123456789");
         assert_eq!(
             serde_json::to_string(&message).unwrap(),
-            "\"1234567890123456789\""
+            r#"{"door":"discord","id":"1234567890123456789"}"#
         );
         assert_eq!(
-            serde_json::from_str::<DoorRef>("\"1234567890123456789\"").unwrap(),
+            DoorRef::of("discord", "1234567890123456789").unwrap(),
             message
         );
-        assert!(serde_json::from_str::<DoorRef>("\"not digits\"").is_err());
+        for older in [
+            r#"{"door":"discord","id":"1234567890123456789"}"#,
+            "\"1234567890123456789\"",
+            "1234567890123456789",
+        ] {
+            assert_eq!(
+                serde_json::from_str::<DoorRef>(older).unwrap(),
+                message,
+                "{older}"
+            );
+        }
+        for bad in [
+            "\"not digits\"",
+            "12.5",
+            "-1",
+            "null",
+            "true",
+            "[\"1\"]",
+            r#"{"door":"discord","id":"12a"}"#,
+            r#"{"door":"slack","id":"12"}"#,
+            r#"{"door":"discord","id":12}"#,
+            r#"{"id":"12"}"#,
+        ] {
+            assert!(serde_json::from_str::<DoorRef>(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            refused(DoorRef::of("slack", "12")),
+            Reason::UnknownAdapter("door-slack".to_owned())
+        );
         let session = ExternalRef::new(Adapter::HarnessClaudeCode, "4a0f503f").unwrap();
         assert_eq!(
             refused(DoorRef::new(session)),

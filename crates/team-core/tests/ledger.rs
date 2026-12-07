@@ -23,7 +23,7 @@ const RAN: &str =
 const QUEUED: &str = r#"{"task":"T2","event":"queued","ts":"2026-12-01T00:00:01Z","url":"https://github.com/o/r/pull/1","head":"abc"}"#;
 const DONE: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
-const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only thread and opened before its opened, not done";
+const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
 
 struct Home {
     _root: TempDir,
@@ -84,13 +84,13 @@ impl Home {
 fn chained(event: &str, prev: &str) -> String {
     let mut value: Value = serde_json::from_str(event).expect("the event is JSON");
     if let Value::Object(object) = &mut value {
-        object.insert("v".to_owned(), json!(1));
+        object.insert("v".to_owned(), json!(2));
         object.insert("prev".to_owned(), json!(prev));
     }
     compact(&value)
 }
 
-fn refusal(result: Result<Appended, team_model::error::Error>) -> (Class, String) {
+fn refusal<T: std::fmt::Debug>(result: Result<T, team_model::error::Error>) -> (Class, String) {
     let error = result.expect_err("the append is refused");
     (error.class, error.to_string())
 }
@@ -123,7 +123,7 @@ fn a_first_append_creates_the_ledger_with_prev_the_hash_of_nothing() {
     assert_eq!(
         home.text(),
         format!(
-            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"v\":1,\"prev\":\"{NOTHING}\"}}\n"
+            "{{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"ran\",\"id\":\"a1\",\"exit\":1.50,\"v\":2,\"prev\":\"{NOTHING}\"}}\n"
         )
     );
 }
@@ -137,6 +137,53 @@ fn an_append_keeps_the_keys_in_the_order_given() {
     assert!(
         home.text()
             .starts_with(r#"{"task":"T2","event":"queued","ts":"#)
+    );
+}
+
+#[test]
+fn an_append_in_version_1s_names_is_refused_naming_each_and_appends_nothing() {
+    let home = Home::new();
+    let old = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"image-posted","thread":"task","discord_thread":"11","discord_message":22,"file":"a.png"}"#;
+    let words = "refusing a ledger event: image-posted is version 1's name; write attachment-posted; image-posted.thread is version 1's name; write conversation_kind; image-posted.discord_thread is version 1's name; write conversation; image-posted.discord_message is version 1's name; write message";
+    assert_eq!(
+        refusal(home.append("team-post", old)),
+        (Class::Refused, words.to_owned())
+    );
+    assert_eq!(
+        refusal(check("team-post", old)),
+        (Class::Refused, words.to_owned())
+    );
+    assert_eq!(
+        refusal(home.append(
+            "team-log",
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"held","reason":"r","discord_message":"22"}"#
+        )),
+        (
+            Class::Refused,
+            "refusing a ledger event: held.discord_message is version 1's name; write message"
+                .to_owned()
+        )
+    );
+    assert!(!home.ledger().exists());
+}
+
+#[test]
+fn an_append_in_version_2s_names_is_written_as_given_with_an_id_as_its_doors_reference() {
+    let home = Home::new();
+    let given = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":"11","message":{"door":"discord","id":"22"},"file":"a.png"}"#;
+    let new = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"attachment-posted","conversation_kind":"task","conversation":{"door":"discord","id":"11"},"message":{"door":"discord","id":"22"},"file":"a.png"}"#;
+    let appended = home.append("team-post", given).expect("appended");
+    assert_eq!(appended.kind, "attachment-posted");
+    assert_eq!(home.text(), format!("{}\n", chained(new, NOTHING)));
+    let refused = home
+        .append(
+            "team-thread",
+            r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"walk-message","message":"2a"}"#,
+        )
+        .expect_err("a reference that is not one is refused");
+    assert_eq!(
+        refused.to_string(),
+        "refusing a ledger event: message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string"
     );
 }
 
@@ -488,13 +535,13 @@ fn a_torn_line_after_a_long_ledger_names_its_byte() {
 #[test]
 fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
     let home = Home::new();
-    let text = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"v\":2,\"prev\":\"x\"}\n";
+    let text = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"v\":3,\"prev\":\"x\"}\n";
     home.write(text);
     assert_eq!(
         refusal(home.append("team-merge", QUEUED)),
         (
             Class::Unavailable,
-            "line 2 is schema version 2, newer than this team-model's 1: build the current teamd"
+            "line 2 is schema version 3, newer than this team-model's 2: build the current teamd"
                 .to_owned()
         )
     );
@@ -508,7 +555,7 @@ fn a_newer_version_line_of_the_task_refuses_a_refusing_writer() {
     home.write(text);
     assert_eq!(
         refusal(home.append("team-log", DONE)).1,
-        "line 1 is schema version 3, newer than this team-model's 1: build the current teamd"
+        "line 1 is schema version 3, newer than this team-model's 2: build the current teamd"
     );
     assert_eq!(home.text(), text);
 }
@@ -710,9 +757,9 @@ fn fold_gives_each_task_in_the_order_of_its_first_line() {
 #[test]
 fn every_reader_refuses_a_newer_version_line() {
     let home = Home::new();
-    home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":2}\n");
+    home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n");
     let words =
-        "line 2 is schema version 2, newer than this team-model's 1: build the current teamd";
+        "line 2 is schema version 3, newer than this team-model's 2: build the current teamd";
     let errors = [
         check_contract(&home.platform, &home.ledger()).map(|_| ()),
         check_lifecycle(&home.platform, &home.ledger(), None).map(|_| ()),
@@ -728,7 +775,7 @@ fn every_reader_refuses_a_newer_version_line() {
             error.reason,
             Reason::NewerSchema {
                 line: 2,
-                version: 2
+                version: 3
             }
         ));
     }

@@ -275,10 +275,10 @@ used=''
 if [[ -n $load_check ]]; then
   # Used by any ops launch, as team-worker reads one: a task's in the ledger, or T0's line.
   if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    used=$(jq -rnR --arg m "$message" 'first(inputs | fromjson?
-      | select(type == "object" and .event == "launch" and .role == "ops")
-      | select((.discord_message | tostring) == $m or (.request | strings | test("(^|[^0-9])" + $m + "$"))))
-      | "\(.task)\u0027s ops launch \(.session) at \(.ts)"' "$TEAM_HOME/ledger.jsonl")
+    used=$(ledger_jq 'first(inputs | fromjson? | objects | wire_upcast
+      | select(.event == "launch" and .role == "ops")
+      | select((.message | door_id | tostring) == $m or (.request | strings | test("(^|[^0-9])" + $m + "$"))))
+      | "\(.task)\u0027s ops launch \(.session) at \(.ts)"' -rnR --arg m "$message" "$TEAM_HOME/ledger.jsonl")
   fi
   if [[ -z $used && -f $requests ]]; then
     used=$(awk -v m="$message" '$1 == m { print "T0\047s launch " $3 " at " $2 " (~/.local/state/agent-team/ops-requests)"; exit }' "$requests")

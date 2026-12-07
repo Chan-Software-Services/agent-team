@@ -8,6 +8,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::canonical::RepoMoves;
 use crate::ids::TEAM_TASK;
+use crate::rename::{door_id, wire_upcast};
 
 macro_rules! named {
     ($($name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
@@ -203,8 +204,8 @@ pub static TABLE: Table = Table {
         "status is the task's status before the event: unknown (no event yet), legacy (events but no opened), open (opened, not closed), closed; closed-own-retro is a closed retro taking its own retro-change (the event's retro is this task).",
         "phases is every work phase in order; start gives the phase an opened sets by its path, planning for a path it does not list.",
         "kinds gives each kind the statuses it is taken in (status) and the phases (phases, null for any), each defaulting to default's, and its effect, the fold's step for it; a kind it does not list takes default, and no effect. A refusal of a task not opened lists the kinds it takes in this order.",
-        "causes gives each park cause (a held, blocked, waiting or paused's cause field) the kinds it is logged on (kinds); what a launch does to it (launch: any, any launch ends it; role, a launch of the park's role ends it, or any launch when the park names no role; never), a park of a ticket's builder (one whose session is a ticket launch's, or a room refusal of brief-build-NN or a relaunch's brief-resume-build-NN while ticket NN's worktree is open) ending at a launch only when the launch is of that ticket, whatever its cause; whether a resumed id=<park> ends it (resume: id; daniel, only with discord_message, Daniel's word; never, as an ask's wait, which only its ask's answer ends); whether resumed all=true ends it (all); and the team-time class of its time (class, a phase of bin/lib/time.jq's time_phases), class_by_on true when an on the line names is read as park_class reads it, the class standing for a line with none; class_by_words true when the line is read whole as park_class reads it, its kind, on and reason, since a worker's own words say what it waits on (a denial, the gate, the machine, another task), the class being park_class's for words it reads as nothing else.",
-        "Who logs each: daniel-hold team-log, a held with discord_message; ask an asked (team-ask, or team-log by hand), which parks by itself, the fold adding its wait, and on an old line a waiting with ask=<id>, which takes that wait's place; daniel and outside team-log, a waiting on Daniel or on any other; task and denial team-log, a blocked on a task or for a denial; worker a worker's blocked, need-toolkit or other paused report (teamd), or team-log by hand; room team-worker, its exit 75; stow, coordinator-hold and offline a worker's paused report, its why stowed, held or offline; limit, machine and shutdown team-log, the usage limit, the machine's load or Docker, the machine off or handed over.",
+        "causes gives each park cause (a held, blocked, waiting or paused's cause field) the kinds it is logged on (kinds); what a launch does to it (launch: any, any launch ends it; role, a launch of the park's role ends it, or any launch when the park names no role; never), a park of a ticket's builder (one whose session is a ticket launch's, or a room refusal of brief-build-NN or a relaunch's brief-resume-build-NN while ticket NN's worktree is open) ending at a launch only when the launch is of that ticket, whatever its cause; whether a resumed id=<park> ends it (resume: id; daniel, only with message, Daniel's word; never, as an ask's wait, which only its ask's answer ends); whether resumed all=true ends it (all); and the team-time class of its time (class, a phase of bin/lib/time.jq's time_phases), class_by_on true when an on the line names is read as park_class reads it, the class standing for a line with none; class_by_words true when the line is read whole as park_class reads it, its kind, on and reason, since a worker's own words say what it waits on (a denial, the gate, the machine, another task), the class being park_class's for words it reads as nothing else.",
+        "Who logs each: daniel-hold team-log, a held with message; ask an asked (team-ask, or team-log by hand), which parks by itself, the fold adding its wait, and on an old line a waiting with ask=<id>, which takes that wait's place; daniel and outside team-log, a waiting on Daniel or on any other; task and denial team-log, a blocked on a task or for a denial; worker a worker's blocked, need-toolkit or other paused report (teamd), or team-log by hand; room team-worker, its exit 75; stow, coordinator-hold and offline a worker's paused report, its why stowed, held or offline; limit, machine and shutdown team-log, the usage limit, the machine's load or Docker, the machine off or handed over.",
         "A stow under way is a stowing, ended by the task's stowed or stow-failed (or a launch); the fold's lifecycle_problems names a stowing while one stands, and a stowed or stow-failed with none standing, which team-stow, a writer that acts first, logs anyway and team-log --check-lifecycle names.",
         "asked_parks_from is when an asked began to park its task by itself: one logged from then on adds its ask's wait (cause ask) in the fold, and one before it parks nothing, as the ledger read it then, when team-ask logged the wait as its own waiting line, so no time or park the ledger's history showed moves.",
         "refusing_writers are the scripts whose events are their own records, logged before anything else happens, whose events the table may refuse from lifecycle_from on (null: never, warn only); every other writer acts first and logs after.",
@@ -228,7 +229,7 @@ pub static TABLE: Table = Table {
         phases: None,
     },
     kinds: &[
-        row("thread", Some(BEFORE_OPEN_AND_OPEN), None),
+        row("conversation", Some(BEFORE_OPEN_AND_OPEN), None),
         row(
             "opened",
             Some(&[Status::Unknown, Status::Legacy]),
@@ -613,7 +614,7 @@ impl Table {
                     state.approval = Some(Approval::Withdrawn);
                     state.withdrawal = Some(Withdrawal {
                         ts: ts.clone(),
-                        discord_message: get(event, "discord_message").clone(),
+                        message: get(event, "message").clone(),
                     });
                     if state.phase == Phase::Building {
                         state.move_to(Phase::Planning, ts);
@@ -939,7 +940,7 @@ impl Table {
             && (!park.typed
                 || rules.is_some_and(|rules| match rules.resume {
                     ResumeRule::Id => true,
-                    ResumeRule::Daniel => !get(event, "discord_message").is_null(),
+                    ResumeRule::Daniel => !get(event, "message").is_null(),
                     ResumeRule::Never => false,
                 }));
         let by_all =
@@ -1043,7 +1044,7 @@ impl Table {
                         && !self.resume_ends(park, event) =>
                 {
                     problems.push(format!(
-                        "{} is Daniel's hold, which only a resumed with discord_message, Daniel's word, lifts",
+                        "{} is Daniel's hold, which only a resumed with message, Daniel's word, lifts",
                         text(id)
                     ));
                 }
@@ -1099,6 +1100,7 @@ impl Table {
             let Ok(event) = serde_json::from_str::<Value>(raw) else {
                 continue;
             };
+            let event = wire_upcast(&event);
             let (Value::String(task), Value::String(kind)) =
                 (get(&event, "task"), get(&event, "event"))
             else {
@@ -1306,7 +1308,7 @@ impl Serialize for Park {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Withdrawal {
     pub ts: Value,
-    pub discord_message: Value,
+    pub message: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1552,7 +1554,7 @@ impl LifecycleState {
                 .find(|park| park.cause.is(Cause::DanielHold))
             {
                 refusals.push(format!(
-                    "{task} is on Daniel's hold since {} ({}): {}; only Daniel's word lifts it: team-log {task} resumed id={} discord_message=<their message id>",
+                    "{task} is on Daniel's hold since {} ({}): {}; only Daniel's word lifts it: team-log {task} resumed id={} message=<their message id>",
                     text(&hold.since),
                     hold.id,
                     text(&hold.reason),
@@ -1591,7 +1593,7 @@ impl LifecycleState {
             if self.approval == Some(Approval::Withdrawn) {
                 let (ts, message) = self.withdrawal.as_ref().map_or_else(
                     || ("null".to_owned(), "null".to_owned()),
-                    |withdrawal| (text(&withdrawal.ts), text(&withdrawal.discord_message)),
+                    |withdrawal| (text(&withdrawal.ts), text(door_id(&withdrawal.message))),
                 );
                 refusals.push(format!(
                     "{task}'s plan approval was withdrawn at {ts} in Discord message {message}, so it takes no {} until Daniel approves the plan again (plan-approved by=Daniel)",

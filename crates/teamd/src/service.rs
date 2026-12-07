@@ -1,11 +1,11 @@
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use team_clock::Timestamp;
 use team_model::error::{Error, Reason};
-use team_platform::{Platform, ServiceSpec, ServiceStatus};
+use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
+
+use crate::watchdog;
 
 pub const NAME: &str = "agent-team-teamd";
 
@@ -32,6 +32,7 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
             ("PATH".to_owned(), path.to_owned()),
         ],
         working_directory: None,
+        watchdog: Some(watchdog::LIMIT),
     })
 }
 
@@ -57,8 +58,18 @@ pub fn start(platform: &dyn Platform) -> Result<String, Error> {
 }
 
 pub fn stop(platform: &dyn Platform) -> Result<String, Error> {
+    if !platform.service_status(NAME)?.installed {
+        return Ok(format!("{NAME} is not installed; nothing to stop"));
+    }
     platform.service_stop(NAME)?;
-    Ok(format!("{NAME} stopped"))
+    let status = platform.service_status(NAME)?;
+    if status.active {
+        return Err(Error::unavailable(Reason::ServiceStillActive {
+            name: NAME.to_owned(),
+            pid: status.main_pid,
+        }));
+    }
+    Ok(format!("{NAME} stopped: its status reads it inactive"))
 }
 
 pub fn restart(platform: &dyn Platform) -> Result<String, Error> {
@@ -88,24 +99,19 @@ impl Ensured {
             }
             Ensured::Started => "teamd started".to_owned(),
             Ensured::Restarted => {
-                "teamd restarted: its binary is newer than its process".to_owned()
+                "teamd restarted: its process did not run the unit's binary as it is now".to_owned()
             }
             Ensured::Current => "teamd is running and current".to_owned(),
         }
     }
 }
 
-fn whole_seconds(at: SystemTime) -> u64 {
-    at.duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
-fn binary_newer(program: &Path, status: &ServiceStatus) -> bool {
-    let built = fs::metadata(program).and_then(|metadata| metadata.modified());
-    match (built, status.since) {
-        (Ok(built), Some(since)) => whole_seconds(built) > whole_seconds(since),
-        (Ok(_) | Err(_), _) => false,
+fn runs_installed(program: &Path, status: &ServiceStatus) -> Option<bool> {
+    if !status.active {
+        return None;
     }
+    let installed = FileIdentity::of(program)?;
+    Some(status.program == Some(installed))
 }
 
 fn with_installed_path(platform: &dyn Platform, spec: &ServiceSpec) -> Result<ServiceSpec, Error> {
@@ -158,7 +164,7 @@ pub fn ensure(
         platform.service_start(NAME)?;
         return Ok(Ensured::Started);
     }
-    if binary_newer(&spec.program, &status) {
+    if runs_installed(&spec.program, &status) == Some(false) {
         platform.service_restart(NAME)?;
         return Ok(Ensured::Restarted);
     }
@@ -174,13 +180,16 @@ pub struct Report {
     pub unit_current: bool,
     pub binary_current: Option<bool>,
     pub current: bool,
+    pub watchdog_seconds: Option<u64>,
 }
 
 pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Error> {
     let status = platform.service_status(NAME)?;
     let unit_current =
         status.installed && platform.service_matches(&with_installed_path(platform, spec)?)?;
-    let binary_current = status.active.then(|| !binary_newer(&spec.program, &status));
+    let binary_current = runs_installed(&spec.program, &status);
+    let watchdog_seconds = (status.installed && platform.capabilities().service_watchdog)
+        .then(|| status.watchdog.map_or(0, |limit| limit.as_secs()));
     Ok(Report {
         installed: status.installed,
         active: status.active,
@@ -192,6 +201,7 @@ pub fn status(platform: &dyn Platform, spec: &ServiceSpec) -> Result<Report, Err
         unit_current,
         binary_current,
         current: unit_current && binary_current != Some(false),
+        watchdog_seconds,
     })
 }
 
@@ -220,9 +230,22 @@ impl Report {
             "current: no, its unit is not this checkout's (teamd service ensure rewrites it)"
                 .to_owned()
         } else {
-            "current: no, its binary is newer than its process (teamd service ensure restarts it)"
+            "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
                 .to_owned()
         };
-        vec![installed, active, current]
+        let mut lines = vec![installed, active, current];
+        if self.installed {
+            lines.push(match self.watchdog_seconds {
+                Some(0) => "watchdog: none (teamd service ensure rewrites the unit)".to_owned(),
+                Some(seconds) => {
+                    format!("watchdog: {seconds} s, systemd restarts a teamd that misses it")
+                }
+                None => format!(
+                    "watchdog: teamd's own stall guard, {} s (the service manager keeps none)",
+                    watchdog::LIMIT.as_secs()
+                ),
+            });
+        }
+        lines
     }
 }

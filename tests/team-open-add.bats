@@ -109,7 +109,7 @@ ledger_line() {
     task: "T1", event: "worktree-added", project: "conv", branch: "chore/T1-move-planning-out",
     base: "main", base_sha: $sha, worktree: $wt}')"
   assert_equal "$(events opened | wc -l)" "1"
-  assert_equal "$(events thread | wc -l)" "1"
+  assert_equal "$(events conversation | wc -l)" "1"
   assert_equal "$(stub_calls curl | wc -l)" "1"
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "$plan"
   assert_equal "$(git -C "${home_slots[0]:?}" rev-parse --abbrev-ref HEAD)" "chore/T1-import-planning"

@@ -714,10 +714,16 @@ check_prompt() {
   check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
   assert_equal "$stderr" "claude-assistant-read: Discord message $message asked for T0's launch 5b3c0d2f at 2026-11-24T10:00:00Z (~/.local/state/agent-team/ops-requests) already: each load check needs a new message of Daniel's"
   says "$COORDINATOR"
-  jq -cn --arg m "$message" '{ts: "2026-11-24T11:00:00Z", task: "T9", event: "launch", role: "ops", session: "7a7a7a7a", discord_message: $m}' \
+  jq -cn --arg m "$message" '{ts: "2026-11-24T11:00:00Z", task: "T9", event: "launch", role: "ops", session: "7a7a7a7a", message: $m}' \
     >>"$TEAM_HOME/ledger.jsonl"
   check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
   assert_equal "$stderr" "claude-assistant-read: Discord message $message asked for T9's ops launch 7a7a7a7a at 2026-11-24T11:00:00Z already: each load check needs a new message of Daniel's"
+  # A launch in the new names (version 2's) holds its message as a door reference.
+  says "$COORDINATOR"
+  jq -cn --arg m "$message" '{ts: "2026-11-24T12:00:00Z", task: "T8", event: "launch", role: "ops", session: "6b6b6b6b", message: {door: "discord", id: $m}}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
+  assert_equal "$stderr" "claude-assistant-read: Discord message $message asked for T8's ops launch 6b6b6b6b at 2026-11-24T12:00:00Z already: each load check needs a new message of Daniel's"
   assert_equal "$(bg_calls)" ""
   [[ ! -e $check_dir && ! -e $state/T0-assistant-read.settings.json && ! -e $state/T0-assistant-read.mcp.json ]]
   # Once launched, its message is used.

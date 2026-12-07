@@ -22,7 +22,7 @@ queued() {
 merged_on_head() {
   jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14", event: "merged", pr: 5, merge: $m, head: $h,
     by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)",
-    project: "proj", branch: "feat/T14-tooling", discord_message: "1562661774950400000", discord_channel: "1563",
+    project: "proj", branch: "feat/T14-tooling", message: {door: "discord", id: "1562661774950400000"}, channel: {door: "discord", id: "1563"},
     url: $url, approval: "head"}'
 }
 

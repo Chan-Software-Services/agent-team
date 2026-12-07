@@ -588,11 +588,11 @@ open_topic() {
   export TEAM_TOPIC_CHANNEL=$TOPICS TEAM_INTERVIEW_CHANNEL=$INTERVIEWS
   jq -nc --arg word "$DANIEL" --arg channel "$ASSISTANT" '{ts: "2026-10-02T10:00:00Z", task: "T5", event: "opened",
     project: "agent-team", path: "topic", type: "research", title: "Interfaces", branch: "research/T5-interfaces",
-    base: "dev", base_sha: "0123456", worktree: "/w/5", discord_message: $word, discord_channel: $channel}' \
+    base: "dev", base_sha: "0123456", worktree: "/w/5", message: $word, channel: $channel}' \
     >>"$TEAM_HOME/ledger.jsonl"
   cat >>"$TEAM_HOME/ledger.jsonl" <<LEDGER
-{"ts":"2026-10-02T10:00:01Z","task":"T5","event":"interview-thread","discord_thread":"$TOPIC_THREAD"}
-{"ts":"2026-10-02T10:00:02Z","task":"T7","event":"interview-thread","discord_thread":"$INTERVIEW_THREAD"}
+{"ts":"2026-10-02T10:00:01Z","task":"T5","event":"interview-conversation","conversation":"$TOPIC_THREAD"}
+{"ts":"2026-10-02T10:00:02Z","task":"T7","event":"interview-conversation","conversation":"$INTERVIEW_THREAD"}
 LEDGER
   git -C "${TEAM_HOME:?}" commit -qam "test: a topic"
   channel "$TOPIC_THREAD" "$TOPICS"
@@ -657,7 +657,7 @@ Make it a task: the widget's interface."
     --daniel "$TOPIC_WORD" --channel "$TOPIC_THREAD"
   assert_equal "$stderr" "team-assistant: no topic channel is set (TEAM_TOPIC_CHANNEL is empty), so channel $TOPIC_THREAD cannot be held to T5's topic thread"
   # A thread the topic had before its latest.
-  echo "{\"ts\":\"2026-10-02T11:00:00Z\",\"task\":\"T5\",\"event\":\"interview-thread\",\"discord_thread\":\"$EARLIER_THREAD\"}" >>"$TEAM_HOME/ledger.jsonl"
+  echo "{\"ts\":\"2026-10-02T11:00:00Z\",\"task\":\"T5\",\"event\":\"interview-conversation\",\"conversation\":\"$EARLIER_THREAD\"}" >>"$TEAM_HOME/ledger.jsonl"
   git -C "${TEAM_HOME:?}" commit -qam "test: a later thread"
   before=$(records_state)
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" \

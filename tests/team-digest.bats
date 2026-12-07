@@ -262,9 +262,9 @@ $RANKED
   event 2026-11-23T10:00:00Z T9 stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], cause: "level"}'
   opened 2026-11-24T12:00:00Z T12 Twelve
   opened 2026-11-24T13:00:00Z T20 "Cache design" topic
-  event 2026-11-24T13:01:00Z T20 interview-thread '{discord_thread: "2020"}'
+  event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
   opened 2026-11-24T14:00:00Z T21 "Toolkits" topic
-  event 2026-11-24T14:01:00Z T21 interview-thread '{discord_thread: "2121"}'
+  event 2026-11-24T14:01:00Z T21 interview-thread '{conversation: "2121"}'
   thread_last 2020 $((3 * 3600 + 120))
   stub_reply claude '[{"name": "T21-topic", "status": "idle", "id": "21212121"}]'
   stub_reply team-sweep '[{"task": "T5", "kind": "silent", "text": "T5 silent: T5-builder quiet for 40 min"}]' 1
@@ -441,7 +441,7 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
 @test "a source that fails is its section's unread line, and the draft still prints" {
   draft_views
   opened 2026-11-24T13:00:00Z T20 "Cache design" topic
-  event 2026-11-24T13:01:00Z T20 interview-thread '{discord_thread: "2020"}'
+  event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
   mkdir -p "$TEAM_HOME/tasks/queued"
   stub_script team-inbox <<<'echo "team-inbox: a planner session edits nothing in Discord" >&2; exit 1'
   stub_script team-sweep <<<'echo "team-sweep: cannot read the live session list" >&2; exit 1'
@@ -478,7 +478,7 @@ SH
 @test "draft writes nothing and posts nothing: Discord gets GETs alone, and the team home and HOME are as they were" {
   draft_views
   opened 2026-11-24T13:00:00Z T20 "Cache design" topic
-  event 2026-11-24T13:01:00Z T20 interview-thread '{discord_thread: "2020"}'
+  event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
   thread_last 2020 600
   local before
   before=$(find "$TEAM_HOME" "$HOME" -type f -print0 | sort -z | xargs -0r sha256sum)

@@ -82,8 +82,8 @@
 # refs/remotes/team-home/ (team-open --resume's) in the project's primary checkout, one that
 # cannot be deleted, or an origin that cannot be read, reported on stderr with the command that
 # deletes it, failing nothing; and
-# closed with archive, returned and kept, and threads, the task's Discord thread and interview
-# thread (the thread and interview-thread events' ids, left out when it has none), which
+# closed with archive, returned and kept, and conversations, the task's Discord thread and interview
+# thread (the conversation and interview-conversation events' ids, left out when it has none), which
 # team-thread archive reads. Prints {task, stopped, removed, archive, returned, kept},
 # removed naming the ops session team-ops-end ended first.
 # Then the ledger, its closed and worktree-returned lines with it, is committed and pushed to the
@@ -783,7 +783,7 @@ done
 # The arguments as a JSON list.
 json_list() { jq -cn '$ARGS.positional' --args "$@"; }
 # The task's Discord threads, its thread and interview thread, which closed names for the archive's rule.
-threads=$(jq -c '[.[] | select(.event | IN("thread", "interview-thread")) | .discord_thread | strings] | unique' <<<"$events")
+threads=$(jq -c '[.[] | select(.event | IN("conversation", "interview-conversation")) | (.conversation | if type == "object" then .id else . end) | strings] | unique' <<<"$events")
 kept_paths=()
 for wt in "${kept[@]}"; do kept_paths+=("$(jq -r .worktree <<<"$wt")"); done
 note=''
@@ -792,7 +792,7 @@ ledger_append "$(jq -cn --arg task "$task" --argjson archive "$(json_list "${arc
   --argjson returned "$(json_list "${returned[@]}")" --argjson kept "$(json_list "${kept_paths[@]}")" --arg note "$note" \
   --argjson threads "$threads" \
   '{ts: (now | todate), task: $task, event: "closed", archive: $archive, returned: $returned, kept: $kept}
-    + (if $threads == [] then {} else {threads: $threads} end) + if $note == "" then {} else {note: $note} end')"
+    + (if $threads == [] then {} else {conversations: $threads} end) + if $note == "" then {} else {note: $note} end')"
 
 jq -n --arg task "$task" --argjson stopped "$(json_list "${stopped[@]}")" --argjson removed "$(json_list "${removed[@]}")" \
   --argjson archive "$(json_list "${archived[@]}")" --argjson returned "$(json_list "${returned[@]}")" \
@@ -805,7 +805,7 @@ refresh_inbox
 # waiting.md just brought up to date, saying so on stderr; one it keeps, or cannot archive now, is
 # left to the heartbeat's team-thread archive, and none of it fails the close.
 for id in $(jq -r '.[]' <<<"$threads"); do
-  what="$task's $(jq -r --arg id "$id" 'if any(.[]; .event == "thread" and .discord_thread == $id) then "thread" else "interview thread" end' <<<"$events") $id"
+  what="$task's $(jq -r --arg id "$id" 'if any(.[]; .event == "conversation" and (.conversation | if type == "object" then .id else . end) == $id) then "thread" else "interview thread" end' <<<"$events") $id"
   if outcome=$(thread_settle "$id" "$task"); then
     [[ $outcome == "archived already" ]] || echo "team-close: archived $what" >&2
   else

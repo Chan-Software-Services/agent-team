@@ -12,6 +12,7 @@ pub mod ids;
 pub mod lease;
 pub mod lifecycle;
 pub mod plan;
+pub mod rename;
 pub mod report;
 pub mod session;
 pub mod upcast;

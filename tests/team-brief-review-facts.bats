@@ -63,7 +63,7 @@ open_task() {
   event "$1" opened "$(jq -cn --arg p "$2" --arg b "$3" --arg wt "$HOME/$4" \
     '{project: $p, path: "feature", type: "feat", title: "the tooling", branch: $b, base: "dev",
       base_sha: "aba9d074", worktree: $wt}')"
-  event "$1" thread '{discord_thread: "1563000000000000012"}'
+  event "$1" conversation '{conversation: "1563000000000000012"}'
 }
 
 open_t14() { open_task T14 home feat/T14-team-tooling agent-team/.claude/worktrees/2; }

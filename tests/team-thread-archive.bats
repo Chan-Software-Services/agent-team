@@ -26,10 +26,10 @@ event() {
 # rule, its closed naming them, unless <how> is old (a close from before it) or open (no close):
 # task_threads <task> <how> <id> [<interview>]
 task_threads() {
-  event "$1" thread "{\"discord_thread\": \"$3\"}"
-  [[ -z ${4:-} ]] || event "$1" interview-thread "{\"discord_thread\": \"$4\"}"
+  event "$1" conversation "{\"conversation\": \"$3\"}"
+  [[ -z ${4:-} ]] || event "$1" interview-conversation "{\"conversation\": \"$4\"}"
   case $2 in
-    rule) event "$1" closed "$(jq -cn --args '{archive: [], returned: [], kept: [], threads: $ARGS.positional}' "$3" ${4:+"$4"})" ;;
+    rule) event "$1" closed "$(jq -cn --args '{archive: [], returned: [], kept: [], conversations: $ARGS.positional}' "$3" ${4:+"$4"})" ;;
     old) event "$1" closed '{"archive": [], "returned": [], "kept": []}' ;;
     open) ;;
   esac

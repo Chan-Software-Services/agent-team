@@ -31,8 +31,8 @@ scan_markers() {
 
 @test "an existing thread is printed without calling Discord" {
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
-{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"1111"}
-{"ts":"2026-10-01T10:00:01Z","task":"T17","event":"thread","discord_thread":"9999"}
+{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"conversation","conversation":"1111"}
+{"ts":"2026-10-01T10:00:01Z","task":"T17","event":"conversation","conversation":"9999"}
 LEDGER
   run_bin -0 team-thread T7 conventioner "Sign-in limits"
   assert_equal "$output" "1111"
@@ -52,7 +52,7 @@ LEDGER
 
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "1"
   assert_equal "$(jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
-    '{"task":"T7","event":"thread","discord_thread":"1563000000000000001"}'
+    '{"task":"T7","event":"conversation","conversation":{"door":"discord","id":"1563000000000000001"}}'
   jq -e '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")' "$TEAM_HOME/ledger.jsonl"
 
   run_bin -0 team-thread T7 conventioner "Sign-in limits"
@@ -124,7 +124,7 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
 }
 
 @test "a thread already logged is printed with no scan" {
-  echo '{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"thread","discord_thread":"1111"}' >"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-01T10:00:00Z","task":"T7","event":"conversation","conversation":"1111"}' >"$TEAM_HOME/ledger.jsonl"
   rm "$HOME/.config/agent-team/owner-details.json"
   run_bin -0 --separate-stderr team-thread T7 conventioner "Sign-in limits"
   assert_equal "$output" "1111"

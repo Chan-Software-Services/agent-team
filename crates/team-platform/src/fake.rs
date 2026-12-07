@@ -9,10 +9,10 @@ use std::time::{Duration, SystemTime};
 
 use team_model::error::{Error, FileAction, Reason};
 
-use crate::files::{self, unavailable};
+use crate::files::{self, FileIdentity, unavailable};
 use crate::service::check_name;
 use crate::{
-    Capabilities, Child, Environment, Listener, LockGuard, Peer, Platform, ProcessSpec,
+    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
     ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
@@ -78,6 +78,9 @@ pub enum Operation {
     ServiceEnvironment {
         name: String,
     },
+    ServiceNotify {
+        notice: Notice,
+    },
     Listen {
         path: PathBuf,
     },
@@ -116,6 +119,9 @@ struct Tables {
     parents: BTreeMap<u32, u32>,
     next_pid: u32,
     read_tail_fails_after_append: bool,
+    service_notify_fails: bool,
+    keep_running_on_stop: bool,
+    capabilities: Option<Capabilities>,
 }
 
 #[derive(Debug)]
@@ -202,6 +208,18 @@ impl FakePlatform {
 
     pub fn fail_next_read_tail_after_append(&self) {
         self.tables().read_tail_fails_after_append = true;
+    }
+
+    pub fn fail_service_notify(&self) {
+        self.tables().service_notify_fails = true;
+    }
+
+    pub fn keep_running_on_stop(&self) {
+        self.tables().keep_running_on_stop = true;
+    }
+
+    pub fn set_capabilities(&self, capabilities: Capabilities) {
+        self.tables().capabilities = Some(capabilities);
     }
 
     pub fn socket_pair(&self) -> io::Result<(UnixStream, UnixStream)> {
@@ -379,19 +397,19 @@ impl Platform for FakePlatform {
 
     fn capabilities(&self) -> Capabilities {
         self.record(Operation::Capabilities);
-        Capabilities::ALL
+        self.tables().capabilities.unwrap_or(Capabilities::ALL)
     }
 
     fn service_install(&self, spec: &ServiceSpec) -> Result<(), Error> {
         self.record(Operation::ServiceInstall { spec: spec.clone() });
         check_name(&spec.name)?;
         let mut tables = self.tables();
-        let status = tables.services.get(&spec.name).map_or(
-            ServiceStatus {
-                installed: true,
-                ..ServiceStatus::NOT_INSTALLED
+        let status = tables.services.get(&spec.name).map_or_else(
+            || stopped(spec.watchdog),
+            |service| ServiceStatus {
+                watchdog: spec.watchdog,
+                ..service.status
             },
-            |service| service.status,
         );
         tables.services.insert(
             spec.name.clone(),
@@ -418,7 +436,7 @@ impl Platform for FakePlatform {
         });
         self.with_service(name, |service, next_pid| {
             if !service.status.active {
-                service.status = started(next_pid);
+                service.status = started(next_pid, &service.spec);
             }
         })
     }
@@ -427,11 +445,11 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceStop {
             name: name.to_owned(),
         });
+        let keeps_running = self.tables().keep_running_on_stop;
         self.with_service(name, |service, _| {
-            service.status = ServiceStatus {
-                installed: true,
-                ..ServiceStatus::NOT_INSTALLED
-            };
+            if !keeps_running {
+                service.status = stopped(service.spec.watchdog);
+            }
         })
     }
 
@@ -440,7 +458,7 @@ impl Platform for FakePlatform {
             name: name.to_owned(),
         });
         self.with_service(name, |service, next_pid| {
-            service.status = started(next_pid);
+            service.status = started(next_pid, &service.spec);
         })
     }
 
@@ -476,6 +494,16 @@ impl Platform for FakePlatform {
             .services
             .get(name)
             .map(|service| service.spec.environment.clone()))
+    }
+
+    fn service_notify(&self, notice: Notice) -> Result<(), Error> {
+        self.record(Operation::ServiceNotify { notice });
+        if self.tables().service_notify_fails {
+            return Err(Error::unavailable(Reason::ServiceNotifyFailed {
+                cause: "the fake platform fails this notice".to_owned(),
+            }));
+        }
+        Ok(())
     }
 
     fn socket_path_max(&self) -> usize {
@@ -568,7 +596,7 @@ impl Platform for FakePlatform {
     }
 }
 
-fn started(next_pid: &mut u32) -> ServiceStatus {
+fn started(next_pid: &mut u32, spec: &ServiceSpec) -> ServiceStatus {
     let pid = *next_pid;
     *next_pid += 1;
     ServiceStatus {
@@ -576,5 +604,15 @@ fn started(next_pid: &mut u32) -> ServiceStatus {
         active: true,
         main_pid: Some(pid),
         since: Some(SystemTime::now()),
+        watchdog: spec.watchdog,
+        program: FileIdentity::of(&spec.program),
+    }
+}
+
+fn stopped(watchdog: Option<Duration>) -> ServiceStatus {
+    ServiceStatus {
+        installed: true,
+        watchdog,
+        ..ServiceStatus::NOT_INSTALLED
     }
 }

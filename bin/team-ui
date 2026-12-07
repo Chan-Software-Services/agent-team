@@ -40,7 +40,7 @@
 # nothing and says "walk already on for T<n> since <ts>" or "walk already off for T<n>"; status
 # logs nothing and prints "walk on for T<n> since <ts>" or "walk off for T<n>".
 # A walk counts for its stack and its task's place in the stow order for 4 hours after the latest of
-# its start and its walk-note events (walk_holds in bin/lib/ledger.jq). A --capture --note-file in a
+# its start and its walk-message events (walk_holds in bin/lib/ledger.jq). A --capture --note-file in a
 # walk of the task's own thread logs one, before the capture and whether or not it succeeds, with
 # the message id when the file is named .note-<message id>, never the words; team-thread wait logs
 # those of an interview walk. A message reaching neither does not reset the clock: the walk lapses,
@@ -144,8 +144,8 @@ check_reseeded() {
   local places=() channel word sent
   while IFS= read -r channel; do
     places+=("$task's thread $channel")
-  done < <(jq -r '(map(select(.event == "interview-thread")) | last | .discord_thread | strings),
-    (map(select(.event == "thread")) | last | .discord_thread | strings)' <<<"$events")
+  done < <(jq -r '(map(select(.event == "interview-conversation")) | last | (.conversation | if type == "object" then .id else . end) | strings),
+    (map(select(.event == "conversation")) | last | (.conversation | if type == "object" then .id else . end) | strings)' <<<"$events")
   places+=("#coordinator $COORDINATOR_CHANNEL")
   word=$(daniel_message "$reseeded" "the word that the primary stack was reseeded" "${places[@]}" 2>&1) || die "$word"
   jq -e '.message.content | strings | test("seed"; "i")' <<<"$word" >/dev/null ||
@@ -164,7 +164,7 @@ check_reseeded() {
 # of the machine's holds while it reads the ledger and appends to it. Discord is read before that.
 start_interview_walk() {
   local state=$HOME/.local/state/agent-team lock other
-  ledger_jq 'any(.[]; .event == "interview-thread")' -e <<<"$events" >/dev/null ||
+  ledger_jq 'any(.[]; .event == "interview-conversation")' -e <<<"$events" >/dev/null ||
     die "$task has no interview thread in the ledger; team-thread $task --interview opens one"
   [[ -z $reseeded ]] || check_reseeded
   mkdir -p "$state"
@@ -174,7 +174,7 @@ start_interview_walk() {
     | first // empty | "\(.key)\t\(.value | qc_walk | .since)"' -nRr "$TEAM_HOME/ledger.jsonl")
   [[ -z $other ]] ||
     die "${other%%$'\t'*}'s interview walk is on since ${other#*$'\t'}, and Daniel has one Agent Chrome window: team-ui ${other%%$'\t'*} --walk stop ends it"
-  ledger_append "$(jq -cn --arg task "$task" --arg word "$reseeded" --arg port "$reseeded_port" '{ts: (now | todate), task: $task, event: "walk", state: "on", thread: "interview"}
+  ledger_append "$(jq -cn --arg task "$task" --arg word "$reseeded" --arg port "$reseeded_port" '{ts: (now | todate), task: $task, event: "walk", state: "on", conversation_kind: "interview"}
     + (if $word != "" then {reseeded: $word, reseeded_port: ($port | tonumber)} else {} end)')"
 }
 
@@ -235,8 +235,8 @@ if ((noted)); then
   if ledger_jq 'qc_walk | . != null and .thread == null' -e <<<"$events" >/dev/null; then
     id=''
     [[ ${note_file##*/} =~ ^\.note-([0-9]{1,20})$ ]] && id=${BASH_REMATCH[1]}
-    ledger_append "$(jq -cn --arg task "$task" --arg id "$id" '{ts: (now | todate), task: $task, event: "walk-note"}
-      + (if $id != "" then {discord_message: $id} else {} end)')"
+    ledger_append "$(jq -cn --arg task "$task" --arg id "$id" '{ts: (now | todate), task: $task, event: "walk-message"}
+      + (if $id != "" then {message: $id} else {} end)')"
   fi
 fi
 

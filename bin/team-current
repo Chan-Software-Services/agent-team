@@ -835,7 +835,7 @@ case $command in
     # an item's own task closed, and an until task T<m> merged whose T<m> closed with no merged
     # (unmet), one entry when they are the same task and it closed unmerged, the unmet one.
     report=$(jq -nR -L "$TEAM_LIB" --arg rows "$rows" '
-      include "ledger";
+      include "ledger"; include "upcast";
       (ledger_events | by_task) as $tasks
       | def closed_at($t): ($tasks[$t] // null) | select(. != null and task_status == "closed")
           | last(.[] | select(.event == "closed")) | .ts;

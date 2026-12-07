@@ -10,8 +10,8 @@
 # status: whether retros are scheduled, the last retro task that ran, and when the next is due:
 # every_hours after the later of that retro's opening and the latest retro-schedule. It is running
 # while a retro task is open, and due when scheduled, none is running and that time is past. With
-# --json (schema team-retro-status/1): schedule ({every_hours, since, discord_message, task}, or
-# null when not scheduled), last ({task, opened, status} or null), running (T<n> or null), next
+# --json (schema team-retro-status/2): schedule ({every_hours, since, message, task}, message a
+# door's reference, or null when not scheduled), last ({task, opened, status} or null), running (T<n> or null), next
 # (or null) and due. Exit 0 whenever the ledger reads.
 # digest: the evidence for one window, each section in ledger order. With a retro task T<n>, from
 # the opening of the last retro before it that was not closed with no launch (exclusive), or the

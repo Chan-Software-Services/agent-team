@@ -731,8 +731,8 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
 
 @test "each build-path planner brief asks for the failure modes section, right after the decisions line, and the Rust core section" {
   mkdir -p "$TEAM_HOME/tasks/T172"
-  event T172 thread '{discord_thread: "1563000000000000012"}'
-  event T172 interview-thread '{discord_thread: "1565400000000000012"}'
+  event T172 conversation '{conversation: "1563000000000000012"}'
+  event T172 interview-conversation '{conversation: "1565400000000000012"}'
   local template decisions failure rust
   decisions='and end with the line `Left to the builder: none`, or each choice left open and why.'
   failure='   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.'
