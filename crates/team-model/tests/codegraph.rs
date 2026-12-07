@@ -202,6 +202,7 @@ fn tree_searches_reads_each_programs_pattern_paths_and_filters() {
             vec![search("fdfind", Some("*.rs"), &["src"], &[glob("*.rs")])],
         ),
         ("cat f | grep -r x .", vec![]),
+        ("command -v rg", vec![]),
         ("ls -R", vec![]),
     ] {
         assert_eq!(tree_searches(text), expected, "{text:?}");
@@ -279,6 +280,9 @@ const ROWS: &[Row] = &[
     no("cat f |& grep -r x .", "cat f && grep -r x ."),
     yes("FOO=1 grep -r x ."),
     yes("command grep -r x ."),
+    no("command -v rg", "command rg foo"),
+    no("command -V grep -r x .", "command grep -r x ."),
+    no("command -pv rg", "command -p rg foo"),
     yes("exec grep -r x ."),
     yes("nohup grep -r x ."),
     yes("nice -n 5 grep -r x ."),

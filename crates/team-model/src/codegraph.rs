@@ -775,6 +775,7 @@ fn command_words(mut words: Vec<String>) -> Vec<String> {
         } else {
             match word.as_str() {
                 "builtin" | "nohup" => 1,
+                "command" if describes(rest) => return Vec::new(),
                 "command" | "time" => 1 + options(rest, &[]),
                 "exec" => 1 + options(rest, &["-a"]),
                 "nice" => 1 + options(rest, &["-n", "--adjustment"]),
@@ -789,6 +790,14 @@ fn command_words(mut words: Vec<String>) -> Vec<String> {
         at += skip;
     }
     words.split_off(at.min(words.len()))
+}
+
+fn describes(words: &[String]) -> bool {
+    words
+        .get(..options(words, &[]))
+        .unwrap_or_default()
+        .iter()
+        .any(|word| word != "--" && word.contains(['v', 'V']))
 }
 
 fn options(words: &[String], valued: &[&str]) -> usize {
