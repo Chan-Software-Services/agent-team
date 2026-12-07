@@ -214,7 +214,7 @@
 # checkpoint commits with the records; a story that reads so already is said and left. A story that
 # cannot be marked (no such file, no front matter, a pr: line that is no [...] list) is said on
 # stderr with why; the merge stands and the exit stays 0. Then, on the default word
-# only, team-post posts one message to the task's thread and none to #coordinator (the posted
+# only, team post (bin/team) posts one message to the task's thread and none to #coordinator (the posted
 # digest, bin/team-digest, lists the merge in #assistant): the task, the PR's
 # URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
 # the one team-inbox keeps in inbox.json, else #coordinator's channel's, its channel the one the
@@ -222,9 +222,9 @@
 # the coordinator approved at <ts>"), the merge commit, and how to revert: the PR page's Revert
 # button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and
 # for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges; with no thread,
-# it posts nothing, saying so on stderr. A post that fails (Discord refuses it, or team-post
-# refuses on a fenced machine) is said on stderr with its full text, for the coordinator to post
-# with team-post; the merge stands and the exit stays 0. A per-head merge posts nothing.
+# it posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine,
+# or door-discord is down or Discord refuses it) is said on stderr with its full text, for the
+# coordinator to post with team post; the merge stands and the exit stays 0. A per-head merge posts nothing.
 # Then, when the project's primary checkout is the code checkout this runs from, and no other
 # team-merge holds a task's merge lock (merge_locks_held), that checkout follows the base, so merged
 # code reaches the scripts. While another team-merge is landing, the checkout is left for the last
@@ -1330,7 +1330,7 @@ if [[ -n $story ]]; then
 fi
 
 # On the default word, Daniel hears of the merge at once, with how to revert it: one post in the
-# task's thread, through team-post, and the posted digest's Merged section. A post that fails is
+# task's thread, through team post, and the posted digest's Merged section. A post that fails is
 # said on stderr with its text, for the coordinator to post; the merge stands and the exit stays 0.
 if [[ $word == default && -z $thread ]]; then
   echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in the posted digest alone" >&2
@@ -1366,8 +1366,8 @@ elif [[ $word == default ]]; then
   printf '%s\n' "$task${title:+ $title}: merged $url on $on" \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"
-  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-post" "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
-    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(grep -m 1 . "$scratch/post-error" || echo "team-post failed")); post this text with team-post $task --file <its file>:" >&2
+  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" post "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
+    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(grep -m 1 . "$scratch/post-error" || echo "team post failed")); post this text with team post $task --file <its file>:" >&2
     cat "$scratch/post" >&2
   fi
 fi

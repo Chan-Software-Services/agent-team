@@ -64,7 +64,7 @@ LEDGER
   closed_task 172800
   touch "$DISCORD_DIR/refuse-1563000000000000701"
   run_bin -0 team-timers run
-  assert_equal "$(threads_lines "$output")" "failed: could not archive 1563000000000000701 T7's thread: curl: (22) The requested URL returned error: 403"
+  assert_equal "$(threads_lines "$output")" "failed: could not archive 1563000000000000701 T7's thread: door-discord could not do the archive of conversation 1563000000000000701: Discord refused PATCH channels/1563000000000000701 (403 Forbidden): Missing Permissions"
   jq -e '.steps.threads.runs == 1 and (.steps.threads.reason | startswith("could not archive ")) and .last_run.ended == "ok"' \
     "$state/health.json"
   grep -E "^[0-9T:-]+Z threads: failed: could not archive " "$state/heartbeat-failures.log"

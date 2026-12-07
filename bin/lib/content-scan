@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The outbound content scanner: each posting script runs it on the exact text it is about to send,
 # before its first call that posts, so no post carries a secret, one of the owner's details or a
-# registered project's real data. team-post, team-ask, team-review-comment, team-review-check and
-# team-review-status (the caller's summary or description), team-inbox --post, team-thread and
-# team-assistant thread refuse a text that does not pass; team-timers and team-uptime never drop an
-# alert, and post a fixed line in its place (bin/lib/alert-scan.sh). bin/hooks/reply-scan runs the
-# same checks (bin/lib/content-scan.sh) on the Discord plugin's reply and edit_message.
+# registered project's real data. teamd's post verb (team post), team-ask, team-review-comment,
+# team-review-check and team-review-status (the caller's summary or description), team-inbox --post
+# and teamd's conversation open (team conversation open, team-assistant thread's among them) refuse
+# a text that does not pass; team-timers and team-uptime never drop an alert, and post a fixed line
+# in its place (bin/lib/alert-scan.sh). bin/hooks/reply-scan runs the same checks
+# (bin/lib/content-scan.sh) on the Discord plugin's reply and edit_message.
 #
 # Usage: content-scan --what <surface> [--task T<n>] [--file <path>]...
 #   --what <surface>  the surface the text leaves through, the denied event's what: team-post,
@@ -31,8 +32,9 @@
 #   owner      each entry of the owner's details file, refused at owner:<entry id>
 #   real-data  each entry of the markers file of each project team-project --list names, in its
 #              order, refused at real-data:<project>, the message naming the marker's id
-# A session whose AGENT_TEAM_ROLE is assistant passes after secrets; every other, and the owner's
-# own shell with no role, runs all three. Before any check the Unicode format and invisible
+# A session whose AGENT_TEAM_ROLE is assistant passes after secrets, and so does --what
+# team-assistant, the title of a thread under #assistant, which teamd scans with no role; every
+# other, and the owner's own shell with no role, runs all three. Before any check the Unicode format and invisible
 # characters are removed (U+00AD, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+FEFF),
 # so a value split by one still matches.
 #

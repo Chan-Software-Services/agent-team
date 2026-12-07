@@ -54,6 +54,8 @@ TOML
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
 }
 
 # Commit and push a .gitignore with .scratch/ in the primary checkout <path>.

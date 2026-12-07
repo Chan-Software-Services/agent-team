@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keep what Daniel pointed at for a UI fix in the task's directory, tasks/T<n>/ui/, where
 # team-brief names it in the planner's, builders' and reviewers' briefs. A capture stays on this
-# machine, but for an image a walk's planner posts under team-post's guards: the team home's git
+# machine, but for an image a walk's planner posts under team post's guards: the team home's git
 # ignores tasks/*/ui/, so no checkpoint or handoff carries it, and team-close removes it with the task.
 #
 # Usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]...
@@ -57,11 +57,11 @@
 #              It must also name the primary stack's port, the one number in it of 4 or 5 digits,
 #              from 1024 to 65535, with no letter joined to it and no dot before it (so
 #              127.0.0.1:5173 names 5173, and a date's year is a second number, which refuses). The walk event's
-#              reseeded and reseeded_port record them, the walk's lines above say so, and team-post
+#              reseeded and reseeded_port record them, the walk's lines above say so, and team post
 #              then lets that walk's captures leave from that one port, until the walk stops; a
 #              later start needs a new word.
 # Refused, exit 1: a worker session, any task and any form (worker_refusal in bin/lib/team.sh), since
-# an image can leave the machine in a worker's team-post, and the Agent Chrome may show real data;
+# an image can leave the machine in a worker's team post, and the Agent Chrome may show real data;
 # the one exception is --capture, with or without --note-file, by a planner of the task while its
 # walk is on in its interview thread, by Daniel's decision (D1 of T216's report, 2026-11-04;
 # capture_refusal in bin/lib/team.sh), so that planner reads the page Daniel drives, and never

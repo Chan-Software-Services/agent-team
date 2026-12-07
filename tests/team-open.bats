@@ -29,7 +29,8 @@ slots = ["slots/proj/1", "slots/proj/2"]
 TOML
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
-  stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
 }
 
 # The events of one kind in the sandbox ledger, one compact object per line.
@@ -64,8 +65,8 @@ advance_origin() {
   [[ -d $worktree/.scratch/task ]]
   assert_equal "$(git -C "${worktree:?}" status --porcelain)" ""
 
-  assert_equal "$(stub_calls curl | wc -l)" "1"
-  assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1] | fromjson | .name')" \
+  assert_equal "$(thread_opens | wc -l)" "1"
+  assert_equal "$(thread_opens | jq -r .name)" \
     "T1 · proj · The team's own tooling"
   assert_equal "$(events conversation | jq -r .conversation.id)" "1563000000000000001"
   assert_equal "$(events opened | jq -c 'del(.ts, .v, .prev)')" "$(jq -cn --arg wt "$worktree" --arg sha "$base_sha" '{
@@ -139,7 +140,6 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   mkdir -p "$TEAM_HOME/tasks/T9" "$TEAM_HOME/tasks/T0"
   run_bin -0 --separate-stderr team-open proj feature feat first "First"
   assert_equal "$(jq -r '"\(.task) \(.branch) \(.worktree)"' <<<"$output")" "T10 feat/T10-first $slots/1"
-  stub_reply curl '{"id":"1563000000000000002"}'
   run_bin -0 --separate-stderr team-open proj small chore second "Second"
   assert_equal "$(jq -r '"\(.task) \(.branch) \(.worktree) \(.thread)"' <<<"$output")" \
     "T11 chore/T11-second $slots/2 1563000000000000002"
@@ -242,7 +242,7 @@ TOML
   run_bin -1 team-open --task T5 proj feature feat one "One"
   assert_contains "$output" "T5 is already open"
   assert_equal "$(events opened | wc -l)" "1"
-  assert_equal "$(stub_calls curl | wc -l)" "1"
+  assert_equal "$(thread_opens | wc -l)" "1"
   assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "2"
 }
 
@@ -272,7 +272,7 @@ TOML
 @test "a broken registry is refused" {
   echo 'junk = [' >>"$TEAM_HOME/projects.toml"
   run_bin -1 team-open proj feature feat slug "Title"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(thread_opens)" ""
   [[ ! -e $TEAM_HOME/tasks/T1 ]]
 }
 
@@ -352,9 +352,8 @@ TOML
 
   # A half-open task is finished in the slot holding its branch.
   git -C "${primary:?}" worktree remove "$slots/1"
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open proj feature feat flaky "Flaky"
-  stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -0 --separate-stderr team-open --task T3 proj feature feat flaky "Flaky"
   assert_equal "$(jq -r .worktree <<<"$output")" "$other/proj/1"
 }
@@ -424,11 +423,10 @@ TOML
   git -C "${primary:?}" worktree add -q "$slots/1" -b feat/T3-busy origin/main
   git -C "${primary:?}" worktree add -q "$slots/2" -b feat/T4-busy origin/main
   local made=$primary/.claude/worktrees
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open proj feature feat flaky "Flaky"
   assert_contains "$stderr" "T1 is half open in $made/1; finish it with: team-open --task T1 proj feature feat flaky Flaky"
   # Another task takes the next number meanwhile.
-  stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -0 --separate-stderr team-open proj feature feat other "Other"
   assert_equal "$(jq -r '"\(.task) \(.worktree)"' <<<"$output")" "T2 $made/2"
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky"
@@ -454,13 +452,13 @@ TOML
   run git -C "${primary:?}" branch --list 'feat/T1-leak'
   assert_equal "$output" ""
   [[ ! -e $TEAM_HOME/tasks/T1 ]]
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(thread_opens)" ""
 }
 
 @test "re-running with --task after the thread failed finishes the task in the same slot" {
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open proj feature feat flaky "Flaky Discord"
-  assert_contains "$stderr" "Discord did not return a thread id"
+  assert_contains "$stderr" "door-discord could not do the opening of T1's thread: Discord refused POST channels/1562486564871995482/threads (403 Forbidden): Missing Access"
   assert_contains "$stderr" "T1 is half open in $slots/1; finish it with: team-open --task T1 proj feature feat flaky Flaky\\ Discord"
   assert_equal "$(git -C "${slots:?}/1" rev-parse --abbrev-ref HEAD)" "feat/T1-flaky"
   echo "# T1: edited before the retry" >"$TEAM_HOME/tasks/T1/plan.md"
@@ -468,19 +466,18 @@ TOML
   local start
   start=$(git -C "${slots:?}/1" rev-parse HEAD)
 
-  stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky Discord"
-  assert_equal "$(jq -r '"\(.worktree) \(.thread) \(.base_sha)"' <<<"$output")" "$slots/1 1563000000000000009 $start"
+  assert_equal "$(jq -r '"\(.worktree) \(.thread) \(.base_sha)"' <<<"$output")" "$slots/1 1563000000000000001 $start"
   assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "2"
   [[ ! -e $slots/2 ]]
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "# T1: edited before the retry"
-  assert_equal "$(stub_calls curl | wc -l)" "2"
+  assert_equal "$(thread_opens | wc -l)" "2"
   assert_equal "$(events conversation | wc -l)" "1"
   assert_equal "$(events opened | jq -r '"\(.worktree) \(.base_sha)"')" "$slots/1 $start"
 }
 
 @test "a half-open task's slot whose .git file names another git directory is refused, and not taken" {
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 team-open proj feature feat flaky "Flaky"
   local slot=$slots/1 gitdir
   gitdir=$(sed -n 's/^gitdir: //p' "$slot/.git")
@@ -489,14 +486,13 @@ TOML
   [[ -e $BATS_TEST_TMPDIR/marker ]]
   rm "$BATS_TEST_TMPDIR/marker"
 
-  stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -1 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky"
   local why="$slot/.git names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $gitdir; restore it by hand"
   why+=" once you know why it changed: move it aside and write the one line \"gitdir: $gitdir\" to $slot/.git"
   assert_contains "$stderr" "team-open: $why, so team-open does not take it"
   [[ ! -e $BATS_TEST_TMPDIR/marker ]]
   assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "2"
-  assert_equal "$(stub_calls curl | wc -l)" "1"
+  assert_equal "$(thread_opens | wc -l)" "1"
   assert_equal "$(events opened)" ""
 }
 
@@ -564,11 +560,15 @@ LEDGER
   cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-22T02:00:00Z","task":"T2","event":"opened","project":"proj","path":"small","type":"fix","title":"Local","branch":"fix/T2-local","base":"main","base_sha":"abc1234","worktree":"/w/2"}
 LEDGER
-  # Origin goes away while the thread is made, after the base was fetched.
-  cat >"$STUB_FIXTURES/curl.sh" <<FIXTURE
-mv "$BATS_TEST_TMPDIR/origin/proj.git" "$BATS_TEST_TMPDIR/origin/gone.git" 2>/dev/null || true
-cat "\$STUB_FIXTURES/curl.out"
-FIXTURE
+  # Origin goes away while the thread is made, after the base was fetched: team conversation open
+  # moves it first.
+  cat >"$BATS_TEST_TMPDIR/team-cli" <<SH
+#!/usr/bin/env bash
+[[ \$1 != conversation ]] || mv "$BATS_TEST_TMPDIR/origin/proj.git" "$BATS_TEST_TMPDIR/origin/gone.git" 2>/dev/null || true
+exec "$TEAM_CLI" "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/team-cli"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/team-cli
   run_bin -0 --separate-stderr team-open proj feature feat new "New"
   assert_equal "$(jq -r .task <<<"$output")" "T3"
   assert_contains "$stderr" "team-open: cannot read the other tasks' branches from origin; their local branches are shown"
@@ -579,7 +579,7 @@ FIXTURE
 @test "the Discord token never reaches the output" {
   run_bin -0 team-open proj feature feat secret "Secret"
   [[ $output != *"$FAKE_DISCORD_TOKEN"* ]]
-  stub_reply curl '' 22
+  thread_refused
   run_bin -1 team-open proj feature feat secret-two "Secret"
   [[ $output != *"$FAKE_DISCORD_TOKEN"* ]]
 }
@@ -620,7 +620,7 @@ holding() {
   [[ ! -e $TEAM_HOME/tasks/T1 && ! -e $slots/1 && ! -e $primary/.claude/worktrees ]]
   assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "1"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(thread_opens)" ""
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
   # --task is refused the same way, before its task directory is made.
   run_bin -75 --separate-stderr team-open --task T5 proj feature feat crowded "Crowded"
@@ -663,15 +663,14 @@ holding() {
 }
 
 @test "finishing a half-open task asks for no room" {
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 team-open proj feature feat flaky "Flaky"
   # At level none, a room check would refuse; none runs, so team-capacity keeps no state at all.
   # The test's teamd serve, whose instance lock is there too, is stopped first, and the next append
-  # starts another, whose lock is the one name left.
+  # starts another, whose lock is the one name left; the door's token and log stay.
   teamd_test_stop
-  rm -rf "${HOME:?}/.local/state/agent-team"
+  find "${HOME:?}/.local/state/agent-team" -mindepth 1 -maxdepth 1 ! -name doors ! -name door-discord -exec rm -rf {} +
   jq -cn '{ts: (now | floor | todate), mode: "manual", level: "none", by: "Daniel", machine: "home-pc"}' >>"$TEAM_HOME/level.jsonl"
-  stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky"
   assert_equal "$(jq -r '"\(.task) \(.worktree)"' <<<"$output")" "T1 $slots/1"
   assert_equal "$(state_but_teamd)" ""
@@ -790,7 +789,7 @@ queued_item() {
 nothing_taken() {
   [[ -z $(find "$TEAM_HOME/tasks" -mindepth 1 -maxdepth 1 -name 'T*') ]]
   assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "1"
-  assert_equal "$(stub_calls curl | wc -l)" "0"
+  assert_equal "$(thread_opens | wc -l)" "0"
   assert_equal "$(wc -c <"$TEAM_HOME/ledger.jsonl")" "0"
 }
 
@@ -822,7 +821,6 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
     "feature feat/T1-queue-priority-and-diagnosis-of-the the summary of queue-priority-and-diagnosis-of-the-setup.md"
   # A "-" as the 41st character cuts at 40, keeping the whole word before it.
   queued_item queue-priority-and-diagnosis-of-the-abcd-ef.md "Large" "project: proj" "priority: 2" "size: L"
-  stub_reply curl '{"id":"1563000000000000002"}'
   run_bin -0 --separate-stderr team-open --queued queue-priority-and-diagnosis-of-the-abcd-ef.md
   assert_equal "$(jq -r '[.path, .branch, .title] | join(" ")' <<<"$output")" \
     "feature feat/T2-queue-priority-and-diagnosis-of-the-abcd Large"
@@ -836,7 +834,6 @@ From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-th
     "T13 bug fix/T13-own-slug Its own title E40/F01/S02"
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/given.md")" "opened: T13"
   queued_item short.md "Short" "project: proj" "priority: 2" "size: M"
-  stub_reply curl '{"id":"1563000000000000002"}'
   run_bin -0 --separate-stderr team-open --queued short.md --task T14 --story E40/F01/S02
   assert_equal "$(jq -r '[.task, .path, .branch, .story] | join(" ")' <<<"$output")" "T14 feature feat/T14-short E40/F01/S02"
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/short.md")" "opened: T14"
@@ -872,7 +869,6 @@ TOML
   run_bin -0 --separate-stderr team-open --queued review-notes-tool.md
   assert_equal "$(grep -l '^opened:' "$TEAM_HOME"/tasks/queued/*.md)" "$TEAM_HOME/tasks/queued/review-notes-tool.md"
 
-  stub_reply curl '{"id":"1563000000000000002"}'
   run_bin -0 --separate-stderr team-open --queued proj-t1-review-notes.md
   assert_equal "$(jq -r .task <<<"$output")" "T2"
   assert_contains "$stderr" "team-open: took proj-t1-review-notes.md for T2
@@ -914,7 +910,7 @@ From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-
   assert_equal "$stderr" "team-open: opened.md is opened by T4, which builds it"
   [[ -z $(find "$TEAM_HOME/tasks" -mindepth 1 -maxdepth 1 -name 'T*') ]]
   assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "1"
-  assert_equal "$(stub_calls curl | wc -l)" "0"
+  assert_equal "$(thread_opens | wc -l)" "0"
   cmp "$BATS_TEST_TMPDIR/t4.jsonl" "$TEAM_HOME/ledger.jsonl"
   assert_equal "$(grep -c '^opened:' "$TEAM_HOME/tasks/queued/ready.md")" "0"
 }
@@ -1021,14 +1017,13 @@ From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-
 
 @test "a --queued open that fails after the slot is taken names the command that finishes it, --queued kept, and that command links the item" {
   queued_item half-open.md "Half open" "project: proj" "priority: 2" "size: S"
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open --queued half-open.md
   assert_contains "$stderr" "T1 is half open in $slots/1; finish it with: team-open --task T1 --queued half-open.md proj small fix half-open Half\\ open"
   assert_equal "$(grep -c '^opened:' "$TEAM_HOME/tasks/queued/half-open.md" || true)" 0
 
   local finish
   finish=$(sed -n 's/^team-open: T1 is half open in .*; finish it with: //p' <<<"$stderr")
-  stub_reply curl '{"id":"1563000000000000009"}'
   eval "run_bin -0 --separate-stderr $finish"
   assert_equal "$(jq -r '[.task, .worktree] | join(" ")' <<<"$output")" "T1 $slots/1"
   assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/half-open.md")" "opened: T1"
@@ -1056,8 +1051,8 @@ TOPIC_THREAD=1571000000000000001
 TOPIC_OTHER=1571000000000000002
 
 # The fake Discord of a topic's open: GET channels/<c>/messages/<m> answers
-# $DISCORD_DIR/<c>-<m>.json, GET channels/<c> answers $DISCORD_DIR/channel-<c>.json, a POST of a
-# thread answers a new id; anything else fails as curl -f does on a 404: topic_discord
+# $DISCORD_DIR/<c>-<m>.json, GET channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else
+# fails as curl -f does on a 404: topic_discord
 topic_discord() {
   export TEAM_ASSISTANT_CHANNEL=$TOPIC_ASSISTANT DISCORD_DIR=$BATS_TEST_TMPDIR/discord
   mkdir -p "$DISCORD_DIR"
@@ -1065,9 +1060,7 @@ topic_discord() {
     >"$HOME/.claude/channels/discord/access.json"
   stub_script curl <<'STUB'
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/[0-9]+/threads$ ]]; then
-  echo '{"id": "1563000000000000001"}'
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
   -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
   cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
 elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
@@ -1133,9 +1126,11 @@ topic_open_logged() {
     message: $m, channel: $c}')"
   assert_equal "$(events opened | jq -c '{path, type, message, channel}')" \
     "{\"path\":\"topic\",\"type\":\"research\",\"message\":{\"door\":\"discord\",\"id\":\"$word\"},\"channel\":{\"door\":\"discord\",\"id\":\"$TOPIC_THREAD\"}}"
-  # No thread: no POST to Discord, no thread event, and team-open's plan left to team-topic open.
+  # No thread: no thread opened or POST to Discord, no thread event, and team-open's plan left to
+  # team-topic open.
   assert_equal "$(events conversation)" ""
-  [[ $(stub_calls curl) != *POST* && $(stub_calls curl) != *"/threads\""* ]]
+  assert_equal "$(thread_opens)" ""
+  [[ $(stub_calls curl) != *POST* ]]
   [[ ! -e $TEAM_HOME/tasks/T1/plan.md ]]
   # The word is read from Discord: the thread's parent, then the message in it.
   assert_equal "$(stub_calls curl | jq -r '.[-1]')" \

@@ -43,7 +43,8 @@ if [[ -f $DISCORD_DIR/at-poll.$n ]]; then source "$DISCORD_DIR/at-poll.$n"; fi
 EOF
 }
 
-# The fake Discord API: POST channels/<c>/threads opens thread $THREAD; GET users/@me answers the
+# The fake Discord API of wait and history (an open goes through the door to the stub Discord, in a
+# test that calls discord_stub): GET users/@me answers the
 # bot, $BOT; GET channels/<c>/messages?limit=100 answers the newest 100 of $DISCORD_DIR/<c>.jsonl,
 # with after=<id> the oldest 100 after it and with before=<id> the newest 100 before it, newest
 # first each way, as Discord does. $DISCORD_DIR/fail makes the next calls fail, one line each: 429
@@ -91,9 +92,7 @@ if [[ -n $status && $status != ok ]]; then
   exit 22
 fi
 [[ -z $headers ]] || printf 'HTTP/2 200\r\n\r\n' >"$headers"
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/threads$ ]]; then
-  echo "{\"id\":\"$THREAD\",\"parent_id\":\"${BASH_REMATCH[1]}\"}"
-elif [[ $url == https://discord.com/api/v10/users/@me ]]; then
+if [[ $url == https://discord.com/api/v10/users/@me ]]; then
   echo "{\"id\":\"$BOT\",\"bot\":true}"
 elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages\?((after|before)=([0-9]+)&)?limit=100$ ]]; then
   jq -sc --arg dir "${BASH_REMATCH[3]}" --arg from "${BASH_REMATCH[4]}" '
@@ -108,6 +107,11 @@ else
   exit 22
 fi
 EOF
+}
+
+# The stub Discord's thread opens, one JSON line each, for a test that called discord_stub: opens
+opens() {
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] || jq -c 'select(.method == "POST" and (.path | endswith("/threads")))' "$DISCORD_STUB_DIR/calls.jsonl"
 }
 
 # Message <id> by <author> saying <text>, posted in the interview thread now; a bot's when the
@@ -238,23 +242,23 @@ reads() {
 }
 
 @test "the interview thread opens under the interview channel, is logged once, is listed in waiting.md, and leaves the task's thread as it was" {
+  discord_stub
+  local opened=1561000000000001001
   run_bin -0 --separate-stderr team-thread T7 --interview
-  assert_equal "$output" "$THREAD"
-  assert_equal "$(stub_calls curl | wc -l)" "1"
-  assert_contains "$(stub_calls curl)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""
-  assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1]')" \
-    '{"name":"T7 · conventioner · Sign-in limits","type":11,"auto_archive_duration":1440}'
+  assert_equal "$output" "$opened"
+  assert_equal "$(opens)" \
+    "{\"method\":\"POST\",\"path\":\"channels/$INTERVIEW/threads\",\"authorized\":true,\"body\":{\"name\":\"T7 · conventioner · Sign-in limits\",\"type\":11,\"auto_archive_duration\":1440}}"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
-    "{\"task\":\"T7\",\"event\":\"interview-conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"$THREAD\"}}"
+    "{\"task\":\"T7\",\"event\":\"interview-conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"$opened\"}}"
   # waiting.md lists the interview by the end of the command.
-  assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 Sign-in limits: interview under way <#$THREAD>"
+  assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 Sign-in limits: interview under way <#$opened>"
 
   run_bin -0 team-thread T7 --interview
-  assert_equal "$output" "$THREAD"
-  assert_equal "$(stub_calls curl | wc -l)" "1"
+  assert_equal "$output" "$opened"
+  assert_equal "$(opens | wc -l)" "1"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "3"
 
-  # The task's own thread is still the one team-thread, team-post and team-brief find.
+  # The task's own thread is still the one team-thread, team post and team-brief find.
   run_bin -0 team-thread T7 conventioner "Sign-in limits"
   assert_equal "$output" "2222"
 }
@@ -283,16 +287,14 @@ content-scan checks: arguments, input, secrets, owner; refused at owner:name."
 @test "a topic's thread opens under the topic channel, every other task's under the interview channel" {
   topic_opened
   export TEAM_TOPIC_CHANNEL=6666
+  discord_stub
   run_bin -0 --separate-stderr team-thread T9 --interview
-  assert_equal "$output" "$THREAD"
-  assert_contains "$(stub_calls curl)" "\"https://discord.com/api/v10/channels/6666/threads\""
-  [[ $(stub_calls curl) != *"channels/$INTERVIEW/"* ]]
-  assert_equal "$(stub_calls curl | jq -r 'index("-d") as $i | .[$i + 1] | fromjson | .name')" \
-    "T9 · agent-team · Release checklist"
+  assert_equal "$output" "1561000000000001001"
+  assert_equal "$(opens | jq -r '.path + " " + .body.name')" "channels/6666/threads T9 · agent-team · Release checklist"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
-    "{\"task\":\"T9\",\"event\":\"interview-conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"$THREAD\"}}"
+    '{"task":"T9","event":"interview-conversation","conversation":{"door":"discord","id":"1561000000000001001"}}'
   run_bin -0 --separate-stderr team-thread T7 --interview
-  assert_contains "$(stub_calls curl | tail -n 1)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""
+  assert_equal "$(opens | tail -n 1 | jq -r .path)" "channels/$INTERVIEW/threads"
   run_bin -0 team-log --check
 }
 
@@ -301,14 +303,13 @@ content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   local topic
   topic=$(sed -n 's/^topic=//p' "$REPO_ROOT/bin/lib/discord-channels")
   [[ $topic =~ ^[0-9]+$ ]]
+  discord_stub
   run_bin -0 --separate-stderr team-thread T9 --interview
-  assert_contains "$(stub_calls curl)" "\"https://discord.com/api/v10/channels/$topic/threads\""
-  [[ $(stub_calls curl) != *"channels/$INTERVIEW/"* ]]
+  assert_equal "$(opens | jq -r .path)" "channels/$topic/threads"
   sed -i '$d' "$TEAM_HOME/ledger.jsonl"
-  : >"$STUB_CALLS/curl.log"
   TEAM_TOPIC_CHANNEL='' run_bin -1 team-thread T9 --interview
   assert_equal "$output" "team-thread: no topic channel is set: TEAM_TOPIC_CHANNEL is empty, and the topic line of bin/lib/discord-channels names the channel a topic's thread opens under"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(opens | wc -l)" 1
 }
 
 @test "with no interview channel set, nothing opens or waits, and the fix is named" {

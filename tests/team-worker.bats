@@ -2671,7 +2671,7 @@ skills_only_kit() {
     for command in "sudo -n true" "claude --bg --name x go" "$HOME/.local/bin/claude agents" \
       "docker --context default volume prune" "op read op://agent-team/discord-bot-env/.env" "cat /proc/1234/environ" \
       "git config --unset core.hooksPath" "git -c core.hooksPath=/dev/null commit -m x" "$bin/team-run-approved T7 fix" \
-      "$bin/team-ask T7 sign-in --file q.md" "cat ~/.claude/channels/discord/.env" "$bin/team-post --coordinator --file q.md"; do
+      "$bin/team-ask T7 sign-in --file q.md" "cat ~/.claude/channels/discord/.env" "$bin/team post --coordinator --file q.md"; do
       denied_in "$settings" "$command" || { echo "$role allows: $command" >&2; return 1; }
     done
   done
@@ -2698,19 +2698,19 @@ allowed_in() {
     assert_equal "$(jq -r .env.AGENT_TEAM_TASK "$TEAM_HOME/tasks/T7/settings.$role.proj.json")" T7
   done
   settings=$TEAM_HOME/tasks/T7/settings.planner.proj.json
-  # --attach after --file needs no rule of its own; team-post holds what it may send.
-  for command in "$bin/team-post T7 --thread interview --file $HOME/w/.scratch/task/q1.md" \
-    "$bin/team-post T7 --thread interview --file $HOME/w/.scratch/task/q1.md --attach $HOME/w/.scratch/task/shots/1.png --attach $HOME/w/.scratch/task/shots/2.png" \
-    "$bin/team-post T7 --thread interview --retract 1564000000000000001" \
+  # --attach after --file needs no rule of its own; team post holds what it may send.
+  for command in "$bin/team post --interview T7 --file $HOME/w/.scratch/task/q1.md" \
+    "$bin/team post --interview T7 --file $HOME/w/.scratch/task/q1.md --attach $HOME/w/.scratch/task/shots/1.png --attach $HOME/w/.scratch/task/shots/2.png" \
+    "$bin/team post --interview T7 --retract 1564000000000000001" \
     "$bin/team-thread wait T7" "$bin/team-thread wait T7 --after 1564000000000000001" \
     "$bin/team-ui T7 --capture" "$bin/team-ui T7 --capture --note-file $HOME/w/.scratch/task/note-1.md"; do
     allowed_in "$settings" "$command" || { echo "planner may not: $command" >&2; return 1; }
   done
-  for command in "$bin/team-post T17 --thread interview --file q.md" "$bin/team-post T7 --file q.md" \
-    "$bin/team-post T17 --thread interview --retract 1" "$bin/team-post T7 --retract 1" \
-    "$bin/team-post T7 --thread task --retract 1" "$bin/team-post T17 --thread interview --file q.md --attach a.png" \
-    "$bin/team-post T7 --file q.md --attach a.png" "$bin/team-post --coordinator --file q.md --attach a.png" \
-    "$bin/team-thread wait T17" "$bin/team-thread wait T7; $bin/team-post --coordinator --file q.md" \
+  for command in "$bin/team post --interview T17 --file q.md" "$bin/team post T7 --file q.md" \
+    "$bin/team post --interview T17 --retract 1" "$bin/team post T7 --retract 1" \
+    "$bin/team post T7 --retract 1" "$bin/team post --interview T17 --file q.md --attach a.png" \
+    "$bin/team post T7 --file q.md --attach a.png" "$bin/team post --coordinator --file q.md --attach a.png" \
+    "$bin/team-thread wait T17" "$bin/team-thread wait T7; $bin/team post --coordinator --file q.md" \
     "$bin/team-ui T17 --capture" "$bin/team-ui T17 --capture --note-file n" "$bin/team-ui T7 --walk start" \
     "$bin/team-ui T7 --walk stop" "$bin/team-ui T7 --attach a.png" "$bin/team-ui T7 --attach a.png --capture" \
     "$HOME/agent-team/bin/team-ui T7 --capture"; do
@@ -4180,9 +4180,9 @@ open_topic() {
   local settings=$TEAM_HOME/tasks/T7/settings.topic.proj.json rule code=$REPO_ROOT
   assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$settings")" topic
   assert_equal "$(jq -r .env.AGENT_TEAM_TASK "$settings")" T7
-  assert_equal "$(jq -r '.permissions.allow[] | select(test("team-(post|thread)"))' "$settings")" \
-    "Bash($code/bin/team-post T7 --thread interview --file *)
-Bash($code/bin/team-post T7 --thread interview --retract *)
+  assert_equal "$(jq -r '.permissions.allow[] | select(test("team( post|-thread)"))' "$settings")" \
+    "Bash($code/bin/team post --interview T7 --file *)
+Bash($code/bin/team post --interview T7 --retract *)
 Bash($code/bin/team-thread wait T7)
 Bash($code/bin/team-thread wait T7 --after *)
 Bash($code/bin/team-thread history T7)"
@@ -4191,7 +4191,7 @@ Bash($code/bin/team-thread history T7)"
   # A topic reports nothing, so it has no team server.
   assert_equal "$(jq -c '.mcpServers | has("team")' "$TEAM_HOME/tasks/T7/mcp.topic.proj.json")" false
   # The planner's denials of #coordinator and the task's thread, the worker settings' first.
-  for rule in 'Bash(team-post --coordinator*)' 'Bash(*/bin/team-post * --thread task*)' 'Bash(gh pr merge*)'; do
+  for rule in 'Bash(team post --coordinator*)' 'Bash(*/bin/team post T*)' 'Bash(gh pr merge*)'; do
     jq -e --arg r "$rule" '.permissions.deny | index($r)' "$settings" >/dev/null || { echo "no deny rule $rule" >&2; return 1; }
   done
   # The writes a read-only session never makes, bare and by a path.

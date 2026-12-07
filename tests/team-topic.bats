@@ -43,16 +43,16 @@ TOML
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT TEAM_INTERVIEW_CHANNEL=$TOPICS DISCORD_DIR=$BATS_TEST_TMPDIR/discord
   export TEAM_TOPIC_CHANNEL=$TOPICS
   mkdir -p "$DISCORD_DIR"
+  # The topic's thread opens through the door on the stub Discord, as 1563000000000000001.
+  discord_stub 1563000000000000001
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
-  # The fake Discord: GET channels/<c>/messages/<m> answers $DISCORD_DIR/<c>-<m>.json, GET
-  # channels/<c> answers $DISCORD_DIR/channel-<c>.json, a POST of a thread answers a new id;
-  # anything else fails as curl -f does on a 404.
+  # The fake Discord of the scripts' own reads: GET channels/<c>/messages/<m> answers
+  # $DISCORD_DIR/<c>-<m>.json, GET channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else
+  # fails as curl -f does on a 404.
   stub_script curl <<'STUB'
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/[0-9]+/threads$ ]]; then
-  echo '{"id": "1563000000000000001"}'
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
   -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
   cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
 elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
@@ -109,9 +109,9 @@ taken_state() {
   git -C "${primary:?}" worktree list --porcelain
 }
 
-# The thread POSTs the fake Discord took.
+# The paths of the thread opens the stub Discord took.
 thread_posts() {
-  stub_calls curl | jq -r 'select(any(.[]; . == "POST")) | .[-1]'
+  jq -r 'select(.method == "POST" and (.path | endswith("/threads"))) | .path' "$DISCORD_STUB_DIR/calls.jsonl" 2>/dev/null || true
 }
 
 @test "the assistant opens a topic: its task, its thread under the topic channel, its plan, its brief and its session" {
@@ -127,8 +127,8 @@ thread_posts() {
       title: "The release checklist", branch: "research/T1-release-checklist", message: {door: "discord", id: $m}, channel: {door: "discord", id: $c}}')"
   assert_equal "$(events conversation)" ""
   assert_equal "$(events interview-conversation | jq -r .conversation.id)" "1563000000000000001"
-  assert_equal "$(thread_posts)" "https://discord.com/api/v10/channels/$TOPICS/threads"
-  assert_equal "$(stub_calls curl | jq -r 'select(any(.[]; . == "POST")) | index("-d") as $i | .[$i + 1] | fromjson | .name')" \
+  assert_equal "$(thread_posts)" "channels/$TOPICS/threads"
+  assert_equal "$(jq -r 'select(.method == "POST") | .body.name' "$DISCORD_STUB_DIR/calls.jsonl")" \
     "T1 · proj · The release checklist"
   assert_equal "$(events launch | jq -c '{role, session, worktree, brief, category}')" \
     "$(jq -cn --arg wt "$slots/1" '{role: "topic", session: "4f2a9c1e", worktree: $wt, brief: "brief", category: "topic"}')"
@@ -154,7 +154,7 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   # The brief says how the session opens the thread, posts and waits: roles/topic.md only tells a
   # compacted session to keep its commands.
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "what you understood the topic to be, in a few lines, and what you will read first"
-  assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-post T1 --thread interview --file .scratch/task/posts/001.md"
+  assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team post --interview T1 --file .scratch/task/posts/001.md"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "/team-thread wait T1\`, run with Bash \`run_in_background\`"
   assert_contains "$(cat "$TEAM_HOME/tasks/T1/brief.md")" "each post is its own file in \`.scratch/task/posts/\`"
   assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "--bg") | [.[-2], .[-1]] | join(" ")')" \
@@ -172,7 +172,7 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
   assert_equal "$(events opened | jq -r .project)" "agent-team"
   daniel=$(word "$ASSISTANT")
   run_bin -0 --separate-stderr team-topic open --daniel "$daniel" --channel "$ASSISTANT" --about "$about" playbooks "Playbooks"
-  assert_equal "$output" "T2 topic open in <#1563000000000000001>: session 4f2a9c1e"
+  assert_equal "$output" "T2 topic open in <#1563000000000000002>: session 4f2a9c1e"
 }
 
 @test "a worker session is refused in every form but --help, and a malformed line is a usage error" {

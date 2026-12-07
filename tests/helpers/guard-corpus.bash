@@ -23,11 +23,11 @@ GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-
 GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-details unreadable-lease no-lease-branch lost)
 # The guards that are no hook entry but a command the posting scripts run, whose cases the runner
 # runs through the case's own command (injection_plan), and the posting scripts whose cases it
-# holds, each of which needs a case its scanner refuses and one it passes; tests/repo.bats holds
+# holds (team post, bin/team's verb, among them), each of which needs a case its scanner refuses and one it passes; tests/repo.bats holds
 # every other posting script to the scan.
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
-GUARD_SCANNED=(team-post team-ask team-review-comment team-inbox team-thread team-assistant)
+GUARD_SCANNED=("team post" team-ask team-review-comment team-inbox team-thread team-assistant)
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -48,9 +48,11 @@ PR_URL=https://github.com/Chan-Software-Services/agent-team/pull/5
 # task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
 # directory in the team home, the read session's directory and its log directory; the assistant's channel and a thread of it in its
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
-# channels/<id>, which the Discord guard reads at every call), as it answers each message post and
-# thread open (POST channels/<id>/messages, .../threads and .../messages/<id>/threads) with a new
-# id, failing to connect for any other call; T12 open in the ledger in that worktree, with its
+# channels/<id>, which the Discord guard reads at every call), as it answers each message post a
+# script makes with the bot token (POST channels/<id>/messages) with a new id, failing to connect
+# for any other call; the stub Discord and the door (discord_stub), through which team post and
+# each conversation open go, and TEAM_GUARD_REPORT exported to the report file run_hook and
+# run_command read, so the teamd the first call starts runs the content scan with it; T12 open in the ledger in that worktree, with its
 # thread and interview thread, and the owner's chat id in the Discord plugin's allowFrom, so the
 # posting scripts post; #coordinator's guild kept in inbox.json, so a post of the waiting list
 # reads no channel; the worktree a git checkout, so a review in its task directory is one
@@ -99,13 +101,15 @@ if [[ \$url == https://discord.com/api/v10/channels/+([0-9]) ]] &&
   jq -e --arg id "\${url##*/}" '.[\$id]' "$BATS_TEST_TMPDIR/channels.json"; then
   exit 0
 fi
-if [[ " \$* " == *" -X POST "* && \$url == https://discord.com/api/v10/channels/+([0-9])/@(messages|threads|messages/+([0-9])/threads) ]]; then
+if [[ " \$* " == *" -X POST "* && \$url == https://discord.com/api/v10/channels/+([0-9])/messages ]]; then
   printf '{"id": "%d", "type": 11}\n' "\$((1570000000000001000 + \$(wc -l <"\$STUB_CALLS/curl.log")))"
   exit 0
 fi
 echo "curl: (7) Failed to connect to discord.com port 443 after 0 ms: Could not connect to server" >&2
 exit 7
 EOF
+  discord_stub
+  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
   guard_scan_values
   guard_texts
 }

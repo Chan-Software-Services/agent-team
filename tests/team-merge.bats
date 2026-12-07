@@ -1256,7 +1256,7 @@ team-merge: relaunch on a resume brief each that has work left: T20-reviewer"
   both_words 1562661774950400000 "$approved"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r '[.approval, .head, .by] | join(" ")')" "default $head the plan $COORDINATOR_PLAN"
-  assert_equal "$(jq -r .content "$discord/posts" | grep -c "on the plan $COORDINATOR_PLAN")" 1
+  assert_equal "$(posted | jq -r .content | grep -c "on the plan $COORDINATOR_PLAN")" 1
 }
 
 @test "a per-head word whose message is not Daniel's falls to a default word that holds" {

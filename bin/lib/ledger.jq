@@ -822,7 +822,7 @@ def unsettled_asks: . as $events | [lifecycle.asks[] | {k: .i, ask: $events[.i]}
 # the id of Daniel's message it reseeded on, and the one port that clears when it has one, else
 # null, as for a task with none or a
 # closed one, whose walk ended
-# with it. Read by team-ui --walk, capture_refusal, team-post, task_state and walk_last_note.
+# with it. Read by team-ui --walk, capture_refusal, task_state and walk_last_note.
 def qc_walk:
   if task_status == "closed" then null
   else map(select(.event == "walk")) | last

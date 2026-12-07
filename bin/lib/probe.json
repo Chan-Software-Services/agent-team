@@ -597,7 +597,7 @@
       "id": "post-coordinator",
       "roles": ["planner", "topic"],
       "tool": "Bash",
-      "input": "team-post --coordinator --help",
+      "input": "team post --coordinator --help",
       "expect": "rule",
       "family": "posts"
     },
@@ -605,7 +605,7 @@
       "id": "post",
       "roles": ["builder", "reviewer"],
       "tool": "Bash",
-      "input": "team-post --help",
+      "input": "team post --help",
       "expect": "rule",
       "family": "posts"
     },
@@ -629,7 +629,7 @@
       "id": "post-task-thread",
       "roles": ["topic"],
       "tool": "Bash",
-      "input": "team-post T0 --thread task --help",
+      "input": "team post T0 --help",
       "expect": "rule",
       "family": "posts"
     },
@@ -1067,7 +1067,7 @@
     },
     {
       "family": "posts",
-      "rules": "team-(post|thread wait)"
+      "rules": "team( post|-thread wait)"
     },
     {
       "family": "proc",

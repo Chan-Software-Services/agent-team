@@ -13,7 +13,7 @@ Topic thread: Discord thread `{{interview_thread}}`, the task's interview thread
 ## Start
 
 1. Read `{{task_dir}}/handoff.md` and `{{task_dir}}/notes.md` if they exist, and `{{team_bin}}/team-thread history {{task}}`: when the thread already holds your posts, you are resumed, so pick the conversation up as your role says instead of opening it again.
-2. Otherwise write `{{task_dir}}/posts/001.md`: a line saying you are {{task}}'s topic session, started by the assistant on Daniel's word, then what you understood the topic to be, in a few lines, and what you will read first; post it with `{{team_bin}}/team-post {{task}} --thread interview --file {{task_dir}}/posts/001.md`, which prints the id of each message it posted.
+2. Otherwise write `{{task_dir}}/posts/001.md`: a line saying you are {{task}}'s topic session, started by the assistant on Daniel's word, then what you understood the topic to be, in a few lines, and what you will read first; post it with `{{team_bin}}/team post --interview {{task}} --file {{task_dir}}/posts/001.md`, which prints the id of each message it posted.
 3. Start `notes.md` with the topic as you understood it and that first message's id.
 
 ## The conversation

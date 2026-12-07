@@ -318,7 +318,7 @@ guilds/$GUILD_ID/roles"
     {\"id\": \"700000000000000049\", \"type\": 0, \"allow\": \"0\", \"deny\": \"$(interview_bits 10 15 16 35 38)\"}]"
   run_bin -1 team-doctor
   assert_equal "$(line_of "$line")" "FAIL interview channel: the bot lacks Send Messages in Threads in the interview channel $INTERVIEW_ID; $give Send Messages in Threads in the interview channel's permissions"
-  # Attach Files is bit 15, for team-post --attach, as the channel's overwrites may deny it alone.
+  # Attach Files is bit 15, for team post --attach, as the channel's overwrites may deny it alone.
   interview_server "$(interview_bits 10 16 35 38)" '[]'
   run_bin -1 team-doctor
   assert_equal "$(line_of "$line")" "FAIL interview channel: the bot lacks Attach Files in the interview channel $INTERVIEW_ID; $give Attach Files in the interview channel's permissions"

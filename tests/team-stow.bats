@@ -46,6 +46,8 @@ TOML
   printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
   team_origin=$(hold_lease home-pc)
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
   docker_stub "$HOME/slots/home/1"
   capacity_room $((16 * 1024 * 1024 * 1024))
 

@@ -63,16 +63,16 @@
 # of {id, kind, from, to, sent, answered (its time, or null), task (the answer's, else the
 # send's, or null)}. It reads handoffs.jsonl alone and never writes.
 #
-# thread, the assistant's alone, opens a public thread under #assistant (POST
-# channels/<ASSISTANT_CHANNEL>/threads, type 11), or from Daniel's message <message id> there
-# (POST channels/<ASSISTANT_CHANNEL>/messages/<id>/threads), named <title> cut at 100
-# characters, with auto_archive_duration 1440 (THREAD_ARCHIVE_MINUTES in bin/lib/threads.sh), so a
-# quiet one leaves the channel list after a day; adds its id to the thread list,
-# ~/.local/state/agent-team/assistant-threads, and prints it. Before that call the title as sent
-# passes the outbound content scan (bin/lib/content-scan --what team-assistant, on no task), in the
-# assistant's session its secrets check alone: a secret refuses it with exit 1, as does a scan that
-# cannot run or ends in any other way, its stderr then the last thing printed (the checks line
-# last whenever the scanner decides), and no thread opens. send and answer are not scanned: they
+# thread, the assistant's alone, opens a public thread under #assistant, or from Daniel's message
+# <message id> there, named <title> cut at 100 characters, through team conversation open
+# --assistant --name <title> [--from <message id>] (bin/team: teamd has door-discord open it, with
+# auto_archive_duration 1440, so a quiet one leaves the channel list after a day, and logs
+# nothing); adds its id to the thread list, ~/.local/state/agent-team/assistant-threads, and
+# prints it. Before that teamd passes the title as sent through the outbound content scan
+# (bin/lib/content-scan --what team-assistant, on no task): a secret, one of the owner's details
+# or a registered project's real-data marker refuses it with exit 1, as does a scan that cannot run
+# or ends in any other way, its stderr then the last thing printed (the checks line last whenever
+# the scanner decides), and no thread opens. send and answer are not scanned: they
 # write hand-offs into the team home, which are records the owner keeps, not posts.
 #
 # thread --close, the assistant's alone too, closes the topic of thread <thread id>, a thread
@@ -89,7 +89,8 @@
 # thread is archived already" when it is). A thread that is no topic of the assistant's (under
 # another channel, or opened by someone else, as a thread Daniel opened there), or that Discord
 # cannot read, is refused, recording nothing.
-# Exit codes: 0 done, 1 refused, 2 a malformed command line.
+# Exit codes: 0 done, 1 refused, 2 a malformed command line, 75 teamd or door-discord did not
+# answer thread's open.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/threads.sh
@@ -473,21 +474,11 @@ case $command in
     lease_check "opens no thread: the assistant on the holder does"
     [[ -n $ASSISTANT_CHANNEL ]] ||
       die "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so no thread can open under #assistant"
-    if [[ -n $from ]]; then
-      path=channels/$ASSISTANT_CHANNEL/messages/$from/threads
-      body=$(jq -cn --arg name "$title" '{name: $name[0:100], auto_archive_duration: $archive}' --argjson archive "$THREAD_ARCHIVE_MINUTES")
-    else
-      path=channels/$ASSISTANT_CHANNEL/threads
-      body=$(jq -cn --arg name "$title" '{name: $name[0:100], type: 11, auto_archive_duration: $archive}' --argjson archive "$THREAD_ARCHIVE_MINUTES")
-    fi
-    # The outbound content scan of the title as sent, before the call that opens the thread; on any
-    # exit but 0 its stderr (the checks line last whenever the scanner decides) is the refusal, and
-    # nothing follows it.
-    jq -j .name <<<"$body" | "$TEAM_LIB/content-scan" --what team-assistant || exit 1
-    reply=$(discord_api "$path" -X POST -H "Content-Type: application/json" -d "$body" 2>"$scratch/error") ||
-      die "Discord opened no thread under #assistant: $(grep -m 1 . "$scratch/error" || echo "no reason given")"
-    thread=$(jq -r 'select(type == "object") | .id // empty | tostring' <<<"$reply" 2>/dev/null) || thread=''
-    [[ $thread =~ $ID_RE ]] || die "Discord opened no thread under #assistant: its answer names no thread id"
+    opening=(conversation open --assistant --name "$title")
+    [[ -z $from ]] || opening+=(--from "$from")
+    # teamd's scan refusal or the door's failure is the last thing printed, and its exit is this one's.
+    thread=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" "${opening[@]}") || exit "$?"
+    [[ $thread =~ $ID_RE ]] || die "teamd opened no thread under #assistant: its answer names no thread id"
     assistant_thread_keep "$thread"
     echo "$thread"
     ;;

@@ -184,11 +184,11 @@ manual_task_numbers() {
   grep -qF '`team-brief T<n> planner-walk' "$intake"
   grep -qF -- '--reseeded <its message id>' "$intake"
   grep -qF '`walk-stale`' "$intake"
-  # The rule D2 changed: images only, a walk's planner only, under team-post's guards.
+  # The rule D2 changed: images only, a walk's planner only, under team post's guards.
   if grep -F "Nothing of a capture is posted to Discord, a walk's captures included" "$intake"; then return 1; fi
   grep -qF "You never post a capture." "$intake"
   grep -qF "A walk's planner, in its interview thread, posts only \`page.png\` and \`element.png\`" "$intake"
-  grep -qF 'under `team-post`'"'"'s guards' "$intake"
+  grep -qF 'under `team post`'"'"'s guards' "$intake"
   grep -qF '`planner-walk`' "$REPO_ROOT/roles/planner.md"
   grep -qF 'planner-walk' "$REPO_ROOT/bin/team-brief"
   grep -qF 'planner-walk' "$REPO_ROOT/bin/team-thread"
@@ -705,7 +705,7 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'goes without the image when `--graph` made none' <<<"$approve"
   grep -qF '`team-tickets T<n> --graph`' <<<"$build"
   grep -qF '`team-state` says `graph stale`' <<<"$build"
-  grep -qF '`team-post T<n> --file <text> --attach <png>`' <<<"$build"
+  grep -qF '`team post T<n> --file <text> --attach <png>`' <<<"$build"
 }
 
 @test "the manual says the two words: the rule, the merge with no ask, the refusal, the withdrawals and a failed post" {
@@ -716,7 +716,7 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them, naming those notes' <<<"$merge"
   grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>` (`merge-default-restored` gives it back);' <<<"$merge"
   grep -qF 'on a refusal of the default word, ask Daniel for the per-head word with `team-ask`, its text naming the PR'"'"'s URL, or approve a changed plan again as step 3 says;' <<<"$merge"
-  grep -qF 'after a merge on the default word, post with `team-post` the text of any post it says failed' <<<"$merge"
+  grep -qF 'after a merge on the default word, post with `team post` the text of any post it says failed' <<<"$merge"
   # The texts the manual quotes are the scripts' own.
   grep -qF '"merge on the default word: run team-merge' "$REPO_ROOT/bin/team-next"
   grep -qF '" | default word covers it"' "$REPO_ROOT/bin/lib/ledger.jq"

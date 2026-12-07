@@ -3,9 +3,11 @@
 # thread under the interview channel, or wait in that thread for Daniel's next messages, or print
 # the whole conversation in it, or archive the threads whose work is done.
 # Every task has a thread; bin/team-worker refuses to launch a worker for a task without it.
-# Each thread opens with auto_archive_duration 1440 (THREAD_ARCHIVE_MINUTES in bin/lib/threads.sh),
-# which Discord now reads only as how long a quiet thread stays in the channel list: it archives
-# no thread on idle time, so the team archives its own (archive, below).
+# The open forms and archive go through the team command's conversation verbs (bin/team: teamd has
+# door-discord open or archive the thread, and logs what it opens); wait, history and archive's
+# reading of Discord stay here. Each thread opens with auto_archive_duration 1440, which Discord
+# now reads only as how long a quiet thread stays in the channel list: it archives no thread on
+# idle time, so the team archives its own (archive, below).
 #
 # Usage: team-thread <task> <project> <title>
 #        team-thread T<n> --interview
@@ -13,12 +15,13 @@
 #        team-thread history T<n>
 #        team-thread archive [--all] [--dry-run]
 #   <task> <project> <title>  Opens the task's thread under #coordinator, named "T<n> · <project>
-#             · <title>", logs it as conversation and prints its id; one already logged is printed
-#             without calling Discord.
+#             · <title>" (team conversation open T<n> --name <name>), logs it as conversation and
+#             prints its id; one already logged is printed without calling Discord.
 #   --interview  Opens the open task's interview thread under the interview channel
 #             (the interview line of bin/lib/discord-channels), a topic task's (opened with the path topic)
-#             under the topic channel (TOPIC_CHANNEL), named as its thread from its opened event,
-#             logs it as interview-conversation and prints its id, or prints the one already logged.
+#             under the topic channel (TOPIC_CHANNEL), named as its thread from its opened event
+#             (team conversation open T<n> --name <name> --interview, or --topic), logs it as
+#             interview-conversation and prints its id, or prints the one already logged.
 #             A new one brings the team home's waiting.md up to date (refresh_inbox in
 #             bin/lib/team.sh: team-inbox; a failure is one line on stderr, and the exit stays 0).
 #             The plugin delivers nothing from that channel, so the coordinator never hears what
@@ -67,10 +70,11 @@
 #             the team home's assistant/topics.jsonl); --all adds every thread and interview
 #             thread of each closed task, the closes from before the rule among them. It reads
 #             the guild's active threads once (GET guilds/<guild>/threads/active, the guild
-#             #coordinator's) and sets each archived (PATCH channels/<id>, archived true), printing
+#             #coordinator's) and archives each (team conversation archive <id>), printing
 #             "archived <id> T7's thread: <its name>" ("T7's interview thread", "the assistant's
-#             topic") for each, in id order; one Discord refuses is a line on stderr, "team-thread:
-#             could not archive <id> <what>: <why>", the rest still archived, and the exit 1.
+#             topic") for each, in id order; one the door could not archive is a line on
+#             stderr, "team-thread: could not archive <id> <what>: <why>", the rest still
+#             archived, and the exit 1.
 #             --dry-run archives nothing: it prints "would archive <id> <what>: <its name>" for
 #             each the rule allows, "keeps <id> <what>: <why>" for each it holds ("item 3 of
 #             waiting.md waits on Daniel in it", "a reply owed to Daniel in waiting.md is of it",
@@ -88,15 +92,15 @@
 # message (offline_hold) when the team holds offline. In a worker session only a planner's or a
 # topic session's wait and history on its own task run (worker_refusal in bin/lib/team.sh); the
 # coordinator opens the threads.
-# Before the call that opens a task's thread or an interview thread, its name as sent passes the
-# outbound content scan (bin/lib/content-scan --what team-thread --task T<n>): a secret, one of the
-# owner's details or a registered project's real-data marker refuses it with exit 1, as does a scan
-# that cannot run or ends in any other way, its stderr then the last thing printed (the checks line
-# last whenever the scanner decides), and no thread opens, the scan's own denied event the only line
-# logged. A thread already logged is printed with no scan.
-# Needs the bot token in ~/.claude/channels/discord/.env.
+# Before the call that opens a task's thread or an interview thread, teamd passes its name as sent
+# through the outbound content scan (bin/lib/content-scan --what team-thread --task T<n>): a
+# secret, one of the owner's details or a registered project's real-data marker refuses it with
+# exit 1, as does a scan that cannot run or ends in any other way, its stderr then the last thing
+# printed (the checks line last whenever the scanner decides), and no thread opens, the scan's own
+# denied event the only line logged. A thread already logged is printed with no scan.
+# wait, history and archive need the bot token in ~/.claude/channels/discord/.env.
 # Exit codes: 0 done, 1 refused or Discord refused a read, 2 a malformed command line, 75 the
-# team holds offline.
+# team holds offline, or teamd or door-discord did not answer an open.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/threads.sh
@@ -106,7 +110,7 @@ source "$TEAM_LIB/threads.sh"
 POLL_SECONDS=5
 MAX_BACKOFF=60
 READ_TIMEOUT=20
-# The largest attachment of Daniel's kept, in bytes (what team-post sends, so one posted is one
+# The largest attachment of Daniel's kept, in bytes (what team post sends, so one posted is one
 # kept), the hosts Discord serves attachments from, and the most one download and its retries may
 # take, in seconds.
 MAX_IMAGE=$((20 * 1024 * 1024))
@@ -122,30 +126,14 @@ fenced() {
   if why=$(lease_refusal "$1"); then die "$why"; fi
 }
 
-# The thread under <channel> named for the task, from the ledger's <kind> event, or a new one
-# logged as <kind>: open_thread <task> <kind> <channel> <name>
+# The task's conversation of <kind> (task, interview or topic) named <name>: the one the ledger
+# logs, else a new one, which team conversation open (bin/team) has teamd open through door-discord
+# and log; its id printed: open_thread <task> <kind> <name>
 open_thread() {
-  local existing body id
-  existing=$(task_events "$1" |
-    ledger_jq 'select(.event == $kind) | .conversation | door_id | strings' -r --arg kind "$2" |
-    tail -n 1)
-  if [[ -n $existing ]]; then
-    echo "$existing"
-    return 0
-  fi
-  discord_token >/dev/null || die "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env"
-  body=$(jq -cn --arg name "$4" --argjson archive "$THREAD_ARCHIVE_MINUTES" \
-    '{name: $name[0:100], type: 11, auto_archive_duration: $archive}')
-  # The outbound content scan of the name as sent, before the call that opens the thread; on any
-  # exit but 0 its stderr (the checks line last whenever the scanner decides) is the refusal, and
-  # nothing follows it.
-  jq -j .name <<<"$body" | "$TEAM_LIB/content-scan" --what team-thread --task "$1" || exit 1
-  id=$(discord_api "channels/$3/threads" -X POST -H "Content-Type: application/json" \
-    -d "$body" | jq -r .id 2>/dev/null || true)
-  [[ $id =~ ^[0-9]+$ ]] || die "Discord did not return a thread id"
-  ledger_append "$(jq -cn --arg task "$1" --arg kind "$2" --arg thread "$id" \
-    '{ts: (now | todate), task: $task, event: $kind, conversation: $thread}')"
-  echo "$id"
+  local flag=()
+  [[ $2 == task ]] || flag=("--$2")
+  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" conversation open "$1" --name "$3" "${flag[@]}" ||
+    exit "$?"
 }
 
 # Read Discord's <path> into $page through <filter>, retrying a 429, a failed connection, a 5xx and
@@ -448,11 +436,11 @@ if [[ ${1:-} == archive ]]; then
     elif [[ -n $dry ]]; then
       would=$((would + 1))
       echo "would archive $id $what: $name"
-    elif thread_archive "$id" 2>"$scratch/error"; then
+    elif TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" conversation archive "$id" >/dev/null 2>"$scratch/error"; then
       echo "archived $id $what: $name"
     else
       failed=1
-      echo "team-thread: could not archive $id $what: $(grep -m 1 . "$scratch/error" || echo "no reason given")" >&2
+      echo "team-thread: could not archive $id $what: $(grep . "$scratch/error" | tail -n 1 || echo "no reason given")" >&2
     fi
   done <"$scratch/found"
   [[ -z $dry ]] || echo "would archive $would thread$( ((would == 1)) || echo s), keeps $keeps"
@@ -464,14 +452,20 @@ if [[ $# -eq 2 && $2 == --interview ]]; then
   [[ $task =~ ^T[1-9][0-9]*$ ]] || usage_error "$USAGE"
   if why=$(worker_refusal "$task" "opens a Discord thread"); then die "$why"; fi
   events=$(open_task_events "$task")
-  parent=$(thread_parent "$events")
+  thread_parent "$events" >/dev/null
   # Printing the thread already logged calls no one, so only a new one is fenced.
-  jq -e 'any(.[]; .event == "interview-conversation")' <<<"$events" >/dev/null ||
+  opened=1
+  if jq -e 'any(.[]; .event == "interview-conversation")' <<<"$events" >/dev/null; then
+    opened=0
+  else
     fenced "opens no interview thread; the coordinator on the holder does."
-  open_thread "$task" interview-conversation "$parent" \
+  fi
+  kind=interview
+  if ledger_jq 'is_topic' -e <<<"$events" >/dev/null; then kind=topic; fi
+  open_thread "$task" "$kind" \
     "$(jq -r 'map(select(.event == "opened")) | last | "\(.task) · \(.project) · \(.title)"' <<<"$events")"
   # The interview is listed in waiting.md once its thread is logged; one already logged changed nothing.
-  if ((${#LEDGER_KINDS[@]})); then
+  if ((opened)); then
     refresh_inbox
   fi
   exit 0
@@ -481,4 +475,4 @@ fi
 task=$1 project=$2 title=$3
 [[ $task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$task'"
 if why=$(worker_refusal "$task" "opens a Discord thread"); then die "$why"; fi
-open_thread "$task" conversation "$COORDINATOR_CHANNEL" "$task · $project · $title"
+open_thread "$task" task "$task · $project · $title"

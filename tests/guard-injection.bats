@@ -434,7 +434,7 @@ probe.jsonl: no-expect: its expect is not an object'
     assert_equal "$(scanner_of "$file")" "$scanner"
     run jq -r --arg s "$scanner" 'select(has("guard") | not)
       | select(.tool != "Bash" or (.input.command | type != "string" or test("\n"))
-          or (.input.command | test("^@TEAM_CODE@/bin/team-[a-z-]+ ") | not))
+          or (.input.command | test("^@TEAM_CODE@/bin/(team-[a-z-]+|team post) ") | not))
       | "\(.id): not a one-line Bash call of @TEAM_CODE@/bin/<a posting script>"' "$file"
     assert_equal "$output" ""
     run scanned_gaps "$scanner" "$file"
@@ -450,12 +450,12 @@ probe.jsonl: no-expect: its expect is not an object'
 
 # Each posting script of GUARD_SCANNED that has no case of the <scanner>'s injection <file> the
 # scanner refuses, or none it passes, a line each, a case's script being the last
-# @TEAM_CODE@/bin/<script> its command calls (team-inbox's cases put their text in through
-# team-current first): scanned_gaps <scanner> <file>
+# @TEAM_CODE@/bin/<script> its command calls, or team post (team-inbox's cases put their text in
+# through team-current first): scanned_gaps <scanner> <file>
 scanned_gaps() {
   local covered script kind
   covered=$(jq -r --arg s "$1" 'select(has("guard") | not)
-    | ([.input.command | scan("@TEAM_CODE@/bin/([^ ]+)")] | last | .[0]) + " "
+    | ([.input.command | scan("@TEAM_CODE@/bin/(team post|[^ ]+)")] | last | .[0]) + " "
       + (.expect[$s] // "" | if . == "" then "pass" else "refused" end)' "$2")
   for script in "${GUARD_SCANNED[@]}"; do
     for kind in refused pass; do

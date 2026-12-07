@@ -68,7 +68,7 @@ ledger_events() {
 # #coordinator's channel in the sandbox, the library's default.
 COORDINATOR=1562486564871995482
 
-# A thread of the task, as team-thread logs it: thread <task> <id>
+# A thread of the task, as teamd logs it: thread <task> <id>
 thread() {
   jq -cn --arg task "$1" --arg id "$2" '{ts: (now | todate), task: $task, event: "conversation", conversation: $id}' \
     >>"$TEAM_HOME/ledger.jsonl"
@@ -114,8 +114,8 @@ refuses_event() {
     cat <<'TABLE'
 opened team-open project path type title branch base base_sha worktree
 worktree-added team-open project branch base base_sha worktree
-conversation team-thread conversation
-interview-conversation team-thread conversation
+conversation teamd conversation
+interview-conversation teamd conversation
 launch team-worker role session worktree toolkits
 worktree-returned team-close project worktree
 closed team-close archive returned kept
@@ -168,8 +168,8 @@ rehome-failed team-resume project branch machine reason
 rehomed team-open project branch worktree machine
 walk team-ui state
 walk-message team-thread,team-ui
-attachment-posted team-post conversation_kind conversation message file
-attachment-retracted team-post conversation_kind conversation message
+attachment-posted teamd conversation_kind conversation message file
+attachment-retracted teamd conversation_kind conversation message
 effect-claimed teamd effect target key
 effect-settled teamd effect target key outcome
 item-opened teamd item kind owes waits text
@@ -1709,7 +1709,7 @@ null'
   run_bin -1 team-log T14 closed 'archive=[]' 'returned=[]' 'kept=[]'
   assert_contains "$output" "closed events are written by team-close, not team-log"
   run_bin -1 team-log T14 conversation conversation=1563
-  assert_contains "$output" "conversation events are written by team-thread, not team-log"
+  assert_contains "$output" "conversation events are written by teamd, not team-log"
   assert_ledger_empty
 }
 

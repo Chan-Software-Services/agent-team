@@ -173,7 +173,7 @@ lease_decided_refused() {
     hook -2 "mcp__plugin_discord_discord__$tool" '{"chat_id": "1563", "message_id": "9", "text": "on it"}' --assistant
     assert_equal "$stderr" "$1"
   done
-  coordinator_call -2 "team-post --coordinator --file q.md"
+  coordinator_call -2 "team post --coordinator --file q.md"
   assert_equal "$stderr:$checks" "$1:team guard fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
   coordinator_call -2 "team-merge T7"
   assert_equal "$stderr:$checks" "$1:team guard fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
@@ -181,7 +181,7 @@ lease_decided_refused() {
   assert_equal "$stderr" "$1"
   assistant_call -2 "git push"
   assert_equal "$stderr:$checks" "$1:team guard fence checks: arguments, input, command, triggers, classes, lease; could not decide at lease."
-  bash_call -2 "team-post T7 --file q.md"
+  bash_call -2 "team post T7 --file q.md"
   assert_equal "$stderr" "$1"
   # A worker's push and gh read only the fence and the offline hold, and the rest no lease.
   bash_call -0 "git push"
@@ -253,7 +253,7 @@ lease_decided_refused() {
   reply -2
   assert_equal "$stderr" "$(unread "origin's lease commit ${dev:0:12} holds no lease.json it can read")"
   assert_equal "$checks" "team guard fence checks: arguments, input, lease; could not decide at lease."
-  coordinator_call -2 "team-post --coordinator --file q.md"
+  coordinator_call -2 "team post --coordinator --file q.md"
   assert_equal "$stderr" "$(unread "origin's lease commit ${dev:0:12} holds no lease.json it can read")"
   # Probed afresh, origin's real tip is fetched and read: held.
   probe
@@ -316,7 +316,7 @@ lease_decided_refused() {
   assert_equal "$status" 2
   assert_contains "$stderr" "$cannot"
   assert_contains "$stderr" "; a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
-  homeless Bash '{"command": "team-post T1 hi"}'
+  homeless Bash '{"command": "team post T1 hi"}'
   assert_equal "$status" 2
   assert_contains "$stderr" "$cannot"
   homeless Bash '{"command": "git push"}' --coordinator
@@ -356,7 +356,7 @@ lease_decided_refused() {
 
 @test "a Bash call whose command is missing or not a string is refused, could not decide at command; it passed before" {
   local input
-  for input in '{}' '{"command": null}' '{"command": ["git", "push"]}' '{"command": 5}' '{"command": {"run": "team-post"}}'; do
+  for input in '{}' '{"command": null}' '{"command": ["git", "push"]}' '{"command": 5}' '{"command": {"run": "team post"}}'; do
     hook -2 Bash "$input" --coordinator
     assert_equal "$stderr" "Blocked: team guard fence could not read the Bash call's command (a string at tool_input.command); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
     assert_equal "$checks" "team guard fence checks: arguments, input, command; could not decide at command."
@@ -379,7 +379,7 @@ lease_decided_refused() {
   fence
   reply -2
   assert_equal "$checks" "team guard fence checks: arguments, input, lease; refused at lease:post."
-  bash_call -2 "team-post T7 --file q.md"
+  bash_call -2 "team post T7 --file q.md"
   assert_equal "$checks" "$lease lease:post."
   coordinator_call -2 "team-answer T7 sign-in 1564000000000000001"
   assert_equal "$checks" "$lease lease:answer."
@@ -591,14 +591,14 @@ lease_decided_refused() {
   assert_equal "$(probes)" 0
 }
 
-@test "team-post, team-ask and team-inbox are blocked for workers and the coordinator alike when fenced or when origin names another holder" {
-  local command posts=("team-post T7 --file q.md" "/home/x/agent-team/bin/team-post --coordinator --file q.md"
-    "cd wt && team-post T7 --thread task --file q.md" $'team-log T7 note\nteam-post T7 --file q.md'
-    "team-post T7 --thread interview --file q.md --attach a.png --attach b.png"
-    "/home/x/agent-team/bin/team-post T7 --thread interview --retract 1564000000000000001"
+@test "team post, team-ask and team-inbox are blocked for workers and the coordinator alike when fenced or when origin names another holder" {
+  local command posts=("team post T7 --file q.md" "/home/x/agent-team/bin/team post --coordinator --file q.md"
+    "cd wt && team post T7 --file q.md" $'team-log T7 note\nteam post T7 --file q.md'
+    "team post --interview T7 --file q.md --attach a.png --attach b.png"
+    "/home/x/agent-team/bin/team post --interview T7 --retract 1564000000000000001"
     "team-ask T7 sign-in --file q.md" "TZ=UTC ~/agent-team/bin/team-ask T7 sign-in --file q.md --from planner"
     "team-inbox" "/home/x/agent-team/bin/team-inbox")
-  local others=("echo team-post" "grep -rn 'team-post' bin" "team-poster T7" "team-log T7 note"
+  local others=("echo team post" "grep -rn 'team post' bin" "team poster T7" "team-log T7 note"
     "team-asked T7" "team-inboxes" "cat bin/team-inbox")
   for command in "${posts[@]}" "${others[@]}"; do
     bash_call -0 "$command"
@@ -691,10 +691,12 @@ lease_decided_refused() {
   done
 }
 
-@test "team-thread archive is blocked for every role when fenced or when origin names another holder, and passes on the holder" {
+@test "team-thread archive and team conversation archive are blocked for every role when fenced or when origin names another holder, and pass on the holder" {
   local command archives=("team-thread archive" "/home/x/agent-team/bin/team-thread archive --all --dry-run"
-    "cd wt && team-thread  archive --dry-run" $'team-log T7 note\nteam-thread archive')
-  local others=("team-thread T7 conventioner 'archive it'" "echo team-thread archive" "grep -rn 'team-thread archive' bin")
+    "cd wt && team-thread  archive --dry-run" $'team-log T7 note\nteam-thread archive'
+    "team conversation archive 1561000000000000300" "/home/x/agent-team/bin/team conversation archive 1561000000000000300")
+  local others=("team-thread T7 conventioner 'archive it'" "echo team-thread archive" "grep -rn 'team-thread archive' bin"
+    "team conversation open T7 --name x" "echo team conversation archive 1")
   for command in "${archives[@]}" "${others[@]}"; do
     bash_call -0 "$command"
     coordinator_call -0 "$command"
@@ -760,7 +762,7 @@ assistant_call() {
   for command in "${others[@]}"; do assistant_call -0 "$command"; done
   assert_equal "$(probes)" 0
   # The posts every role is held to hold for the assistant too, saying who answers #assistant.
-  assistant_call -2 "team-post --coordinator --file q.md"
+  assistant_call -2 "team post --coordinator --file q.md"
   assert_contains "$stderr" "a fenced machine posts nothing to Discord; the assistant on the holder answers #assistant."
   # Its Discord posts, with its settings' --assistant, say the same.
   local tool
@@ -800,7 +802,7 @@ assistant_call() {
 # Calls that only write or search text naming a fenced command, or look one up, and run none.
 text_only_calls() {
   calls=(
-    $'cat > handoff.md <<\'EOF\'\nNext:\ngh pr create --fill\ngit push origin HEAD\nteam-ci-run shop feat/x abc\nteam-thread wait T7\nteam-post --coordinator --file q.md\nteam-merge T7\nteam-current\nEOF'
+    $'cat > handoff.md <<\'EOF\'\nNext:\ngh pr create --fill\ngit push origin HEAD\nteam-ci-run shop feat/x abc\nteam-thread wait T7\nteam post --coordinator --file q.md\nteam-merge T7\nteam-current\nEOF'
     $'cat > handoff.md <<EOF\nNext:\ngh pr create --fill\n  git push\nEOF'
     $'python3 - <<\'PY\'\nimport pathlib\npathlib.Path("note.md").write_text("""\ngh pr create --fill\ngit push\nteam-answer T7 yes\n""")\nPY'
     $'echo \'next: run\ngh pr create\ngit push\' > note.md'

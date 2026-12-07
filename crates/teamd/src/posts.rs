@@ -541,6 +541,7 @@ async fn scan(
     }
     let mut spec = ProcessSpec::new(shared.code.join(SCANNER)).args(arguments);
     spec.environment = vec![("TEAM_HOME".into(), home.into_os_string())];
+    spec.unset_environment = vec!["AGENT_TEAM_ROLE".into(), "AGENT_TEAM_TASK".into()];
     spec.stdin = Stdio::Null;
     spec.stdout = Stdio::Capture;
     spec.stderr = Stdio::Capture;

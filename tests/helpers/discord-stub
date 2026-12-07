@@ -26,9 +26,11 @@
 # route in place of the rules, removed once answered unless it holds "keep": true.
 # Each call is one JSON line of <dir>/calls.jsonl, {method, path, authorized, body?, files?}:
 # authorized is whether its Authorization was "Bot " and DISCORD_STUB_TOKEN; body is a JSON body, or
-# multipart's payload_json, and files multipart's file names. It writes the port to <dir>/port once
-# it listens, and exits once no call came for --idle-exit seconds (30 by default) or <dir> is gone.
-# Usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>]
+# multipart's payload_json, and files multipart's file names. The ids it gives count up from
+# --first-id (1561000000000001001 by default), each message's attachments taking one each after
+# it. It writes the port to <dir>/port once it listens, and exits once no call came for
+# --idle-exit seconds (30 by default) or <dir> is gone.
+# Usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>] [--first-id <id>]
 import json
 import os
 import sys
@@ -37,20 +39,27 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFAULT_BOT = "1561000000000000002"
-FIRST_ID = 1561000000000001000
+FIRST_ID = 1561000000000001001
+USAGE = "usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>] [--first-id <id>]"
 
 
 def main():
     args = sys.argv[1:]
     if not args or args[0].startswith("-"):
-        sys.exit("usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>]")
+        sys.exit(USAGE)
     directory = args[0]
     idle = 30.0
-    if args[1:2] == ["--idle-exit"] and len(args) == 3:
-        idle = float(args[2])
-    elif len(args) != 1:
-        sys.exit("usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>]")
-    state = {"last": time.monotonic(), "next": FIRST_ID, "lock": threading.Lock()}
+    first = FIRST_ID
+    rest = args[1:]
+    while rest:
+        if rest[0] == "--idle-exit" and len(rest) >= 2:
+            idle = float(rest[1])
+        elif rest[0] == "--first-id" and len(rest) >= 2 and rest[1].isdigit():
+            first = int(rest[1])
+        else:
+            sys.exit(USAGE)
+        rest = rest[2:]
+    state = {"last": time.monotonic(), "next": first - 1, "lock": threading.Lock()}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"

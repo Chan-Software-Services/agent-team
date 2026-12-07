@@ -336,7 +336,7 @@ off"
   [[ ! -e $ui ]]
 }
 
-# The guard on the Agent Chrome: a worker's image can leave through team-post, so no worker session
+# The guard on the Agent Chrome: a worker's image can leave through team post, so no worker session
 # reaches that window through team-ui but the one the tests after this one name. A settings deny is
 # the speed bump, this the refusal.
 @test "with no interview walk on, no worker session captures, attaches or runs a walk, its own task's included; the coordinator's capture still runs" {

@@ -786,7 +786,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-open` | `team-core` | `vcs`, `api` | 5 | |
 | `bin/team-ops-end` | `team-core` | `harness` | 5 | Ends an ops session and purges its records |
 | `bin/team-pool-move` | `team-cli` | `vcs` | 8 | Moves a project's worktree pool with its origin |
-| `bin/team-post` | `door-discord` | `api` | 4 | Renders a notice or a post |
 | `bin/team-proc` | `team-platform` | `platform` | 5 | A process's counters, for sessions denied `/proc` |
 | `bin/team-project` | `team-core` | `none` | 5 | The registry's reader; its types are `team-model`'s |
 | `bin/team-queue` | `team-core` | `none` | 4 | Proposals in place of queue files |
@@ -805,7 +804,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5 | |
 | `bin/team-stowed` | `team-core` | `harness` | 5 | Releases a held compaction |
 | `bin/team-sweep` | `team-core` | `harness` | 3, 5 | Splits in two: a session's observed activity (the session machine, step 3) and the rules that open attention items (step 5) |
-| `bin/team-thread` | `door-discord` | `api` | 4, 6 | A task's and an interview's conversation in the door; interviews as lists at step 6 |
+| `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5 | The planner's ticket and spec rules |
 | `bin/team-time` | `team-core` | `api` | 5 | A read model view |
 | `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at their own steps |
@@ -955,20 +954,20 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `answered` | `team-log`, `team-answer` | `answer_ask` | `api` |
 | `architecture-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `asked` | `team-log`, `team-ask` | a request's opening (step 4) | `api` |
-| `attachment-posted` | `team-post` | a door through the API | `api` |
-| `attachment-retracted` | `team-post` | a door through the API | `api` |
+| `attachment-posted` | `teamd`, for `team post` (step 4) | a door through the API | `api` |
+| `attachment-retracted` | `teamd`, for `team post --retract` (step 4) | a door through the API | `api` |
 | `blocked` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `branch-renamed` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `vcs` |
 | `caught-up` | `team-catch-up` | `team-core` | `vcs` |
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
-| `conversation` | `team-thread` | a door through the API | `api` |
+| `conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
 | `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` from a worker's report (step 3) | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
 | `done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `effect-claimed` | none | `teamd` | `none` |
-| `effect-settled` | none | `teamd` | `none` |
+| `effect-claimed` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
+| `effect-settled` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
 | `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
 | `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
@@ -976,7 +975,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `held` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
 | `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `interview-conversation` | `team-thread` | a door through the API | `api` |
+| `interview-conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd`, on `team lease take --accept-ledger` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `team-log` | `give_merge_word` | `api` |

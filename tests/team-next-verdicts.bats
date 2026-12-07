@@ -703,11 +703,11 @@ review_round() {
   review_logged findings "$sha" '[1]' '{"blocking": 1}'
   review_logged findings "$sha" '[1]' '{"blocking": 1}'
   review_round 3
-  ask_stub 75 "team-post: Discord answered 429: try again in 3 seconds"
+  ask_stub 75 "door-discord is not connected: the post to T7's thread was not done; nothing is logged"
   run_bin -75 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_contains "$output" "logged review verdict=findings"
   assert_equal "$(tail -n 1 <<<"$stderr")" \
-    "team-next: asking Daniel design-${head:0:8} waits on Discord: team-post: Discord answered 429: try again in 3 seconds; run the same command again"
+    "team-next: asking Daniel design-${head:0:8} waits on Discord: door-discord is not connected: the post to T7's thread was not done; nothing is logged; run the same command again"
   [[ $output != *paused* && $output != *"send to"* ]]
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   ask_stub 1 "team-ask: the outbound content scan refused the question"
@@ -912,7 +912,7 @@ brief $TEAM_HOME/tasks/T7/brief-round-1.md
 launched T7-builder c0000001"
 }
 
-@test "team-next never runs team-post, team-merge or Discord but the design pause's one team-ask, and the manual's steps 5 and 6 name the verdicts and the stow" {
+@test "team-next never runs team post, team-merge or Discord but the design pause's one team-ask, and the manual's steps 5 and 6 name the verdicts and the stow" {
   if grep -En 'sibling team-(post|merge|answer|inbox|thread)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
     "$REPO_ROOT/bin/team-next"; then return 1; fi
   # Its one team-ask is the design pause's, under its own design-<head8> id.

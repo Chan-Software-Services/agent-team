@@ -322,7 +322,7 @@ TOML
   default_word
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r '[.project, .approval] | join(" ")')" "proj default"
-  assert_equal "$(jq -r .content "$discord/posts" | grep -c "on the plan $COORDINATOR_PLAN")" 1
+  assert_equal "$(posted | jq -r .content | grep -c "on the plan $COORDINATOR_PLAN")" 1
 }
 
 @test "a PR from a branch that is not the task's is refused on the default word" {
@@ -700,7 +700,7 @@ CASES
   # Nothing in #coordinator: the posted digest lists the merge from the merged event.
   assert_equal "$(posts)" "1563 $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')"
   assert_equal "$(merged_events | jq -r .merge)" "$MERGE_SHA"
-  assert_equal "$(jq -r .merged "$discord/posts" | sort -u)" 1
+  assert_equal "$(posted_after_merged)" after
   [[ $stderr != *post* ]]
   # No guild is read for a post that links no message; team-inbox reads it, and posts nothing.
   assert_equal "$(inbox_calls)" "GET channels/$COORDINATOR"
@@ -718,7 +718,7 @@ GET channels/$COORDINATOR"
   default_word
   sed -i 's/^merge_method = "squash"$/merge_method = "merge"/' "$TEAM_HOME/projects.toml"
   run_bin -0 team-merge T14
-  assert_equal "$(jq -r .content "$discord/posts" | tail -n 1)" \
+  assert_equal "$(posted | jq -r .content | tail -n 1)" \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on dev, \`git revert -m 1 $MERGE_SHA\`."
 
   merge_again
@@ -729,7 +729,7 @@ GET channels/$COORDINATOR"
     {sha: "2222222222222222222222222222222222222222", commit: {message: "Merge dev"}, parents: [{sha: "1111111"}, {sha: "3333333"}]},
     {sha: $head, commit: {message: "test: two"}, parents: [{sha: "2222222"}]}]' >"$gh_dir/commits.json"
   run_bin -0 team-merge T14
-  assert_equal "$(jq -r .content "$discord/posts" | tail -n 1)" \
+  assert_equal "$(posted | jq -r .content | tail -n 1)" \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on dev, \`git revert $MERGE_SHA~2..$MERGE_SHA\`, the 2 rebased commits."
 }
 
@@ -748,25 +748,26 @@ GET channels/$COORDINATOR"
   inbox_kept
   run_bin -0 team-merge T14
   assert_equal "$(inbox_calls)" "PATCH channels/$COORDINATOR/messages/1569000000000000000"
-  assert_equal "$(jq -r .content "$discord/posts" | head -n 1)" "$(merge_post "$(daniel_plan)" x | head -n 1)"
+  assert_equal "$(posted | jq -r .content | head -n 1)" "$(merge_post "$(daniel_plan)" x | head -n 1)"
 
   # A guild Discord does not name leaves the message named, not linked, saying why.
   merge_again
   rm "$HOME/.local/state/agent-team/inbox.json"
   echo 500 >"$STUB_FIXTURES/inbox/fail"
   run_bin -0 --separate-stderr team-merge T14
-  assert_equal "$(jq -r .content "$discord/posts" | head -n 1)" \
+  assert_equal "$(posted | jq -r .content | head -n 1)" \
     "T14 The tooling: merged https://github.com/owner/proj/pull/5 on the plan you approved, Discord message 1562661774950400000 in the task's thread 1563, from daniel (757)"
   assert_contains "$stderr" "team-merge: the post names Daniel's message without a link: Discord named no guild for #coordinator: curl: (22) The requested URL returned error: 500"
 }
 
 @test "a post that fails leaves the merge logged and the exit 0, and prints the failure and its text" {
   default_word
-  echo 1563 >"$discord/refuse"
+  echo '{"status": 500, "body": {"message": "Internal Server Error", "code": 0}, "keep": true}' \
+    >"$DISCORD_STUB_DIR/answer-POST-channels_1563_messages.json"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
   assert_equal "$(posts)" ""
-  assert_contains "$stderr" "team-merge: PR #5 is merged, but its post to the task's thread 1563 failed (team-post: Discord refused the post: curl: (22) The requested URL returned error: 500; nothing was posted); post this text with team-post T14 --file <its file>:
+  assert_contains "$stderr" "team-merge: PR #5 is merged, but its post to the task's thread 1563 failed (door-discord could not do the post to T14's thread: Discord failed POST channels/1563/messages (500 Internal Server Error): Internal Server Error; nothing was posted); post this text with team post T14 --file <its file>:
 $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
   [[ $stderr != *"post to #coordinator"* ]]
 }

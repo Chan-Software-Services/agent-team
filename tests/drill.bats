@@ -55,6 +55,8 @@ TOML
 
   # Discord answers every post and thread with an id.
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
   fake_service_managers
   # claude: each machine's sessions in its own HOME's sessions.json; --bg starts one, its id from
   # the machine and the name; stop marks it stopped, rm takes it off; no plugins and no MCP servers.

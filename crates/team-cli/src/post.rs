@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use team_api::client::Client;
 use team_api::wire::{PostRequest, PostTo};
 use team_model::error::{Error, FileAction, Reason};
+use team_model::ids::TaskId;
 use team_platform::Platform;
 
 pub struct Asked {
@@ -42,6 +43,9 @@ fn request(asked: Asked) -> Result<PostRequest, Error> {
         (false, false, Some(task)) => (PostTo::Interview, Some(task)),
         (false, false, None) => (PostTo::Task, asked.task),
     };
+    if let Some(task) = &task {
+        TaskId::new(task)?;
+    }
     Ok(PostRequest {
         to,
         task,

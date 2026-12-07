@@ -9,7 +9,7 @@
 # shellcheck source=bin/lib/channel-access.sh
 source "$TEAM_LIB/channel-access.sh"
 
-# The permissions team-thread and team-post use there.
+# The permissions door-discord's thread opens and posts use there.
 interview_names=("View Channel" "Read Message History" "Create Public Threads" "Send Messages in Threads" "Attach Files")
 
 interview_check() {

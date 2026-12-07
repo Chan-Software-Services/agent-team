@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Put a question to Daniel in one call: post it, with any images, in the task's Discord thread and
-# a one-line ping in #coordinator that links there, both through team-post (so a fenced machine
-# posts nothing), then log the ask in the ledger. team-answer takes their answer back.
+# a one-line ping in #coordinator that links there, both through team post (bin/team: teamd posts
+# through door-discord, and a fenced machine posts nothing), then log the ask in the ledger.
+# team-answer takes their answer back.
 #
 # Usage: team-ask T<n> <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>]
 #                 [--attach <image>]...
@@ -35,7 +36,7 @@
 # (team-next and team-worker go on with the task's other work), and which parks the task only while
 # none of its work is unfinished (parked in bin/lib/ledger.jq); with none, it holds the whole task.
 # --attach <image>, repeatable, posts the image with the question in the task's thread through
-# team-post --attach (on the question's first message and on), which checks each image before
+# team post --attach (on the question's first message and on), which checks each image before
 # anything is posted and logs it as attachment-posted; the ping carries none.
 # Before anything is posted, the whole question as posted, the --script lines included, and the
 # ping pass the outbound content scan in one run (bin/lib/content-scan --what team-ask --task
@@ -43,14 +44,14 @@
 # project's real-data marker refuses the ask, as does a scan that cannot run, its stderr then the
 # last thing printed (the checks line last whenever the scanner decides), and nothing is posted; the
 # scan's own denied event is the only line logged. An ops question naming a marker is asked again by
-# the record's id or a count. team-post scans the question again as it posts it.
+# the record's id or a count. teamd scans the question again as it posts it.
 # A post that fails logs nothing: when the ping fails, the question stays posted, its id said.
 # A worker session may not run it (worker_refusal in bin/lib/team.sh): its questions go to the
 # coordinator. A topic task (path topic, team-topic's) is refused before any post, "T<n> is a
 # topic: its questions are its own, in its thread", so team-ask logs no ask on a topic.
 # Prints {task, id, question: [<its message ids>], ping: <the ping's message id>}.
 # Exit codes: 0 asked; 1 refused, or Discord refused a post; 2 a malformed command line; 75
-# Discord answered 429 (team-post's message says when to try again).
+# teamd or door-discord could not post now, Discord's 429 among it (team post's message says why).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
@@ -87,7 +88,7 @@ events=$(open_task_events "$task")
 # A topic (is_topic in bin/lib/ledger.jq) talks with Daniel in its own thread, and logs no ask.
 ! ledger_jq 'is_topic' -e <<<"$events" >/dev/null || die "$task is a topic: its questions are its own, in its thread"
 thread=$(jq -r 'map(select(.event == "conversation") | (.conversation | if type == "object" then .id else . end) | strings) | last // empty' <<<"$events")
-[[ -n $thread ]] || die "$task has no Discord thread in the ledger; team-thread opens one"
+[[ -n $thread ]] || die "$task has no Discord thread in the ledger; team conversation open $task opens one"
 [[ -f $file && -r $file ]] || die "no file to ask: $file"
 question=$(jq -nr --rawfile text "$file" '$text | sub("^\\s+"; "") | sub("\\s+\\z"; "")')
 [[ -n $question ]] || die "nothing to ask: $file is blank"
@@ -140,12 +141,12 @@ jq -nr --arg mentions "$mentions" --arg task "$task" --arg thread "$thread" --ar
 
 bin=$(dirname "${BASH_SOURCE[0]}")
 code=0
-asked=$("$bin/team-post" "$task" --file "$scratch/question" "${attach[@]}") || code=$?
+asked=$("$bin/team" post "$task" --file "$scratch/question" "${attach[@]}") || code=$?
 if ((code)); then
   echo "team-ask: the question was not posted, so nothing is logged" >&2
   exit "$code"
 fi
-ping=$("$bin/team-post" --coordinator --file "$scratch/ping") || code=$?
+ping=$("$bin/team" post --coordinator --file "$scratch/ping") || code=$?
 if ((code)); then
   echo "team-ask: the question is posted in $task's thread as $(paste -sd ' ' <<<"$asked"), but the ping in #coordinator was not, so nothing is logged" >&2
   exit "$code"

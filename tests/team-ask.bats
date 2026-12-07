@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # team-ask: a question put to Daniel in one call: posted, with any images, in the task's thread
-# with a ping in #coordinator, then question and asked logged, the asked parking the task by
-# itself, and nothing logged when a post fails.
+# with a ping in #coordinator, both through team post to the stub Discord (discord_stub) and the
+# test's door, then question and asked logged, the asked parking the task by itself, and nothing
+# but the posts' own effect lines logged when a post fails.
 
 load helpers/common
 load helpers/inbox
@@ -21,51 +22,57 @@ LEDGER
   printf '\n  Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour.\n' >"$BATS_TEST_TMPDIR/q.md"
   # The registry and the content scanner's values files, so a question gets past the scan.
   scan_registry
-  discord_posts
+  discord_stub
+  inbox_reads
   inbox_discord
 }
 
-# The stub curl answers each post with a new message id (1564000000000000001 for the first, and
-# so on); with FAIL_POST=<n>, the n-th post fails as curl -f does on a 403. team-inbox's calls go
-# to the fake Discord of helpers/inbox.
-discord_posts() {
+# team-inbox's reads go to the fake Discord of helpers/inbox through the stub curl; nothing else
+# reaches curl.
+inbox_reads() {
   stub_script curl <<'EOF'
-cat >>"$STUB_CALLS/curl.stdin"
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
-n=$(wc -l <"$STUB_CALLS/curl.log")
-if [[ $n == "${FAIL_POST:-}" ]]; then
-  echo "curl: (22) The requested URL returned error: 403" >&2
-  exit 22
-fi
-printf '{"id":"%d"}\n' "$((1564000000000000000 + n))"
+echo "curl: (22) The requested URL returned error: 404" >&2
+exit 22
 EOF
 }
 
-# The content of each post team-post sent, one JSON string per line.
+# The stub Discord's posts of messages, one JSON line each.
+discord_posts() {
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] || jq -c 'select(.method == "POST" and (.path | test("/messages$")))' "$DISCORD_STUB_DIR/calls.jsonl"
+}
+
+# The content of each message posted, one JSON string per line.
 posted() {
-  stub_calls curl | jq -c 'index("-d") as $i | select($i) | .[$i + 1] | fromjson | .content'
+  discord_posts | jq -c '.body.content'
 }
 
-# The channel each post team-post sent went to, one per line.
+# The channel each message went to, one per line.
 channels() {
-  stub_calls curl | jq -r 'select(index("-d")) | .[] | select(startswith("https://")) | capture("channels/(?<c>[0-9]+)/messages$").c'
+  discord_posts | jq -r '.path | capture("channels/(?<c>[0-9]+)/messages$").c'
 }
 
-# The ledger's events after the setup's, without their ts.
+# The stub Discord answers the next post to channel <channel> with <answer>, its {status, body,
+# retry_after?}: refuse_post <channel> <answer>
+refuse_post() {
+  printf '%s\n' "$2" >"$DISCORD_STUB_DIR/answer-POST-channels_$1_messages.json"
+}
+
+# The ledger's events after the setup's, without their ts, but for the posts' effect lines.
 logged() {
-  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+  tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -c 'select(.event | startswith("effect-") | not) | del(.ts, .v, .prev)'
 }
 
 @test "an ask posts the question in the thread and a ping in #coordinator, logs question and asked, which parks the task, and prints the ids" {
   run_bin -0 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
-  assert_equal "$output" '{"task":"T7","id":"sign-in","question":["1564000000000000001"],"ping":"1564000000000000002"}'
+  assert_equal "$output" '{"task":"T7","id":"sign-in","question":["1561000000000001001"],"ping":"1561000000000001002"}'
   assert_equal "$stderr" ""
   assert_equal "$(channels)" "2222
 1562486564871995482"
   assert_equal "$(posted)" '"Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."
 "<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?"'
   assert_equal "$(logged)" '{"task":"T7","event":"question","role":"planner","text":"Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."}
-{"task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1564000000000000001"}}'
+{"task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1561000000000001001"}}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   # The asked is the task's wait on Daniel, with no waiting line of its own.
@@ -73,23 +80,23 @@ logged() {
     "$TEAM_HOME/ledger.jsonl")" '["ask sign-in",true]'
   # waiting.md lists it by the end of the command, linked to the question.
   assert_equal "$(waiting_items_shown | head -n 1)" \
-    "- **1** T7 sign-in: Which of the two sign-in limits stays? <https://discord.com/channels/$INBOX_GUILD/2222/1564000000000000001> - unblocks 1 (1 task)"
+    "- **1** T7 sign-in: Which of the two sign-in limits stays? <https://discord.com/channels/$INBOX_GUILD/2222/1561000000000001001> - unblocks 1 (1 task)"
 }
 
 @test "--tickets logs the ask with the tickets it holds, which parks the task only once none of its work is unfinished" {
   run_bin -0 team-ask T7 prune --file "$BATS_TEST_TMPDIR/q.md" --tickets 03,04
-  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"message":{"door":"discord","id":"1564000000000000001"}}'
+  assert_equal "$(logged)" '{"task":"T7","event":"asked","id":"prune","text":"Which of the two sign-in limits stays?","tickets":["03","04"],"message":{"door":"discord","id":"1561000000000001001"}}'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | parked' "$TEAM_HOME/ledger.jsonl")" true
   # Anything but two-digit numbers joined by commas is a usage error, and nothing is posted.
   local before bad
-  before=$(stub_calls curl | wc -l)
+  before=$(discord_posts | wc -l)
   for bad in 3 '03,' '03,,04' '03 04' ab ''; do
     run_bin -2 team-ask T7 prune --file "$BATS_TEST_TMPDIR/q.md" --tickets "$bad"
     assert_contains "$output" "--tickets takes two-digit ticket numbers joined by commas, as 03,04"
   done
-  assert_equal "$(stub_calls curl | wc -l)" "$before"
+  assert_equal "$(discord_posts | wc -l)" "$before"
 }
 
 @test "a --script ask naming a PR stays on waiting.md past a merge-approved of it, until its own answer, while a plain ask naming it is settled" {
@@ -128,7 +135,7 @@ It runs only on a reply in Discord with a line that starts with yes, or, by its 
   assert_equal "$(logged | jq -c 'select(.event == "asked")')" \
     "$(jq -cn --arg path "$path" --arg hash "$hash" '{task: "T7", event: "asked", id: "fix",
       text: "Which of the two sign-in limits stays?", script: $path, sha256: $hash,
-      message: {door: "discord", id: "1564000000000000001"}}')"
+      message: {door: "discord", id: "1561000000000001001"}}')"
   assert_equal "$(logged | jq -r .event)" "question
 asked"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -136,7 +143,7 @@ asked"
 
   # A script that is not a readable file is refused before any post.
   local before
-  before=$(stub_calls curl)
+  before=$(discord_posts)
   run_bin -1 team-ask T7 gone --file "$BATS_TEST_TMPDIR/q.md" --script "$BATS_TEST_TMPDIR/none.sh"
   assert_equal "$output" "team-ask: no script to ask about: $BATS_TEST_TMPDIR/none.sh"
   run_bin -1 team-ask T7 gone --file "$BATS_TEST_TMPDIR/q.md" --script "$TEAM_HOME/tasks/T7/scripts"
@@ -153,7 +160,7 @@ asked"
   assert_equal "$output" "team-ask: $TEAM_HOME/tasks/T7/scripts/out.sh is not under T7's worktrees or its task directory, so team-run-approved would never run it: $places"
   run_bin -1 team-ask T7 out --file "$BATS_TEST_TMPDIR/q.md" --script "$TEAM_HOME/tasks/T8/fix.sh"
   assert_equal "$output" "team-ask: $TEAM_HOME/tasks/T8/fix.sh is not under T7's worktrees or its task directory, so team-run-approved would never run it: $places"
-  assert_equal "$(stub_calls curl)" "$before"
+  assert_equal "$(discord_posts)" "$before"
   assert_equal "$(logged | jq -r .event)" "question
 asked"
 }
@@ -161,7 +168,7 @@ asked"
 @test "a waiting list team-inbox cannot write is a line on stderr, and the ask stands" {
   waiting_unwritable
   run_bin -0 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md"
-  assert_equal "$output" '{"task":"T7","id":"sign-in","question":["1564000000000000001"],"ping":"1564000000000000002"}'
+  assert_equal "$output" '{"task":"T7","id":"sign-in","question":["1561000000000001001"],"ping":"1561000000000001002"}'
   assert_equal "$stderr" "team-ask: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
   assert_equal "$(logged | jq -r .event)" asked
 }
@@ -177,12 +184,12 @@ asked"
   question=$(<"$BATS_TEST_TMPDIR/ops.md")
   assert_equal "${#question}" 71
   run_bin -0 --separate-stderr team-ask T7 write-1 --file "$BATS_TEST_TMPDIR/ops.md" --from ops
-  assert_equal "$output" '{"task":"T7","id":"write-1","question":["1564000000000000001"],"ping":"1564000000000000002"}'
+  assert_equal "$output" '{"task":"T7","id":"write-1","question":["1561000000000001001"],"ping":"1561000000000001002"}'
   local line="An ops question of 71 characters, in T7's thread."
   assert_equal "$(posted)" "$(jq -cn --arg q "$question" '$q')
 \"<@757> T7 has a question for you in <#2222>: $line\""
-  assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"message\":{\"door\":\"discord\",\"id\":\"1564000000000000001\"}}
-{\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"message\":{\"door\":\"discord\",\"id\":\"1564000000000000001\"}}"
+  assert_equal "$(logged)" "{\"task\":\"T7\",\"event\":\"question\",\"role\":\"ops\",\"chars\":71,\"message\":{\"door\":\"discord\",\"id\":\"1561000000000001001\"}}
+{\"task\":\"T7\",\"event\":\"asked\",\"id\":\"write-1\",\"text\":\"$line\",\"message\":{\"door\":\"discord\",\"id\":\"1561000000000001001\"}}"
   if grep -E 'Dupré|1187' "$TEAM_HOME/ledger.jsonl"; then
     echo "the ledger holds the ops question's text" >&2
     return 1
@@ -191,7 +198,7 @@ asked"
   assert_equal "$status" 0
   # waiting.md, and the snapshot's pending asks, show it by that line.
   assert_equal "$(waiting_items_shown | head -n 1)" \
-    "- **1** T7 write-1: $line <https://discord.com/channels/$INBOX_GUILD/2222/1564000000000000001> - unblocks 1 (1 task)"
+    "- **1** T7 write-1: $line <https://discord.com/channels/$INBOX_GUILD/2222/1561000000000001001> - unblocks 1 (1 task)"
 }
 
 @test "the ping mentions each of Daniel's ids and cuts a long first line" {
@@ -210,36 +217,29 @@ asked"
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$png"
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$BATS_TEST_TMPDIR/second.png"
   run_bin -0 --separate-stderr team-ask T7 plan --file "$BATS_TEST_TMPDIR/q.md" --attach "$png" --attach "$BATS_TEST_TMPDIR/second.png"
-  assert_equal "$output" '{"task":"T7","id":"plan","question":["1564000000000000001"],"ping":"1564000000000000002"}'
+  assert_equal "$(jq -c 'del(.ping)' <<<"$output")" '{"task":"T7","id":"plan","question":["1561000000000001001"]}'
+  # The stub Discord's ids count each image too, so the ping's is a later one.
+  [[ $(jq -r .ping <<<"$output") =~ ^15610000000000010[0-9][0-9]$ && $(jq -r .ping <<<"$output") != 1561000000000001001 ]]
   assert_equal "$stderr" ""
-  # The question goes as one multipart post to the task's thread, its images with it.
-  local posts
-  posts=$(stub_calls curl | jq -c 'select(any(.[]; test("/channels/[0-9]+/messages$")))')
-  assert_equal "$(jq -r '.[-1]' <<<"$posts")" "https://discord.com/api/v10/channels/2222/messages
-https://discord.com/api/v10/channels/1562486564871995482/messages"
-  assert_equal "$(head -n 1 <<<"$posts" | jq -c --arg d "$BATS_TEST_TMPDIR" '. as $args
-    | [to_entries[] | select(.value == "--form-string" or .value == "-F") | $args[.key + 1]]')" \
-    "$(jq -cn --arg d "$BATS_TEST_TMPDIR" '[
-    "payload_json={\"content\":\"Which of the two sign-in limits stays?  \\n\\nFive tries a minute, or ten an hour.\",\"allowed_mentions\":{\"parse\":[\"users\"]}}",
-    "files[0]=@\"\($d)/tickets.png\";filename=\"tickets.png\";type=image/png",
-    "files[1]=@\"\($d)/second.png\";filename=\"second.png\";type=image/png"]')"
-  # The ping in #coordinator is text alone.
-  assert_equal "$(posted)" '"<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?"'
-  [[ $(tail -n 1 <<<"$posts") != *'"-F"'* ]]
-  assert_equal "$(logged | jq -c 'select(.event != "attachment-posted")')" '{"task":"T7","event":"asked","id":"plan","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1564000000000000001"}}'
+  # The question goes as one multipart post to the task's thread, its images with it; the ping in
+  # #coordinator is text alone.
+  assert_equal "$(discord_posts | jq -c '[.path, .body.content, .files]')" \
+    '["channels/2222/messages","Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour.",["tickets.png","second.png"]]
+["channels/1562486564871995482/messages","<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?",null]'
+  assert_equal "$(logged | jq -c 'select(.event != "attachment-posted")')" '{"task":"T7","event":"asked","id":"plan","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1561000000000001001"}}'
   assert_equal "$(logged | jq -c 'select(.event == "attachment-posted") | [.conversation_kind, .conversation.id, .message.id, .file]')" \
-    '["task","2222","1564000000000000001","tickets.png"]
-["task","2222","1564000000000000001","second.png"]'
+    '["task","2222","1561000000000001001","tickets.png"]
+["task","2222","1561000000000001001","second.png"]'
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
 }
 
-@test "an image team-post refuses posts nothing and logs nothing" {
+@test "an image team post refuses posts nothing and logs nothing" {
   run_bin -1 --separate-stderr team-ask T7 plan --file "$BATS_TEST_TMPDIR/q.md" --attach "$BATS_TEST_TMPDIR/none.png"
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-post: no image to attach: $BATS_TEST_TMPDIR/none.png
+  assert_equal "$stderr" "no image to attach: $BATS_TEST_TMPDIR/none.png
 team-ask: the question was not posted, so nothing is logged"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" ""
 }
 
@@ -254,7 +254,7 @@ scan_markers() {
   run_bin -1 --separate-stderr team-ask T7 key --file "$BATS_TEST_TMPDIR/leak.md" --from planner
   assert_equal "$output" ""
   assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:aws-access-key."
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" '{"task":"T7","event":"denied","role":"owner","what":"team-ask","why":"content-scan refused at secrets:aws-access-key"}'
   assert_equal "$(waiting_items_shown)" ""
 }
@@ -266,7 +266,7 @@ scan_markers() {
   assert_equal "$output" ""
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds a real-data marker of project conventioner (vendor-1); refer to the record by an id or a count instead, and post again.
 content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(logged | jq -r '[.event, .what, .why] | join(" ")')" "denied team-ask content-scan refused at real-data:conventioner"
 
   # The same question by the record's id is asked.
@@ -283,32 +283,31 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
   run_bin -1 --separate-stderr team-ask T7 fix --file "$BATS_TEST_TMPDIR/q.md" --script "$TEAM_HOME/tasks/T7/scripts/fenwick/fix.sh"
   assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets, owner, real-data; refused at real-data:conventioner."
   assert_contains "$stderr" "(orchard)"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
 }
 
 @test "a refused question posts no ping and logs nothing" {
-  FAIL_POST=1 run_bin -1 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
+  refuse_post 2222 '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}'
+  run_bin -1 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-post: Discord refused the post: curl: (22) The requested URL returned error: 403; nothing was posted"
+  assert_contains "$stderr" "door-discord could not do the post to T7's thread: Discord refused POST channels/2222/messages (403 Forbidden): Missing Access; nothing was posted"
   assert_contains "$stderr" "team-ask: the question was not posted, so nothing is logged"
   assert_equal "$(channels)" "2222"
   assert_equal "$(logged)" ""
 }
 
 @test "a refused ping logs nothing and names the question's id, posted already" {
-  FAIL_POST=2 run_bin -1 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
+  refuse_post 1562486564871995482 '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}'
+  run_bin -1 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-ask: the question is posted in T7's thread as 1564000000000000001, but the ping in #coordinator was not, so nothing is logged"
+  assert_contains "$stderr" "team-ask: the question is posted in T7's thread as 1561000000000001001, but the ping in #coordinator was not, so nothing is logged"
   assert_equal "$(logged)" ""
 }
 
-@test "Discord's 429 exits 75 and logs nothing" {
-  stub_script curl <<'EOF'
-while (($#)); do [[ $1 == -D ]] && printf 'HTTP/2 429\r\nretry-after: 3\r\n\r\n' >"$2"; shift; done
-exit 22
-EOF
+@test "Discord's 429 past the door's deadline exits 75 and logs nothing" {
+  refuse_post 2222 '{"status": 429, "body": {"message": "You are being rate limited.", "retry_after": 3600, "global": false}, "retry_after": 3600}'
   run_bin -75 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md"
-  assert_contains "$stderr" "team-post: Discord is rate-limiting the bot (429): try again in 3 s; nothing was posted"
+  assert_contains "$stderr" "door-discord could not do the post to T7's thread: Discord is rate-limiting the bot (429)"
   assert_equal "$(logged)" ""
 }
 
@@ -317,7 +316,7 @@ EOF
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
   run_bin -1 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
   assert_contains "$stderr" "a fenced machine posts nothing to Discord"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" ""
 }
 
@@ -327,13 +326,13 @@ EOF
     AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md"
     assert_equal "$stderr" "team-ask: a $role session asks Daniel nothing in Discord: that is the coordinator's; send it your message"
   done
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" ""
 }
 
 @test "a task with no thread, a closed or unknown task, a blank file or no allowFrom is refused before any post" {
   run_bin -1 team-ask T8 sign-in --file "$BATS_TEST_TMPDIR/q.md"
-  assert_equal "$output" "team-ask: T8 has no Discord thread in the ledger; team-thread opens one"
+  assert_equal "$output" "team-ask: T8 has no Discord thread in the ledger; team conversation open T8 opens one"
   run_bin -1 team-ask T9 sign-in --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$output" "team-ask: T9 is closed"
   run_bin -1 team-ask T10 sign-in --file "$BATS_TEST_TMPDIR/q.md"
@@ -349,7 +348,7 @@ EOF
     run_bin -1 team-ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md"
     assert_equal "$output" "team-ask: no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel"
   done
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" ""
 }
 
@@ -364,7 +363,7 @@ EOF
   assert_equal "$output" "team-ask: T10 is a topic: its questions are its own, in its thread"
   run_bin -1 team-ask T10 run --file "$BATS_TEST_TMPDIR/q.md" --script "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$output" "team-ask: T10 is a topic: its questions are its own, in its thread"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
@@ -378,7 +377,7 @@ EOF
     eval "run_bin -2 team-ask $args"
     assert_contains "$output" "usage: team-ask T<n> <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]..."
   done
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" ""
 }
 

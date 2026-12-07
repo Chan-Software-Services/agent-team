@@ -180,9 +180,9 @@ json_vars() {
   done
 }
 
-# The one rule on email addresses, which data-check's two policies, ledger_append and a worker's
-# team-post hold to: the kind of one address: none (no address), service, fixture, owner (<owner>,
-# git's user.email, lowercase, when given), provider or other: email_kind <address> [<owner>]
+# The one rule on email addresses, which data-check's two policies and ledger_append hold to: the
+# kind of one address: none (no address), service, fixture, owner (<owner>, git's user.email,
+# lowercase, when given), provider or other: email_kind <address> [<owner>]
 email_kind() {
   local addr=${1,,} owner=${2:-}
   local name=${addr%@*} domain=${addr##*@}
@@ -943,7 +943,7 @@ offline_hold() {
 # commit whose lease.json teamd could not read, a lease it cannot judge, or a lease record it cannot
 # read while origin names this machine, passes the lease part, since the heartbeat owns offline;
 # in a session, team guard fence refuses the call then, a guard that cannot decide. A reachable
-# origin with no lease branch reads as released, which is no cause. team-post, team-answer and
+# origin with no lease branch reads as released, which is no cause. team post, team-answer and
 # the others that act for the holder call it: lease_refusal <does>
 lease_refusal() {
   local machine named=1 why

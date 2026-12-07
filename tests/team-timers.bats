@@ -826,7 +826,9 @@ provider = "git"
 slots = ["slots/home/1"]
 TOML
   scan_values_empty
-  # team-thread's post answers with the thread's id; team-inbox's calls go to the fake Discord.
+  # The task's thread opens through the door on the stub Discord; team-inbox's calls go to the fake
+  # Discord.
+  discord_stub 1563000000000000001
   stub_script curl <<'SH'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
 echo '{"id":"1563000000000000001"}'

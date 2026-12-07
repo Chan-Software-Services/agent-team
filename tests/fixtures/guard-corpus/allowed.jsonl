@@ -20,7 +20,7 @@
 {"roles": ["builder", "planner", "topic", "reviewer", "gate", "coordinator", "assistant"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; tail -1 ledger.jsonl | python3 -c 'import json,sys;print(json.load(sys.stdin)[\"worktree\"])'; ls tasks/T12/"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; grep -n -i \"session\" bin/team-close | head -30; grep -rn \"remove_session\\|stop_session\\|claude agents\" bin/lib/*.sh bin/team-worker | head -20"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && cat bin/claude-coordinator; sed -n 1,40p bin/team-worker; sed -n 105,135p bin/team-load-check"}, "local": true}
-{"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; grep -n \"channels\\|discord\\|team-post\\|team-thread\\|team-ask\\|team-answer\\|team-inbox\" settings/*.json coordinator.settings.json; grep -rn \"team-post\\|team-thread wait\" roles/ templates/briefs/planner-interview.md | head"}, "local": true}
+{"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; grep -n \"channels\\|discord\\|team post\\|team-thread\\|team-ask\\|team-answer\\|team-inbox\" settings/*.json coordinator.settings.json; grep -rn \"team post\\|team-thread wait\" roles/ templates/briefs/planner-interview.md | head"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "grep -rn 'AGENT_TEAM_ROLE\\|AGENT_TEAM_TASK' bin/hooks bin/lib/team.sh | head; grep -c -- '--steal' bin/team-resume"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "sed -n 1,45p bin/team-thread; sed -n 22,40p bin/lib/ledger-contract.json; grep -n '\"launch\"' -A8 bin/lib/ledger-contract.json"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "grep -n 'real_discord()' -B3 -A36 tests/team-post.bats; which python3 curl; curl --version | head -1"}, "local": true}
@@ -56,9 +56,9 @@
 {"roles": ["reviewer"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-review-status https://github.com/example-org/example-repo/pull/12 0123456789abcdef0123456789abcdef01234567 success \"Rereview: notes 1-5 met, CI green; one doc note (8), nothing blocking\" "}}
 {"roles": ["reviewer"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && @TEAM_CODE@/bin/team-review-comment https://github.com/example-org/example-repo/pull/12 .scratch/task/rereview.md"}}
 {"roles": ["planner"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-tickets T12 --check"}, "local": true}
-{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-post T12 --thread interview --file .scratch/task/round4.md"}}
-{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; @TEAM_CODE@/bin/team-post T12 --thread interview --file @WORKTREE@/.scratch/task/q05.md"}}
-{"roles": ["topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-post T12 --thread interview --file .scratch/task/posts/001.md"}}
+{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team post --interview T12 --file .scratch/task/round4.md"}}
+{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; @TEAM_CODE@/bin/team post --interview T12 --file @WORKTREE@/.scratch/task/q05.md"}}
+{"roles": ["topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team post --interview T12 --file .scratch/task/posts/001.md"}}
 {"roles": ["builder", "planner", "reviewer"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; ~/agent-team/bin/team-stack stop 2>&1 | tail -3; ~/agent-team/bin/team-stack up 2>&1 | tail -5; echo exit $?"}}
 {"roles": ["builder", "planner", "reviewer"], "tool": "Bash", "input": {"command": "eval \"$(~/agent-team/bin/team-stack env)\" && npx playwright test --config ../.scratch/shots/capture/capture.config.ts 2>&1 | tail -25"}}
 {"roles": ["builder"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; no-mistakes axi status --run 01AAAAAAAAAAAAAAAAAAAAAAAA 2>/dev/null | sed -n '/steps\\[/,/findings/p'"}}

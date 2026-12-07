@@ -33,21 +33,15 @@ LEDGER
   printf 'Project: agent-team\nWhen: queue\nModel: opus\n\nThe doctor takes 40 s on its docker line.\n' >"$body"
 }
 
-# The fake Discord API: GET channels/<c>/messages/<m> answers $DISCORD_DIR/<c>-<m>.json, GET
-# channels/<c> answers $DISCORD_DIR/channel-<c>.json, and a POST of a thread answers a new
-# thread's id, 1571000000000000777, unless $DISCORD_DIR/refuse exists; anything else fails as
-# curl -f does on a 404.
+# The fake Discord API of the reads: GET channels/<c>/messages/<m> answers
+# $DISCORD_DIR/<c>-<m>.json, GET channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else
+# fails as curl -f does on a 404. A thread opens through the door, against the stub Discord
+# (discord_stub).
 stub_discord() {
   stub_script curl <<'EOF'
 cat >>"$DISCORD_DIR/stdin"
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/[0-9]+(/messages/[0-9]+)?/threads$ ]]; then
-  if [[ -e $DISCORD_DIR/refuse ]]; then
-    echo "curl: (22) The requested URL returned error: 403" >&2
-    exit 22
-  fi
-  echo '{"id": "1571000000000000777", "type": 11}'
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
   -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
   cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
 elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
@@ -498,51 +492,67 @@ H3 note assistant->coordinator 2026-11-14T10:02:00Z open"
   assert_contains "$output" "usage: team-assistant"
 }
 
-@test "thread opens a public thread under #assistant with a 1-day idle time, records its id and prints it" {
-  local name
-  name=$(printf 'x%.0s' {1..120})
-  AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant thread "$name"
-  assert_equal "$output" "1571000000000000777"
-  assert_equal "$stderr" ""
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$ASSISTANT/threads"
-  assert_equal "$(stub_calls curl | jq -r '.[index("-d") + 1]')" \
-    "{\"name\":\"$(printf 'x%.0s' {1..100})\",\"type\":11,\"auto_archive_duration\":1440}"
-  assert_equal "$(stub_calls curl | jq -c '.[:6]')" '["-fsS","-H","@-","-X","POST","-H"]'
-  AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant thread "The doctor's slow line" --from "$DANIEL"
-  assert_equal "$(stub_calls curl | tail -n 1 | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$ASSISTANT/messages/$DANIEL/threads"
-  assert_equal "$(stub_calls curl | tail -n 1 | jq -r '.[index("-d") + 1]')" \
-    '{"name":"The doctor'\''s slow line","auto_archive_duration":1440}'
-  assert_equal "$(cat "$HOME/.local/state/agent-team/assistant-threads")" "1571000000000000777"
-  [[ $(cat "$discord/stdin") == "Authorization: Bot $FAKE_DISCORD_TOKEN"* ]]
+# The stub Discord's calls that open a thread, as "<path> <body>", one per line.
+opens() {
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] ||
+    jq -r 'select(.method == "POST" and (.path | endswith("/threads"))) | "\(.path) \(.body | tojson)"' "$DISCORD_STUB_DIR/calls.jsonl"
 }
 
-@test "thread is the assistant's alone, needs the channel, and says when Discord refuses" {
+@test "thread opens a public thread under #assistant with a 1-day idle time through the door, records its id and prints it" {
+  local name
+  discord_stub
+  scan_values_empty
+  name=$(printf 'x%.0s' {1..120})
+  AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant thread "$name"
+  assert_equal "$output" "1561000000000001001"
+  assert_equal "$stderr" ""
+  assert_equal "$(opens)" \
+    "channels/$ASSISTANT/threads {\"name\":\"$(printf 'x%.0s' {1..100})\",\"type\":11,\"auto_archive_duration\":1440}"
+  assert_equal "$(jq -r .authorized "$DISCORD_STUB_DIR/calls.jsonl" | sort -u)" true
+  AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant thread "The doctor's slow line" --from "$DANIEL"
+  assert_equal "$output" "1561000000000001002"
+  assert_equal "$(opens | tail -n 1)" \
+    "channels/$ASSISTANT/messages/$DANIEL/threads {\"name\":\"The doctor's slow line\",\"auto_archive_duration\":1440}"
+  assert_equal "$(cat "$HOME/.local/state/agent-team/assistant-threads")" "1561000000000001001
+1561000000000001002"
+  # The assistant's threads are logged nowhere in the ledger.
+  assert_equal "$(jq -c 'select(.event | test("conversation"))' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "thread is the assistant's alone, needs the channel, and says when the door could not open it" {
+  discord_stub
+  scan_values_empty
   run_bin -1 --separate-stderr team-assistant thread "Doctor"
   assert_equal "$stderr" "team-assistant: thread is the assistant's alone: it opens and closes the assistant's topic threads under #assistant"
   AGENT_TEAM_ROLE=coordinator run_bin -1 team-assistant thread "Doctor"
   TEAM_ASSISTANT_CHANNEL='' AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant thread "Doctor"
   assert_equal "$stderr" "team-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so no thread can open under #assistant"
-  assert_equal "$(stub_calls curl)" ""
-  touch "$discord/refuse"
+  assert_equal "$(opens)" ""
+  echo '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}' \
+    >"$DISCORD_STUB_DIR/answer-POST-channels_${ASSISTANT}_threads.json"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant thread "Doctor"
-  assert_equal "$stderr" "team-assistant: Discord opened no thread under #assistant: curl: (22) The requested URL returned error: 403"
+  assert_equal "$stderr" "door-discord could not do the opening of a thread under #assistant: Discord refused POST channels/$ASSISTANT/threads (403 Forbidden): Missing Access"
   [[ ! -e $HOME/.local/state/agent-team/assistant-threads ]]
 }
 
-@test "thread's title passes the content scan's secrets check before the thread opens; send and answer are not scanned" {
+@test "thread's title passes the content scan's secrets check in teamd before the thread opens; send and answer are not scanned" {
+  discord_stub
+  scan_values_empty
   printf -v title 'Rotate %s today' "$(secret_for github-token)"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant thread "$title"
   assert_equal "$output" ""
   assert_equal "$(tail -n 2 <<<"$stderr")" "Blocked: the post holds what looks like a secret (github-token: a GitHub token); take it out, never post a secret, and post again.
 content-scan checks: arguments, input, secrets; refused at secrets:github-token."
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(opens)" ""
   [[ ! -e $HOME/.local/state/agent-team/assistant-threads ]]
 
-  # The assistant's scan is its secrets check alone: one of the owner's details passes it.
+  # The #assistant surface's scan is its secrets check alone, though teamd runs it with no role:
+  # one of the owner's details passes it.
   echo '{"schema": "team-owner-details/1", "details": [{"id": "name", "kind": "text", "value": "Zed Quill"}]}' \
     >"$HOME/.config/agent-team/owner-details.json"
   AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant thread "Zed Quill's doctor line"
-  assert_equal "$output" "1571000000000000777"
+  assert_equal "$output" "1561000000000001001"
+  assert_equal "$(thread_opens | jq -r .name)" "Zed Quill's doctor line"
 
   # A hand-off is a record, not a post: with no owner's details, which every scan needs but the
   # assistant's, send and answer still write.

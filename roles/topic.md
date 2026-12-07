@@ -18,7 +18,7 @@ The assistant started you in the topic task's git worktree, and the coordinator 
 
 ## Compact instructions
 
-Keep the brief's path, the id of the last message of Daniel's you read in the thread, and the `team-post` and `team-thread wait` commands the brief gives, with posts numbered on from `001` and the wait started again after each answer.
+Keep the brief's path, the id of the last message of Daniel's you read in the thread, and the `team post` and `team-thread wait` commands the brief gives, with posts numbered on from `001` and the wait started again after each answer.
 
 ## Talking to the coordinator
 

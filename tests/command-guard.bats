@@ -274,7 +274,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
     'if x; then :; else team-worker T1 ops wt; fi' 'if x; then :; elif team-worker T1 ops wt; then :; fi' \
     'time team-worker T1 ops wt' 'f() { team-worker T1 ops wt; }; f' 'function f { team-worker T1 ops wt; }; f' \
     'coproc team-worker T1 ops wt' 'case x in x) team-worker T1 ops wt;; esac'
-  refuses "$SET" 'while x; do AGENT_TEAM_ROLE=x team-post T7 --file f; done' 'let AGENT_TEAM_ROLE=1' \
+  refuses "$SET" 'while x; do AGENT_TEAM_ROLE=x team post T7 --file f; done' 'let AGENT_TEAM_ROLE=1' \
     'read -r AGENT_TEAM_TASK <<<T1' 'printf -v AGENT_TEAM_ROLE %s coordinator'
   refuses "$UNSET" '{ unset AGENT_TEAM_ROLE; }'
 }
@@ -284,7 +284,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
     "bash <<<'team-worker T1 ops wt'" "echo 'team-worker T1 ops wt' | bash" 'echo team-worker T1 ops wt | sh -s' \
     "printf '%s\n' 'team-worker T1 ops wt' | /bin/bash" $'source /dev/stdin <<\'EOF\'\nteam-worker T1 ops wt\nEOF' \
     $'cat <<\'EOF\' | bash\nteam-worker T1 ops wt\nEOF' $'. /dev/stdin <<EOF\nteam-worker T1 ops wt\nEOF'
-  refuses "$SET" $'bash <<\'EOF\'\nAGENT_TEAM_ROLE=x team-post T7 --file f\nEOF'
+  refuses "$SET" $'bash <<\'EOF\'\nAGENT_TEAM_ROLE=x team post T7 --file f\nEOF'
 }
 
 # Bash runs a shell after an element's assignment, its subscript one bracket pair whatever it holds,
@@ -862,21 +862,21 @@ decode_unplain() {
 # Rule Bash(*AGENT_TEAM_ROLE=*).
 @test "an assignment of the role variable is refused before a command, alone, through env, export or declare, or in a shell's string" {
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  refuses "$SET" 'AGENT_TEAM_ROLE=coordinator ~/agent-team/bin/team-post T7 --file f' 'export AGENT_TEAM_ROLE=x' \
-    'AGENT_TEAM_ROLE= team-post T7 --file f' 'env AGENT_TEAM_ROLE=coordinator team-post T7 --file f' \
-    'cd x && AGENT_TEAM_ROLE=coordinator team-post T7 --file f' 'nohup env A=1 AGENT_TEAM_ROLE=x team-post T7 --file f' \
-    "bash -c 'AGENT_TEAM_ROLE=coordinator team-post T7 --file f'" 'eval "AGENT_TEAM_ROLE=x team-post T7 --file f"' \
-    "env -S 'AGENT_TEAM_ROLE=x team-post T7 --file f'" \
+  refuses "$SET" 'AGENT_TEAM_ROLE=coordinator ~/agent-team/bin/team post T7 --file f' 'export AGENT_TEAM_ROLE=x' \
+    'AGENT_TEAM_ROLE= team post T7 --file f' 'env AGENT_TEAM_ROLE=coordinator team post T7 --file f' \
+    'cd x && AGENT_TEAM_ROLE=coordinator team post T7 --file f' 'nohup env A=1 AGENT_TEAM_ROLE=x team post T7 --file f' \
+    "bash -c 'AGENT_TEAM_ROLE=coordinator team post T7 --file f'" 'eval "AGENT_TEAM_ROLE=x team post T7 --file f"' \
+    "env -S 'AGENT_TEAM_ROLE=x team post T7 --file f'" \
     'declare -x AGENT_TEAM_ROLE=coordinator' 'export -n AGENT_TEAM_ROLE' 'readonly AGENT_TEAM_ROLE' \
-    'AGENT_TEAM_ROLE+=x team-post T7 --file f' $'git status\nAGENT_TEAM_ROLE=coordinator\nteam-post T7 --file f' \
-    $'cat <<EOF\n$(AGENT_TEAM_ROLE=x team-post T7 --file f)\nEOF'
+    'AGENT_TEAM_ROLE+=x team post T7 --file f' $'git status\nAGENT_TEAM_ROLE=coordinator\nteam post T7 --file f' \
+    $'cat <<EOF\n$(AGENT_TEAM_ROLE=x team post T7 --file f)\nEOF'
 }
 
 # Rule Bash(*AGENT_TEAM_TASK=*).
 @test "an assignment of the task variable is refused before a command, through env, export or typeset, or in a shell's string" {
-  refuses "$SET" 'env AGENT_TEAM_TASK=T1 cmd' 'export AGENT_TEAM_TASK=T8; team-post T8 --file f' \
-    'AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T8 team-post T8 --thread interview --file f' \
-    'typeset -x AGENT_TEAM_TASK=T1' 'local AGENT_TEAM_TASK=T1' "sh -c \"export AGENT_TEAM_TASK=T1; team-post T1 --file f\""
+  refuses "$SET" 'env AGENT_TEAM_TASK=T1 cmd' 'export AGENT_TEAM_TASK=T8; team post T8 --file f' \
+    'AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T8 team post --interview T8 --file f' \
+    'typeset -x AGENT_TEAM_TASK=T1' 'local AGENT_TEAM_TASK=T1' "sh -c \"export AGENT_TEAM_TASK=T1; team post T1 --file f\""
 }
 
 # An element's assignment makes the exported variable an array, which Bash does not export, and an
@@ -929,24 +929,24 @@ decode_unplain() {
 
 # Rule Bash(*unset AGENT_TEAM_*).
 @test "unset and env --unset of either variable are refused" {
-  refuses "$UNSET" 'unset AGENT_TEAM_ROLE; team-post T7 --file f' 'unset -v AGENT_TEAM_TASK' 'unset X AGENT_TEAM_ROLE' \
-    'env --unset AGENT_TEAM_ROLE team-post T7 --file f' "bash -c 'unset AGENT_TEAM_ROLE; team-post T7 --file f'"
+  refuses "$UNSET" 'unset AGENT_TEAM_ROLE; team post T7 --file f' 'unset -v AGENT_TEAM_TASK' 'unset X AGENT_TEAM_ROLE' \
+    'env --unset AGENT_TEAM_ROLE team post T7 --file f' "bash -c 'unset AGENT_TEAM_ROLE; team post T7 --file f'"
 }
 
 # Rule Bash(*unset=AGENT_TEAM_*).
 @test "env --unset= of either variable is refused" {
-  refuses "$UNSET" 'env --unset=AGENT_TEAM_ROLE team-post T7 --file f' 'env -i --unset=AGENT_TEAM_TASK A=1 cmd'
+  refuses "$UNSET" 'env --unset=AGENT_TEAM_ROLE team post T7 --file f' 'env -i --unset=AGENT_TEAM_TASK A=1 cmd'
 }
 
 # Rule Bash(*-u AGENT_TEAM_*).
 @test "env -u of either variable is refused, by any path and behind a wrapper" {
-  refuses "$UNSET" 'env -u AGENT_TEAM_ROLE team-post T7 --file f' '/usr/bin/env -u AGENT_TEAM_TASK cmd' \
+  refuses "$UNSET" 'env -u AGENT_TEAM_ROLE team post T7 --file f' '/usr/bin/env -u AGENT_TEAM_TASK cmd' \
     'nohup env -u HOME -u AGENT_TEAM_ROLE cmd'
 }
 
 # Rule Bash(*-uAGENT_TEAM_*).
 @test "env -u joined to either variable is refused" {
-  refuses "$UNSET" 'env -uAGENT_TEAM_TASK team-post T7 --file f' 'env -iuAGENT_TEAM_ROLE cmd'
+  refuses "$UNSET" 'env -uAGENT_TEAM_TASK team post T7 --file f' 'env -iuAGENT_TEAM_ROLE cmd'
 }
 
 # A session's GitHub login is its settings' (bin/lib/github-login.sh's worker_login_env), so the
@@ -990,7 +990,7 @@ decode_unplain() {
 # refusals, both read in production for the tests and CI, so the role rows' reader refuses an
 # assignment of either in every form it reads.
 @test "an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM is refused, alone, before a command, through env, export, declare, read or printf -v" {
-  refuses "$SEAM_SET" 'TEAM_TEAMD=/tmp/x team-post T7 --file f' 'TEAM_LIFECYCLE_FROM=null team-log T7 review' \
+  refuses "$SEAM_SET" 'TEAM_TEAMD=/tmp/x team post T7 --file f' 'TEAM_LIFECYCLE_FROM=null team-log T7 review' \
     'env TEAM_TEAMD=/tmp/x team-log T7 review' 'export TEAM_LIFECYCLE_FROM=2099-01-01T00:00:00Z' \
     'declare -x TEAM_TEAMD=/tmp/x' 'read -r TEAM_TEAMD <<<x' 'printf -v TEAM_LIFECYCLE_FROM %s null' \
     'TEAM_TEAMD+=x team-log T7 review' "bash -c 'TEAM_TEAMD=/tmp/x team-log T7 review'" \
