@@ -673,7 +673,7 @@ LEDGER
   assert_equal "$(fold_read '[waiting.reason, (lifecycle.parks | map([.id, .kind, .cause, .ask, .on, .since])), parked]')" \
     '["ask door-data",[["asked-1","waiting","ask","door-data","Daniel","2026-11-12T12:01:00Z"]],true]'
   assert_equal "$(problems resumed '{id: "asked-1"}')" \
-    "asked-1 is the wait on ask door-data, which ends when the ask is answered (team-answer), not with a resumed"
+    "asked-1 is the wait on ask door-data, which ends when the ask is answered (team answer), not with a resumed"
   builder_launch b3
   assert_equal "$(fold_read '[waiting.reason, parked]')" '["ask door-data",true]'
   # A later wait's id counts the waitings alone, as before.
@@ -705,7 +705,7 @@ LEDGER
   on blocked '{reason: "a denied push"}'
   on resumed
   assert_equal "$(fold_read '[phase, lifecycle.parks]')" '["planning",[]]'
-  # A resumed id= names an old park whatever its cause, as team-answer ends an old ask's wait;
+  # A resumed id= names an old park whatever its cause, as team answer ends an old ask's wait;
   # all=true ends the old parks whose legacy_cause takes all, never an old held, Daniel's.
   on held '{reason: "on hold by Daniel"}'
   on waiting '{on: "Daniel", reason: "ask door-data"}'
@@ -724,7 +724,7 @@ LEDGER
   on waiting '{on: "Daniel", cause: "ask", ask: "door-data", reason: "ask door-data"}'
   assert_equal "$(problems resumed '{id: "held-1"}')" "T1 has no standing park held-1; its standing parks: waiting-1"
   assert_equal "$(problems resumed '{id: "waiting-1"}')" \
-    "waiting-1 is the wait on ask door-data, which ends when the ask is answered (team-answer), not with a resumed"
+    "waiting-1 is the wait on ask door-data, which ends when the ask is answered (team answer), not with a resumed"
   on held '{reason: "Daniel: hold", cause: "daniel-hold", message: "1"}'
   assert_equal "$(problems held '{reason: "again", cause: "daniel-hold", message: "2"}')" \
     "T1 is on Daniel's hold already: held-1 since 2026-11-01T00:03:00Z"

@@ -190,7 +190,7 @@ pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carrie
 
 pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.";
 
-pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
+pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
 
 pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
@@ -213,6 +213,8 @@ pub const TEAMD_KINDS: &[&str] = &[
 ];
 
 pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
+
+pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 
 pub const DOOR_KINDS: &[&str] = &[
     "conversation",
@@ -1047,12 +1049,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "question",
-        writer: Writers::List(&["team-log", "team-ask", "teamd"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team-ask put it to Daniel",
+            "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team ask put it to Daniel",
         ),
         required: &[("role", FieldType::String)],
         optional: &[
@@ -1069,12 +1071,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "asked",
-        writer: Writers::List(&["team-log", "team-ask"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by team-ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team-ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
         ),
         required: &[("id", FieldType::String), ("text", FieldType::String)],
         optional: &[
@@ -1083,22 +1085,22 @@ const KINDS: &[KindSpec] = &[
             ("sha256", FieldType::String),
             ("tickets", FieldType::Array),
         ],
-        field_writers: &[("script", "team-ask"), ("sha256", "team-ask")],
+        field_writers: &[("script", "teamd"), ("sha256", "teamd")],
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
         name: "answered",
-        writer: Writers::List(&["team-log", "team-answer"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's answer to the asked of its id; message: a door's reference to the message team-answer read it from, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by team-answer --item alone",
+            "Daniel's answer to the asked of its id; message: a door's reference to the message teamd read it from and verified for team answer, its one writer, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by teamd for team answer --item alone",
         ),
         required: &[("id", FieldType::String), ("answer", FieldType::String)],
         optional: &[("message", FieldType::Id), ("item", FieldType::Number)],
-        field_writers: &[("item", "team-answer")],
+        field_writers: &[("item", "teamd"), ("message", "teamd")],
         field_when: &[],
         one_of: &[],
     },
@@ -1317,7 +1319,7 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "resumed",
-        writer: Writers::List(&["team-log", "team-answer"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,

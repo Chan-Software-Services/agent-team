@@ -129,9 +129,9 @@ gate-lane-cleared team-clean-messages branch head tag
 caught-up team-catch-up url from head base
 done team-log,teamd role session
 ticket-done team-log,teamd ticket commits
-question team-log,team-ask,teamd role
-asked team-log,team-ask id text
-answered team-log,team-answer id answer
+question team-log,teamd role
+asked team-log,teamd id text
+answered team-log,teamd id answer
 handoff team-assistant id kind from state
 ran team-run-approved id exit
 plan-approved team-log by
@@ -141,7 +141,7 @@ blocked team-log,teamd reason
 denied team-log,denial-log,content-scan,reply-scan,teamd role what why
 held team-log reason
 waiting team-log on reason
-resumed team-log,team-answer
+resumed team-log,teamd
 pr team-log,teamd url head
 review team-log verdict head
 gate-run team-log,teamd run head outcome
@@ -254,11 +254,11 @@ TABLE
   grep -Eq '^  walk +team-ui +state \(on\|off\); optional conversation_kind \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
   grep -Eq '^  merge-approved +team-log +url, message \(id\); optional head; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
   grep -Eq '^  launch +team-worker +role, session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm  \(request is the link to Daniel.s message, on an ops launch, and message a door.s reference to it, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of the builders. autocompaction trial the builder ran in .*; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
-  grep -Eq '^  answered +team-log, team-answer +id, answer; optional message \(id\), item \(number\); pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team-answer --item alone\)$' <<<"$output"
-  grep -Eq '^  asked +team-log, team-ask +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team-ask --tickets.*\)$' <<<"$output"
+  grep -Eq '^  answered +team-log, teamd +id, answer; optional message \(id\), item \(number\); pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team answer --item alone\)$' <<<"$output"
+  grep -Eq '^  asked +team-log, teamd +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team ask --tickets.*\)$' <<<"$output"
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
   grep -Eq '^  waiting +team-log +on, reason; optional cause \(ask\|daniel\|outside\), ask, since  \(.*cause: why, .*daniel when on is Daniel.*\)$' <<<"$output"
-  grep -Eq '^  resumed +team-log, team-answer +-; optional id, all \(boolean\), message \(id\), brief +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
+  grep -Eq '^  resumed +team-log, teamd +-; optional id, all \(boolean\), message \(id\), brief +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
   grep -Eq '^  blocked +team-log, teamd +reason; optional cause \(task\|worker\|denial\), role, session, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
   grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
   grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
@@ -2273,7 +2273,7 @@ T14_state() {
   local hold="held-1 is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
   local again="T14 is on Daniel's hold already: held-1 since 2026-01-01T00:01:00Z"
   local none="T14 has no standing park blocked-1; its standing parks: held-1, waiting-1"
-  local ask="waiting-1 is the wait on ask door, which ends when the ask is answered (team-answer), not with a resumed"
+  local ask="waiting-1 is the wait on ask door, which ends when the ask is answered (team answer), not with a resumed"
   with_lifecycle_from null
   run_bin -0 --separate-stderr team-log T14 resumed id=held-1
   assert_equal "$stderr" "team-log: lifecycle: $hold $note"

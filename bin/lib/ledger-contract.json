@@ -15,7 +15,7 @@
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
-    "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
+    "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",
   "kinds": {
@@ -390,10 +390,9 @@
     "question": {
       "writer": [
         "team-log",
-        "team-ask",
         "teamd"
       ],
-      "about": "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team-ask put it to Daniel",
+      "about": "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team ask put it to Daniel",
       "required": {
         "role": "string"
       },
@@ -442,10 +441,10 @@
     "asked": {
       "writer": [
         "team-log",
-        "team-ask"
+        "teamd"
       ],
       "inbox": true,
-      "about": "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by team-ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team-ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+      "about": "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
       "required": {
         "id": "string",
         "text": "string"
@@ -457,18 +456,18 @@
         "tickets": "array"
       },
       "field_writers": {
-        "script": "team-ask",
-        "sha256": "team-ask"
+        "script": "teamd",
+        "sha256": "teamd"
       }
     },
     "answered": {
       "writer": [
         "team-log",
-        "team-answer"
+        "teamd"
       ],
       "inbox": true,
       "push": true,
-      "about": "Daniel's answer to the asked of its id; message: a door's reference to the message team-answer read it from, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by team-answer --item alone",
+      "about": "Daniel's answer to the asked of its id; message: a door's reference to the message teamd read it from and verified for team answer, its one writer, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by teamd for team answer --item alone",
       "required": {
         "id": "string",
         "answer": "string"
@@ -478,7 +477,8 @@
         "item": "number"
       },
       "field_writers": {
-        "item": "team-answer"
+        "item": "teamd",
+        "message": "teamd"
       }
     },
     "handoff": {
@@ -727,7 +727,7 @@
     "resumed": {
       "writer": [
         "team-log",
-        "team-answer"
+        "teamd"
       ],
       "inbox": true,
       "about": "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",

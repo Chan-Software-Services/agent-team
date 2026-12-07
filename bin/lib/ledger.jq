@@ -512,7 +512,7 @@ def lifecycle_launch_ends($e):
 
 # Whether the resumed $e ends a park of the state: an id naming it ends a typed park whose cause's
 # resume is id, or daniel with $e's message, Daniel's word, and an old one whatever its
-# cause, as team-answer ends an old ask's wait; all true ends one whose cause (legacy_cause's on an
+# cause, as team answer ends an old ask's wait; all true ends one whose cause (legacy_cause's on an
 # old line) takes all; an old line with none of id, all and brief ends every old park, and a
 # brief alone ends none.
 def lifecycle_resume_ends($e):
@@ -724,7 +724,7 @@ def lifecycle_problems($e):
        | if $park == null then
            "\($e.task) has no standing park \($e.id); its standing parks: \(.parks | map(.id) | if . == [] then "none" else join(", ") end)"
          elif $park | lifecycle_ask_wait then
-           "\($e.id) is the wait on ask \($park.ask), which ends when the ask is answered (team-answer), not with a resumed"
+           "\($e.id) is the wait on ask \($park.ask), which ends when the ask is answered (team answer), not with a resumed"
          elif ($park | lifecycle_rules.resume == "daniel" and (lifecycle_resume_ends($e) | not)) then
            "\($e.id) is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
          else empty end

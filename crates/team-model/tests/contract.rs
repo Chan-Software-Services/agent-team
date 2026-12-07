@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
-    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, TEAM_ABOUT,
+    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS, TEAM_ABOUT,
     TEAMD_KINDS, WIRE_ABOUT, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
@@ -85,6 +85,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_reports(&mut generated, &origin);
     as_before_version_2(&mut generated, &origin);
     as_before_the_door(&mut generated, &origin);
+    as_before_requests(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -163,6 +164,31 @@ fn as_before_the_door(generated: &mut Value, origin: &Value) {
         spec["writer"] = origin["kinds"][old_kind]["writer"].clone();
         if let Some(about) = spec.get_mut("about") {
             *about = origin["kinds"][old_kind]["about"].clone();
+        }
+    }
+}
+
+fn as_before_requests(generated: &mut Value, origin: &Value) {
+    for kind in REQUEST_KINDS.iter().chain(&["question"]) {
+        let spec = &mut generated["kinds"][*kind];
+        let writers = spec["writer"].as_array().cloned().unwrap_or_default();
+        assert!(
+            *kind == "question" || writers.last() == Some(&json!("teamd")),
+            "{kind}"
+        );
+        assert!(
+            !writers.contains(&json!("team-ask")) && !writers.contains(&json!("team-answer")),
+            "{kind}"
+        );
+        for field in ["writer", "about", "field_writers"] {
+            match origin["kinds"][*kind].get(field) {
+                Some(before) => spec[field] = before.clone(),
+                None => {
+                    if let Some(object) = spec.as_object_mut() {
+                        object.shift_remove(field);
+                    }
+                }
+            }
         }
     }
 }
@@ -346,7 +372,7 @@ fn every_kind_a_report_appends_takes_teamd_last_and_the_report_id_written_by_tea
     assert_eq!(REPORT_ID_FIELD, ("report_id", FieldType::String));
     for spec in CONTRACT.kinds {
         let report = REPORT_KINDS.contains(&spec.name);
-        let teamd = TEAMD_KINDS.contains(&spec.name);
+        let teamd = TEAMD_KINDS.contains(&spec.name) || REQUEST_KINDS.contains(&spec.name);
         assert_eq!(
             spec.writers().last() == Some(&"teamd"),
             report || teamd,
@@ -501,7 +527,11 @@ fn the_teamd_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
     let bash_writers: BTreeSet<&str> = CONTRACT
         .kinds
         .iter()
-        .filter(|kind| !TEAMD_KINDS.contains(&kind.name) && !REPORT_KINDS.contains(&kind.name))
+        .filter(|kind| {
+            !TEAMD_KINDS.contains(&kind.name)
+                && !REPORT_KINDS.contains(&kind.name)
+                && !REQUEST_KINDS.contains(&kind.name)
+        })
         .flat_map(KindSpec::writers)
         .copied()
         .collect();

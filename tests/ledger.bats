@@ -200,7 +200,7 @@ $mine"
   append_as team-log "{$at,\"event\":\"done\",\"role\":\"builder\",\"session\":\"b0000001\",\"relay\":\"1564000000000000001\"}"
   assert_equal "$status" "1"
   assert_contains "$output" 'a done'"'"'s relay is only for role ops, not "builder"'
-  append_as team-ask "{$at,\"event\":\"question\",\"role\":\"ops\",\"chars\":812,\"message\":\"1564000000000000002\"}"
+  append_as teamd "{$at,\"event\":\"question\",\"role\":\"ops\",\"chars\":812,\"message\":\"1564000000000000002\"}"
   assert_equal "$status" "0"
   append_as team-log "{$at,\"event\":\"question\",\"role\":\"builder\",\"text\":\"which store?\"}"
   assert_equal "$status" "0"
@@ -246,7 +246,7 @@ $mine"
   assert_equal "$status" "1"
   assert_contains "$output" "conversation events are written by teamd, not team-log"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"resumed"}'
-  assert_contains "$output" "resumed events are written by team-log or team-answer, not team-thread"
+  assert_contains "$output" "resumed events are written by team-log or teamd, not team-thread"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
@@ -694,13 +694,13 @@ merge-standing-withdrawn"
 
 @test "a kind with several writers is appended by each of them, and refused from any other" {
   opened_task T7
-  append_as team-ask '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"asked","id":"q1","text":"Which?"}'
+  append_as team-log '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"asked","id":"q1","text":"Which?"}'
   assert_equal "$status" "0"
-  append_as team-answer '{"ts":"2026-10-22T02:00:01Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
+  append_as teamd '{"ts":"2026-10-22T02:00:01Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
   assert_equal "$status" "0"
-  append_as team-ask '{"ts":"2026-10-22T02:00:02Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
+  append_as team-thread '{"ts":"2026-10-22T02:00:02Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
   assert_equal "$status" "1"
-  assert_contains "$output" "answered events are written by team-log or team-answer, not team-ask"
+  assert_contains "$output" "answered events are written by team-log or teamd, not team-thread"
   assert_equal "$(after_opened | jq -r .event)" "asked
 answered"
 }
@@ -987,25 +987,31 @@ awaiting() {
 
 @test "a field its kind gives one writer is refused from the kind's other writers" {
   opened_task T7
-  assert_equal "$(jq -c '.kinds.asked.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"script":"team-ask","sha256":"team-ask"}'
+  assert_equal "$(jq -c '.kinds.asked.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"script":"teamd","sha256":"teamd"}'
   local hash at='"ts":"2026-10-22T02:00:00Z","task":"T7","event":"asked","id":"fix","text":"Run it?"'
   hash=$(printf '%064d' 0 | tr 0 a)
-  append_as team-ask "{$at,\"script\":\"/w/7/fix.sh\",\"sha256\":\"$hash\"}"
+  append_as teamd "{$at,\"script\":\"/w/7/fix.sh\",\"sha256\":\"$hash\"}"
   assert_equal "$status" "0"
   append_as team-log "{$at,\"script\":\"/w/7/fix.sh\",\"sha256\":\"$hash\"}"
   assert_equal "$status" "1"
-  assert_contains "$output" "an asked's script is written by team-ask, not team-log; an asked's sha256 is written by team-ask, not team-log"
+  assert_contains "$output" "an asked's script is written by teamd, not team-log; an asked's sha256 is written by teamd, not team-log"
   append_as team-log "{$at}"
   assert_equal "$status" "0"
   assert_equal "$(after_opened | jq -c '[.id, .script != null]')" '["fix",true]
 ["fix",false]'
-  # An answered's item, the waiting list's number, is team-answer's alone.
-  assert_equal "$(jq -c '.kinds.answered.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"item":"team-answer"}'
+  # An answered's item, the waiting list's number, and its message, the word teamd read back, are
+  # teamd's alone.
+  assert_equal "$(jq -c '.kinds.answered.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"item":"teamd","message":"teamd"}'
   at='"ts":"2026-10-22T02:00:01Z","task":"T7","event":"answered","id":"fix","answer":"3 yes"'
   append_as team-log "{$at,\"item\":3}"
   assert_equal "$status" "1"
-  assert_contains "$output" "an answered's item is written by team-answer, not team-log"
-  append_as team-answer "{$at,\"message\":\"1564000000000000001\",\"item\":3}"
+  assert_contains "$output" "an answered's item is written by teamd, not team-log"
+  append_as team-log "{$at,\"message\":\"1564000000000000001\"}"
+  assert_equal "$status" "1"
+  assert_contains "$output" "an answered's message is written by teamd, not team-log"
+  append_as team-log "{$at}"
+  assert_equal "$status" "0"
+  append_as teamd "{$at,\"message\":\"1564000000000000001\",\"item\":3}"
   assert_equal "$status" "0"
 }
 
@@ -1078,9 +1084,9 @@ closed_t1() {
   assert_equal "$status" "1"
   assert_equal "$output" "team-log: refusing a ledger event: lifecycle: $problem"
   # Several problems are one refusal, joined; here the one rule of a task not opened.
-  append_as team-answer '{"ts":"2026-11-02T00:00:00Z","task":"T99","event":"resumed"}'
+  append_as team-ui '{"ts":"2026-11-02T00:00:00Z","task":"T99","event":"walk","state":"on"}'
   assert_equal "$status" "1"
-  assert_equal "$output" "team-answer: refusing a ledger event: lifecycle: T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not resumed"
+  assert_equal "$output" "team-ui: refusing a ledger event: lifecycle: T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not walk"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
   # An event the table takes is appended with nothing said, refusing or not.
   append_as team-log '{"ts":"2026-11-02T00:00:00Z","task":"T1","event":"merge-standing","project":"p","message":"1564000000000000001","channel":"1562486564871995482"}'
