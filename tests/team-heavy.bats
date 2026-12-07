@@ -563,16 +563,15 @@ command_gone() {
   local pid status=0 i real_ps
   # procps's ps takes a TERM it inherits as ignored: its first listing of the command's group ends
   # as if one had reached it.
-  real_ps=$(command -v ps)
-  cat >"$BATS_TEST_TMPDIR/stubs/ps" <<EOF
-#!/usr/bin/env bash
-if [[ \$* == '-A -o pgid= -o stat=' && ! -e '$BATS_TEST_TMPDIR/ps-ended' ]]; then
-  : >'$BATS_TEST_TMPDIR/ps-ended'
+  real_ps=$(type -P ps)
+  stub_command ps
+  stub_script ps <<SH
+if [[ \$* == '-A -o pgid= -o stat=' && ! -e "$BATS_TEST_TMPDIR/ps-ended" ]]; then
+  : >"$BATS_TEST_TMPDIR/ps-ended"
   exit 143
 fi
-exec '$real_ps' "\$@"
-EOF
-  chmod +x "$BATS_TEST_TMPDIR/stubs/ps"
+exec "$real_ps" "\$@"
+SH
   # Job control gives team-heavy a group of its own, as a terminal does.
   set -m
   TEAM_HEAVY_KILL_SECONDS=2 env --default-signal=TERM "$REPO_ROOT/bin/team-heavy" run -- bash -c '
