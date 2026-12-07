@@ -79,6 +79,160 @@ enum Group {
         about = "Run a PreToolUse guard hook over the hook's JSON on stdin"
     )]
     Guard(GuardCommand),
+    #[command(
+        about = "Ask Daniel a question in the task's conversation and ping #coordinator",
+        after_long_help = "Sends the ask verb to teamd, which scans the question and the ping, posts both through the door and logs the asked line.\nRefuses a topic and a question the content scan refuses, posting nothing.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Ask {
+        #[arg(value_name = "TASK", help = "The task, as T<n>")]
+        task: String,
+        #[arg(value_name = "ID", help = "The ask's id")]
+        id: String,
+        #[arg(
+            long,
+            value_name = "QUESTION",
+            help = "The file of the question's text"
+        )]
+        file: PathBuf,
+        #[arg(long, value_name = "ROLE", help = "The role whose question it is")]
+        from: Option<String>,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "The script whose run the ask asks for"
+        )]
+        script: Option<PathBuf>,
+        #[arg(long, value_name = "NN,...", help = "The tickets the ask is about")]
+        tickets: Option<String>,
+        #[arg(
+            long,
+            value_name = "IMAGE",
+            help = "An image to post with the question"
+        )]
+        attach: Vec<PathBuf>,
+    },
+    #[command(
+        about = "Log Daniel's answer to an ask, read back from their message",
+        after_long_help = "Takes T<n> <id> <message>, or <message> with --item.\nSends the answer_ask verb to teamd, which reads the message back through the door and verifies it before it logs the answered line.\nRefuses a message that is not Daniel's, was edited or deleted, is older than the ask or is out of place, logging nothing.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Answer {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 1..=3,
+            required = true,
+            help = "T<n> <id> <message>, or <message> with --item"
+        )]
+        words: Vec<String>,
+        #[arg(
+            long,
+            value_name = "CHANNEL",
+            help = "The channel the message is in, #assistant or a conversation under it"
+        )]
+        channel: Option<String>,
+        #[arg(long, value_name = "N", help = "The inbox's number of the ask")]
+        item: Option<u32>,
+    },
+    #[command(subcommand, about = "Read and log Daniel's words through the verifier")]
+    Word(WordCommand),
+    #[command(
+        about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
+        after_long_help = "Sends the post verb to teamd, which scans the text, posts it through the door and prints each message's id.\nRefuses a post on a machine that lost the lease, and a text the content scan refuses.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Post {
+        #[arg(
+            value_name = "TASK",
+            help = "The task whose conversation it posts to, as T<n>"
+        )]
+        task: Option<String>,
+        #[arg(long, conflicts_with_all = ["task", "assistant", "interview"], help = "Post to #coordinator")]
+        coordinator: bool,
+        #[arg(long, conflicts_with_all = ["task", "interview"], help = "Post to #assistant")]
+        assistant: bool,
+        #[arg(
+            long,
+            value_name = "TASK",
+            conflicts_with = "task",
+            help = "Post to the task's interview conversation"
+        )]
+        interview: Option<String>,
+        #[arg(long, value_name = "TEXT", help = "The file of the text")]
+        file: PathBuf,
+        #[arg(long, value_name = "IMAGE", help = "An image to post with the text")]
+        attach: Vec<PathBuf>,
+        #[arg(
+            long,
+            value_name = "MESSAGE",
+            help = "Retract the image of a message posted before"
+        )]
+        retract: Option<String>,
+    },
+    #[command(
+        subcommand,
+        about = "Open and archive a task's conversations through the door"
+    )]
+    Conversation(ConversationCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum WordCommand {
+    #[command(
+        about = "Read a message back through the door and verify it as Daniel's word",
+        after_long_help = "Sends the read_word verb to teamd, which reads the message through the door and runs the verifier for --kind.\nWrites nothing but stdout: the place, channel, author and message.\nExits 1 refused, 75 when the door cannot read it.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Read {
+        #[arg(value_name = "MESSAGE", help = "The message's id")]
+        message: String,
+        #[arg(long, value_name = "KIND", help = "The word's kind")]
+        kind: String,
+        #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
+        task: Option<String>,
+        #[arg(long, value_name = "PLACE", help = "A place the word counts in")]
+        place: Vec<String>,
+        #[arg(
+            long,
+            value_name = "TIME_OR_MESSAGE",
+            help = "The earliest the word may be from: a UTC time or a message whose time bounds it"
+        )]
+        since: Option<String>,
+    },
+    #[command(
+        about = "Log a granting word of Daniel's after reading it back and verifying it",
+        after_long_help = "Sends the log_word verb to teamd, which reads the line's message back through the door, verifies it and appends the line.\nRefuses a word the verifier refuses, logging nothing.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Log {
+        #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
+        line: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ConversationCommand {
+    #[command(
+        about = "Open a task's conversation, interview or topic through the door",
+        after_long_help = "Sends the conversation_open verb to teamd, which opens it through the door and logs it.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Open {
+        #[arg(value_name = "TASK", help = "The task, as T<n>")]
+        task: String,
+        #[arg(long, value_name = "NAME", help = "The conversation's name")]
+        name: String,
+        #[arg(
+            long,
+            conflicts_with = "topic",
+            help = "Open the task's interview conversation"
+        )]
+        interview: bool,
+        #[arg(long, help = "Open a topic conversation")]
+        topic: bool,
+    },
+    #[command(
+        about = "Archive a conversation through the door",
+        after_long_help = "Sends the conversation_archive verb to teamd, which archives it through the door.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Archive {
+        #[arg(value_name = "ID", help = "The conversation's id")]
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -344,6 +498,17 @@ fn run(
                 .serve(&mut io::BufReader::new(stdin), out.stdout)
                 .map(|()| 0)
         }
+        Group::Ask { .. } => Err(not_built("team ask")),
+        Group::Answer { .. } => Err(not_built("team answer")),
+        Group::Word(WordCommand::Read { .. }) => Err(not_built("team word read")),
+        Group::Word(WordCommand::Log { .. }) => Err(not_built("team word log")),
+        Group::Post { .. } => Err(not_built("team post")),
+        Group::Conversation(ConversationCommand::Open { .. }) => {
+            Err(not_built("team conversation open"))
+        }
+        Group::Conversation(ConversationCommand::Archive { .. }) => {
+            Err(not_built("team conversation archive"))
+        }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
             platform(os),
@@ -352,6 +517,10 @@ fn run(
             out.stderr,
         )),
     }
+}
+
+fn not_built(command: &str) -> Error {
+    Error::bug(Reason::NotBuiltYet(command.to_owned()))
 }
 
 fn exit(code: u8) -> ExitCode {
@@ -465,6 +634,15 @@ mod tests {
                 &["team", "mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
+                &["team", "ask"],
+                &["team", "answer"],
+                &["team", "word"],
+                &["team", "word", "read"],
+                &["team", "word", "log"],
+                &["team", "post"],
+                &["team", "conversation"],
+                &["team", "conversation", "open"],
+                &["team", "conversation", "archive"],
             ]
             .map(|path| path
                 .iter()
@@ -636,6 +814,173 @@ mod tests {
                     format!("no platform adapter for {os}"),
                     75
                 )
+            );
+        }
+    }
+
+    #[test]
+    fn each_command_of_phase_two_exits_70_saying_it_is_not_built_yet() {
+        for (line, command) in [
+            (
+                &["team", "ask", "T1", "plan", "--file", "q.md"][..],
+                "team ask",
+            ),
+            (
+                &[
+                    "team",
+                    "ask",
+                    "T1",
+                    "run",
+                    "--file",
+                    "q.md",
+                    "--from",
+                    "planner",
+                    "--script",
+                    "s.sh",
+                    "--tickets",
+                    "01,02",
+                    "--attach",
+                    "a.png",
+                    "--attach",
+                    "b.png",
+                ],
+                "team ask",
+            ),
+            (&["team", "answer", "T1", "plan", "1562"], "team answer"),
+            (
+                &["team", "answer", "T1", "plan", "1562", "--channel", "77"],
+                "team answer",
+            ),
+            (&["team", "answer", "--item", "3", "1562"], "team answer"),
+            (
+                &["team", "word", "read", "1562", "--kind", "merge"],
+                "team word read",
+            ),
+            (
+                &[
+                    "team",
+                    "word",
+                    "read",
+                    "1562",
+                    "--kind",
+                    "answer",
+                    "--task",
+                    "T1",
+                    "--place",
+                    "coordinator",
+                    "--place",
+                    "conversation",
+                    "--since",
+                    "2026-12-07T10:00:00Z",
+                ],
+                "team word read",
+            ),
+            (&["team", "word", "log", "{}"], "team word log"),
+            (&["team", "post", "T1", "--file", "t.md"], "team post"),
+            (
+                &["team", "post", "--coordinator", "--file", "t.md"],
+                "team post",
+            ),
+            (
+                &["team", "post", "--assistant", "--file", "t.md"],
+                "team post",
+            ),
+            (
+                &[
+                    "team",
+                    "post",
+                    "--interview",
+                    "T1",
+                    "--file",
+                    "t.md",
+                    "--attach",
+                    "a.png",
+                    "--retract",
+                    "1562",
+                ],
+                "team post",
+            ),
+            (
+                &["team", "conversation", "open", "T1", "--name", "T1 x"],
+                "team conversation open",
+            ),
+            (
+                &[
+                    "team",
+                    "conversation",
+                    "open",
+                    "T1",
+                    "--name",
+                    "T1 x",
+                    "--interview",
+                ],
+                "team conversation open",
+            ),
+            (
+                &[
+                    "team",
+                    "conversation",
+                    "open",
+                    "T1",
+                    "--name",
+                    "x",
+                    "--topic",
+                ],
+                "team conversation open",
+            ),
+            (
+                &["team", "conversation", "archive", "1562"],
+                "team conversation archive",
+            ),
+        ] {
+            let (result, stdout) = outcome(line, "linux");
+            let error = result.expect_err("not built yet");
+            assert_eq!(
+                (error.class, error.to_string(), stdout),
+                (
+                    Class::Bug,
+                    format!("{command} is not built yet"),
+                    String::new()
+                ),
+                "{line:?}"
+            );
+            assert_eq!(exit_code(&error), 70);
+        }
+    }
+
+    #[test]
+    fn a_post_names_one_place_and_a_conversation_opens_one_kind() {
+        for line in [
+            &["team", "post", "T1", "--coordinator", "--file", "t.md"][..],
+            &[
+                "team",
+                "post",
+                "--coordinator",
+                "--assistant",
+                "--file",
+                "t.md",
+            ],
+            &["team", "post", "T1", "--interview", "T1", "--file", "t.md"],
+            &["team", "post", "T1"],
+            &[
+                "team",
+                "conversation",
+                "open",
+                "T1",
+                "--name",
+                "x",
+                "--interview",
+                "--topic",
+            ],
+            &["team", "answer"],
+            &["team", "answer", "T1", "plan", "1562", "extra"],
+            &["team", "word", "read", "1562"],
+            &["team", "ask", "T1", "plan"],
+        ] {
+            assert_eq!(
+                parse(&words(line), &mut Vec::new()).err(),
+                Some(2),
+                "{line:?}"
             );
         }
     }

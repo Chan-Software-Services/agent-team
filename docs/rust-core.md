@@ -94,7 +94,7 @@ The enum's names and its opaque references are door-neutral from step 2 (`thread
 
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
 The team ids are a task's, a ticket's, an ask's, a park's and a hand-off's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`).
-A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which only `ledger-accepted` carries: the ledger contract refuses it on any other kind and `T<n>` on that one, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
+A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which `ledger-accepted` always carries and an item's or a word's kinds carry for an item or a word of the team's own: the ledger contract refuses it on any other kind and `T<n>` on `ledger-accepted`, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
 An outside id is typed as an `ExternalRef`, its adapter (`DoorDiscord`, `HarnessClaudeCode` or `VcsGithub`) and its id, and a door's message, conversation or channel is a `DoorRef`, an `ExternalRef` whose adapter is a door; at step 2 only the door references in the event enum are typed so, a session and a PR staying strings.
 A session's team id comes with the session machine at step 3, a word's with the word's machine at step 4, and an effect's id is its effect key.
 
@@ -204,6 +204,10 @@ Each word has its own validity rule:
 | An ops link | Single use |
 | A permission answer | Single use, bound to its request |
 | An answer to a request | Bound to that request |
+| A hold's lift | Bound to that hold |
+| A default merge word's restore | Bound to its scope |
+| A schedule word | Bound to its kind |
+| A proposal approval | The proposal's body hash |
 
 The reference to a word's source, opaque to the core, lives in its `Attestation`.
 The door of its kind re-reads the source when the word is first logged and on a resume or a takeover, not before every action.
@@ -1011,7 +1015,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 #### Kinds the design adds
 
-None is in the contract yet but the effect kinds, which step 2 added; each is named by the step that adds it.
+None is in the contract yet but the effect kinds, which step 2 added, and the item and word kinds, which step 4 added; each is named by the step that adds it.
 
 <!-- data: port-map-new-kinds -->
 
@@ -1019,9 +1023,9 @@ None is in the contract yet but the effect kinds, which step 2 added; each is na
 | - | - | - |
 | `effect-claimed`, `effect-settled` | Every outside effect, by its effect key (kind, target, idempotency key); the kinds are in the contract from step 2 | 3 (the reconciler), 5 (each action) |
 | A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5 |
-| An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members | 4 (requests, notices), 5 (attention items), 6 (hand-offs) |
+| An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5 (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
-| A word voided or deferred at its source | The re-check of a word | 4 |
+| A word voided or deferred at its source | The re-check of a word; `word-voided`, `word-deferred` and `word-confirmed` are in the contract from step 4 | 4 |
 | A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |

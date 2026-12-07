@@ -56,8 +56,9 @@ def canonical_event: if type == "object" and (.url | type) == "string" then .url
 # one): .message | door_id.
 def door_id: if type == "object" then .id else . end;
 
-# The task of the team's own lines (ledger-accepted), the one task that is not T<n>: the lifecycle
-# neither checks nor folds its lines, and every reader that lists tasks skips it.
+# The task of the team's own lines (ledger-accepted, and an item's or a word's of the team's own),
+# the one task that is not T<n>: the lifecycle neither checks nor folds its lines, and every
+# reader that lists tasks skips it.
 def team_task: "team";
 
 # A jq type, or a field type of the contract, as a noun: "a list", "a number", "null".

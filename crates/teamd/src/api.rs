@@ -26,7 +26,7 @@ use team_core::sessions::{self, Listed, NamedView, Poll, View};
 use team_core::writer::{self, Answer, Batch, Batched, Request, THIS_MACHINE, Writer};
 use team_harness::harness::Harness;
 use team_harness::listing::{RunningCall, StallLimit};
-use team_model::authority::{Principal, authorize};
+use team_model::authority::{Principal, Verb, authorize};
 use team_model::effect::Effects;
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
@@ -277,7 +277,20 @@ async fn answer(
                 .anchor(read(request.into_body()).await?)
                 .await?,
         ),
+        Target::Events
+        | Target::DoorResult { .. }
+        | Target::Post
+        | Target::ConversationOpen
+        | Target::ConversationArchive
+        | Target::Ask
+        | Target::AnswerAsk
+        | Target::ReadWord
+        | Target::LogWord => Err(not_built(target.verb())),
     }
+}
+
+fn not_built(verb: Verb) -> Error {
+    Error::bug(Reason::NotBuiltYet(format!("teamd's {}", verb.name())))
 }
 
 fn hello(shared: &Shared) -> Hello {

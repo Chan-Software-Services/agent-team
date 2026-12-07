@@ -560,7 +560,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 61);
+    assert_eq!(table.len(), 69);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -622,7 +622,17 @@ fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
         let fields: Map<String, Value> = spec
             .field_types()
             .into_iter()
-            .map(|(name, want)| (name.to_owned(), sample(want)))
+            .map(|(name, want)| {
+                let value = match (name, want) {
+                    ("item", FieldType::String) => json!("notice/ci/run-7"),
+                    ("word", FieldType::String) => json!("merge-approved/T1/1234567890123456789"),
+                    ("messages", FieldType::Array) => {
+                        json!([{"door": "discord", "id": "1234567890123456789"}])
+                    }
+                    _ => sample(want),
+                };
+                (name.to_owned(), value)
+            })
             .collect();
         let mut line = Map::new();
         line.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));

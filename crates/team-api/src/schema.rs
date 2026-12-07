@@ -98,6 +98,15 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<LeaseAnchorRequest>().to_value()),
             Some(generator.subschema_for::<LeaseAnswer>().to_value()),
         ),
+        Verb::Events
+        | Verb::DoorResult
+        | Verb::Post
+        | Verb::ConversationOpen
+        | Verb::ConversationArchive
+        | Verb::Ask
+        | Verb::AnswerAsk
+        | Verb::ReadWord
+        | Verb::LogWord => (None, None),
     }
 }
 

@@ -168,6 +168,146 @@ impl Ts {
     }
 }
 
+string_id!(ItemId, item_id, Reason::InvalidItemId);
+
+const GITHUB_PR: &str = "https://github.com/";
+
+fn task_or_team(text: &str) -> bool {
+    text == TEAM_TASK || prefixed_ordinal(text, 'T')
+}
+
+fn hex6(text: &str) -> bool {
+    text.len() == 6
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn utc_second(text: &str) -> bool {
+    Ts::new(text).is_ok()
+}
+
+fn source_word(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+fn key_text(text: &str) -> bool {
+    !text.is_empty()
+        && !text
+            .chars()
+            .any(|one| one.is_whitespace() || one.is_control())
+}
+
+fn pr_url(text: &str) -> bool {
+    let Some(path) = text.strip_prefix(GITHUB_PR) else {
+        return false;
+    };
+    let [owner, name, "pull", number] = path.split('/').collect::<Vec<_>>()[..] else {
+        return false;
+    };
+    !owner.is_empty()
+        && owner
+            .chars()
+            .all(|one| one.is_ascii_alphanumeric() || one == '-')
+        && !name.is_empty()
+        && !matches!(name, "." | "..")
+        && name
+            .chars()
+            .all(|one| one.is_ascii_alphanumeric() || matches!(one, '.' | '_' | '-'))
+        && ordinal(number)
+}
+
+fn item_id(text: &str) -> bool {
+    if let Some(url) = text.strip_prefix("request/pr/") {
+        return pr_url(url);
+    }
+    if let Some(notice) = text.strip_prefix("notice/") {
+        return match notice.split_once('/') {
+            Some((source, key)) => source_word(source) && key_text(key),
+            None => source_word(notice),
+        };
+    }
+    let Some(request) = text.strip_prefix("request/") else {
+        return false;
+    };
+    match request.split('/').collect::<Vec<_>>()[..] {
+        ["interview" | "topic", task, conversation] => {
+            prefixed_ordinal(task, 'T') && digits(conversation)
+        }
+        ["walk", task, start] => prefixed_ordinal(task, 'T') && utc_second(start),
+        [task, owe] => task_or_team(task) && hex6(owe),
+        [task, ask, asked] => prefixed_ordinal(task, 'T') && !ask.is_empty() && utc_second(asked),
+        _ => false,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemKind {
+    Request,
+    Notice,
+}
+
+impl ItemKind {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            ItemKind::Request => "request",
+            ItemKind::Notice => "notice",
+        }
+    }
+}
+
+impl ItemId {
+    pub fn ask(task: &TaskId, ask: &str, asked: &Ts) -> Result<ItemId, Error> {
+        ItemId::new(format!("request/{task}/{ask}/{asked}"))
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> ItemKind {
+        if self.0.starts_with("notice/") {
+            ItemKind::Notice
+        } else {
+            ItemKind::Request
+        }
+    }
+}
+
+string_id!(WordId, word_id, Reason::InvalidWordId);
+
+pub const WORD_KINDS: &[&str] = &[
+    "answered",
+    "merge-approved",
+    "plan-approved",
+    "merge-default-restored",
+    "resumed",
+    "retro-schedule",
+    "architecture-schedule",
+    "proposal-approved",
+];
+
+fn word_id(text: &str) -> bool {
+    match text.split('/').collect::<Vec<_>>()[..] {
+        [kind, task, message] => {
+            WORD_KINDS.contains(&kind) && task_or_team(task) && digits(message)
+        }
+        _ => false,
+    }
+}
+
+impl WordId {
+    pub fn of(kind: &str, task: &TaskId, message: &DoorRef) -> Result<WordId, Error> {
+        WordId::new(format!("{kind}/{task}/{}", message.id()))
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> &str {
+        self.0.split('/').next().unwrap_or_default()
+    }
+}
+
 pub const PARK_KINDS: &[&str] = &["held", "blocked", "waiting", "paused", "asked"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

@@ -11,7 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which no other kind takes, the lifecycle table does not check and every reader that lists tasks skips.",
+    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an item's and a word's kinds (item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an item or a word of the team's own, and no other kind takes team.",
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
@@ -1245,6 +1245,119 @@
       },
       "optional": {
         "detail": "string"
+      }
+    },
+    "item-opened": {
+      "writer": "teamd",
+      "about": "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since and detail, the kind's own data (a request's place and close condition, a notice's rule, source, key, start and detail); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "kind": [
+          "request",
+          "notice"
+        ],
+        "owes": [
+          "daniel",
+          "coordinator",
+          "assistant"
+        ],
+        "waits": [
+          "daniel",
+          "coordinator",
+          "assistant",
+          "team"
+        ],
+        "text": "string"
+      },
+      "optional": {
+        "where": "string",
+        "close": "string",
+        "review": "string",
+        "priority": "number",
+        "rule": "string",
+        "source": "string",
+        "key": "string",
+        "since": "string",
+        "detail": "string"
+      }
+    },
+    "item-surfaced": {
+      "writer": "teamd",
+      "about": "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant or the inbox); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "place": [
+          "conversation",
+          "coordinator",
+          "assistant",
+          "inbox"
+        ],
+        "messages": "array"
+      },
+      "optional": {
+        "conversation": "id",
+        "number": "number"
+      }
+    },
+    "item-reminded": {
+      "writer": "teamd",
+      "about": "a surfaced item was reminded of in message, a door's reference to the reminder; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "message": "id"
+      }
+    },
+    "item-expired": {
+      "writer": "teamd",
+      "about": "an unanswered item passed its expiry; written by teamd alone, from step 4",
+      "required": {
+        "item": "string"
+      }
+    },
+    "item-closed": {
+      "writer": "teamd",
+      "about": "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "reason": [
+          "answered",
+          "settled",
+          "done",
+          "ended",
+          "expired",
+          "superseded"
+        ]
+      },
+      "optional": {
+        "message": "id"
+      }
+    },
+    "word-voided": {
+      "writer": "teamd",
+      "about": "a logged or deferred word of Daniel's no longer counts, by its word id (team_model::ids::WordId, <the word's kind>/<task>/<its message id>), since its message was edited, deleted, is not Daniel's or moved out of the places its kind counts in, as the door read it back; written by teamd alone, from step 4",
+      "required": {
+        "word": "string",
+        "reason": [
+          "edited",
+          "deleted",
+          "not-daniels",
+          "moved"
+        ]
+      }
+    },
+    "word-deferred": {
+      "writer": "teamd",
+      "about": "a logged word whose message the door could not read at a re-check, with the reason; it counts for nothing until a word-confirmed, and is never voided for that alone; written by teamd alone, from step 4",
+      "required": {
+        "word": "string",
+        "reason": "string"
+      }
+    },
+    "word-confirmed": {
+      "writer": "teamd",
+      "about": "a deferred word read back unchanged, so it counts again; written by teamd alone, from step 4",
+      "required": {
+        "word": "string"
       }
     },
     "ledger-accepted": {

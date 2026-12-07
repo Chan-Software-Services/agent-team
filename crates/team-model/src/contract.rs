@@ -194,11 +194,34 @@ pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, whic
 
 pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
-pub const TEAMD_KINDS: &[&str] = &["effect-claimed", "effect-settled", "ledger-accepted"];
+pub const TEAMD_KINDS: &[&str] = &[
+    "effect-claimed",
+    "effect-settled",
+    "item-opened",
+    "item-surfaced",
+    "item-reminded",
+    "item-expired",
+    "item-closed",
+    "word-voided",
+    "word-deferred",
+    "word-confirmed",
+    "ledger-accepted",
+];
 
 pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
 
-pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which no other kind takes, the lifecycle table does not check and every reader that lists tasks skips.";
+pub const TEAM_OR_TASK_KINDS: &[&str] = &[
+    "item-opened",
+    "item-surfaced",
+    "item-reminded",
+    "item-expired",
+    "item-closed",
+    "word-voided",
+    "word-deferred",
+    "word-confirmed",
+];
+
+pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an item's and a word's kinds (item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an item or a word of the team's own, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -390,17 +413,21 @@ pub fn line_problems(line: &Value) -> Vec<String> {
     {
         problems.push("ts must be a UTC time like 2026-10-22T01:00:00Z".to_owned());
     }
-    let team_kind = object
-        .get("event")
-        .and_then(Value::as_str)
-        .is_some_and(|event| TEAM_KINDS.contains(&event));
+    let event = object.get("event").and_then(Value::as_str);
+    let team_kind = event.is_some_and(|event| TEAM_KINDS.contains(&event));
+    let either_kind = event.is_some_and(|event| TEAM_OR_TASK_KINDS.contains(&event));
     if let Some(task) = object.get("task") {
         let text = task.as_str().map(jq_line_end);
         if text == Some(TEAM_TASK) {
-            if !team_kind {
+            if !team_kind && !either_kind {
                 problems.push(format!(
                     "task must look like T<n>: {TEAM_TASK} is only for {}",
-                    TEAM_KINDS.join(", ")
+                    TEAM_KINDS
+                        .iter()
+                        .chain(TEAM_OR_TASK_KINDS)
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
             }
         } else if !text.is_some_and(task_id) {
@@ -1889,6 +1916,175 @@ const KINDS: &[KindSpec] = &[
             ("outcome", FieldType::OneOf(&["done", "failed"])),
         ],
         optional: &[("detail", FieldType::String)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-opened",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since and detail, the kind's own data (a request's place and close condition, a notice's rule, source, key, start and detail); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("item", FieldType::String),
+            ("kind", FieldType::OneOf(&["request", "notice"])),
+            (
+                "owes",
+                FieldType::OneOf(&["daniel", "coordinator", "assistant"]),
+            ),
+            (
+                "waits",
+                FieldType::OneOf(&["daniel", "coordinator", "assistant", "team"]),
+            ),
+            ("text", FieldType::String),
+        ],
+        optional: &[
+            ("where", FieldType::String),
+            ("close", FieldType::String),
+            ("review", FieldType::String),
+            ("priority", FieldType::Number),
+            ("rule", FieldType::String),
+            ("source", FieldType::String),
+            ("key", FieldType::String),
+            ("since", FieldType::String),
+            ("detail", FieldType::String),
+        ],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-surfaced",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant or the inbox); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("item", FieldType::String),
+            (
+                "place",
+                FieldType::OneOf(&["conversation", "coordinator", "assistant", "inbox"]),
+            ),
+            ("messages", FieldType::Array),
+        ],
+        optional: &[
+            ("conversation", FieldType::Id),
+            ("number", FieldType::Number),
+        ],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-reminded",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a surfaced item was reminded of in message, a door's reference to the reminder; written by teamd alone, from step 4",
+        ),
+        required: &[("item", FieldType::String), ("message", FieldType::Id)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-expired",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some("an unanswered item passed its expiry; written by teamd alone, from step 4"),
+        required: &[("item", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-closed",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("item", FieldType::String),
+            (
+                "reason",
+                FieldType::OneOf(&[
+                    "answered",
+                    "settled",
+                    "done",
+                    "ended",
+                    "expired",
+                    "superseded",
+                ]),
+            ),
+        ],
+        optional: &[("message", FieldType::Id)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "word-voided",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a logged or deferred word of Daniel's no longer counts, by its word id (team_model::ids::WordId, <the word's kind>/<task>/<its message id>), since its message was edited, deleted, is not Daniel's or moved out of the places its kind counts in, as the door read it back; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("word", FieldType::String),
+            (
+                "reason",
+                FieldType::OneOf(&["edited", "deleted", "not-daniels", "moved"]),
+            ),
+        ],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "word-deferred",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a logged word whose message the door could not read at a re-check, with the reason; it counts for nothing until a word-confirmed, and is never voided for that alone; written by teamd alone, from step 4",
+        ),
+        required: &[("word", FieldType::String), ("reason", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "word-confirmed",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a deferred word read back unchanged, so it counts again; written by teamd alone, from step 4",
+        ),
+        required: &[("word", FieldType::String)],
+        optional: &[],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

@@ -101,6 +101,42 @@
       "answer": {
         "$ref": "#/$defs/LeaseAnswer"
       }
+    },
+    "events": {
+      "method": "GET",
+      "path": "/v1/events"
+    },
+    "door_result": {
+      "method": "POST",
+      "path": "/v1/door/jobs/{id}"
+    },
+    "post": {
+      "method": "POST",
+      "path": "/v1/posts"
+    },
+    "conversation_open": {
+      "method": "POST",
+      "path": "/v1/conversations/open"
+    },
+    "conversation_archive": {
+      "method": "POST",
+      "path": "/v1/conversations/archive"
+    },
+    "ask": {
+      "method": "POST",
+      "path": "/v1/asks"
+    },
+    "answer_ask": {
+      "method": "POST",
+      "path": "/v1/answers"
+    },
+    "read_word": {
+      "method": "POST",
+      "path": "/v1/words/read"
+    },
+    "log_word": {
+      "method": "POST",
+      "path": "/v1/words/log"
     }
   },
   "error": {

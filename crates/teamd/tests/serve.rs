@@ -892,6 +892,42 @@ fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envel
 }
 
 #[test]
+fn each_route_of_phase_two_answers_that_it_is_not_built_yet() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    for (method, path, verb) in [
+        ("GET", "/v1/events", "events"),
+        ("POST", "/v1/door/jobs/job-7", "door_result"),
+        ("POST", "/v1/posts", "post"),
+        ("POST", "/v1/conversations/open", "conversation_open"),
+        ("POST", "/v1/conversations/archive", "conversation_archive"),
+        ("POST", "/v1/asks", "ask"),
+        ("POST", "/v1/answers", "answer_ask"),
+        ("POST", "/v1/words/read", "read_word"),
+        ("POST", "/v1/words/log", "log_word"),
+    ] {
+        let (status, body) = home.raw(&format!(
+            "{method} {path} HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        ));
+        assert_eq!(
+            (status, body),
+            (
+                500,
+                json!({"error": {
+                    "class": "bug",
+                    "reason": "not_built_yet",
+                    "message": format!("teamd's {verb} is not built yet")
+                }})
+            ),
+            "{method} {path}"
+        );
+    }
+    assert_eq!(home.text(), "");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn an_append_in_flight_at_a_term_is_answered_or_never_written() {
     let home = Home::new();
     let mut service = home.serve(SAFETY_IDLE);
