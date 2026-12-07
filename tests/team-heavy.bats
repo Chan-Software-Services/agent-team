@@ -481,6 +481,117 @@ gone() {
   [[ $(stub_calls systemctl | jq -c 'select(.[1] == "stop")') =~ ^\[\"--user\",\"stop\",\"agent-team-heavy-[0-9]+\.scope\"\]$ ]]
 }
 
+# Run a command under team-heavy and send team-heavy a TERM as it reaches its <nth> command <at>,
+# from a DEBUG trap, so the signal lands there every time; with <after>, once that file is there.
+# The command writes its pid and its child's to $BATS_TEST_TMPDIR/pids, then holds until stopped,
+# released or 20 seconds have passed; with <ignore> set, it and its child ignore TERM. Sets status
+# to team-heavy's: term_at <at> <nth> <after> [<ignore>]
+term_at() {
+  local ignore_term=''
+  [[ -z ${4:-} ]] || ignore_term="trap '' TERM;"
+  rm -f "$BATS_TEST_TMPDIR"/{pids,sent}
+  cat >"$BATS_TEST_TMPDIR/term-at" <<'SH'
+send_term() {
+  [[ ! -e $TERM_SENT && $BASH_COMMAND == "$TERM_AT" ]] && ((++seen == TERM_NTH)) || return 0
+  : >"$TERM_SENT"
+  local tries=0
+  until [[ -z $TERM_AFTER || -e $TERM_AFTER ]] || ((++tries > 400)); do sleep 0.05; done
+  kill -TERM "$$"
+}
+[[ $0 != */bin/team-heavy ]] || { seen=0 && set -T && trap send_term DEBUG; }
+SH
+  status=0
+  TERM_AT=$1 TERM_NTH=$2 TERM_AFTER=$3 TERM_SENT=$BATS_TEST_TMPDIR/sent BASH_ENV=$BATS_TEST_TMPDIR/term-at \
+    env --default-signal=TERM "$REPO_ROOT/bin/team-heavy" run -- bash -c "$ignore_term"'
+      sleep 30 & echo "$$ $!" >"$0/pids.part" && mv "$0/pids.part" "$0/pids"
+      for ((i = 0; i < 200; i++)); do [[ ! -e $0/release ]] || break; sleep 0.1; done
+      kill -KILL $!' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || status=$?
+  [[ -e $BATS_TEST_TMPDIR/sent ]]
+}
+
+# Succeed once term_at's command and its child are gone, waiting up to 5 seconds.
+command_gone() {
+  local i pids
+  read -ra pids <"$BATS_TEST_TMPDIR/pids"
+  for ((i = 0; i < 50; i++)); do
+    ! gone "${pids[@]}" || return 0
+    sleep 0.1
+  done
+  echo "command_gone: ${pids[*]} still run" >&2
+  return 1
+}
+
+@test "a TERM that lands after the command's start and before team-heavy holds its pid ends the command, and its scope" {
+  local started=$BATS_TEST_TMPDIR/pids
+  # With no scope: the sandbox's user manager does not answer.
+  term_at 'child=$!' 1 "$started"
+  command_gone
+  assert_equal "$status" 143
+  # In a scope.
+  fake_scopes 1 1
+  term_at 'child=$!' 1 "$started"
+  command_gone
+  assert_equal "$status" 143
+  [[ $(stub_calls systemctl | jq -c 'select(.[1] == "stop")') =~ ^\[\"--user\",\"stop\",\"agent-team-heavy-[0-9]+\.scope\"\]$ ]]
+  # In the process group a refused scope falls back to, whose start is the second.
+  touch "$STUB_FIXTURES/systemd-run-refuse"
+  term_at 'child=$!' 2 "$started"
+  command_gone
+  assert_equal "$status" 143
+}
+
+@test "a TERM that lands as team-heavy is about to wait still KILLs a command that ignores it" {
+  TEAM_HEAVY_KILL_SECONDS=1 term_at 'wait "$child"' 1 "$BATS_TEST_TMPDIR/pids" ignore
+  command_gone
+  assert_equal "$status" 137
+}
+
+@test "a TERM that lands while a refused scope falls back to a process group starts no command" {
+  fake_scopes 1 1
+  touch "$STUB_FIXTURES/systemd-run-refuse"
+  # In the fallback, then before it is chosen.
+  local at
+  for at in 'rm -f "$tmp/peak"' '[[ ! -e $started ]]'; do
+    term_at "$at" 1 ''
+    assert_equal "$status" 143
+    [[ ! -e $BATS_TEST_TMPDIR/pids ]]
+    assert_contains "$(cat "$BATS_TEST_TMPDIR/run.err")" "the run was stopped before its command started"
+  done
+}
+
+@test "a second TERM to team-heavy's process group does not end it before the command it stops" {
+  local pid status=0 i real_ps
+  # procps's ps takes a TERM it inherits as ignored: its first listing of the command's group ends
+  # as if one had reached it.
+  real_ps=$(type -P ps)
+  stub_command ps
+  stub_script ps <<SH
+if [[ \$* == '-A -o pgid= -o stat=' && ! -e "$BATS_TEST_TMPDIR/ps-ended" ]]; then
+  : >"$BATS_TEST_TMPDIR/ps-ended"
+  exit 143
+fi
+exec "$real_ps" "\$@"
+SH
+  # Job control gives team-heavy a group of its own, as a terminal does.
+  set -m
+  TEAM_HEAVY_KILL_SECONDS=2 env --default-signal=TERM "$REPO_ROOT/bin/team-heavy" run -- bash -c '
+    trap "" TERM
+    sleep 30 & echo "$$ $!" >"$0/pids.part" && mv "$0/pids.part" "$0/pids"
+    wait' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- &
+  pid=$!
+  set +m
+  wait_for "$BATS_TEST_TMPDIR/pids"
+  for ((i = 0; i < 50; i++)); do
+    kill -TERM -- "-${pid:?}" 2>/dev/null || break
+    sleep 0.2
+  done
+  wait "$pid" || status=$?
+  [[ -e $BATS_TEST_TMPDIR/ps-ended ]]
+  command_gone
+  assert_equal "$status" 137
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/run.err")" "the run was stopped, so it leaves no cost sample"
+}
+
 @test "stop refuses a malformed command line" {
   run_bin -2 team-heavy stop --task
   run_bin -2 team-heavy stop --task 7
