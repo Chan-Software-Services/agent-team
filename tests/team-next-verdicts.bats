@@ -509,7 +509,7 @@ rereviewing() {
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "review") | {verdict, head, sent_back, widening}')" \
     "$(jq -cn --arg h "$fix" '{verdict: "findings", head: $h, sent_back: [3, 4], widening: [3, 4]}')"
   assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$fix" "$reason")"
-  assert_equal "$(stub_calls team-ask | jq -c '.[:3]')" "$(jq -cn --arg id "design-${fix:0:8}" '["T7", $id, "--file"]')"
+  assert_equal "$(ask_calls | jq -c '.[:3]')" "$(jq -cn --arg id "design-${fix:0:8}" '["T7", $id, "--file"]')"
   assert_equal "$(<"$STUB_FIXTURES/question-1")" "$(pause_question "$fix" "$reason" "3 and 4" .scratch/task/rereview-2.md churn)"
   assert_equal "$(bg_calls)" ""
   assert_equal "$(outside_calls)" ""
@@ -519,7 +519,7 @@ rereviewing() {
   assert_contains "$output" "already logged review verdict=findings"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$count"
   assert_equal "$(tail -n 1 <<<"$output")" "$(awaited_line "$fix")"
-  assert_equal "$(stub_calls team-ask | wc -l)" 1
+  assert_equal "$(ask_calls | wc -l)" 1
   # Once Daniel answered, the round line, to a holder under the mark, at 250k, and gone.
   answered "$fix"
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
@@ -531,7 +531,7 @@ rereviewing() {
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "$(answered_line "$fix" "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it $stow")"
-  assert_equal "$(stub_calls team-ask | wc -l)" 1
+  assert_equal "$(ask_calls | wc -l)" 1
   assert_equal "$(bg_calls)" ""
 }
 
@@ -623,13 +623,13 @@ review_round() {
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_contains "$output" "logged review verdict=findings"
   assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$h3" "$reason")"
-  assert_equal "$(stub_calls team-ask | jq -c '.[:3]')" "$(jq -cn --arg id "design-${h3:0:8}" '["T7", $id, "--file"]')"
+  assert_equal "$(ask_calls | jq -c '.[:3]')" "$(jq -cn --arg id "design-${h3:0:8}" '["T7", $id, "--file"]')"
   assert_equal "$(<"$STUB_FIXTURES/question-1")" "$(pause_question "$h3" "$reason" 1 .scratch/task/rereview-3.md)"
   [[ $output != *"send to"* ]]
   # The unanswered ask parks the task, and a rerun asks nothing again.
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(awaited_line "$h3")"
-  assert_equal "$(stub_calls team-ask | wc -l)" 1
+  assert_equal "$(ask_calls | wc -l)" 1
   # Answered, the rerun prints the round line.
   answered "$h3"
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
@@ -641,12 +641,12 @@ review_round() {
   review_round 5
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 1 .scratch/task/rereview-5.md)"
-  assert_equal "$(stub_calls team-ask | wc -l)" 1
+  assert_equal "$(ask_calls | wc -l)" 1
   # The 6th pauses again.
   review_round 6
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$head" "its PR's 6th review with findings")"
-  assert_equal "$(stub_calls team-ask | wc -l)" 2
+  assert_equal "$(ask_calls | wc -l)" 2
   assert_equal "$(bg_calls)" ""
 }
 
@@ -663,14 +663,14 @@ review_round() {
   h3=$head
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 1 .scratch/task/rereview-3.md)"
-  assert_equal "$(stub_calls team-ask)" ""
+  assert_equal "$(ask_calls)" ""
   # The phase's 3rd sends back a widening finding after the 2nd sent back one of its own.
   review_round 4 'widening=[3]'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 --report "$id"
   reason="its PR's 3rd review with findings; and the churn alarm: findings 3 of the review of ${head:0:8} sit in what the fix since the last review added, as findings 1 of the review of ${h3:0:8} did"
   assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$head" "$reason")"
   assert_equal "$(<"$STUB_FIXTURES/question-1")" "$(pause_question "$head" "$reason" 3 .scratch/task/rereview-4.md churn)"
-  assert_equal "$(stub_calls team-ask | wc -l)" 1
+  assert_equal "$(ask_calls | wc -l)" 1
 }
 
 @test "the count is the ledger's before the run: a 3rd findings review's report run again after a 4th still asks for the 3rd" {
@@ -679,7 +679,7 @@ review_round() {
   # until its grace has passed in its own sleeps, which the stub counts and never waits out.
   looks_counted
   live b0000001 120000
-  ask_stub 1 "team-ask: Discord refused the post: 403 Missing Access"
+  ask_stub 1 "door-discord could not do the post to T7's thread: Discord answered 403; nothing was posted"
   review_logged findings "$sha" '[1]' '{"blocking": 1}'
   review_logged findings "$sha" '[1]' '{"blocking": 1}'
   review_round 3
@@ -694,10 +694,10 @@ review_round() {
   (($(cat "$BATS_TEST_TMPDIR/looks") > 1))
   assert_contains "$output" "already logged review verdict=findings"
   assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$h3" "its PR's 3rd review with findings")"
-  assert_equal "$(stub_calls team-ask | jq -r '.[1]' | tail -n 1)" "design-${h3:0:8}"
+  assert_equal "$(ask_calls | jq -r '.[1]' | tail -n 1)" "design-${h3:0:8}"
 }
 
-@test "a team-ask that exits 75 makes team-next exit 75 naming it, any other failure exit 1 with its last line, the review logged once, and a rerun asks" {
+@test "a team ask that exits 75 makes team-next exit 75 naming it, any other failure exit 1 with its last line, the review logged once, and a rerun asks" {
   local head count
   live b0000001 120000
   review_logged findings "$sha" '[1]' '{"blocking": 1}'
@@ -710,15 +710,15 @@ review_round() {
     "team-next: asking Daniel design-${head:0:8} waits on Discord: door-discord is not connected: the post to T7's thread was not done; nothing is logged; run the same command again"
   [[ $output != *paused* && $output != *"send to"* ]]
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  ask_stub 1 "team-ask: the outbound content scan refused the question"
+  ask_stub 1 "the outbound content scan refused the question"
   run_bin -1 --separate-stderr team-next T7 --sent-back 1 --report "$id"
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-ask: the outbound content scan refused the question"
+  assert_equal "$(tail -n 1 <<<"$stderr")" "the outbound content scan refused the question"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$count"
   assert_equal "$(jq -c 'select(.event == "review" and .head == "'"$head"'")' "$TEAM_HOME/ledger.jsonl" | wc -l)" 1
   ask_stub
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(paused_line "$head" "its PR's 3rd review with findings")"
-  assert_equal "$(stub_calls team-ask | wc -l)" 3
+  assert_equal "$(ask_calls | wc -l)" 3
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$((count + 1))"
 }
 
@@ -754,7 +754,7 @@ review_round() {
   review_round 6
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(fix_line 1 .scratch/task/rereview-6.md)"
-  assert_equal "$(stub_calls team-ask)" ""
+  assert_equal "$(ask_calls)" ""
   [[ $(jq -c 'select(.event == "asked")' "$TEAM_HOME/ledger.jsonl") == "" ]]
 }
 
@@ -797,12 +797,12 @@ review_round() {
   local fix ask
   fix=$(commit two.txt "fix: findings 1 and 2")
   rereviewing "$fix" '[1, 2]' '{widening: [1, 2]}'
-  ask="the review found guarded areas guardrails, so ask Daniel with team-ask T7 <an id> --file <the question>"
+  ask="the review found guarded areas guardrails, so ask Daniel with team ask T7 <an id> --file <the question>"
   sends_verdict r0000003 findings .scratch/task/rereview-2.md 'findings={"blocking":1}' 'guarded=["ci","guardrails"]' 'widening=[3]'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "$(churn_line 3 "$fix" "1 and 2" "$ask" "$(fix_line 3 .scratch/task/rereview-2.md)")"
-  ask="the review found guarded areas secrets and permissions, so ask Daniel with team-ask T7 <an id> --file <the question>"
+  ask="the review found guarded areas secrets and permissions, so ask Daniel with team ask T7 <an id> --file <the question>"
   sends_verdict r0000003 findings .scratch/task/rereview-2.md 'findings={"blocking":1}' 'guarded=["secrets","deploy","permissions"]' 'widening=[3]'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
@@ -912,12 +912,12 @@ brief $TEAM_HOME/tasks/T7/brief-round-1.md
 launched T7-builder c0000001"
 }
 
-@test "team-next never runs team post, team-merge or Discord but the design pause's one team-ask, and the manual's steps 5 and 6 name the verdicts and the stow" {
-  if grep -En 'sibling team-(post|merge|answer|inbox|thread)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
+@test "team-next never runs team post, team-merge or Discord but the design pause's one team ask, and the manual's steps 5 and 6 name the verdicts and the stow" {
+  if grep -En 'sibling team-(post|merge|answer|inbox|thread)|sibling team (post|answer|conversation)|/team-(post|merge|ask|answer|inbox|thread)\b|discord_api|\bcurl\b' \
     "$REPO_ROOT/bin/team-next"; then return 1; fi
-  # Its one team-ask is the design pause's, under its own design-<head8> id.
-  assert_equal "$(grep -c 'sibling team-ask' "$REPO_ROOT/bin/team-next")" 1
-  grep -qF 'sibling team-ask "$task" "$id" --file "$question"' "$REPO_ROOT/bin/team-next"
+  # Its one team ask is the design pause's, under its own design-<head8> id.
+  assert_equal "$(grep -c 'sibling team ask' "$REPO_ROOT/bin/team-next")" 1
+  grep -qF 'sibling team ask "$task" "$id" --file "$question"' "$REPO_ROOT/bin/team-next"
   local manual=$REPO_ROOT/roles/coordinator.md
   grep -qF '`team-next` logs the pass, refusing a pass whose PR head moved, and says to arm the checks wait, `team-next T<n> --ci`' "$manual"
   grep -qF '`team-next` takes a `findings` verdict with `--sent-back <list>`' "$manual"

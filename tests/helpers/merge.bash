@@ -511,7 +511,7 @@ passed() {
 
 # The line a refusal on the default word ends with.
 ask_per_head() {
-  echo "(Daniel's default word does not hold: ask them for the per-head word on the head ${head:0:7} with team-ask, naming https://github.com/owner/proj/pull/5)"
+  echo "(Daniel's default word does not hold: ask them for the per-head word on the head ${head:0:7} with team ask, naming https://github.com/owner/proj/pull/5)"
 }
 
 # The post after a default merge on the plan <on> ("the coordinator approved at <ts>", or for

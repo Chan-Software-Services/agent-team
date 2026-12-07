@@ -1649,14 +1649,14 @@ null'
 [{"n":3,"scope":"change","design":false},{"n":5,"scope":"change","design":false},{"n":7,"scope":"before","design":false}]'
 }
 
-@test "an answered naming a Discord message is refused, naming team-answer; one with no message is logged" {
+@test "an answered naming a Discord message is refused, naming team answer; one with no message is logged" {
   open_t7
-  # team-answer reads the message from Discord and checks it is Daniel's, so a logged message id
+  # team answer reads the message from Discord and checks it is Daniel's, so a logged message id
   # is always a checked one: team-log never writes one, whatever its value.
   local message
   for message in 1564000000000000001 m1563; do
     run_bin -1 team-log T7 answered id=sign-in answer=five message=$message
-    assert_equal "$output" "team-log: an answered that names a Discord message is logged only by team-answer, which reads it and checks it is Daniel's: team-answer T7 sign-in <the message's id>"
+    assert_equal "$output" "team-log: an answered that names a Discord message is logged only by team answer, which reads it and checks it is Daniel's: team answer T7 sign-in <the message's id>"
   done
   assert_equal "$(ledger_events)" "opened"
   # A decision Daniel gave at the terminal has no message, and is logged as often as it is given.
@@ -1666,13 +1666,13 @@ null'
 {"task":"T7","event":"answered","id":"sign-in","answer":"five"}'
 }
 
-@test "an answered naming an item of the waiting list is refused, naming team-answer --item" {
+@test "an answered naming an item of the waiting list is refused, naming team answer --item" {
   open_t7
-  # team-answer --item checks Daniel's message names the number, so team-log never writes one.
+  # team answer --item checks Daniel's message names the number, so team-log never writes one.
   run_bin -1 team-log T7 answered id=sign-in answer=five item=3
-  assert_equal "$output" "team-log: an answered that names an item of the waiting list is logged only by team-answer --item, which reads Daniel's message and checks it names that number: team-answer --item 3 <the message's id>"
+  assert_equal "$output" "team-log: an answered that names an item of the waiting list is logged only by team answer --item, which reads Daniel's message and checks it names that number: team answer --item 3 <the message's id>"
   run_bin -1 team-log T7 answered id=sign-in answer=five item=3 message=1564000000000000001
-  assert_contains "$output" "team-answer --item 3 <the message's id>"
+  assert_contains "$output" "team answer --item 3 <the message's id>"
   assert_equal "$(ledger_events)" "opened"
   # --check takes the field as a number, and refuses it as anything else.
   echo '{"ts":"2026-11-01T10:00:09Z","task":"T7","event":"answered","id":"sign-in","answer":"3 yes","message":"1564000000000000001","item":3}' \
@@ -1684,16 +1684,16 @@ null'
   assert_contains "$output" "item must be a number, got a string"
 }
 
-@test "an asked names no script or sha256: team-ask --script is their one writer" {
+@test "an asked names no script or sha256: team ask --script is their one writer" {
   opened_task T14
   local hash
   hash=$(printf '%064d' 0 | tr 0 a)
   run_bin -1 team-log T14 asked id=fix text=run-it script=/w/14/fix.sh sha256="$hash"
-  assert_equal "$output" "team-log: an asked logs no script or sha256: team-ask T14 fix --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
+  assert_equal "$output" "team-log: an asked logs no script or sha256: team ask T14 fix --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
   run_bin -1 team-log T14 asked id=fix text=run-it script=/w/14/fix.sh
-  assert_equal "$output" "team-log: an asked logs no script or sha256: team-ask T14 fix --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
+  assert_equal "$output" "team-log: an asked logs no script or sha256: team ask T14 fix --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
   run_bin -1 team-log T14 asked id=fix text=run-it sha256="$hash"
-  assert_equal "$output" "team-log: an asked logs no script or sha256: team-ask T14 fix --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
+  assert_equal "$output" "team-log: an asked logs no script or sha256: team ask T14 fix --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
   assert_equal "$(logged_after 2)" ""
   run_bin -0 team-log T14 asked id=plain text=no-script
   assert_equal "$(logged_after 2)" '{"task":"T14","event":"asked","id":"plain","text":"no-script"}'

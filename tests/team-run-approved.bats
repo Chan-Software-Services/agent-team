@@ -52,8 +52,8 @@ message() {
     >"$DISCORD_DIR/1562486564871995482-$1.json"
 }
 
-# Daniel's answer <text> to ask <id>, sent in #coordinator now and logged as team-answer logs it,
-# or as team-answer --item <n> logs it when <n> is given; prints its message id:
+# Daniel's answer <text> to ask <id>, sent in #coordinator now and logged as team answer logs it,
+# or as team answer --item <n> logs it when <n> is given; prints its message id:
 # answer <id> <text> [<n>]
 answer() {
   local m
@@ -91,14 +91,14 @@ hash_of() {
   sha256sum "$1" | cut -d' ' -f1
 }
 
-# Log an ask about <script> as <id>, as team-ask --script logs it, and Daniel's answer in
+# Log an ask about <script> as <id>, as team ask --script logs it, and Daniel's answer in
 # Discord, <text> or yes: approve <id> <script> [<text>]
 approve() {
   asked_about "$1" run-it "$2"
   answer "$1" "${3:-yes}" >/dev/null
 }
 
-# Log the asked team-ask --script logs, its script <script> as given and its question a Discord
+# Log the asked team ask --script logs, its script <script> as given and its question a Discord
 # message sent now: asked_about <id> <text> <script>
 asked_about() {
   jq -nc --arg ts "$(date -u +%FT%TZ)" --arg id "$1" --arg text "$2" --arg script "$3" --arg sha256 "$(hash_of "$3")" \
@@ -114,13 +114,13 @@ asked_at() {
 # The refusal of a reply with no line that starts with yes to ask <id>, Discord message <m>:
 # no_yes <id> <m>
 no_yes() {
-  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, has no line that starts with yes, and the script runs only on a reply with a line that starts with the word yes, in any case, after an optional list marker (1., 2), - or *) and this task's id, no other (T7, T7: or T7,); ask again with team-ask T7 $1 --file <question> --script <path>"
+  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, has no line that starts with yes, and the script runs only on a reply with a line that starts with the word yes, in any case, after an optional list marker (1., 2), - or *) and this task's id, no other (T7, T7: or T7,); ask again with team ask T7 $1 --file <question> --script <path>"
 }
 
 # The refusal of a reply by number <n> whose parts numbered <n> do not all say yes to ask <id>,
 # Discord message <m>: no_item_yes <id> <m> <n>
 no_item_yes() {
-  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, answers item $3 with no yes, and the script runs only on a reply whose every part numbered $3 starts with the word yes, in any case, after an optional task id, this task's alone; ask again with team-ask T7 $1 --file <question> --script <path>"
+  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, answers item $3 with no yes, and the script runs only on a reply whose every part numbered $3 starts with the word yes, in any case, after an optional task id, this task's alone; ask again with team ask T7 $1 --file <question> --script <path>"
 }
 
 # The ledger's events of T7 after the opened, without ts, one per line.
@@ -206,7 +206,7 @@ SCRIPT
   refuses "T7 never asked fix" fix
   run_bin -0 team-log T7 asked id=plain text=no-script
   run_bin -0 team-log T7 answered id=plain answer=yes
-  refuses "T7's ask plain, at $(jq -r 'select(.event == "asked") | .ts' "$TEAM_HOME/ledger.jsonl"), names no script: an approved script is asked with team-ask T7 plain --file <question> --script <path>" plain
+  refuses "T7's ask plain, at $(jq -r 'select(.event == "asked") | .ts' "$TEAM_HOME/ledger.jsonl"), names no script: an approved script is asked with team ask T7 plain --file <question> --script <path>" plain
   # An answer to an earlier ask of the same id answers nothing asked since.
   approve fix "$WT/scripts/fix.sh"
   asked_about fix again "$WT/scripts/fix.sh"
@@ -416,12 +416,12 @@ ran"
   run_bin -0 team-log T7 answered id=fix answer=yes
   local answered
   answered=$(jq -r 'select(.event == "answered") | .ts' "$TEAM_HOME/ledger.jsonl")
-  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team-answer T7 fix <message id> to log" fix
+  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team answer T7 fix <message id> to log" fix
   # A yes in Discord before it is superseded by it too.
   approve fix "$WT/scripts/fix.sh"
   run_bin -0 team-log T7 answered id=fix answer=yes
   answered=$(jq -r 'select(.event == "answered") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
-  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team-answer T7 fix <message id> to log" fix
+  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team answer T7 fix <message id> to log" fix
 }
 
 @test "refused with nothing run: an answer Discord does not have, not Daniel's, edited, or sent before the question" {

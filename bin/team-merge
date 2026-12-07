@@ -982,7 +982,7 @@ refuse_on_problems() {
     if [[ -n $unheld ]]; then
       local on="the PR's head"
       if [[ -n $head ]]; then on="the head ${head:0:7}"; fi
-      echo "  (Daniel's default word does not hold: ask them for the per-head word on $on with team-ask, naming $url)"
+      echo "  (Daniel's default word does not hold: ask them for the per-head word on $on with team ask, naming $url)"
     fi
   } >&2
   for reason in "${reasons[@]}"; do

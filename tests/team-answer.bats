@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
-# team-answer: Daniel's answer to an ask, read from Discord by message id and checked to be
-# theirs, logged with its verbatim text, the ask's wait cleared, and the text printed.
+# team answer: Daniel's answer to an ask, read back by message id through the test's door from the
+# stub Discord (discord_stub) and checked by teamd's verifier to be theirs, logged with its verbatim
+# text, the ask's wait cleared, and the text printed.
 
 load helpers/common
 load helpers/inbox
@@ -15,42 +16,36 @@ setup() {
 LEDGER
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"
-  discord=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$discord"
-  export DISCORD_DIR=$discord TEAM_ASSISTANT_CHANNEL=1570965039278596199
-  stub_discord
+  export TEAM_ASSISTANT_CHANNEL=1570965039278596199
+  discord_stub
+  discord=$DISCORD_STUB_DIR
+  inbox_reads
   inbox_discord
   message 2222 1564000000000000001 757 $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
 }
 
-# The fake Discord API: GET channels/<c> answers $DISCORD_DIR/channel-<c>.json when there is one,
-# GET channels/<c>/messages/<m> answers $DISCORD_DIR/<c>-<m>.json, a missing one failing as curl
-# -f does on a 404. The headers curl read from stdin are kept.
-# team-inbox's calls go to the fake Discord of helpers/inbox.
-stub_discord() {
+# team-inbox's reads go to the fake Discord of helpers/inbox through the stub curl; nothing else
+# reaches curl.
+inbox_reads() {
   stub_script curl <<'EOF'
-url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
-  cat "$DISCORD_DIR/channel-${BASH_REMATCH[1]}.json"
-  exit 0
-fi
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
-cat >>"$DISCORD_DIR/stdin"
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-else
-  echo "curl: (22) The requested URL returned error: 404" >&2
-  exit 22
-fi
+echo "curl: (22) The requested URL returned error: 404" >&2
+exit 22
 EOF
+}
+
+# A launch of T7 for each worker role, each with its own session, as team-worker logs them.
+launches() {
+  jq -cn '(["planner", "a0000007"], ["builder", "c0000007"], ["reviewer", "d0000007"], ["ops", "e0000007"]) as [$role, $session]
+    | {ts: "2026-10-01T10:00:06Z", task: "T7", event: "launch", role: $role, session: $session, worktree: "/w/7", toolkits: []}' \
+    >>"$TEAM_HOME/ledger.jsonl"
 }
 
 # Message <id> in channel <channel> by author <author id>, saying <content>:
 # message <channel> <id> <author> <content>
 message() {
   jq -n --arg c "$1" --arg id "$2" --arg a "$3" --arg text "$4" \
-    '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' >"$discord/$1-$2.json"
+    '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' >"$discord/message-$1-$2.json"
 }
 
 # The ledger's events after the setup's, without their ts.
@@ -58,18 +53,23 @@ logged() {
   tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
-# The reads of a message by id, team-inbox's calls left out.
+# The stub Discord's reads of a message by id, one JSON line each.
 reads() {
-  stub_calls curl | jq -c 'select(.[-1] | test("/messages/[0-9]+$")) | select(index("-X") | not)'
+  [[ ! -e $discord/calls.jsonl ]] || jq -c 'select(.method == "GET" and (.path | test("/messages/[0-9]+$")))' "$discord/calls.jsonl"
 }
 
 # The channels the message was looked for in, in order.
 looked_in() {
-  reads | jq -r '.[-1] | capture("channels/(?<c>[0-9]+)/messages/").c'
+  reads | jq -r '.path | capture("channels/(?<c>[0-9]+)/messages/").c'
+}
+
+# The stub Discord's reads of a channel, each channel's id a line.
+channel_reads() {
+  [[ ! -e $discord/calls.jsonl ]] || jq -r 'select(.method == "GET" and (.path | test("^channels/[0-9]+$"))) | .path | ltrimstr("channels/")' "$discord/calls.jsonl"
 }
 
 @test "an answer is logged with its verbatim text and message, the ask's wait is cleared, and the text printed" {
-  run_bin -0 --separate-stderr team-answer T7 sign-in 1564000000000000001
+  run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_equal "$output" $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
   assert_equal "$stderr" ""
   assert_equal "$(logged)" '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.\n\n  Keep \"ten an hour\" for the API, `not` the site.  ","message":{"door":"discord","id":"1564000000000000001"}}
@@ -83,25 +83,23 @@ looked_in() {
 
 @test "a waiting list team-inbox cannot write is a line on stderr, and the answer stands" {
   waiting_unwritable
-  run_bin -0 --separate-stderr team-answer T7 sign-in 1564000000000000001
+  run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_equal "$output" $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
-  assert_equal "$stderr" "team-answer: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
+  assert_equal "$stderr" "team answer: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
   assert_equal "$(logged | jq -r .event)" "answered
 resumed"
 }
 
-@test "the message is read with the bot token on stdin, never on the command line or in the output" {
-  run_bin -0 team-answer T7 sign-in 1564000000000000001
-  assert_equal "$(reads)" \
-    '["-fsS","-H","@-","https://discord.com/api/v10/channels/2222/messages/1564000000000000001"]'
-  assert_equal "$(cat "$discord/stdin")" "Authorization: Bot $FAKE_DISCORD_TOKEN"
+@test "the message is read by the door with the bot's token, never in the output" {
+  run_bin -0 team answer T7 sign-in 1564000000000000001
+  assert_equal "$(reads | jq -c '[.path, .authorized]')" '["channels/2222/messages/1564000000000000001",true]'
   [[ $output != *"$FAKE_DISCORD_TOKEN"* ]]
 }
 
 @test "an answer in #coordinator counts when it is not in the task's thread" {
-  rm "$discord"/*.json
+  rm "$discord"/message-*.json
   message 1562486564871995482 1564000000000000001 757 "Five a minute."
-  run_bin -0 team-answer T7 sign-in 1564000000000000001
+  run_bin -0 team answer T7 sign-in 1564000000000000001
   assert_equal "$output" "Five a minute."
   assert_equal "$(looked_in)" "2222
 1562486564871995482"
@@ -111,34 +109,31 @@ resumed"
 
 @test "a message by anyone not in allowFrom is refused, naming the author, and nothing is logged" {
   message 2222 1564000000000000001 999 "Five a minute."
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000001 is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  assert_equal "$stderr" "message 1564000000000000001 is not Daniel's: its author is daniel (999)"
   assert_equal "$(logged)" ""
 }
 
 @test "a message no place has is refused, naming where it was looked for, and nothing is logged" {
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000009
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000009 cannot be fetched from the task's thread 2222 or #coordinator 1562486564871995482: curl: (22) The requested URL returned error: 404"
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000009
+  assert_equal "$stderr" "message 1564000000000000009 is not in the task's conversation or #coordinator"
   assert_equal "$(logged)" ""
 }
 
-@test "an answer that cannot be checked, with no allowFrom or no token, is refused without asking Discord" {
+@test "an answer that cannot be checked, with no allowFrom, is refused without reading the message" {
   rm "$HOME/.claude/channels/discord/access.json"
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: cannot read allowFrom from ~/.claude/channels/discord/access.json, so the answer cannot be checked"
-  echo '{"allowFrom": ["757"]}' >"$HOME/.claude/channels/discord/access.json"
-  : >"$HOME/.claude/channels/discord/.env"
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env, so the answer cannot be checked"
-  assert_equal "$(stub_calls curl)" ""
+  run_bin -75 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_contains "$stderr" "door-discord could not read message 1564000000000000001: cannot read allowFrom from"
+  assert_contains "$stderr" ", so the source cannot be read; nothing is logged"
+  assert_equal "$(reads)" ""
   assert_equal "$(logged)" ""
 }
 
 @test "a message with no text is refused, and nothing is logged" {
   message 2222 1564000000000000001 757 "  "
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000001 has no text to log as the answer"
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_equal "$stderr" "message 1564000000000000001 has no text"
   assert_equal "$(logged)" ""
 }
 
@@ -147,23 +142,23 @@ resumed"
     >>"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
-  run_bin -1 --separate-stderr team-answer T7 reset 1564000000000000001
-  assert_equal "$stderr" "team-answer: T7 never asked reset; its asks: sign-in"
-  run_bin -1 --separate-stderr team-answer T8 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: T8 never asked sign-in; it has asked nothing"
-  run_bin -1 --separate-stderr team-answer T9 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: T9 is not open: the ledger has no opened event for it"
-  assert_equal "$(stub_calls curl)" ""
+  run_bin -1 --separate-stderr team answer T7 reset 1564000000000000001
+  assert_equal "$stderr" "T7 never asked reset; its asks: sign-in"
+  run_bin -1 --separate-stderr team answer T8 sign-in 1564000000000000001
+  assert_equal "$stderr" "T8 never asked sign-in; it has asked nothing"
+  run_bin -1 --separate-stderr team answer T9 sign-in 1564000000000000001
+  assert_equal "$stderr" "T9 is not open: the ledger has no opened event for it"
+  assert_equal "$(reads)" ""
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
 @test "the same message for the same ask is refused the second time; another message adds to the answer" {
-  run_bin -0 team-answer T7 sign-in 1564000000000000001
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: T7 already logged answered id=sign-in from Discord message 1564000000000000001"
+  run_bin -0 team answer T7 sign-in 1564000000000000001
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_equal "$stderr" "T7 already logged answered id=sign-in from Discord message 1564000000000000001"
   assert_equal "$(reads | wc -l)" "1"
   message 2222 1564000000000000002 757 "(added) And reset it daily."
-  run_bin -0 team-answer T7 sign-in 1564000000000000002
+  run_bin -0 team answer T7 sign-in 1564000000000000002
   assert_equal "$output" "(added) And reset it daily."
   # The wait was cleared by the first answer, so the addition logs no second resumed.
   assert_equal "$(logged | jq -r '[.event, .message.id // "-"] | join(" ")')" "answered 1564000000000000001
@@ -174,8 +169,8 @@ answered 1564000000000000002"
 @test "an answered whose message id the ledger holds as a number, as team-log once wrote one, is a repeat too" {
   echo '{"ts":"2026-10-01T10:00:04Z","task":"T7","event":"answered","id":"sign-in","answer":"Five","discord_message":1564000000000000001}' \
     >>"$TEAM_HOME/ledger.jsonl"
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: T7 already logged answered id=sign-in from Discord message 1564000000000000001"
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_equal "$stderr" "T7 already logged answered id=sign-in from Discord message 1564000000000000001"
   assert_equal "$(reads)" ""
 }
 
@@ -190,7 +185,7 @@ answered 1564000000000000002"
     head -n 4 "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
     jq -c '. + {ts: "2026-10-01T10:00:04Z", task: "T7"}' <<<"$park" >>"$TEAM_HOME/l"
     mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-    run_bin -0 team-answer T7 sign-in 1564000000000000001
+    run_bin -0 team answer T7 sign-in 1564000000000000001
     assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)' | jq -sc 'map([.event, .id])')" '[["answered","sign-in"],["resumed","waiting-1"]]'
   done
   # A launch, or an old resumed, ended it already: no resumed is logged.
@@ -200,7 +195,7 @@ answered 1564000000000000002"
     head -n 4 "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
     jq -c '. + {ts: "2026-10-01T10:00:04Z", task: "T7"}' <<<"$park" >>"$TEAM_HOME/l"
     mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-    run_bin -0 team-answer T7 sign-in 1564000000000000001
+    run_bin -0 team answer T7 sign-in 1564000000000000001
     assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -r .event)" "answered"
   done
 }
@@ -209,67 +204,69 @@ answered 1564000000000000002"
   head -n 3 "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   echo '{"ts":"2026-10-01T10:00:03Z","task":"T7","event":"waiting","on":"Daniel","cause":"ask","ask":"sign-in","reason":"ask sign-in"}' >>"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-  run_bin -0 --separate-stderr team-answer T7 sign-in 1564000000000000001
+  run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_equal "$stderr" ""
   assert_equal "$(logged | jq -r .event)" "answered"
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; [waiting, lifecycle.parks, pending_asks]' "$TEAM_HOME/ledger.jsonl")" '[null,[],[]]'
 }
 
-@test "a message sent before the ask's question, or before its asked when no question is logged, is refused without asking Discord" {
+@test "a message sent before the ask's question, or before its asked when no question is logged, is refused after its read, and nothing is logged" {
   # team-ask logs the question's message: an answer must come after it.
-  echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"sign-in","text":"Again: which limit stays?","message":"1564000000000000005"}' \
+  echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"sign-in","text":"Again: which limit stays?","message":"1565000000000000005"}' \
     >>"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000001 was sent at 2026-10-25T19:37:37Z, before T7's question sign-in (Discord message 1564000000000000005), so it is not Daniel's answer to it"
-  message 2222 1564000000000000006 757 "Five a minute."
-  run_bin -0 team-answer T7 sign-in 1564000000000000006
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_equal "$stderr" "message 1564000000000000001 was sent before T7's question sign-in (message 1565000000000000005)"
+  message 2222 1566000000000000006 757 "Five a minute."
+  run_bin -0 team answer T7 sign-in 1566000000000000006
   assert_equal "$output" "Five a minute."
   # An asked team-log wrote, with no message: the answer must be sent no earlier than its ts.
   echo "$before" >"$TEAM_HOME/ledger.jsonl"
   echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"reset","text":"Reset it daily?"}' >>"$TEAM_HOME/ledger.jsonl"
   before=$(cat "$TEAM_HOME/ledger.jsonl")
-  run_bin -1 --separate-stderr team-answer T7 reset 1564000000000000001
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000001 was sent at 2026-10-25T19:37:37Z, before T7 asked reset at 2026-10-30T10:00:00Z, so it is not Daniel's answer to it"
+  run_bin -1 --separate-stderr team answer T7 reset 1564000000000000001
+  assert_equal "$stderr" "message 1564000000000000001 was sent before T7 asked reset at 2026-10-30T10:00:00Z"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
-  assert_equal "$(reads | wc -l)" "1"
 }
 
 @test "an edited message is refused, and nothing is logged" {
-  jq '. + {edited_timestamp: "2026-10-25T19:40:00.000000+00:00"}' "$discord/2222-1564000000000000001.json" >"$discord/m"
-  mv "$discord/m" "$discord/2222-1564000000000000001.json"
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000001 was edited at 2026-10-25T19:40:00.000000+00:00, so its text may not be what Daniel first sent: ask them to send the answer again as a new message"
+  jq '. + {edited_timestamp: "2026-10-25T19:40:00.000000+00:00"}' "$discord/message-2222-1564000000000000001.json" >"$discord/m"
+  mv "$discord/m" "$discord/message-2222-1564000000000000001.json"
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_equal "$stderr" "message 1564000000000000001 was edited, so it is not the text Daniel sent; ask for the word again in a new message"
   assert_equal "$(logged)" ""
 }
 
-@test "a fenced machine, or one that lost the lease, reads nothing and logs nothing" {
+@test "a fenced machine, one fenced by a lost lease included, reads nothing and logs nothing" {
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_contains "$stderr" "a fenced machine logs no answer; the coordinator on the holder takes Daniel's answers."
   rm "$HOME/.local/state/agent-team/fenced"
   hold_lease home-pc >/dev/null
   make_machine laptop
   steal_lease laptop home-pc
-  rm -f "$HOME/.local/state/agent-team/probe.json"
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-  assert_contains "$stderr" "home-pc no longer holds the lease: origin names laptop"
-  assert_contains "$stderr" "a machine that lost the lease logs no answer"
-  assert_equal "$(stub_calls curl)" ""
+  (unset AGENT_TEAM_ROLE AGENT_TEAM_TASK; "$REPO_ROOT/bin/team" lease status >/dev/null)
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_contains "$stderr" "home-pc is fenced since"
+  assert_contains "$stderr" "(holder seen laptop, epoch 2): a fenced machine logs no answer"
+  assert_equal "$(reads)" ""
   assert_equal "$(logged)" ""
 }
 
 @test "a worker session is refused, and the coordinator's and Daniel's own shell are not" {
-  local role
+  local role session
+  launches
   for role in planner builder reviewer ops; do
-    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001
-    assert_equal "$stderr" "team-answer: a $role session logs no answer of Daniel's: that is the coordinator's; send it your message"
+    session=$(jq -r --arg role "$role" 'select(.event == "launch" and .role == $role) | .session' "$TEAM_HOME/ledger.jsonl")
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run -1 --separate-stderr as_launch "$session" "$REPO_ROOT/bin/team" answer T7 sign-in 1564000000000000001
+    assert_equal "$stderr" "$([[ $role == ops ]] && echo an || echo a) $role session logs no answer of Daniel's: that is the coordinator's; send it your message"
   done
-  assert_equal "$(stub_calls curl)" ""
-  assert_equal "$(logged)" ""
-  AGENT_TEAM_ROLE=coordinator run_bin -0 team-answer T7 sign-in 1564000000000000001
+  assert_equal "$(reads)" ""
+  assert_equal "$(logged | jq -r 'select(.event != "launch") | .event')" ""
+  sed -i '/"event":"launch"/d' "$TEAM_HOME/ledger.jsonl"
+  AGENT_TEAM_ROLE=coordinator run_bin -0 team answer T7 sign-in 1564000000000000001
   assert_equal "$(logged | jq -r .event)" "answered
 resumed"
 }
@@ -283,57 +280,55 @@ channel() {
 }
 
 @test "--channel reads an answer from a thread under #assistant first, and logs it as any answer" {
-  rm "$discord"/*.json
+  rm "$discord"/message-*.json
   channel "$ASSISTANT_THREAD" "$ASSISTANT"
   message "$ASSISTANT_THREAD" 1564000000000000001 757 "Five a minute."
-  run_bin -0 --separate-stderr team-answer T7 sign-in 1564000000000000001 --channel "$ASSISTANT_THREAD"
+  run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001 --channel "$ASSISTANT_THREAD"
   assert_equal "$output" "Five a minute."
   assert_equal "$stderr" ""
   assert_equal "$(looked_in)" "$ASSISTANT_THREAD"
-  assert_equal "$(stub_calls curl | jq -r '.[-1]' | head -n 1)" "https://discord.com/api/v10/channels/$ASSISTANT_THREAD"
+  assert_equal "$(channel_reads | head -n 1)" "$ASSISTANT_THREAD"
   assert_equal "$(logged | jq -c 'select(.event == "answered")')" \
     '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.","message":{"door":"discord","id":"1564000000000000001"}}'
   # #assistant itself is read with no channel lookup.
   message "$ASSISTANT" 1564000000000000002 757 "Ten a minute."
-  run_bin -0 team-answer T7 sign-in 1564000000000000002 --channel "$ASSISTANT"
+  run_bin -0 team answer T7 sign-in 1564000000000000002 --channel "$ASSISTANT"
   assert_equal "$output" "Ten a minute."
   assert_equal "$(looked_in | tail -n 1)" "$ASSISTANT"
 }
 
-@test "--channel refuses a channel outside #assistant, a plan approval, a script's yes and --item, reading no message" {
+@test "--channel refuses a message outside #assistant, a plan approval, a script's yes and --item, logging nothing" {
   channel 1571000000000000002 1562000000000000999
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001 --channel 1571000000000000002
-  assert_equal "$stderr" "team-answer: channel 1571000000000000002 is neither #assistant ($ASSISTANT) nor a thread under it, so Daniel's word there is not for the assistant"
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001 --channel 1571000000000000002
+  assert_equal "$stderr" "message 1564000000000000001 is not in #assistant or a conversation under it"
   # The task's own thread is not under #assistant either.
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001 --channel 2222
-  assert_equal "$stderr" "team-answer: channel 2222 is neither #assistant ($ASSISTANT) nor a thread under it, so Daniel's word there is not for the assistant"
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001 --channel 2222
+  assert_equal "$stderr" "message 1564000000000000001 is in conversation 2222 (another channel), and an answer counts only in #assistant or a conversation under it"
   # An open topic's thread takes a hand-off's word (team-assistant), never an answer.
   jq -nc '{ts: "2026-10-01T10:00:00Z", task: "T5", event: "opened", project: "agent-team", path: "topic",
     type: "research", title: "Five", branch: "research/T5-five", base: "dev", base_sha: "0123456", worktree: "/w/5",
     message: "1564000000000000005", channel: "1570965039278596199"}' >>"$TEAM_HOME/ledger.jsonl"
   echo '{"ts":"2026-10-01T10:00:01Z","task":"T5","event":"interview-conversation","conversation":"1571000000000000005"}' >>"$TEAM_HOME/ledger.jsonl"
   channel 1571000000000000005 1572000000000000500
-  TEAM_TOPIC_CHANNEL=1572000000000000500 run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001 --channel 1571000000000000005
-  assert_equal "$stderr" "team-answer: channel 1571000000000000005 is neither #assistant ($ASSISTANT) nor a thread under it, so Daniel's word there is not for the assistant"
-  TEAM_ASSISTANT_CHANNEL='' run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001 --channel "$ASSISTANT"
-  assert_equal "$stderr" "team-answer: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so Daniel's word cannot be held to #assistant"
+  TEAM_TOPIC_CHANNEL=1572000000000000500 run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001 --channel 1571000000000000005
+  assert_equal "$stderr" "message 1564000000000000001 is not in #assistant or a conversation under it"
   cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:04Z","task":"T7","event":"asked","id":"plan","text":"Approve the plan?"}
 {"ts":"2026-10-01T10:00:05Z","task":"T7","event":"asked","id":"migrate","text":"Run it?","script":"/w/7/.scratch/task/migrate.sh","sha256":"abc"}
 LEDGER
-  run_bin -1 --separate-stderr team-answer T7 plan 1564000000000000001 --channel "$ASSISTANT"
-  assert_equal "$stderr" "team-answer: T7's plan is a plan approval: a plan approval and a script's yes count only in the task's thread or #coordinator, never #assistant"
-  run_bin -1 --separate-stderr team-answer T7 migrate 1564000000000000001 --channel "$ASSISTANT"
-  assert_equal "$stderr" "team-answer: T7's migrate asks for a script's yes: a plan approval and a script's yes count only in the task's thread or #coordinator, never #assistant"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000001 --channel "$ASSISTANT"
-  assert_equal "$stderr" "team-answer: an answer by number is read from #coordinator alone; for an ask answered in #assistant, give its task and id: team-answer T<n> <id> <message id> --channel <channel id>"
+  run_bin -1 --separate-stderr team answer T7 plan 1564000000000000001 --channel "$ASSISTANT"
+  assert_equal "$stderr" "T7's plan is a plan approval: a plan approval and a script's yes count only in the task's thread or #coordinator, never #assistant"
+  run_bin -1 --separate-stderr team answer T7 migrate 1564000000000000001 --channel "$ASSISTANT"
+  assert_equal "$stderr" "T7's migrate asks for a script's yes: a plan approval and a script's yes count only in the task's thread or #coordinator, never #assistant"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000001 --channel "$ASSISTANT"
+  assert_equal "$stderr" "an answer by number is read from #coordinator alone; for an ask answered in #assistant, give its task and id: team answer T<n> <id> <message id> --channel <channel id>"
   # A fenced machine reads no channel.
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  run_bin -1 --separate-stderr team-answer T7 sign-in 1564000000000000001 --channel "$ASSISTANT_THREAD"
+  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001 --channel "$ASSISTANT_THREAD"
   assert_contains "$stderr" "a fenced machine logs no answer"
-  assert_equal "$(stub_calls curl | jq -r '.[-1]' | grep -c "channels/$ASSISTANT_THREAD")" 0
-  assert_equal "$(reads)" ""
+  assert_equal "$(channel_reads | grep -c "^$ASSISTANT_THREAD$")" 0
+  assert_equal "$(looked_in | grep -c "^$ASSISTANT_THREAD$")" 0
   assert_equal "$(tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -r 'select(.event == "answered")')" ""
 }
 
@@ -343,10 +338,10 @@ LEDGER
     "T7 sign-in 1564/../x" "T7 sign-in 0" "T7 sign-in 1564000000000000001 more" "T7 -x 1564000000000000001" \
     "T7 sign-in 1564000000000000001 --channel" "T7 sign-in 1564000000000000001 --channel x" \
     "T7 sign-in 1564000000000000001 --thread 1570965039278596199"; do
-    eval "run_bin -2 team-answer $args"
-    assert_contains "$output" "usage: team-answer T<n> <id> <discord message id>"
+    eval "run_bin -2 team answer $args"
+    [[ ${lines[0]} == error:* ]]
   done
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(reads)" ""
   assert_equal "$(logged)" ""
 }
 
@@ -388,10 +383,10 @@ logged_since() {
 @test "one reply answering asks of two tasks by number logs each answer whole with its item, and prints each its own part" {
   listed
   message "$COORDINATOR" 1564000000000000010 757 "3 yes, 5 no"
-  run_bin -0 --separate-stderr team-answer --item 3 1564000000000000010
+  run_bin -0 --separate-stderr team answer --item 3 1564000000000000010
   assert_equal "$output" "yes"
   assert_equal "$stderr" ""
-  run_bin -0 --separate-stderr team-answer --item 5 1564000000000000010
+  run_bin -0 --separate-stderr team answer --item 5 1564000000000000010
   assert_equal "$output" "no"
   assert_equal "$stderr" ""
   assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":3}
@@ -408,8 +403,8 @@ $COORDINATOR"
   # The answered asks leave the list, and what stands keeps its number.
   assert_equal "$(jq -r '[.items[] | "\(.n) \(.task)"] | join(", ")' "$TEAM_HOME/waiting.json")" "2 T9, 4 T10"
   # A number answered leaves the list.
-  run_bin -1 --separate-stderr team-answer --item 5 1564000000000000010
-  assert_equal "$stderr" "team-answer: no item 5 waits; the list holds 2 and 4"
+  run_bin -1 --separate-stderr team answer --item 5 1564000000000000010
+  assert_equal "$stderr" "no item 5 waits; the list holds 2 and 4"
 }
 
 @test "a reply's numbered parts are read as Daniel types them, each number's part printed" {
@@ -418,7 +413,7 @@ $COORDINATOR"
   while IFS='|' read -r reply want; do
     listed_again
     message "$COORDINATOR" 1564000000000000010 757 "$(printf '%b' "$reply")"
-    run_bin -0 --separate-stderr team-answer --item 3 1564000000000000010
+    run_bin -0 --separate-stderr team answer --item 3 1564000000000000010
     assert_equal "$output" "$(printf '%b' "$want")"
     assert_equal "$(logged_since | jq -c 'select(.event == "answered") | [.item, .answer]')" \
       "$(jq -nc --arg reply "$(printf '%b' "$reply")" '[3, $reply]')"
@@ -442,7 +437,7 @@ TABLE
   # "3 and 5 yes" answers item 5 as well.
   listed_again
   message "$COORDINATOR" 1564000000000000010 757 "3 and 5 yes"
-  run_bin -0 team-answer --item 5 1564000000000000010
+  run_bin -0 team answer --item 5 1564000000000000010
   assert_equal "$output" "yes"
 }
 
@@ -451,9 +446,9 @@ TABLE
   local reply
   while IFS= read -r reply; do
     message "$COORDINATOR" 1564000000000000010 757 "$reply"
-    run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
+    run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
     assert_equal "$output" ""
-    assert_equal "$stderr" "team-answer: Discord message 1564000000000000010 names no item 3 (it names no item by number); log it with team-answer T7 sign-in 1564000000000000010 if it answers that ask"
+    assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names no item by number); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
   done <<'TABLE'
 yes
 T7 yes
@@ -463,8 +458,8 @@ yes to 3
 3yes
 TABLE
   message "$COORDINATOR" 1564000000000000010 757 "5 yes, 4 no, 5 again"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000010 names no item 3 (it names 4 and 5); log it with team-answer T7 sign-in 1564000000000000010 if it answers that ask"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names 4 and 5); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
   assert_equal "$(logged_since)" ""
 }
 
@@ -472,9 +467,9 @@ TABLE
   listed
   # "approve 3 and 5" names 5 alone, with no text of its own, and not 3, since a part starts with its number.
   message "$COORDINATOR" 1564000000000000010 757 "approve 3 and 5"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000010 names no item 3 (it names 5); log it with team-answer T7 sign-in 1564000000000000010 if it answers that ask"
-  run_bin -0 --separate-stderr team-answer --item 5 1564000000000000010
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names 5); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
+  run_bin -0 --separate-stderr team answer --item 5 1564000000000000010
   assert_equal "$output" ""
   assert_equal "$(logged_since | jq -c 'select(.event == "answered") | [.task, .item, .answer]')" '["T8",5,"approve 3 and 5"]'
   # A number after a comma, with a space after it, is a part, whatever follows.
@@ -482,7 +477,7 @@ TABLE
   while IFS='|' read -r reply want; do
     listed_again
     message "$COORDINATOR" 1564000000000000010 757 "$reply"
-    run_bin -0 --separate-stderr team-answer --item 3 1564000000000000010
+    run_bin -0 --separate-stderr team answer --item 3 1564000000000000010
     assert_equal "$output" "$want"
   done <<'TABLE'
 yes, 3 more questions first|more questions first
@@ -491,8 +486,8 @@ TABLE
   # "3, yes" names nothing: a comma right after a number is no marker.
   listed_again
   message "$COORDINATOR" 1564000000000000010 757 "3, yes"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000010 names no item 3 (it names no item by number); log it with team-answer T7 sign-in 1564000000000000010 if it answers that ask"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names no item by number); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
 }
 
 @test "a PR's, an interview's or a current item's number is refused, naming what to do instead, with nothing read or logged" {
@@ -504,14 +499,14 @@ TABLE
   jq '.items += [{n: 7, key: "note d4e5f6", kind: "note", task: "-", title: null, id: "d4e5f6", text: "Which login?", where: "1563000000000000046", list: "assistant"}]' \
     "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/w" && mv "$BATS_TEST_TMPDIR/w" "$TEAM_HOME/waiting.json"
   message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes, 6 yes, 7 yes"
-  run_bin -1 --separate-stderr team-answer --item 2 1564000000000000010
-  assert_equal "$stderr" "team-answer: item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=<the full sha you asked on>, then run team-merge T9"
-  run_bin -1 --separate-stderr team-answer --item 4 1564000000000000010
-  assert_equal "$stderr" "team-answer: item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
-  run_bin -1 --separate-stderr team-answer --item 6 1564000000000000010
-  assert_equal "$stderr" "team-answer: item 6 is the current item a1b2c3 of tasks/current.md, an ask with no asked, which no answer is logged for: act on the answer, then team-current done a1b2c3"
-  run_bin -1 --separate-stderr team-answer --item 7 1564000000000000010
-  assert_equal "$stderr" "team-answer: item 7 is the assistant's item d4e5f6 of assistant/current.md, an ask with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
+  run_bin -1 --separate-stderr team answer --item 2 1564000000000000010
+  assert_equal "$stderr" "item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=<the full sha you asked on>, then run team-merge T9"
+  run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
+  assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
+  run_bin -1 --separate-stderr team answer --item 6 1564000000000000010
+  assert_equal "$stderr" "item 6 is the current item a1b2c3 of tasks/current.md, an ask with no asked, which no answer is logged for: act on the answer, then team-current done a1b2c3"
+  run_bin -1 --separate-stderr team answer --item 7 1564000000000000010
+  assert_equal "$stderr" "item 7 is the assistant's item d4e5f6 of assistant/current.md, an ask with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
   assert_equal "$(reads)" ""
   assert_equal "$(logged_since)" ""
 }
@@ -529,21 +524,21 @@ LEDGER
   rm -f "$STUB_CALLS/curl.log"
   # T7's ask is item 1, and the walks follow it.
   message "$COORDINATOR" 1564000000000000010 757 "2 yes, 3 yes"
-  run_bin -1 --separate-stderr team-answer --item 2 1564000000000000010
-  assert_equal "$stderr" "team-answer: item 2 is T11's walk, whose notes Daniel posts in <#1111>; nothing is logged"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: item 3 is T12's walk, whose notes Daniel posts in its task's thread; nothing is logged"
+  run_bin -1 --separate-stderr team answer --item 2 1564000000000000010
+  assert_equal "$stderr" "item 2 is T11's walk, whose notes Daniel posts in <#1111>; nothing is logged"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "item 3 is T12's walk, whose notes Daniel posts in its task's thread; nothing is logged"
   assert_equal "$(reads)" ""
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$(cat "$BATS_TEST_TMPDIR/ledger")"
 }
 
 @test "a number team-inbox --item refuses is refused with its reason, with nothing read or logged" {
   message "$COORDINATOR" 1564000000000000010 757 "3 yes"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: no waiting list yet; team-inbox writes it"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "no waiting list yet; team-inbox writes it"
   listed
-  run_bin -1 --separate-stderr team-answer --item 7 1564000000000000010
-  assert_equal "$stderr" "team-answer: no item 7 waits; the list holds 2, 3, 4 and 5"
+  run_bin -1 --separate-stderr team answer --item 7 1564000000000000010
+  assert_equal "$stderr" "no item 7 waits; the list holds 2, 3, 4 and 5"
   assert_equal "$(reads)" ""
   assert_equal "$(logged_since)" ""
 }
@@ -552,20 +547,20 @@ LEDGER
   listed
   # Not Daniel's, and with no text.
   message "$COORDINATOR" 1564000000000000010 757 "3 yes"
-  jq '.author.id = "999"' "$discord/$COORDINATOR-1564000000000000010.json" >"$discord/m"
-  mv "$discord/m" "$discord/$COORDINATOR-1564000000000000010.json"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000010 is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  jq '.author.id = "999"' "$discord/message-$COORDINATOR-1564000000000000010.json" >"$discord/m"
+  mv "$discord/m" "$discord/message-$COORDINATOR-1564000000000000010.json"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "message 1564000000000000010 is not Daniel's: its author is daniel (999)"
   message "$COORDINATOR" 1564000000000000010 757 "   "
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000010 has no text to log as the answer"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "message 1564000000000000010 has no text"
   assert_equal "$(logged_since)" ""
   # A message the plain form logged for the ask is a repeat by number too.
   message "$COORDINATOR" 1564000000000000010 757 "3 yes"
-  run_bin -0 team-answer T7 sign-in 1564000000000000010
+  run_bin -0 team answer T7 sign-in 1564000000000000010
   cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
-  run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: T7 already logged answered id=sign-in from Discord message 1564000000000000010"
+  run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$stderr" "T7 already logged answered id=sign-in from Discord message 1564000000000000010"
   # A message sent before the ask it numbers: 1564000000000000010 was sent on 2026-10-25.
   listed_again
   echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"sign-in","text":"Again?"}' >>"$TEAM_HOME/ledger.jsonl"
@@ -574,32 +569,34 @@ LEDGER
   n=$(jq -r '.items[] | select(.text == "Again?") | .n' "$TEAM_HOME/waiting.json")
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   message "$COORDINATOR" 1564000000000000010 757 "$n yes"
-  run_bin -1 --separate-stderr team-answer --item "$n" 1564000000000000010
-  assert_equal "$stderr" "team-answer: Discord message 1564000000000000010 was sent at 2026-10-25T19:37:37Z, before T7 asked sign-in at 2026-10-30T10:00:00Z, so it is not Daniel's answer to it"
+  run_bin -1 --separate-stderr team answer --item "$n" 1564000000000000010
+  assert_equal "$stderr" "message 1564000000000000010 was sent before T7 asked sign-in at 2026-10-30T10:00:00Z"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
 @test "an answer by number in a worker session is refused, and a malformed one is a usage error" {
+  launches
   listed
   message "$COORDINATOR" 1564000000000000010 757 "3 yes"
-  AGENT_TEAM_ROLE=builder AGENT_TEAM_TASK=T7 run_bin -1 --separate-stderr team-answer --item 3 1564000000000000010
-  assert_equal "$stderr" "team-answer: a builder session logs no answer of Daniel's: that is the coordinator's; send it your message"
+  AGENT_TEAM_ROLE=builder AGENT_TEAM_TASK=T7 run -1 --separate-stderr as_launch c0000007 "$REPO_ROOT/bin/team" answer --item 3 1564000000000000010
+  assert_equal "$stderr" "a builder session logs no answer of Daniel's: that is the coordinator's; send it your message"
   local args
   for args in "--item" "--item 3" "--item 0 1564000000000000010" "--item 1000 1564000000000000010" \
     "--item x 1564000000000000010" "--item 3 0" "--item 3 1564000000000000010 more" "--item 03 1564000000000000010"; do
     # shellcheck disable=SC2086 # each word an argument
-    run_bin -2 team-answer $args
-    assert_contains "$output" "usage: team-answer T<n> <id> <discord message id> [--channel <channel id>], or team-answer --item <n> <discord message id>"
+    run_bin -2 team answer $args
+    [[ ${lines[0]} == error:* ]]
   done
   assert_equal "$(reads)" ""
   assert_equal "$(logged_since)" ""
 }
 
-@test "--help prints the header" {
-  run_bin -0 team-answer --help
-  assert_equal "${lines[0]}" "$(sed -n '2s/^# //p' "$REPO_ROOT/bin/team-answer")"
-  assert_contains "$output" "Usage: team-answer T<n> <id> <discord message id>"
-  assert_contains "$output" "team-answer --item <n> <discord message id>"
+@test "--help prints what it does and its usage" {
+  run_bin -0 team answer --help
+  assert_equal "${lines[0]}" "Log Daniel's answer to an ask, read back from their message"
+  assert_contains "$output" "team answer [--channel <CHANNEL>] [--item <N>] <ARGUMENTS>..."
+  run_bin -0 team answer --help=full
+  assert_contains "$output" "T<n> <id> <message>, or <message> with --item"
 }
 
 @test "the answered and the resumed logged with it are pushed to origin at once, in one commit" {
@@ -607,7 +604,7 @@ LEDGER
   local team_origin tip
   team_origin=$(hold_lease home-pc)
   tip=$(git -C "${team_origin:?}" rev-parse dev)
-  run_bin -0 --separate-stderr team-answer T7 sign-in 1564000000000000001
+  run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_equal "$output" $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
   assert_equal "$stderr" ""
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev^)" "$tip"

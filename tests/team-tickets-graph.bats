@@ -398,7 +398,7 @@ No tickets in T172&#x27;s open worktrees."
   assert_contains "$output" "--graph writes that page as tickets.html and a PNG of it as tickets.png"
   assert_contains "$output" "The PNG is headless Chrome's screenshot of the page"
   [[ $output != *"never writes"* ]]
-  assert_contains "$(tr '\n' ' ' <<<"$output")" "Make the graph for the plan ask to Daniel and when Daniel asks how a building task stands, and attach its PNG with team-ask --attach or team post --attach."
+  assert_contains "$(tr '\n' ' ' <<<"$output")" "Make the graph for the plan ask to Daniel and when Daniel asks how a building task stands, and attach its PNG with team ask --attach or team post --attach."
 }
 
 # The stub Chrome --graph runs through TEAM_CHROME, which notes the profile directory it was given

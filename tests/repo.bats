@@ -650,12 +650,13 @@ probe_denies() {
 
 # The kinds the contract marks push, Daniel's word and outside facts, are on origin the moment
 # they are logged: every script the contract names as a writer of one calls ledger_push, on a
-# line of its own, which commits and pushes the ledger before it ends.
+# line of its own, which commits and pushes the ledger before it ends; teamd's, which it answers
+# with push, are pushed by bin/lib/ledger-push, which the team commands run after such an append.
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
     "answered architecture-schedule closed merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved ran retro-schedule"
-  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique[]' "$contract"); do
+  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done
   assert_equal "${missing[*]}" ""
@@ -1230,11 +1231,11 @@ bad.settings.json: Bash(a:*b:*)'
 @test "no worker role gains Discord: none runs its scripts or reads the bot's files, and only a planner's file leaves it the interview post and wait" {
   local bin=$REPO_ROOT/bin role settings command
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  role_matrix "git add bin/team-ask bin/team tests/team-ask.bats" "grep -n die bin/team-inbox" \
-    "tests/vendor/bats-core/bin/bats tests/team-post.bats" "shellcheck bin/team-answer bin/team-thread" \
+  role_matrix "git add crates/teamd/src/asks.rs bin/team tests/team-ask.bats" "grep -n die bin/team-inbox" \
+    "tests/vendor/bats-core/bin/bats tests/team-post.bats" "shellcheck bin/lib/ledger-push bin/team-thread" \
     "git commit -m 'feat(team-cli): team post --interview T7'" "$bin/team-thread --help" -- \
-    "$bin/team-ask T7 sign-in --file q.md" "team-ask T7 sign-in --file q.md --from planner" \
-    "$bin/team-answer T7 sign-in 1564000000000000001" "~/agent-team/bin/team-answer T7 sign-in 1" \
+    "$bin/team ask T7 sign-in --file q.md" "team ask T7 sign-in --file q.md --from planner" \
+    "$bin/team answer T7 sign-in 1564000000000000001" "~/agent-team/bin/team answer T7 sign-in 1" \
     "$bin/team-inbox" "team-inbox" "$bin/team-thread T7 --interview" "team-thread T7 conventioner title" \
     "$bin/team post --coordinator --file q.md" "$bin/team post T7 --file q.md" \
     "cat ~/.claude/channels/discord/.env" "jq . $HOME/.claude/channels/discord/access.json" \

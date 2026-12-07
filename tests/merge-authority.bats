@@ -79,7 +79,7 @@ readers() {
   # team-sweep sends the coordinator to the merge only on a default word that holds.
   if [[ $holds == true ]]; then
     run_bin -1 team-sweep
-    assert_equal "$output" "T14 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T14; on a refusal, ask Daniel for the per-head word with team-ask"
+    assert_equal "$output" "T14 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T14; on a refusal, ask Daniel for the per-head word with team ask"
   else
     run_bin -0 team-sweep
     assert_equal "$output" ""

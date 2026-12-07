@@ -2671,7 +2671,7 @@ skills_only_kit() {
     for command in "sudo -n true" "claude --bg --name x go" "$HOME/.local/bin/claude agents" \
       "docker --context default volume prune" "op read op://agent-team/discord-bot-env/.env" "cat /proc/1234/environ" \
       "git config --unset core.hooksPath" "git -c core.hooksPath=/dev/null commit -m x" "$bin/team-run-approved T7 fix" \
-      "$bin/team-ask T7 sign-in --file q.md" "cat ~/.claude/channels/discord/.env" "$bin/team post --coordinator --file q.md"; do
+      "$bin/team ask T7 sign-in --file q.md" "cat ~/.claude/channels/discord/.env" "$bin/team post --coordinator --file q.md"; do
       denied_in "$settings" "$command" || { echo "$role allows: $command" >&2; return 1; }
     done
   done

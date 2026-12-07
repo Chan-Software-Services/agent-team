@@ -1,7 +1,7 @@
 ---
 layer: implementation
 kind: adr
-describes: [crates/team-model/src/authority.rs, bin/team-answer]
+describes: [crates/team-model/src/authority.rs, crates/teamd/src/asks.rs]
 verified: 2026-12-03
 sources: [H271 Q1]
 status: accepted

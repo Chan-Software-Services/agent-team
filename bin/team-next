@@ -43,7 +43,7 @@
 # opened event for it"), not on Daniel's hold ("T<n> is on Daniel's hold since <since> (<id>):
 # <reason>; only Daniel's word lifts it: ..."), and has no ask to Daniel that nothing settled and
 # no launch went past ("T<n> has an unanswered ask, <id>, since <ts>"; an ask that names tickets,
-# team-ask --tickets', refuses no report and no hand-off but its tickets' builders: such a ticket
+# team ask --tickets', refuses no report and no hand-off but its tickets' builders: such a ticket
 # is held, below, and a verdict's own design pause, design-<head8>, refuses no rerun of that
 # verdict, below); it takes no --past-ask, so a report refused for an ask, whose events teamd has
 # logged already, is run again once the ask is settled, as the manual says. Before that guard, and
@@ -445,7 +445,7 @@
 # which number is which kind, so a round whose serious findings are all widening but which sends
 # back a plain note outside it is a plain fix round. A verify review, or a first review, marks no
 # widening, so either breaks a chain, and so does a phase's first review, which follows a pass.
-# Due, it runs team-ask T<n> design-<head8> --file <the question> (<head8> the reviewed head's
+# Due, it runs team ask T<n> design-<head8> --file <the question> (<head8> the reviewed head's
 # first 8 characters), the question in a temporary file: "T<n> is paused for a design look:
 # <reason>.", then "PR: <url>" (or "No PR yet: <the holder's branch>") ", reviewed at <head8>;
 # findings sent back: <numbers>, in <the findings file, or the review of <head8>>.", the question
@@ -455,22 +455,22 @@
 # findings" (3rd for 3), or "the churn alarm: findings <W> of the review of <head8> sit in what the
 # fix since the last review added, as findings <P> of the review of <previous head8> did", each
 # list the numbers sent back, or both joined by "; and ". Then, in place of the round line, it
-# prints "paused: asked Daniel design-<head8> (<reason>); take their answer with team-answer T<n>
+# prints "paused: asked Daniel design-<head8> (<reason>); take their answer with team answer T<n>
 # design-<head8> <message id>, then the design-pause skill". The ask parks the task as any ask does,
 # but for this verdict's own rerun, which the launch guard takes past its own design-<head8>: with
 # the ask logged and unanswered it asks nothing again and prints "paused: Daniel's answer to
 # design-<head8> is awaited; nothing goes to the builder until then"; answered, "Daniel answered
 # design-<head8>: for redesign follow the design-pause skill; for narrow, revert or one more round:
-# <the round line>". A team-ask that exits 75 makes it exit 75, "team-next: asking Daniel
+# <the round line>". A team ask that exits 75 makes it exit 75, "team-next: asking Daniel
 # design-<head8> waits on Discord: <its last line>; run the same command again"; any other failure
-# exit 1 with team-ask's last stderr line; either way the review stays logged, and the rerun logs
+# exit 1 with team ask's last stderr line; either way the review stays logged, and the rerun logs
 # nothing twice and asks again, since no asked was logged. Nothing is launched either way.
 # In a project without design_watch nothing pauses: when the churn rule holds, the last line is
 # instead "churn: findings <W> of the review of <head8> sit in what the fix since the last review
 # added, as findings <P> of the review of <previous head8> did: decide whether to narrow them (the
 # holder makes each a documented limit in the code's header instead of widening the fix, and the
 # next rereview's --since says so), revert the fix that widened, or run one more round: <the round
-# line>", with "the review found guarded areas <them>, so ask Daniel with team-ask T<n> <an id>
+# line>", with "the review found guarded areas <them>, so ask Daniel with team ask T<n> <an id>
 # --file <the question>" for decide when its guarded names guardrails, permissions or secrets.
 # A PAUSED stowed (its reason the word stowed, alone or with more after it) hands on the round
 # of the stowed builder's project: its launch's (the paused's session, as team-log names the
@@ -496,7 +496,7 @@
 # Any other report is logged, and the last line says it has no hand-off: an ops session's done
 # among them, which teamd logs as its length and never its text, as it does the ops session's
 # question.
-# It never posts to Discord but through the design pause's one team-ask, and never sends a message,
+# It never posts to Discord but through the design pause's one team ask, and never sends a message,
 # merges, approves a plan or answers a question;
 # its writes to GitHub are the reviewer App's check at a verdict and --ci's reruns.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
@@ -2040,7 +2040,7 @@ design_pause() {
     else
       whom=decide
       [[ $areas == '[]' ]] ||
-        whom="the review found guarded areas $(and_list "$areas"), so ask Daniel with team-ask $task <an id> --file <the question>"
+        whom="the review found guarded areas $(and_list "$areas"), so ask Daniel with team ask $task <an id> --file <the question>"
       echo "churn: ${churn#the churn alarm: }: $whom whether to narrow them (the holder makes each a documented limit in the code's header instead of widening the fix, and the next rereview's --since says so), revert the fix that widened, or run one more round: $fix"
     fi
     return
@@ -2079,20 +2079,20 @@ design_pause() {
     echo "**5** - One more round."
   } >"$question"
   errors=$(team_mktemp)
-  sibling team-ask "$task" "$id" --file "$question" >/dev/null 2>"$errors" || rc=$?
+  sibling team ask "$task" "$id" --file "$question" >/dev/null 2>"$errors" || rc=$?
   last=$(grep . "$errors" | tail -n 1) || last=''
   team_tmp_rm "$question" "$errors"
   if ((rc == 75)); then
-    echo "${0##*/}: asking Daniel $id waits on Discord: ${last:-team-ask exited 75}; run the same command again" >&2
+    echo "${0##*/}: asking Daniel $id waits on Discord: ${last:-team ask exited 75}; run the same command again" >&2
     exit 75
   elif ((rc != 0)); then
     {
       echo "${0##*/}: $task's review of $short is logged, but asking Daniel $id failed; run the same command again, which logs nothing twice and asks again:"
-      echo "${last:-team-ask exited $rc}"
+      echo "${last:-team ask exited $rc}"
     } >&2
     exit 1
   fi
-  echo "paused: asked Daniel $id ($reason); take their answer with team-answer $task $id <message id>, then the design-pause skill"
+  echo "paused: asked Daniel $id ($reason); take their answer with team answer $task $id <message id>, then the design-pause skill"
 }
 
 if [[ $handoff == verdict ]]; then

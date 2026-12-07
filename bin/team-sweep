@@ -21,7 +21,7 @@
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked
 # or awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its
 # id and, unless it carries a script, no merge-approved whose url its text names; one that names
-# tickets, team-ask --tickets', only while none of the task's work is unfinished, so the work it
+# tickets, team ask --tickets', only while none of the task's work is unfinished, so the work it
 # does not hold is watched, and never for ci-due), or when a park (held, blocked, waiting, paused)
 # stands in the ledger's lifecycle fold; an ask a launch went past (team-worker --past-ask) and its
 # wait park nothing, so that launch's worker is watched; a park of one ticket's builder in a
@@ -104,7 +104,7 @@
 #                  real-data finding or left its counts out), with session null:
 #                  "awaiting the merge of <those PRs' URLs> on the default word, the approved
 #                  plan, with no ask open; next: run team-merge T<n>; on a refusal, ask Daniel for
-#                  the per-head word with team-ask", and no other finding of the task's but a
+#                  the per-head word with team ask", and no other finding of the task's but a
 #                  waiting-input for a dialog open. GitHub,
 #                  Discord and the plan's files are not read: team-merge says when a changed path
 #                  is guarded or outside the plan's scope, the plan changed since its approval, or

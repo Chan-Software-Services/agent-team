@@ -444,7 +444,7 @@ def ends_launch($launch):
 #           ends none; a merge-approved ends every old wait on Daniel (lifecycle_old_wait_on_daniel).
 #   asks    the asks no later event settles (settles), as {id, text, ts, i, passed, tickets}, passed
 #           whether a launch since named it in past_ask (team-worker --past-ask), so it parks
-#           nothing; tickets the asked's tickets (team-ask --tickets), the only launches it holds
+#           nothing; tickets the asked's tickets (team ask --tickets), the only launches it holds
 #           being those tickets' builders', or null for an ask that holds the whole task.
 #   stow    null, or the task's stow since its latest launch, as {state, cause, roles, since, i}:
 #           state stowing from a stowing (a stow under way, its cause and roles the stowing's),
@@ -1964,7 +1964,7 @@ def merge_due_finding($withdrawals; $sessions; $own; $landing):
       | finding($task; "merge-due"; null; null;
           "awaiting the merge of \($due | join(", ")) on the default word, the approved plan, with no ask open"
             + ($behind | map("; the merge queue dropped \(.url) at \(.since)") | add // "");
-          "\(merge_due_step($due; [$behind[].url])); on a refusal, ask Daniel for the per-head word with team-ask")
+          "\(merge_due_step($due; [$behind[].url])); on a refusal, ask Daniel for the per-head word with team ask")
     else empty end;
 
 # The queued events among $lines, lines of the ledger as one text, one {task, url, since} each:

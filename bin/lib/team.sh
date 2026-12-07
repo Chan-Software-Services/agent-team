@@ -503,8 +503,8 @@ plan_files() {
 # Why team-run-approved would never run the script at <path>, a file, for <task>, or fail when it
 # would: its symbolic links resolved, it lies under none of the task's open worktrees or the team
 # home's tasks/<task>/ (each resolved too), so the reason names <path> as given, ends "so <so>"
-# and lists those places. team-ask --script refuses with it before asking, and team-run-approved
-# before running: script_place_refusal <task> <path> <so>
+# and lists those places. team-run-approved refuses with it before running, as teamd's ask verb
+# (team ask --script) does before asking: script_place_refusal <task> <path> <so>
 script_place_refusal() {
   local task=$1 path=$2 so=$3 real worktree place
   local -a places=()
@@ -943,8 +943,8 @@ offline_hold() {
 # commit whose lease.json teamd could not read, a lease it cannot judge, or a lease record it cannot
 # read while origin names this machine, passes the lease part, since the heartbeat owns offline;
 # in a session, team guard fence refuses the call then, a guard that cannot decide. A reachable
-# origin with no lease branch reads as released, which is no cause. team post, team-answer and
-# the others that act for the holder call it: lease_refusal <does>
+# origin with no lease branch reads as released, which is no cause. The scripts that act for the
+# holder call it: lease_refusal <does>
 lease_refusal() {
   local machine named=1 why
   machine=$(machine_name 2>/dev/null) || machine="this machine" named=0
@@ -965,8 +965,8 @@ lease_refusal() {
 # when the caller passes --read, for a read-only form of a coordinator's script (team-inbox --item,
 # team-queue list, waits and index --check, team-log --check and --check-lifecycle), which reads what the
 # coordinator reads and writes nothing; a call passes one or the other. Worker settings
-# deny most of the same commands by their bare name, and command-guard refuses team-ask,
-# team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved by any path where a command
+# deny most of the same commands by their bare name, and command-guard refuses team ask,
+# team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved by any path where a command
 # starts; this holds where both miss a spelling:
 # worker_refusal <task or ""> <does> [--interview | --read]
 worker_refusal() {
@@ -2196,7 +2196,7 @@ assistant_thread_keep() {
 # assistant's channel by Discord's answer alone, never by a file; a thread found so is added to
 # the thread list (assistant_thread_keep). Fails with the one reason on stderr: no channel is
 # set (TEAM_ASSISTANT_CHANNEL empty), the channel cannot be read, or it is neither.
-# team-assistant and team-answer --channel hold Daniel's word to it: assistant_place <id>
+# team-assistant holds Daniel's word to it: assistant_place <id>
 assistant_place() {
   local channel=$1 reply error
   [[ -n $ASSISTANT_CHANNEL ]] || {
@@ -2237,9 +2237,8 @@ interview_thread_task() {
 # thread is taken too, for a word read again after it was taken (team-assistant show). Fails with
 # the one reason on stderr: no task's interview-conversation names it, its task is no topic, it is an
 # earlier thread of the topic, the topic is closed, no topic channel is set (TEAM_TOPIC_CHANNEL
-# empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule, so
-# team-answer --channel never takes a topic's thread; team-assistant holds Daniel's word to
-# either: topic_place <id> [--closed]
+# empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule;
+# team-assistant holds Daniel's word to either: topic_place <id> [--closed]
 topic_place() {
   local channel=$1 closed=${2:-} task path topic latest status reply error
   task=$(interview_thread_task "$channel")
@@ -2283,17 +2282,15 @@ topic_place() {
 
 # Read Discord message <message> as Daniel's answer to <task>'s ask <id>, held to what an answer
 # is held to: sent after the latest asked of <id> in <events> (the task's events, one JSON
-# array), that is after its question's message (the asked's message, which team-ask
+# array), that is after its question's message (the asked's message, which team ask
 # logs), else no earlier than the asked's ts, as Discord ids order by time; Daniel's
-# (daniel_message), in the task's thread, else #coordinator, or first in <place> when given (a
-# daniel_message place, which only team-answer --channel passes, for #assistant or a thread under
-# it, assistant_place); and never edited, so its text is the text Daniel sent. With <does>, a
-# machine that is fenced or lost the lease (lease_refusal <does>) is refused after the time check
-# and before Discord is read. Prints daniel_message's {place, channel, who, message}, the text
-# being .message.content; fails with the one reason on stderr. team-answer and team-run-approved
-# hold an answer to it: answer_message <task> <id> <message> <events> [<does> [<place>]]
+# (daniel_message), in the task's thread, else #coordinator; and never edited, so its text is the
+# text Daniel sent. Prints daniel_message's {place, channel, who, message}, the text being
+# .message.content; fails with the one reason on stderr. team-run-approved holds an answer to it
+# (teamd's answer verb, team answer, holds one in crates/teamd/src/asks.rs):
+# answer_message <task> <id> <message> <events>
 answer_message() {
-  local task=$1 id=$2 message=$3 events=$4 sent asked question asked_ts why thread places=() word edited
+  local task=$1 id=$2 message=$3 events=$4 sent asked question asked_ts thread places=() word edited
   [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || {
     echo "$message is not a Discord message id, so it is not Daniel's answer to $task's $id" >&2
     return 1
@@ -2314,11 +2311,6 @@ answer_message() {
       return 1
     }
   fi
-  if [[ -n ${5:-} ]] && why=$(lease_refusal "$5"); then
-    echo "$why" >&2
-    return 1
-  fi
-  if [[ -n ${6:-} ]]; then places+=("$6"); fi
   thread=$(jq -r 'map(select(.event == "conversation") | .conversation.id | strings) | last // empty' <<<"$events") || return 1
   if [[ -n $thread ]]; then places+=("the task's thread $thread"); fi
   places+=("#coordinator $COORDINATOR_CHANNEL")

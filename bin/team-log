@@ -41,11 +41,11 @@
 # event of that url nor a review of the task since its first pr event logged (heads compare by
 # the shorter one's prefix, at least 7 characters), or whose message, a Discord id, was
 # sent before the first of those events that logged the head; so is an asked with a script or a
-# sha256, which only team-ask --script logs, with the question that names both; so is an
-# answered that names a message, whatever its value, since only team-answer logs one,
+# sha256, which only team ask --script logs, with the question that names both; so is an
+# answered that names a message, whatever its value, since only team answer logs one,
 # having read the message and checked it is Daniel's (an answered with no message, given at the
 # terminal, is logged), and an answered that names an item, the waiting list's number, since only
-# team-answer --item logs one, having checked the message names it. A plan-approved
+# team answer --item logs one, having checked the message names it. A plan-approved
 # (by=Daniel ask=<id> message=<id>, or by=coordinator) records plan, each of the plan's
 # files that exists (tasks/T<n>/plan.md, and the task directory's spec.md and scope.txt; plan_files
 # in bin/lib/team.sh) to its sha256, and scope, scope.txt's non-blank lines, when it exists; it is
@@ -302,13 +302,13 @@ if [[ -n $bad ]]; then
   usage_error "$bad"
 fi
 
-# A logged message id always means one team-answer read and checked, so team-log writes an
+# A logged message id always means one team answer read and checked, so team-log writes an
 # answered only with no message id (a decision Daniel gave at the terminal), and with no item, the
-# waiting list's number, which team-answer --item checks the message names.
+# waiting list's number, which team answer --item checks the message names.
 [[ $event != answered || -z ${seen[item]:-} ]] ||
-  die "an answered that names an item of the waiting list is logged only by team-answer --item, which reads Daniel's message and checks it names that number: team-answer --item ${seen[item]} <the message's id>"
+  die "an answered that names an item of the waiting list is logged only by team answer --item, which reads Daniel's message and checks it names that number: team answer --item ${seen[item]} <the message's id>"
 [[ $event != answered || -z ${seen[message]:-} ]] ||
-  die "an answered that names a Discord message is logged only by team-answer, which reads it and checks it is Daniel's: team-answer $task ${seen[id]:-<id>} <the message's id>"
+  die "an answered that names a Discord message is logged only by team answer, which reads it and checks it is Daniel's: team answer $task ${seen[id]:-<id>} <the message's id>"
 
 # Each value is typed by the contract when it names the field, and by whether it parses as JSON
 # otherwise (typed_value in bin/lib/ledger.jq), and a url is written with its repo under its new
@@ -578,9 +578,9 @@ if [[ $event == review ]]; then
 fi
 
 # An ask that names a script binds Daniel's OK to its bytes (team-run-approved), which only a
-# question that names its path and hash does: team-ask --script is the one writer of both.
+# question that names its path and hash does: team ask --script is the one writer of both.
 if [[ $event == asked && ( -v seen[script] || -v seen[sha256] ) ]]; then
-  die "an asked logs no script or sha256: team-ask $task ${seen[id]:-<id>} --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
+  die "an asked logs no script or sha256: team ask $task ${seen[id]:-<id>} --file <question> --script <path> asks Daniel about a script, naming its path and hash in the question"
 fi
 
 # A retro-change links approved proposals: its retro is a retro task (an opened of path retro)

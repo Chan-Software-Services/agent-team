@@ -754,8 +754,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/claude-assistant-read` | `team-core` | `harness` | 6 | Starts and ends the assistant's read session, one production question each |
 | `bin/claude-coordinator` | `team-core` | `harness` | 5 | Starts the coordinator's session, a launch of the judgment kind |
 | `bin/team` | `team-cli` | `api` | 8 | Runs the `team` binary for bash and for the hooks that run `team guard`; goes with the bash |
-| `bin/team-answer` | `team-core` | `api` | 4 | `answer_ask`, with Daniel's `Attestation` |
-| `bin/team-ask` | `team-core` | `api` | 4 | Opens a request, an item each door renders |
 | `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator |
 | `bin/team-bootstrap` | `team-cli` | `platform` | 8 | A fresh machine |
 | `bin/team-brief` | `team-core` | `vcs` | 5 | Briefs from `templates/` |
@@ -894,6 +892,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
+| `bin/lib/ledger-push` | `team-core` | `vcs` | 5 | `ledger_push` for the `team` commands, until the records' push moves into the engine |
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 3 | Replaced by the API's claims |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5 |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
@@ -952,9 +951,9 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 | Kind | Written today by | Written in the core by | Seam |
 | - | - | - | - |
-| `answered` | `team-log`, `team-answer` | `answer_ask` | `api` |
+| `answered` | `team-log` (no `message` or `item`), `teamd` (`team answer`) | `answer_ask` | `api` |
 | `architecture-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
-| `asked` | `team-log`, `team-ask` | a request's opening (step 4) | `api` |
+| `asked` | `team-log` (no `script` or `sha256`), `teamd` (`team ask`) | a request's opening (step 4) | `api` |
 | `attachment-posted` | `teamd`, for `team post` (step 4) | a door through the API | `api` |
 | `attachment-retracted` | `teamd`, for `team post --retract` (step 4) | a door through the API | `api` |
 | `blocked` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
@@ -990,11 +989,11 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `plan-approved` | `team-log` | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
-| `question` | `team-log`, `team-ask`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
+| `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
-| `resumed` | `team-log`, `team-answer` | `team-core` | `none` |
+| `resumed` | `team-log`, `teamd` (`team answer`) | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
 | `retro-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `review` | `team-log` | a reviewer's report (step 3) | `none` |
