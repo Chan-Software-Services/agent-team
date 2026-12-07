@@ -1,17 +1,18 @@
-# The binaries bash runs, built from the code checkout when missing or stale: teamd (crates/teamd)
-# and team (crates/team-cli). Sourced by bin/lib/team.sh, so every script that sources the library
-# has it, by bin/team, and alone by tests/helpers/common.bash, which resolves the one teamd and the
-# one team every test runs:
+# The binaries bash runs, built from the code checkout when missing or stale: teamd (crates/teamd),
+# team (crates/team-cli) and door-discord (crates/door-discord). Sourced by bin/lib/team.sh, so
+# every script that sources the library has it, by bin/team, and alone by
+# tests/helpers/common.bash, which resolves the one teamd, team and door-discord every test runs:
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/teamd.sh"
 #
-# The binaries are the code checkout's target/release/teamd and target/release/team (the checkout
-# is the directory above bin/), built together, so one build serves both, by
-#   cargo build --release --locked --bin teamd --bin team -q
+# The binaries are the code checkout's target/release/teamd, target/release/team and
+# target/release/door-discord (the checkout is the directory above bin/), built together, so one
+# build serves all three, by
+#   cargo build --release --locked --bin teamd --bin team --bin door-discord -q
 # under an exclusive flock on target/teamd-build.lock, cargo's output in target/teamd-build.log.
 # A binary is current when no source is newer than it: no file or directory under crates/, nor
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
-# gives both binaries the time the build started, so a build cargo found nothing to do for still
+# gives each binary the time the build started, so a build cargo found nothing to do for still
 # makes them current, and a source changed while it ran still reads as newer.
 # It provides:
 #   teamd_path [<seconds>]
@@ -25,6 +26,8 @@
 #                       bounds its wait (a hook) never runs a build or waits on one.
 #   team_cli_path [<seconds>]
 #                       the same for team, bin/team's binary, with TEAM_CLI in place of TEAM_TEAMD.
+#   door_discord_path [<seconds>]
+#                       the same for door-discord, with TEAM_DOOR_DISCORD in place of TEAM_TEAMD.
 #   teamd_build [<seconds>]
 #                       builds the checkout's binaries under the same lock, current or not:
 #                       team-merge after its fast-forward, team-bootstrap's teamd stage.
@@ -34,13 +37,14 @@
 #                       <source>", relative to the checkout); false, printing nothing, when it is
 #                       current: team-doctor's teamd line.
 # On failure teamd_path, team_cli_path and teamd_build return 1 with one line on stderr, no script
-# name before it, for the caller to die with or say, <binary> being teamd or team (teamd_build's
-# is teamd):
+# name before it, for the caller to die with or say, <binary> being teamd, team or door-discord
+# (teamd_build's is teamd):
 #   <binary> is being built (target/teamd-build.lock); try again once it ends
 #   <binary> is stale: <the reason, as teamd_stale's>; a script with no wait builds it, or run cargo build --release --locked --bin <binary> in <checkout>
 #   cannot build <binary>: <the log's last line>; the log: <path>; run cargo build --release --locked --bin <binary> in <checkout>
 #   TEAM_TEAMD names <path>, which is not an executable file
 #   TEAM_CLI names <path>, which is not an executable file
+#   TEAM_DOOR_DISCORD names <path>, which is not an executable file
 # shellcheck shell=bash
 
 # The code checkout this file belongs to.
@@ -66,7 +70,7 @@ teamd_stale() {
   _teamd_binary_stale teamd
 }
 
-# Build both under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always> [<seconds>]
+# Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always> [<seconds>]
 _teamd_locked_build() {
   local target=$_teamd_code/target teamd_wait=() fd rc=0 last built
   local log=$target/teamd-build.log started=$target/teamd-build.started
@@ -87,9 +91,9 @@ _teamd_locked_build() {
   fi
   touch "$started"
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
-  (cd "$_teamd_code" && cargo build --release --locked --bin teamd --bin team -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
+  (cd "$_teamd_code" && cargo build --release --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
   if ((rc == 0)) && [[ -x $target/release/$1 ]]; then
-    for built in teamd team; do
+    for built in teamd team door-discord; do
       [[ ! -x $target/release/$built ]] || touch -r "$started" "$target/release/$built"
     done
     exec {fd}>&-
@@ -129,6 +133,10 @@ teamd_path() {
 
 team_cli_path() {
   _teamd_binary_path team TEAM_CLI "${1:-}"
+}
+
+door_discord_path() {
+  _teamd_binary_path door-discord TEAM_DOOR_DISCORD "${1:-}"
 }
 
 teamd_build() {

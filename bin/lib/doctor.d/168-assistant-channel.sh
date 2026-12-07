@@ -1,5 +1,5 @@
 # assistant channel
-#               Fails unless #assistant (ASSISTANT_CHANNEL in bin/lib/team.sh) is set, has no group
+#               Fails unless #assistant (the assistant line of bin/lib/discord-channels) is set, has no group
 #               in the coordinator's Discord access.json (so the coordinator never hears what Daniel
 #               tells the assistant), is a text channel, and lets the bot see it, post there, read
 #               its history, open public threads, post in them, attach files and add reactions: the
@@ -17,7 +17,7 @@ assistant_channel_check() {
   local access=$HOME/.claude/channels/discord/access.json id=$ASSISTANT_CHANNEL
   if [[ -z $id ]]; then
     report "assistant channel" FAIL "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing" \
-      "unset TEAM_ASSISTANT_CHANNEL, so ASSISTANT_CHANNEL in bin/lib/team.sh names #assistant"
+      "unset TEAM_ASSISTANT_CHANNEL, so the assistant line of bin/lib/discord-channels names #assistant"
     return 0
   fi
   if jq -e --arg c "$id" '(.groups // {}) | has($c)' "$access" >/dev/null 2>&1; then
@@ -26,7 +26,7 @@ assistant_channel_check() {
     return 0
   fi
   channel_report "assistant channel" "$id" "#assistant" \
-    "Daniel makes #assistant a text channel, and a PR sets its id as ASSISTANT_CHANNEL in bin/lib/team.sh" \
+    "Daniel makes #assistant a text channel, and a PR sets its id as the assistant line of bin/lib/discord-channels" \
     ", so the assistant cannot answer Daniel there in full" \
     "$id has no group in the coordinator's access.json, so only the assistant hears #assistant, and the bot may read it, post, open threads, post in them, attach files and react there" \
     "${assistant_channel_names[@]}"

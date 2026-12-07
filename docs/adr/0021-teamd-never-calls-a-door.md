@@ -1,7 +1,7 @@
 ---
 layer: implementation
 kind: adr
-describes: [crates/team-core/src/door.rs, crates/team-model/src/verify.rs]
+describes: [crates/team-core/src/door.rs, crates/door-discord/, crates/team-model/src/verify.rs]
 verified: 2026-12-07
 sources: [T738 door-jobs]
 status: accepted

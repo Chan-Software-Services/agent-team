@@ -41,7 +41,7 @@ TOML
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT TEAM_INTERVIEW_CHANNEL=$TOPICS DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  unset TEAM_TOPIC_CHANNEL
+  export TEAM_TOPIC_CHANNEL=$TOPICS
   mkdir -p "$DISCORD_DIR"
   echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
     >"$HOME/.claude/channels/discord/access.json"

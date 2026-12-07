@@ -296,19 +296,23 @@ content-scan checks: arguments, input, secrets, owner; refused at owner:name."
   run_bin -0 team-log --check
 }
 
-@test "with no topic channel set apart, a topic's thread opens under the interview channel; an empty one is refused" {
+@test "with no override, a topic's thread opens under the topic line of bin/lib/discord-channels, not the interview override; an empty one is refused" {
   topic_opened
+  local topic
+  topic=$(sed -n 's/^topic=//p' "$REPO_ROOT/bin/lib/discord-channels")
+  [[ $topic =~ ^[0-9]+$ ]]
   run_bin -0 --separate-stderr team-thread T9 --interview
-  assert_contains "$(stub_calls curl)" "\"https://discord.com/api/v10/channels/$INTERVIEW/threads\""
+  assert_contains "$(stub_calls curl)" "\"https://discord.com/api/v10/channels/$topic/threads\""
+  [[ $(stub_calls curl) != *"channels/$INTERVIEW/"* ]]
   sed -i '$d' "$TEAM_HOME/ledger.jsonl"
   : >"$STUB_CALLS/curl.log"
   TEAM_TOPIC_CHANNEL='' run_bin -1 team-thread T9 --interview
-  assert_equal "$output" "team-thread: no topic channel is set: TEAM_TOPIC_CHANNEL is empty, and TOPIC_CHANNEL in bin/lib/team.sh names the channel a topic's thread opens under"
+  assert_equal "$output" "team-thread: no topic channel is set: TEAM_TOPIC_CHANNEL is empty, and the topic line of bin/lib/discord-channels names the channel a topic's thread opens under"
   assert_equal "$(stub_calls curl)" ""
 }
 
 @test "with no interview channel set, nothing opens or waits, and the fix is named" {
-  local fix="no interview channel is set: Daniel makes it (manual-steps.md), and a PR sets its id as INTERVIEW_CHANNEL in bin/lib/team.sh"
+  local fix="no interview channel is set: Daniel makes it (manual-steps.md), and a PR sets its id as the interview line of bin/lib/discord-channels"
   export TEAM_INTERVIEW_CHANNEL=''
   run_bin -1 team-thread T7 --interview
   assert_equal "$output" "team-thread: $fix"
@@ -868,7 +872,7 @@ channels/$THREAD/messages?before=1564000000000000151&limit=100"
   say 1564000000000000001 "$BOT" "Q1"
 
   TEAM_INTERVIEW_CHANNEL='' run_bin -1 team-thread history T7
-  assert_equal "$output" "team-thread: no interview channel is set: Daniel makes it (manual-steps.md), and a PR sets its id as INTERVIEW_CHANNEL in bin/lib/team.sh"
+  assert_equal "$output" "team-thread: no interview channel is set: Daniel makes it (manual-steps.md), and a PR sets its id as the interview line of bin/lib/discord-channels"
   echo '{"allowFrom": [], "groups": {}}' >"$HOME/.claude/channels/discord/access.json"
   run_bin -1 team-thread history T7
   assert_equal "$output" "team-thread: cannot read allowFrom from ~/.claude/channels/discord/access.json, so no message can be known as Daniel's"
@@ -902,7 +906,7 @@ channels/$THREAD/messages?before=1564000000000000151&limit=100"
   # The topic channel is the topic's, so an empty interview channel refuses it nothing.
   TEAM_TOPIC_CHANNEL=6666 TEAM_INTERVIEW_CHANNEL='' run_bin -0 team-thread history T9
   : >"$STUB_CALLS/curl.log"
-  local fix="team-thread: no topic channel is set: TEAM_TOPIC_CHANNEL is empty, and TOPIC_CHANNEL in bin/lib/team.sh names the channel a topic's thread opens under"
+  local fix="team-thread: no topic channel is set: TEAM_TOPIC_CHANNEL is empty, and the topic line of bin/lib/discord-channels names the channel a topic's thread opens under"
   TEAM_TOPIC_CHANNEL='' run_bin -1 team-thread wait T9
   assert_equal "$output" "$fix"
   TEAM_TOPIC_CHANNEL='' run_bin -1 team-thread history T9

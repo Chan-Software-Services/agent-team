@@ -16,7 +16,7 @@
 #             · <title>", logs it as conversation and prints its id; one already logged is printed
 #             without calling Discord.
 #   --interview  Opens the open task's interview thread under the interview channel
-#             (INTERVIEW_CHANNEL in bin/lib/team.sh), a topic task's (opened with the path topic)
+#             (the interview line of bin/lib/discord-channels), a topic task's (opened with the path topic)
 #             under the topic channel (TOPIC_CHANNEL), named as its thread from its opened event,
 #             logs it as interview-conversation and prints its id, or prints the one already logged.
 #             A new one brings the team home's waiting.md up to date (refresh_inbox in
@@ -114,7 +114,7 @@ CDN_LINK='^https://(cdn\.discordapp\.com|media\.discordapp\.net)/[^[:space:][:cn
 FETCH_TIMEOUT=60
 FETCH_RETRIES_TIMEOUT=120
 USAGE="usage: team-thread <task> <project> <title> | team-thread T<n> --interview | team-thread wait T<n> [--after <message id>] | team-thread history T<n> | team-thread archive [--all] [--dry-run]"
-NO_CHANNEL="no interview channel is set: Daniel makes it (manual-steps.md), and a PR sets its id as INTERVIEW_CHANNEL in bin/lib/team.sh"
+NO_CHANNEL="no interview channel is set: Daniel makes it (manual-steps.md), and a PR sets its id as the interview line of bin/lib/discord-channels"
 
 # Fail with why this machine must not <does>, if it must not: fenced <does>
 fenced() {
@@ -206,7 +206,7 @@ thread_parent() {
   if ledger_jq 'is_topic' -e <<<"$1" >/dev/null; then
     parent=$TOPIC_CHANNEL
     [[ -n $parent || ! -v TEAM_TOPIC_CHANNEL ]] ||
-      die "no topic channel is set: TEAM_TOPIC_CHANNEL is empty, and TOPIC_CHANNEL in bin/lib/team.sh names the channel a topic's thread opens under"
+      die "no topic channel is set: TEAM_TOPIC_CHANNEL is empty, and the topic line of bin/lib/discord-channels names the channel a topic's thread opens under"
   fi
   [[ -n $parent ]] || die "$NO_CHANNEL"
   echo "$parent"

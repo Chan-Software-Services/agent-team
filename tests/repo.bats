@@ -2840,7 +2840,7 @@ ci_needed() {
   # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI' <<<"$block" | grep -c 'GITHUB_ENV')" 1
+  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI|TEAM_DOOR_DISCORD' <<<"$block" | grep -c 'GITHUB_ENV')" 1
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
   grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"' <<<"$block"
   # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
@@ -2909,21 +2909,22 @@ ci_needed() {
   done
 }
 
-# The teamd and team every bats job runs are built once per run, by the teamd job on the pinned
-# toolchain, and handed to each shard and to future-clock as an artifact they download, make
-# executable and name by TEAM_TEAMD and TEAM_CLI before they run bats, so tests/helpers/common.bash
-# builds nothing.
-@test "the teamd job builds teamd and team once for every bats job, which runs them as TEAM_TEAMD and TEAM_CLI" {
+# The teamd, team and door-discord every bats job runs are built once per run, by the teamd job on
+# the pinned toolchain, and handed to each shard and to future-clock as an artifact they download,
+# make executable and name by TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD before they run bats, so
+# tests/helpers/common.bash builds nothing.
+@test "the teamd job builds teamd, team and door-discord once for every bats job, which runs them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block id job
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   block=$(job_block teamd)
   grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
   grep -qx '    timeout-minutes: [0-9]*' <<<"$block"
   grep -qxF '          rustup toolchain install' <<<"$block"
-  grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team' <<<"$block"
+  grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team --bin door-discord' <<<"$block"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
   grep -qxF '          name: teamd' <<<"$block"
-  grep -A2 -xF '          path: |' <<<"$block" | tail -n 2 | diff - <(printf '            target/release/teamd\n            target/release/team\n')
+  grep -A3 -xF '          path: |' <<<"$block" | tail -n 3 \
+    | diff - <(printf '            target/release/teamd\n            target/release/team\n            target/release/door-discord\n')
   grep -qxF '          if-no-files-found: error' <<<"$block"
   grep -qxF '          retention-days: 1' <<<"$block"
   # Every job that runs bats needs it and names its binary before the bats run.
@@ -2933,11 +2934,13 @@ ci_needed() {
     grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
     grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
     grep -qxF '          path: ${{ runner.temp }}/teamd' <<<"$job"
-    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team"' <<<"$job"
+    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team" "$RUNNER_TEMP/teamd/door-discord"' <<<"$job"
     grep -qxF '          echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"' <<<"$job"
     grep -qxF '          echo "TEAM_CLI=$RUNNER_TEMP/teamd/team" >>"$GITHUB_ENV"' <<<"$job"
+    grep -qxF '          echo "TEAM_DOOR_DISCORD=$RUNNER_TEMP/teamd/door-discord" >>"$GITHUB_ENV"' <<<"$job"
     (($(grep -nF 'TEAM_TEAMD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
     (($(grep -nF 'TEAM_CLI=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
+    (($(grep -nF 'TEAM_DOOR_DISCORD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
   done < <(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
 }
 

@@ -314,7 +314,7 @@ sandbox() {
   # Docker's answers (TEAM_DOCKER_SECONDS), nor the heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor
   # the id of the Claude session running the suite (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor
   # the timings CI's shard splits by (TESTS_TIMINGS).
-  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES
+  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES
   unset AGENT_TEAM_ROLE AGENT_TEAM_TASK TEAM_JOBS TEAM_DOCKER_SECONDS TEAM_HEARTBEAT_JOB CLAUDE_CODE_SESSION_ID TESTS_TIMINGS
   # The state and cache directories and Claude Code's config directory are HOME's, as the
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
@@ -805,6 +805,41 @@ push_to_dev() {
   git -C "${clone:?}" commit -q -m "feat: change $2"
   git -C "${clone:?}" push -q origin dev
   git -C "${clone:?}" rev-parse HEAD
+}
+
+# Daniel's Discord id in the stub Discord's access.json (discord_stub).
+DISCORD_STUB_DANIEL=757
+
+# discord_stub: the test's Discord for door-discord, tests/helpers/discord-stub, started on a free
+# port with its fixture directory DISCORD_STUB_DIR ($BATS_TEST_TMPDIR/discord-api), its calls in
+# $DISCORD_STUB_DIR/calls.jsonl, its base exported as TEAM_DISCORD_API, the sandbox's fake bot
+# token as DISCORD_STUB_TOKEN; the Discord plugin's access.json with allowFrom [DISCORD_STUB_DANIEL];
+# the door's token written by teamd door token --door discord; and the run's door-discord,
+# DOOR_DISCORD_FOR_TESTS (prebuilt_for_tests, TEAM_DOOR_DISCORD's when set). The stub exits once no
+# call came for 30 seconds, or with the test's directory. tests/helpers/door-for-tests then starts
+# the door against it.
+discord_stub() {
+  export DISCORD_STUB_DIR=$BATS_TEST_TMPDIR/discord-api DISCORD_STUB_TOKEN=$FAKE_DISCORD_TOKEN
+  local tick port=''
+  mkdir -p "$DISCORD_STUB_DIR"
+  rm -f "$DISCORD_STUB_DIR/port"
+  (
+    for open in /dev/fd/*; do
+      fd=${open##*/}
+      if ((fd > 2)); then { exec {fd}>&- ; } 2>/dev/null || true; fi
+    done
+    exec "$REPO_ROOT/tests/helpers/discord-stub" "$DISCORD_STUB_DIR"
+  ) </dev/null >>"$BATS_TEST_TMPDIR/discord-stub.log" 2>&1 &
+  for ((tick = 0; tick < 100; tick++)); do
+    [[ ! -s $DISCORD_STUB_DIR/port ]] || { read -r port <"$DISCORD_STUB_DIR/port" && break; }
+    sleep 0.05
+  done
+  [[ -n $port ]] || { echo "discord_stub: the stub Discord did not listen within 5 seconds" >&2 && return 1; }
+  export TEAM_DISCORD_API=http://127.0.0.1:$port/api/v10
+  echo "{\"allowFrom\": [\"$DISCORD_STUB_DANIEL\"], \"groups\": {}}" >"$HOME/.claude/channels/discord/access.json"
+  DOOR_DISCORD_FOR_TESTS=$(prebuilt_for_tests door-discord TEAM_DOOR_DISCORD door_discord_path)
+  export DOOR_DISCORD_FOR_TESTS
+  "$TEAMD_FOR_TESTS" door token --door discord >/dev/null
 }
 
 # The stub <cmd> prints <stdout> and exits with <status> (default 0).

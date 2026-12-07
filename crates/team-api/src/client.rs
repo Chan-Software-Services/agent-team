@@ -176,15 +176,29 @@ impl Client {
         events: &mut Events,
         wait: Duration,
     ) -> Result<Option<StreamFrame>, Error> {
-        self.runtime
-            .block_on(async { tokio::time::timeout(wait, events.next()).await })
-            .unwrap_or_else(|_elapsed| {
-                Err(Failure::Unreachable(format!(
+        match self.next_within(events, wait)? {
+            Next::Frame(frame) => Ok(Some(frame)),
+            Next::Ended => Ok(None),
+            Next::Quiet => Err(unreachable(
+                &self.socket,
+                &format!(
                     "the event stream sent no frame within {} seconds",
                     wait.as_secs()
-                )))
-            })
-            .map_err(|failure| failure.into_error(&self.socket, &self.hello.team_home))
+                ),
+            )),
+        }
+    }
+
+    pub fn next_within(&self, events: &mut Events, wait: Duration) -> Result<Next, Error> {
+        match self
+            .runtime
+            .block_on(async { tokio::time::timeout(wait, events.next()).await })
+        {
+            Err(_elapsed) => Ok(Next::Quiet),
+            Ok(Ok(Some(frame))) => Ok(Next::Frame(frame)),
+            Ok(Ok(None)) => Ok(Next::Ended),
+            Ok(Err(failure)) => Err(failure.into_error(&self.socket, &self.hello.team_home)),
+        }
     }
 
     fn call<T: DeserializeOwned>(
@@ -203,6 +217,13 @@ impl Client {
             ))
             .map_err(|failure| failure.into_error(&self.socket, &self.hello.team_home))
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    Frame(StreamFrame),
+    Ended,
+    Quiet,
 }
 
 #[derive(Debug)]

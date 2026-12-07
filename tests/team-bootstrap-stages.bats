@@ -151,7 +151,7 @@ TEAMD
 chmod +x target/release/teamd
 echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
 SH
-  local build="cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT"
+  local build="cargo build --release --locked --bin teamd --bin team --bin door-discord in $CODE_CHECKOUT"
   local ensure="$CODE_CHECKOUT/target/release/teamd service ensure"
   run_bin -0 team-bootstrap --stage teamd --dry-run
   assert_equal "$output" "teamd: would run: $build (target/release/teamd is not built)
@@ -161,7 +161,7 @@ teamd: would run: $ensure"
   run_bin -0 team-bootstrap --stage teamd
   assert_equal "$output" "teamd: running: $build (target/release/teamd is not built)
 teamd: running: $ensure"
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
   assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$CODE_CHECKOUT"
   assert_equal "$(cat "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd
@@ -213,7 +213,7 @@ TEAMD
 chmod +x target/release/teamd
 SH
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: running: cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT (target/release/teamd is not built)
+  assert_equal "$output" "teamd: running: cargo build --release --locked --bin teamd --bin team --bin door-discord in $CODE_CHECKOUT (target/release/teamd is not built)
 teamd: running: $CODE_CHECKOUT/target/release/teamd service ensure"
   assert_equal "$(grep -v 'status --json' "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd

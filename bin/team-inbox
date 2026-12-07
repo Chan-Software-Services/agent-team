@@ -117,7 +117,7 @@
 # only when n is 0; then, when anything waits, "-# Answer by number in #coordinator, or in the
 # linked thread; the four words count only there."), and <tail>'s text, a blank line between each
 # two that are not empty, with no resources line, health line or foot; it goes as new messages at
-# the bottom of #assistant (ASSISTANT_CHANNEL in bin/lib/team.sh), packed, flagged and recorded as
+# the bottom of #assistant (the assistant line of bin/lib/discord-channels), packed, flagged and recorded as
 # above, posted's channel #assistant's id. It refuses before writing anything a head or tail it
 # cannot read and an empty TEAM_ASSISTANT_CHANNEL.
 # --lines, for the posted digest (team-digest draft): prints the list's lines as --post shows them,

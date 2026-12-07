@@ -84,7 +84,7 @@ cargo_calls() {
   teamd teamd_path
   assert_equal "$status" 0
   assert_equal "$output" "$binary"
-  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
   assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$code"
   assert_equal "$("$binary")" teamd
   [[ -f $code/target/teamd-build.log && -f $code/target/teamd-build.lock ]]
@@ -215,7 +215,7 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   teamd teamd_build
   assert_equal "$status" 0
   assert_equal "$output" ""
-  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
   assert_equal "$("$binary")" teamd
   assert_equal "$("$cli")" team
 }
@@ -228,7 +228,7 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   teamd team_cli_path
   assert_equal "$status" 0
   assert_equal "$output" "$cli"
-  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(cargo_calls)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
   assert_equal "$("$cli")" team
   assert_equal "$("$binary")" teamd
   [[ ! $cli -nt $binary && ! $binary -nt $cli ]]

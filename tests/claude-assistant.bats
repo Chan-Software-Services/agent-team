@@ -193,7 +193,7 @@ assert_nothing_written() {
 
 @test "with no assistant channel set it refuses, naming the variable" {
   TEAM_ASSISTANT_CHANNEL='' run_bin -1 --separate-stderr claude-assistant
-  assert_equal "$stderr" "claude-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use ASSISTANT_CHANNEL in bin/lib/team.sh"
+  assert_equal "$stderr" "claude-assistant: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use the assistant line of bin/lib/discord-channels"
   assert_nothing_written
 }
 

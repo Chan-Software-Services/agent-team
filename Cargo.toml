@@ -36,6 +36,9 @@ schemars = { version = "1.2.3", features = ["derive"] }
 rustix = { version = "1.1.6", features = ["net", "process"] }
 quint-connect = "0.1.2"
 getrandom = "0.4.3"
+hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "ring", "native-tokio"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std"] }
+rustls-native-certs = "0.8.5"
 
 # The lints every crate takes with `[lints] workspace = true`: a closed set with every case handled
 # and no panic outside a test. tests/run rust turns every warning into an error (-D warnings).

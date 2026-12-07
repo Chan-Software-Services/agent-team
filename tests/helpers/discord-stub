@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+# The sandbox's Discord, for door-discord in a test (tests/helpers/common.bash's discord_stub
+# starts it): an HTTP server on a free port of 127.0.0.1, its base http://127.0.0.1:<port>/api/v10
+# as TEAM_DISCORD_API, answering Discord's routes from the fixture directory <dir>, the curl stub
+# rules of tests/helpers/discord-threads.bash generalized:
+#   GET channels/<id>             <dir>/channel-<id>.json, 404 without one.
+#   GET channels/<c>/messages/<m> <dir>/message-<c>-<m>.json, 404 without one.
+#   GET users/@me                 <dir>/user.json, else the bot's user, {id: DISCORD_STUB_BOT, bot: true}.
+#   GET guilds/<g>/threads/active {threads: [...]}, each thread's channel file (type 11) not archived.
+#   POST channels/<c>/messages    a message of the bot's with the next id, its content and its files'
+#                                 names as attachments, written as its message file and answered; a
+#                                 JSON body or multipart/form-data's payload_json and files[n].
+#   PATCH channels/<c>/messages/<m>
+#                                 the message file's content replaced, 404 without one.
+#   DELETE channels/<c>/messages/<m>
+#                                 the message file removed and 204, 404 without one.
+#   POST channels/<p>/threads, POST channels/<p>/messages/<m>/threads
+#                                 a thread's channel file (type 11, parent_id <p>, its name) with the
+#                                 next id, answered.
+#   PATCH channels/<id>           with {"archived": true}: the thread marked archived in its file and
+#                                 its id added to <dir>/archived; a 403 once <dir>/refuse-<id> exists,
+#                                 and one 429 (retry-after: 0) while <dir>/limit-<id> exists, which
+#                                 that answer removes.
+#   anything else                 404, {"message": "Unknown route", "code": 0}.
+# A <dir>/answer-<METHOD>-<path, its slashes as _>.json, {status, body, retry_after?}, answers that
+# route in place of the rules, removed once answered unless it holds "keep": true.
+# Each call is one JSON line of <dir>/calls.jsonl, {method, path, authorized, body?, files?}:
+# authorized is whether its Authorization was "Bot " and DISCORD_STUB_TOKEN; body is a JSON body, or
+# multipart's payload_json, and files multipart's file names. It writes the port to <dir>/port once
+# it listens, and exits once no call came for --idle-exit seconds (30 by default) or <dir> is gone.
+# Usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>]
+import json
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DEFAULT_BOT = "1561000000000000002"
+FIRST_ID = 1561000000000001000
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0].startswith("-"):
+        sys.exit("usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>]")
+    directory = args[0]
+    idle = 30.0
+    if args[1:2] == ["--idle-exit"] and len(args) == 3:
+        idle = float(args[2])
+    elif len(args) != 1:
+        sys.exit("usage: tests/helpers/discord-stub <dir> [--idle-exit <seconds>]")
+    state = {"last": time.monotonic(), "next": FIRST_ID, "lock": threading.Lock()}
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0"
+
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            self.handle_call("GET")
+
+        def do_POST(self):
+            self.handle_call("POST")
+
+        def do_PATCH(self):
+            self.handle_call("PATCH")
+
+        def do_DELETE(self):
+            self.handle_call("DELETE")
+
+        def handle_call(self, method):
+            state["last"] = time.monotonic()
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b""
+            body, files = read_body(self.headers.get("Content-Type") or "", raw)
+            path = self.path.split("?", 1)[0]
+            prefix = "/api/v10/"
+            path = path[len(prefix):] if path.startswith(prefix) else path.lstrip("/")
+            token = os.environ.get("DISCORD_STUB_TOKEN", "")
+            call = {
+                "method": method,
+                "path": path,
+                "authorized": bool(token) and self.headers.get("Authorization") == "Bot " + token,
+            }
+            if body is not None:
+                call["body"] = body
+            if files is not None:
+                call["files"] = [name for name, _ in files]
+            with state["lock"]:
+                with open(os.path.join(directory, "calls.jsonl"), "a", encoding="utf-8") as calls:
+                    calls.write(json.dumps(call, separators=(",", ":")) + "\n")
+                status, answer, headers = route(directory, state, method, path, body, files)
+            payload = b"" if answer is None else json.dumps(answer).encode()
+            self.send_response(status)
+            for name, value in headers:
+                self.send_header(name, value)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            if payload:
+                self.wfile.write(payload)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    server.timeout = 0.2
+    port_file = os.path.join(directory, "port")
+    with open(port_file + ".new", "w", encoding="utf-8") as written:
+        written.write(f"{server.server_address[1]}\n")
+    os.replace(port_file + ".new", port_file)
+    while os.path.isdir(directory) and time.monotonic() - state["last"] < idle:
+        server.handle_request()
+    server.server_close()
+
+
+def read_body(content_type, raw):
+    if not raw:
+        return None, None
+    if content_type.startswith("multipart/form-data"):
+        boundary = content_type.split("boundary=", 1)[-1].strip('"').encode()
+        payload, files = None, []
+        for part in raw.split(b"--" + boundary):
+            head, _, content = part.partition(b"\r\n\r\n")
+            if not content:
+                continue
+            content = content[:-2] if content.endswith(b"\r\n") else content
+            disposition = head.decode(errors="replace")
+            if 'name="payload_json"' in disposition:
+                payload = json.loads(content)
+            elif "filename=" in disposition:
+                name = disposition.split("filename=", 1)[1].split("\r\n", 1)[0]
+                name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\") if name.startswith('"') else name
+                files.append((name, content))
+        return payload, files
+    try:
+        return json.loads(raw), None
+    except ValueError:
+        return raw.decode(errors="replace"), None
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as found:
+            return json.load(found)
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path, value):
+    with open(path + ".new", "w", encoding="utf-8") as written:
+        json.dump(value, written)
+    os.replace(path + ".new", path)
+
+
+def next_id(state):
+    state["next"] += 1
+    return str(state["next"])
+
+
+def unknown():
+    return 404, {"message": "Unknown route", "code": 0}, []
+
+
+def route(directory, state, method, path, body, files):
+    file = lambda name: os.path.join(directory, name)
+    scripted = file(f"answer-{method}-{path.replace('/', '_')}.json")
+    answer = read_json(scripted)
+    if isinstance(answer, dict):
+        if not answer.get("keep"):
+            os.remove(scripted)
+        headers = []
+        if "retry_after" in answer:
+            headers.append(("Retry-After", str(answer["retry_after"])))
+        return int(answer.get("status", 200)), answer.get("body"), headers
+    words = path.split("/")
+    bot = os.environ.get("DISCORD_STUB_BOT", DEFAULT_BOT)
+    if method == "GET" and path == "users/@me":
+        return 200, read_json(file("user.json")) or {"id": bot, "bot": True, "username": "team-bot"}, []
+    if words[0] == "guilds" and len(words) == 4 and words[2:] == ["threads", "active"] and method == "GET":
+        threads = []
+        for name in sorted(os.listdir(directory)):
+            channel = read_json(file(name)) if name.startswith("channel-") else None
+            if isinstance(channel, dict) and channel.get("type") == 11 and \
+                    not (channel.get("thread_metadata") or {}).get("archived"):
+                threads.append(channel)
+        return 200, {"threads": threads, "members": []}, []
+    if words[0] != "channels" or len(words) < 2 or not words[1].isdigit():
+        return unknown()
+    channel_id = words[1]
+    channel_file = file(f"channel-{channel_id}.json")
+    if len(words) == 2:
+        channel = read_json(channel_file)
+        if method == "GET":
+            return (200, channel, []) if channel is not None else unknown()
+        if method == "PATCH" and channel is not None and body == {"archived": True}:
+            if os.path.exists(file(f"refuse-{channel_id}")):
+                return 403, {"message": "Missing Permissions", "code": 50013}, []
+            if os.path.exists(file(f"limit-{channel_id}")):
+                os.remove(file(f"limit-{channel_id}"))
+                return 429, {"message": "You are being rate limited.", "retry_after": 0}, [("Retry-After", "0")]
+            channel.setdefault("thread_metadata", {})["archived"] = True
+            write_json(channel_file, channel)
+            with open(file("archived"), "a", encoding="utf-8") as archived:
+                archived.write(channel_id + "\n")
+            return 200, channel, []
+        return unknown()
+    if words[2] == "threads" and len(words) == 3 and method == "POST":
+        return 201, open_thread(directory, state, channel_id, body), []
+    if words[2] != "messages":
+        return unknown()
+    if len(words) == 3 and method == "POST":
+        payload = body if isinstance(body, dict) else {}
+        message = {
+            "id": next_id(state),
+            "channel_id": channel_id,
+            "content": payload.get("content", ""),
+            "author": {"id": bot, "username": "team-bot", "bot": True},
+            "attachments": [{"id": next_id(state), "filename": name} for name, _ in files or []],
+            "edited_timestamp": None,
+        }
+        write_json(file(f"message-{channel_id}-{message['id']}.json"), message)
+        return 200, message, []
+    if len(words) < 4 or not words[3].isdigit():
+        return unknown()
+    message_file = file(f"message-{channel_id}-{words[3]}.json")
+    message = read_json(message_file)
+    if len(words) == 5 and words[4] == "threads" and method == "POST":
+        return 201, open_thread(directory, state, channel_id, body), []
+    if len(words) != 4 or message is None:
+        return unknown()
+    if method == "GET":
+        return 200, message, []
+    if method == "PATCH" and isinstance(body, dict):
+        message["content"] = body.get("content", message.get("content"))
+        message["edited_timestamp"] = "2026-12-07T10:00:00.000000+00:00"
+        write_json(message_file, message)
+        return 200, message, []
+    if method == "DELETE":
+        os.remove(message_file)
+        return 204, None, []
+    return unknown()
+
+
+def open_thread(directory, state, parent, body):
+    payload = body if isinstance(body, dict) else {}
+    thread = {
+        "id": next_id(state),
+        "type": payload.get("type", 11),
+        "parent_id": parent,
+        "name": payload.get("name", ""),
+        "owner_id": os.environ.get("DISCORD_STUB_BOT", DEFAULT_BOT),
+        "last_message_id": None,
+        "thread_metadata": {
+            "archived": False,
+            "auto_archive_duration": payload.get("auto_archive_duration", 1440),
+            "locked": False,
+        },
+    }
+    write_json(os.path.join(directory, f"channel-{thread['id']}.json"), thread)
+    return thread
+
+
+if __name__ == "__main__":
+    main()

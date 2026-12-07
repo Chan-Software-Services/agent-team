@@ -22,7 +22,7 @@
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, LEDGER_INBOX_DUE for refresh_inbox, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and bin/lib/teamd.sh, whose header lists its own: teamd_path, teamd_build and teamd_stale;
+# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path, teamd_build and teamd_stale;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
@@ -2005,9 +2005,22 @@ render_template() {
     '$text | gsub("\\{\\{(?<key>[a-z][a-z0-9_]*)\\}\\}"; $values[.key] // "{{\(.key)}}")'
 }
 
+# The team's Discord channels, read from bin/lib/discord-channels, the one place they are named
+# (door-discord reads it too), with builtins, since every script sources this library; each has
+# its override, TEAM_<NAME>_CHANNEL, as that file's header says. A missing or unreadable file
+# leaves every one unset, which the scripts that need one refuse as none set.
+declare -A _team_channels=()
+if [[ -r $TEAM_LIB/discord-channels ]]; then
+  while IFS= read -r _team_channel_line || [[ -n $_team_channel_line ]]; do
+    if [[ $_team_channel_line =~ ^(coordinator|interview|topic|assistant)=([0-9]+)$ ]]; then
+      _team_channels[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    fi
+  done <"$TEAM_LIB/discord-channels"
+fi
+
 # The Discord channel #coordinator, under which every task's thread is opened.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-COORDINATOR_CHANNEL=${TEAM_COORDINATOR_CHANNEL:-1562486564871995482}
+COORDINATOR_CHANNEL=${TEAM_COORDINATOR_CHANNEL:-${_team_channels[coordinator]:-}}
 
 # The most seconds before an ops launch that Daniel's message asking for it may have been sent, by
 # the time in its id: team-worker refuses an older one.
@@ -2019,14 +2032,13 @@ OPS_REQUEST_MAX_AGE=3600
 # coordinator (it keys a thread on its parent). TEAM_INTERVIEW_CHANNEL overrides it, an empty one
 # included, which the scripts refuse as none set.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-INTERVIEW_CHANNEL=${TEAM_INTERVIEW_CHANNEL-1565336720998928556}
+INTERVIEW_CHANNEL=${TEAM_INTERVIEW_CHANNEL-${_team_channels[interview]:-}}
 
 # The Discord channel under which each topic task's thread is opened (team-thread T<n>
-# --interview): the interview channel's, so topics sit beside the interviews, and moving them to a
-# channel of their own is this one line. TEAM_TOPIC_CHANNEL overrides it, an empty one included,
-# which team-thread refuses as none set.
+# --interview), bin/lib/discord-channels' topic line. TEAM_TOPIC_CHANNEL overrides it, an empty
+# one included, which team-thread refuses as none set.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-TOPIC_CHANNEL=${TEAM_TOPIC_CHANNEL-$INTERVIEW_CHANNEL}
+TOPIC_CHANNEL=${TEAM_TOPIC_CHANNEL-${_team_channels[topic]:-}}
 
 # The most seconds before a topic's open that Daniel's message asking for it may have been sent, by
 # the time in its id: team-open refuses an older one.
@@ -2042,7 +2054,8 @@ TOPIC_MAX_OPEN=2
 # coordinator never hears it. TEAM_ASSISTANT_CHANNEL overrides it, an empty one included, which
 # the scripts that need it refuse as none set, naming the variable.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-ASSISTANT_CHANNEL=${TEAM_ASSISTANT_CHANNEL-1570965039278596199}
+ASSISTANT_CHANNEL=${TEAM_ASSISTANT_CHANNEL-${_team_channels[assistant]:-}}
+unset _team_channels _team_channel_line
 
 # Print the type of the image whose bytes are on stdin, by its first 16, png, jpeg, gif, webp, bmp,
 # tiff, ico or heif, or nothing: the images the data rules refuse (data-check) and the archive leaves
