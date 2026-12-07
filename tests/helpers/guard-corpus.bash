@@ -28,6 +28,10 @@ GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-det
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
 GUARD_SCANNED=("team post" team-ask team-review-comment team-inbox team-thread team-assistant)
+# The sessions of T12's planner and topic launches, under which a scanner case of either role runs
+# its command (as_launch), so the test's teamd takes the post as a worker's.
+PLANNER_SESSION=a0000012
+TOPIC_SESSION=f0000012
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -92,6 +96,8 @@ EOF
 {"ts":"2026-10-01T10:00:00Z","task":"T12","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Widget counts","branch":"feat/T12-widget-counts","base":"dev","base_sha":"0123456","worktree":"$WT"}
 {"ts":"2026-10-01T10:00:01Z","task":"T12","event":"conversation","conversation":"$TASK_THREAD"}
 {"ts":"2026-10-01T10:00:02Z","task":"T12","event":"interview-conversation","conversation":"$INTERVIEW_THREAD"}
+{"ts":"2026-10-01T10:00:03Z","task":"T12","event":"launch","role":"planner","session":"$PLANNER_SESSION","worktree":"$WT","toolkits":[]}
+{"ts":"2026-10-01T10:00:04Z","task":"T12","event":"launch","role":"topic","session":"$TOPIC_SESSION","worktree":"$WT","toolkits":[]}
 LEDGER
   echo "{\"dmPolicy\": \"allowlist\", \"allowFrom\": [\"$OWNER_CHAT_ID\"], \"groups\": {}}" \
     >"$HOME/.claude/channels/discord/access.json"

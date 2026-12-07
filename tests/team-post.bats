@@ -4,7 +4,8 @@
 # interview image; teamd scans the text, claims door-post, has the door post it, and logs the
 # settle with each attachment-posted, against the stub Discord (discord_stub) and the test's door,
 # which team-for-tests starts. The door's own cutting and multipart rules are crates/door-discord's
-# tests; a worker session's post is ticket 09's.
+# tests; a worker session's post is tests/team-post-worker.bats', its capture rules
+# tests/team-post-capture.bats'.
 
 load helpers/common
 

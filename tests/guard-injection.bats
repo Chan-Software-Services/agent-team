@@ -63,14 +63,19 @@ run_hook() {
 }
 
 # Run a scanner case's <command> in <dir>, as the role's session runs a Bash call, in the state's
-# world, setting HOOK_STATUS, HOOK_ERR (its stderr) and HOOK_REPORTS, each report line read as
-# run_hook reads one, a line each: run_command <command> <dir>
+# world, a planner's or a topic session's as a process of its launch (as_launch), setting
+# HOOK_STATUS, HOOK_ERR (its stderr) and HOOK_REPORTS, each report line read as run_hook reads one,
+# a line each: run_command <command> <dir>
 run_command() {
-  local command=$1 dir=$2 report=$BATS_TEST_TMPDIR/report.jsonl unset=()
+  local command=$1 dir=$2 report=$BATS_TEST_TMPDIR/report.jsonl unset=() launch=()
   rm -f "$report"
   [[ -z ${GUARD_NO_HOME:-} ]] || unset=(-u TEAM_HOME)
+  case ${AGENT_TEAM_ROLE:-} in
+    planner) launch=(as_launch "$PLANNER_SESSION") ;;
+    topic) launch=(as_launch "$TOPIC_SESSION") ;;
+  esac
   HOOK_STATUS=0
-  HOOK_ERR=$(cd "$dir" && env "${unset[@]}" TEAM_GUARD_REPORT="$report" bash -c "$command" 2>&1 >/dev/null </dev/null) || HOOK_STATUS=$?
+  HOOK_ERR=$(cd "$dir" && "${launch[@]}" env "${unset[@]}" TEAM_GUARD_REPORT="$report" bash -c "$command" 2>&1 >/dev/null </dev/null) || HOOK_STATUS=$?
   HOOK_REPORTS=''
   [[ ! -e $report ]] ||
     HOOK_REPORTS=$(jq -r '[.guard, .verdict, (.at // "null"), (.checks | join(", "))] | join("|")' "$report" 2>&1)

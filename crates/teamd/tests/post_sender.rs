@@ -1,0 +1,413 @@
+#![cfg(test)]
+#![cfg(target_os = "linux")]
+
+use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use team_api::client::{Client, Events};
+use team_api::wire::{
+    DoorJob, DoorJobKind, DoorJobResult, PostAnswer, PostRequest, PostTo, StreamFrame,
+};
+use team_model::error::{Class, Error};
+
+const START_WAIT: Duration = Duration::from_secs(20);
+const END_WAIT: Duration = Duration::from_secs(20);
+const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
+const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
+
+static HOMES: AtomicUsize = AtomicUsize::new(0);
+
+struct Home {
+    root: PathBuf,
+    runtime: PathBuf,
+    worktree: PathBuf,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ignored = fs::remove_dir_all(&self.root);
+        let _ignored = fs::remove_dir_all(&self.runtime);
+    }
+}
+
+impl Home {
+    fn launched(role: &str) -> Home {
+        let number = HOMES.fetch_add(1, Ordering::SeqCst);
+        let name = format!("teamd-post-sender-{}-{number}", std::process::id());
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
+        let runtime = std::env::temp_dir().join(&name);
+        let _ignored = fs::remove_dir_all(&root);
+        let _ignored = fs::remove_dir_all(&runtime);
+        let worktree = root.join("work/T1");
+        fs::create_dir_all(worktree.join(".scratch/task")).expect("the task directory");
+        fs::create_dir_all(root.join("records/projects/proj")).expect("the team home");
+        fs::create_dir_all(&runtime).expect("the runtime directory");
+        let home = Home {
+            root,
+            runtime,
+            worktree,
+        };
+        home.scannable();
+        let ledger = [
+            json!({"ts": "2026-12-07T10:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+                "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+                "base_sha": "0123456", "worktree": RECORDED_WORKTREE}),
+            json!({"ts": "2026-12-07T10:00:01Z", "task": "T1", "event": "conversation",
+                "conversation": {"door": "discord", "id": "500"}}),
+            json!({"ts": "2026-12-07T10:00:02Z", "task": "T1", "event": "interview-conversation",
+                "conversation": {"door": "discord", "id": "501"}}),
+            json!({"ts": "2026-12-07T10:00:03Z", "task": "T2", "event": "interview-conversation",
+                "conversation": {"door": "discord", "id": "502"}}),
+            json!({"ts": "2026-12-07T10:00:04Z", "task": "T1", "event": "launch", "role": role,
+                "session": "aaaa1111", "toolkits": [], "worktree": RECORDED_WORKTREE}),
+        ]
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+        fs::write(home.ledger(), ledger).expect("the ledger");
+        home.stub_claude();
+        home
+    }
+
+    fn scannable(&self) {
+        let config = self.root.join(".config/agent-team");
+        fs::create_dir_all(&config).expect("the config directory");
+        let details = config.join("owner-details.json");
+        fs::write(
+            &details,
+            r#"{"schema": "team-owner-details/1", "details": []}"#,
+        )
+        .expect("the owner's details");
+        fs::set_permissions(&details, fs::Permissions::from_mode(0o600)).expect("their mode");
+        fs::write(
+            self.records().join("projects.toml"),
+            concat!(
+                "[proj]\n",
+                "repo = \"owner/proj\"\n",
+                "path = \"projects/proj\"\n",
+                "base = \"dev\"\n",
+                "delivery = \"direct-pr\"\n",
+                "merge_method = \"merge\"\n",
+                "required_checks = []\n",
+                "task_dir = \".scratch/task\"\n",
+                "docs = []\n",
+                "toolkits = []\n",
+                "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
+            ),
+        )
+        .expect("the registry");
+        fs::write(
+            self.records().join("projects/proj/real-data-markers.json"),
+            r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
+        )
+        .expect("its markers");
+    }
+
+    fn stub_claude(&self) {
+        let bin = self.bin();
+        fs::create_dir_all(&bin).expect("the stub directory");
+        let list = json!([
+            {"id": "aaaa1111", "name": "T1-worker", "state": "working", "sessionId": SESSION_ID,
+                "pid": std::process::id()},
+        ]);
+        let claude = bin.join("claude");
+        fs::write(&claude, format!("#!/bin/sh\nprintf '%s\\n' '{list}'\n")).expect("the stub");
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
+    }
+
+    fn bin(&self) -> PathBuf {
+        self.root.join("bin")
+    }
+
+    fn records(&self) -> PathBuf {
+        self.root.join("records")
+    }
+
+    fn ledger(&self) -> PathBuf {
+        self.records().join("ledger.jsonl")
+    }
+
+    fn text(&self) -> String {
+        fs::read_to_string(self.ledger()).unwrap_or_default()
+    }
+
+    fn agent_runtime(&self) -> PathBuf {
+        self.runtime.join("agent-team")
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
+        command
+            .args(arguments)
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("TEAM_HOME", self.records())
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.bin().display(),
+                    std::env::var("PATH").expect("the tests' PATH")
+                ),
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn token(&self) -> String {
+        let made = self
+            .command(&["door", "token", "--door", "discord"])
+            .output()
+            .expect("teamd door token runs");
+        assert!(made.status.success(), "{}", text_of(&made.stderr));
+        let file = self
+            .root
+            .join(".local/state/agent-team/doors/discord.token");
+        fs::read_to_string(file)
+            .expect("the token")
+            .trim()
+            .to_owned()
+    }
+
+    fn serve(&self) -> Child {
+        self.command(&["serve", "--idle-exit", "60"])
+            .spawn()
+            .expect("teamd serve starts")
+    }
+
+    fn connect(&self, service: &mut Child) -> Client {
+        let started = Instant::now();
+        loop {
+            match Client::connect(&self.agent_runtime(), &self.records()) {
+                Ok(client) => return client,
+                Err(error) => {
+                    if let Some(status) = service.try_wait().expect("the service's state") {
+                        panic!("teamd serve ended with {status} before answering");
+                    }
+                    assert!(
+                        started.elapsed() < START_WAIT,
+                        "teamd serve did not answer: {error}"
+                    );
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+
+    fn task_file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.worktree.join(".scratch/task").join(name);
+        fs::write(&path, bytes).expect("the task's file");
+        path
+    }
+
+    fn events(&self, kind: &str) -> Vec<Value> {
+        self.text()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
+            .filter(|line| line["event"] == json!(kind))
+            .collect()
+    }
+}
+
+fn text_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn terminate(service: &mut Child) -> Output {
+    let status = Command::new("kill")
+        .args(["-TERM", &service.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(status.success());
+    let started = Instant::now();
+    while service.try_wait().expect("the service's state").is_none() {
+        assert!(started.elapsed() < END_WAIT, "teamd serve did not end");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mut stderr = Vec::new();
+    if let Some(mut err) = service.stderr.take() {
+        err.read_to_end(&mut stderr).expect("stderr reads");
+    }
+    let _flushed = std::io::stderr().flush();
+    Output {
+        status: service.wait().expect("the service ended"),
+        stdout: Vec::new(),
+        stderr,
+    }
+}
+
+fn request(to: PostTo, task: Option<&str>, file: &Path, attach: Vec<PathBuf>) -> PostRequest {
+    PostRequest {
+        to,
+        task: task.map(str::to_owned),
+        file: Some(file.to_path_buf()),
+        attach,
+        retract: None,
+    }
+}
+
+fn in_thread(home: &Home, request: PostRequest) -> thread::JoinHandle<Result<PostAnswer, Error>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
+}
+
+fn door_job(door: &Client, events: &mut Events) -> DoorJob {
+    loop {
+        match door
+            .next_frame(events, Duration::from_secs(60))
+            .expect("a frame")
+        {
+            Some(StreamFrame::Job { data }) => return data,
+            Some(StreamFrame::Ledger { .. }) => {}
+            None => panic!("the door's stream ended"),
+        }
+    }
+}
+
+fn answer(door: &Client, job: &DoorJob, result: &Value) {
+    door.door_result(
+        &job.id,
+        &DoorJobResult(result.as_object().expect("an object").clone()),
+    )
+    .expect("the result is taken");
+}
+
+fn assert_refused(error: &Error, words: &str) {
+    assert_eq!(
+        (error.class, error.to_string()),
+        (Class::Refused, words.to_owned())
+    );
+}
+
+#[test]
+fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_conversation() {
+    let home = Home::launched("planner");
+    let token = home.token();
+    let question = home.task_file("q.md", b"Which of the two stays?\n");
+    let image = home.task_file("shot.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+
+    let caller = in_thread(
+        &home,
+        request(
+            PostTo::Interview,
+            Some("T1"),
+            &question,
+            vec![image.clone()],
+        ),
+    );
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.kind, DoorJobKind::Post);
+    assert_eq!(job.fields["place"], json!({"door": "discord", "id": "501"}));
+    assert_eq!(job.fields["text"], json!("Which of the two stays?"));
+    answer(
+        &door,
+        &job,
+        &json!({
+            "messages": [{"door": "discord", "id": "601"}],
+            "attachments": [{"message": {"door": "discord", "id": "601"}, "name": "shot.png"}],
+        }),
+    );
+    let posted = caller.join().expect("the caller ends").expect("the post");
+    assert_eq!(posted.messages, ["601"]);
+    let images = home.events("attachment-posted");
+    assert_eq!(images.len(), 1, "{}", home.text());
+    assert_eq!(images[0]["conversation_kind"], json!("interview"));
+
+    let retracting = in_thread(
+        &home,
+        PostRequest {
+            file: None,
+            retract: Some("601".to_owned()),
+            ..request(PostTo::Interview, Some("T1"), &question, Vec::new())
+        },
+    );
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.kind, DoorJobKind::Retract);
+    answer(&door, &job, &json!({}));
+    let retracted = retracting
+        .join()
+        .expect("the caller ends")
+        .expect("the retract");
+    assert_eq!(retracted.retracted.as_deref(), Some("601"));
+    assert_eq!(home.events("attachment-retracted").len(), 1);
+
+    let before = home.text();
+    let words = "a planner posts only to its own task's interview conversation";
+    for (to, task) in [
+        (PostTo::Task, Some("T1")),
+        (PostTo::Interview, Some("T2")),
+        (PostTo::Coordinator, None),
+        (PostTo::Assistant, None),
+    ] {
+        let refused = client
+            .post(&request(to, task, &question, Vec::new()))
+            .expect_err("a post outside its own interview conversation");
+        assert_refused(&refused, words);
+    }
+    let elsewhere = home.root.join("q.md");
+    fs::write(&elsewhere, "Which of the two stays?\n").expect("a file outside");
+    let outside = client
+        .post(&request(
+            PostTo::Interview,
+            Some("T1"),
+            &elsewhere,
+            Vec::new(),
+        ))
+        .expect_err("a file outside the task directory");
+    assert_refused(
+        &outside,
+        &format!(
+            "cannot post {}: a worker session posts only a file in T1's task directory",
+            elsewhere.display()
+        ),
+    );
+    assert_eq!(home.text(), before, "a refused post logged a line");
+    assert_eq!(terminate(&mut service).status.code(), Some(0));
+}
+
+#[test]
+fn a_builders_post_from_its_launchs_process_tree_is_refused_even_to_its_tasks_interview() {
+    let home = Home::launched("builder");
+    let question = home.task_file("q.md", b"Which of the two stays?\n");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    let before = home.text();
+    for to in [PostTo::Interview, PostTo::Task] {
+        let refused = client
+            .post(&request(to, Some("T1"), &question, Vec::new()))
+            .expect_err("a builder's post");
+        assert_refused(
+            &refused,
+            "a builder posts only to its own task's interview conversation",
+        );
+    }
+    let retract = client
+        .post(&PostRequest {
+            file: None,
+            retract: Some("601".to_owned()),
+            ..request(PostTo::Interview, Some("T1"), &question, Vec::new())
+        })
+        .expect_err("a builder's retract");
+    assert_refused(
+        &retract,
+        "a builder posts only to its own task's interview conversation",
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(terminate(&mut service).status.code(), Some(0));
+}

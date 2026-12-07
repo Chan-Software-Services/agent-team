@@ -2122,8 +2122,16 @@ fn door_home() -> (Home, String) {
 }
 
 fn serve_on_path(home: &Home) -> Child {
+    let bin = home.stub_claude(&json!([]));
     let mut command = home.serving(SAFETY_IDLE);
-    command.env("PATH", std::env::var_os("PATH").expect("the tests' PATH"));
+    command.env(
+        "PATH",
+        format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").expect("the tests' PATH")
+        ),
+    );
     command.spawn().expect("teamd serve starts")
 }
 
