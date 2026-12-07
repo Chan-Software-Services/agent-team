@@ -859,3 +859,79 @@ fn status_names_both_units_in_json_and_text_and_judges_the_door_by_its_own_binar
         "door-discord current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
     );
 }
+
+fn running_current(machine: &Machine) {
+    machine.built_at(SystemTime::now() - hours(1));
+    machine
+        .platform
+        .service_install(&machine.spec())
+        .expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+}
+
+fn ensure_all(machine: &Machine) -> (Ensured, Ensured) {
+    service::ensure_all(
+        &machine.platform,
+        &machine.spec(),
+        &machine.door_spec(),
+        UnitPath::Kept,
+    )
+    .expect("ensured")
+}
+
+fn token(machine: &Machine) -> PathBuf {
+    machine.platform.state_dir().join("doors/discord.token")
+}
+
+#[test]
+fn ensure_all_restarts_a_running_current_teamd_that_has_not_read_the_doors_new_token() {
+    let machine = Machine::new();
+    running_current(&machine);
+    assert!(!token(&machine).exists());
+    let (teamd, door) = ensure_all(&machine);
+    assert_eq!(teamd, Ensured::TokenRead);
+    assert_eq!(
+        teamd.line(Unit::Teamd),
+        "teamd restarted: it had not read the door's new token"
+    );
+    assert_eq!(door, Ensured::Installed);
+    assert_eq!(
+        machine.lifecycle(),
+        ["install", "start", "restart", "install", "start"]
+    );
+    let written = fs::read_to_string(token(&machine)).expect("the token");
+    assert_eq!(written.trim().len(), 64);
+    let (teamd, door) = ensure_all(&machine);
+    assert_eq!((teamd, door), (Ensured::Current, Ensured::Current));
+    assert_eq!(
+        fs::read_to_string(token(&machine)).expect("the token"),
+        written
+    );
+}
+
+#[test]
+fn ensure_all_writes_over_a_blank_token_and_restarts_teamd_to_read_it() {
+    let machine = Machine::new();
+    running_current(&machine);
+    fs::create_dir_all(token(&machine).parent().expect("its directory")).expect("doors");
+    fs::write(token(&machine), "\n").expect("a blank token");
+    let (teamd, _door) = ensure_all(&machine);
+    assert_eq!(teamd, Ensured::TokenRead);
+    let written = fs::read_to_string(token(&machine)).expect("the token");
+    assert!(
+        written.trim().len() == 64 && written.trim().bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{written:?}"
+    );
+}
+
+#[test]
+fn ensure_all_leaves_a_teamd_it_starts_to_read_the_new_token_itself() {
+    let machine = Machine::new();
+    let (teamd, door) = ensure_all(&machine);
+    assert_eq!((teamd, door), (Ensured::Installed, Ensured::Installed));
+    assert!(token(&machine).is_file());
+    assert_eq!(
+        machine.lifecycle(),
+        ["install", "start", "install", "start"]
+    );
+}
