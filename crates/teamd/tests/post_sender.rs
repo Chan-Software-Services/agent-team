@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::{Client, Events};
 use team_api::wire::{
-    DoorJob, DoorJobKind, DoorJobResult, PostAnswer, PostRequest, PostTo, StreamFrame,
+    ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, DoorJob, DoorJobKind,
+    DoorJobResult, PostAnswer, PostRequest, PostTo, StreamFrame,
 };
 use team_model::error::{Class, Error};
 
@@ -407,6 +408,42 @@ fn a_builders_post_from_its_launchs_process_tree_is_refused_even_to_its_tasks_in
     assert_refused(
         &retract,
         "a builder posts only to its own task's interview conversation",
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(terminate(&mut service).status.code(), Some(0));
+}
+
+#[test]
+fn a_builders_conversation_open_or_archive_from_its_launchs_process_tree_is_refused_at_once() {
+    let home = Home::launched("builder");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    let before = home.text();
+    let started = Instant::now();
+    let opened = client
+        .conversation_open(&ConversationOpenRequest {
+            kind: ConversationKind::Task,
+            task: Some("T1".to_owned()),
+            name: "T1 again".to_owned(),
+            from: None,
+        })
+        .expect_err("a builder's open");
+    assert_refused(
+        &opened,
+        "a builder session opens no conversation: that is the coordinator's; send it your message",
+    );
+    let archived = client
+        .conversation_archive(&ConversationArchiveRequest {
+            conversation: "1563000000000000001".to_owned(),
+        })
+        .expect_err("a builder's archive");
+    assert_refused(
+        &archived,
+        "a builder session archives no conversation: that is the coordinator's; send it your message",
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "a refusal waited on a door job"
     );
     assert_eq!(home.text(), before);
     assert_eq!(terminate(&mut service).status.code(), Some(0));
