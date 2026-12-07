@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::{Client, Events};
 use team_api::wire::{
-    Activity, AppendRequest, ConversationArchiveRequest, ConversationKind, ConversationOpenRequest,
-    Fenced, LeaseAnchor, NamedSession, PostRequest, PostTo, ReplayStatus, StreamFrame, Unextended,
-    canonical_home, socket_path,
+    Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
+    ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAnchor,
+    NamedSession, PostRequest, PostTo, ReplayStatus, StreamFrame, Unextended, canonical_home,
+    socket_path,
 };
 use team_model::chain;
 use team_model::error::{Class, Error};
@@ -893,13 +894,11 @@ fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envel
 }
 
 #[test]
-fn each_route_of_phase_two_after_posting_answers_that_it_is_not_built_yet() {
+fn each_route_of_phase_two_after_asking_answers_that_it_is_not_built_yet() {
     let home = Home::new();
     let mut service = home.serve(SAFETY_IDLE);
     home.connect(&mut service);
     for (method, path, verb) in [
-        ("POST", "/v1/asks", "ask"),
-        ("POST", "/v1/answers", "answer_ask"),
         ("POST", "/v1/words/read", "read_word"),
         ("POST", "/v1/words/log", "log_word"),
     ] {
@@ -2456,6 +2455,264 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
         .expect("the caller ends")
         .expect("the archive");
     assert!(archived.already);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
+const QUESTION: &str = "1565000000000000005";
+const PING: &str = "1565000000000000006";
+const REPLY: &str = "1565000000000000099";
+const ASKED: &str = r#"{"ts":"2026-12-07T10:01:00Z","task":"T1","event":"asked","id":"q1","text":"Which name?","message":{"door":"discord","id":"1565000000000000005"}}"#;
+
+fn asking_home() -> (Home, String) {
+    let (home, token) = door_home();
+    home.append_outside(OPENED);
+    let access = home.root.join(".claude/channels/discord");
+    fs::create_dir_all(&access).expect("the Discord access directory");
+    fs::write(
+        access.join("access.json"),
+        r#"{"dmPolicy": "allowlist", "allowFrom": ["111", "222"]}"#,
+    )
+    .expect("the Discord access file");
+    (home, token)
+}
+
+fn door_answer(fields: &Value) -> team_api::wire::DoorJobResult {
+    team_api::wire::DoorJobResult(fields.as_object().expect("an object").clone())
+}
+
+fn found(from_owner: bool, edited: bool, created: &str, conversation: &str) -> Value {
+    json!({
+        "read": "found",
+        "from_owner": from_owner,
+        "author": if from_owner { "daniel (111)" } else { "bot (7)" },
+        "place": {"conversation": {"door": "discord", "id": conversation}, "role": "other"},
+        "created": created,
+        "edited": edited,
+        "content": "The new one.",
+    })
+}
+
+fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, Error>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let request = AnswerAskRequest {
+        task: Some("T1".to_owned()),
+        id: Some("q1".to_owned()),
+        item: None,
+        message: REPLY.to_owned(),
+        channel: None,
+    };
+    thread::spawn(move || Client::connect(&runtime, &records)?.answer_ask(&request))
+}
+
+#[test]
+fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfacings_in_one_batch() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    fs::write(&file, "Which name?\n\nThe old one or the new one.\n\n").expect("the question");
+    let request = AskRequest {
+        task: "T1".to_owned(),
+        id: "q1".to_owned(),
+        file,
+        from: Some("planner".to_owned()),
+        script: None,
+        tickets: vec!["03".to_owned()],
+        attach: Vec::new(),
+    };
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+
+    let question = door_job(&door, &mut jobs);
+    assert_eq!(question.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(
+        Value::Object(question.fields.clone()),
+        json!({
+            "place": {"door": "discord", "id": "500"},
+            "text": "Which name?\n\nThe old one or the new one.",
+            "attachments": [],
+            "mentions": "users",
+            "flags": 0,
+        })
+    );
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": QUESTION}]})),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    assert_eq!(ping.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(
+        Value::Object(ping.fields.clone()),
+        json!({
+            "place": "coordinator",
+            "text": "<@111> <@222> T1 has a question for you in <#500>: Which name?",
+            "attachments": [],
+            "mentions": "users",
+            "flags": 0,
+        })
+    );
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": PING}]})),
+    )
+    .expect("the ping's result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the ask");
+    assert_eq!(
+        AskAnswer {
+            push: None,
+            ..answer.clone()
+        },
+        AskAnswer {
+            task: "T1".to_owned(),
+            id: "q1".to_owned(),
+            question: vec![QUESTION.to_owned()],
+            ping: PING.to_owned(),
+            push: None,
+        }
+    );
+
+    let lines = ledger_lines(&home);
+    let batch = &lines[3..];
+    let key = lines[2]["key"].clone();
+    assert_eq!(batch.last().expect("the settle")["key"], key);
+    assert!(
+        batch.iter().all(|line| line["ts"] == batch[0]["ts"]),
+        "{batch:?}"
+    );
+    let item = format!(
+        "request/T1/q1/{}",
+        batch[0]["ts"].as_str().expect("the batch's ts")
+    );
+    let question_ref = json!({"door": "discord", "id": QUESTION});
+    assert_eq!(
+        effect_lines(&home)[1..],
+        [
+            json!({"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "500", "key": key}),
+            json!({
+                "task": "T1", "event": "question", "role": "planner",
+                "text": "Which name?\n\nThe old one or the new one.",
+            }),
+            json!({
+                "task": "T1", "event": "asked", "id": "q1", "text": "Which name?",
+                "tickets": ["03"], "message": question_ref,
+            }),
+            json!({
+                "task": "T1", "event": "item-surfaced", "item": item,
+                "place": "conversation", "messages": [question_ref],
+            }),
+            json!({
+                "task": "T1", "event": "item-surfaced", "item": item,
+                "place": "coordinator", "messages": [{"door": "discord", "id": PING}],
+            }),
+            json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
+        ]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verified() {
+    let (home, token) = asking_home();
+    home.append_outside(ASKED);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = answer_q1(&home);
+    let read = door_job(&door, &mut jobs);
+    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(
+        Value::Object(read.fields.clone()),
+        json!({
+            "message": {"door": "discord", "id": REPLY},
+            "places": [{"door": "discord", "id": "500"}, "coordinator"],
+        })
+    );
+    door.door_result(
+        &read.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the answer");
+    assert_eq!(
+        AnswerAskAnswer {
+            push: None,
+            ..answer.clone()
+        },
+        AnswerAskAnswer {
+            task: "T1".to_owned(),
+            id: "q1".to_owned(),
+            text: vec!["The new one.".to_owned()],
+            push: None,
+        }
+    );
+    let mut answered = ledger_lines(&home).pop().expect("the answer's line");
+    let object = answered.as_object_mut().expect("an object");
+    for stamp in ["ts", "v", "prev", "key"] {
+        object.remove(stamp);
+    }
+    assert_eq!(
+        answered,
+        json!({
+            "task": "T1", "event": "answered", "id": "q1", "answer": "The new one.",
+            "message": {"door": "discord", "id": REPLY},
+        })
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_logging_nothing() {
+    let (home, token) = asking_home();
+    home.append_outside(ASKED);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let before = home.text();
+    for (read, words) in [
+        (
+            found(false, false, "2026-12-07T10:05:00Z", "500"),
+            format!("message {REPLY} is not Daniel's: its author is bot (7)"),
+        ),
+        (
+            found(true, true, "2026-12-07T10:05:00Z", "500"),
+            format!(
+                "message {REPLY} was edited, so it is not the text Daniel sent; ask for the word again in a new message"
+            ),
+        ),
+        (
+            found(true, false, "2026-10-27T00:00:00Z", "500"),
+            format!("message {REPLY} was sent before T1's question q1 (message {QUESTION})"),
+        ),
+        (
+            found(true, false, "2026-12-07T10:05:00Z", "900"),
+            format!(
+                "message {REPLY} is in conversation 900 (another channel), and an answer counts only in the task's conversation or #coordinator"
+            ),
+        ),
+    ] {
+        let caller = answer_q1(&home);
+        let job = door_job(&door, &mut jobs);
+        assert_eq!(job.kind, team_api::wire::DoorJobKind::ReadSource);
+        door.door_result(&job.id, &door_answer(&read))
+            .expect("the read's result is taken");
+        let error = caller
+            .join()
+            .expect("the caller ends")
+            .expect_err("the answer is refused");
+        assert_eq!((error.class, error.to_string()), (Class::Refused, words));
+    }
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
