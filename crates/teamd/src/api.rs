@@ -370,10 +370,16 @@ async fn answer(
             json(&detached(shared, |shared| posts::post(shared, sender, request)).await?)
         }
         Target::ConversationOpen => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "opens no conversation")?;
+            authorize(&sender, Verb::ConversationOpen)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::open(shared, request)).await?)
         }
         Target::ConversationArchive => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "archives no conversation")?;
+            authorize(&sender, Verb::ConversationArchive)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::archive(shared, request)).await?)
         }
