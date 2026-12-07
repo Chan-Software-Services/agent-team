@@ -228,7 +228,22 @@ fn a_second_line_of_a_word_held_logs_nothing_new_and_leaves_its_state() -> Resul
     assert_eq!(words.step(&word, WordInput::Defer), Ok(WordState::Deferred));
     assert_eq!(words.apply(&approved("3")?), Some(Ok(WordState::Deferred)));
     assert_eq!(words.state(&word), Some(WordState::Deferred));
-    assert_eq!(words.step(&word, WordInput::Confirm), Ok(WordState::Logged));
+    let other = id("merge-approved/T12/13")?;
+    let another = event(
+        "T12",
+        "merge-approved",
+        &json!({"url": "https://github.com/a/b/pull/4", "message": message("13")}),
+    )?;
+    assert_eq!(words.apply(&another), Some(Ok(WordState::Logged)));
+    assert_eq!(words.state(&word), Some(WordState::Deferred));
+    assert_eq!(words.step(&word, WordInput::Void), Ok(WordState::Voided));
+    let refused = words
+        .apply(&approved("5")?)
+        .and_then(Result::err)
+        .map(|error| error.reason.id().to_owned());
+    assert_eq!(refused.as_deref(), Some("word_logged_already"));
+    assert_eq!(words.state(&word), Some(WordState::Voided));
+    assert_eq!(words.state(&other), Some(WordState::Logged));
     Ok(())
 }
 
