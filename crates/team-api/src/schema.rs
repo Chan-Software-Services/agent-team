@@ -6,9 +6,9 @@ use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest,
-    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
-    ReportShowAnswer, SessionsAnswer, Status,
+    API_VERSION, AppendAnswer, AppendRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
+    EventsQuery, Hello, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
+    LeaseStatusAnswer, LeaseTakeRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -98,9 +98,15 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<LeaseAnchorRequest>().to_value()),
             Some(generator.subschema_for::<LeaseAnswer>().to_value()),
         ),
-        Verb::Events
-        | Verb::DoorResult
-        | Verb::Post
+        Verb::Events => (
+            Some(generator.subschema_for::<EventsQuery>().to_value()),
+            Some(generator.subschema_for::<StreamFrame>().to_value()),
+        ),
+        Verb::DoorResult => (
+            Some(generator.subschema_for::<DoorJobResult>().to_value()),
+            Some(generator.subschema_for::<DoorResultAnswer>().to_value()),
+        ),
+        Verb::Post
         | Verb::ConversationOpen
         | Verb::ConversationArchive
         | Verb::Ask

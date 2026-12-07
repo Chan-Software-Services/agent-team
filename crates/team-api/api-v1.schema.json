@@ -104,11 +104,24 @@
     },
     "events": {
       "method": "GET",
-      "path": "/v1/events"
+      "path": "/v1/events",
+      "request": {
+        "$ref": "#/$defs/EventsQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/StreamFrame"
+      }
     },
     "door_result": {
       "method": "POST",
-      "path": "/v1/door/jobs/{id}"
+      "path": "/v1/door/jobs/{id}",
+      "request": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "answer": {
+        "$ref": "#/$defs/DoorResultAnswer"
+      }
     },
     "post": {
       "method": "POST",
@@ -1563,6 +1576,102 @@
       },
       "required": [
         "commit"
+      ]
+    },
+    "EventsQuery": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "default": null
+        }
+      }
+    },
+    "StreamFrame": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "ledger"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "data": true
+          },
+          "required": [
+            "event",
+            "id",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "job"
+            },
+            "data": {
+              "$ref": "#/$defs/DoorJob"
+            }
+          },
+          "required": [
+            "event",
+            "data"
+          ]
+        }
+      ]
+    },
+    "DoorJob": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DoorJobKind"
+        },
+        "deadline": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "deadline"
+      ],
+      "additionalProperties": true
+    },
+    "DoorJobKind": {
+      "type": "string",
+      "enum": [
+        "read-source",
+        "post",
+        "edit",
+        "retract",
+        "conversation-open",
+        "conversation-archive"
+      ]
+    },
+    "DoorResultAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
       ]
     },
     "ErrorEnvelope": {

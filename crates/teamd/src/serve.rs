@@ -31,9 +31,11 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
 use teamd::api::{self, Activity, Found, Identity, Job, Shared, SharedPlatform, Snapshot};
+use teamd::doors::Doors;
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
+use teamd::stream;
 use teamd::watchdog::{self, Watchdog};
 use vcs_github::gh::GitHub;
 
@@ -118,6 +120,9 @@ async fn listen(
     let idle_exit = serving.idle_exit;
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| signal_failed(&error))?;
+    let mut hangup = signal(SignalKind::hangup()).map_err(|error| signal_failed(&error))?;
+    let doors = Doors::new()?;
+    log_tokens(&doors, platform.as_ref(), "at its start");
     let socket = socket_path(&platform.runtime_dir(), home)?;
     let listener = platform.listen(&socket)?.into_tokio()?;
     let (jobs, queue) = mpsc::channel(QUEUED_APPENDS);
@@ -160,6 +165,8 @@ async fn listen(
         intake: tokio::sync::Mutex::new(()),
         vcs: Arc::new(move || vcs::boxed(Arc::clone(&github))),
         harness: Arc::new(session::boxed_adapter),
+        doors,
+        keep_alive: stream::KEEP_ALIVE,
     });
     let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(
@@ -197,6 +204,9 @@ async fn listen(
             _ = interrupt.recv() => {
                 tracing::info!("SIGINT: teamd stops serving");
                 break;
+            }
+            _ = hangup.recv() => {
+                log_tokens(&shared.doors, shared.platform.as_ref(), "on SIGHUP");
             }
             () = next_wake(scheduler.as_ref()) => {
                 if let Some(scheduler) = &mut scheduler {
@@ -253,6 +263,21 @@ async fn listen(
         );
     }
     written
+}
+
+fn log_tokens(doors: &Doors, platform: &dyn Platform, when: &str) {
+    let problems = doors.reload(platform);
+    for problem in &problems {
+        tracing::warn!("{problem}");
+    }
+    tracing::info!(
+        "the doors' tokens were read {when}{}",
+        if problems.is_empty() {
+            ""
+        } else {
+            ", some not"
+        }
+    );
 }
 
 fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Vec<Claim> {
@@ -449,6 +474,8 @@ fn machine_name(machine: Machine) -> &'static str {
         Machine::Lifecycle => "lifecycle",
         Machine::Plan => "plan",
         Machine::Effect => "effect",
+        Machine::Item => "item",
+        Machine::Word => "word",
     }
 }
 

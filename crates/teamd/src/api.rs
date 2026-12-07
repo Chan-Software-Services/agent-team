@@ -4,9 +4,9 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::{BodyExt, Either, Full, Limited};
 use hyper::body::{Bytes, Incoming};
-use hyper::header::{CONTENT_TYPE, HeaderValue};
+use hyper::header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request as HttpRequest, Response, StatusCode};
@@ -14,6 +14,7 @@ use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use team_api::verbs::{Method, Target};
+use team_api::wire::DoorJobResult;
 use team_api::wire::{
     API_VERSION, AppendAnswer, AppendRequest, CallLimit, EffectsStatus, ErrorEnvelope, Fenced,
     Hello, LeaseAnchor, LeaseAnswer, LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer,
@@ -29,7 +30,7 @@ use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, Verb, authorize};
 use team_model::effect::Effects;
 use team_model::error::{Error, Reason};
-use team_model::ids::TaskId;
+use team_model::ids::{DoorKind, TaskId};
 use team_model::session::TaskSession;
 use team_platform::socket::Hangup;
 use team_platform::{Platform, UnixStream};
@@ -37,11 +38,14 @@ use team_vcs::vcs::Vcs;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::doors::Doors;
 use crate::lease::{self, LeaseService};
 use crate::reports;
+use crate::stream::{self, EventBody};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
+const EVENT_STREAM: &str = "text/event-stream";
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 
@@ -121,6 +125,8 @@ pub struct Shared {
     pub intake: tokio::sync::Mutex<()>,
     pub vcs: VcsFactory,
     pub harness: HarnessFactory,
+    pub doors: Doors,
+    pub keep_alive: Duration,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
@@ -154,11 +160,41 @@ impl Activity {
         state.0 == 0 && state.1 + idle <= Instant::now()
     }
 
-    fn busy(&self) -> Busy<'_> {
+    fn enter(&self) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.0 += 1;
         state.1 = Instant::now();
+    }
+
+    fn leave(&self) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.0 = state.0.saturating_sub(1);
+        state.1 = Instant::now();
+    }
+
+    fn busy(&self) -> Busy<'_> {
+        self.enter();
         Busy { activity: self }
+    }
+}
+
+pub struct Hold {
+    shared: Arc<Shared>,
+}
+
+impl Hold {
+    #[must_use]
+    pub fn of(shared: &Arc<Shared>) -> Hold {
+        shared.activity.enter();
+        Hold {
+            shared: Arc::clone(shared),
+        }
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.shared.activity.leave();
     }
 }
 
@@ -168,13 +204,7 @@ struct Busy<'activity> {
 
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
-        let mut state = self
-            .activity
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        state.0 = state.0.saturating_sub(1);
-        state.1 = Instant::now();
+        self.activity.leave();
     }
 }
 
@@ -184,6 +214,22 @@ pub fn resolve(peer_uid: u32, own_uid: u32, user: &str) -> Result<Principal, Err
     } else {
         Err(Error::refused(Reason::PeerNotTeamdUser(user.to_owned())))
     }
+}
+
+pub fn principal(
+    shared: &Shared,
+    authorization: Option<&HeaderValue>,
+    peer: Result<Principal, Error>,
+) -> Result<Principal, Error> {
+    let Some(authorization) = authorization else {
+        return peer;
+    };
+    authorization
+        .to_str()
+        .ok()
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or_else(|| Error::refused(Reason::TokenNamesNoDoor))
+        .and_then(|token| shared.doors.principal(token.trim()))
 }
 
 pub fn target(principal: &Principal, method: &str, path: &str) -> Result<Target, Error> {
@@ -215,15 +261,21 @@ pub async fn connection(
         .inspect_err(|error| tracing::warn!("a caller's hang-up cannot be watched: {error}"))
         .ok()
         .map(Arc::new);
+    let streams = stopping.clone();
     let service = service_fn(move |request| {
         let shared = Arc::clone(&shared);
         let principal = principal.clone();
         let hangup = hangup.clone();
+        let stopping = streams.clone();
         async move {
             let _busy = shared.activity.busy();
-            Ok::<_, Infallible>(respond(
-                answer(&shared, principal, pid, hangup, request).await,
-            ))
+            let caller = Caller {
+                principal,
+                pid,
+                hangup,
+                stopping,
+            };
+            Ok::<_, Infallible>(respond(answer(&shared, caller, request).await))
         }
     });
     let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
@@ -243,23 +295,46 @@ pub async fn connection(
     }
 }
 
-async fn answer(
-    shared: &Shared,
+struct Caller {
     principal: Result<Principal, Error>,
     pid: Option<u32>,
     hangup: Option<Arc<Hangup>>,
+    stopping: watch::Receiver<bool>,
+}
+
+pub enum Reply {
+    Json(Bytes),
+    Stream(EventBody),
+}
+
+async fn answer(
+    shared: &Arc<Shared>,
+    caller: Caller,
     request: HttpRequest<Incoming>,
-) -> Result<Bytes, Error> {
-    let target = target(&principal?, request.method().as_str(), request.uri().path())?;
+) -> Result<Reply, Error> {
+    let principal = principal(
+        shared,
+        request.headers().get(AUTHORIZATION),
+        caller.principal,
+    )?;
+    let target = target(&principal, request.method().as_str(), request.uri().path())?;
     match target {
+        Target::Events => {
+            let after = stream::after(request.uri().query())?;
+            stream::open(shared, &principal, after, caller.stopping).map(Reply::Stream)
+        }
+        Target::DoorResult { id } => {
+            let result: DoorJobResult = read(request.into_body()).await?;
+            json(&shared.doors.answer(door_of(&principal), &id, result)?)
+        }
         Target::Hello => json(&hello(shared)),
         Target::Status => json(&status(shared)?),
-        Target::Append => json(&append(shared, hangup, request.into_body()).await?),
+        Target::Append => json(&append(shared, caller.hangup, request.into_body()).await?),
         Target::Sessions => json(&sessions_of(shared).await?),
         Target::ReportShow { task, id } => json(&report_show(shared, &task, &id).await?),
         Target::Report => {
             let report = read(request.into_body()).await?;
-            json(&reports::take(shared, pid, report).await?)
+            json(&reports::take(shared, caller.pid, report).await?)
         }
         Target::LeaseStatus => json(&shared.lease.status().await?),
         Target::LeaseCheck => json(&shared.lease.check().await?),
@@ -277,15 +352,23 @@ async fn answer(
                 .anchor(read(request.into_body()).await?)
                 .await?,
         ),
-        Target::Events
-        | Target::DoorResult { .. }
-        | Target::Post
+        Target::Post
         | Target::ConversationOpen
         | Target::ConversationArchive
         | Target::Ask
         | Target::AnswerAsk
         | Target::ReadWord
         | Target::LogWord => Err(not_built(target.verb())),
+    }
+}
+
+fn door_of(principal: &Principal) -> Option<DoorKind> {
+    match principal {
+        Principal::Door { kind } => Some(*kind),
+        Principal::DanielAtCommandLine
+        | Principal::DanielThroughDoor
+        | Principal::Engine
+        | Principal::Session { .. } => None,
     }
 }
 
@@ -555,15 +638,24 @@ async fn append(
     })
 }
 
-fn json(value: &impl Serialize) -> Result<Bytes, Error> {
+fn json(value: &impl Serialize) -> Result<Reply, Error> {
     serde_json::to_vec(value)
-        .map(Bytes::from)
+        .map(|bytes| Reply::Json(Bytes::from(bytes)))
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
 }
 
-fn respond(answer: Result<Bytes, Error>) -> Response<Full<Bytes>> {
+pub type ResponseBody = Either<Full<Bytes>, EventBody>;
+
+fn respond(answer: Result<Reply, Error>) -> Response<ResponseBody> {
     let (status, body) = match answer {
-        Ok(body) => (StatusCode::OK, body),
+        Ok(Reply::Json(body)) => (StatusCode::OK, body),
+        Ok(Reply::Stream(events)) => {
+            let mut response = Response::new(Either::Right(events));
+            let headers = response.headers_mut();
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static(EVENT_STREAM));
+            headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            return response;
+        }
         Err(error) => {
             let status = StatusCode::from_u16(http_status(error.class))
                 .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
@@ -573,7 +665,7 @@ fn respond(answer: Result<Bytes, Error>) -> Response<Full<Bytes>> {
             (status, body)
         }
     };
-    let mut response = Response::new(Full::new(body));
+    let mut response = Response::new(Either::Left(Full::new(body)));
     *response.status_mut() = status;
     response
         .headers_mut()

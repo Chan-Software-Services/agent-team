@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
-use crate::ids::Adapter;
+use crate::ids::{Adapter, DoorKind};
 use crate::lease::Anchor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -332,6 +332,21 @@ pub enum Reason {
         message: String,
         reason: String,
     },
+    DoorNotConnected {
+        door: DoorKind,
+        what: String,
+    },
+    DoorDidNotAnswer {
+        door: DoorKind,
+        what: String,
+        seconds: u64,
+    },
+    NoSuchDoorJob(String),
+    TokenNamesNoDoor,
+    EventsPastTheLedger {
+        after: u64,
+        lines: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -504,6 +519,11 @@ impl Reason {
             Reason::WordOutOfPlace { .. } => "word_out_of_place",
             Reason::WordHasNoText(..) => "word_has_no_text",
             Reason::WordUnreadable { .. } => "word_unreadable",
+            Reason::DoorNotConnected { .. } => "door_not_connected",
+            Reason::DoorDidNotAnswer { .. } => "door_did_not_answer",
+            Reason::NoSuchDoorJob(_) => "no_such_door_job",
+            Reason::TokenNamesNoDoor => "token_names_no_door",
+            Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
     }
 }
@@ -1065,6 +1085,27 @@ impl fmt::Display for Reason {
                 formatter,
                 "{door} could not read message {message}: {reason}; nothing is logged"
             ),
+            Reason::DoorNotConnected { door, what } => write!(
+                formatter,
+                "{door} is not connected: {what} was not done; nothing is logged"
+            ),
+            Reason::DoorDidNotAnswer {
+                door,
+                what,
+                seconds,
+            } => write!(
+                formatter,
+                "{door} took {what} but did not answer within {seconds} seconds, so it may or may not be done"
+            ),
+            Reason::NoSuchDoorJob(id) => write!(
+                formatter,
+                "no door job {id} waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since"
+            ),
+            Reason::TokenNamesNoDoor => formatter.write_str("the token names no door"),
+            Reason::EventsPastTheLedger { after, lines } => write!(
+                formatter,
+                "the ledger has {lines} lines, so there is no line {after} to stream after"
+            ),
         }
     }
 }
@@ -1402,10 +1443,12 @@ mod tests {
             ),
             (
                 Reason::VerbNotGranted {
-                    principal: Principal::Door,
+                    principal: Principal::Door {
+                        kind: DoorKind::Discord,
+                    },
                     verb: Verb::Append,
                 },
-                "a door may not call append",
+                "door-discord may not call append",
             ),
             (
                 Reason::TeamdNotRunning(PathBuf::from("/h/records")),
@@ -1930,6 +1973,30 @@ mod tests {
                     reason: "Discord answered 503".to_owned(),
                 },
                 "door-discord could not read message 2: Discord answered 503; nothing is logged",
+            ),
+            (
+                Reason::DoorNotConnected {
+                    door: DoorKind::Discord,
+                    what: "the read of message 2".to_owned(),
+                },
+                "door-discord is not connected: the read of message 2 was not done; nothing is logged",
+            ),
+            (
+                Reason::DoorDidNotAnswer {
+                    door: DoorKind::Discord,
+                    what: "the post to T1's conversation".to_owned(),
+                    seconds: 30,
+                },
+                "door-discord took the post to T1's conversation but did not answer within 30 seconds, so it may or may not be done",
+            ),
+            (
+                Reason::NoSuchDoorJob("job-0a1b2c3d-7".to_owned()),
+                "no door job job-0a1b2c3d-7 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
+            ),
+            (Reason::TokenNamesNoDoor, "the token names no door"),
+            (
+                Reason::EventsPastTheLedger { after: 9, lines: 4 },
+                "the ledger has 4 lines, so there is no line 9 to stream after",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();

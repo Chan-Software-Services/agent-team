@@ -1,0 +1,147 @@
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde_json::{Map, Value};
+use team_model::error::{Error, Reason};
+use team_model::ids::DoorKind;
+
+pub const DEADLINE: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum JobKind {
+    ReadSource,
+    Post,
+    Edit,
+    Retract,
+    ConversationOpen,
+    ConversationArchive,
+}
+
+impl JobKind {
+    pub const ALL: &[JobKind] = &[
+        JobKind::ReadSource,
+        JobKind::Post,
+        JobKind::Edit,
+        JobKind::Retract,
+        JobKind::ConversationOpen,
+        JobKind::ConversationArchive,
+    ];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            JobKind::ReadSource => "read-source",
+            JobKind::Post => "post",
+            JobKind::Edit => "edit",
+            JobKind::Retract => "retract",
+            JobKind::ConversationOpen => "conversation-open",
+            JobKind::ConversationArchive => "conversation-archive",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Job {
+    pub id: String,
+    pub door: DoorKind,
+    pub kind: JobKind,
+    pub what: String,
+    pub fields: Map<String, Value>,
+    pub deadline: String,
+    pub wait: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Waiting,
+    Sent { connection: u64 },
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Jobs {
+    entries: Vec<(Job, Delivery)>,
+    connected: BTreeMap<DoorKind, u64>,
+    connections: u64,
+}
+
+impl Jobs {
+    #[must_use]
+    pub fn new() -> Jobs {
+        Jobs::default()
+    }
+
+    pub fn queue(&mut self, job: Job) -> Option<u64> {
+        let connection = self.connected.get(&job.door).copied();
+        let delivery = connection.map_or(Delivery::Waiting, |connection| Delivery::Sent {
+            connection,
+        });
+        self.entries.push((job, delivery));
+        connection
+    }
+
+    pub fn connect(&mut self, door: DoorKind) -> (u64, Vec<Job>) {
+        self.connections += 1;
+        let connection = self.connections;
+        self.connected.insert(door, connection);
+        let mut sent = Vec::new();
+        for (job, delivery) in &mut self.entries {
+            if job.door == door {
+                *delivery = Delivery::Sent { connection };
+                sent.push(job.clone());
+            }
+        }
+        (connection, sent)
+    }
+
+    pub fn disconnect(&mut self, door: DoorKind, connection: u64) -> bool {
+        if self.connected.get(&door) == Some(&connection) {
+            self.connected.remove(&door);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[must_use]
+    pub fn connected(&self, door: DoorKind) -> Option<u64> {
+        self.connected.get(&door).copied()
+    }
+
+    pub fn answer(&mut self, door: Option<DoorKind>, id: &str) -> Result<Job, Error> {
+        let at = self
+            .entries
+            .iter()
+            .position(|(job, _)| job.id == id && door.is_none_or(|door| job.door == door))
+            .ok_or_else(|| Error::refused(Reason::NoSuchDoorJob(id.to_owned())))?;
+        Ok(self.entries.remove(at).0)
+    }
+
+    pub fn expire(&mut self, id: &str) -> Option<Error> {
+        let at = self.entries.iter().position(|(job, _)| job.id == id)?;
+        let (job, delivery) = self.entries.remove(at);
+        Some(Error::unavailable(match delivery {
+            Delivery::Waiting => Reason::DoorNotConnected {
+                door: job.door,
+                what: job.what,
+            },
+            Delivery::Sent { .. } => Reason::DoorDidNotAnswer {
+                door: job.door,
+                what: job.what,
+                seconds: job.wait.as_secs(),
+            },
+        }))
+    }
+
+    #[must_use]
+    pub fn delivery(&self, id: &str) -> Option<Delivery> {
+        self.entries
+            .iter()
+            .find(|(job, _)| job.id == id)
+            .map(|(_, delivery)| *delivery)
+    }
+
+    #[must_use]
+    pub fn pending(&self) -> Vec<&Job> {
+        self.entries.iter().map(|(job, _)| job).collect()
+    }
+}

@@ -2,7 +2,7 @@
 
 use team_model::authority::{Principal, SessionKind, Verb, authorize, verbs};
 use team_model::error::{Class, Error, Reason};
-use team_model::ids::TaskId;
+use team_model::ids::{DoorKind, TaskId};
 
 fn session(kind: SessionKind, role: &str) -> Principal {
     Principal::Session {
@@ -20,9 +20,13 @@ fn every_principal() -> Vec<Principal> {
         session(SessionKind::Conversation, "assistant"),
         session(SessionKind::Work, "builder"),
         Principal::DanielThroughDoor,
-        Principal::Door,
+        DISCORD,
     ]
 }
+
+const DISCORD: Principal = Principal::Door {
+    kind: DoorKind::Discord,
+};
 
 const READERS: &[Verb] = &[Verb::Hello, Verb::Status, Verb::Sessions, Verb::ReportShow];
 
@@ -65,7 +69,7 @@ fn daniel_through_the_door_holds_no_verb() {
 #[test]
 fn a_door_holds_hello_events_and_door_result() {
     assert_eq!(
-        verbs(&Principal::Door),
+        verbs(&DISCORD),
         &[Verb::Hello, Verb::Events, Verb::DoorResult][..]
     );
 }
@@ -151,7 +155,7 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
             Verb::Append,
         ),
         (Principal::DanielThroughDoor, Verb::Status),
-        (Principal::Door, Verb::ReportShow),
+        (DISCORD, Verb::ReportShow),
     ]
     .into_iter()
     .map(|(principal, verb)| {
@@ -178,7 +182,7 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
                 Class::Refused,
                 "a door acting for Daniel may not call status"
             ),
-            (Class::Refused, "a door may not call report_show"),
+            (Class::Refused, "door-discord may not call report_show"),
         ]
         .map(|(class, words)| (class, words.to_owned()))
     );
@@ -187,9 +191,9 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
 #[test]
 fn the_refusal_carries_the_principal_and_the_verb() {
     assert_eq!(
-        authorize(&Principal::Door, Verb::Append),
+        authorize(&DISCORD, Verb::Append),
         Err(Error::refused(Reason::VerbNotGranted {
-            principal: Principal::Door,
+            principal: DISCORD,
             verb: Verb::Append,
         }))
     );

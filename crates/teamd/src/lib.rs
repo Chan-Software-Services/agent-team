@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 
 pub mod api;
+pub mod doors;
 pub mod lease;
 pub mod reports;
 pub mod schedule;
 pub mod service;
+pub mod stream;
 pub mod watch;
 pub mod watchdog;

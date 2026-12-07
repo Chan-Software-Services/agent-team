@@ -35,6 +35,7 @@ tracing-appender = "0.2.5"
 schemars = { version = "1.2.3", features = ["derive"] }
 rustix = { version = "1.1.6", features = ["net", "process"] }
 quint-connect = "0.1.2"
+getrandom = "0.4.3"
 
 # The lints every crate takes with `[lints] workspace = true`: a closed set with every case handled
 # and no panic outside a test. tests/run rust turns every warning into an error (-D warnings).

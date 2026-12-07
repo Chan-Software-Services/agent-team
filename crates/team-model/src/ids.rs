@@ -368,6 +368,36 @@ impl FromStr for Adapter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DoorKind {
+    Discord,
+}
+
+impl DoorKind {
+    pub const ALL: &[DoorKind] = &[DoorKind::Discord];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            DoorKind::Discord => "discord",
+        }
+    }
+
+    #[must_use]
+    pub fn adapter(self) -> Adapter {
+        match self {
+            DoorKind::Discord => Adapter::DoorDiscord,
+        }
+    }
+}
+
+impl fmt::Display for DoorKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.adapter().fmt(formatter)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "ExternalRefWire", into = "ExternalRefWire")]
 pub struct ExternalRef {

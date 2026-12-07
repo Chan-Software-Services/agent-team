@@ -31,7 +31,9 @@ use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
 use teamd::api::{Activity, Identity, Job, Shared, Snapshot, connection};
+use teamd::doors::Doors;
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
+use teamd::stream::KEEP_ALIVE;
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -356,6 +358,8 @@ fn serve(
             intake: tokio::sync::Mutex::new(()),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
+            doors: Doors::new().expect("the doors"),
+            keep_alive: KEEP_ALIVE,
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {

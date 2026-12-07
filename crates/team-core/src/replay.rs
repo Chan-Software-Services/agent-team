@@ -15,8 +15,10 @@ use team_model::session::Sessions;
 use team_model::upcast;
 use team_platform::Platform;
 
+use crate::items::Items;
 use crate::ledger::{Appended, not_newer, read_ledger, torn};
 use crate::reports::recorded::{self, Recorded};
+use crate::words::Words;
 
 const NOT_JSON: &str = "not JSON";
 
@@ -26,6 +28,8 @@ pub enum Machine {
     Lifecycle,
     Plan,
     Effect,
+    Item,
+    Word,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -67,6 +71,8 @@ pub struct Replay {
     pub keys: HashMap<String, Appended>,
     pub sessions: Sessions,
     pub reports: BTreeMap<String, Recorded>,
+    pub items: Items,
+    pub words: Words,
 }
 
 impl Replay {
@@ -88,6 +94,8 @@ impl Replay {
             keys: HashMap::new(),
             sessions: Sessions::new(),
             reports: BTreeMap::new(),
+            items: Items::new(),
+            words: Words::new(),
         }
     }
 
@@ -166,6 +174,12 @@ impl Replay {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
                 self.sessions.apply(&event);
+                if let Some(Err(error)) = self.items.apply(number, &event) {
+                    refusal(Machine::Item, vec![error.to_string()]);
+                }
+                if let Some(Err(error)) = self.words.apply(number, &event) {
+                    refusal(Machine::Word, vec![error.to_string()]);
+                }
             }
             Err(error) => self.unreadable.push((number, error.to_string())),
         }

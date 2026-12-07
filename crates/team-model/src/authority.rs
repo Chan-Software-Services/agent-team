@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::error::{Error, Reason};
-use crate::ids::{DoorRef, TaskId};
+use crate::ids::{DoorKind, DoorRef, TaskId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValidityRule {
@@ -120,7 +120,9 @@ pub enum Principal {
         role: String,
         task: Option<TaskId>,
     },
-    Door,
+    Door {
+        kind: DoorKind,
+    },
     Engine,
 }
 
@@ -147,7 +149,7 @@ impl fmt::Display for Principal {
                 };
                 write!(formatter, "{article} {role}'s {kind} session")
             }
-            Principal::Door => formatter.write_str("a door"),
+            Principal::Door { kind } => kind.fmt(formatter),
             Principal::Engine => formatter.write_str("the engine"),
         }
     }
@@ -255,7 +257,7 @@ pub fn verbs(principal: &Principal) -> &'static [Verb] {
             kind: SessionKind::Work,
             ..
         } => WORK,
-        Principal::Door => DOOR,
+        Principal::Door { .. } => DOOR,
         Principal::DanielThroughDoor => &[],
     }
 }

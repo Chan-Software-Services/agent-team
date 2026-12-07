@@ -13,10 +13,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::Client;
+use team_api::client::{Client, Events};
 use team_api::wire::{
-    Activity, AppendRequest, Fenced, LeaseAnchor, NamedSession, ReplayStatus, Unextended,
-    canonical_home, socket_path,
+    Activity, AppendRequest, Fenced, LeaseAnchor, NamedSession, ReplayStatus, StreamFrame,
+    Unextended, canonical_home, socket_path,
 };
 use team_model::chain;
 use team_model::error::{Class, Error};
@@ -897,8 +897,6 @@ fn each_route_of_phase_two_answers_that_it_is_not_built_yet() {
     let mut service = home.serve(SAFETY_IDLE);
     home.connect(&mut service);
     for (method, path, verb) in [
-        ("GET", "/v1/events", "events"),
-        ("POST", "/v1/door/jobs/job-7", "door_result"),
         ("POST", "/v1/posts", "post"),
         ("POST", "/v1/conversations/open", "conversation_open"),
         ("POST", "/v1/conversations/archive", "conversation_archive"),
@@ -925,6 +923,201 @@ fn each_route_of_phase_two_answers_that_it_is_not_built_yet() {
     }
     assert_eq!(home.text(), "");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn stream_ids(client: &Client, events: &mut Events, count: usize) -> Vec<u64> {
+    (0..count)
+        .map(|_| {
+            match client
+                .next_frame(events, START_WAIT)
+                .expect("a frame comes")
+                .expect("the stream is open")
+            {
+                StreamFrame::Ledger { id, .. } => id,
+                StreamFrame::Job { data } => panic!("a job frame {data:?} came on Daniel's stream"),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_event_stream_sends_each_appended_line_and_a_reconnect_with_after_misses_none() {
+    let home = Home::new();
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+    client.append(&append(RAN, None)).expect("the first append");
+    client
+        .append(&append(QUEUED, None))
+        .expect("the second append");
+    let mut events = client.events(Some(0)).expect("the stream opens");
+    assert_eq!(stream_ids(&client, &mut events, 2), [1, 2]);
+    client.append(&append(RAN, None)).expect("the third append");
+    assert_eq!(stream_ids(&client, &mut events, 1), [3]);
+    drop(events);
+    client
+        .append(&append(RAN, None))
+        .expect("the fourth append");
+    let mut events = client.events(Some(3)).expect("the stream opens again");
+    let Some(StreamFrame::Ledger { id, data }) = client
+        .next_frame(&mut events, START_WAIT)
+        .expect("a frame comes")
+    else {
+        panic!("the fourth line is a ledger frame");
+    };
+    let fourth: Value =
+        serde_json::from_str(home.text().lines().nth(3).expect("line 4")).expect("JSON");
+    assert_eq!((id, data), (4, fourth));
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_open_stream_keeps_an_idle_service_serving_until_it_closes() {
+    let home = Home::new();
+    let mut service = home.serve("1");
+    let client = home.connect(&mut service);
+    let events = client.events(None).expect("the stream opens");
+    thread::sleep(Duration::from_millis(2500));
+    assert!(
+        service.try_wait().expect("the service's state").is_none(),
+        "teamd stopped under an open stream"
+    );
+    drop(events);
+    drop(client);
+    assert_eq!(wait_for(&mut service, END_WAIT).code(), Some(0));
+}
+
+fn token_file(home: &Home) -> PathBuf {
+    home.state().join("doors/discord.token")
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).expect("the path").permissions().mode() & 0o777
+}
+
+#[test]
+fn door_token_writes_32_random_bytes_as_hex_private_to_the_user_and_prints_none_of_them() {
+    let home = Home::new();
+    let file = token_file(&home);
+    let written = said(&home.one_shot(&["door", "token", "--door", "discord"], ""));
+    let token = fs::read_to_string(&file).expect("the token file");
+    let hex = token.strip_suffix('\n').expect("one line");
+    assert_eq!(hex.len(), 64, "{token}");
+    assert!(
+        hex.bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    );
+    assert_eq!(
+        (mode(&file), mode(file.parent().expect("its directory"))),
+        (0o600, 0o700)
+    );
+    assert_eq!(
+        written,
+        (
+            Some(0),
+            format!("door-discord's token was written to {}\n", file.display()),
+            String::new()
+        )
+    );
+    let kept = said(&home.one_shot(&["door", "token", "--door", "discord"], ""));
+    assert_eq!(fs::read_to_string(&file).expect("the token file"), token);
+    assert_eq!(
+        kept,
+        (
+            Some(0),
+            format!(
+                "door-discord's token is in place at {}; --rotate writes a new one\n",
+                file.display()
+            ),
+            String::new()
+        )
+    );
+    let rotated = said(&home.one_shot(&["door", "token", "--door", "discord", "--rotate"], ""));
+    let fresh = fs::read_to_string(&file).expect("the token file");
+    assert_ne!(fresh, token);
+    assert_eq!((fresh.len(), mode(&file)), (65, 0o600));
+    for output in [&written, &kept, &rotated] {
+        assert!(
+            !output.1.contains(hex) && !output.2.contains(hex),
+            "{output:?}"
+        );
+        assert!(
+            !output.1.contains(fresh.trim()) && !output.2.contains(fresh.trim()),
+            "{output:?}"
+        );
+    }
+    let leftovers: Vec<_> = fs::read_dir(file.parent().expect("its directory"))
+        .expect("the directory")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    assert_eq!(leftovers, ["discord.token"]);
+}
+
+fn with_token(home: &Home, token: &str, method: &str, path: &str) -> (u16, Value) {
+    home.raw(&format!(
+        "{method} {path} HTTP/1.1\r\nHost: teamd\r\nAuthorization: Bearer {token}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+    ))
+}
+
+fn refused(reason: &str, message: &str) -> Value {
+    json!({"error": {"class": "refused", "reason": reason, "message": message}})
+}
+
+#[test]
+fn a_bearer_token_is_its_doors_principal_read_at_the_start_and_again_on_sighup() {
+    let home = Home::new();
+    let before = said(&home.one_shot(&["door", "token", "--door", "discord"], ""));
+    assert_eq!(before.0, Some(0));
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    let token = fs::read_to_string(token_file(&home)).expect("the token");
+    let token = token.trim();
+    assert_eq!(with_token(&home, token, "GET", "/v1/hello").0, 200);
+    assert_eq!(
+        with_token(&home, token, "GET", "/v1/status"),
+        (
+            403,
+            refused("verb_not_granted", "door-discord may not call status")
+        )
+    );
+    let no_door = (
+        403,
+        refused("token_names_no_door", "the token names no door"),
+    );
+    assert_eq!(with_token(&home, "0123abcd", "GET", "/v1/hello"), no_door);
+    let rotated = said(&home.one_shot(&["door", "token", "--door", "discord", "--rotate"], ""));
+    assert_eq!(rotated.0, Some(0));
+    let fresh = fs::read_to_string(token_file(&home)).expect("the token");
+    let fresh = fresh.trim();
+    assert_eq!(with_token(&home, fresh, "GET", "/v1/hello"), no_door);
+    assert_eq!(with_token(&home, token, "GET", "/v1/hello").0, 200);
+    let status = Command::new("kill")
+        .args(["-HUP", &service.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(status.success());
+    let started = Instant::now();
+    while with_token(&home, fresh, "GET", "/v1/hello").0 != 200 {
+        assert!(
+            started.elapsed() < START_WAIT,
+            "SIGHUP did not reread the token"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(with_token(&home, token, "GET", "/v1/hello"), no_door);
+    assert_eq!(
+        home.raw(&format!(
+            "POST /v1/door/jobs/job-7 HTTP/1.1\r\nHost: teamd\r\nAuthorization: Bearer {fresh}\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}"
+        )),
+        (
+            403,
+            refused(
+                "no_such_door_job",
+                "no door job job-7 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since"
+            )
+        )
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    assert!(home.log().contains("the doors' tokens were read on SIGHUP"));
 }
 
 #[test]

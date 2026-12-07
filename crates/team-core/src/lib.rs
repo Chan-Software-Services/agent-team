@@ -1,12 +1,15 @@
 #![forbid(unsafe_code)]
 
+pub mod door;
 pub mod effects;
+pub mod items;
 pub mod lease;
 pub mod ledger;
 pub mod notice;
 pub mod replay;
 pub mod reports;
 pub mod sessions;
+pub mod words;
 pub mod writer;
 
 #[must_use]
