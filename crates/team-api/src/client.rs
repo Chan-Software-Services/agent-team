@@ -33,12 +33,28 @@ const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
-#[derive(Debug)]
 pub struct Client {
     runtime: Runtime,
     socket: PathBuf,
     hello: Hello,
     token: Option<String>,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let token = if self.token.is_some() {
+            "Some(..)"
+        } else {
+            "None"
+        };
+        formatter
+            .debug_struct("Client")
+            .field("runtime", &self.runtime)
+            .field("socket", &self.socket)
+            .field("hello", &self.hello)
+            .field("token", &format_args!("{token}"))
+            .finish()
+    }
 }
 
 impl Client {

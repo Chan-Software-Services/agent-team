@@ -228,6 +228,19 @@ fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
 }
 
 #[test]
+fn a_doors_client_shows_that_it_holds_a_token_and_never_the_token() {
+    let fixture = fixture();
+    serve(&fixture, healthy);
+    let token = "9f3c0d1e2a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5";
+    let door = Client::connect_as_door(&fixture.runtime, &fixture.home, token).expect("connects");
+    let shown = format!("{door:?}");
+    assert!(!shown.contains(token), "the token shows in {shown}");
+    assert!(shown.contains("token: Some(..)"), "{shown}");
+    let plain = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+    assert!(format!("{plain:?}").contains("token: None"));
+}
+
+#[test]
 fn append_posts_the_request_and_reads_the_answer() {
     let fixture = fixture();
     serve(&fixture, healthy);
