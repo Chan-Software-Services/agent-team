@@ -201,6 +201,7 @@ fn refused(kind: &Kind, read: &SourceRead, stage: Stage) -> Outcome {
 fn each_check_refuses_a_word_that_breaks_it_alone_with_its_words_for_each_kind_phase_two_verifies()
 -> Result<(), String> {
     let mut cases = 0;
+    let mut blanks = 0;
     for kind in kinds() {
         let name = kind.kind.name();
         let mut expect = |read: SourceRead,
@@ -293,6 +294,17 @@ fn each_check_refuses_a_word_that_breaks_it_alone_with_its_words_for_each_kind_p
                 Check::NoText,
                 format!("message {MESSAGE} has no text"),
             )?;
+        } else {
+            let blank = Fields {
+                content: " \n".to_owned(),
+                ..good(&kind)?
+            }
+            .read();
+            assert!(
+                verify(kind.kind, &blank, &context(&kind, Stage::First)?).is_ok(),
+                "{name} needs no text"
+            );
+            blanks += 1;
         }
         expect(
             SourceRead::Unreachable {
@@ -326,7 +338,7 @@ fn each_check_refuses_a_word_that_breaks_it_alone_with_its_words_for_each_kind_p
         }
     }
     assert!(cases >= 32, "{cases}");
-    assert_eq!(cases, 8 * 9 + 2);
+    assert_eq!((cases, blanks), (8 * 9 + 1, 7));
     Ok(())
 }
 

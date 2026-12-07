@@ -70,7 +70,7 @@ impl WordKind {
 
     #[must_use]
     pub fn needs_text(self) -> bool {
-        matches!(self, WordKind::RequestAnswer | WordKind::ScriptYes)
+        matches!(self, WordKind::RequestAnswer)
     }
 
     #[must_use]

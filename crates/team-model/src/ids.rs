@@ -238,7 +238,7 @@ fn item_id(text: &str) -> bool {
             prefixed_ordinal(task, 'T') && digits(conversation)
         }
         ["walk", task, start] => prefixed_ordinal(task, 'T') && utc_second(start),
-        [task, owe] => task_or_team(task) && hex6(owe),
+        [task, key] => task_or_team(task) && hex6(key),
         [task, ask, asked] => prefixed_ordinal(task, 'T') && !ask.is_empty() && utc_second(asked),
         _ => false,
     }

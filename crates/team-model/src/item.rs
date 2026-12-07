@@ -1,6 +1,6 @@
 use crate::error::{Error, Reason};
 use crate::event::{Event, EventKind};
-use crate::ids::{ItemId, Ts};
+use crate::ids::{ItemId, TaskId};
 use crate::lifecycle::named;
 
 named! {
@@ -143,7 +143,7 @@ impl ItemRefusal {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Items {
     items: Vec<(ItemId, ItemState)>,
-    asked: Vec<(String, String, Ts)>,
+    asked: Vec<(TaskId, String, ItemId)>,
 }
 
 impl Items {
@@ -209,9 +209,8 @@ impl Items {
                 .asked
                 .iter()
                 .rev()
-                .find(|(task, id, _)| task == event.task.as_str() && *id == answered.id)
-                .and_then(|(_, _, at)| ItemId::ask(&event.task, &answered.id, at).ok())
-                .map(|item| (item, ItemInput::Answer));
+                .find(|(task, id, _)| *task == event.task && *id == answered.id)
+                .map(|(_, _, item)| (item.clone(), ItemInput::Answer));
         }
         None
     }
@@ -220,11 +219,8 @@ impl Items {
         let (item, input) = self.input(event)?;
         let stepped = self.step(&item, input);
         if let (EventKind::Asked(asked), Ok(_)) = (&event.kind, &stepped) {
-            self.asked.push((
-                event.task.as_str().to_owned(),
-                asked.id.clone(),
-                event.ts.clone(),
-            ));
+            self.asked
+                .push((event.task.clone(), asked.id.clone(), item));
         }
         Some(stepped)
     }
