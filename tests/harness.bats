@@ -1,11 +1,29 @@
 #!/usr/bin/env bats
-# The test harness itself: the sandbox, its guard, the stubs, the git helper and the vendored
-# bats' run directory.
+# The test harness itself: the sandbox, its guard, the stubs, the git helper, the vendored
+# bats' run directory and a bats file outside tests/ loading the helpers.
 
 load helpers/common
 
 setup() {
   sandbox
+}
+
+# A session probes one guard as a role this way, from its task directory, since command-guard
+# refuses a role assigned in a Bash call.
+@test "a bats file outside tests/ loads the helpers by their path and probes a guard as a role its own code sets" {
+  local dir=$BATS_TEST_TMPDIR/task/work
+  mkdir -p "$dir"
+  printf '%s\n' \
+    "load '$REPO_ROOT/tests/helpers/common'" \
+    'setup() { sandbox; scan_registry; rm "$HOME/.config/agent-team/owner-details.json"; }' \
+    '@test "probe" {' \
+    '  AGENT_TEAM_ROLE=builder run -2 "$REPO_ROOT/bin/lib/content-scan" --what team-post <<<words' \
+    '  assert_contains "$output" "could not decide at owner"' \
+    '  AGENT_TEAM_ROLE=assistant run -0 "$REPO_ROOT/bin/lib/content-scan" --what team-post <<<words' \
+    '  AGENT_TEAM_ROLE=builder run -0 "$REPO_ROOT/bin/team" guard fence <<<'"'"'{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'"'" \
+    '}' >"$dir/probe.bats"
+  run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$dir/probe.bats"
+  assert_contains "$output" "ok 1 probe"
 }
 
 @test "the sandbox guard stops a test whose HOME or TEAM_HOME escapes its directory" {

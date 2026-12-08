@@ -72,6 +72,8 @@ No test reaches 1Password or production: the test `PATH` refuses to start if a r
 ## The sandbox
 
 Tests run the real scripts in a sandbox (`load helpers/common`, then `sandbox` in `setup`): `TEAM_HOME` and `HOME` are temporary, `claude`, `gh`, `curl`, `op`, `systemctl`, `launchctl`, `busctl` and `systemd-run` are stubs, and git is real.
+`tests/helpers/common.bash` finds its checkout from its own path, so a bats file anywhere may load it by its path.
+A session probes one script as a role that way, since `command-guard` refuses a role, a task or a test seam assigned in a Bash call: it writes a bats file in `.scratch/task/work/` with the Write tool, which loads `<checkout>/tests/helpers/common`, calls `sandbox` and assigns the variable in the test's own code, and runs it with `tests/vendor/bats-core/bin/bats <file>`.
 git reads only the sandbox's config, which turns its automatic maintenance off: that maintenance detaches and writes on after its git command returned, so a test that reads each file of a repository could list one that is then gone.
 The sandbox's `TMPDIR` is the test's own `$BATS_TEST_TMPDIR/tmp`, so every script under test and every inner bats makes its temporary files where bats removes them, and a test run leaves nothing in `/tmp`.
 The sandbox's `TEAM_CGROUP_ROOT` holds the cgroup tree and `/proc` that `team-capacity place` and `check` read, empty until a test writes them, so no test moves the machine's processes; `team-capacity sample` reads the machine through its seams, which the sandbox sets to an idle one (`TEAM_MEMINFO` 24 GiB available of 32, `TEAM_READING_PROCS` no process, `TEAM_READING_CPUS` 12) and a test may rewrite or unset.
@@ -97,6 +99,7 @@ A test that compares the contents of the team home's and `HOME`'s files before a
 The sandbox exports `TEAM_CLI_FOR_TESTS`, the one `team` every test runs through `bin/team`, resolved the same way by `team_cli_path`, from the `TEAM_CLI` the suite was started with or this checkout's `target/release/team`.
 It exports `TEAM_CLI` as `tests/helpers/team-for-tests`, which runs `TEAM_CLI_FOR_TESTS` and, for `team status`, `team sessions` and `team report`, first starts the test's own service as `teamd-for-tests` does for an append (both through `tests/helpers/teamd-start.bash`); a test of `team status` with no service sets `TEAM_CLI=$TEAM_CLI_FOR_TESTS`.
 `tests/teamd-build.bats` tests `bin/lib/teamd.sh` itself on a copied code tree with a stub `cargo`, `TEAM_TEAMD` and `TEAM_CLI` unset.
+`tests/fold-check.bats` unsets `TEAM_TEAMD` once, to run a copy of `tests/fold-check` against a stand-in `teamd` in that copy's `target/`, as a session runs it.
 `with_lifecycle_from <time|null>` sets a test's lifecycle cutover through `TEAM_LIFECYCLE_FROM` alone, which `teamd` reads in place of `lifecycle.json`'s `lifecycle_from` at its start, and stops the home's running service, so the next append's service reads it.
 A test that compares a whole ledger line deletes the chain fields `v` and `prev` with `ts` (`del(.ts, .v, .prev)`), so it holds whichever writer appended the line.
 A test that writes fixture lines into the ledger by hand after appended ones checks it with `check_passes_unchained`, `team-log --check` of a copy without `v` and `prev`, since the chain names a line written after it began outside `teamd`'s append.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # The coordinator's acts refuse the assistant's session themselves (assistant_refusal in
-# bin/lib/team.sh), beside command-guard's assistant-acts row, which reads only the calls its walk
+# bin/lib/team.sh, and team-load-check's worker_refusal, which words it the same), beside command-guard's assistant-acts row, which reads only the calls its walk
 # can read: a whole act with any words, an acting subcommand with any words after it, each with
 # nothing written; the same read forms the row passes (a first --help or -h, each read subcommand)
 # are not refused; and every other role passes the function. team-heavy run is left to the row
