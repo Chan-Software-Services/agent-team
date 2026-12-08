@@ -890,6 +890,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
 | `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
+| `bin/lib/git-tmp-objects` | `team-cli` | `vcs` | 8 | A write-confined session's git read that makes objects, its new objects in a temporary object directory |
 | `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 5 | |
 | `bin/lib/github-login.sh` | `vcs-github` | `vcs` | 5 | |
 | `bin/lib/guard.sh` | `team-guard` | `harness` | 8 | The guard hooks' checks report and exit trap |
