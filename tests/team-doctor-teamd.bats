@@ -104,7 +104,7 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   door_is '{"installed":true,"active":true,"main_pid":4343,"since":"2026-12-03T09:00:01Z","unit_current":true,"binary_current":false,"current":false}'
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord runs a binary other than target/release/door-discord as it is now (pid 4343 since 2026-12-03T09:00:01Z); fix: $ensure"
-  # teamd's own failure is said first.
+  # With the door built, teamd's own failure is said before the door's.
   service_is '{"installed":true,"active":false,"main_pid":null,"since":null,"unit_current":true,"binary_current":null,"current":false,"door_discord":{"installed":false,"active":false}}'
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not active; fix: $ensure"
@@ -127,6 +127,11 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   done
   # A door still running a binary that is gone is the same: the build is what mends it.
   door_is "{\"installed\":true,\"active\":true,\"main_pid\":4343,\"since\":\"2026-12-03T09:00:01Z\",\"unit_current\":true,\"binary_current\":null,\"binary_missing\":\"$missing\",\"current\":false}"
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: target/release/door-discord is not built; fix: $door_fix"
+  # With teamd down too, the door's build still comes first: an ensure alone would refuse on the
+  # door, and team-bootstrap builds only for a fix that is not the ensure.
+  service_is "{\"installed\":true,\"active\":false,\"main_pid\":null,\"since\":null,\"unit_current\":true,\"binary_current\":null,\"current\":false,\"door_discord\":{\"installed\":false,\"active\":false,\"binary_missing\":\"$missing\"}}"
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: target/release/door-discord is not built; fix: $door_fix"
 }

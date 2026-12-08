@@ -938,7 +938,7 @@ team-merge: the heartbeat did not move into teamd: "
   run_bin -0 --separate-stderr team-merge T14
   merge=$(jq -r .merge <<<"$output")
   assert_equal "$(merged_events | wc -l)" 1
-  [[ $stderr =~ "team-merge: teamd built at ${merge:0:7}"$'\n'"team-merge: teamd service ensure failed: "[^$'\n']*"Failed to connect to user scope bus"[^$'\n']*"; run teamd service ensure" ]]
+  [[ $stderr =~ "team-merge: teamd built at ${merge:0:7}"$'\n'"team-merge: teamd service ensure failed: "[^$'\n']*"Failed to connect to user scope bus"[^$'\n']*"; once that is fixed, run teamd service ensure" ]]
   [[ $stderr != *"ensure failed: team-merge: "* && $stderr != *heartbeat* ]]
   [[ -e $units/agent-team-heartbeat.timer && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
 }
