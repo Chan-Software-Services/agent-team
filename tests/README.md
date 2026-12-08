@@ -72,6 +72,8 @@ No test reaches 1Password or production: the test `PATH` refuses to start if a r
 ## The sandbox
 
 Tests run the real scripts in a sandbox (`load helpers/common`, then `sandbox` in `setup`): `TEAM_HOME` and `HOME` are temporary, `claude`, `gh`, `curl`, `op`, `systemctl`, `launchctl`, `busctl` and `systemd-run` are stubs, and git is real.
+The helpers find their checkout from their own path, so a bats file anywhere may load them by it.
+A session probes one script as a role that way, since `command-guard` refuses a role, a task or a test seam assigned in a Bash call: it writes a bats file in `.scratch/task/work/` with the Write tool, which loads `<checkout>/tests/helpers/common`, calls `sandbox` and assigns the variable in the test's own code, and runs it with `tests/vendor/bats-core/bin/bats <file>`.
 git reads only the sandbox's config, which turns its automatic maintenance off: that maintenance detaches and writes on after its git command returned, so a test that reads each file of a repository could list one that is then gone.
 The sandbox's `TMPDIR` is the test's own `$BATS_TEST_TMPDIR/tmp`, so every script under test and every inner bats makes its temporary files where bats removes them, and a test run leaves nothing in `/tmp`.
 The sandbox's `TEAM_CGROUP_ROOT` holds the cgroup tree and `/proc` that `team-capacity place` and `check` read, empty until a test writes them, so no test moves the machine's processes; `team-capacity sample` reads the machine through its seams, which the sandbox sets to an idle one (`TEAM_MEMINFO` 24 GiB available of 32, `TEAM_READING_PROCS` no process, `TEAM_READING_CPUS` 12) and a test may rewrite or unset.
