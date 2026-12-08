@@ -546,6 +546,8 @@ pub struct AskAnswer {
     pub question: Vec<String>,
     pub ping: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<PushDue>,
 }
 
@@ -637,6 +639,76 @@ pub struct InboxItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct InboxLine {
     pub task: String,
+    pub line: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OweEnd {
+    Until(String),
+    Review,
+    ReviewBy(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OweAdding {
+    New {
+        task: String,
+        text: String,
+        #[serde(rename = "where")]
+        place: String,
+        end: OweEnd,
+    },
+    Import {
+        line: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweAddRequest {
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
+    pub adding: OweAdding,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweAddAnswer {
+    pub id: String,
+    pub item: String,
+    pub line: String,
+    pub moved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweDoneRequest {
+    pub by: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweDoneAnswer {
+    pub id: String,
+    pub item: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweRenewRequest {
+    pub by: String,
+    pub id: String,
+    pub end: OweEnd,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweRenewAnswer {
+    pub old: String,
+    pub id: String,
+    pub item: String,
     pub line: String,
 }
 

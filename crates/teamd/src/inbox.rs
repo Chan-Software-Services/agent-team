@@ -13,6 +13,7 @@ use team_api::wire::{
     Unblocks,
 };
 use team_core::items::inbox::{self, Adoption, Candidate, Plan, Posted};
+use team_core::items::owes::Owe;
 use team_core::writer::{Batch, Writer};
 use team_model::canonical::RepoMoves;
 use team_model::error::{Error, Reason};
@@ -22,6 +23,7 @@ use tokio::sync::{Mutex, Notify, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::api::{Job, Shared, Snapshot};
+use crate::owes;
 use crate::posts::{self, APPEND_WAIT, WRITER};
 
 pub const RULES: &str = "bin/lib/inbox-rules";
@@ -124,6 +126,7 @@ pub struct Planned {
     plan: Plan,
     posted: Option<Posted>,
     refused: Option<String>,
+    owed: Vec<Owe>,
 }
 
 pub fn planned(
@@ -131,14 +134,20 @@ pub fn planned(
     writer: &mut Writer,
     planning: Planning,
 ) -> Result<Planned, Error> {
+    let mut refused = owes::close_met(platform, writer)
+        .err()
+        .map(|error| error.to_string());
     let replay = writer.replay();
-    let Some(candidates) = planning.candidates else {
+    let owed: Vec<Owe> = replay.owes.owed().into_iter().cloned().collect();
+    let Some(mut candidates) = planning.candidates else {
         return Ok(Planned {
             plan: Plan::default(),
             posted: replay.inbox.posted().cloned(),
-            refused: None,
+            refused,
+            owed,
         });
     };
+    candidates.extend(replay.owes.asks());
     let at = Ts::at(SystemTime::now());
     let plan = inbox::plan(
         &candidates,
@@ -153,7 +162,6 @@ pub fn planned(
         .chain(&plan.events)
         .map(Value::to_string)
         .collect();
-    let mut refused = None;
     if !events.is_empty() {
         let batch = Batch {
             writer: WRITER.to_owned(),
@@ -169,6 +177,7 @@ pub fn planned(
         plan,
         posted: writer.replay().inbox.posted().cloned(),
         refused,
+        owed,
     })
 }
 
@@ -192,6 +201,9 @@ pub async fn keep(shared: Arc<Shared>, mut stopping: watch::Receiver<bool>) {
                     () = shared.inbox.beat.notified() => {}
                     _ = stopping.changed() => break,
                 }
+            }
+            if forced {
+                owes::merged(Arc::clone(&shared)).await;
             }
             if let Err(error) = refreshed(&shared, forced).await {
                 tracing::warn!("the inbox could not be kept: {error}");
@@ -346,11 +358,13 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
         plan,
         posted,
         refused,
+        owed,
     } = planned;
     for warning in &plan.warnings {
         tracing::warn!("the inbox leaves an item out: {warning}");
     }
-    let text = inbox::text(&plan.listed, &[], &plan.withdrawals);
+    let shown: Vec<String> = owed.iter().map(Owe::owed).collect();
+    let text = inbox::text(&plan.listed, &shown, &plan.withdrawals);
     if kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
         match shared.platform.team_home() {
             Ok(home) => match shared
@@ -404,13 +418,22 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
                 }
             })
             .collect(),
-        owes: Vec::new(),
+        owes: owed
+            .iter()
+            .zip(&shown)
+            .map(|(owe, shown)| InboxLine {
+                task: owe.task.as_str().to_owned(),
+                line: inbox::owed_line(shown),
+                item: Some(owe.id.as_str().to_owned()),
+            })
+            .collect(),
         withdrawals: plan
             .withdrawals
             .iter()
             .map(|candidate| InboxLine {
                 task: candidate.task.clone(),
                 line: inbox::withdrawal_line(candidate),
+                item: None,
             })
             .collect(),
         ranking: inbox::RANKING.to_owned(),

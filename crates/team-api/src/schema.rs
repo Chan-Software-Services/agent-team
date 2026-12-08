@@ -11,7 +11,8 @@ use crate::wire::{
     ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
     ErrorEnvelope, EventsQuery, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
     LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
-    LogWordRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
+    LogWordRequest, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
+    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
     ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
 };
 
@@ -166,9 +167,19 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<PostInboxRequest>().to_value()),
             Some(generator.subschema_for::<PostInboxAnswer>().to_value()),
         ),
-        Verb::OweAdd | Verb::OweDone | Verb::OweRenew | Verb::NoticeJudge | Verb::NoticeList => {
-            (None, None)
-        }
+        Verb::OweAdd => (
+            Some(generator.subschema_for::<OweAddRequest>().to_value()),
+            Some(generator.subschema_for::<OweAddAnswer>().to_value()),
+        ),
+        Verb::OweDone => (
+            Some(generator.subschema_for::<OweDoneRequest>().to_value()),
+            Some(generator.subschema_for::<OweDoneAnswer>().to_value()),
+        ),
+        Verb::OweRenew => (
+            Some(generator.subschema_for::<OweRenewRequest>().to_value()),
+            Some(generator.subschema_for::<OweRenewAnswer>().to_value()),
+        ),
+        Verb::NoticeJudge | Verb::NoticeList => (None, None),
     }
 }
 

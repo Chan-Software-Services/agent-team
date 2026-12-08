@@ -78,6 +78,7 @@ pub enum Job {
         inbox::Planning,
         oneshot::Sender<Result<inbox::Planned, Error>>,
     ),
+    Owes(owes::Change, oneshot::Sender<Result<owes::Changed, Error>>),
     Stop,
 }
 
@@ -434,9 +435,27 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| inbox_post::post(shared, request)).await?)
         }
-        Target::OweAdd => owes::add(shared),
-        Target::OweDone => owes::done(shared),
-        Target::OweRenew => owes::renew(shared),
+        Target::OweAdd => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "keeps no owe")?;
+            authorize(&sender, Verb::OweAdd)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| owes::add(shared, request)).await?)
+        }
+        Target::OweDone => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "keeps no owe")?;
+            authorize(&sender, Verb::OweDone)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| owes::done(shared, request)).await?)
+        }
+        Target::OweRenew => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "keeps no owe")?;
+            authorize(&sender, Verb::OweRenew)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| owes::renew(shared, request)).await?)
+        }
         Target::NoticeJudge => notices::judge(shared),
         Target::NoticeList => notices::list(shared),
     }

@@ -417,6 +417,9 @@ fn serve(
                     Job::Inbox(_, reply) => {
                         let _ignored = reply.send(Err(unserved("the inbox")));
                     }
+                    Job::Owes(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("an owe")));
+                    }
                 }
             }
         });
