@@ -126,14 +126,11 @@ inbox_kept() {
   echo '{"content": ""}' >"$STUB_FIXTURES/inbox/1569000000000000000.json"
 }
 
-# The heartbeat's alerts in #coordinator, in the order they were posted, each as the fake Discord
-# now holds it ({id, content, allowed_mentions}), one JSON object per line.
+# The heartbeat's alerts in #coordinator, in the order they were posted, each as the stub Discord
+# now holds it ({id, content}), one JSON object per line.
 alerts_shown() {
   local id
-  [[ -f $STUB_FIXTURES/inbox/alerts ]] || return 0
-  while read -r id; do
-    jq -c --arg id "$id" '{id: $id} + .' "$STUB_FIXTURES/inbox/$id.json"
-  done <"$STUB_FIXTURES/inbox/alerts"
+  for id in $(door_alert_ids); do jq -c '{id, content}' "$DISCORD_STUB_DIR/message-$DOOR_COORDINATOR-$id.json"; done
 }
 
 # #coordinator's guild kept in inbox.json, which team inbox --post and bin/lib/inbox-rules read for
@@ -148,4 +145,55 @@ inbox_guild_kept() {
 waiting_unwritable() {
   rm -f "$TEAM_HOME/waiting.md"
   mkdir "$TEAM_HOME/waiting.md"
+}
+
+# The notices teamd posts (team notice judge: the heartbeat's alerts, the offline and login-refused
+# notices) go through the test's door to the stub Discord (discord_stub, called first in the test's
+# own shell), whose #coordinator these read.
+DOOR_COORDINATOR=1562486564871995482
+
+# The ids of the bot's messages in #coordinator on the stub Discord, one per line, oldest first.
+door_alert_ids() {
+  [[ -d ${DISCORD_STUB_DIR:-} ]] || return 0
+  find "$DISCORD_STUB_DIR" -maxdepth 1 -name "message-$DOOR_COORDINATOR-*.json" -print0 |
+    xargs -0r jq -r 'select(.author.bot == true) | .id' | sort -n
+}
+
+# The texts of the bot's messages in #coordinator on the stub Discord, one per line, oldest first,
+# each as it stands now (an edit replaces its text).
+door_alerts() {
+  local id
+  for id in $(door_alert_ids); do jq -r .content "$DISCORD_STUB_DIR/message-$DOOR_COORDINATOR-$id.json"; done
+}
+
+# The stub Discord's calls, one "<method> <path>" per line, in order.
+door_calls() {
+  [[ ! -e ${DISCORD_STUB_DIR:-}/calls.jsonl ]] || jq -r '"\(.method) \(.path)"' "$DISCORD_STUB_DIR/calls.jsonl"
+}
+
+# door_message <id> <text>: a message of the bot's, <id> in #coordinator on the stub Discord, saying
+# <text>, as an alert an earlier run posted.
+door_message() {
+  jq -n --arg id "$1" --arg c "$DOOR_COORDINATOR" --arg text "$2" \
+    '{id: $id, channel_id: $c, content: $text, author: {id: "1561000000000000002", username: "team-bot", bot: true}}' \
+    >"$DISCORD_STUB_DIR/message-$DOOR_COORDINATOR-$1.json"
+}
+
+# door_refuses <POST | PATCH> [<message>]: the stub Discord answers every post to #coordinator (or
+# edit of <message>) with a 503 until door_answers.
+door_refuses() {
+  local path=channels_${DOOR_COORDINATOR}_messages
+  [[ -z ${2:-} ]] || path+=_$2
+  jq -n '{status: 503, body: {message: "Service Unavailable", code: 0}, keep: true}' \
+    >"$DISCORD_STUB_DIR/answer-$1-$path.json"
+}
+
+# door_answers: the stub Discord answers by its rules again, after door_refuses.
+door_answers() {
+  rm -f "$DISCORD_STUB_DIR"/answer-*-channels_"$DOOR_COORDINATOR"_messages*.json
+}
+
+# The bodies of the stub Discord's <METHOD> calls, one JSON object per line, in order.
+door_bodies() {
+  [[ ! -e ${DISCORD_STUB_DIR:-}/calls.jsonl ]] || jq -c --arg method "$1" 'select(.method == $method) | .body' "$DISCORD_STUB_DIR/calls.jsonl"
 }

@@ -24,8 +24,9 @@ setup() {
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
   record=$state/health.json
-  notices=$state/notices.json
   inbox_discord alerts
+  # The alerts teamd posts go through the test's door to the stub Discord.
+  discord_stub
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.
   github_heartbeat_stub
 }
@@ -35,7 +36,6 @@ COORDINATOR='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id"
 
 teardown() {
   [[ ! -f $BATS_TEST_TMPDIR/http.pids ]] || xargs kill <"$BATS_TEST_TMPDIR/http.pids" 2>/dev/null || true
-  [[ ! -f $STUB_FIXTURES/lock.pid ]] || kill "$(cat "$STUB_FIXTURES/lock.pid")" 2>/dev/null || true
 }
 
 # The view as JSON, in $view, and its exit status in $view_status.
@@ -276,7 +276,7 @@ Nothing waits on you."
   run_bin -1 team-timers run
   assert_equal "$(jq -r .last_run.ended "$record")" login-refused
   view
-  since=$(jq -r '.notices["login-refused"].since' "$notices")
+  since=$("$REPO_ROOT/bin/team" notice list --json | jq -r 'first(.notices[] | select(.source == "login-refused")) | .since')
   jq -e --arg since "$since" '[.problems[].key] == ["login-refused"]
     and .problems[0] == {key: "login-refused", since: $since, text: "GitHub refuses home-pc'"'"'s login since \($since)",
       alerting: true, sweep: "health"}' <<<"$view"
@@ -529,8 +529,9 @@ SH
 }
 
 # The alerts: one post in #coordinator when a problem becomes alerting, nothing more while it
-# stands, and an edit of that post when it ends. The inbox helper's fake Discord answers them
-# (alerts_shown); the times in them are this machine's local hours and minutes.
+# stands, and an edit of that post when it ends. teamd posts them as notices of the health source
+# through the test's door, and the stub Discord answers them (alerts_shown); the times in them are
+# this machine's local hours and minutes.
 
 # A UTC time as the heartbeat writes it in a post.
 clock() {
@@ -547,14 +548,15 @@ problems_logged() {
   cut -d' ' -f2- "$state/heartbeat-failures.log" 2>/dev/null || true
 }
 
-# The ids of the open alerts in the notice record, by key, as "<key> <message>" lines.
+# The open alerts, the health notices teamd keeps, by key, as "<key> <message>" lines.
 open_alerts() {
-  [[ ! -e $notices ]] || jq -r '.notices[] | select(.source == "health") | "\(.key) \(.message)"' "$notices"
+  "$REPO_ROOT/bin/team" notice list --json |
+    jq -r '[.notices[] | select(.source == "health")] | sort_by(.key) | .[] | "\(.key) \(.message)"'
 }
 
-# The open alert <key> in the notice record, or null.
+# The open alert <key>, as team notice list --json shows it, or null.
 open_alert() {
-  jq -c --arg id "health/$1" '.notices[$id]' "$notices"
+  "$REPO_ROOT/bin/team" notice list --json | jq -c --arg key "$1" 'first(.notices[] | select(.source == "health" and .key == $key)) // null'
 }
 
 # Fail the checkpoint as a team home off its branch does, and make it due.
@@ -583,7 +585,7 @@ fail_checkpoint() {
   assert_equal "$more" 1
   id=$(jq -r .id <<<"$(alerts_shown)")
   jq -e --arg text "Checkpoints are failing on home-pc since $(clock "$since") (2 runs): $first, and 1 more. Work since the last good one ($(clock "$good")) is on this machine only." \
-    '. == {id: .id, content: $text, allowed_mentions: {parse: []}}' <<<"$(alerts_shown)"
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
   assert_equal "$(alert_lines)" "alert: checkpoint: posted to #coordinator (message $id)"
   assert_equal "$(open_alerts)" "checkpoint $id"
 
@@ -597,15 +599,15 @@ fail_checkpoint() {
 
   # The next good checkpoint edits the message in place and posts nothing new.
   local posts
-  posts=$(grep -c '^POST channels/[0-9]*/messages$' "$STUB_FIXTURES/inbox/calls")
+  posts=$(grep -c '^POST channels/[0-9]*/messages$' <(door_calls))
   git -C "${TEAM_HOME:?}" checkout -q dev
   checkpoint_due
   run_bin -0 team-timers run
   local text
   text=$(jq -r .content <<<"$(alerts_shown)")
   [[ $text =~ ^"Checkpoints are failing on home-pc since $(clock "$since") (2 runs): "[^$'\n']+$'\n'"-# Resolved at "[0-9]{2}:[0-9]{2}"."$ ]]
-  assert_equal "$(grep -c '^POST channels/[0-9]*/messages$' "$STUB_FIXTURES/inbox/calls")" "$posts"
-  assert_contains "$(inbox_calls)" "PATCH channels/1562486564871995482/messages/$id"
+  assert_equal "$(grep -c '^POST channels/[0-9]*/messages$' <(door_calls))" "$posts"
+  assert_contains "$(door_calls)" "PATCH channels/1562486564871995482/messages/$id"
   assert_equal "$(alert_lines | tail -n 1)" "alert: checkpoint: resolved (message $id edited)"
   assert_equal "$(open_alerts)" ""
   # A good run after it does nothing more.
@@ -682,18 +684,18 @@ SH
   run_bin -0 team-timers run
   fail_checkpoint
   run_bin -1 team-timers run
-  echo 503 >"$STUB_FIXTURES/inbox/fail"
+  door_refuses POST
   checkpoint_due
   run_bin -1 team-timers run
   assert_equal "$(alerts_shown)" ""
   # Refused at the judging before the uptime step and again at the run's end.
-  assert_equal "$(alert_lines)" "alert: checkpoint: the post to #coordinator failed (curl: (22) The requested URL returned error: 503); it is tried again next run
-alert: checkpoint: the post to #coordinator failed (curl: (22) The requested URL returned error: 503); it is tried again next run"
+  assert_equal "$(alert_lines)" "alert: checkpoint: the post to #coordinator failed (Discord failed POST channels/1562486564871995482/messages (503 Service Unavailable): Service Unavailable; nothing was posted); it is tried again next run
+alert: checkpoint: the post to #coordinator failed (Discord failed POST channels/1562486564871995482/messages (503 Service Unavailable): Service Unavailable; nothing was posted); it is tried again next run"
   assert_equal "$(problems_logged | grep '^alert: ')" "$(alert_lines)"
   jq -e '.state == "open" and .posted == null and .message == null' <<<"$(open_alert checkpoint)"
 
   # The next run posts it, with its text of that run, from the incident's since.
-  rm "$STUB_FIXTURES/inbox/fail"
+  door_answers
   local since
   since=$(jq -r .since <<<"$(open_alert checkpoint)")
   checkpoint_due
@@ -705,135 +707,35 @@ alert: checkpoint: the post to #coordinator failed (curl: (22) The requested URL
   assert_equal "$(open_alerts)" "checkpoint $id"
 
   # The message is gone: the edit fails, is logged, and the incident is closed all the same.
-  rm "$STUB_FIXTURES/inbox/$id.json"
+  rm "$DISCORD_STUB_DIR/message-$DOOR_COORDINATOR-$id.json"
   git -C "${TEAM_HOME:?}" checkout -q dev
   checkpoint_due
   run_bin -0 team-timers run
-  assert_equal "$(alert_lines | tail -n 1)" "alert: checkpoint: ended, but message $id could not be marked resolved (curl: (22) The requested URL returned error: 404); closed all the same"
+  assert_equal "$(alert_lines | tail -n 1)" "alert: checkpoint: ended, but message $id could not be marked resolved (Discord has no such thing for PATCH channels/1562486564871995482/messages/$id (404): Unknown route); closed all the same"
   assert_equal "$(problems_logged | grep '^alert: ' | tail -n 1)" "$(alert_lines | tail -n 1)"
   assert_equal "$(open_alerts)" ""
   assert_equal "$(open_alert checkpoint)" null
   run_bin -0 team-timers run
-  assert_equal "$(grep -c 'PATCH channels/[0-9]*/messages/'"$id" "$STUB_FIXTURES/inbox/calls")" 1
+  assert_equal "$(grep -c 'PATCH channels/[0-9]*/messages/'"$id" <(door_calls))" 1
 }
 
 @test "an alert whose post Discord refused, whose problem ends before the next run, is closed with no post and no edit" {
   run_bin -0 team-timers run
   fail_checkpoint
   run_bin -1 team-timers run
-  echo 503 >"$STUB_FIXTURES/inbox/fail"
+  door_refuses POST
   checkpoint_due
   run_bin -1 team-timers run
   jq -e '.state == "open"' <<<"$(open_alert checkpoint)"
 
-  rm "$STUB_FIXTURES/inbox/fail"
+  door_answers
   git -C "${TEAM_HOME:?}" checkout -q dev
   checkpoint_due
   run_bin -0 team-timers run
   assert_equal "$(alert_lines | tail -n 1)" "alert: checkpoint: ended before its post went through; closed"
   assert_equal "$(alerts_shown)" ""
-  assert_equal "$(grep -c '^PATCH ' "$STUB_FIXTURES/inbox/calls" || true)" 0
+  assert_equal "$(door_calls | grep -c '^PATCH ' || true)" 0
   assert_equal "$(open_alerts)" ""
-}
-
-# The alerts of a health.json from before the notice record, <filter> its alerts object (with
-# date_record's $now at hand), the notice record removed as it was then: old_alerts <filter>
-old_alerts() {
-  rm -f "$notices"
-  date_record ".alerts = ($1)"
-}
-
-@test "the open alerts of a health.json from before the notice record are moved by the next run: the posted one resolved by an edit, the unposted one posted once" {
-  run_bin -0 team-timers run
-  local old=1569000000000000099 text="No coordinator session is live on home-pc since 09:00."
-  jq -n --arg text "$text" '{content: $text}' >"$STUB_FIXTURES/inbox/$old.json"
-  old_alerts "{coordinator: {since: \$now, text: \"$text\", posted: \$now, message: \"$old\"},
-    checkpoint: {since: \$now, text: \"an older text\", posted: null, message: null}}"
-  fail_checkpoint
-  TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  jq -e 'has("alerts") | not' "$record"
-  jq -e '.upgraded | index("health") != null' "$notices"
-  # The posted one, whose problem has ended, is edited resolved, never posted again.
-  assert_equal "$(edits_of "$old")" 1
-  [[ $(jq -r .content "$STUB_FIXTURES/inbox/$old.json") =~ ^"$text"$'\n'"-# Resolved at "[0-9]{2}:[0-9]{2}"."$ ]]
-  # The unposted one, whose problem stands, is posted once, with this run's text.
-  assert_equal "$(alerts_shown | wc -l)" 1
-  [[ $(alerts_shown | jq -r .content) == "Checkpoints are failing on home-pc since "* ]]
-  local id
-  id=$(alerts_shown | jq -r .id)
-  assert_equal "$(alert_lines)" "alert: checkpoint: posted to #coordinator (message $id)
-alert: coordinator: resolved (message $old edited)"
-  assert_equal "$(open_alerts)" "checkpoint $id"
-  checkpoint_due
-  TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  assert_equal "$(alerts_shown | wc -l)" 1
-  assert_equal "$(edits_of "$old")" 1
-}
-
-@test "an alerts key put back in health.json once its alerts are moved brings no alert back, and is stripped" {
-  run_bin -0 team-timers run
-  jq -e '(.upgraded | index("health") != null) and .notices == {}' "$notices"
-  local old=1569000000000000099
-  echo '{"content": "an old alert"}' >"$STUB_FIXTURES/inbox/$old.json"
-  date_record ".alerts = {coordinator: {since: \$now, text: \"an old alert\", posted: \$now, message: \"$old\"}}"
-  checkpoint_due
-  run_bin -0 team-timers run
-  jq -e 'has("alerts") | not' "$record"
-  assert_equal "$(edits_of "$old")" 0
-  assert_equal "$(alert_lines)" ""
-  assert_equal "$(open_alerts)" ""
-}
-
-@test "a notice record that is not team-notices/1 is set aside as notices.json.bad with a problem line, and the run goes on to post the alert" {
-  run_bin -0 team-timers run
-  echo 'not json' >"$notices"
-  fail_checkpoint
-  TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  assert_equal "$(cat "$notices.bad")" "not json"
-  assert_equal "$(problems_logged | grep '^alert: ')" \
-    "alert: $notices is not a team-notices/1 record; it is set aside as $notices.bad, and the notices start again from empty"
-  assert_equal "$(alerts_shown | wc -l)" 1
-  assert_equal "$(open_alerts)" "checkpoint $(alerts_shown | jq -r .id)"
-
-  # A record of another schema is set aside the same way.
-  echo '{"schema": "team-notices/2", "notices": {}}' >"$notices"
-  checkpoint_due
-  TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  jq -e '.schema == "team-notices/2"' "$notices.bad"
-  jq -e '.schema == "team-notices/1"' "$notices"
-}
-
-@test "a notice record whose lock another writer holds is a problem line that fails nothing, and the next run posts the alert once" {
-  # The lock is taken during the alert's post, and held until the test lets it go.
-  stub_script curl <<'SH'
-if [[ $* == *"-X POST"* && $* == *allowed_mentions* && ! -e $STUB_FIXTURES/lock.pid ]]; then
-  (exec 9>>"$HOME/.local/state/agent-team/notices.lock" && flock 9 && echo "$BASHPID" >"$STUB_FIXTURES/lock.pid.new" &&
-    mv "$STUB_FIXTURES/lock.pid.new" "$STUB_FIXTURES/lock.pid" && exec sleep 60) </dev/null >/dev/null 2>&1 3>&- &
-  for _ in $(seq 1 200); do [[ ! -s $STUB_FIXTURES/lock.pid ]] || break; sleep 0.05; done
-fi
-source "$STUB_FIXTURES/inbox.sh"
-echo "curl: (22) The requested URL returned error: 404" >&2
-exit 22
-SH
-  run_bin -0 team-timers run
-  fail_checkpoint
-  TEAM_NOTICES_LOCK_SECONDS=1 TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  kill "$(cat "$STUB_FIXTURES/lock.pid")"
-  local lock=$state/notices.lock
-  assert_equal "$(alerts_shown | wc -l)" 1
-  # The post went through, but its outcome could not be written; the run's end could not judge.
-  assert_equal "$(problems_logged | grep '^alert: ')" \
-    "alert: checkpoint: cannot write the notice record $notices (another writer held $lock for 1 s), so this alert is judged again next run
-alert: cannot judge the alerts: another writer held $lock for 1 s"
-  jq -e '.state == "open" and .posted == null' <<<"$(open_alert checkpoint)"
-
-  checkpoint_due
-  TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  assert_equal "$(alerts_shown | wc -l)" 2
-  assert_equal "$(open_alerts)" "checkpoint $(alerts_shown | tail -n 1 | jq -r .id)"
-  checkpoint_due
-  TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  assert_equal "$(alerts_shown | wc -l)" 2
 }
 
 @test "a ledger line no reader can parse posts the ledger alert in the same run, once, and resolves when the line is fixed" {
@@ -847,12 +749,36 @@ alert: cannot judge the alerts: another writer held $lock for 1 s"
   run_bin -1 team-timers run
   assert_equal "$(alerts_shown | wc -l)" 1
 
-  head -n "$((count - 2))" "$ledger" >"$ledger.new"
+  # The two lines are mended in place: the lease's anchor counts them, and the notice's own lines,
+  # which teamd appended after them, stay.
+  sed -e 's/^not json$/{}/' -e 's/^\[1, 2\]$/{}/' "$ledger" >"$ledger.new"
   mv "$ledger.new" "$ledger"
   checkpoint_due
   run_bin -0 team-timers run
   [[ $(alerts_shown | jq -r .content) == *$'\n'"-# Resolved at "??:??. ]]
   assert_equal "$(open_alerts)" ""
+}
+
+@test "an alert a run could not judge, the session list unreadable, is posted by the first run whose list reads" {
+  local ledger=$TEAM_HOME/ledger.jsonl count
+  printf '%s\n' "not json" >>"$ledger"
+  count=$(wc -l <"$ledger")
+  # teamd names who calls team notice judge from the session list, which cannot be read.
+  stub_reply claude "claude: cannot reach the daemon" 1
+  run_bin -1 team-timers run
+  assert_equal "$(alerts_shown)" ""
+  assert_equal "$(alert_lines | sort -u)" "alert: cannot judge the alerts: claude agents --json failed: exit 1"
+  assert_equal "$(open_alerts)" ""
+
+  # The next round, five minutes on, reads the list afresh: teamd keeps a read 10 s, so a fresh
+  # teamd stands in for the wait.
+  stub_reply claude "$COORDINATOR"
+  teamd_test_stop
+  checkpoint_due
+  run_bin -1 team-timers run
+  jq -e --arg text "ledger.jsonl on home-pc holds 1 line no reader can parse (line $count), so every reader skips it: team-log --check names it." \
+    '.content == $text' <<<"$(alerts_shown)"
+  assert_equal "$(alert_lines | tail -n 1)" "alert: ledger: posted to #coordinator (message $(alerts_shown | jq -r .id))"
 }
 
 @test "a step failing 12 runs in a row posts its alert once, 11 runs post nothing, and its first good run resolves it" {
@@ -955,7 +881,7 @@ lease_round_trip() {
 
 # How many edits message <id> got.
 edits_of() {
-  inbox_calls | grep -c "^PATCH channels/[0-9]*/messages/$1$" || true
+  door_calls | grep -c "^PATCH channels/[0-9]*/messages/$1$" || true
 }
 
 @test "an alert posted in an earlier holding of the lease whose problem has ended is closed with no edit when the lease returns" {
@@ -995,43 +921,6 @@ alert: checkpoint: posted to #coordinator (message $new)"
   assert_equal "$(alerts_shown | wc -l)" 2
 }
 
-@test "an alert of a health.json from before the notice record, posted before this holding of the lease, whose problem has ended is closed with no edit" {
-  run_bin -0 team-timers run
-  local old=1569000000000000099 text="No coordinator session is live on home-pc since 09:00."
-  jq -n --arg text "$text" '{content: $text}' >"$STUB_FIXTURES/inbox/$old.json"
-  date_lease_record --take 1
-  old_alerts "{coordinator: {since: ago(70), text: \"$text\", posted: ago(60), message: \"$old\"}}"
-  run_bin -0 team-timers run
-  jq -e 'has("alerts") | not' "$record"
-  assert_equal "$(edits_of "$old")" 0
-  assert_equal "$(jq -r .content "$STUB_FIXTURES/inbox/$old.json")" "$text"
-  assert_equal "$(alert_lines)" \
-    "alert: coordinator: posted in an earlier holding of the lease, so it is closed without an edit (message $old)"
-  assert_equal "$(alerts_shown)" ""
-  assert_equal "$(open_alerts)" ""
-}
-
-@test "an alert of a health.json from before the notice record, posted before this holding of the lease, whose problem still stands is closed with no edit and posted afresh" {
-  run_bin -0 team-timers run
-  local old=1569000000000000099
-  echo '{"content": "Checkpoints are failing on home-pc since 09:00."}' >"$STUB_FIXTURES/inbox/$old.json"
-  date_lease_record --take 1
-  old_alerts "{checkpoint: {since: ago(70), text: \"Checkpoints are failing on home-pc since 09:00.\", posted: ago(60),
-    message: \"$old\"}}"
-  fail_checkpoint
-  TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
-  assert_equal "$(edits_of "$old")" 0
-  assert_equal "$(alerts_shown | wc -l)" 1
-  local id
-  id=$(alerts_shown | jq -r .id)
-  [[ $id != "$old" ]]
-  [[ $(alerts_shown | jq -r .content) == "Checkpoints are failing on home-pc since "* ]]
-  assert_equal "$(alert_lines)" \
-    "alert: checkpoint: posted in an earlier holding of the lease, so it is closed without an edit (message $old)
-alert: checkpoint: posted to #coordinator (message $id)"
-  assert_equal "$(open_alerts)" "checkpoint $id"
-}
-
 @test "a checkpoint alert is posted before the run's janitor step" {
   fake_checkpoint <<'SH'
 echo "team-checkpoint: T1 home: cannot push: the remote hung up" >&2
@@ -1061,14 +950,16 @@ SH
   TEAM_TIMERS_HEALTH_RUNS=1 run_bin -1 team-timers run
   local shown
   shown=$(alerts_shown)
-  jq -e '.allowed_mentions == {parse: []} and (.content | length) == 1978 and (.content | endswith("..."))' <<<"$shown"
+  jq -e '(.content | length) == 1978 and (.content | endswith("..."))' <<<"$shown"
+  door_bodies POST | jq -se 'length == 1 and .[0].allowed_mentions == {parse: []}'
 
   rm "$BATS_TEST_TMPDIR/code/bin/team-checkpoint"
   cp "$REPO_ROOT/bin/team-checkpoint" "$BATS_TEST_TMPDIR/code/bin/team-checkpoint"
   checkpoint_due
   run_bin -0 team-timers run
   shown=$(alerts_shown)
-  jq -e '.allowed_mentions == {parse: []} and (.content | length) == 2000' <<<"$shown"
+  jq -e '(.content | length) == 2000' <<<"$shown"
+  door_bodies PATCH | jq -se 'length == 1 and .[0].allowed_mentions == {parse: []}'
 }
 
 @test "a run that outlasts the stale minutes judges nothing at its end, so an open checkpoint alert is not resolved by the heartbeat problem it then sees" {
@@ -1147,7 +1038,8 @@ no_assistant() {
   local id
   id=$(jq -r .id <<<"$(alerts_shown)")
   jq -e --arg text "No assistant session is live on home-pc since $(clock "$since"): your messages in #assistant go unread until one runs. Start it with claude-assistant." \
-    '. == {id: .id, content: $text, allowed_mentions: {parse: []}}' <<<"$(alerts_shown)"
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  door_bodies POST | jq -se '.[-1].allowed_mentions == {parse: []}'
   assert_equal "$(alert_lines)" "alert: assistant: posted to #coordinator (message $id)"
   assert_equal "$(open_alerts)" "assistant $id"
   # It names no sweep kind, so the sweep raises nothing for it: only the worker, in no task of
@@ -1155,7 +1047,10 @@ no_assistant() {
   run_bin -1 team-sweep --json
   jq -e 'map(.kind) == ["stray"]' <<<"$output"
 
-  # Later runs post nothing more, and the line says since when.
+  # Later runs post nothing more, and the line says since when: the alert's own ledger lines,
+  # logged after the finding was first seen, are not the coordinator logging.
+  jq -se --arg since "$since" 'any(.[]; .task == "team" and (.item // "" | startswith("notice/health/assistant")) and .ts > $since)' \
+    "$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-timers run
   assert_equal "$(alerts_shown | wc -l)" 1
   view
@@ -1187,7 +1082,7 @@ SH
   jq -e '.coordinator.runs == 1 and .assistant.runs == 1' "$record"
   run_bin -0 team-timers run
   jq -e '.coordinator.runs == 2 and .assistant.runs == 2' "$record"
-  assert_equal "$(open_alerts | cut -d' ' -f1 | paste -sd ' ')" "coordinator assistant"
+  assert_equal "$(open_alerts | cut -d' ' -f1 | paste -sd ' ')" "assistant coordinator"
 }
 
 @test "no coordinator session two runs in a row posts one alert with the command that starts one; later runs post nothing; the first run with one resolves it" {
@@ -1211,7 +1106,8 @@ SH
   local id
   id=$(jq -r .id <<<"$(alerts_shown)")
   jq -e --arg text "No coordinator session is live on home-pc since $(clock "$since"): workers' reports and your messages go unread until one runs. Start it with claude-coordinator." \
-    '. == {id: .id, content: $text, allowed_mentions: {parse: []}}' <<<"$(alerts_shown)"
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  door_bodies POST | jq -se '.[-1].allowed_mentions == {parse: []}'
   assert_equal "$(alert_lines)" "alert: coordinator: posted to #coordinator (message $id)"
   assert_equal "$(open_alerts)" "coordinator $id"
   # It names no sweep kind, so the sweep raises nothing for it: only the worker, in no task of
@@ -1306,7 +1202,6 @@ SH
   run_bin -0 team-timers run
   local seen
   seen=$(jq -c .coordinator "$record")
-  : >"$STUB_CALLS/claude.log"
   run -0 "$REPO_ROOT/bin/team" lease release
   run_bin -0 team-timers run
   stub_sleep
@@ -1317,7 +1212,7 @@ SH
   rm "$state/offline"
   echo '{"since": "2026-11-01T00:00:00Z"}' >"$state/fenced"
   run_bin team-timers run
-  assert_equal "$(stub_calls claude)" ""
+  # No run but the first looked (teamd's post of the offline notice reads the list for itself).
   assert_equal "$(coordinator_lines | wc -l)" 1
   assert_equal "$(jq -c .coordinator "$record")" "$seen"
 
@@ -1346,17 +1241,34 @@ log_event() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# Date every event of the ledger <minutes> ago.
+# Date every event of the ledger <minutes> ago, as if it had always been so: the lease's anchor
+# (on origin's lease branch and in probe.json) moves to the rewritten ledger, so teamd still
+# appends to it.
 date_ledger() {
-  local file=$TEAM_HOME/ledger.jsonl
+  local file=$TEAM_HOME/ledger.jsonl anchor origin blob tree commit
   [[ -s $file ]] || return 0
   jq -c --argjson m "$1" '.ts = (now - $m * 60 | floor | todate)' "$file" >"$file.new"
   mv "$file.new" "$file"
+  anchor=$(jq -cn --argjson lines "$(grep -c '' "$file")" --arg head "$(tail -n 1 "$file" | tr -d '\n' | sha256sum | cut -d ' ' -f 1)" \
+    '{lines: $lines, head: $head}')
+  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
+  if lease_json | jq -e '.anchor | objects' >/dev/null; then
+    blob=$(lease_json | jq -c --argjson a "$anchor" '.anchor = $a' | git -C "${origin:?}" hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+    commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: date the ledger")
+    git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+  fi
+  if jq -e '.lease.anchor | objects' "$state/probe.json" >/dev/null 2>&1; then
+    jq --argjson a "$anchor" '.lease.anchor = $a' "$state/probe.json" >"$state/probe.json.new"
+    mv "$state/probe.json.new" "$state/probe.json"
+  fi
 }
 
-# The time of the ledger's last event that is not a denied.
+# The time of the ledger's last event that is not a denied or a notice's own line (teamd's lines of
+# a notice/ item, the alert's own).
 last_logged() {
-  jq -r 'select(.event != "denied") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+  jq -r 'select(.event != "denied" and (.task == "team" and ([.item, .key] | any(type == "string" and startswith("notice/"))) | not))
+    | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
 }
 
 # The sweep's stray findings' texts, in its order, one a line.
@@ -1398,7 +1310,8 @@ fake_sweep() {
     text: "the coordinator has left 1 finding unattended since \($since)", alerting: true, sweep: null}' <<<"$(problem_of unattended)"
   id=$(jq -r .id <<<"$(alerts_shown)")
   jq -e --arg text "The coordinator on home-pc has left 1 finding unattended for over an hour, with nothing logged since $(clock "$(last_logged)"): $text. It may be stalled: look at its session, and restart it with claude-coordinator if it is." \
-    '. == {id: .id, content: $text, allowed_mentions: {parse: []}}' <<<"$(alerts_shown)"
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  door_bodies POST | jq -se '.[-1].allowed_mentions == {parse: []}'
   assert_equal "$(alert_lines)" "alert: unattended: posted to #coordinator (message $id)"
   # The heartbeat starts no coordinator: no claude call but the session lists.
   assert_equal "$(stub_calls claude | jq -sc 'map(select(. != ["agents", "--json"]))')" "[]"

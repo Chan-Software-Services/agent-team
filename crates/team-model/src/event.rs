@@ -912,6 +912,7 @@ events! {
         key: Option<String> = "key",
         since: Option<String> = "since",
         detail: Option<String> = "detail",
+        holding: Option<String> = "holding",
         note: Option<String> = "note",
     },
     ItemSurfaced = "item-surfaced" {

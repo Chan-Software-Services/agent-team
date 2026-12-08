@@ -29,7 +29,7 @@ use crate::api::Shared;
 use crate::asks::push_due;
 use crate::posts::{self, Staged, append_all, append_one};
 
-pub const DOES: &str = "judges notices";
+pub const DOES: &str = "judges no notices; the holder's teamd keeps them.";
 pub const SURFACE: &str = "team-timers";
 pub const WITHHELD_LOG: &str = "withheld-alerts.log";
 pub const WITHHELD_SHOWN: &str = "~/.local/state/agent-team/withheld-alerts.log";
@@ -306,7 +306,10 @@ async fn act(
         id: notice.id.to_string(),
         key: notice.key.clone(),
         ok: false,
-        messages: Vec::new(),
+        messages: edit
+            .as_ref()
+            .map(|(message, _)| vec![message.id().to_owned()])
+            .unwrap_or_default(),
         reason: None,
         withheld,
         told,
@@ -403,6 +406,7 @@ async fn edited(shared: &Arc<Shared>, message: &DoorRef, text: &str) -> Outcome 
         message: message.clone(),
         place: DoorPlace::Channel(DoorChannel::Coordinator),
         text: text.to_owned(),
+        mentions: DoorMentions::None,
     };
     let answered = posts::run::<_, wire_door::DoneAnswer>(
         shared,
@@ -417,7 +421,7 @@ async fn edited(shared: &Arc<Shared>, message: &DoorRef, text: &str) -> Outcome 
             failure: answer.failure.map(|failure| failure.reason),
         },
         Err(error) => Outcome {
-            messages: Vec::new(),
+            messages: vec![message.clone()],
             failure: Some(error.to_string()),
         },
     }

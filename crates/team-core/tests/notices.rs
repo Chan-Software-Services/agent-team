@@ -46,6 +46,7 @@ fn notice(source: &str, key: &str, state: State) -> Notice {
         posted,
         reminded: None,
         ended: (state == State::Ended).then(|| "2026-12-09T11:00:00Z".to_owned()),
+        holding: None,
     }
 }
 
@@ -127,6 +128,50 @@ fn rule_1_a_notice_opened_in_this_holding_or_judged_with_no_holding_is_kept() {
     let quota = vec![notice("quota", "week/70", State::Open)];
     let plan = judge("quota", &quota, &[wanted("week/70", "x")], None, None);
     assert!(plan.closed.is_empty());
+}
+
+#[test]
+fn rule_1_a_notice_that_names_its_holding_is_of_that_holding_alone_whatever_its_times() {
+    let posted_at = "2026-12-09T10:00:00Z";
+    let mut earlier = notice("offline", "offline", State::Posted);
+    earlier.holding = Some(TAKEN.to_owned());
+    let plan = judge("offline", &[earlier], &[], Some(posted_at), None);
+    assert_eq!(
+        closes(&plan),
+        vec![("notice/offline".to_owned(), Why::EarlierHolding)],
+        "a holding taken in the very second of the post is still a new one"
+    );
+    assert!(plan.actions.is_empty());
+
+    let mut this = notice("offline", "offline", State::Posted);
+    this.holding = Some(posted_at.to_owned());
+    this.posted = Some(TAKEN.to_owned());
+    let plan = judge(
+        "offline",
+        &[this],
+        &[wanted("offline", "x")],
+        Some(posted_at),
+        None,
+    );
+    assert!(plan.closed.is_empty());
+}
+
+#[test]
+fn rule_4_a_notice_opens_holding_the_judgings_taken_at_and_its_opened_line_names_it() {
+    let plan = judge(
+        "health",
+        &[],
+        &[wanted("checkpoint", "x")],
+        Some(TAKEN),
+        None,
+    );
+    assert_eq!(plan.notices[0].holding.as_deref(), Some(TAKEN));
+    assert_eq!(opened_line(&plan.notices[0])["holding"], json!(TAKEN));
+    let replayed = replayed(&[opened_line(&plan.notices[0])]);
+    assert_eq!(replayed[0].holding.as_deref(), Some(TAKEN));
+    let plan = judge("quota", &[], &[wanted("week/70", "x")], None, None);
+    assert_eq!(plan.notices[0].holding, None);
+    assert!(opened_line(&plan.notices[0]).get("holding").is_none());
 }
 
 #[test]

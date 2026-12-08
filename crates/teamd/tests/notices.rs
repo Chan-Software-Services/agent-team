@@ -446,3 +446,131 @@ fn a_door_notice_key_is_its_target_and_effect_key_with_no_whitespace() {
         "coordinator/notice/health/a-b-c/post"
     );
 }
+
+fn replayed(lines: &[Value]) -> team_core::replay::Replay {
+    let bytes: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let replay = team_core::replay::replay(bytes.as_bytes()).expect("the ledger replays");
+    assert!(replay.report.bad.is_empty(), "{:?}", replay.report.bad);
+    replay
+}
+
+fn door_post(at: &str, event: &str, outcome: Option<&str>) -> Value {
+    let mut line = json!({"ts": at, "task": "T5", "event": event, "effect": "door-post",
+        "target": "coordinator", "key": "ask/T5/a1"});
+    if let (Some(fields), Some(outcome)) = (line.as_object_mut(), outcome) {
+        fields.insert("outcome".to_owned(), json!(outcome));
+    }
+    line
+}
+
+#[test]
+fn an_interrupted_door_post_wants_a_door_notice_until_the_post_is_made_again() {
+    use team_core::effects::Claim;
+    use team_model::effect::EffectKey;
+    let key = EffectKey {
+        effect: "door-post".to_owned(),
+        target: "coordinator".to_owned(),
+        key: "ask/T5/a1".to_owned(),
+    };
+    let claim = Claim {
+        task: "T5".to_owned(),
+        key: key.clone(),
+    };
+    let mut lines = vec![
+        json!({"ts": "2026-12-09T09:00:00Z", "task": "T5", "event": "opened", "path": "small",
+            "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev",
+            "base_sha": "s", "worktree": "w"}),
+        door_post("2026-12-09T10:00:00Z", "effect-claimed", None),
+        door_post("2026-12-09T10:05:00Z", "effect-settled", Some("failed")),
+    ];
+    let replay = replayed(&lines);
+    let wanted = teamd::notices::door_wanted(
+        &replay.notices,
+        &replay.effects,
+        std::slice::from_ref(&claim),
+    );
+    assert_eq!(wanted.len(), 1);
+    assert_eq!(wanted[0].key, "coordinator/ask/T5/a1");
+    assert!(
+        wanted[0]
+            .text
+            .starts_with("teamd stopped during a post to coordinator (ask/T5/a1)")
+    );
+    assert_eq!(
+        wanted[0].detail,
+        Some(
+            json!({"task": "T5", "effect": "door-post", "target": "coordinator", "key": "ask/T5/a1"})
+        )
+    );
+
+    let notice = team_core::items::notices::Notice {
+        id: team_model::ids::ItemId::new("notice/door/coordinator/ask/T5/a1").expect("an item id"),
+        source: "door".to_owned(),
+        key: wanted[0].key.clone(),
+        state: team_core::items::notices::State::Posted,
+        since: None,
+        text: wanted[0].text.clone(),
+        detail: wanted[0].detail.clone(),
+        opened: "2026-12-09T10:06:00Z".to_owned(),
+        tried: None,
+        posted: Some("2026-12-09T10:06:00Z".to_owned()),
+        message: None,
+        reminded: None,
+        ended: None,
+        holding: None,
+    };
+    lines.push(team_core::items::notices::opened_line(&notice));
+    let replay = replayed(&lines);
+    assert_eq!(
+        teamd::notices::door_wanted(&replay.notices, &replay.effects, &[]).len(),
+        1,
+        "a standing door notice stays wanted while its post stays failed"
+    );
+    lines.push(door_post("2026-12-09T11:00:00Z", "effect-claimed", None));
+    lines.push(door_post(
+        "2026-12-09T11:00:01Z",
+        "effect-settled",
+        Some("done"),
+    ));
+    let replay = replayed(&lines);
+    assert_eq!(
+        teamd::notices::door_wanted(&replay.notices, &replay.effects, &[claim]).len(),
+        0,
+        "the post made again ends the door notice's cause"
+    );
+}
+
+#[test]
+fn a_deferred_word_wants_a_word_notice_until_it_is_confirmed() {
+    let opened = json!({"ts": "2026-12-07T09:00:00Z", "task": "T3", "event": "opened", "path": "small",
+        "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev", "base_sha": "s",
+        "worktree": "w"});
+    let approved = json!({"ts": "2026-12-07T10:00:00Z", "task": "T3", "event": "merge-approved",
+        "url": "https://github.com/o/r/pull/12", "head": "abcdef1", "message": "201"});
+    let deferred = json!({"ts": "2026-12-07T10:01:00Z", "task": "T3", "event": "word-deferred",
+        "word": "merge-approved/T3/201", "reason": "down"});
+    let standing = |lines: &[Value]| {
+        let replay = replayed(lines);
+        let words: Vec<_> = replay
+            .words
+            .all()
+            .iter()
+            .filter(|word| word.state == team_model::word::WordState::Deferred)
+            .cloned()
+            .collect();
+        teamd::notices::word_wanted(&words)
+    };
+    let wanted = standing(&[opened.clone(), approved.clone(), deferred.clone()]);
+    assert_eq!(wanted.len(), 1);
+    assert_eq!(wanted[0].key, "merge-approved/T3/201");
+    assert_eq!(
+        wanted[0].text,
+        "Daniel's merge-approved word on T3 (message 201) is deferred: teamd reads it again at each heartbeat and acts on it once it holds."
+    );
+    let confirmed = json!({"ts": "2026-12-07T11:00:00Z", "task": "T3", "event": "word-confirmed",
+        "word": "merge-approved/T3/201"});
+    assert!(
+        standing(&[opened, approved, deferred, confirmed]).is_empty(),
+        "the confirmed word ends the word notice's cause"
+    );
+}

@@ -1953,7 +1953,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since and detail, the kind's own data (a request's place and close condition, a notice's rule, source, key, start and detail); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since, detail and holding, the kind's own data (a request's place and close condition, a notice's rule, source, key, start, detail and holding, the lease's taken_at it opened in); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
@@ -1978,6 +1978,7 @@ const KINDS: &[KindSpec] = &[
             ("key", FieldType::String),
             ("since", FieldType::String),
             ("detail", FieldType::String),
+            ("holding", FieldType::String),
         ],
         field_writers: &[],
         field_when: &[],

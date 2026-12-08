@@ -35,6 +35,7 @@ pub struct Notice {
     pub message: Option<DoorRef>,
     pub reminded: Option<String>,
     pub ended: Option<String>,
+    pub holding: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -193,6 +194,7 @@ impl Notices {
             message: None,
             reminded: None,
             ended: None,
+            holding: opened.holding.clone(),
         });
     }
 
@@ -221,7 +223,10 @@ pub fn past(notice: &Notice, taken_at: Option<&str>) -> bool {
     let Some(taken_at) = taken_at else {
         return false;
     };
-    notice.posted.as_deref().unwrap_or(notice.opened.as_str()) < taken_at
+    match &notice.holding {
+        Some(holding) => holding != taken_at,
+        None => notice.posted.as_deref().unwrap_or(notice.opened.as_str()) < taken_at,
+    }
 }
 
 pub fn fresh_id(
@@ -313,6 +318,7 @@ pub fn plan(
                 message: None,
                 reminded: None,
                 ended: None,
+                holding: judging.taken_at.map(str::to_owned),
             };
             plan.notices.push(notice.clone());
             plan.actions.push(Action {
@@ -472,6 +478,9 @@ pub fn opened_line(notice: &Notice) -> Value {
     if let Some(detail) = &notice.detail {
         line.insert("detail".to_owned(), json!(detail.to_string()));
     }
+    if let Some(holding) = &notice.holding {
+        line.insert("holding".to_owned(), json!(holding));
+    }
     Value::Object(line)
 }
 
@@ -610,6 +619,7 @@ pub fn moved(
             message: None,
             reminded: None,
             ended: None,
+            holding: taken_at.filter(|_| row.holding).map(str::to_owned),
         };
         moved.lines.push(opened_line(&notice).to_string());
         let state = old.get("state").and_then(Value::as_str).unwrap_or("open");

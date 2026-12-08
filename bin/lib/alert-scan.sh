@@ -1,10 +1,10 @@
 # shellcheck shell=bash
-# The outbound content scan of the heartbeat's posts and the uptime rounds' posts in #coordinator,
-# sourced after team.sh by team-timers and team-uptime. Such a post is never dropped: a text the
-# scan refuses, or cannot decide, goes out as a fixed line that carries no text of the post, and
-# the text is kept on this machine alone, in a log the worker, coordinator and assistant settings
-# deny to the Read and Edit tools and to a Bash command naming its path, as for the owner's details
-# file, so the owner reads it in their own terminal.
+# The outbound content scan of the uptime rounds' posts in #coordinator, sourced after team.sh by
+# team-uptime (teamd scans the heartbeat's notices the same way, crates/teamd/src/notices.rs).
+# Such a post is never dropped: a text the scan refuses, or cannot decide, goes out as a fixed
+# line that carries no text of the post, and the text is kept on this machine alone, in a log the
+# worker, coordinator and assistant settings deny to the Read and Edit tools and to a Bash command
+# naming its path, as for the owner's details file, so the owner reads it in their own terminal.
 #
 # alert_scan <kind> <surface> <text>: runs bin/lib/content-scan --what <surface> on <text>, on no
 # task, so it logs no denied event, and sets ALERT_TEXT to what to post and ALERT_WITHHELD to why
