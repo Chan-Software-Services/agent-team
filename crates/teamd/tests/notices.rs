@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -57,6 +58,11 @@ impl Home {
             "coordinator=1\nassistant=2\n",
         )
         .expect("the channels");
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).expect("the stub directory");
+        let claude = bin.join("claude");
+        fs::write(&claude, "#!/bin/sh\necho '[]'\n").expect("the stub claude");
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
         let home = Home { root, runtime };
         home.machine(FIRST);
         home
@@ -119,7 +125,14 @@ impl Home {
             .env("HOME", &self.root)
             .env("TEAM_HOME", self.records())
             .env("XDG_RUNTIME_DIR", &self.runtime)
-            .env("PATH", std::env::var("PATH").expect("the tests' PATH"))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.root.join("bin").display(),
+                    std::env::var("PATH").expect("the tests' PATH")
+                ),
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -490,7 +503,7 @@ fn an_interrupted_door_post_wants_a_door_notice_until_the_post_is_made_again() {
         std::slice::from_ref(&claim),
     );
     assert_eq!(wanted.len(), 1);
-    assert_eq!(wanted[0].key, "coordinator/ask/T5/a1");
+    assert_eq!(wanted[0].key, format!("{}/{}", key.target, key.key));
     assert!(
         wanted[0]
             .text
