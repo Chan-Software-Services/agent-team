@@ -157,6 +157,10 @@ pub enum Reason {
         name: String,
         pid: Option<u32>,
     },
+    ServiceBinaryMissing {
+        binary: String,
+        checkout: PathBuf,
+    },
     UnitPathUnwritable(PathBuf),
     PlistUnwritable(String),
     InvalidVariableName(String),
@@ -461,6 +465,7 @@ impl Reason {
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::ServiceNotifyFailed { .. } => "service_notify_failed",
             Reason::ServiceStillActive { .. } => "service_still_active",
+            Reason::ServiceBinaryMissing { .. } => "service_binary_missing",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::PlistUnwritable(..) => "plist_unwritable",
             Reason::InvalidVariableName(..) => "invalid_variable_name",
@@ -805,6 +810,11 @@ impl fmt::Display for Reason {
             Reason::ServiceStillActive { name, pid: None } => {
                 write!(formatter, "{name} is still active after its stop")
             }
+            Reason::ServiceBinaryMissing { binary, checkout } => write!(
+                formatter,
+                "target/release/{binary} is not built; run cargo build --release --locked --bin {binary} in {}",
+                checkout.display()
+            ),
             Reason::UnitPathUnwritable(path) => write!(
                 formatter,
                 "the path {} cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
@@ -1611,6 +1621,13 @@ mod tests {
                     pid: None,
                 },
                 "agent-team-teamd is still active after its stop",
+            ),
+            (
+                Reason::ServiceBinaryMissing {
+                    binary: "door-discord".to_owned(),
+                    checkout: PathBuf::from("/home/you/agent-team"),
+                },
+                "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in /home/you/agent-team",
             ),
             (
                 Reason::UnitPathUnwritable(PathBuf::from("opt/teamd")),

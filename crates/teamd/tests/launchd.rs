@@ -125,7 +125,13 @@ fn teamd_reaches_launchctl_and_ps_on_its_path() {
 fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_and_status_names_both()
  {
     let root = Root::empty("ensure");
-    let ensure = root.teamd(&["service", "ensure"]);
+    let release = root.0.join("target/release");
+    fs::create_dir_all(&release).expect("the checkout's release directory");
+    for binary in ["teamd", "door-discord"] {
+        fs::write(release.join(binary), "").expect("a built binary");
+    }
+    let code = root.0.to_str().expect("a UTF-8 path");
+    let ensure = root.teamd(&["service", "ensure", "--code", code]);
     assert!(ensure.status.success(), "{ensure:?}");
     assert_eq!(
         String::from_utf8_lossy(&ensure.stdout),

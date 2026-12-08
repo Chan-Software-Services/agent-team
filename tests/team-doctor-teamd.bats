@@ -3,8 +3,8 @@
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
 # older than its sources, and whether the user service agent-team-teamd is installed, active, not
-# older than it and given a watchdog, and agent-team-door-discord installed, active and not older
-# than its binary; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
+# older than it and given a watchdog, and agent-team-door-discord built, installed, active and not
+# older than its binary; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
 # crates/teamd/tests/service.rs teamd service status.
 
 load helpers/common
@@ -104,7 +104,7 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   door_is '{"installed":true,"active":true,"main_pid":4343,"since":"2026-12-03T09:00:01Z","unit_current":true,"binary_current":false,"current":false}'
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord runs a binary other than target/release/door-discord as it is now (pid 4343 since 2026-12-03T09:00:01Z); fix: $ensure"
-  # teamd's own failure is said first.
+  # With the door built, teamd's own failure is said before the door's.
   service_is '{"installed":true,"active":false,"main_pid":null,"since":null,"unit_current":true,"binary_current":null,"current":false,"door_discord":{"installed":false,"active":false}}'
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not active; fix: $ensure"
@@ -113,6 +113,27 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
     >"$CODE_CHECKOUT/target/release/status.json"
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord is unknown: teamd service status --json printed no door_discord; fix: $ensure"
+}
+
+@test "the teamd line tells a missing door-discord binary from a door that is down, naming its build, not teamd service ensure" {
+  built
+  local missing="target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in $CODE_CHECKOUT"
+  local door_fix="cd $CODE_CHECKOUT && cargo build --release --locked --bin door-discord"
+  local installed
+  for installed in true false; do
+    door_is "{\"installed\":$installed,\"active\":false,\"main_pid\":null,\"since\":null,\"unit_current\":$installed,\"binary_current\":null,\"binary_missing\":\"$missing\",\"current\":false}"
+    run_bin -1 team-doctor
+    assert_equal "$output" "FAIL teamd: target/release/door-discord is not built; fix: $door_fix"
+  done
+  # A door still running a binary that is gone is the same: the build is what mends it.
+  door_is "{\"installed\":true,\"active\":true,\"main_pid\":4343,\"since\":\"2026-12-03T09:00:01Z\",\"unit_current\":true,\"binary_current\":null,\"binary_missing\":\"$missing\",\"current\":false}"
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: target/release/door-discord is not built; fix: $door_fix"
+  # With teamd down too, the door's build still comes first: an ensure alone would refuse on the
+  # door, and team-bootstrap builds only for a fix that is not the ensure.
+  service_is "{\"installed\":true,\"active\":false,\"main_pid\":null,\"since\":null,\"unit_current\":true,\"binary_current\":null,\"current\":false,\"door_discord\":{\"installed\":false,\"active\":false,\"binary_missing\":\"$missing\"}}"
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: target/release/door-discord is not built; fix: $door_fix"
 }
 
 @test "on macOS the teamd line reads agent-team-teamd's LaunchAgent as on Linux" {

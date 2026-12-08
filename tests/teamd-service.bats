@@ -3,7 +3,7 @@
 # first append or team status starts its own teamd serve for its team home, later ones reuse it,
 # teamd_test_stop ends it at once, and it ends by itself once idle, so no test needs a teardown.
 # Last, teamd service ensure and status over the sandbox's fake systemd: the door's token, then the
-# units agent-team-teamd and agent-team-door-discord.
+# units agent-team-teamd and agent-team-door-discord, and a door-discord that is not built.
 
 load helpers/common
 
@@ -280,4 +280,18 @@ units() {
   assert_equal "$status" 0
   assert_equal "${lines[1]}" "door-discord's unit rewritten and door-discord restarted"
   grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$door"
+}
+
+@test "teamd service ensure with no door-discord binary ensures teamd, names the door's build as the fix and installs no door" {
+  fake_service_managers
+  local code
+  code=$(realpath "$BATS_TEST_TMPDIR")/code
+  mkdir -p "$code/target/release"
+  : >"$code/target/release/teamd"
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure --code "$code"
+  assert_equal "$status" 1
+  assert_equal "$output" "teamd installed and started as agent-team-teamd"
+  assert_equal "$stderr" "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in $code"
+  [[ ! -e $(units)/agent-team-door-discord.service ]]
+  assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)".*door')" ""
 }

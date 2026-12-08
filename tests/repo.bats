@@ -2925,17 +2925,18 @@ ci_needed() {
     | diff - <(printf '            target/release/teamd\n            target/release/team\n            target/release/door-discord\n')
   grep -qxF '          if-no-files-found: error' <<<"$block"
   grep -qxF '          retention-days: 1' <<<"$block"
-  # Every job that runs bats needs it and names its binary before the bats run.
+  # Every job that runs bats needs it, puts its binaries in the checkout's target/release/, where
+  # teamd service ensure finds them, and names them before the bats run.
   while read -r id; do
     job=$(job_block "$id")
     grep -q 'tests/run bats' <<<"$job" || continue
     grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
     grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
-    grep -qxF '          path: ${{ runner.temp }}/teamd' <<<"$job"
-    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team" "$RUNNER_TEMP/teamd/door-discord"' <<<"$job"
-    grep -qxF '          echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"' <<<"$job"
-    grep -qxF '          echo "TEAM_CLI=$RUNNER_TEMP/teamd/team" >>"$GITHUB_ENV"' <<<"$job"
-    grep -qxF '          echo "TEAM_DOOR_DISCORD=$RUNNER_TEMP/teamd/door-discord" >>"$GITHUB_ENV"' <<<"$job"
+    grep -qxF '          path: target/release' <<<"$job"
+    grep -qxF '          chmod +x target/release/teamd target/release/team target/release/door-discord' <<<"$job"
+    grep -qxF '          echo "TEAM_TEAMD=$PWD/target/release/teamd" >>"$GITHUB_ENV"' <<<"$job"
+    grep -qxF '          echo "TEAM_CLI=$PWD/target/release/team" >>"$GITHUB_ENV"' <<<"$job"
+    grep -qxF '          echo "TEAM_DOOR_DISCORD=$PWD/target/release/door-discord" >>"$GITHUB_ENV"' <<<"$job"
     (($(grep -nF 'TEAM_TEAMD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
     (($(grep -nF 'TEAM_CLI=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
     (($(grep -nF 'TEAM_DOOR_DISCORD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))

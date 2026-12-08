@@ -853,6 +853,22 @@ team-merge: teamd built at ${merge:0:7}"
   [[ -x $code/target/release/teamd ]]
 }
 
+@test "a binary the merged code adds to teamd's build is built by the merge that brings it" {
+  merging_the_code
+  local start=$BATS_TEST_TMPDIR/start
+  mkdir -p "$start/bin/lib"
+  cp "$REPO_ROOT/bin/lib/teamd.sh" "$start/bin/lib/teamd.sh"
+  git -C "${start:?}" add bin/lib/teamd.sh
+  git -C "${start:?}" commit -q -m "feat: the build"
+  git -C "${start:?}" push -q origin dev
+  # The checkout's untracked copy gives way to the base's.
+  rm -f "${code:?}/bin/lib/teamd.sh"
+  git -C "${code:?}" pull -q --ff-only origin dev
+  rework_pr "sed -i 's/--bin door-discord -q)/--bin door-discord --bin extra -q)/' bin/lib/teamd.sh"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","--bin","extra","-q"]'
+}
+
 @test "a teamd that does not build after the fast-forward is said, with the next append to build it, and the merge exits 0" {
   merging_the_code
   touch "$STUB_FIXTURES/cargo-fails"
@@ -922,8 +938,8 @@ team-merge: the heartbeat did not move into teamd: "
   run_bin -0 --separate-stderr team-merge T14
   merge=$(jq -r .merge <<<"$output")
   assert_equal "$(merged_events | wc -l)" 1
-  [[ $stderr =~ "team-merge: teamd built at ${merge:0:7}"$'\n'"team-merge: teamd did not restart: "[^$'\n']*"Failed to connect to user scope bus"[^$'\n']*"; run teamd service ensure" ]]
-  [[ $stderr != *"did not restart: team-merge: "* && $stderr != *heartbeat* ]]
+  [[ $stderr =~ "team-merge: teamd built at ${merge:0:7}"$'\n'"team-merge: teamd service ensure failed: "[^$'\n']*"Failed to connect to user scope bus"[^$'\n']*"; once that is fixed, run teamd service ensure" ]]
+  [[ $stderr != *"ensure failed: team-merge: "* && $stderr != *heartbeat* ]]
   [[ -e $units/agent-team-heartbeat.timer && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
 }
 
@@ -1136,11 +1152,25 @@ team-merge: door-discord installed and started as agent-team-door-discord"
   assert_equal "$(merged_events | wc -l)" 0
 }
 
+# rework_pr <command>: PR #5's branch starts again from the base as it now is, <command>, run in
+# its clone, makes the PR's change, and head is that commit.
+rework_pr() {
+  local pr_clone=$BATS_TEST_TMPDIR/pr
+  git -C "${pr_clone:?}" fetch -q origin
+  git -C "${pr_clone:?}" reset -q --hard origin/dev
+  (cd "${pr_clone:?}" && eval "$1")
+  git -C "${pr_clone:?}" add -A
+  git -C "${pr_clone:?}" commit -q -m "feat: the change"
+  git -C "${pr_clone:?}" push -q -f origin feat/T14-tooling
+  head=$(git -C "${pr_clone:?}" rev-parse HEAD)
+  green_pr
+}
+
 # The code checkout's base with tools/hook.sh hooked by the coordinator's settings and the shared
 # worker settings, pushed to origin's dev and followed by the code checkout, and PR #5's branch on
 # it with <change>, Bash run in the branch's clone, committed; after merging_the_code: hooking <change>
 hooking() {
-  local start=$BATS_TEST_TMPDIR/start pr_clone=$BATS_TEST_TMPDIR/pr
+  local start=$BATS_TEST_TMPDIR/start
   mkdir -p "$start/tools" "$start/settings"
   printf '#!/usr/bin/env bash\nexec true\n' >"$start/tools/hook.sh"
   chmod +x "$start/tools/hook.sh"
@@ -1155,14 +1185,7 @@ hooking() {
   # The checkout's untracked copies of the code give way to the base's.
   rm -f "${code:?}/coordinator.settings.json" "${code:?}/settings/worker.json" "${code:?}/settings/builder.json"
   git -C "${code:?}" pull -q --ff-only origin dev
-  git -C "${pr_clone:?}" fetch -q origin
-  git -C "${pr_clone:?}" reset -q --hard origin/dev
-  (cd "${pr_clone:?}" && eval "$1")
-  git -C "${pr_clone:?}" add -A
-  git -C "${pr_clone:?}" commit -q -m "feat: the change"
-  git -C "${pr_clone:?}" push -q -f origin feat/T14-tooling
-  head=$(git -C "${pr_clone:?}" rev-parse HEAD)
-  green_pr
+  rework_pr "$1"
 }
 
 # team-merge's own reads of the session list (claude agents --json --all): the stub claude's calls,
