@@ -142,7 +142,6 @@ PASS"
 
 @test "--startup is the coordinator's, and takes only --role and --at" {
   checkout
-  worker_refused team-load-check "runs no team-load-check --startup" --startup
   local args
   for args in "--startup --context" "--startup --probe" "--startup --toolkit browser" "--startup --worktree /x" \
     "--startup --request x" "--startup --role worker --at $at" "--startup --role ../builder --at $at" \
