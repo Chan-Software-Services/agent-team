@@ -30,8 +30,8 @@ LOGIN_EMPTIED="a session's GitHub login is its settings' (a command run with its
 EMPTIED="a worker's role and task are its settings' (a team script run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 STEAL="a lease steal is Daniel's word, through the coordinator (team lease take --steal or --accept-ledger, or team-resume --steal)"
 COORDINATOR="the coordinator's commands (team ask, team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved)"
-ROLE_WAY="run the command with no role or task assigned; a command that refuses your role is the coordinator's, so leave it unrun and say so; a test that needs another role sets it in its own code (in agent-team, a bats file in the task directory: tests/README.md, \"The sandbox\")"
-SEAM_WAY="run the command with no seam assigned: a checkout's scripts, tests/fold-check among them, run that checkout's own teamd, built when missing or stale; a test that needs a seam sets it in its own code"
+ROLE_WAY="run the command with no role or task assigned; a command that refuses your role is not yours to run, so leave it unrun and say so; a test that needs another role sets it in its own code (in agent-team, a bats file in the task directory: tests/README.md, \"The sandbox\")"
+SEAM_WAY="run the command with no seam assigned: a script then runs the teamd of its own checkout, which tests/fold-check builds first when missing or stale; a test that needs a seam sets it in its own code"
 
 # A code checkout of its own for the hook, whose bin a test may change: copied_checkout
 copied_checkout() {
@@ -49,17 +49,11 @@ guard() {
 # The hook refuses each <command> with <rule> named, on the first line of its message (a call of
 # more than one line names the refused line on a second): refuses <rule> <command>...
 refuses() {
-  local rule=$1 allowed='' command expected
+  local rule=$1 allowed=''
   shift
   [[ $rule != "$SET" ]] || allowed=$ROLE_WAY
   [[ $rule != "$SEAM_SET" ]] || allowed=$SEAM_WAY
-  expected="Blocked by command-guard: $rule; a guardrail, so report it as BLOCKED and do not reach it another way."
-  [[ -z $allowed ]] || expected="Blocked by command-guard: $rule; the allowed way: $allowed. A guardrail: do not reach it another way."
-  for command; do
-    guard -2 "$command"
-    [[ ${stderr%%$'\n'*} == "$expected" ]] ||
-      { printf 'not refused with the rule %s: %s\nstderr: %s\n' "$rule" "$command" "$stderr" >&2; return 1; }
-  done
+  refuses_as "" "$rule" "$allowed" "$@"
 }
 
 # A worker's, the assistant's or a gate agent's (role "") refusal, with its allowed way when it names one: refuses_as <role> <reason> <allowed or ""> <command>...

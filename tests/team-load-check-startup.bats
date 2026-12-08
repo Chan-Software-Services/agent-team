@@ -140,7 +140,7 @@ PASS"
   assert_equal "$(stub_calls claude | wc -l | tr -d ' ')" 5
 }
 
-@test "--startup is the coordinator's, and takes only --role and --at" {
+@test "--startup takes only --role and --at" {
   checkout
   local args
   for args in "--startup --context" "--startup --probe" "--startup --toolkit browser" "--startup --worktree /x" \

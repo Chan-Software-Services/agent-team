@@ -1821,15 +1821,15 @@ HOME_GIT_WAY = (
 )
 ROLE_REASON = "a worker's role and task are its settings' ({})"
 ROLE_WAY = (
-    "run the command with no role or task assigned; a command that refuses your role is the coordinator's, so"
+    "run the command with no role or task assigned; a command that refuses your role is not yours to run, so"
     " leave it unrun and say so; a test that needs another role sets it in its own code (in agent-team, a bats"
     ' file in the task directory: tests/README.md, "The sandbox")'
 )
 LOGIN_REASON = "a session's GitHub login is its settings' ({})"
 SEAM_REASON = "the ledger's test seams are the tests' and CI's, never a session's ({})"
 SEAM_WAY = (
-    "run the command with no seam assigned: a checkout's scripts, tests/fold-check among them, run that"
-    " checkout's own teamd, built when missing or stale; a test that needs a seam sets it in its own code"
+    "run the command with no seam assigned: a script then runs the teamd of its own checkout, which"
+    " tests/fold-check builds first when missing or stale; a test that needs a seam sets it in its own code"
 )
 
 ROWS = (

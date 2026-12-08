@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prove what a worker can and cannot reach, with a throwaway session on task T0, and that each
 # treehouse pool hands out a clean slot; or, with --startup, that a checkout's role settings start
-# Claude Code with no permission-rule warning. It is the coordinator's, and Daniel's own shell's:
+# Claude Code with no permission-rule warning. It is the coordinator's, and Daniel's own shell's.
 # A worker session, and the assistant, is refused every form at once (exit 1, worker_refusal in
 # bin/lib/team.sh), before it reads its arguments or runs anything; its --help still answers.
 # Each T0 planner, builder, reviewer and topic it starts, and the --role assistant form's T0-assistant,
