@@ -1532,7 +1532,7 @@ await import(pathToFileURL('$SERVER').href);"
   [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $BOX/made ]]
 }
 
-@test "confine-session write --role reviewer: a plain remerge diff is refused in the shared git directory, git-tmp-objects' prints the hand hunk, and the shared objects stay as they were" {
+@test "confine-session write --role reviewer and topic: a plain remerge diff is refused in the shared git directory, git-tmp-objects' prints the hand hunk, and the shared objects stay as they were" {
   needs_writes
   role_box
   # The worktree's repository registered, so git-tmp-objects finds it by its record.
@@ -1553,7 +1553,7 @@ await import(pathToFileURL('$SERVER').href);"
   git -C "${WT:?}" merge -q side >/dev/null 2>&1 || true
   echo "hand resolution" >"$WT/file.txt"
   git -C "${WT:?}" commit -q -am "Merge branch 'side' into task"
-  local merge before
+  local merge before role
   merge=$(git -C "${WT:?}" rev-parse HEAD)
   # And a branch from main whose merge with side is clean, its tree in no commit.
   git -C "${WT:?}" checkout -q -b extra main
@@ -1562,24 +1562,26 @@ await import(pathToFileURL('$SERVER').href);"
   git -C "${WT:?}" commit -q -m "feat: extra"
   git -C "${WT:?}" checkout -q task
   before=$(find "$GIT/objects" | LC_ALL=C sort)
-  role_write reviewer
-  assert_equal "$status" 0
-  # The kernel refuses git's temporary object directory, and git 2.56 says only that, with no
-  # diff, and exits 0; its merge-tree fails.
-  run --separate-stderr env -C "$WT" "$PROGRAM" "git show --remerge-diff --format= $merge"
-  assert_equal "$output|$stderr" "|error: unable to create temporary object directory"
-  run --separate-stderr env -C "$WT" "$PROGRAM" "git merge-tree --write-tree extra side"
-  [[ $status -ne 0 && $stderr == *"insufficient permission for adding an object"* ]]
-  run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/lib/git-tmp-objects show --remerge-diff --format= $merge"
-  assert_equal "$status: $stderr" "0: "
-  assert_contains "$output" "remerge CONFLICT (content): Merge conflict in file.txt"
-  assert_contains "$output" "+hand resolution"
-  run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/lib/git-tmp-objects merge-tree --write-tree extra side"
-  assert_equal "$status: $stderr" "0: "
-  [[ $output =~ ^[0-9a-f]{40}$ ]]
-  assert_equal "$(find "$GIT/objects" | LC_ALL=C sort)" "$before"
-  # Its directory went with it from the session tmp.
-  assert_equal "$(find "$STMP" -mindepth 1 -maxdepth 1 -name 'tmp.*')" ""
+  for role in reviewer topic; do
+    role_write "$role"
+    assert_equal "$status" 0
+    # The kernel refuses git's temporary object directory, and git 2.56 says only that, with no
+    # diff, and exits 0; its merge-tree fails.
+    run --separate-stderr env -C "$WT" "$PROGRAM" "git show --remerge-diff --format= $merge"
+    assert_equal "$output|$stderr" "|error: unable to create temporary object directory"
+    run --separate-stderr env -C "$WT" "$PROGRAM" "git merge-tree --write-tree extra side"
+    [[ $status -ne 0 && $stderr == *"insufficient permission for adding an object"* ]] || return 1
+    run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/lib/git-tmp-objects show --remerge-diff --format= $merge"
+    assert_equal "$status: $stderr" "0: "
+    assert_contains "$output" "remerge CONFLICT (content): Merge conflict in file.txt"
+    assert_contains "$output" "+hand resolution"
+    run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/lib/git-tmp-objects merge-tree --write-tree extra side"
+    assert_equal "$status: $stderr" "0: "
+    [[ $output =~ ^[0-9a-f]{40}$ ]] || return 1
+    assert_equal "$(find "$GIT/objects" | LC_ALL=C sort)" "$before"
+    # Its directory went with it from the session tmp.
+    assert_equal "$(find "$STMP" -mindepth 1 -maxdepth 1 -name 'tmp.*')" ""
+  done
   # Unconfined, the plain remerge diff prints the hunk, so the refusal was the domain's.
   run -0 env -C "$WT" git show --remerge-diff --format= "$merge"
   assert_contains "$output" "+hand resolution"
