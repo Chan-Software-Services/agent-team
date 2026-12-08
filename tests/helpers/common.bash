@@ -27,6 +27,7 @@ bats_require_minimum_version 1.5.0
 # The scripts' platform rules apply to the tests too: on macOS, .bats files get the GNU tools.
 # shellcheck source=bin/lib/platform.sh
 source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
+PAUSE_SLEEP=$(type -P sleep)
 
 # The checkout under test, whichever worktree it is.
 REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
@@ -454,10 +455,10 @@ with_lifecycle_from() {
   teamd_test_stop
 }
 
-# pause <seconds>: wait that long with Bash's own read, never the sleep on PATH, so a helper's wait
-# holds in a test that stubs sleep.
+# pause <seconds>: wait that long with the machine's sleep, PAUSE_SLEEP, taken as this file loads,
+# before a test stubs sleep, so a helper's wait holds in a test that does.
 pause() {
-  read -rt "$1" <> <(:) || :
+  "$PAUSE_SLEEP" "$1"
 }
 
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started

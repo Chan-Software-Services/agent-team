@@ -111,6 +111,13 @@ EOF
   unset TEAM_DISCORD_API
   discord_stub
   [[ $TEAM_DISCORD_API == "http://127.0.0.1:$(<"$DISCORD_STUB_DIR/port")/api/v10" ]]
+  # pause itself waits its whole time past the stub, and says nothing.
+  local start
+  start=${EPOCHREALTIME//[.,]/}
+  run --separate-stderr pause 0.2
+  assert_equal "$status" 0
+  assert_equal "$stderr" ""
+  ((${EPOCHREALTIME//[.,]/} - start >= 200000))
 }
 
 @test "the stub Discord lives as long as the shell it is tied to, past any idle time, and exits with it" {
