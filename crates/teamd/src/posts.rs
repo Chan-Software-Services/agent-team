@@ -1,0 +1,775 @@
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use team_api::door::{
+    self as wire_door, ConversationArchiveJob, ConversationOpenJob, DoneAnswer, DoorAttachment,
+    DoorChannel, DoorFailure, DoorFailureClass, DoorMentions, DoorPlace, PostJob, RetractJob,
+};
+use team_api::wire::{
+    ConversationArchiveAnswer, ConversationArchiveRequest, ConversationKind,
+    ConversationOpenAnswer, ConversationOpenRequest, PostAnswer, PostRequest, PostTo,
+};
+use team_clock::{Clock, SystemClock};
+use team_core::conversations::TaskConversations;
+use team_core::door::{self, DEADLINE, JobKind};
+use team_core::writer::{Batch, Batched, Request};
+use team_core::{door_post, effects, fence};
+use team_model::authority::Principal;
+use team_model::effect::EffectKey;
+use team_model::error::{Error, Reason};
+use team_model::ids::{DoorKind, DoorRef, TaskId};
+use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
+use team_platform::{ProcessSpec, Stdio};
+use tokio::sync::oneshot;
+
+use crate::api::{Job, Shared};
+use crate::doors;
+
+pub const WRITER: &str = "teamd";
+pub const SCAN_LIMIT: Duration = Duration::from_secs(30);
+pub const CHECKS_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const APPEND_WAIT: Duration = Duration::from_secs(30);
+const MAX_FILE: u64 = 20 * 1024 * 1024;
+pub(crate) const SCANNER: &str = "bin/lib/content-scan";
+const POST_CHECKS: &str = "bin/lib/post-checks";
+const INTERVIEW_FENCE: &str = "opens no interview thread; the coordinator on the holder does.";
+
+struct Place {
+    task: TaskId,
+    door: DoorPlace,
+    target: String,
+    kind: Option<&'static str>,
+    conversation: Option<DoorRef>,
+    named: String,
+}
+
+pub async fn post(
+    shared: Arc<Shared>,
+    sender: Principal,
+    request: PostRequest,
+) -> Result<PostAnswer, Error> {
+    let interview_of = (request.to == PostTo::Interview)
+        .then_some(request.task.as_deref())
+        .flatten();
+    let worker = door::worker_post(&sender, interview_of)?;
+    match request.retract.clone() {
+        Some(message) => retract(&shared, &request, &message).await,
+        None => send(&shared, worker.as_ref(), &request).await,
+    }
+}
+
+async fn send(
+    shared: &Arc<Shared>,
+    worker: Option<&TaskId>,
+    request: &PostRequest,
+) -> Result<PostAnswer, Error> {
+    let Some(file) = &request.file else {
+        return Err(refused("a post names its text's file (--file)"));
+    };
+    let bytes = std::fs::read(file)
+        .ok()
+        .filter(|_| file.is_file())
+        .ok_or_else(|| refused(&format!("no file to post: {}", file.display())))?;
+    let text = String::from_utf8_lossy(&bytes).trim_end().to_owned();
+    if text.is_empty() {
+        return Err(refused(&format!(
+            "nothing to post: {} is blank",
+            file.display()
+        )));
+    }
+    let attachments = request
+        .attach
+        .iter()
+        .map(|path| attachment(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    if !attachments.is_empty() && matches!(request.to, PostTo::Coordinator | PostTo::Assistant) {
+        return Err(refused(
+            "an image goes only to a task's conversation or its interview conversation",
+        ));
+    }
+    let place = place(shared, request).await?;
+    let does = if request.to == PostTo::Assistant {
+        ASSISTANT_POSTS
+    } else {
+        POSTS
+    };
+    lease_refusal(shared, does).await?;
+    if let Some(task) = worker {
+        post_checks(shared, task, file, &request.attach).await?;
+    }
+    scan(
+        shared,
+        "team-post",
+        (!place.task.is_team()).then_some(&place.task),
+        file,
+        &attachments
+            .iter()
+            .map(|attached| attached.name.clone())
+            .collect::<Vec<_>>(),
+    )
+    .await?;
+    let id = format!("post-{}", random_hex()?);
+    let key = EffectKey {
+        effect: door_post::EFFECT.to_owned(),
+        target: place.target.clone(),
+        key: id.clone(),
+    };
+    let mut effects = shared.snapshot.borrow().effects.clone();
+    let claimed = effects::claim(&mut effects, place.task.as_str(), &key, &now())?;
+    append_one(shared, claimed).await?;
+    let job = PostJob {
+        place: place.door.clone(),
+        text,
+        attachments,
+        mentions: DoorMentions::Users,
+        flags: 0,
+    };
+    let what = format!("the post to {}", place.named);
+    let answered = run::<_, wire_door::PostAnswer>(shared, JobKind::Post, &what, &job).await;
+    let (answer, failure) = match answered {
+        Ok(answer) => {
+            let failure = answer.failure.clone();
+            (Some(answer), failure.map(Failure::Door))
+        }
+        Err(error) => (None, Some(Failure::Teamd(error))),
+    };
+    let messages: Vec<String> = answer
+        .iter()
+        .flat_map(|answer| &answer.messages)
+        .map(|message| message.id().to_owned())
+        .collect();
+    let settle = match &failure {
+        None => effects::Settle::Done,
+        Some(failure) => effects::Settle::Failed(went(&failure.reason(), &messages)),
+    };
+    let mut lines = vec![effects::settle(
+        &mut effects,
+        place.task.as_str(),
+        &key,
+        &settle,
+        &now(),
+    )?];
+    if let (Some(answer), Some(kind), Some(conversation)) =
+        (&answer, place.kind, &place.conversation)
+    {
+        for attached in &answer.attachments {
+            lines.push(
+                json!({
+                    "ts": now(),
+                    "task": place.task.as_str(),
+                    "event": "attachment-posted",
+                    "conversation_kind": kind,
+                    "conversation": conversation,
+                    "message": attached.message,
+                    "file": attached.name,
+                })
+                .to_string(),
+            );
+        }
+    }
+    append_all(shared, lines, &id).await?;
+    match failure {
+        None => Ok(PostAnswer {
+            post: id,
+            messages,
+            retracted: None,
+        }),
+        Some(Failure::Teamd(error)) => Err(error),
+        Some(Failure::Door(failure)) => Err(door_failed(&what, &failure, &messages)),
+    }
+}
+
+pub(crate) enum Failure {
+    Door(DoorFailure),
+    Teamd(Error),
+}
+
+impl Failure {
+    pub(crate) fn reason(&self) -> String {
+        match self {
+            Failure::Door(failure) => failure.reason.clone(),
+            Failure::Teamd(error) => error.to_string(),
+        }
+    }
+}
+
+pub(crate) fn went(reason: &str, messages: &[String]) -> String {
+    if messages.is_empty() {
+        reason.to_owned()
+    } else {
+        format!("{reason}: {}", messages.join(", "))
+    }
+}
+
+pub(crate) fn door_failed(what: &str, failure: &DoorFailure, messages: &[String]) -> Error {
+    let reason = Reason::DoorFailed {
+        door: DoorKind::Discord,
+        what: what.to_owned(),
+        reason: went(&failure.reason, messages),
+    };
+    match failure.class {
+        DoorFailureClass::Unavailable => Error::unavailable(reason),
+        DoorFailureClass::Refused | DoorFailureClass::NotFound => Error::refused(reason),
+        DoorFailureClass::Bug => Error::bug(reason),
+    }
+}
+
+async fn retract(
+    shared: &Arc<Shared>,
+    request: &PostRequest,
+    message: &str,
+) -> Result<PostAnswer, Error> {
+    let task = task_of(request.task.as_deref())?;
+    if request.to != PostTo::Interview || request.file.is_some() || !request.attach.is_empty() {
+        return Err(refused(
+            "a retract names only a task's interview conversation and the message (--interview T<n> --retract <message>)",
+        ));
+    }
+    let known = conversations(shared, &task).await?;
+    if known.as_ref().is_some_and(|known| known.retracted(message)) {
+        return Err(refused(&format!(
+            "message {message} of {task} is already retracted"
+        )));
+    }
+    let Some(conversation) = known
+        .as_ref()
+        .and_then(|known| known.interview_image(message))
+        .cloned()
+    else {
+        return Err(refused(&format!(
+            "the ledger records no image post {message} in {task}'s interview thread, so nothing was retracted"
+        )));
+    };
+    lease_refusal(shared, POSTS).await?;
+    let reference = DoorRef::discord(message)?;
+    let job = RetractJob {
+        message: reference.clone(),
+        place: DoorPlace::Conversation(conversation.clone()),
+    };
+    let what = format!("the retract of message {message} in {task}'s interview thread");
+    let answer: DoneAnswer = run(shared, JobKind::Retract, &what, &job).await?;
+    if let Some(failure) = answer.failure {
+        return Err(door_failed(&what, &failure, &[]));
+    }
+    append_one(
+        shared,
+        json!({
+            "ts": now(),
+            "task": task.as_str(),
+            "event": "attachment-retracted",
+            "conversation_kind": "interview",
+            "conversation": conversation,
+            "message": reference,
+        })
+        .to_string(),
+    )
+    .await?;
+    Ok(PostAnswer {
+        post: String::new(),
+        messages: Vec::new(),
+        retracted: Some(message.to_owned()),
+    })
+}
+
+pub async fn open(
+    shared: Arc<Shared>,
+    request: ConversationOpenRequest,
+) -> Result<ConversationOpenAnswer, Error> {
+    let name: String = request.name.chars().take(100).collect();
+    if name.trim().is_empty() || name.contains('\n') {
+        return Err(Error::refused(Reason::ConversationRefused(
+            "a conversation's name is one line that is not blank".to_owned(),
+        )));
+    }
+    let (task, parent, event) = match request.kind {
+        ConversationKind::Assistant => {
+            if request.task.is_some() {
+                return Err(conversation_refused(
+                    "the assistant's conversation names no task",
+                ));
+            }
+            (None, DoorChannel::Assistant, None)
+        }
+        ConversationKind::Task => (
+            Some(task_of(request.task.as_deref())?),
+            DoorChannel::Coordinator,
+            Some("conversation"),
+        ),
+        ConversationKind::Interview => (
+            Some(task_of(request.task.as_deref())?),
+            DoorChannel::Interview,
+            Some("interview-conversation"),
+        ),
+        ConversationKind::Topic => (
+            Some(task_of(request.task.as_deref())?),
+            DoorChannel::Topic,
+            Some("interview-conversation"),
+        ),
+    };
+    if request.from.is_some() && request.kind != ConversationKind::Assistant {
+        return Err(conversation_refused(
+            "only the assistant's conversation opens from a message (--from)",
+        ));
+    }
+    if let Some(task) = &task {
+        let known = conversations(shared.as_ref(), task).await?;
+        let logged = known.and_then(|known| match request.kind {
+            ConversationKind::Task => known.conversation,
+            ConversationKind::Interview | ConversationKind::Topic | ConversationKind::Assistant => {
+                known.interview
+            }
+        });
+        if let Some(logged) = logged {
+            return Ok(ConversationOpenAnswer {
+                conversation: logged.id().to_owned(),
+                opened: false,
+            });
+        }
+        if request.kind != ConversationKind::Task {
+            lease_refusal(&shared, INTERVIEW_FENCE).await?;
+        }
+    }
+    let staged = Staged::write(&shared, name.as_bytes())?;
+    let what = if task.is_some() {
+        "team-thread"
+    } else {
+        "team-assistant"
+    };
+    scan(&shared, what, task.as_ref(), &staged.path, &[]).await?;
+    drop(staged);
+    let from_message = request.from.as_deref().map(DoorRef::discord).transpose()?;
+    let job = ConversationOpenJob {
+        parent,
+        name,
+        from_message,
+    };
+    let named = match &task {
+        Some(task) => format!(
+            "the opening of {task}'s {}",
+            conversation_word(request.kind)
+        ),
+        None => "the opening of a thread under #assistant".to_owned(),
+    };
+    let answer: wire_door::ConversationOpenAnswer =
+        run(&shared, JobKind::ConversationOpen, &named, &job).await?;
+    let conversation = match (answer.conversation, answer.failure) {
+        (_, Some(failure)) => return Err(door_failed(&named, &failure, &[])),
+        (Some(conversation), None) => conversation,
+        (None, None) => {
+            return Err(door_failed(
+                &named,
+                &DoorFailure::new(
+                    DoorFailureClass::Bug,
+                    "the door's answer names no conversation",
+                ),
+                &[],
+            ));
+        }
+    };
+    if let (Some(task), Some(event)) = (&task, event) {
+        append_one(
+            &shared,
+            json!({
+                "ts": now(),
+                "task": task.as_str(),
+                "event": event,
+                "conversation": conversation,
+            })
+            .to_string(),
+        )
+        .await?;
+    }
+    Ok(ConversationOpenAnswer {
+        conversation: conversation.id().to_owned(),
+        opened: true,
+    })
+}
+
+pub async fn archive(
+    shared: Arc<Shared>,
+    request: ConversationArchiveRequest,
+) -> Result<ConversationArchiveAnswer, Error> {
+    let conversation = DoorRef::discord(request.conversation.as_str())?;
+    lease_refusal(&shared, ARCHIVES).await?;
+    let what = format!("the archive of conversation {}", conversation.id());
+    let answer: wire_door::ConversationArchiveAnswer = run(
+        &shared,
+        JobKind::ConversationArchive,
+        &what,
+        &ConversationArchiveJob { conversation },
+    )
+    .await?;
+    if let Some(failure) = answer.failure {
+        return Err(door_failed(&what, &failure, &[]));
+    }
+    Ok(ConversationArchiveAnswer {
+        already: answer.already,
+    })
+}
+
+fn conversation_word(kind: ConversationKind) -> &'static str {
+    match kind {
+        ConversationKind::Task => "thread",
+        ConversationKind::Interview | ConversationKind::Topic => "interview thread",
+        ConversationKind::Assistant => "thread under #assistant",
+    }
+}
+
+async fn place(shared: &Shared, request: &PostRequest) -> Result<Place, Error> {
+    match request.to {
+        PostTo::Coordinator | PostTo::Assistant => {
+            if request.task.is_some() {
+                return Err(refused("a post to a channel names no task"));
+            }
+            let (channel, named) = if request.to == PostTo::Coordinator {
+                (DoorChannel::Coordinator, "#coordinator")
+            } else {
+                (DoorChannel::Assistant, "#assistant")
+            };
+            Ok(Place {
+                task: TaskId::team(),
+                door: DoorPlace::Channel(channel),
+                target: channel.name().to_owned(),
+                kind: None,
+                conversation: None,
+                named: named.to_owned(),
+            })
+        }
+        PostTo::Task | PostTo::Interview => {
+            let task = task_of(request.task.as_deref())?;
+            let known = conversations(shared, &task).await?;
+            let (conversation, kind, missing) = if request.to == PostTo::Task {
+                (
+                    known.and_then(|known| known.conversation),
+                    "task",
+                    format!(
+                        "{task} has no Discord thread in the ledger; team conversation open {task} opens one"
+                    ),
+                )
+            } else {
+                (
+                    known.and_then(|known| known.interview),
+                    "interview",
+                    format!(
+                        "{task} has no interview thread in the ledger; team conversation open {task} --interview opens one"
+                    ),
+                )
+            };
+            let conversation = conversation.ok_or_else(|| refused(&missing))?;
+            let named = if kind == "task" {
+                format!("{task}'s thread")
+            } else {
+                format!("{task}'s interview thread")
+            };
+            Ok(Place {
+                target: conversation.id().to_owned(),
+                door: DoorPlace::Conversation(conversation.clone()),
+                kind: Some(kind),
+                conversation: Some(conversation),
+                named,
+                task,
+            })
+        }
+    }
+}
+
+pub(crate) fn attachment(path: &Path) -> Result<DoorAttachment, Error> {
+    let shown = path.display();
+    let metadata = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .ok_or_else(|| refused(&format!("no image to attach: {shown}")))?;
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if name.chars().any(char::is_control) {
+        return Err(refused(&format!(
+            "cannot attach {shown}: its name holds a control character"
+        )));
+    }
+    let size = metadata.len();
+    if size == 0 {
+        return Err(refused(&format!("cannot attach {shown}: it is empty")));
+    }
+    if size > MAX_FILE {
+        return Err(refused(&format!(
+            "cannot attach {shown}: {size} bytes is over Discord's {MAX_FILE} on one file"
+        )));
+    }
+    Ok(DoorAttachment {
+        path: path.to_path_buf(),
+        name,
+    })
+}
+
+fn task_of(task: Option<&str>) -> Result<TaskId, Error> {
+    let task = task.ok_or_else(|| refused("the post names its task"))?;
+    let parsed = TaskId::new(task)?;
+    if parsed.is_team() {
+        return Err(refused(&format!("{task} names no task")));
+    }
+    Ok(parsed)
+}
+
+fn refused(why: &str) -> Error {
+    Error::refused(Reason::PostRefused(why.to_owned()))
+}
+
+fn conversation_refused(why: &str) -> Error {
+    Error::refused(Reason::ConversationRefused(why.to_owned()))
+}
+
+pub(crate) async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> Result<(), Error> {
+    let platform = Arc::clone(&shared.platform);
+    let refusal =
+        tokio::task::spawn_blocking(move || fence::lease_refusal(platform.as_ref(), does))
+            .await
+            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+    refusal.map_or(Ok(()), |reason| Err(Error::refused(reason)))
+}
+
+async fn post_checks(
+    shared: &Arc<Shared>,
+    task: &TaskId,
+    file: &Path,
+    attach: &[PathBuf],
+) -> Result<(), Error> {
+    let mut arguments: Vec<OsString> = vec![
+        task.as_str().into(),
+        "--file".into(),
+        file.as_os_str().to_owned(),
+    ];
+    for image in attach {
+        arguments.extend(["--attach".into(), image.as_os_str().to_owned()]);
+    }
+    let shown = format!("{POST_CHECKS} {task}");
+    let said = bounded(shared, POST_CHECKS, arguments, (shown, CHECKS_LIMIT)).await?;
+    match said {
+        Ok(_) => Ok(()),
+        Err(said) => Err(refused(&said)),
+    }
+}
+
+pub(crate) async fn bounded(
+    shared: &Arc<Shared>,
+    program: &str,
+    arguments: Vec<OsString>,
+    (shown, limit): (String, Duration),
+) -> Result<Result<String, String>, Error> {
+    let home = shared.platform.team_home()?;
+    let mut spec = ProcessSpec::new(shared.code.join(program)).args(arguments);
+    spec.environment = vec![("TEAM_HOME".into(), home.into_os_string())];
+    spec.unset_environment = vec!["AGENT_TEAM_ROLE".into(), "AGENT_TEAM_TASK".into()];
+    spec.stdin = Stdio::Null;
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let running = Arc::clone(&shared.platform);
+    let finished = tokio::task::spawn_blocking(move || {
+        let child = running.spawn(&spec)?;
+        running.finish(child, Some(limit))
+    })
+    .await
+    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+    match finished.status {
+        None => Err(Error::unavailable(Reason::CommandTimedOut {
+            command: shown,
+            limit,
+        })),
+        Some(status) if status.success() => Ok(Ok(finished.stdout)),
+        Some(status) => {
+            let said = finished.stderr.trim();
+            Ok(Err(if said.is_empty() {
+                status.code().map_or_else(
+                    || format!("{program} was ended by a signal and said nothing"),
+                    |code| format!("{program} exited {code} and said nothing"),
+                )
+            } else {
+                said.to_owned()
+            }))
+        }
+    }
+}
+
+async fn scan(
+    shared: &Arc<Shared>,
+    what: &str,
+    task: Option<&TaskId>,
+    file: &Path,
+    names: &[String],
+) -> Result<(), Error> {
+    let staged = if names.is_empty() {
+        None
+    } else {
+        let mut listed = names.join("\n");
+        listed.push('\n');
+        Some(Staged::write(shared, listed.as_bytes())?)
+    };
+    let mut files = vec![file];
+    if let Some(staged) = &staged {
+        files.push(&staged.path);
+    }
+    scan_files(shared, what, task, &files).await
+}
+
+pub(crate) async fn scan_files(
+    shared: &Arc<Shared>,
+    what: &str,
+    task: Option<&TaskId>,
+    files: &[&Path],
+) -> Result<(), Error> {
+    let mut arguments: Vec<OsString> = vec!["--what".into(), what.into()];
+    if let Some(task) = task {
+        arguments.extend(["--task".into(), task.as_str().into()]);
+    }
+    for file in files {
+        arguments.extend(["--file".into(), file.as_os_str().to_owned()]);
+    }
+    let shown = format!("{SCANNER} --what {what}");
+    match bounded(shared, SCANNER, arguments, (shown, SCAN_LIMIT)).await? {
+        Ok(_) => Ok(()),
+        Err(said) => Err(refused(&said)),
+    }
+}
+
+pub(crate) async fn run<J: Serialize, A: DeserializeOwned>(
+    shared: &Shared,
+    kind: JobKind,
+    what: &str,
+    job: &J,
+) -> Result<A, Error> {
+    run_within(shared, kind, what, job, DEADLINE).await
+}
+
+pub(crate) async fn run_within<J: Serialize, A: DeserializeOwned>(
+    shared: &Shared,
+    kind: JobKind,
+    what: &str,
+    job: &J,
+    wait: Duration,
+) -> Result<A, Error> {
+    let fields = match serde_json::to_value(job) {
+        Ok(Value::Object(fields)) => fields,
+        Ok(_) | Err(_) => {
+            return Err(Error::bug(Reason::RuntimeFailed(format!(
+                "{what}'s door job did not serialize as an object"
+            ))));
+        }
+    };
+    let result = shared
+        .doors
+        .run(doors::Request {
+            door: DoorKind::Discord,
+            kind,
+            what: what.to_owned(),
+            fields,
+            wait,
+        })
+        .await?;
+    serde_json::from_value(Value::Object(result.0)).map_err(|error| {
+        Error::bug(Reason::RuntimeFailed(format!(
+            "door-discord's answer to {what} does not read: {error}"
+        )))
+    })
+}
+
+pub async fn conversations(
+    shared: &Shared,
+    task: &TaskId,
+) -> Result<Option<TaskConversations>, Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    shared
+        .jobs
+        .send(Job::Conversations {
+            task: task.as_str().to_owned(),
+            reply,
+        })
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
+}
+
+pub(crate) async fn append_one(shared: &Shared, event: String) -> Result<(), Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let request = Request {
+        writer: WRITER.to_owned(),
+        event,
+        wait: Some(APPEND_WAIT),
+        key: None,
+    };
+    shared
+        .jobs
+        .send(Job::Append(request, None, reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?.map(|_| ())
+}
+
+pub(crate) async fn append_all(
+    shared: &Shared,
+    events: Vec<String>,
+    key: &str,
+) -> Result<Batched, Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let batch = Batch {
+        writer: WRITER.to_owned(),
+        events,
+        wait: Some(APPEND_WAIT),
+        key: Some(key.to_owned()),
+    };
+    shared
+        .jobs
+        .send(Job::AppendAll(batch, reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
+}
+
+pub(crate) fn now() -> String {
+    format!("{:.0}", SystemClock.now())
+}
+
+pub(crate) fn random_hex() -> Result<String, Error> {
+    let mut bytes = [0_u8; 4];
+    getrandom::fill(&mut bytes).map_err(|error| {
+        Error::unavailable(Reason::RuntimeFailed(format!(
+            "no random bytes for a post's id: {error}"
+        )))
+    })?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+pub(crate) struct Staged {
+    pub(crate) path: PathBuf,
+}
+
+impl Staged {
+    pub(crate) fn write(shared: &Shared, bytes: &[u8]) -> Result<Staged, Error> {
+        let path = shared.platform.temp_dir().join(format!(
+            "teamd-scan.{}.{}",
+            std::process::id(),
+            random_hex()?
+        ));
+        std::fs::write(&path, bytes).map_err(|error| {
+            Error::unavailable(Reason::RuntimeFailed(format!(
+                "cannot stage the text to scan at {}: {error}",
+                path.display()
+            )))
+        })?;
+        Ok(Staged { path })
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _gone = std::fs::remove_file(&self.path);
+    }
+}

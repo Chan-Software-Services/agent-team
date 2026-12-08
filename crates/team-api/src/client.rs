@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use http_body_util::{BodyExt, Full};
-use hyper::body::Bytes;
-use hyper::{Request, StatusCode, header};
+use hyper::body::{Bytes, Incoming};
+use hyper::{Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -12,28 +12,66 @@ use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
 use team_model::report::{Report, Verdict};
 use tokio::runtime::Runtime;
+use tokio::task::JoinHandle;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest, LeaseAnswer,
-    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, ReportShowAnswer,
-    SessionsAnswer, Status, UptakeAnswer, UptakeQuery, canonical_home, socket_path,
+    AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer, AskRequest,
+    ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
+    UptakeQuery, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const REPORT_WAIT: Duration = Duration::from_secs(150);
+const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
+const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
+const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
+const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
-#[derive(Debug)]
 pub struct Client {
     runtime: Runtime,
     socket: PathBuf,
     hello: Hello,
+    token: Option<String>,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let token = if self.token.is_some() {
+            "Some(..)"
+        } else {
+            "None"
+        };
+        formatter
+            .debug_struct("Client")
+            .field("runtime", &self.runtime)
+            .field("socket", &self.socket)
+            .field("hello", &self.hello)
+            .field("token", &format_args!("{token}"))
+            .finish()
+    }
 }
 
 impl Client {
     pub fn connect(runtime_dir: &Path, home: &Path) -> Result<Client, Error> {
+        Client::connect_with(runtime_dir, home, None)
+    }
+
+    pub fn connect_as_door(runtime_dir: &Path, home: &Path, token: &str) -> Result<Client, Error> {
+        Client::connect_with(runtime_dir, home, Some(token.to_owned()))
+    }
+
+    fn connect_with(
+        runtime_dir: &Path,
+        home: &Path,
+        token: Option<String>,
+    ) -> Result<Client, Error> {
         let canonical = canonical_home(home)?;
         let socket = socket_path(runtime_dir, home)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -41,7 +79,13 @@ impl Client {
             .build()
             .map_err(|cause| unreachable(&socket, &cause.to_string()))?;
         let hello: Hello = runtime
-            .block_on(exchange(&socket, &Target::Hello, None, ANSWER_WAIT))
+            .block_on(exchange(
+                &socket,
+                token.as_deref(),
+                &Target::Hello,
+                None,
+                ANSWER_WAIT,
+            ))
             .map_err(|failure| failure.into_error(&socket, home))?;
         if hello.team_home != canonical {
             return Err(Error::unavailable(Reason::TeamdServesOtherHome {
@@ -54,6 +98,7 @@ impl Client {
             runtime,
             socket,
             hello,
+            token,
         })
     }
 
@@ -140,6 +185,108 @@ impl Client {
         )
     }
 
+    pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, Error> {
+        self.call(&Target::Post, Some(body(request, &self.socket)?), POST_WAIT)
+    }
+
+    pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {
+        self.call(&Target::Ask, Some(body(request, &self.socket)?), ASK_WAIT)
+    }
+
+    pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, Error> {
+        self.call(
+            &Target::AnswerAsk,
+            Some(body(request, &self.socket)?),
+            ANSWER_ASK_WAIT,
+        )
+    }
+
+    pub fn read_word(&self, request: &ReadWordRequest) -> Result<ReadWordAnswer, Error> {
+        self.call(
+            &Target::ReadWord,
+            Some(body(request, &self.socket)?),
+            WORD_WAIT,
+        )
+    }
+
+    pub fn log_word(&self, request: &LogWordRequest) -> Result<LogWordAnswer, Error> {
+        self.call(
+            &Target::LogWord,
+            Some(body(request, &self.socket)?),
+            WORD_WAIT,
+        )
+    }
+
+    pub fn conversation_open(
+        &self,
+        request: &ConversationOpenRequest,
+    ) -> Result<ConversationOpenAnswer, Error> {
+        self.call(
+            &Target::ConversationOpen,
+            Some(body(request, &self.socket)?),
+            POST_WAIT,
+        )
+    }
+
+    pub fn conversation_archive(
+        &self,
+        request: &ConversationArchiveRequest,
+    ) -> Result<ConversationArchiveAnswer, Error> {
+        self.call(
+            &Target::ConversationArchive,
+            Some(body(request, &self.socket)?),
+            POST_WAIT,
+        )
+    }
+
+    pub fn door_result(&self, id: &str, result: &DoorJobResult) -> Result<DoorResultAnswer, Error> {
+        let target = Target::DoorResult { id: id.to_owned() };
+        self.call(&target, Some(body(result, &self.socket)?), ANSWER_WAIT)
+    }
+
+    pub fn events(&self, after: Option<u64>) -> Result<Events, Error> {
+        self.runtime
+            .block_on(async {
+                tokio::time::timeout(
+                    ANSWER_WAIT,
+                    Events::open(&self.socket, self.token.as_deref(), after),
+                )
+                .await
+            })
+            .unwrap_or_else(|_elapsed| Err(no_answer(ANSWER_WAIT)))
+            .map_err(|failure| failure.into_error(&self.socket, &self.hello.team_home))
+    }
+
+    pub fn next_frame(
+        &self,
+        events: &mut Events,
+        wait: Duration,
+    ) -> Result<Option<StreamFrame>, Error> {
+        match self.next_within(events, wait)? {
+            Next::Frame(frame) => Ok(Some(frame)),
+            Next::Ended => Ok(None),
+            Next::Quiet => Err(unreachable(
+                &self.socket,
+                &format!(
+                    "the event stream sent no frame within {} seconds",
+                    wait.as_secs()
+                ),
+            )),
+        }
+    }
+
+    pub fn next_within(&self, events: &mut Events, wait: Duration) -> Result<Next, Error> {
+        match self
+            .runtime
+            .block_on(async { tokio::time::timeout(wait, events.next()).await })
+        {
+            Err(_elapsed) => Ok(Next::Quiet),
+            Ok(Ok(Some(frame))) => Ok(Next::Frame(frame)),
+            Ok(Ok(None)) => Ok(Next::Ended),
+            Ok(Err(failure)) => Err(failure.into_error(&self.socket, &self.hello.team_home)),
+        }
+    }
+
     fn call<T: DeserializeOwned>(
         &self,
         target: &Target,
@@ -147,8 +294,79 @@ impl Client {
         wait: Duration,
     ) -> Result<T, Error> {
         self.runtime
-            .block_on(exchange(&self.socket, target, body, wait))
+            .block_on(exchange(
+                &self.socket,
+                self.token.as_deref(),
+                target,
+                body,
+                wait,
+            ))
             .map_err(|failure| failure.into_error(&self.socket, &self.hello.team_home))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    Frame(StreamFrame),
+    Ended,
+    Quiet,
+}
+
+#[derive(Debug)]
+pub struct Events {
+    body: Incoming,
+    driver: JoinHandle<()>,
+    buffer: String,
+}
+
+impl Events {
+    async fn open(
+        socket: &Path,
+        token: Option<&str>,
+        after: Option<u64>,
+    ) -> Result<Events, Failure> {
+        let path = match after {
+            Some(after) => format!("{}?after={after}", Target::Events.path()),
+            None => Target::Events.path(),
+        };
+        let (response, driver) = send(socket, token, hyper::Method::GET, &path, None).await?;
+        let status = response.status();
+        if !status.is_success() {
+            let bytes = collect(response).await;
+            driver.abort();
+            return Err(refusal(status, &bytes?));
+        }
+        Ok(Events {
+            body: response.into_body(),
+            driver,
+            buffer: String::new(),
+        })
+    }
+
+    async fn next(&mut self) -> Result<Option<StreamFrame>, Failure> {
+        loop {
+            while let Some(end) = self.buffer.find("\n\n") {
+                let block: String = self.buffer.drain(..end + 2).collect();
+                if let Some(frame) = StreamFrame::from_sse(&block) {
+                    return frame.map(Some).map_err(Failure::Unreadable);
+                }
+            }
+            match self.body.frame().await {
+                None => return Ok(None),
+                Some(Err(cause)) => return Err(Failure::Unreachable(cause.to_string())),
+                Some(Ok(frame)) => {
+                    if let Ok(data) = frame.into_data() {
+                        self.buffer.push_str(&String::from_utf8_lossy(&data));
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Events {
+    fn drop(&mut self) {
+        self.driver.abort();
     }
 }
 
@@ -191,24 +409,45 @@ fn body(request: &impl Serialize, socket: &Path) -> Result<Vec<u8>, Error> {
 
 async fn exchange<T: DeserializeOwned>(
     socket: &Path,
+    token: Option<&str>,
     target: &Target,
     body: Option<Vec<u8>>,
     wait: Duration,
 ) -> Result<T, Failure> {
-    match tokio::time::timeout(wait, round_trip(socket, target, body)).await {
+    match tokio::time::timeout(wait, round_trip(socket, token, target, body)).await {
         Ok(answer) => read(answer?),
-        Err(_elapsed) => Err(Failure::Unreachable(format!(
-            "no answer within {} seconds",
-            wait.as_secs()
-        ))),
+        Err(_elapsed) => Err(no_answer(wait)),
     }
+}
+
+fn no_answer(wait: Duration) -> Failure {
+    Failure::Unreachable(format!("no answer within {} seconds", wait.as_secs()))
 }
 
 async fn round_trip(
     socket: &Path,
+    token: Option<&str>,
     target: &Target,
     body: Option<Vec<u8>>,
 ) -> Result<(StatusCode, Bytes), Failure> {
+    let method = match target.method() {
+        Method::Get => hyper::Method::GET,
+        Method::Post => hyper::Method::POST,
+    };
+    let (response, driver) = send(socket, token, method, &target.path(), body).await?;
+    let status = response.status();
+    let bytes = collect(response).await;
+    driver.abort();
+    Ok((status, bytes?))
+}
+
+async fn send(
+    socket: &Path,
+    token: Option<&str>,
+    method: hyper::Method,
+    path: &str,
+    body: Option<Vec<u8>>,
+) -> Result<(Response<Incoming>, JoinHandle<()>), Failure> {
     let stream = tokio::net::UnixStream::connect(socket)
         .await
         .map_err(|cause| {
@@ -224,31 +463,34 @@ async fn round_trip(
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|cause| Failure::Unreachable(cause.to_string()))?;
-    let driver = tokio::spawn(connection);
-    let method = match target.method() {
-        Method::Get => hyper::Method::GET,
-        Method::Post => hyper::Method::POST,
-    };
-    let request = Request::builder()
+    let driver = tokio::spawn(async move {
+        let _ended = connection.await;
+    });
+    let mut request = Request::builder()
         .method(method)
-        .uri(target.path())
+        .uri(path)
         .header(header::HOST, "teamd")
-        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let request = request
         .body(Full::new(Bytes::from(body.unwrap_or_default())))
         .map_err(|cause| Failure::Unreachable(cause.to_string()))?;
-    let response = sender
-        .send_request(request)
-        .await
-        .map_err(|cause| Failure::Unreachable(cause.to_string()))?;
-    let status = response.status();
-    let bytes = response
+    let response = sender.send_request(request).await.map_err(|cause| {
+        driver.abort();
+        Failure::Unreachable(cause.to_string())
+    })?;
+    Ok((response, driver))
+}
+
+async fn collect(response: Response<Incoming>) -> Result<Bytes, Failure> {
+    Ok(response
         .into_body()
         .collect()
         .await
         .map_err(|cause| Failure::Unreachable(cause.to_string()))?
-        .to_bytes();
-    driver.abort();
-    Ok((status, bytes))
+        .to_bytes())
 }
 
 fn read<T: DeserializeOwned>((status, bytes): (StatusCode, Bytes)) -> Result<T, Failure> {
@@ -256,11 +498,15 @@ fn read<T: DeserializeOwned>((status, bytes): (StatusCode, Bytes)) -> Result<T, 
         return serde_json::from_slice(&bytes)
             .map_err(|cause| Failure::Unreadable(format!("{} {cause}", status.as_u16())));
     }
-    match serde_json::from_slice::<ErrorEnvelope>(&bytes) {
-        Ok(envelope) => Err(Failure::Answered(envelope.into())),
-        Err(cause) => Err(Failure::Unreadable(format!(
+    Err(refusal(status, &bytes))
+}
+
+fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
+    match serde_json::from_slice::<ErrorEnvelope>(bytes) {
+        Ok(envelope) => Failure::Answered(envelope.into()),
+        Err(cause) => Failure::Unreadable(format!(
             "HTTP {} without an error envelope ({cause})",
             status.as_u16()
-        ))),
+        )),
     }
 }

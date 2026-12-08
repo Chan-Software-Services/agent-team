@@ -139,6 +139,9 @@ _Avoid_: interface seam
 A separate process on the API that renders asks and notices to Daniel, collects their words and carries conversation to a session; `door-discord` and `door-web` are two.
 _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 
+**Door job**:
+A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
+
 ### Design
 
 **Architecture review**:

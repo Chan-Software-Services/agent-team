@@ -1,8 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(@TEAM_CODE@/bin/team-post @TASK@ --thread interview --file *)",
-      "Bash(@TEAM_CODE@/bin/team-post @TASK@ --thread interview --retract *)",
+      "Bash(@TEAM_CODE@/bin/team post --interview @TASK@ --file *)",
+      "Bash(@TEAM_CODE@/bin/team post --interview @TASK@ --retract *)",
       "Bash(@TEAM_CODE@/bin/team-thread wait @TASK@)",
       "Bash(@TEAM_CODE@/bin/team-thread wait @TASK@ --after *)",
       "Bash(@TEAM_CODE@/bin/team-tickets @TASK@ --check)",
@@ -10,12 +10,16 @@
       "Bash(@TEAM_CODE@/bin/team-ui @TASK@ --capture --note-file *)"
     ],
     "deny": [
-      "Bash(team-post --coordinator*)",
-      "Bash(team-post * --coordinator*)",
-      "Bash(team-post * --thread task*)",
-      "Bash(*/bin/team-post --coordinator*)",
-      "Bash(*/bin/team-post * --coordinator*)",
-      "Bash(*/bin/team-post * --thread task*)"
+      "Bash(team post --coordinator*)",
+      "Bash(team post * --coordinator*)",
+      "Bash(team post --assistant*)",
+      "Bash(team post * --assistant*)",
+      "Bash(team post T*)",
+      "Bash(*/bin/team post --coordinator*)",
+      "Bash(*/bin/team post * --coordinator*)",
+      "Bash(*/bin/team post --assistant*)",
+      "Bash(*/bin/team post * --assistant*)",
+      "Bash(*/bin/team post T*)"
     ]
   },
   "hooks": {

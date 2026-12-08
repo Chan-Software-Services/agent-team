@@ -1,0 +1,535 @@
+#![cfg(test)]
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use team_core::items;
+use team_core::replay::{self, Machine, Replay};
+use team_model::ids::{ItemId, TaskId, WordId};
+
+const T12_ASK: &str = "request/T12/plan/2026-12-07T10:00:00Z";
+const T12_REASK: &str = "request/T12/plan/2026-12-07T10:04:00Z";
+const NOTICE: &str = "notice/door-discord";
+const OWE: &str = "request/team/a0f3c9";
+
+const LEDGER: &[(&str, &[&str], &[&str])] = &[
+    (
+        r#"{"ts":"2026-12-07T10:00:00Z","task":"T12","event":"asked","id":"plan","text":"Approve?","message":{"door":"discord","id":"100"}}"#,
+        &["request/T12/plan/2026-12-07T10:00:00Z opened"],
+        &[],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:01:00Z","task":"T12","event":"item-surfaced","item":"request/T12/plan/2026-12-07T10:00:00Z","place":"conversation","messages":[{"door":"discord","id":"100"}]}"#,
+        &["request/T12/plan/2026-12-07T10:00:00Z surfaced"],
+        &[],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:02:00Z","task":"team","event":"item-opened","item":"notice/door-discord","kind":"notice","owes":"daniel","waits":"team","text":"the door is down"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z surfaced",
+            "notice/door-discord opened",
+        ],
+        &[],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:02:30Z","task":"team","event":"item-reminded","item":"notice/door-discord","message":{"door":"discord","id":"101"}}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z surfaced",
+            "notice/door-discord opened",
+        ],
+        &[],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:03:00Z","task":"T12","event":"answered","id":"plan","answer":"yes","message":{"door":"discord","id":"102"}}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+        ],
+        &["answered/T12/102 logged"],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:04:00Z","task":"T12","event":"asked","id":"plan","text":"Approve again?"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &["answered/T12/102 logged"],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:05:00Z","task":"T12","event":"merge-approved","url":"https://github.com/o/r/pull/1","message":{"door":"discord","id":"103"}}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &["answered/T12/102 logged", "merge-approved/T12/103 logged"],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:05:30Z","task":"T12","event":"merge-approved","url":"https://github.com/o/r/pull/2","message":"103"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &["answered/T12/102 logged", "merge-approved/T12/103 logged"],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:06:00Z","task":"T12","event":"plan-approved","by":"coordinator"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &["answered/T12/102 logged", "merge-approved/T12/103 logged"],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:07:00Z","task":"T12","event":"plan-approved","by":"Daniel","ask":"plan","message":{"door":"discord","id":"104"}}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 logged",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:08:00Z","task":"T12","event":"word-deferred","word":"merge-approved/T12/103","reason":"door-discord is not connected"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 deferred",
+            "plan-approved/T12/104 logged",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:09:00Z","task":"T12","event":"word-confirmed","word":"merge-approved/T12/103"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 logged",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:10:00Z","task":"T12","event":"word-voided","word":"plan-approved/T12/104","reason":"edited"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:11:00Z","task":"T12","event":"word-confirmed","word":"plan-approved/T12/104"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord opened",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:12:00Z","task":"team","event":"item-closed","item":"notice/door-discord","reason":"ended"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord closed",
+            "request/T12/plan/2026-12-07T10:04:00Z opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:13:00Z","task":"T12","event":"item-expired","item":"request/T12/plan/2026-12-07T10:04:00Z"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord closed",
+            "request/T12/plan/2026-12-07T10:04:00Z expired",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:14:00Z","task":"team","event":"item-opened","item":"request/team/a0f3c9","kind":"request","owes":"coordinator","waits":"daniel","text":"the retro's date"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord closed",
+            "request/T12/plan/2026-12-07T10:04:00Z expired",
+            "request/team/a0f3c9 opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:15:00Z","task":"T12","event":"resumed","id":"held-1","message":"105"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord closed",
+            "request/T12/plan/2026-12-07T10:04:00Z expired",
+            "request/team/a0f3c9 opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+            "resumed/T12/105 logged",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:16:00Z","task":"T12","event":"answered","id":"nothing","answer":"no"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord closed",
+            "request/T12/plan/2026-12-07T10:04:00Z expired",
+            "request/team/a0f3c9 opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+            "resumed/T12/105 logged",
+        ],
+    ),
+    (
+        r#"{"ts":"2026-12-07T10:17:00Z","task":"team","event":"item-answered-by-nobody"}"#,
+        &[
+            "request/T12/plan/2026-12-07T10:00:00Z answered",
+            "notice/door-discord closed",
+            "request/T12/plan/2026-12-07T10:04:00Z expired",
+            "request/team/a0f3c9 opened",
+        ],
+        &[
+            "answered/T12/102 logged",
+            "merge-approved/T12/103 logged",
+            "plan-approved/T12/104 voided",
+            "resumed/T12/105 logged",
+        ],
+    ),
+];
+
+fn items(replay: &Replay) -> Vec<String> {
+    replay
+        .items
+        .all()
+        .iter()
+        .map(|item| format!("{} {}", item.id, item.state.name()))
+        .collect()
+}
+
+fn words(replay: &Replay) -> Vec<String> {
+    replay
+        .words
+        .all()
+        .iter()
+        .map(|word| format!("{} {}", word.id, word.state.name()))
+        .collect()
+}
+
+fn ledger() -> String {
+    LEDGER
+        .iter()
+        .map(|(line, _, _)| format!("{line}\n"))
+        .collect()
+}
+
+#[test]
+fn the_replay_holds_each_items_and_words_state_after_each_line() {
+    let mut replay = Replay::empty();
+    for (number, (line, expected_items, expected_words)) in LEDGER.iter().enumerate() {
+        replay.fold_line(line.as_bytes()).expect("the line folds");
+        assert_eq!(
+            items(&replay),
+            *expected_items,
+            "items after line {}",
+            number + 1
+        );
+        assert_eq!(
+            words(&replay),
+            *expected_words,
+            "words after line {}",
+            number + 1
+        );
+    }
+    let whole = replay::replay(ledger().as_bytes()).expect("the whole ledger replays");
+    assert_eq!(items(&whole), items(&replay));
+    assert_eq!(words(&whole), words(&replay));
+}
+
+#[test]
+fn each_item_and_word_keeps_its_task_and_the_lines_that_opened_and_last_changed_it() {
+    let replay = replay::replay(ledger().as_bytes()).expect("the replay");
+    let item = |id: &str| {
+        let item = replay
+            .items
+            .get(&ItemId::new(id).expect("an item id"))
+            .expect("the item is held");
+        (item.task.to_string(), item.opened, item.changed)
+    };
+    assert_eq!(item(T12_ASK), ("T12".to_owned(), 1, 5));
+    assert_eq!(item(NOTICE), ("team".to_owned(), 3, 15));
+    assert_eq!(item(T12_REASK), ("T12".to_owned(), 6, 16));
+    assert_eq!(item(OWE), ("team".to_owned(), 17, 17));
+    let word = |id: &str| {
+        let word = replay
+            .words
+            .get(&WordId::new(id).expect("a word id"))
+            .expect("the word is held");
+        (word.task.to_string(), word.logged, word.changed)
+    };
+    assert_eq!(word("answered/T12/102"), ("T12".to_owned(), 5, 5));
+    assert_eq!(word("merge-approved/T12/103"), ("T12".to_owned(), 7, 12));
+    let first: String = LEDGER
+        .iter()
+        .take(8)
+        .map(|(line, _, _)| format!("{line}\n"))
+        .collect();
+    let before = replay::replay(first.as_bytes()).expect("the first eight lines");
+    let held = before
+        .words
+        .get(&WordId::new("merge-approved/T12/103").expect("a word id"))
+        .expect("the word is held");
+    assert_eq!((held.logged, held.changed), (7, 7));
+    assert_eq!(word("plan-approved/T12/104"), ("T12".to_owned(), 10, 13));
+    assert_eq!(word("resumed/T12/105"), ("T12".to_owned(), 18, 18));
+    assert!(
+        replay
+            .items
+            .get(&ItemId::new("notice/ci").expect("an item id"))
+            .is_none()
+    );
+}
+
+#[test]
+fn a_line_either_machine_refuses_is_reported_naming_the_machine_and_its_words() {
+    let replay = replay::replay(ledger().as_bytes()).expect("the replay");
+    let refused: Vec<(u64, Machine, Vec<String>)> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| matches!(bad.machine, Machine::Item | Machine::Word))
+        .map(|bad| (bad.line, bad.machine, bad.problems.clone()))
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            (
+                4,
+                Machine::Item,
+                vec![
+                    "item notice/door-discord was never surfaced, so it cannot be reminded"
+                        .to_owned()
+                ]
+            ),
+            (
+                14,
+                Machine::Word,
+                vec!["word plan-approved/T12/104 is void".to_owned()]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_append_after_the_start_steps_the_held_item_as_a_replay_from_the_start_does() {
+    let lines: Vec<&str> = LEDGER.iter().map(|(line, _, _)| *line).collect();
+    let (first, rest) = lines.split_at(9);
+    let mut replay =
+        replay::replay(format!("{}\n", first.join("\n")).as_bytes()).expect("the first part");
+    for line in rest {
+        replay
+            .fold_line(line.as_bytes())
+            .expect("a later line folds");
+    }
+    let whole = replay::replay(ledger().as_bytes()).expect("the whole ledger");
+    assert_eq!(items(&replay), items(&whole));
+    assert_eq!(words(&replay), words(&whole));
+}
+
+#[test]
+fn numbered_parts_read_a_reply_as_daniel_types_it() {
+    let table: &[(&str, u32, &[&str])] = &[
+        ("3 yes, 5 no", 3, &["yes"]),
+        ("3 yes\n5 no", 3, &["yes"]),
+        ("3 yes\r\n5 no", 3, &["yes"]),
+        ("#3 yes", 3, &["yes"]),
+        ("3. yes", 3, &["yes"]),
+        ("3) yes", 3, &["yes"]),
+        ("3: yes", 3, &["yes"]),
+        ("3 - yes", 3, &["yes"]),
+        ("- 3 yes", 3, &["yes"]),
+        ("* 3 yes", 3, &["yes"]),
+        ("3 yes, run it, 5 no", 3, &["yes, run it"]),
+        ("3 and 5 yes", 3, &["yes"]),
+        ("3 and 5 yes", 5, &["yes"]),
+        ("3 AND 5 yes", 5, &["yes"]),
+        ("3, 5: yes", 3, &["yes"]),
+        ("5 no; 3 & 4 yes", 3, &["yes"]),
+        ("3 yes\n3 and run it twice", 3, &["yes", "and run it twice"]),
+        ("approve 3 and 5", 5, &[""]),
+        ("approve 3 and 5", 3, &[]),
+        ("yes, 3 more questions first", 3, &["more questions first"]),
+        ("ok, 3 minutes", 3, &["minutes"]),
+        ("3, yes", 3, &[]),
+        ("yes", 3, &[]),
+        ("T7 yes", 3, &[]),
+        ("yes to 3", 3, &[]),
+        ("1-2 yes", 1, &[]),
+        ("2026 was busy", 2, &[]),
+        ("3yes", 3, &[]),
+        ("band 5 yes", 5, &[]),
+        ("0 yes", 0, &[]),
+        ("3 :yes", 3, &[":yes"]),
+    ];
+    for (reply, n, want) in table {
+        let mine: Vec<String> = items::numbered_parts(reply)
+            .into_iter()
+            .filter(|part| part.n == *n)
+            .map(|part| part.text)
+            .collect();
+        assert_eq!(mine, *want, "{reply:?} for {n}");
+    }
+    let named: Vec<u32> = items::numbered_parts("5 yes, 4 no, 5 again")
+        .into_iter()
+        .map(|part| part.n)
+        .collect();
+    assert_eq!(named, [5, 4, 5]);
+}
+
+#[test]
+fn and_text_joins_the_last_two_with_and_and_the_rest_with_commas() {
+    let text = |words: &[&str]| {
+        items::and_text(
+            &words
+                .iter()
+                .map(|word| (*word).to_owned())
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(text(&[]), "");
+    assert_eq!(text(&["1"]), "1");
+    assert_eq!(text(&["1", "2"]), "1 and 2");
+    assert_eq!(text(&["1", "2", "4"]), "1, 2 and 4");
+}
+
+#[test]
+fn a_question_is_its_files_text_trimmed_and_its_ping_line_is_its_first_or_the_ops_line() {
+    assert_eq!(
+        items::question_text("\n\n  Which port?  \nThe second line.\n\n"),
+        "Which port?  \nThe second line."
+    );
+    assert_eq!(items::question_text(" \n\t\n"), "");
+    assert_eq!(
+        items::first_line("Which port?  \nThe second line."),
+        "Which port?"
+    );
+    let task = TaskId::new("T7").expect("a task");
+    assert_eq!(
+        items::ops_line("Row 4 é holds\nmore", &task),
+        "An ops question of 18 characters, in T7's thread."
+    );
+    assert_eq!(
+        items::with_script("Run it?", Path::new("/w/run.sh"), "ab12"),
+        "Run it?\n\nScript: /w/run.sh\nsha256: ab12\nIt runs only on a reply in Discord with a line that starts with yes, or, by its number on the waiting list, \"<number> yes\"."
+    );
+}
+
+#[test]
+fn the_ping_mentions_each_of_daniels_ids_and_cuts_the_line_at_200_characters() {
+    let access = json!({"allowFrom": ["757", 758, "not-an-id", null]});
+    let mentions = items::mentions(&access);
+    assert_eq!(mentions, ["<@757>", "<@758>"]);
+    assert_eq!(
+        items::mentions(&json!({"allowFrom": "757"})),
+        Vec::<String>::new()
+    );
+    let task = TaskId::new("T7").expect("a task");
+    assert_eq!(
+        items::ping(&mentions, &task, "500", "Which port?"),
+        "<@757> <@758> T7 has a question for you in <#500>: Which port?"
+    );
+    let long = "é".repeat(201);
+    let cut = items::ping(&mentions, &task, "500", &long);
+    assert!(cut.ends_with(&format!("{}...", "é".repeat(197))), "{cut}");
+    let exact = "a".repeat(200);
+    assert!(items::ping(&mentions, &task, "500", &exact).ends_with(&format!(": {exact}")));
+}
+
+#[test]
+fn a_recorded_path_under_a_home_is_read_under_this_machines_home() {
+    assert_eq!(
+        items::local_path("/home/dan/w/1", "/Users/d/"),
+        "/Users/d/w/1"
+    );
+    assert_eq!(items::local_path("/Users/dan", "/home/d"), "/home/d");
+    assert_eq!(items::local_path("/srv/w", "/home/d"), "/srv/w");
+}
+
+#[test]
+fn the_open_worktrees_follow_adds_moves_and_returns() {
+    let events: Vec<Value> = [
+        json!({"task": "T7", "event": "opened", "project": "p", "branch": "b", "worktree": "/home/x/p/1"}),
+        json!({"task": "T7", "event": "worktree-added", "project": "q", "branch": "b", "worktree": "/home/x/q/1"}),
+        json!({"task": "T7", "event": "worktree-added", "project": "p", "branch": "b2", "worktree": "/home/x/p/2", "ticket": "03"}),
+        json!({"task": "T7", "event": "worktree-moved", "project": "q", "worktree": "/home/x/q/9", "from": "/home/x/q/1"}),
+        json!({"task": "T7", "event": "worktree-returned", "project": "p", "worktree": "/home/x/p/2", "ticket": "03"}),
+    ]
+    .into();
+    assert_eq!(
+        items::open_worktrees(&events, "/home/d"),
+        ["/home/d/p/1", "/home/d/q/9"]
+    );
+}
+
+#[test]
+fn an_asks_record_reads_its_ids_its_answers_and_its_old_untyped_waits() {
+    let events: Vec<Value> = [
+        json!({"ts": "2026-12-07T10:00:00Z", "task": "T7", "event": "opened", "path": "standard"}),
+        json!({"ts": "2026-12-07T10:00:01Z", "task": "T7", "event": "waiting", "reason": "ask port"}),
+        json!({"ts": "2026-12-07T10:00:02Z", "task": "T7", "event": "asked", "id": "port", "text": "Which?"}),
+        json!({"ts": "2026-12-07T10:00:03Z", "task": "T7", "event": "asked", "id": "login", "text": "Who?", "message": {"door": "discord", "id": "9"}}),
+        json!({"ts": "2026-12-07T10:00:04Z", "task": "T7", "event": "answered", "id": "port", "answer": "1", "message": {"door": "discord", "id": "11"}}),
+    ]
+    .into();
+    assert_eq!(items::asked_ids(&events), ["login", "port"]);
+    assert_eq!(
+        items::latest_asked(&events, "login").and_then(|asked| asked.get("message")),
+        Some(&json!({"door": "discord", "id": "9"}))
+    );
+    assert!(items::latest_asked(&events, "plan").is_none());
+    assert!(items::answered_from(&events, "port", "11"));
+    assert!(!items::answered_from(&events, "port", "12"));
+    assert!(!items::answered_from(&events, "login", "11"));
+    assert_eq!(items::old_waits(&events, "port"), ["waiting-1"]);
+    assert_eq!(items::old_waits(&events, "login"), Vec::<String>::new());
+    assert!(!items::is_topic(&events));
+    let topic = [json!({"task": "T8", "event": "opened", "path": "topic"})];
+    assert!(items::is_topic(&topic));
+}

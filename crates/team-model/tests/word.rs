@@ -1,0 +1,417 @@
+#![cfg(test)]
+
+use proptest::prelude::*;
+use serde_json::{Value, json};
+use team_model::error::{Class, Reason};
+use team_model::event::{Event, EventKind};
+use team_model::ids::{DoorRef, TaskId, Ts, WORD_KINDS, WordId};
+use team_model::word::{TABLE, WordInput, WordRefusal, WordState, Words, transition};
+
+fn froms() -> Vec<Option<WordState>> {
+    std::iter::once(None)
+        .chain(WordState::ALL.iter().copied().map(Some))
+        .collect()
+}
+
+fn id(text: &str) -> Result<WordId, String> {
+    WordId::new(text).map_err(|error| error.to_string())
+}
+
+fn event(task: &str, kind: &str, fields: &Value) -> Result<Event, String> {
+    Ok(Event {
+        ts: Ts::new("2026-12-07T10:00:00Z").map_err(|error| error.to_string())?,
+        task: TaskId::new(task).map_err(|error| error.to_string())?,
+        kind: EventKind::read(kind, fields).map_err(|error| error.to_string())?,
+    })
+}
+
+fn message(id: &str) -> Value {
+    json!({"door": "discord", "id": id})
+}
+
+#[test]
+fn the_table_has_one_row_for_each_state_and_input_and_names_every_state_input_and_refusal() {
+    assert_eq!(TABLE.len(), froms().len() * WordInput::ALL.len());
+    for from in froms() {
+        for input in WordInput::ALL {
+            let rows = TABLE
+                .iter()
+                .filter(|row| row.from == from && row.input == *input)
+                .count();
+            assert_eq!(rows, 1, "{from:?} {input:?}");
+        }
+    }
+    for state in WordState::ALL {
+        assert!(TABLE.iter().any(|row| row.to == Ok(*state)), "{state:?}");
+        assert_eq!(WordState::from_name(state.name()), Some(*state));
+    }
+    for refusal in WordRefusal::ALL {
+        assert!(
+            TABLE.iter().any(|row| row.to == Err(*refusal)),
+            "{refusal:?}"
+        );
+        assert_eq!(WordRefusal::from_name(refusal.name()), Some(*refusal));
+    }
+    for input in WordInput::ALL {
+        assert_eq!(WordInput::from_name(input.name()), Some(*input));
+    }
+}
+
+#[test]
+fn each_transition_of_the_word_machine_is_the_specs() {
+    let rows: Vec<String> = froms()
+        .into_iter()
+        .flat_map(|from| {
+            WordInput::ALL.iter().map(move |input| {
+                let to = match transition(from, *input) {
+                    Some(Ok(state)) => state.name(),
+                    Some(Err(refusal)) => refusal.name(),
+                    None => "none",
+                };
+                format!(
+                    "{} {} {to}",
+                    from.map_or("none", WordState::name),
+                    input.name()
+                )
+            })
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "none log logged",
+            "none defer never-logged",
+            "none confirm never-logged",
+            "none void never-logged",
+            "logged log logged",
+            "logged defer deferred",
+            "logged confirm not-deferred",
+            "logged void voided",
+            "deferred log deferred",
+            "deferred defer deferred-already",
+            "deferred confirm logged",
+            "deferred void voided",
+            "voided log logged-already",
+            "voided defer voided-already",
+            "voided confirm voided-already",
+            "voided void voided-already",
+        ]
+    );
+}
+
+#[test]
+fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), String> {
+    let word = id("merge-approved/T12/1562000000000000001")?;
+    let mut words = Words::new();
+    let refused = |outcome: Result<WordState, team_model::error::Error>| {
+        outcome
+            .err()
+            .map(|error| (error.class, error.reason.id().to_owned(), error.to_string()))
+    };
+    let said =
+        |reason: &str, words: &str| Some((Class::Refused, reason.to_owned(), words.to_owned()));
+    assert_eq!(
+        refused(words.step(&word, WordInput::Void)),
+        said(
+            "word_never_logged",
+            "word merge-approved/T12/1562000000000000001 was never logged"
+        )
+    );
+    assert_eq!(words.state(&word), None);
+    assert_eq!(words.step(&word, WordInput::Log), Ok(WordState::Logged));
+    assert_eq!(
+        refused(words.step(&word, WordInput::Confirm)),
+        said(
+            "word_not_deferred",
+            "word merge-approved/T12/1562000000000000001 is not deferred, so there is nothing to confirm"
+        )
+    );
+    assert_eq!(words.step(&word, WordInput::Defer), Ok(WordState::Deferred));
+    assert_eq!(
+        refused(words.step(&word, WordInput::Defer)),
+        said(
+            "word_deferred_already",
+            "word merge-approved/T12/1562000000000000001 is deferred already"
+        )
+    );
+    assert_eq!(words.step(&word, WordInput::Void), Ok(WordState::Voided));
+    assert_eq!(
+        refused(words.step(&word, WordInput::Log)),
+        said(
+            "word_logged_already",
+            "word merge-approved/T12/1562000000000000001 was logged already"
+        )
+    );
+    assert_eq!(
+        refused(words.step(&word, WordInput::Confirm)),
+        said(
+            "word_voided_already",
+            "word merge-approved/T12/1562000000000000001 is void"
+        )
+    );
+    assert_eq!(words.state(&word), Some(WordState::Voided));
+    Ok(())
+}
+
+#[test]
+fn a_word_id_takes_a_word_kind_a_task_or_team_and_a_message_id() -> Result<(), String> {
+    assert_eq!(
+        WORD_KINDS,
+        [
+            "answered",
+            "merge-approved",
+            "plan-approved",
+            "merge-default-restored",
+            "resumed",
+            "retro-schedule",
+            "architecture-schedule",
+            "proposal-approved",
+        ]
+    );
+    for kind in WORD_KINDS {
+        for task in ["T12", "team"] {
+            let text = format!("{kind}/{task}/1562000000000000001");
+            let word = id(&text)?;
+            assert_eq!(word.as_str(), text);
+            assert_eq!(word.kind(), *kind);
+            assert_eq!(
+                serde_json::from_value::<WordId>(json!(text)).map_err(|error| error.to_string())?,
+                word
+            );
+        }
+    }
+    let task = TaskId::new("T12").map_err(|error| error.to_string())?;
+    let source = DoorRef::discord("1562000000000000001").map_err(|error| error.to_string())?;
+    assert_eq!(
+        WordId::of("resumed", &task, &source).map_err(|error| error.to_string())?,
+        id("resumed/T12/1562000000000000001")?
+    );
+    for text in [
+        "",
+        "merge-approved",
+        "merge-approved/T12",
+        "held/T12/1",
+        "plan-approval-withdrawn/T12/1",
+        "merge-approved/T0/1",
+        "merge-approved/x/1",
+        "merge-approved/T12/",
+        "merge-approved/T12/12a",
+        "merge-approved/T12/1/2",
+    ] {
+        assert_eq!(
+            WordId::new(text).map_err(|error| (error.class, error.reason)),
+            Err((Class::Refused, Reason::InvalidWordId(text.to_owned()))),
+            "{text}"
+        );
+    }
+    assert_eq!(
+        WordId::new("held/T12/1").map_err(|error| error.to_string()),
+        Err("'held/T12/1' is not a word id, which looks like <the word's kind>/<task>/<its message id>".to_owned())
+    );
+    Ok(())
+}
+
+#[test]
+fn a_second_line_of_a_word_held_logs_nothing_new_and_leaves_its_state() -> Result<(), String> {
+    let approved = |pr: &str| {
+        event(
+            "T12",
+            "merge-approved",
+            &json!({"url": format!("https://github.com/a/b/pull/{pr}"), "message": message("12")}),
+        )
+    };
+    let word = id("merge-approved/T12/12")?;
+    let mut words = Words::new();
+    for pr in ["1", "2"] {
+        assert_eq!(words.apply(&approved(pr)?), Some(Ok(WordState::Logged)));
+    }
+    assert_eq!(words.step(&word, WordInput::Defer), Ok(WordState::Deferred));
+    assert_eq!(words.apply(&approved("3")?), Some(Ok(WordState::Deferred)));
+    assert_eq!(words.state(&word), Some(WordState::Deferred));
+    let other = id("merge-approved/T12/13")?;
+    let another = event(
+        "T12",
+        "merge-approved",
+        &json!({"url": "https://github.com/a/b/pull/4", "message": message("13")}),
+    )?;
+    assert_eq!(words.apply(&another), Some(Ok(WordState::Logged)));
+    assert_eq!(words.state(&word), Some(WordState::Deferred));
+    assert_eq!(words.step(&word, WordInput::Void), Ok(WordState::Voided));
+    let refused = words
+        .apply(&approved("5")?)
+        .and_then(Result::err)
+        .map(|error| error.reason.id().to_owned());
+    assert_eq!(refused.as_deref(), Some("word_logged_already"));
+    assert_eq!(words.state(&word), Some(WordState::Voided));
+    assert_eq!(words.state(&other), Some(WordState::Logged));
+    Ok(())
+}
+
+#[test]
+fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Result<(), String> {
+    let events = [
+        event(
+            "T12",
+            "answered",
+            &json!({"id": "plan", "answer": "yes", "message": message("11")}),
+        )?,
+        event(
+            "T12",
+            "answered",
+            &json!({"id": "q", "answer": "no message"}),
+        )?,
+        event(
+            "T12",
+            "merge-approved",
+            &json!({"url": "https://github.com/a/b/pull/1", "message": message("12")}),
+        )?,
+        event(
+            "T12",
+            "plan-approved",
+            &json!({"by": "Daniel", "ask": "plan", "message": message("13")}),
+        )?,
+        event("T12", "plan-approved", &json!({"by": "coordinator"}))?,
+        event(
+            "T12",
+            "merge-default-restored",
+            &json!({"scope": "agent-team", "message": message("14"), "channel": message("99")}),
+        )?,
+        event(
+            "T12",
+            "resumed",
+            &json!({"id": "held-1", "message": message("15")}),
+        )?,
+        event("T12", "resumed", &json!({"id": "paused-1"}))?,
+        event(
+            "team",
+            "retro-schedule",
+            &json!({"every_hours": 24, "message": message("16")}),
+        )?,
+        event(
+            "team",
+            "architecture-schedule",
+            &json!({"every_hours": 168, "message": message("17")}),
+        )?,
+        event(
+            "T12",
+            "held",
+            &json!({"reason": "wait", "message": message("18")}),
+        )?,
+        event(
+            "T12",
+            "plan-approval-withdrawn",
+            &json!({"message": message("19")}),
+        )?,
+        event(
+            "T12",
+            "word-deferred",
+            &json!({"word": "merge-approved/T12/12", "reason": "door-discord is down"}),
+        )?,
+        event(
+            "T12",
+            "word-confirmed",
+            &json!({"word": "merge-approved/T12/12"}),
+        )?,
+        event(
+            "T12",
+            "word-voided",
+            &json!({"word": "plan-approved/T12/13", "reason": "edited"}),
+        )?,
+        event(
+            "T12",
+            "word-deferred",
+            &json!({"word": "resumed/T12/15", "reason": "door-discord is down"}),
+        )?,
+        event("T12", "word-confirmed", &json!({"word": "answered/T12/11"}))?,
+        event(
+            "T12",
+            "word-voided",
+            &json!({"word": "answered/T12/99", "reason": "deleted"}),
+        )?,
+    ];
+    let words = Words::fold(&events);
+    assert_eq!(
+        words
+            .words()
+            .iter()
+            .map(|(word, state)| format!("{word} {}", state.name()))
+            .collect::<Vec<_>>(),
+        [
+            "answered/T12/11 logged",
+            "merge-approved/T12/12 logged",
+            "plan-approved/T12/13 voided",
+            "merge-default-restored/T12/14 logged",
+            "resumed/T12/15 deferred",
+            "retro-schedule/team/16 logged",
+            "architecture-schedule/team/17 logged",
+        ]
+    );
+    let mut stepped = Words::new();
+    let outcomes: Vec<Option<bool>> = events
+        .iter()
+        .map(|event| stepped.apply(event).map(|outcome| outcome.is_ok()))
+        .collect();
+    assert_eq!(stepped, words);
+    assert_eq!(
+        outcomes,
+        [
+            Some(true),
+            None,
+            Some(true),
+            Some(true),
+            None,
+            Some(true),
+            Some(true),
+            None,
+            Some(true),
+            Some(true),
+            None,
+            None,
+            Some(true),
+            Some(true),
+            Some(true),
+            Some(true),
+            Some(false),
+            Some(false),
+        ]
+    );
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn the_machine_moves_only_along_its_table(
+        steps in prop::collection::vec((0..3usize, 0..4usize), 0..80),
+    ) {
+        let keys: Vec<WordId> = [
+            "merge-approved/T1/1",
+            "answered/T1/2",
+            "retro-schedule/team/3",
+        ]
+        .into_iter()
+        .filter_map(|text| WordId::new(text).ok())
+        .collect();
+        prop_assert_eq!(keys.len(), 3);
+        let mut words = Words::new();
+        let mut model: Vec<Option<WordState>> = vec![None; keys.len()];
+        for (which, input) in steps {
+            let input = WordInput::ALL[input];
+            let row = TABLE.iter().find(|row| row.from == model[which] && row.input == input);
+            prop_assert!(row.is_some());
+            let outcome = words.step(&keys[which], input);
+            match row.map(|row| row.to) {
+                Some(Ok(state)) => {
+                    prop_assert_eq!(outcome, Ok(state));
+                    model[which] = Some(state);
+                }
+                Some(Err(refusal)) => {
+                    prop_assert_eq!(outcome, Err(refusal.error(&keys[which])));
+                }
+                None => prop_assert!(false),
+            }
+            for (known, state) in keys.iter().zip(&model) {
+                prop_assert_eq!(words.state(known), *state);
+            }
+        }
+    }
+}

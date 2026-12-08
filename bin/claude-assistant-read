@@ -261,10 +261,10 @@ if [[ -n $load_check ]]; then
   # The load check's request, as T0's ops launch's: in #coordinator alone, since T0 has no thread.
   [[ $channel == "$COORDINATOR_CHANNEL" ]] ||
     die "the load check's request links a message in channel $channel, not #coordinator ($COORDINATOR_CHANNEL): the read session's load check runs on Daniel's message there"
-  place="#coordinator $channel" limit="a load check's request" what="the load check's request"
+  place="#coordinator $channel" limit="a load check's request" word_kind=load-check
 else
   place=$(assistant_place "$channel" 2>"$scratch/error") || die "$(<"$scratch/error")"
-  limit="a read" what="the read request"
+  limit="a read" word_kind=production-read
 fi
 
 # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
@@ -290,7 +290,7 @@ else
   fi
   [[ -z $used ]] || die "Discord message $message started a read already $used: each read needs a new message of Daniel's"
 fi
-daniel_message "$message" "$what" "$place" >/dev/null 2>"$scratch/error" || die "$(<"$scratch/error")"
+daniel_message "$message" "$word_kind" "" "$place" >/dev/null 2>"$scratch/error" || die "$(<"$scratch/error")"
 
 # The question, or the load check's prompt: text the prompt carries as it is, so no control
 # character but tab, newline and carriage return, valid UTF-8, and no address at a public provider.

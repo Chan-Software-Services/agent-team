@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use serde_json::{Value, json};
-use team_model::contract::{CONTRACT, FieldType};
+use team_model::contract::{CONTRACT, FieldType, TEAMD_KINDS};
 use team_model::rename::{
     DOOR, FIELDS, GENERATED, KINDS, On, REFERENCES, Shape, VERSION, new_kind, upcast_jq,
     version_1_names,
@@ -228,8 +228,9 @@ fn each_door_reference_is_an_id_of_the_contract_or_a_list_of_them() {
         );
         for kind in kinds {
             assert!(
-                VERSION_1["kinds"][old_kind(kind)].is_object(),
-                "{kind} is a kind of no version 1 name"
+                VERSION_1["kinds"][old_kind(kind)].is_object()
+                    || (reference.on == On::Every && TEAMD_KINDS.contains(&kind)),
+                "{kind} is a kind of no version 1 name, and no kind teamd writes at version 2"
             );
             let want = match reference.shape {
                 Shape::One => FieldType::Id,

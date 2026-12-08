@@ -2,7 +2,7 @@
 
 use team_model::authority::{Principal, SessionKind, Verb, authorize, verbs};
 use team_model::error::{Class, Error, Reason};
-use team_model::ids::TaskId;
+use team_model::ids::{DoorKind, TaskId};
 
 fn session(kind: SessionKind, role: &str) -> Principal {
     Principal::Session {
@@ -20,53 +20,68 @@ fn every_principal() -> Vec<Principal> {
         session(SessionKind::Conversation, "assistant"),
         session(SessionKind::Work, "builder"),
         Principal::DanielThroughDoor,
-        Principal::Door,
+        DISCORD,
     ]
 }
 
+const DISCORD: Principal = Principal::Door {
+    kind: DoorKind::Discord,
+};
+
+const READERS: &[Verb] = &[
+    Verb::Hello,
+    Verb::Status,
+    Verb::Sessions,
+    Verb::ReportShow,
+    Verb::Uptake,
+];
+
 #[test]
-fn each_principal_has_the_specs_verbs() {
-    let table: Vec<(Principal, &[Verb])> = every_principal()
-        .into_iter()
-        .map(|principal| {
-            let granted = verbs(&principal);
-            (principal, granted)
-        })
-        .collect();
+fn the_engine_holds_every_verb() {
+    assert_eq!(verbs(&Principal::Engine), Verb::ALL);
+}
+
+#[test]
+fn daniel_at_the_command_line_holds_every_verb() {
+    assert_eq!(verbs(&Principal::DanielAtCommandLine), Verb::ALL);
+}
+
+#[test]
+fn a_judgment_session_holds_the_readers() {
+    assert_eq!(verbs(&session(SessionKind::Judgment, "reviewer")), READERS);
+}
+
+#[test]
+fn a_conversation_session_holds_the_readers() {
     assert_eq!(
-        table,
-        vec![
-            (Principal::Engine, Verb::ALL),
-            (Principal::DanielAtCommandLine, Verb::ALL),
-            (
-                session(SessionKind::Judgment, "reviewer"),
-                &[
-                    Verb::Hello,
-                    Verb::Status,
-                    Verb::Sessions,
-                    Verb::ReportShow,
-                    Verb::Uptake,
-                ][..]
-            ),
-            (
-                session(SessionKind::Conversation, "assistant"),
-                &[
-                    Verb::Hello,
-                    Verb::Status,
-                    Verb::Sessions,
-                    Verb::ReportShow,
-                    Verb::Uptake,
-                ][..]
-            ),
-            (session(SessionKind::Work, "builder"), &[][..]),
-            (Principal::DanielThroughDoor, &[][..]),
-            (Principal::Door, &[][..]),
-        ]
+        verbs(&session(SessionKind::Conversation, "assistant")),
+        READERS
     );
 }
 
 #[test]
-fn the_verbs_are_steps_three_five_by_their_wire_names() {
+fn a_work_session_holds_post_alone() {
+    assert_eq!(
+        verbs(&session(SessionKind::Work, "builder")),
+        &[Verb::Post][..]
+    );
+}
+
+#[test]
+fn daniel_through_the_door_holds_no_verb() {
+    assert_eq!(verbs(&Principal::DanielThroughDoor), &[][..]);
+}
+
+#[test]
+fn a_door_holds_hello_events_and_door_result() {
+    assert_eq!(
+        verbs(&DISCORD),
+        &[Verb::Hello, Verb::Events, Verb::DoorResult][..]
+    );
+}
+
+#[test]
+fn the_verbs_are_steps_three_to_five_and_phase_twos_by_their_wire_names() {
     let names: Vec<&str> = Verb::ALL.iter().map(|verb| verb.name()).collect();
     assert_eq!(
         names,
@@ -84,6 +99,15 @@ fn the_verbs_are_steps_three_five_by_their_wire_names() {
             "lease_renew",
             "lease_release",
             "lease_anchor",
+            "events",
+            "door_result",
+            "post",
+            "conversation_open",
+            "conversation_archive",
+            "ask",
+            "answer_ask",
+            "read_word",
+            "log_word",
         ]
     );
 }
@@ -138,7 +162,7 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
             Verb::Append,
         ),
         (Principal::DanielThroughDoor, Verb::Status),
-        (Principal::Door, Verb::ReportShow),
+        (DISCORD, Verb::ReportShow),
         (session(SessionKind::Work, "builder"), Verb::Uptake),
     ]
     .into_iter()
@@ -166,7 +190,7 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
                 Class::Refused,
                 "a door acting for Daniel may not call status"
             ),
-            (Class::Refused, "a door may not call report_show"),
+            (Class::Refused, "door-discord may not call report_show"),
             (
                 Class::Refused,
                 "a builder's work session may not call uptake"
@@ -179,9 +203,9 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
 #[test]
 fn the_refusal_carries_the_principal_and_the_verb() {
     assert_eq!(
-        authorize(&Principal::Door, Verb::Append),
+        authorize(&DISCORD, Verb::Append),
         Err(Error::refused(Reason::VerbNotGranted {
-            principal: Principal::Door,
+            principal: DISCORD,
             verb: Verb::Append,
         }))
     );

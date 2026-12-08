@@ -306,6 +306,14 @@ fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park_
         );
         about[at] = Value::from(now.replace("only with message", "only with discord_message"));
     }
+    assert_eq!(
+        object.get("refusing_writers"),
+        Some(&json!(["team-log", "team-ui"]))
+    );
+    object.insert(
+        "refusing_writers".to_owned(),
+        json!(["team-answer", "team-log", "team-ui"]),
+    );
     if let Some(Value::Array(about)) = object.get_mut("about") {
         let before = about.len();
         about.retain(|line| line.as_str() != Some(TEAM_ABOUT));
@@ -1663,7 +1671,7 @@ fn an_asked_parks_by_itself_from_asked_parks_from_until_the_ask_is_answered() {
     assert_eq!(
         ledger.problems("resumed", json!({"id": "asked-1"})),
         [
-            "asked-1 is the wait on ask door-data, which ends when the ask is answered (team-answer), not with a resumed"
+            "asked-1 is the wait on ask door-data, which ends when the ask is answered (team answer), not with a resumed"
         ]
     );
     ledger.builder_launch("b3");
@@ -1773,7 +1781,7 @@ fn a_second_held_while_daniels_hold_stands_and_a_resumed_id_the_fold_would_not_e
     assert_eq!(
         ledger.problems("resumed", json!({"id": "waiting-1"})),
         [
-            "waiting-1 is the wait on ask door-data, which ends when the ask is answered (team-answer), not with a resumed"
+            "waiting-1 is the wait on ask door-data, which ends when the ask is answered (team answer), not with a resumed"
         ]
     );
     ledger.on(

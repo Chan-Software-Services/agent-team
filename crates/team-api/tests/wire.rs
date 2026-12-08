@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use team_api::wire::{
-    API_VERSION, ErrorBody, ErrorClass, ErrorEnvelope, exit_code, http_status, socket_path,
+    API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, StreamFrame,
+    exit_code, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, Reason};
@@ -399,6 +400,37 @@ fn an_uptake_query_names_its_tool_and_takes_optional_bounds() {
     );
 }
 
+fn door_job() -> DoorJob {
+    let mut fields = serde_json::Map::new();
+    fields.insert(
+        "message".to_owned(),
+        serde_json::json!({"door": "discord", "id": "1449318262117236839"}),
+    );
+    fields.insert(
+        "places".to_owned(),
+        serde_json::json!(["coordinator", 12_345_678_901_234_567_890_u64]),
+    );
+    DoorJob {
+        id: "job-0a1b2c3d-1".to_owned(),
+        kind: DoorJobKind::ReadSource,
+        deadline: "2026-12-07T10:00:30Z".to_owned(),
+        fields,
+    }
+}
+
+#[test]
+fn a_job_frame_is_the_specs_object_with_its_fields_between_kind_and_deadline() {
+    let frame = StreamFrame::Job { data: door_job() }.to_sse();
+    assert_eq!(
+        frame,
+        "event: job\ndata: {\"id\":\"job-0a1b2c3d-1\",\"kind\":\"read-source\",\"message\":{\"door\":\"discord\",\"id\":\"1449318262117236839\"},\"places\":[\"coordinator\",12345678901234567890],\"deadline\":\"2026-12-07T10:00:30Z\"}\n\n"
+    );
+    assert_eq!(
+        StreamFrame::from_sse(&frame),
+        Some(Ok(StreamFrame::Job { data: door_job() }))
+    );
+}
+
 #[test]
 fn an_uptake_answer_carries_the_specs_keys() {
     let answer = team_api::wire::UptakeAnswer {
@@ -450,4 +482,59 @@ fn an_uptake_answer_carries_the_specs_keys() {
         serde_json::from_value::<team_api::wire::UptakeAnswer>(value).expect("reads back"),
         answer
     );
+}
+
+#[test]
+fn a_ledger_frame_carries_its_line_number_as_its_id_and_reads_back() {
+    let line = serde_json::json!({"v": 2, "task": "T1", "event": "ran", "exit": 0});
+    let frame = StreamFrame::Ledger {
+        id: 7,
+        data: line.clone(),
+    };
+    let text = frame.to_sse();
+    assert_eq!(
+        text,
+        "event: ledger\nid: 7\ndata: {\"v\":2,\"task\":\"T1\",\"event\":\"ran\",\"exit\":0}\n\n"
+    );
+    assert_eq!(StreamFrame::from_sse(&text), Some(Ok(frame)));
+}
+
+#[test]
+fn a_comment_alone_is_no_frame_and_a_broken_frame_says_what_is_wrong() {
+    assert_eq!(StreamFrame::from_sse(": keep-alive\n\n"), None);
+    assert_eq!(
+        StreamFrame::from_sse("event: ledger\nid: seven\ndata: {}\n\n"),
+        Some(Err(
+            "a ledger frame's id Some(\"seven\") is not a line number".to_owned()
+        ))
+    );
+    assert_eq!(
+        StreamFrame::from_sse("event: tick\ndata: {}\n\n"),
+        Some(Err("the stream sent an unknown event \"tick\"".to_owned()))
+    );
+    let Some(Err(problem)) = StreamFrame::from_sse("event: job\ndata: {\"id\":\"j\"}\n\n") else {
+        panic!("a job without its kind is refused");
+    };
+    assert!(
+        problem.starts_with("a job frame's data is not a door job: missing field `kind`"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn each_door_job_kind_has_the_specs_wire_name() {
+    for (kind, name) in [
+        (DoorJobKind::ReadSource, "read-source"),
+        (DoorJobKind::Post, "post"),
+        (DoorJobKind::Edit, "edit"),
+        (DoorJobKind::Retract, "retract"),
+        (DoorJobKind::ConversationOpen, "conversation-open"),
+        (DoorJobKind::ConversationArchive, "conversation-archive"),
+    ] {
+        assert_eq!(kind.name(), name);
+        assert_eq!(
+            serde_json::to_value(kind).expect("a name"),
+            serde_json::Value::from(name)
+        );
+    }
 }

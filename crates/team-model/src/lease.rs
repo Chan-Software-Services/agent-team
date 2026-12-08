@@ -1594,6 +1594,21 @@ impl FenceInput<'_> {
         self.machine.unwrap_or(NO_NAME)
     }
 
+    #[must_use]
+    pub fn lease_refusal(&self, does: &str) -> Option<Reason> {
+        if let Some(fenced) = self.fenced {
+            return Some(Reason::LeaseRefusalFenced {
+                machine: self.name().to_owned(),
+                why: fence_reason(fenced),
+                does: does.to_owned(),
+            });
+        }
+        match self.lease_block(does) {
+            Err(Block::Refuse(reason)) => Some(reason),
+            Ok(()) | Err(Block::Unread(_)) => None,
+        }
+    }
+
     fn lease_block(&self, does: &str) -> Result<(), Block> {
         let machine = self.name();
         if let Some(homeless) = self.homeless {
@@ -1711,6 +1726,7 @@ pub const POSTS: &str = "posts nothing to Discord; the coordinator on the holder
 pub const ASSISTANT_POSTS: &str =
     "posts nothing to Discord; the assistant on the holder answers #assistant.";
 pub const ANSWERS: &str = "logs no answer; the coordinator on the holder takes Daniel's answers.";
+pub const WORDS: &str = "logs no word of Daniel's; the coordinator on the holder logs them.";
 pub const WAITS: &str =
     "waits on no interview; stop, since the coordinator on the holder takes the task on.";
 pub const ARCHIVES: &str = "archives no thread; the coordinator on the holder does.";

@@ -50,7 +50,7 @@
 #   checks passed (outcome passed or none), pending, failed, or unknown (any other end), and says
 #   "PR <url> has had no agent-review on its merge queue trial commit <short> for 10 minutes, since
 #   <time>: <reason>", then what that look said; with --task it posts that in the task's thread
-#   (team-post T<n> --file), a post that fails said on its own line, and logs trial-unmarked (url,
+#   (team post T<n> --file), a post that fails said on its own line, and logs trial-unmarked (url,
 #   head, trial, reason, since, checks), which team-sweep's trial-unmarked finding reads; while the
 #   checks it logged are pending or unknown, each later unmarked look of that trial commit looks
 #   again, with one read (team-ci-wait's grace 0), so a GitHub it cannot read holds that look no
@@ -287,8 +287,8 @@ unmarked() {
     [[ -n $task ]] || return 0
     printf '%s\n\n%s\n\n%s\n' "$text." "Its other checks: $(printf '%s\n' "${look_text#team-ci-wait: }" | sed 's/^ *//' | paste -sd ' ' -)" \
       "team-land tries again at each look, and logs each in ${look_log/#"$HOME"/\~}." >"$dir/alert"
-    TEAM_HOME=$TEAM_HOME "$bin/team-post" "$task" --file "$dir/alert" >/dev/null 2>"$dir/alert.stderr" ||
-      note "the post of that to the thread of $task failed: $(grep . "$dir/alert.stderr" | tail -n 1 || echo "team-post failed")"
+    TEAM_HOME=$TEAM_HOME "$bin/team" post "$task" --file "$dir/alert" >/dev/null 2>"$dir/alert.stderr" ||
+      note "the post of that to the thread of $task failed: $(grep . "$dir/alert.stderr" | tail -n 1 || echo "team post failed")"
     log_trial trial-unmarked "$1" "$look_checks"
   elif [[ -n $task && ${alerted[$1]} == @(pending|unknown) ]]; then
     # One read, so a GitHub that cannot be read holds the look no longer than its own interval.

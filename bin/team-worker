@@ -787,7 +787,9 @@ if [[ $role == ops ]]; then
     used=$(awk -v m="$request_message" '$1 == m { print "T0\047s ops launch " $3 " at " $2 " (~/.local/state/agent-team/ops-requests)"; exit }' "$ops_requests")
   fi
   [[ -z $used ]] || die "Discord message $request_message asked for $used already: each ops launch needs a new message of Daniel's"
-  reason=$(daniel_message "$request_message" "the ops request" "$place" 2>&1 >/dev/null) || die "$reason"
+  ops_task=$task
+  [[ $task != T0 ]] || ops_task=''
+  reason=$(daniel_message "$request_message" ops "$ops_task" "$place" 2>&1 >/dev/null) || die "$reason"
 fi
 
 # A planner, builder, reviewer or topic session takes its project's instructions from origin/<base>

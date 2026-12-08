@@ -57,11 +57,13 @@ TOML
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
   team_origin=$(make_team_home)
-  # team-thread's post answers with the thread's id, and team-close's read of it with the thread
-  # archived already, so the close leaves it be; team-inbox's calls go to the fake Discord.
+  # team-open's thread opens through the door on the stub Discord, as 1563000000000000001.
+  discord_stub 1563000000000000001
+  # The stub curl answers team-close's read of a thread the stub Discord opened as archived already,
+  # so the close leaves it be; team-inbox's calls go to the fake Discord.
   stub_script curl <<'SH'
-if [[ ${*: -1} == https://discord.com/api/v10/channels/1563000000000000001 && " $* " != *" -X "* ]]; then
-  echo '{"id":"1563000000000000001","type":11,"thread_metadata":{"archived":true}}'
+if [[ ${*: -1} =~ ^https://discord\.com/api/v10/channels/(15630000000000000[0-9][0-9])$ && " $* " != *" -X "* ]]; then
+  printf '{"id":"%s","type":11,"thread_metadata":{"archived":true}}\n' "${BASH_REMATCH[1]}"
   exit 0
 fi
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"

@@ -138,21 +138,77 @@ fn plan_approval_is_jqs_object_for_a_full_a_legacy_and_a_withdrawn_approval() {
     )]);
     assert_eq!(
         serde_json::to_string(&full.approval_json()).unwrap_or_default(),
-        r#"{"state":"approved","by":"Daniel","ask":"a1","message":{"door":"discord","id":"77"},"plan":{"plan.md":"aa11"},"scope":"phase 1","parallel":"2","ts":"2026-11-01T00:01:00Z","legacy":false}"#
+        r#"{"state":"approved","by":"Daniel","ask":"a1","message":{"door":"discord","id":"77"},"plan":{"plan.md":"aa11"},"scope":"phase 1","parallel":"2","ts":"2026-11-01T00:01:00Z","legacy":false,"word":"logged"}"#
     );
     let legacy = Plan::fold(&[approved(1, json!({"by": "Daniel"}))]);
     assert_eq!(
         serde_json::to_string(&legacy.approval_json()).unwrap_or_default(),
-        r#"{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":true}"#
+        r#"{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:01:00Z","legacy":true,"word":null}"#
     );
     let gone = Plan::fold(&[approved(1, json!({"by": "Daniel"})), withdrawn(2)]);
     assert_eq!(
         serde_json::to_string(&gone.approval_json()).unwrap_or_default(),
-        r#"{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:02:00Z","legacy":false}"#
+        r#"{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-01T00:02:00Z","legacy":false,"word":null}"#
     );
     let unsaid = Plan::fold(&[event(1, "plan-approval-withdrawn", json!({}))]);
     assert_eq!(unsaid.approval_json()["message"], Value::Null);
     assert_eq!(unsaid.state, PlanState::Withdrawn);
+}
+
+#[test]
+fn daniels_approval_carries_its_words_state_which_a_deferral_a_confirmation_and_a_voiding_move() {
+    let word = |minute: u32, kind: &str, id: &str| {
+        event(
+            minute,
+            kind,
+            json!({"word": format!("plan-approved/T1/{id}"), "reason": "edited"}),
+        )
+    };
+    let daniels = approved(
+        1,
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "ask": "a1", "message": {"door": "discord", "id": "77"}}),
+    );
+    let state = |events: &[Value]| Plan::fold(events).approval_json()["word"].clone();
+    assert_eq!(state(std::slice::from_ref(&daniels)), json!("logged"));
+    assert_eq!(
+        state(&[daniels.clone(), word(2, "word-deferred", "77")]),
+        json!("deferred")
+    );
+    assert_eq!(
+        state(&[
+            daniels.clone(),
+            word(2, "word-deferred", "77"),
+            word(3, "word-confirmed", "77")
+        ]),
+        json!("logged")
+    );
+    assert_eq!(
+        state(&[
+            daniels.clone(),
+            word(2, "word-voided", "77"),
+            word(3, "word-confirmed", "77")
+        ]),
+        json!("voided")
+    );
+    assert_eq!(
+        state(&[daniels.clone(), word(2, "word-voided", "78")]),
+        json!("logged"),
+        "another message's word"
+    );
+    assert_eq!(
+        state(&[
+            daniels.clone(),
+            word(2, "word-voided", "77"),
+            approved(
+                3,
+                json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "ask": "a2", "message": {"door": "discord", "id": "79"}}),
+            ),
+        ]),
+        json!("logged"),
+        "a new approval is a new word"
+    );
+    let coordinators = approved(4, json!({"by": "coordinator", "plan": {"plan.md": "aa11"}}));
+    assert_eq!(state(&[coordinators]), Value::Null);
 }
 
 #[test]

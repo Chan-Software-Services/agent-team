@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use team_model::contract::{
-    CHAIN_ABOUT, CONTRACT, Contract, FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY,
-    REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, TEAM_ABOUT, TEAMD_KINDS,
-    WIRE_ABOUT, Writers, contract_json,
+    CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
+    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS,
+    TEAM_ABOUT, TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On};
@@ -83,7 +83,10 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut origin);
     without_report_id(&mut generated);
     as_before_reports(&mut generated, &origin);
+    as_before_word_log(&mut generated, &origin);
     as_before_version_2(&mut generated, &origin);
+    as_before_the_door(&mut generated, &origin);
+    as_before_requests(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -107,7 +110,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
         }
     }
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
-        for kind in TEAMD_KINDS {
+        for kind in TEAMD_KINDS.iter().filter(|kind| !DOOR_KINDS.contains(kind)) {
             assert!(
                 kinds.shift_remove(*kind).is_some(),
                 "{kind} is in the table"
@@ -149,6 +152,71 @@ fn names_version_1(text: &str) -> bool {
     ]
     .iter()
     .any(|name| text.contains(name))
+}
+
+fn as_before_the_door(generated: &mut Value, origin: &Value) {
+    for kind in DOOR_KINDS {
+        let old_kind = RENAMED_KINDS
+            .iter()
+            .find(|rename| rename.new == *kind)
+            .map_or(*kind, |rename| rename.old);
+        let spec = &mut generated["kinds"][old_kind];
+        assert_eq!(spec["writer"], json!("teamd"), "{kind}");
+        spec["writer"] = origin["kinds"][old_kind]["writer"].clone();
+        if let Some(about) = spec.get_mut("about") {
+            *about = origin["kinds"][old_kind]["about"].clone();
+        }
+    }
+}
+
+fn as_before_requests(generated: &mut Value, origin: &Value) {
+    for kind in REQUEST_KINDS.iter().chain(&["question"]) {
+        let spec = &mut generated["kinds"][*kind];
+        let writers = spec["writer"].as_array().cloned().unwrap_or_default();
+        assert!(
+            *kind == "question" || writers.last() == Some(&json!("teamd")),
+            "{kind}"
+        );
+        assert!(
+            !writers.contains(&json!("team-ask")) && !writers.contains(&json!("team-answer")),
+            "{kind}"
+        );
+        for field in ["writer", "about", "field_writers"] {
+            match origin["kinds"][*kind].get(field) {
+                Some(before) => spec[field] = before.clone(),
+                None => {
+                    if let Some(object) = spec.as_object_mut() {
+                        object.shift_remove(field);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn as_before_word_log(generated: &mut Value, origin: &Value) {
+    for kind in WORD_LOG_KINDS
+        .iter()
+        .filter(|kind| !REQUEST_KINDS.contains(kind))
+    {
+        let spec = &mut generated["kinds"][*kind];
+        let writer = &spec["writer"];
+        assert!(
+            *writer == json!("teamd")
+                || writer.as_array().and_then(|writers| writers.last()) == Some(&json!("teamd")),
+            "{kind}"
+        );
+        for field in ["writer", "about", "field_writers"] {
+            match origin["kinds"][*kind].get(field) {
+                Some(before) => spec[field] = before.clone(),
+                None => {
+                    if let Some(object) = spec.as_object_mut() {
+                        object.shift_remove(field);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn as_before_version_2(generated: &mut Value, origin: &Value) {
@@ -330,7 +398,9 @@ fn every_kind_a_report_appends_takes_teamd_last_and_the_report_id_written_by_tea
     assert_eq!(REPORT_ID_FIELD, ("report_id", FieldType::String));
     for spec in CONTRACT.kinds {
         let report = REPORT_KINDS.contains(&spec.name);
-        let teamd = TEAMD_KINDS.contains(&spec.name);
+        let teamd = TEAMD_KINDS.contains(&spec.name)
+            || REQUEST_KINDS.contains(&spec.name)
+            || WORD_LOG_KINDS.contains(&spec.name);
         assert_eq!(
             spec.writers().last() == Some(&"teamd"),
             report || teamd,
@@ -485,7 +555,12 @@ fn the_teamd_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
     let bash_writers: BTreeSet<&str> = CONTRACT
         .kinds
         .iter()
-        .filter(|kind| !TEAMD_KINDS.contains(&kind.name) && !REPORT_KINDS.contains(&kind.name))
+        .filter(|kind| {
+            !TEAMD_KINDS.contains(&kind.name)
+                && !REPORT_KINDS.contains(&kind.name)
+                && !REQUEST_KINDS.contains(&kind.name)
+                && !WORD_LOG_KINDS.contains(&kind.name)
+        })
         .flat_map(KindSpec::writers)
         .copied()
         .collect();
@@ -500,9 +575,9 @@ fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is(
     assert_eq!(
         schedule,
         Some(json!({
-            "writer": "team-log",
+            "writer": "teamd",
             "push": true,
-            "about": "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
+            "about": "Daniel's word on how often an architecture review runs, appended by teamd for team word log once its verifier read message back, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
             "required": {"every_hours": "number", "message": "id"}
         }))
     );
@@ -560,7 +635,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 61);
+    assert_eq!(table.len(), 69);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -622,7 +697,17 @@ fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
         let fields: Map<String, Value> = spec
             .field_types()
             .into_iter()
-            .map(|(name, want)| (name.to_owned(), sample(want)))
+            .map(|(name, want)| {
+                let value = match (name, want) {
+                    ("item", FieldType::String) => json!("notice/ci/run-7"),
+                    ("word", FieldType::String) => json!("merge-approved/T1/1234567890123456789"),
+                    ("messages", FieldType::Array) => {
+                        json!([{"door": "discord", "id": "1234567890123456789"}])
+                    }
+                    _ => sample(want),
+                };
+                (name.to_owned(), value)
+            })
             .collect();
         let mut line = Map::new();
         line.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));

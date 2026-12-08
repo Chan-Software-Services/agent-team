@@ -16,9 +16,11 @@
 #   Daniel's per-head word, when a merge-approved event names the PR's url (the latest counts; a
 #   trailing slash aside): its message is a message sent no earlier than the first event
 #   that logged its head (a pr event of the url, or a review of the task since the url's first pr
-#   event; by the time in its id), in the task's thread or in #coordinator, read with the bot
-#   token through the Discord API, whose author is in allowFrom of
-#   ~/.claude/channels/discord/access.json; Daniel's word holds for the PR's head when it is the
+#   event; by the time in its id), in the task's conversation or in #coordinator, read back
+#   through team word read (daniel_message in bin/lib/team.sh: teamd's verifier, kind merge,
+#   reading it through door-discord) as Daniel's and never edited; a word the re-check voided or
+#   deferred (a word-voided or word-deferred line naming it, word_state in bin/lib/ledger.jq) is
+#   refused naming that line, before any read; Daniel's word holds for the PR's head when it is the
 #   approval's head, or when every commit since that head not on origin's base is a merge commit
 #   (read in the primary checkout, after fetching the PR's branch and the base) and a review with
 #   verdict pass on the head now is logged after the approval, or on the head a caught-up event
@@ -51,15 +53,15 @@
 #   whose scope covers it
 #   (task, logged under the PR's task; the PR's project; or all) is not a withdrawal, which is
 #   refused naming its scope, time and message, never read, and one that is a giving back holds only
-#   when Discord shows its message from an allowFrom author in #coordinator or the thread of the
-#   task it was logged under, else it is refused naming why; the plan's files now (plan_files in
+#   when team word read (kind restore) reads its message back as Daniel's, unedited, in
+#   #coordinator or the thread of the task it was logged under, else it is refused naming why; the plan's files now (plan_files in
 #   bin/lib/team.sh: tasks/T<n>/plan.md, and spec.md and scope.txt in the task directory of its
 #   first project's worktree) hash as the approval recorded, each one that differs, is new or is
 #   gone named, to approve it again, and files that cannot be read are refused (a legacy approval,
 #   logged before T276 with no plan, has none to compare and no scope, and reads as the
 #   coordinator's); an approval of Daniel's has its message sent no earlier than the latest
-#   asked of the id it answers logged before it, and read back from Discord as a merge-approved's
-#   is; the PR's head branch is the task's branch for the project (its latest opened, worktree-added
+#   asked of the id it answers logged before it, read back as a merge-approved's is (kind plan),
+#   and is not a word the re-check voided or deferred, which is refused before the read; the PR's head branch is the task's branch for the project (its latest opened, worktree-added
 #   or branch-renamed event's, so a branch the gate made the builder move to counts once the
 #   coordinator logs it); the latest review of the head (by the shorter prefix) has verdict pass and
 #   logged guarded as an empty list (one that left it out, or named one of the six areas, is
@@ -214,7 +216,7 @@
 # checkpoint commits with the records; a story that reads so already is said and left. A story that
 # cannot be marked (no such file, no front matter, a pr: line that is no [...] list) is said on
 # stderr with why; the merge stands and the exit stays 0. Then, on the default word
-# only, team-post posts one message to the task's thread and none to #coordinator (the posted
+# only, team post (bin/team) posts one message to the task's thread and none to #coordinator (the posted
 # digest, bin/team-digest, lists the merge in #assistant): the task, the PR's
 # URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
 # the one team-inbox keeps in inbox.json, else #coordinator's channel's, its channel the one the
@@ -222,9 +224,9 @@
 # the coordinator approved at <ts>"), the merge commit, and how to revert: the PR page's Revert
 # button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and
 # for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges; with no thread,
-# it posts nothing, saying so on stderr. A post that fails (Discord refuses it, or team-post
-# refuses on a fenced machine) is said on stderr with its full text, for the coordinator to post
-# with team-post; the merge stands and the exit stays 0. A per-head merge posts nothing.
+# it posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine,
+# or door-discord is down or Discord refuses it) is said on stderr with its full text, for the
+# coordinator to post with team post; the merge stands and the exit stays 0. A per-head merge posts nothing.
 # Then, when the project's primary checkout is the code checkout this runs from, and no other
 # team-merge holds a task's merge lock (merge_locks_held), that checkout follows the base, so merged
 # code reaches the scripts. While another team-merge is landing, the checkout is left for the last
@@ -253,10 +255,10 @@
 # read is said, naming the settings files, the exit staying 0. Then it builds teamd there
 # (teamd_build in bin/lib/teamd.sh), saying "teamd built at <short sha>", or teamd_build's own line
 # ("cannot build teamd: <reason>; ...") followed by "; the next append builds it", the exit staying
-# 0. Once built, on Linux and macOS, it runs teamd service ensure, so the service agent-team-teamd
-# (a systemd user unit, or a LaunchAgent on macOS) runs the new teamd, installed when missing,
-# saying ensure's line ("teamd restarted: its process did not run the unit's binary as it is now" and the
-# like), or
+# 0. Once built, on Linux and macOS, it runs teamd service ensure, so the services agent-team-teamd
+# and agent-team-door-discord (systemd user units, or LaunchAgents on macOS) run the new teamd and
+# door-discord, each installed when missing, saying ensure's two lines, teamd's then door-discord's
+# ("teamd restarted: its process did not run the unit's binary as it is now" and the like), or
 # "teamd did not restart: <reason>; run teamd service ensure", the exit staying 0; a fenced machine
 # runs none, saying "teamd service ensure skipped: this machine is <fence>". After an ensure that
 # worked, while the old heartbeat is still installed (the agent-team-heartbeat timer unit on Linux,
@@ -325,7 +327,7 @@ ensure_teamd() {
     echo "team-merge: teamd did not restart: ${said#team-merge: }; run teamd service ensure" >&2
     return 0
   fi
-  echo "team-merge: $(cat "$dir/ensure")" >&2
+  sed 's/^/team-merge: /' "$dir/ensure" >&2
   [[ -e $old ]] || return 0
   if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-timers" enable >/dev/null 2>"$dir/cutover-error"; then
     echo "team-merge: the heartbeat moved into teamd" >&2
@@ -703,34 +705,26 @@ head_word=$(jq -c '.words[] | select(.word == "head")' <<<"$authority")
 default_word=$(jq -c '.words[] | select(.word == "default")' <<<"$authority")
 
 # Daniel's word, per head or on the plan. A <kind> event names Daniel's Discord message, which
-# holds when it is an id sent no earlier than <since> (the time of <what>; no <since>, no such
-# check) and Discord shows it in one of <places> (by default the task's thread or #coordinator,
-# each "<name> <channel id>") from an allowFrom author; then by and channel name it, else its
-# reason joins the list <name>: word_from <name> <kind> <message> <since> <what> [<place>...]
+# holds when teamd's verifier reads it back as the word kind <word> (merge or plan, team word read
+# through daniel_message): Daniel's, unedited, sent no earlier than <since> (the time of <what>; no
+# <since>, no such check), in the task's conversation or #coordinator; then by and channel name it,
+# else its reason joins the list <name>: word_from <name> <kind> <word> <message> <since> <what>
 thread=$(jq -r 'map(select(.event == "conversation")) | last | (.conversation | if type == "object" then .id else . end) // empty' <<<"$events")
 by='' channel=''
 word_from() {
   local -n word_to=$1
-  local kind=$2 message=$3 since=$4 what=$5 sent places=("${@:6}") reply
+  local kind=$2 word=$3 message=$4 since=$5 what=$6 reply reason
   if [[ ! $message =~ ^[1-9][0-9]{0,18}$ ]]; then
     word_to+=("$kind names message '$message', which is not a Discord message id")
     return
   fi
-  # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
-  sent=$(((10#$message >> 22) / 1000 + 1420070400))
-  if [[ -n $since ]] && ((sent < $(date -ud "$since" +%s))); then
-    word_to+=("Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before $what at $since, so it is not Daniel's word on this PR")
-    return
-  fi
-  if ((${#places[@]} == 0)); then
-    if [[ -n $thread ]]; then places+=("the task's thread $thread"); fi
-    places+=("#coordinator $COORDINATOR_CHANNEL")
-  fi
-  if reply=$(daniel_message "$message" "the approval" "${places[@]}" 2>"$scratch/word"); then
+  if reply=$(daniel_message "$message" "$word" "$task" ${since:+--since "$since"} 2>"$scratch/word"); then
     by="Discord message $message in $(jq -r .place <<<"$reply"), from $(jq -r .who <<<"$reply")"
     channel=$(jq -r .channel <<<"$reply")
   else
-    word_to+=("$(<"$scratch/word")")
+    reason=$(<"$scratch/word")
+    [[ $reason != *" was sent before $since"* ]] || reason+=", $what, so it is not Daniel's word on this PR"
+    word_to+=("$reason")
   fi
 }
 
@@ -757,10 +751,10 @@ approval=$(jq -c .facts.approval <<<"$head_word")
 approved=$(jq -r '.facts.head // empty' <<<"$head_word")
 pr_ts=$(jq -r '.facts.logged.ts // empty' <<<"$head_word")
 add_reasons head_reasons '.reasons[]' <<<"$head_word"
-if jq -e .applies <<<"$head_word" >/dev/null; then
+if jq -e '.applies and .facts.unstood == null' <<<"$head_word" >/dev/null; then
   if [[ -n $pr_ts ]]; then
     message=$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$approval")
-    word_from head_reasons merge-approved "$message" "$pr_ts" "the $(jq -r .facts.logged.event <<<"$head_word") event of $url${approved:+ at ${approved:0:7}}"
+    word_from head_reasons merge-approved merge "$message" "$pr_ts" "the $(jq -r .facts.logged.event <<<"$head_word") event of $url${approved:+ at ${approved:0:7}}"
   fi
 fi
 # Daniel's word on a head the PR has since moved past holds only through merges of the base, read
@@ -835,8 +829,8 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
     else
       later default_reasons "the plan's files cannot be read ($(grep -m 1 . "$scratch/plan" || echo "plan_files failed")), so whether the plan changed since its approval at $(jq -r .facts.ts <<<"$default_word") is not known"
     fi
-    # A giving back of the default word holds only when Discord shows its message, from an allowFrom
-    # author, in #coordinator or the thread of the task it was logged under; a withdrawal is never
+    # A giving back of the default word holds only when team word read reads its message back as
+    # Daniel's, in #coordinator or the thread of the task it was logged under; a withdrawal is never
     # read.
     restored=$(jq -c '.facts.restored // empty' <<<"$default_word")
     if [[ -n $restored ]]; then
@@ -852,7 +846,7 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
         default_reasons+=("$given, in channel $said_in, which is neither #coordinator nor $said_by's thread")
       fi
       if [[ -n $place ]] &&
-        ! daniel_message "$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$restored")" "the giving back" "$place" >/dev/null 2>"$scratch/restored"; then
+        ! daniel_message "$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$restored")" restore "$said_by" "$place" >/dev/null 2>"$scratch/restored"; then
         default_reasons+=("$given, which does not read back: $(<"$scratch/restored")")
       fi
     fi
@@ -862,8 +856,8 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
       asked_ts=$(jq -r '.facts.asked.ts // empty' <<<"$default_word")
       if [[ -z $asked_ts ]]; then
         default_reasons+=("plan-approved answers the ask $ask, which $task did not log before it")
-      else
-        word_from default_reasons plan-approved "$message" "$asked_ts" "the asked $ask"
+      elif jq -e '.facts.unstood == null' <<<"$default_word" >/dev/null; then
+        word_from default_reasons plan-approved plan "$message" "$asked_ts" "the asked $ask"
       fi
     else
       by="the plan the coordinator approved at $(jq -r .facts.ts <<<"$default_word")"
@@ -982,7 +976,7 @@ refuse_on_problems() {
     if [[ -n $unheld ]]; then
       local on="the PR's head"
       if [[ -n $head ]]; then on="the head ${head:0:7}"; fi
-      echo "  (Daniel's default word does not hold: ask them for the per-head word on $on with team-ask, naming $url)"
+      echo "  (Daniel's default word does not hold: ask them for the per-head word on $on with team ask, naming $url)"
     fi
   } >&2
   for reason in "${reasons[@]}"; do
@@ -1330,7 +1324,7 @@ if [[ -n $story ]]; then
 fi
 
 # On the default word, Daniel hears of the merge at once, with how to revert it: one post in the
-# task's thread, through team-post, and the posted digest's Merged section. A post that fails is
+# task's thread, through team post, and the posted digest's Merged section. A post that fails is
 # said on stderr with its text, for the coordinator to post; the merge stands and the exit stays 0.
 if [[ $word == default && -z $thread ]]; then
   echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in the posted digest alone" >&2
@@ -1366,8 +1360,8 @@ elif [[ $word == default ]]; then
   printf '%s\n' "$task${title:+ $title}: merged $url on $on" \
     "Merge commit: $merge on $base." \
     "To revert: the Revert button on the PR's page opens a revert PR; or, on $base, $revert." >"$scratch/post"
-  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-post" "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
-    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(grep -m 1 . "$scratch/post-error" || echo "team-post failed")); post this text with team-post $task --file <its file>:" >&2
+  if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" post "$task" --file "$scratch/post" >/dev/null 2>"$scratch/post-error"; then
+    echo "team-merge: PR #$number is merged, but its post to the task's thread $thread failed ($(grep -m 1 . "$scratch/post-error" || echo "team post failed")); post this text with team post $task --file <its file>:" >&2
     cat "$scratch/post" >&2
   fi
 fi

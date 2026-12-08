@@ -27,6 +27,7 @@ bats_require_minimum_version 1.5.0
 # The scripts' platform rules apply to the tests too: on macOS, .bats files get the GNU tools.
 # shellcheck source=bin/lib/platform.sh
 source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
+PAUSE_SLEEP=$(type -P sleep)
 
 # The checkout under test, whichever worktree it is.
 REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
@@ -314,7 +315,7 @@ sandbox() {
   # Docker's answers (TEAM_DOCKER_SECONDS), nor the heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor
   # the id of the Claude session running the suite (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor
   # the timings CI's shard splits by (TESTS_TIMINGS).
-  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES
+  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES
   unset AGENT_TEAM_ROLE AGENT_TEAM_TASK TEAM_JOBS TEAM_DOCKER_SECONDS TEAM_HEARTBEAT_JOB CLAUDE_CODE_SESSION_ID TESTS_TIMINGS
   # The state and cache directories and Claude Code's config directory are HOME's, as the
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
@@ -454,6 +455,12 @@ with_lifecycle_from() {
   teamd_test_stop
 }
 
+# pause <seconds>: wait that long with the machine's sleep, PAUSE_SLEEP, taken as this file loads,
+# before a test stubs sleep, so a helper's wait holds in a test that does.
+pause() {
+  "$PAUSE_SLEEP" "$1"
+}
+
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait at
 # most 5 seconds for it to let the lock go. Nothing when none serves the home.
@@ -465,7 +472,7 @@ teamd_test_stop() {
   kill -TERM "$pid" 2>/dev/null || return 0
   for ((tick = 0; tick < 100; tick++)); do
     flock -n "$instance" true && return 0
-    sleep 0.05
+    pause 0.05
   done
   echo "teamd_test_stop: the teamd serve of $TEAM_HOME (pid $pid) still serves 5 seconds after TERM" >&2
   return 1
@@ -538,14 +545,15 @@ teamd_test_instance() {
 }
 
 # state_but_teamd: the names in ~/.local/state/agent-team, one a line, but those of the teamd
-# serve the test's appends start: TEAM_HOME's instance lock and the teamd directory of its logs;
-# nothing when the directory is gone. For a test that a script keeps no state of its own there:
+# serve the test's appends start: TEAM_HOME's instance lock and the teamd directory of its logs,
+# and those of its door (discord_stub): doors/ of its token and door-discord/ of its logs; nothing when the directory is gone. For a test that a script keeps no state of its own there:
 # assert_equal "$(state_but_teamd)" "".
 state_but_teamd() {
   local state=$HOME/.local/state/agent-team instance
   [[ -d $state ]] || return 0
   instance=$(teamd_test_instance) || instance=''
-  find "$state" -mindepth 1 -maxdepth 1 ! -path "$instance" ! -path "$state/teamd" -printf '%f\n' | sort
+  find "$state" -mindepth 1 -maxdepth 1 ! -path "$instance" ! -path "$state/teamd" ! -path "$state/doors" \
+    ! -path "$state/door-discord" -printf '%f\n' | sort
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code
@@ -807,6 +815,78 @@ push_to_dev() {
   git -C "${clone:?}" rev-parse HEAD
 }
 
+# Daniel's Discord id in the stub Discord's access.json (discord_stub).
+DISCORD_STUB_DANIEL=757
+
+# discord_stub [<first id>]: the test's Discord for door-discord, tests/helpers/discord-stub,
+# started on a free port, its ids counting up from <first id> when given, with its fixture directory
+# DISCORD_STUB_DIR ($BATS_TEST_TMPDIR/discord-api), its calls in $DISCORD_STUB_DIR/calls.jsonl, its
+# base exported as TEAM_DISCORD_API, the sandbox's fake bot token as DISCORD_STUB_TOKEN; the Discord
+# plugin's access.json with allowFrom [DISCORD_STUB_DANIEL]; the door's token written by teamd door
+# token --door discord; and the run's door-discord, DOOR_DISCORD_FOR_TESTS (prebuilt_for_tests,
+# TEAM_DOOR_DISCORD's when set). The stub exits with the shell that called discord_stub, the test's
+# own (never a command substitution's), or with the test's directory, so a test may go any time
+# between its calls. tests/helpers/door-for-tests then starts the door against it. A second call in
+# a test keeps the stub the first started, its ids and fixtures with it.
+discord_stub() {
+  export DISCORD_STUB_DIR=$BATS_TEST_TMPDIR/discord-api DISCORD_STUB_TOKEN=$FAKE_DISCORD_TOKEN
+  [[ -z ${TEAM_DISCORD_API:-} || ! -s $DISCORD_STUB_DIR/port ]] || return 0
+  local tick port='' test_shell=$BASHPID
+  # The door first, which a run builds once, so the stub's idle clock starts with the test. teamd
+  # serve reads a door's token at its start, so a service the test started already is stopped, and
+  # the next call starts one that reads it.
+  DOOR_DISCORD_FOR_TESTS=$(prebuilt_for_tests door-discord TEAM_DOOR_DISCORD door_discord_path)
+  export DOOR_DISCORD_FOR_TESTS
+  "$TEAMD_FOR_TESTS" door token --door discord >/dev/null
+  teamd_test_stop
+  mkdir -p "$DISCORD_STUB_DIR"
+  rm -f "$DISCORD_STUB_DIR/port"
+  (
+    for open in /dev/fd/*; do
+      fd=${open##*/}
+      if ((fd > 2)); then { exec {fd}>&- ; } 2>/dev/null || true; fi
+    done
+    exec "$REPO_ROOT/tests/helpers/discord-stub" "$DISCORD_STUB_DIR" --while "$test_shell" ${1:+--first-id "$1"}
+  ) </dev/null >>"$BATS_TEST_TMPDIR/discord-stub.log" 2>&1 &
+  for ((tick = 0; tick < 100; tick++)); do
+    [[ ! -s $DISCORD_STUB_DIR/port ]] || { read -r port <"$DISCORD_STUB_DIR/port" && break; }
+    pause 0.05
+  done
+  [[ -n $port ]] || { echo "discord_stub: the stub Discord did not listen within 5 seconds" >&2 && return 1; }
+  export TEAM_DISCORD_API=http://127.0.0.1:$port/api/v10
+  echo "{\"allowFrom\": [\"$DISCORD_STUB_DANIEL\"], \"groups\": {}}" >"$HOME/.claude/channels/discord/access.json"
+}
+
+# daniel_said <id> [<channel>] [<content>]: message <id> on the stub Discord (discord_stub, called
+# first in the test's own shell), in <channel> (#coordinator's when not given), from Daniel
+# (DISCORD_STUB_DANIEL), saying <content> ("yes" when not given): the word a script reads back
+# through team word read or team word log. The door times it by its id.
+daniel_said() {
+  local channel=${2:-1562486564871995482}
+  jq -n --arg id "$1" --arg c "$channel" --arg text "${3:-yes}" --arg a "$DISCORD_STUB_DANIEL" \
+    '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-$channel-$1.json"
+}
+
+# message_reads: the stub Discord's (discord_stub) reads of a message by id, through the door for
+# team word read, one "<channel> <message>" per line, in order.
+message_reads() {
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] ||
+    jq -r 'select(.method == "GET") | .path | capture("^channels/(?<c>[0-9]+)/messages/(?<m>[0-9]+)$") | "\(.c) \(.m)"' "$DISCORD_STUB_DIR/calls.jsonl"
+}
+
+# thread_opens: the threads the stub Discord was asked to open, one {parent, name} per line in order.
+thread_opens() {
+  jq -c 'select(.method == "POST" and (.path | endswith("/threads")))
+    | {parent: (.path | split("/")[1]), name: .body.name}' "$DISCORD_STUB_DIR/calls.jsonl" 2>/dev/null || true
+}
+
+# thread_refused [<parent>]: the stub Discord refuses the next thread open under <parent>
+# (#coordinator's channel when not given) with a 403, Missing Access, and opens the ones after.
+thread_refused() {
+  jq -n '{status: 403, body: {message: "Missing Access", code: 50001}}' \
+    >"$DISCORD_STUB_DIR/answer-POST-channels_${1:-1562486564871995482}_threads.json"
+}
+
 # The stub <cmd> prints <stdout> and exits with <status> (default 0).
 stub_reply() {
   printf '%s\n' "$2" >"$STUB_FIXTURES/$1.out"
@@ -866,12 +946,14 @@ EOF
 # them changed a file, but those that change whatever it does: what teamd writes for itself, its
 # daily logs under HOME and TEAM_HOME's instance lock (teamd_test_instance), since a test's service
 # logs and stops when it has been idle, however long the run takes, and the next one takes the lock
-# afresh; and the log of a uname stub, which the library calls as it is sourced
-# (bin/lib/platform.sh): files_under <dir>...
+# afresh; the test door's daily logs (tests/helpers/door-for-tests), which logs and exits when idle
+# too; and the log of a uname stub, which the library calls as it is sourced (bin/lib/platform.sh):
+# files_under <dir>...
 files_under() {
-  local instance
+  local instance state=$HOME/.local/state/agent-team
   instance=$(teamd_test_instance) || instance=''
-  find "$@" -type f ! -path "$HOME/.local/state/agent-team/teamd/teamd.log.*" ! -path "$instance" \
+  find "$@" -type f ! -path "$state/teamd/teamd.log.*" \
+    ! -path "$state/door-discord/door-discord.log.*" ! -path "$instance" \
     ! -path "$STUB_CALLS/uname.log" -print0 | sort -z | xargs -0r sha256sum
 }
 
@@ -1007,11 +1089,12 @@ if [[ ${2:-} == set-property && ${3:-} == --runtime ]]; then
   done
   exit 0
 fi
-# A started teamd unit has a main process that runs the unit's program, as systemd's MainPID says,
-# since teamd service ensure reads whether it runs the unit's binary by the identity of that file.
-# The process is the program's own serve on a home of its own under the fake's state (a program that
-# is no binary, a test's stub, leaves a main process that is gone), ending by itself after two
-# minutes without a request, so a test that never stops it leaves nothing behind.
+# A started teamd or door-discord unit has a main process that runs the unit's program, as
+# systemd's MainPID says, since teamd service ensure reads whether it runs the unit's binary by the
+# identity of that file. The process is the program's own serve on a home of its own under the
+# fake's state (a program that is no binary, a test's stub, leaves a main process that is gone),
+# ending by itself after two minutes without a request, so a test that never stops it leaves
+# nothing behind.
 main_stop() {
   local pid
   pid=$(cat "$state/$1.MainPID" 2>/dev/null) || return 0
@@ -1019,13 +1102,17 @@ main_stop() {
   if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
 }
 main_start() {
-  local program pid
-  [[ $1 == agent-team-teamd.service ]] || return 0
+  local program pid serving=()
+  case $1 in
+    agent-team-teamd.service) serving=(--no-heartbeat --no-lease-watch) ;;
+    agent-team-door-discord.service) ;;
+    *) return 0 ;;
+  esac
   program=$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")
   [[ -n $program ]] || return 0
   mkdir -p "$state/teamd-home"
-  TEAM_HOME=$state/teamd-home setsid "$program" serve --idle-exit 120 --no-heartbeat --no-lease-watch \
-    </dev/null >"$state/teamd-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+  TEAM_HOME=$state/teamd-home setsid "$program" serve --idle-exit 120 "${serving[@]}" \
+    </dev/null >"$state/${1%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
   pid=$!
   echo "$pid" >"$state/$1.MainPID"
 }

@@ -111,6 +111,97 @@
       "answer": {
         "$ref": "#/$defs/LeaseAnswer"
       }
+    },
+    "events": {
+      "method": "GET",
+      "path": "/v1/events",
+      "request": {
+        "$ref": "#/$defs/EventsQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/StreamFrame"
+      }
+    },
+    "door_result": {
+      "method": "POST",
+      "path": "/v1/door/jobs/{id}",
+      "request": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "answer": {
+        "$ref": "#/$defs/DoorResultAnswer"
+      }
+    },
+    "post": {
+      "method": "POST",
+      "path": "/v1/posts",
+      "request": {
+        "$ref": "#/$defs/PostRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/PostAnswer"
+      }
+    },
+    "conversation_open": {
+      "method": "POST",
+      "path": "/v1/conversations/open",
+      "request": {
+        "$ref": "#/$defs/ConversationOpenRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConversationOpenAnswer"
+      }
+    },
+    "conversation_archive": {
+      "method": "POST",
+      "path": "/v1/conversations/archive",
+      "request": {
+        "$ref": "#/$defs/ConversationArchiveRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConversationArchiveAnswer"
+      }
+    },
+    "ask": {
+      "method": "POST",
+      "path": "/v1/asks",
+      "request": {
+        "$ref": "#/$defs/AskRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/AskAnswer"
+      }
+    },
+    "answer_ask": {
+      "method": "POST",
+      "path": "/v1/answers",
+      "request": {
+        "$ref": "#/$defs/AnswerAskRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/AnswerAskAnswer"
+      }
+    },
+    "read_word": {
+      "method": "POST",
+      "path": "/v1/words/read",
+      "request": {
+        "$ref": "#/$defs/ReadWordRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ReadWordAnswer"
+      }
+    },
+    "log_word": {
+      "method": "POST",
+      "path": "/v1/words/log",
+      "request": {
+        "$ref": "#/$defs/LogWordRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/LogWordAnswer"
+      }
     }
   },
   "error": {
@@ -1790,6 +1881,517 @@
       },
       "required": [
         "commit"
+      ]
+    },
+    "EventsQuery": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "default": null
+        }
+      }
+    },
+    "StreamFrame": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "ledger"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "data": true
+          },
+          "required": [
+            "event",
+            "id",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "const": "job"
+            },
+            "data": {
+              "$ref": "#/$defs/DoorJob"
+            }
+          },
+          "required": [
+            "event",
+            "data"
+          ]
+        }
+      ]
+    },
+    "DoorJob": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DoorJobKind"
+        },
+        "deadline": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "deadline"
+      ],
+      "additionalProperties": true
+    },
+    "DoorJobKind": {
+      "type": "string",
+      "enum": [
+        "read-source",
+        "post",
+        "edit",
+        "retract",
+        "conversation-open",
+        "conversation-archive"
+      ]
+    },
+    "DoorResultAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "PostRequest": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "$ref": "#/$defs/PostTo"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attach": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "retract": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "to"
+      ]
+    },
+    "PostTo": {
+      "type": "string",
+      "enum": [
+        "task",
+        "interview",
+        "coordinator",
+        "assistant"
+      ]
+    },
+    "PostAnswer": {
+      "type": "object",
+      "properties": {
+        "post": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "retracted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "post",
+        "messages"
+      ]
+    },
+    "ConversationOpenRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ConversationKind"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    },
+    "ConversationKind": {
+      "type": "string",
+      "enum": [
+        "task",
+        "interview",
+        "topic",
+        "assistant"
+      ]
+    },
+    "ConversationOpenAnswer": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conversation",
+        "opened"
+      ]
+    },
+    "ConversationArchiveRequest": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation"
+      ]
+    },
+    "ConversationArchiveAnswer": {
+      "type": "object",
+      "properties": {
+        "already": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "already"
+      ]
+    },
+    "AskRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "script": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attach": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "file"
+      ]
+    },
+    "AskAnswer": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "question": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ping": {
+          "type": "string"
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "question",
+        "ping"
+      ]
+    },
+    "PushDue": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "tasks",
+        "kinds"
+      ]
+    },
+    "AnswerAskRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "message"
+      ]
+    },
+    "AnswerAskAnswer": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "text"
+      ]
+    },
+    "ReadWordRequest": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "message",
+        "kind"
+      ]
+    },
+    "ReadWordAnswer": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "who": {
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/$defs/WordMessage"
+        }
+      },
+      "required": [
+        "place",
+        "channel",
+        "who",
+        "message"
+      ]
+    },
+    "WordMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "created": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "content",
+        "created"
+      ]
+    },
+    "LogWordRequest": {
+      "type": "object",
+      "properties": {
+        "line": true
+      },
+      "required": [
+        "line"
+      ]
+    },
+    "LogWordAnswer": {
+      "type": "object",
+      "properties": {
+        "word": {
+          "type": "string"
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "word"
       ]
     },
     "ErrorEnvelope": {

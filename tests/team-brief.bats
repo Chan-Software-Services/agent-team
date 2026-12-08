@@ -387,7 +387,7 @@ EOF
   run_bin -0 team-brief T12 planner-interview --set 'read=- `AGENTS.md`.'
   local brief=$TEAM_HOME/tasks/T12/brief.md
   grep -qxF 'Interview thread: Discord thread `1565400000000000012`, under the interview channel, which the coordinator does not read.' "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-post T12 --thread interview --file <file>\`" "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file>\`" "$brief"
   grep -qF "\`$REPO_ROOT/bin/team-thread wait T12\`, run with Bash \`run_in_background\`" "$brief"
   grep -qxF 'Report to the coordinator only `done`, `blocked`, `allowed-way`, `paused`, `failed` or `injection`: your questions go to Daniel in the thread, never to the coordinator.' "$brief"
   grep -qF "\"Please ask in #coordinator: this thread is for T12's interview only.\"" "$brief"
@@ -426,14 +426,14 @@ walk_brief() {
   # The brief's forms, each word of the form as a session would fill it.
   grep -qF "\`$REPO_ROOT/bin/team-ui T12 --capture --note-file <file>\`" "$brief"
   grep -qF "\`$REPO_ROOT/bin/team-ui T12 --capture\`" "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-post T12 --thread interview --file <file>\`" "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-post T12 --thread interview --file <file> --attach <its page.png>\`" "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-post T12 --thread interview --retract <message id>\`" "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file>\`" "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <its page.png>\`" "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --retract <message id>\`" "$brief"
   rules=$(jq -r '.permissions.allow[] | sub("^Bash\\("; "") | sub("\\)$"; "")' "$REPO_ROOT/settings/planner.json")
   for command in "team-ui T12 --capture" "team-ui T12 --capture --note-file n.md" \
-    "team-post T12 --thread interview --file r.md" \
-    "team-post T12 --thread interview --file r.md --attach ui/capture-1/page.png --attach ui/capture-1/element.png" \
-    "team-post T12 --thread interview --retract 1" "team-thread wait T12" "team-thread wait T12 --after 1"; do
+    "team post --interview T12 --file r.md" \
+    "team post --interview T12 --file r.md --attach ui/capture-1/page.png --attach ui/capture-1/element.png" \
+    "team post --interview T12 --retract 1" "team-thread wait T12" "team-thread wait T12 --after 1"; do
     allowed=''
     while IFS= read -r rule; do
       rule=${rule//@TEAM_CODE@\/bin\//}
@@ -462,7 +462,7 @@ walk_brief() {
   grep -qF "compare the URL on \`ui-page.md\`'s \`Page:\` line with the note" "$brief"
   grep -qF 'Read `page.png` only when the words need it' "$brief"
   grep -qF 'Later briefs name only captures with a note or a selected element and count the rest' "$brief"
-  grep -qF 'When `team-post` refuses an image' "$brief"
+  grep -qF 'When `team post` refuses an image' "$brief"
   grep -qF 'post the same reply with no image, and say what the screen shows in words' "$brief"
   grep -qF 'When a capture fails' "$brief"
   grep -qF 'go on from the words of the note' "$brief"
@@ -546,10 +546,10 @@ walk_brief() {
   grep -qF 'Take the tiles into `.scratch/task/shots/`, numbered' "$brief"
   grep -qF 'with fixture values only' "$brief"
   grep -qF 'with each tile'"'"'s number and caption in its text' "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-post T12 --thread interview --file <file> --attach <tile> --attach <tile>\`" "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --file <file> --attach <tile> --attach <tile>\`" "$brief"
   # The notebook, the mistake, and the rule that no image is committed, with its reason.
   grep -qF "each posted image's message id and file name go in \`.scratch/task/interview.md\`" "$brief"
-  grep -qF "\`$REPO_ROOT/bin/team-post T12 --thread interview --retract <message id>\`" "$brief"
+  grep -qF "\`$REPO_ROOT/bin/team post --interview T12 --retract <message id>\`" "$brief"
   grep -qxF 'Never commit an image.' "$brief"
   grep -qF '`.scratch/task/` is ignored by git, which `team-open` checks' "$brief"
   # What a stow or a handoff loses, and what the handoff names.

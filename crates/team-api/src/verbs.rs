@@ -20,6 +20,15 @@ const LEASE_TAKE: &str = "/v1/lease/take";
 const LEASE_RENEW: &str = "/v1/lease/renew";
 const LEASE_RELEASE: &str = "/v1/lease/release";
 const LEASE_ANCHOR: &str = "/v1/lease/anchor";
+const DOOR_JOBS: &str = "/v1/door/jobs/";
+const DOOR_RESULT: &str = "/v1/door/jobs/{id}";
+const POST: &str = "/v1/posts";
+const CONVERSATION_OPEN: &str = "/v1/conversations/open";
+const CONVERSATION_ARCHIVE: &str = "/v1/conversations/archive";
+const ASK: &str = "/v1/asks";
+const ANSWER_ASK: &str = "/v1/answers";
+const READ_WORD: &str = "/v1/words/read";
+const LOG_WORD: &str = "/v1/words/log";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -37,6 +46,15 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::LeaseRenew => (Method::Post, LEASE_RENEW),
         Verb::LeaseRelease => (Method::Post, LEASE_RELEASE),
         Verb::LeaseAnchor => (Method::Post, LEASE_ANCHOR),
+        Verb::Events => (Method::Get, EVENTS_PATH),
+        Verb::DoorResult => (Method::Post, DOOR_RESULT),
+        Verb::Post => (Method::Post, POST),
+        Verb::ConversationOpen => (Method::Post, CONVERSATION_OPEN),
+        Verb::ConversationArchive => (Method::Post, CONVERSATION_ARCHIVE),
+        Verb::Ask => (Method::Post, ASK),
+        Verb::AnswerAsk => (Method::Post, ANSWER_ASK),
+        Verb::ReadWord => (Method::Post, READ_WORD),
+        Verb::LogWord => (Method::Post, LOG_WORD),
     }
 }
 
@@ -84,6 +102,15 @@ pub enum Target {
     LeaseRenew,
     LeaseRelease,
     LeaseAnchor,
+    Events,
+    DoorResult { id: String },
+    Post,
+    ConversationOpen,
+    ConversationArchive,
+    Ask,
+    AnswerAsk,
+    ReadWord,
+    LogWord,
 }
 
 impl Target {
@@ -103,6 +130,15 @@ impl Target {
             Target::LeaseRenew => Verb::LeaseRenew,
             Target::LeaseRelease => Verb::LeaseRelease,
             Target::LeaseAnchor => Verb::LeaseAnchor,
+            Target::Events => Verb::Events,
+            Target::DoorResult { .. } => Verb::DoorResult,
+            Target::Post => Verb::Post,
+            Target::ConversationOpen => Verb::ConversationOpen,
+            Target::ConversationArchive => Verb::ConversationArchive,
+            Target::Ask => Verb::Ask,
+            Target::AnswerAsk => Verb::AnswerAsk,
+            Target::ReadWord => Verb::ReadWord,
+            Target::LogWord => Verb::LogWord,
         }
     }
 
@@ -115,6 +151,7 @@ impl Target {
     pub fn path(&self) -> String {
         match self {
             Target::ReportShow { task, id } => format!("{REPORTS}{task}/{id}"),
+            Target::DoorResult { id } => format!("{DOOR_JOBS}{id}"),
             Target::Hello
             | Target::Append
             | Target::Status
@@ -126,7 +163,15 @@ impl Target {
             | Target::LeaseTake
             | Target::LeaseRenew
             | Target::LeaseRelease
-            | Target::LeaseAnchor => route(self.verb()).1.to_owned(),
+            | Target::LeaseAnchor
+            | Target::Events
+            | Target::Post
+            | Target::ConversationOpen
+            | Target::ConversationArchive
+            | Target::Ask
+            | Target::AnswerAsk
+            | Target::ReadWord
+            | Target::LogWord => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -145,7 +190,15 @@ impl Target {
             LEASE_RENEW => Target::LeaseRenew,
             LEASE_RELEASE => Target::LeaseRelease,
             LEASE_ANCHOR => Target::LeaseAnchor,
-            other => report(other)?,
+            EVENTS_PATH => Target::Events,
+            POST => Target::Post,
+            CONVERSATION_OPEN => Target::ConversationOpen,
+            CONVERSATION_ARCHIVE => Target::ConversationArchive,
+            ASK => Target::Ask,
+            ANSWER_ASK => Target::AnswerAsk,
+            READ_WORD => Target::ReadWord,
+            LOG_WORD => Target::LogWord,
+            other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)
     }
@@ -158,4 +211,13 @@ fn report(path: &str) -> Option<Target> {
         task,
         id: id.to_owned(),
     })
+}
+
+fn door_result(path: &str) -> Option<Target> {
+    let id = path.strip_prefix(DOOR_JOBS)?;
+    (!id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'))
+    .then(|| Target::DoorResult { id: id.to_owned() })
 }

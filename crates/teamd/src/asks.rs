@@ -1,0 +1,801 @@
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use serde_json::{Map, Value, json};
+use team_api::door::{
+    self as wire_door, DoorChannel, DoorMentions, DoorPlace, PlaceRole, PostJob, ReadSourceJob,
+    SourceAnswer,
+};
+use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
+use team_core::door::JobKind;
+use team_core::items;
+use team_core::writer::Batched;
+use team_core::{door_post, effects, ledger};
+use team_model::authority::{Principal, SessionKind};
+use team_model::chain::sha256_hex;
+use team_model::effect::{EffectKey, Effects};
+use team_model::error::{Error, Reason};
+use team_model::ids::{DoorRef, ItemId, TaskId, Ts};
+use team_model::lease::{ANSWERS, POSTS};
+use team_model::lifecycle::{Status, TABLE};
+use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
+
+use crate::api::Shared;
+use crate::posts::{
+    self, Failure, Staged, WRITER, append_all, append_one, attachment, bounded, door_failed,
+    lease_refusal, now, random_hex, run, scan_files, went,
+};
+
+const INBOX: &str = "bin/team-inbox";
+const INBOX_LIMIT: Duration = Duration::from_secs(60);
+const ACCESS: &str = ".claude/channels/discord/access.json";
+const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
+
+pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
+    let Principal::Session {
+        kind: SessionKind::Work,
+        role,
+        ..
+    } = sender
+    else {
+        return Ok(());
+    };
+    let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    Err(Error::refused(Reason::AskRefused(format!(
+        "{article} {role} session {does}: that is the coordinator's; send it your message"
+    ))))
+}
+
+pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, Error> {
+    let task = task_of(&request.task, ask_refused)?;
+    let id = ask_id(&request.id, ask_refused)?;
+    if let Some(role) = &request.from
+        && (role.is_empty() || !role.bytes().all(|byte| byte.is_ascii_lowercase()))
+    {
+        return Err(ask_refused(&format!(
+            "--from names a role in lower-case letters, not {role}"
+        )));
+    }
+    if request
+        .tickets
+        .iter()
+        .any(|ticket| ticket.len() != 2 || !ticket.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return Err(ask_refused(
+            "--tickets takes two-digit ticket numbers joined by commas, as 03,04",
+        ));
+    }
+    let events = events_of(&shared, &task).await?;
+    open(&task, &events, ask_refused)?;
+    if items::is_topic(&events) {
+        return Err(ask_refused(&format!(
+            "{task} is a topic: its questions are its own, in its thread"
+        )));
+    }
+    let conversation = posts::conversations(&shared, &task)
+        .await?
+        .and_then(|known| known.conversation)
+        .ok_or_else(|| {
+            ask_refused(&format!(
+                "{task} has no Discord thread in the ledger; team conversation open {task} opens one"
+            ))
+        })?;
+    let file = &request.file;
+    let raw = std::fs::read(file)
+        .ok()
+        .filter(|_| file.is_file())
+        .ok_or_else(|| ask_refused(&format!("no file to ask: {}", file.display())))?;
+    let mut question = items::question_text(&String::from_utf8_lossy(&raw));
+    if question.is_empty() {
+        return Err(ask_refused(&format!(
+            "nothing to ask: {} is blank",
+            file.display()
+        )));
+    }
+    let script = match &request.script {
+        None => None,
+        Some(script) => {
+            let (real, sha256) = hashed(&shared, &task, &events, script)?;
+            question = items::with_script(&question, &real, &sha256);
+            Some((real, sha256))
+        }
+    };
+    let ops = request.from.as_deref() == Some("ops");
+    let line = if ops {
+        items::ops_line(&question, &task)
+    } else {
+        items::first_line(&question)
+    };
+    let mentions = mentions()?;
+    let mut asked = Map::new();
+    asked.insert("task".to_owned(), json!(task.as_str()));
+    asked.insert("event".to_owned(), json!("asked"));
+    asked.insert("id".to_owned(), json!(id));
+    asked.insert("text".to_owned(), json!(line));
+    if let Some((real, sha256)) = &script {
+        asked.insert("script".to_owned(), json!(real));
+        asked.insert("sha256".to_owned(), json!(sha256));
+    }
+    if !request.tickets.is_empty() {
+        asked.insert("tickets".to_owned(), json!(request.tickets));
+    }
+    let asked_by = request.from.as_ref().map(|role| {
+        if ops {
+            json!({"task": task.as_str(), "event": "question", "role": role, "chars": question.chars().count()})
+        } else {
+            json!({"task": task.as_str(), "event": "question", "role": role, "text": question})
+        }
+    });
+    let checked: Vec<String> = asked_by
+        .iter()
+        .cloned()
+        .chain([Value::Object(asked.clone())])
+        .map(|mut line| {
+            line["ts"] = json!(now());
+            line.to_string()
+        })
+        .collect();
+    ledger::check(WRITER, &checked.join("\n"))?;
+    let attachments = request
+        .attach
+        .iter()
+        .map(|path| attachment(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    lease_refusal(&shared, POSTS).await?;
+    let ping = items::ping(&mentions, &task, conversation.id(), &line);
+    let staged_question = Staged::write(&shared, format!("{question}\n").as_bytes())?;
+    let staged_ping = Staged::write(&shared, format!("{ping}\n").as_bytes())?;
+    let names: Vec<String> = attachments
+        .iter()
+        .map(|attached| attached.name.clone())
+        .collect();
+    let staged_names = if names.is_empty() {
+        None
+    } else {
+        Some(Staged::write(
+            &shared,
+            format!("{}\n", names.join("\n")).as_bytes(),
+        )?)
+    };
+    let mut scanned = vec![staged_question.path.as_path(), staged_ping.path.as_path()];
+    if let Some(staged) = &staged_names {
+        scanned.push(&staged.path);
+    }
+    scan_files(&shared, "team-ask", Some(&task), &scanned).await?;
+    drop((staged_question, staged_ping, staged_names));
+
+    let key = EffectKey {
+        effect: door_post::EFFECT.to_owned(),
+        target: conversation.id().to_owned(),
+        key: format!("ask-{}", random_hex()?),
+    };
+    let mut effects = shared.snapshot.borrow().effects.clone();
+    let claimed = effects::claim(&mut effects, task.as_str(), &key, &now())?;
+    append_one(&shared, claimed).await?;
+
+    let thread = format!("the post to {task}'s thread");
+    let posted = post(
+        &shared,
+        &thread,
+        PostJob {
+            place: DoorPlace::Conversation(conversation.clone()),
+            text: question.clone(),
+            attachments,
+            mentions: DoorMentions::Users,
+            flags: 0,
+        },
+    )
+    .await;
+    let mut attached = Vec::new();
+    if let Some(answer) = &posted.answer {
+        for image in &answer.attachments {
+            attached.push(json!({
+                "task": task.as_str(),
+                "event": "attachment-posted",
+                "conversation_kind": "task",
+                "conversation": conversation,
+                "message": image.message,
+                "file": image.name,
+            }));
+        }
+    }
+    let question_ids = posted.messages();
+    if let Some(failure) = &posted.failure {
+        let error = failure.error(&thread, &question_ids);
+        settle(
+            &shared,
+            &task,
+            &key,
+            &mut effects,
+            Some(failure),
+            &question_ids,
+            attached,
+        )
+        .await?;
+        return Err(error);
+    }
+    let first = posted
+        .answer
+        .as_ref()
+        .and_then(|answer| answer.messages.first())
+        .cloned()
+        .ok_or_else(|| {
+            Error::bug(Reason::RuntimeFailed(format!(
+                "door-discord's answer to {thread} names no message"
+            )))
+        })?;
+
+    let coordinator = "the post to #coordinator";
+    let pinged = post(
+        &shared,
+        coordinator,
+        PostJob {
+            place: DoorPlace::Channel(DoorChannel::Coordinator),
+            text: ping,
+            attachments: Vec::new(),
+            mentions: DoorMentions::Users,
+            flags: 0,
+        },
+    )
+    .await;
+    let ping_ref = pinged
+        .answer
+        .as_ref()
+        .and_then(|answer| answer.messages.first())
+        .cloned();
+    let ping_ids = pinged.messages();
+    if let Some(failure) = pinged.failure {
+        let error = failure.error(coordinator, &ping_ids);
+        settle(
+            &shared,
+            &task,
+            &key,
+            &mut effects,
+            Some(&failure),
+            &question_ids,
+            attached,
+        )
+        .await?;
+        return Err(Error::new(
+            error.class,
+            Reason::AskNotLogged(format!(
+                "{error}; the question is posted in {task}'s thread as {}, but the ping in #coordinator was not, so nothing is logged",
+                question_ids.join(" ")
+            )),
+        ));
+    }
+    let ping_ref = ping_ref.ok_or_else(|| {
+        Error::bug(Reason::RuntimeFailed(format!(
+            "door-discord's answer to {coordinator} names no message"
+        )))
+    })?;
+
+    let ts = now();
+    let item = ItemId::ask(&task, &id, &Ts::new(ts.clone())?)?;
+    let mut lines = Vec::new();
+    if let Some(mut line) = asked_by {
+        line["ts"] = json!(ts);
+        if ops {
+            line["message"] = json!(first);
+        }
+        lines.push(line);
+    }
+    asked.insert("message".to_owned(), json!(first));
+    let mut asked = Value::Object(asked);
+    asked["ts"] = json!(ts);
+    lines.push(asked);
+    let question_refs: Vec<&DoorRef> = posted
+        .answer
+        .as_ref()
+        .map(|answer| answer.messages.iter().collect())
+        .unwrap_or_default();
+    lines.push(json!({
+        "ts": ts, "task": task.as_str(), "event": "item-surfaced", "item": item.to_string(),
+        "place": "conversation", "messages": question_refs,
+    }));
+    lines.push(json!({
+        "ts": ts, "task": task.as_str(), "event": "item-surfaced", "item": item.to_string(),
+        "place": "coordinator", "messages": [ping_ref],
+    }));
+    let mut written: Vec<String> = lines.iter().map(Value::to_string).collect();
+    written.push(effects::settle(
+        &mut effects,
+        task.as_str(),
+        &key,
+        &effects::Settle::Done,
+        &ts,
+    )?);
+    written.extend(attached.into_iter().map(|mut line| {
+        line["ts"] = json!(ts);
+        line.to_string()
+    }));
+    let batched = append_all(&shared, written, &key.key).await?;
+    Ok(AskAnswer {
+        task: task.to_string(),
+        id,
+        question: question_ids,
+        ping: ping_ref.id().to_owned(),
+        push: push_due(&batched),
+    })
+}
+
+struct Posted {
+    answer: Option<wire_door::PostAnswer>,
+    failure: Option<Failure>,
+}
+
+impl Posted {
+    fn messages(&self) -> Vec<String> {
+        self.answer
+            .iter()
+            .flat_map(|answer| &answer.messages)
+            .map(|message| message.id().to_owned())
+            .collect()
+    }
+}
+
+impl Failure {
+    fn error(&self, what: &str, messages: &[String]) -> Error {
+        match self {
+            Failure::Door(failure) => door_failed(what, failure, messages),
+            Failure::Teamd(error) => error.clone(),
+        }
+    }
+}
+
+async fn post(shared: &Shared, what: &str, job: PostJob) -> Posted {
+    match run::<_, wire_door::PostAnswer>(shared, JobKind::Post, what, &job).await {
+        Ok(answer) => Posted {
+            failure: answer.failure.clone().map(Failure::Door),
+            answer: Some(answer),
+        },
+        Err(error) => Posted {
+            answer: None,
+            failure: Some(Failure::Teamd(error)),
+        },
+    }
+}
+
+async fn settle(
+    shared: &Shared,
+    task: &TaskId,
+    key: &EffectKey,
+    effects: &mut Effects,
+    failure: Option<&Failure>,
+    messages: &[String],
+    attached: Vec<Value>,
+) -> Result<Batched, Error> {
+    let ts = now();
+    let settle = match failure {
+        None => effects::Settle::Done,
+        Some(failure) => effects::Settle::Failed(went(&failure.reason(), messages)),
+    };
+    let mut lines = vec![effects::settle(effects, task.as_str(), key, &settle, &ts)?];
+    lines.extend(attached.into_iter().map(|mut line| {
+        line["ts"] = json!(ts);
+        line.to_string()
+    }));
+    append_all(shared, lines, &key.key).await
+}
+
+fn hashed(
+    shared: &Shared,
+    task: &TaskId,
+    events: &[Value],
+    script: &Path,
+) -> Result<(PathBuf, String), Error> {
+    let missing = || ask_refused(&format!("no script to ask about: {}", script.display()));
+    if !script.is_file() {
+        return Err(missing());
+    }
+    let real = std::fs::canonicalize(script).map_err(|_| missing())?;
+    let bytes = std::fs::read(&real).map_err(|_| missing())?;
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut places: Vec<PathBuf> = items::open_worktrees(events, &home)
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|worktree| worktree.is_dir())
+        .filter_map(|worktree| std::fs::canonicalize(worktree).ok())
+        .collect();
+    let task_dir = shared
+        .platform
+        .team_home()?
+        .join("tasks")
+        .join(task.as_str());
+    places.push(std::fs::canonicalize(&task_dir).unwrap_or(task_dir));
+    if !places
+        .iter()
+        .any(|place| real.starts_with(place) && real != *place)
+    {
+        let shown: Vec<String> = places
+            .iter()
+            .map(|place| place.display().to_string())
+            .collect();
+        return Err(ask_refused(&format!(
+            "{} is not under {task}'s worktrees or its task directory, so team-run-approved would never run it: {}",
+            script.display(),
+            shown.join(", ")
+        )));
+    }
+    Ok((real, sha256_hex(&bytes)))
+}
+
+fn mentions() -> Result<Vec<String>, Error> {
+    let access = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(ACCESS))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .map(|access| items::mentions(&access))
+        .unwrap_or_default();
+    if access.is_empty() {
+        return Err(ask_refused(
+            "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel",
+        ));
+    }
+    Ok(access)
+}
+
+pub async fn answer(
+    shared: Arc<Shared>,
+    request: AnswerAskRequest,
+) -> Result<AnswerAskAnswer, Error> {
+    let message = request.message.as_str();
+    if !discord_id(message) {
+        return Err(answer_refused(&format!(
+            "{message} is not a Discord message id, so it is not Daniel's answer"
+        )));
+    }
+    if request.channel.is_some() && request.item.is_some() {
+        return Err(answer_refused(
+            "an answer by number is read from #coordinator alone; for an ask answered in #assistant, give its task and id: team answer T<n> <id> <message id> --channel <channel id>",
+        ));
+    }
+    let (task, id) = match request.item {
+        Some(number) => numbered(&shared, number, message).await?,
+        None => (
+            task_of(request.task.as_deref().unwrap_or_default(), answer_refused)?,
+            ask_id(request.id.as_deref().unwrap_or_default(), answer_refused)?,
+        ),
+    };
+    let events = events_of(&shared, &task).await?;
+    open(&task, &events, answer_refused)?;
+    let Some(asked) = items::latest_asked(&events, &id).cloned() else {
+        let ids = items::asked_ids(&events);
+        let asks = if ids.is_empty() {
+            "it has asked nothing".to_owned()
+        } else {
+            format!("its asks: {}", ids.join(", "))
+        };
+        return Err(answer_refused(&format!("{task} never asked {id}; {asks}")));
+    };
+    if items::answered_from(&events, &id, message) {
+        return Err(answer_refused(&format!(
+            "{task} already logged answered id={id} from Discord message {message}"
+        )));
+    }
+    let script = asked.get("script").is_some();
+    if request.channel.is_some() {
+        let never = "a plan approval and a script's yes count only in the task's thread or #coordinator, never #assistant";
+        if id == "plan" {
+            return Err(answer_refused(&format!(
+                "{task}'s plan is a plan approval: {never}"
+            )));
+        }
+        if script {
+            return Err(answer_refused(&format!(
+                "{task}'s {id} asks for a script's yes: {never}"
+            )));
+        }
+    }
+    lease_refusal(&shared, ANSWERS).await?;
+    let conversations = items::conversations(&events)
+        .into_iter()
+        .filter_map(|conversation| DoorRef::discord(conversation).ok())
+        .collect::<Vec<_>>();
+    let kind = if script {
+        ReadKind::ScriptYes
+    } else {
+        ReadKind::Answer
+    };
+    let (places, named) = match &request.channel {
+        Some(channel) => {
+            if !discord_id(channel) {
+                return Err(answer_refused(&format!(
+                    "{channel} is not a Discord channel id"
+                )));
+            }
+            let channel = DoorRef::discord(channel.as_str())?;
+            (
+                vec![DoorPlace::Conversation(channel.clone())],
+                vec![channel],
+            )
+        }
+        None => (
+            conversations
+                .last()
+                .cloned()
+                .map(DoorPlace::Conversation)
+                .into_iter()
+                .chain([DoorPlace::Channel(DoorChannel::Coordinator)])
+                .collect(),
+            Vec::new(),
+        ),
+    };
+    let rules = kind.rules(&named, None)?;
+    let reference = DoorRef::discord(message)?;
+    let what = format!("the read of message {message}");
+    let read: SourceAnswer = run(
+        &shared,
+        JobKind::ReadSource,
+        &what,
+        &ReadSourceJob {
+            message: reference.clone(),
+            places,
+        },
+    )
+    .await?;
+    let context = WordContext {
+        message: reference.clone(),
+        stage: Stage::First,
+        target: format!("{task} ask {id}"),
+        conversations,
+        since: Some(since(&task, &id, &asked)?),
+        places: rules,
+    };
+    let verified = verify::verify_read(kind, &source_read(read)?, &context)
+        .map_err(|refusal| refusal.error)?;
+    if verified.content.trim().is_empty() {
+        return Err(Error::refused(Reason::WordHasNoText(message.to_owned())));
+    }
+    let text = match request.item {
+        None => vec![verified.content.clone()],
+        Some(number) => {
+            let parts = items::numbered_parts(&verified.content);
+            let mine: Vec<String> = parts
+                .iter()
+                .filter(|part| part.n == number)
+                .map(|part| part.text.clone())
+                .collect();
+            if mine.is_empty() {
+                let mut named: Vec<u32> = parts.iter().map(|part| part.n).collect();
+                named.sort_unstable();
+                named.dedup();
+                let names = if named.is_empty() {
+                    "no item by number".to_owned()
+                } else {
+                    items::and_text(&named.iter().map(ToString::to_string).collect::<Vec<_>>())
+                };
+                return Err(answer_refused(&format!(
+                    "Discord message {message} names no item {number} (it names {names}); log it with team answer {task} {id} {message} if it answers that ask"
+                )));
+            }
+            mine
+        }
+    };
+    let ts = now();
+    let mut answered = json!({
+        "ts": ts, "task": task.as_str(), "event": "answered", "id": id,
+        "answer": verified.content, "message": reference,
+    });
+    if let Some(number) = request.item {
+        answered["item"] = json!(number);
+    }
+    let mut lines = vec![answered.to_string()];
+    for park in items::old_waits(&events, &id) {
+        lines.push(
+            json!({"ts": ts, "task": task.as_str(), "event": "resumed", "id": park}).to_string(),
+        );
+    }
+    let batched = append_all(&shared, lines, &format!("answer-{}", random_hex()?)).await?;
+    Ok(AnswerAskAnswer {
+        task: task.to_string(),
+        id,
+        text,
+        push: push_due(&batched),
+    })
+}
+
+async fn numbered(
+    shared: &Arc<Shared>,
+    number: u32,
+    message: &str,
+) -> Result<(TaskId, String), Error> {
+    if !(1..=999).contains(&number) {
+        return Err(answer_refused(&format!(
+            "--item takes a number from 1 to 999, not {number}"
+        )));
+    }
+    let arguments: Vec<OsString> = vec!["--item".into(), number.to_string().into()];
+    let shown = format!("{INBOX} --item {number}");
+    let said = bounded(shared, INBOX, arguments, (shown, INBOX_LIMIT))
+        .await?
+        .map_err(|said| {
+            let first = said
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or("team-inbox --item failed");
+            answer_refused(first.strip_prefix("team-inbox: ").unwrap_or(first))
+        })?;
+    let named = said.trim();
+    let mut words = named.splitn(4, ' ');
+    let (kind, task, id, list) = (
+        words.next().unwrap_or_default(),
+        words.next().unwrap_or_default(),
+        words.next().unwrap_or_default(),
+        words.next().unwrap_or_default(),
+    );
+    let refusal = match kind {
+        "ask" => return Ok((task_of(task, answer_refused)?, ask_id(id, answer_refused)?)),
+        "pr" => format!(
+            "item {number} is {task}'s PR {id}, which Daniel's word merges: on a merge word, log team-log {task} merge-approved url={id} message={message} head=<the full sha you asked on>, then run team-merge {task}"
+        ),
+        "interview" => format!(
+            "item {number} is {task}'s interview, which Daniel answers in <#{id}>; nothing is logged"
+        ),
+        "walk" => {
+            let place = if id.is_empty() {
+                "its task's thread".to_owned()
+            } else {
+                format!("<#{id}>")
+            };
+            format!(
+                "item {number} is {task}'s walk, whose notes Daniel posts in {place}; nothing is logged"
+            )
+        }
+        "note" if list == "assistant" => format!(
+            "item {number} is the assistant's item {id} of assistant/current.md, an ask with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
+        ),
+        "note" => format!(
+            "item {number} is the current item {id} of tasks/current.md, an ask with no asked, which no answer is logged for: act on the answer, then team-current done {id}"
+        ),
+        _ => format!("item {number} is {named}, which no answer is logged for"),
+    };
+    Err(answer_refused(&refusal))
+}
+
+pub(crate) fn since(task: &TaskId, id: &str, asked: &Value) -> Result<Since, Error> {
+    let question = asked
+        .get("message")
+        .map(items::door_id)
+        .filter(|question| discord_id(question));
+    Ok(match question {
+        Some(question) => Since {
+            bound: Bound::Message {
+                created: snowflake_time(&question)?,
+                message: DoorRef::discord(question.as_str())?,
+            },
+            what: format!("{task}'s question {id} (message {question})"),
+        },
+        None => {
+            let at = asked.get("ts").and_then(Value::as_str).unwrap_or_default();
+            Since {
+                bound: Bound::At(Ts::new(at)?),
+                what: format!("{task} asked {id} at {at}"),
+            }
+        }
+    })
+}
+
+pub(crate) fn snowflake_time(id: &str) -> Result<Ts, Error> {
+    let milliseconds = id
+        .parse::<u64>()
+        .ok()
+        .and_then(|id| (id >> 22).checked_add(DISCORD_EPOCH_MS))
+        .ok_or_else(|| answer_refused(&format!("{id} is not a Discord message id")))?;
+    Ok(Ts::at(UNIX_EPOCH + Duration::from_millis(milliseconds)))
+}
+
+pub(crate) fn source_read(answer: SourceAnswer) -> Result<SourceRead, Error> {
+    Ok(match answer {
+        SourceAnswer::NotFound => SourceRead::NotFound,
+        SourceAnswer::Unreachable { reason } => SourceRead::Unreachable { reason },
+        SourceAnswer::Found {
+            from_owner,
+            author,
+            place,
+            created,
+            edited,
+            content,
+        } => SourceRead::Found {
+            from_owner,
+            author,
+            place: verify::Place {
+                conversation: place.conversation,
+                role: match place.role {
+                    PlaceRole::Coordinator => Role::Coordinator,
+                    PlaceRole::Assistant => Role::Assistant,
+                    PlaceRole::Interview => Role::Interview,
+                    PlaceRole::Topic => Role::Topic,
+                    PlaceRole::Other => Role::Other,
+                },
+            },
+            created: Ts::new(created)?,
+            edited,
+            content,
+        },
+    })
+}
+
+pub(crate) fn push_due(batched: &Batched) -> Option<PushDue> {
+    if !batched.appended.iter().any(|appended| appended.push) {
+        return None;
+    }
+    let mut due = PushDue {
+        tasks: Vec::new(),
+        kinds: Vec::new(),
+    };
+    for appended in &batched.appended {
+        if !due.tasks.contains(&appended.task) {
+            due.tasks.push(appended.task.clone());
+        }
+        if !due.kinds.contains(&appended.kind) {
+            due.kinds.push(appended.kind.clone());
+        }
+    }
+    Some(due)
+}
+
+pub(crate) async fn events_of(shared: &Arc<Shared>, task: &TaskId) -> Result<Vec<Value>, Error> {
+    let path = ledger::ledger_path(&shared.platform.team_home()?);
+    let platform = Arc::clone(&shared.platform);
+    let task = task.as_str().to_owned();
+    tokio::task::spawn_blocking(move || ledger::task_events(platform.as_ref(), &path, &task))
+        .await
+        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+}
+
+pub(crate) fn open(
+    task: &TaskId,
+    events: &[Value],
+    refused: fn(&str) -> Error,
+) -> Result<(), Error> {
+    match TABLE.fold(events).status {
+        Status::Open => Ok(()),
+        Status::Closed | Status::ClosedOwnRetro => Err(refused(&format!("{task} is closed"))),
+        Status::Unknown | Status::Legacy => Err(refused(&format!(
+            "{task} is not open: the ledger has no opened event for it"
+        ))),
+    }
+}
+
+pub(crate) fn task_of(task: &str, refused: fn(&str) -> Error) -> Result<TaskId, Error> {
+    let parsed = TaskId::new(task)?;
+    if parsed.is_team() {
+        return Err(refused(&format!("{task} names no task")));
+    }
+    Ok(parsed)
+}
+
+fn ask_id(id: &str, refused: fn(&str) -> Error) -> Result<String, Error> {
+    let mut bytes = id.bytes();
+    let first = bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphanumeric());
+    if first && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) {
+        Ok(id.to_owned())
+    } else {
+        Err(refused(&format!(
+            "{id} is not an ask's id, which is letters, digits, dot, dash and underscore"
+        )))
+    }
+}
+
+pub(crate) fn discord_id(id: &str) -> bool {
+    (1..=19).contains(&id.len())
+        && !id.starts_with('0')
+        && id.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn ask_refused(why: &str) -> Error {
+    Error::refused(Reason::AskRefused(why.to_owned()))
+}
+
+fn answer_refused(why: &str) -> Error {
+    Error::refused(Reason::AnswerRefused(why.to_owned()))
+}

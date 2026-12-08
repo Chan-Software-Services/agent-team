@@ -16,7 +16,8 @@
 # Input it cannot read is refused, naming why: not JSON, no tool_name, or a Bash call whose
 # tool_input.command is missing or not a string. Another tool's call passes, and so does a command
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
-# GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, --accept-ledger, team-ask, team-answer, team-inbox, team-thread, team-run-approved, curl,
+# GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, --accept-ledger, team-inbox, team-thread, team-run-approved,
+# team and ask or answer as words of their own, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, basenc,
 # openssl, push with an f after a dash or a +, git as a word of its own with push, commit, fetch,
 # merge, pull, update-ref or reset,
@@ -174,7 +175,8 @@ closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
 [[ $text == *team-worker* || $text == *team-load-check* || $text == *ui-capture* ||
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
   $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
-  $text == *--steal* || $text == *--accept-ledger* || $text == *team-ask* || $text == *team-answer* ||
+  $text == *--steal* || $text == *--accept-ledger* ||
+  ($text =~ (^|[^[:alnum:]_.-])team([^[:alnum:]_.-]|$) && $text =~ (^|[^[:alnum:]_.-])(ask|answer)([^[:alnum:]_.-]|$)) ||
   $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||
   $text == *base64* || $text == *basenc* || $text == *openssl* ||

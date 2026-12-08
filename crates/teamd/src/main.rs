@@ -11,17 +11,18 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use team_api::help;
 use team_api::schema::api_schema_json;
 use team_core::ledger;
 use team_model::contract::contract_json;
 use team_model::error::{Error, Reason};
+use team_model::ids::DoorKind;
 use team_model::lifecycle::lifecycle_json;
 use team_model::rename::upcast_jq;
 use team_platform::Platform;
-use teamd::service;
+use teamd::{doors, service};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -70,6 +71,8 @@ enum Group {
     },
     #[command(subcommand, about = "Install, run and read the teamd service")]
     Service(ServiceCommand),
+    #[command(subcommand, about = "Make the doors' tokens")]
+    Door(DoorCommand),
     #[command(subcommand, about = "Read the harness's sessions")]
     Session(SessionCommand),
     #[command(subcommand, about = "Read the version control host")]
@@ -190,16 +193,16 @@ enum ServiceCommand {
     )]
     Restart,
     #[command(
-        about = "Print whether the service is installed and running",
-        after_long_help = "Reads the user unit agent-team-teamd and its state.\nWrites nothing but stdout.\nRefuses on a machine with no service manager."
+        about = "Print whether the services are installed and running",
+        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord and their state.\nWrites nothing but stdout: teamd's lines then door-discord's, or with --json teamd's fields with door-discord's under door_discord.\nRefuses on a machine with no service manager."
     )]
     Status {
         #[arg(long, help = "Print one JSON object")]
         json: bool,
     },
     #[command(
-        about = "Install, start or restart the service as it needs, saying which",
-        after_long_help = "Reads the user unit agent-team-teamd, its state, and the file its process runs and the teamd binary, by device and inode.\nWrites the unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, and the service's state.\nRefuses on a machine with no service manager."
+        about = "Install, start or restart the services as they need, saying which",
+        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord, their state, and the file each process runs and the teamd and door-discord binaries, by device and inode.\nWrites each door's token file when it is missing or blank, as teamd door token does, then teamd's unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, then door-discord's unit when it is missing or differs, and each service's state, saying a line for teamd and then one for door-discord.\nRestarts a running, current teamd when it wrote a token, since teamd reads the tokens only at its start and on SIGHUP.\nRefuses on a machine with no service manager."
     )]
     Ensure {
         #[arg(
@@ -208,6 +211,33 @@ enum ServiceCommand {
         )]
         path: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, Subcommand)]
+enum DoorCommand {
+    #[command(
+        about = "Write a door's token file when it is missing or blank, printing nothing of the token",
+        after_long_help = "Reads the door's token file, doors/<door>.token under the state directory.\nWrites 32 random bytes as hex to it, mode 0600 in a 0700 directory, when it is missing or blank, or always with --rotate; a running teamd reads it at its start and on SIGHUP.\nRefuses on a machine with no platform adapter."
+    )]
+    Token {
+        #[arg(long, value_enum, help = "The door whose token it is")]
+        door: DoorArg,
+        #[arg(long, help = "Write a new token even when one is in place")]
+        rotate: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum DoorArg {
+    Discord,
+}
+
+impl DoorArg {
+    fn kind(self) -> DoorKind {
+        match self {
+            DoorArg::Discord => DoorKind::Discord,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -366,6 +396,23 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
             },
         ),
         Group::Service(command) => run_service(command, platform(os)?.as_ref(), streams),
+        Group::Door(DoorCommand::Token { door, rotate }) => {
+            let platform = platform(os)?;
+            let door = door.kind();
+            let written = doors::write_token(platform.as_ref(), door, rotate)?;
+            let path = doors::token_path(platform.as_ref(), door);
+            say(
+                streams.stdout,
+                &if written {
+                    format!("{door}'s token was written to {}", path.display())
+                } else {
+                    format!(
+                        "{door}'s token is in place at {}; --rotate writes a new one",
+                        path.display()
+                    )
+                },
+            )
+        }
         Group::Session(SessionCommand::Activity { parse_after }) => {
             session::activity(os, Duration::from_secs(parse_after), streams)
         }
@@ -387,15 +434,20 @@ fn run_service(
             .ok_or_else(|| Error::refused(Reason::UnitPathUnwritable(PathBuf::from(&path))))?;
         service::spec(&platform.team_home()?, &service::code_dir(), path)
     };
+    let door_spec = || service::door_spec(&platform.team_home()?, &service::code_dir());
     let line = match command {
         ServiceCommand::Install => service::install(platform, &spec()?)?,
         ServiceCommand::Uninstall => service::uninstall(platform)?,
         ServiceCommand::Start => service::start(platform)?,
         ServiceCommand::Stop => service::stop(platform)?,
         ServiceCommand::Restart => service::restart(platform)?,
-        ServiceCommand::Status { json: true } => json_line(&service::status(platform, &spec()?)?),
+        ServiceCommand::Status { json: true } => {
+            json_line(&service::status(platform, &spec()?, &door_spec()?)?)
+        }
         ServiceCommand::Status { json: false } => {
-            service::status(platform, &spec()?)?.lines().join("\n")
+            service::status(platform, &spec()?, &door_spec()?)?
+                .lines()
+                .join("\n")
         }
         ServiceCommand::Ensure { path } => {
             let path = if path {
@@ -403,7 +455,9 @@ fn run_service(
             } else {
                 service::UnitPath::Kept
             };
-            service::ensure(platform, &spec()?, path)?.line()
+            let (teamd, door) = service::ensure_all(platform, &spec()?, &door_spec()?, path)?;
+            say(streams.stdout, &teamd.line(service::Unit::Teamd))?;
+            door.line(service::Unit::DoorDiscord)
         }
     };
     say(streams.stdout, &line)
@@ -569,6 +623,8 @@ mod tests {
                 &["teamd", "serve", "--no-lease-watch"],
                 &["teamd", "service", "ensure"],
                 &["teamd", "service", "status", "--json"],
+                &["teamd", "door", "token", "--door", "discord"],
+                &["teamd", "door", "token", "--door", "discord", "--rotate"],
                 &["teamd", "session", "activity", "--parse-after", "60"],
                 &["teamd", "session", "list"],
                 &["teamd", "session", "list", "--all"],

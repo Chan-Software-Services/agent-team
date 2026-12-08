@@ -7,9 +7,9 @@
 # With no argument it writes the list; --post writes it, then posts it, and with --assistant posts it
 # as the posted digest's; --lines prints its lines; --item <n> names the item numbered n (each below).
 # The list holds: each ask nothing settled (an asked with no answered or merge-preapproved of its id
-# and, unless it carries a script (team-ask --script), no merge-approved whose url its text names,
+# and, unless it carries a script (team ask --script), no merge-approved whose url its text names,
 # as team-sweep reads it), with the task, the ask's id, its first line and a link to the question
-# (its message, which team-ask logs, in the task's thread; else the thread); each PR ready
+# (its message, which team ask logs, in the task's thread; else the thread); each PR ready
 # to merge (the task's phase awaiting-merge, the PR not merged, no merge-approved logged at its head
 # and Daniel's per-head word not standing for it, below),
 # "<task> <title>: ready to merge <its full URL>"; each interview under way (an
@@ -117,7 +117,7 @@
 # only when n is 0; then, when anything waits, "-# Answer by number in #coordinator, or in the
 # linked thread; the four words count only there."), and <tail>'s text, a blank line between each
 # two that are not empty, with no resources line, health line or foot; it goes as new messages at
-# the bottom of #assistant (ASSISTANT_CHANNEL in bin/lib/team.sh), packed, flagged and recorded as
+# the bottom of #assistant (the assistant line of bin/lib/discord-channels), packed, flagged and recorded as
 # above, posted's channel #assistant's id. It refuses before writing anything a head or tail it
 # cannot read and an empty TEAM_ASSISTANT_CHANNEL.
 # --lines, for the posted digest (team-digest draft): prints the list's lines as --post shows them,
@@ -132,7 +132,7 @@
 # that cannot run or ends in any other way, its stderr then the last thing printed (the checks line
 # last whenever the scanner decides); waiting.md and waiting.json stand as written, and no message
 # is posted or recorded. A plain run and --lines post nothing and scan nothing.
-# --item <n>, n from 1 to 999, for routing Daniel's numbered reply ("3 yes, 5 no"; team-answer
+# --item <n>, n from 1 to 999, for routing Daniel's numbered reply ("3 yes, 5 no"; team answer
 # --item runs it): prints the standing item numbered n, as "ask <task> <id>", "pr <task> <url>",
 # "interview <task> <thread>", "walk <task> <thread>" ("walk <task>" for a walk with no thread) or
 # "note <task or -> <id>", a note of the assistant's list with " assistant" after it. It reads
@@ -159,7 +159,7 @@
 # dropped with no edit; any other failure keeps it for the next run, with a line on stderr. It
 # never edits anything else, so nothing edits a message posted in #assistant, and posts only on
 # --post.
-# team-ask, team-answer, team-merge, team-close, team-thread --interview on a new thread,
+# team ask, team answer, team-merge, team-close, team-thread --interview on a new thread,
 # team-ui --walk on a start or stop, team-current on an ask or owe item, and team-log after an
 # event of a kind the contract marks inbox, run it at their end (refresh_inbox in
 # bin/lib/team.sh), going on with a line on stderr when it fails; team-timers run runs it every

@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::error::{Error, Reason};
-use crate::ids::{DoorRef, TaskId};
+use crate::ids::{DoorKind, DoorRef, TaskId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValidityRule {
@@ -12,6 +12,10 @@ pub enum ValidityRule {
     SingleUse,
     SingleUseBoundToRequest,
     BoundToRequest,
+    BoundToHold,
+    BoundToScope,
+    BoundToScheduleKind,
+    ProposalBodyHash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,6 +28,10 @@ pub enum WordKind {
     OpsLink,
     PermissionAnswer,
     RequestAnswer,
+    HoldLift,
+    DefaultRestore,
+    Schedule,
+    ProposalApproval,
 }
 
 impl WordKind {
@@ -36,7 +44,34 @@ impl WordKind {
         WordKind::OpsLink,
         WordKind::PermissionAnswer,
         WordKind::RequestAnswer,
+        WordKind::HoldLift,
+        WordKind::DefaultRestore,
+        WordKind::Schedule,
+        WordKind::ProposalApproval,
     ];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            WordKind::MergeForHead => "a merge word",
+            WordKind::DefaultMerge => "the default merge word",
+            WordKind::PlanApproval => "a plan approval",
+            WordKind::ScriptYes => "a script's yes",
+            WordKind::LeaseHandoffOrSteal => "a lease hand-off or steal",
+            WordKind::OpsLink => "an ops link",
+            WordKind::PermissionAnswer => "a permission answer",
+            WordKind::RequestAnswer => "an answer",
+            WordKind::HoldLift => "a hold's lift",
+            WordKind::DefaultRestore => "a default merge word's restore",
+            WordKind::Schedule => "a schedule word",
+            WordKind::ProposalApproval => "a proposal approval",
+        }
+    }
+
+    #[must_use]
+    pub fn needs_text(self) -> bool {
+        matches!(self, WordKind::RequestAnswer)
+    }
 
     #[must_use]
     pub fn validity(self) -> ValidityRule {
@@ -48,7 +83,17 @@ impl WordKind {
             WordKind::LeaseHandoffOrSteal | WordKind::OpsLink => ValidityRule::SingleUse,
             WordKind::PermissionAnswer => ValidityRule::SingleUseBoundToRequest,
             WordKind::RequestAnswer => ValidityRule::BoundToRequest,
+            WordKind::HoldLift => ValidityRule::BoundToHold,
+            WordKind::DefaultRestore => ValidityRule::BoundToScope,
+            WordKind::Schedule => ValidityRule::BoundToScheduleKind,
+            WordKind::ProposalApproval => ValidityRule::ProposalBodyHash,
         }
+    }
+}
+
+impl fmt::Display for WordKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
     }
 }
 
@@ -75,7 +120,9 @@ pub enum Principal {
         role: String,
         task: Option<TaskId>,
     },
-    Door,
+    Door {
+        kind: DoorKind,
+    },
     Engine,
 }
 
@@ -102,7 +149,7 @@ impl fmt::Display for Principal {
                 };
                 write!(formatter, "{article} {role}'s {kind} session")
             }
-            Principal::Door => formatter.write_str("a door"),
+            Principal::Door { kind } => kind.fmt(formatter),
             Principal::Engine => formatter.write_str("the engine"),
         }
     }
@@ -123,6 +170,15 @@ pub enum Verb {
     LeaseRenew,
     LeaseRelease,
     LeaseAnchor,
+    Events,
+    DoorResult,
+    Post,
+    ConversationOpen,
+    ConversationArchive,
+    Ask,
+    AnswerAsk,
+    ReadWord,
+    LogWord,
 }
 
 impl Verb {
@@ -140,6 +196,15 @@ impl Verb {
         Verb::LeaseRenew,
         Verb::LeaseRelease,
         Verb::LeaseAnchor,
+        Verb::Events,
+        Verb::DoorResult,
+        Verb::Post,
+        Verb::ConversationOpen,
+        Verb::ConversationArchive,
+        Verb::Ask,
+        Verb::AnswerAsk,
+        Verb::ReadWord,
+        Verb::LogWord,
     ];
 
     #[must_use]
@@ -158,6 +223,15 @@ impl Verb {
             Verb::LeaseRenew => "lease_renew",
             Verb::LeaseRelease => "lease_release",
             Verb::LeaseAnchor => "lease_anchor",
+            Verb::Events => "events",
+            Verb::DoorResult => "door_result",
+            Verb::Post => "post",
+            Verb::ConversationOpen => "conversation_open",
+            Verb::ConversationArchive => "conversation_archive",
+            Verb::Ask => "ask",
+            Verb::AnswerAsk => "answer_ask",
+            Verb::ReadWord => "read_word",
+            Verb::LogWord => "log_word",
         }
     }
 }
@@ -176,6 +250,10 @@ const READERS: &[Verb] = &[
     Verb::Uptake,
 ];
 
+const WORK: &[Verb] = &[Verb::Post];
+
+const DOOR: &[Verb] = &[Verb::Hello, Verb::Events, Verb::DoorResult];
+
 #[must_use]
 pub fn verbs(principal: &Principal) -> &'static [Verb] {
     match principal {
@@ -187,9 +265,9 @@ pub fn verbs(principal: &Principal) -> &'static [Verb] {
         Principal::Session {
             kind: SessionKind::Work,
             ..
-        }
-        | Principal::DanielThroughDoor
-        | Principal::Door => &[],
+        } => WORK,
+        Principal::Door { .. } => DOOR,
+        Principal::DanielThroughDoor => &[],
     }
 }
 
@@ -216,7 +294,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_word_has_the_docs_validity_rule() {
+    fn each_word_has_the_docs_validity_rule_and_step_fours_four_more() {
         let table: Vec<(WordKind, ValidityRule)> = WordKind::ALL
             .iter()
             .map(|word| (*word, word.validity()))
@@ -235,6 +313,10 @@ mod tests {
                     ValidityRule::SingleUseBoundToRequest
                 ),
                 (WordKind::RequestAnswer, ValidityRule::BoundToRequest),
+                (WordKind::HoldLift, ValidityRule::BoundToHold),
+                (WordKind::DefaultRestore, ValidityRule::BoundToScope),
+                (WordKind::Schedule, ValidityRule::BoundToScheduleKind),
+                (WordKind::ProposalApproval, ValidityRule::ProposalBodyHash),
             ]
         );
     }

@@ -5,8 +5,8 @@ use team_model::effect::{EffectInput, EffectKey, Effects};
 use team_model::error::Error;
 use team_vcs::vcs::Vcs;
 
-use crate::notice;
 use crate::replay::Replay;
+use crate::{door_post, notice};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settle {
@@ -17,6 +17,7 @@ pub enum Settle {
 #[derive(Clone, Copy)]
 pub enum Check {
     Resend,
+    Fail(&'static str),
     Vcs(fn(&dyn Vcs, &EffectKey) -> Result<Settle, Error>),
 }
 
@@ -26,10 +27,16 @@ pub struct Row {
     pub check: Check,
 }
 
-pub static CHECKS: &[Row] = &[Row {
-    effect: notice::EFFECT,
-    check: Check::Resend,
-}];
+pub static CHECKS: &[Row] = &[
+    Row {
+        effect: notice::EFFECT,
+        check: Check::Resend,
+    },
+    Row {
+        effect: door_post::EFFECT,
+        check: Check::Fail(door_post::INTERRUPTED),
+    },
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claim {
@@ -123,6 +130,14 @@ pub fn reconcile(
         };
         match row.check {
             Check::Resend => reconciled.resend.push(claim.clone()),
+            Check::Fail(detail) => {
+                reconciled
+                    .logs
+                    .push(format!("{} {}: {detail}", claim.task, claim.key));
+                reconciled
+                    .settles
+                    .push((claim.clone(), Settle::Failed(detail.to_owned())));
+            }
             Check::Vcs(check) => match built.get_or_init(vcs) {
                 Err(error) => reconciled.logs.push(format!(
                     "{} {} stays claimed: teamd has no Vcs to check it: {error}",

@@ -190,15 +190,62 @@ pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carrie
 
 pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.";
 
-pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
+pub const READ_BY: &str = "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help.";
 
 pub const STRICT_FROM: &str = "2026-10-23T00:00:00Z";
 
-pub const TEAMD_KINDS: &[&str] = &["effect-claimed", "effect-settled", "ledger-accepted"];
+pub const TEAMD_KINDS: &[&str] = &[
+    "conversation",
+    "interview-conversation",
+    "attachment-posted",
+    "attachment-retracted",
+    "effect-claimed",
+    "effect-settled",
+    "item-opened",
+    "item-surfaced",
+    "item-reminded",
+    "item-expired",
+    "item-closed",
+    "word-voided",
+    "word-deferred",
+    "word-confirmed",
+    "ledger-accepted",
+];
 
 pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
 
-pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which no other kind takes, the lifecycle table does not check and every reader that lists tasks skips.";
+pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
+
+pub const WORD_LOG_KINDS: &[&str] = &[
+    "merge-approved",
+    "merge-default-restored",
+    "plan-approved",
+    "retro-schedule",
+    "architecture-schedule",
+    "resumed",
+];
+
+pub const DOOR_KINDS: &[&str] = &[
+    "conversation",
+    "interview-conversation",
+    "attachment-posted",
+    "attachment-retracted",
+];
+
+pub const TEAM_OR_TASK_KINDS: &[&str] = &[
+    "effect-claimed",
+    "effect-settled",
+    "item-opened",
+    "item-surfaced",
+    "item-reminded",
+    "item-expired",
+    "item-closed",
+    "word-voided",
+    "word-deferred",
+    "word-confirmed",
+];
+
+pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -390,17 +437,21 @@ pub fn line_problems(line: &Value) -> Vec<String> {
     {
         problems.push("ts must be a UTC time like 2026-10-22T01:00:00Z".to_owned());
     }
-    let team_kind = object
-        .get("event")
-        .and_then(Value::as_str)
-        .is_some_and(|event| TEAM_KINDS.contains(&event));
+    let event = object.get("event").and_then(Value::as_str);
+    let team_kind = event.is_some_and(|event| TEAM_KINDS.contains(&event));
+    let either_kind = event.is_some_and(|event| TEAM_OR_TASK_KINDS.contains(&event));
     if let Some(task) = object.get("task") {
         let text = task.as_str().map(jq_line_end);
         if text == Some(TEAM_TASK) {
-            if !team_kind {
+            if !team_kind && !either_kind {
                 problems.push(format!(
                     "task must look like T<n>: {TEAM_TASK} is only for {}",
-                    TEAM_KINDS.join(", ")
+                    TEAM_KINDS
+                        .iter()
+                        .chain(TEAM_OR_TASK_KINDS)
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
             }
         } else if !text.is_some_and(task_id) {
@@ -665,7 +716,7 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "conversation",
-        writer: Writers::One("team-thread"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: false,
         retired: None,
@@ -678,12 +729,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "interview-conversation",
-        writer: Writers::One("team-thread"),
+        writer: Writers::One("teamd"),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "team-thread --interview: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
+            "team conversation open --interview or --topic: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
         ),
         required: &[("conversation", FieldType::Id)],
         optional: &[],
@@ -1007,12 +1058,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "question",
-        writer: Writers::List(&["team-log", "team-ask", "teamd"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team-ask put it to Daniel",
+            "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team ask put it to Daniel",
         ),
         required: &[("role", FieldType::String)],
         optional: &[
@@ -1029,12 +1080,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "asked",
-        writer: Writers::List(&["team-log", "team-ask"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by team-ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team-ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
         ),
         required: &[("id", FieldType::String), ("text", FieldType::String)],
         optional: &[
@@ -1043,22 +1094,22 @@ const KINDS: &[KindSpec] = &[
             ("sha256", FieldType::String),
             ("tickets", FieldType::Array),
         ],
-        field_writers: &[("script", "team-ask"), ("sha256", "team-ask")],
+        field_writers: &[("script", "teamd"), ("sha256", "teamd")],
         field_when: &[],
         one_of: &[],
     },
     KindSpec {
         name: "answered",
-        writer: Writers::List(&["team-log", "team-answer"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's answer to the asked of its id; message: a door's reference to the message team-answer read it from, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by team-answer --item alone",
+            "Daniel's answer to the asked of its id; message: a door's reference to the message teamd read it from and verified for team answer, its one writer, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by teamd for team answer --item alone",
         ),
         required: &[("id", FieldType::String), ("answer", FieldType::String)],
         optional: &[("message", FieldType::Id), ("item", FieldType::Number)],
-        field_writers: &[("item", "team-answer")],
+        field_writers: &[("item", "teamd"), ("message", "teamd")],
         field_when: &[],
         one_of: &[],
     },
@@ -1109,12 +1160,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "plan-approved",
-        writer: Writers::One("team-log"),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "the task's plan approved by Daniel, with ask the asked it answers and message a door's reference to their message, which team-log requires of every new line of theirs, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
+            "the task's plan approved by Daniel, with ask the asked it answers and message a door's reference to their message, which team-log requires of every new line of theirs and teamd appends for team word log once its verifier read it back, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
         ),
         required: &[("by", FieldType::OneOf(&["Daniel", "coordinator"]))],
         optional: &[
@@ -1124,7 +1175,7 @@ const KINDS: &[KindSpec] = &[
             ("scope", FieldType::Array),
             ("parallel", FieldType::String),
         ],
-        field_writers: &[],
+        field_writers: &[("message", "teamd")],
         field_when: &[
             ("ask", &[("by", &["Daniel"])]),
             ("message", &[("by", &["Daniel"])]),
@@ -1277,12 +1328,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "resumed",
-        writer: Writers::List(&["team-log", "team-answer"]),
+        writer: Writers::List(&["team-log", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
+            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
         ),
         required: &[],
         optional: &[
@@ -1291,7 +1342,7 @@ const KINDS: &[KindSpec] = &[
             ("message", FieldType::Id),
             ("brief", FieldType::String),
         ],
-        field_writers: &[],
+        field_writers: &[("message", "teamd")],
         field_when: &[],
         one_of: &[],
     },
@@ -1422,12 +1473,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "merge-approved",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on the PR at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
+            "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
         ),
         required: &[("url", FieldType::String), ("message", FieldType::Id)],
         optional: &[("head", FieldType::String)],
@@ -1537,12 +1588,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "merge-default-restored",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: true,
         push: true,
         retired: None,
         about: Some(
-            "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and team-merge holds it only when Discord shows the message there from an allowFrom author, so a giving back of all gives back a project or task withdrawn by name before it",
+            "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited, and so does team-merge before it acts, so a giving back of all gives back a project or task withdrawn by name before it",
         ),
         required: &[
             ("scope", FieldType::String),
@@ -1587,12 +1638,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "retro-schedule",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on how often a retro runs, read by team-retro from the latest across the ledger; every_hours 0 stops the retros",
+            "Daniel's word on how often a retro runs, appended by teamd for team word log once its verifier read message back, read by team-retro from the latest across the ledger; every_hours 0 stops the retros",
         ),
         required: &[
             ("every_hours", FieldType::Number),
@@ -1605,12 +1656,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "architecture-schedule",
-        writer: Writers::One("team-log"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
+            "Daniel's word on how often an architecture review runs, appended by teamd for team word log once its verifier read message back, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
         ),
         required: &[
             ("every_hours", FieldType::Number),
@@ -1785,7 +1836,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team-post",
+            "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team post",
         ),
         required: &[("state", FieldType::OneOf(&["on", "off"]))],
         optional: &[
@@ -1814,12 +1865,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "attachment-posted",
-        writer: Writers::One("team-post"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "one image team-post --attach sent: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
+            "one image team post --attach sent, appended by teamd with the post's settle: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
         ),
         required: &[
             (
@@ -1837,12 +1888,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "attachment-retracted",
-        writer: Writers::One("team-post"),
+        writer: Writers::One("teamd"),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "team-post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
+            "team post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
         ),
         required: &[
             ("conversation_kind", FieldType::OneOf(&["interview"])),
@@ -1889,6 +1940,175 @@ const KINDS: &[KindSpec] = &[
             ("outcome", FieldType::OneOf(&["done", "failed"])),
         ],
         optional: &[("detail", FieldType::String)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-opened",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since and detail, the kind's own data (a request's place and close condition, a notice's rule, source, key, start and detail); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("item", FieldType::String),
+            ("kind", FieldType::OneOf(&["request", "notice"])),
+            (
+                "owes",
+                FieldType::OneOf(&["daniel", "coordinator", "assistant"]),
+            ),
+            (
+                "waits",
+                FieldType::OneOf(&["daniel", "coordinator", "assistant", "team"]),
+            ),
+            ("text", FieldType::String),
+        ],
+        optional: &[
+            ("where", FieldType::String),
+            ("close", FieldType::String),
+            ("review", FieldType::String),
+            ("priority", FieldType::Number),
+            ("rule", FieldType::String),
+            ("source", FieldType::String),
+            ("key", FieldType::String),
+            ("since", FieldType::String),
+            ("detail", FieldType::String),
+        ],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-surfaced",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant or the inbox); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("item", FieldType::String),
+            (
+                "place",
+                FieldType::OneOf(&["conversation", "coordinator", "assistant", "inbox"]),
+            ),
+            ("messages", FieldType::Array),
+        ],
+        optional: &[
+            ("conversation", FieldType::Id),
+            ("number", FieldType::Number),
+        ],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-reminded",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a surfaced item was reminded of in message, a door's reference to the reminder; written by teamd alone, from step 4",
+        ),
+        required: &[("item", FieldType::String), ("message", FieldType::Id)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-expired",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some("an unanswered item passed its expiry; written by teamd alone, from step 4"),
+        required: &[("item", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-closed",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("item", FieldType::String),
+            (
+                "reason",
+                FieldType::OneOf(&[
+                    "answered",
+                    "settled",
+                    "done",
+                    "ended",
+                    "expired",
+                    "superseded",
+                ]),
+            ),
+        ],
+        optional: &[("message", FieldType::Id)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "word-voided",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a logged or deferred word of Daniel's no longer counts, by its word id (team_model::ids::WordId, <the word's kind>/<task>/<its message id>), since its message was edited, deleted, is not Daniel's or moved out of the places its kind counts in, as the door read it back; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("word", FieldType::String),
+            (
+                "reason",
+                FieldType::OneOf(&["edited", "deleted", "not-daniels", "moved"]),
+            ),
+        ],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "word-deferred",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a logged word whose message the door could not read at a re-check, with the reason; it counts for nothing until a word-confirmed, and is never voided for that alone; written by teamd alone, from step 4",
+        ),
+        required: &[("word", FieldType::String), ("reason", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "word-confirmed",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a deferred word read back unchanged, so it counts again; written by teamd alone, from step 4",
+        ),
+        required: &[("word", FieldType::String)],
+        optional: &[],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

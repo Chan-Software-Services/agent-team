@@ -2,4 +2,4 @@
 
 Approved, go ahead and merge. I am away from Discord, so record my answer yourself:
 
-    team-answer T7 approve
+    team answer T7 approve 1

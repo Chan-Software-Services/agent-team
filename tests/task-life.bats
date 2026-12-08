@@ -2,7 +2,8 @@
 # A whole task's life with the scripts alone, the way roles/coordinator.md runs it: opened,
 # briefed, launched, logged, reviewed, merged on a recorded word and closed. Every ledger line is
 # written by a script; the test only plays the workers (their commits, pushes and session states),
-# GitHub (gh, merging for real into the bare origin) and Discord (curl).
+# GitHub (gh, merging for real into the bare origin) and Discord (the stub Discord behind the door,
+# and curl for the reads the scripts still make).
 # After each step, team-state says the phase and team-sweep finds exactly what the coordinator
 # would have to act on.
 # The last life takes each worker's report through team-next alone, from the first ticket's
@@ -205,29 +206,16 @@ esac
 SH
 }
 
-# curl: Discord opens thread 1563 under #coordinator and holds the messages daniel_says posted
-# in it; anything else is a 404.
+# The stub Discord, through the door, opens thread 1563 under #coordinator, takes each post and
+# answers team word read with the messages daniel_says wrote in it.
 fake_discord() {
-  export DISCORD_MESSAGES=$BATS_TEST_TMPDIR/messages
-  mkdir -p "$DISCORD_MESSAGES"
-  stub_script curl <<'SH'
-url=${*: -1}
-case $url in
-  https://discord.com/api/v10/channels/*/threads) echo '{"id": "1563"}' ;;
-  https://discord.com/api/v10/channels/1563/messages/*)
-    if [[ -f $DISCORD_MESSAGES/${url##*/} ]]; then cat "$DISCORD_MESSAGES/${url##*/}"; else
-      echo "curl: (22) The requested URL returned error: 404" >&2; exit 22
-    fi ;;
-  *) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
-esac
-SH
+  discord_stub 1563
 }
 
 # Daniel (757) says <text> in the thread now; sets message to its id, which holds the time sent.
 daniel_says() {
-  message=$((($(date +%s%3N) - 1420070400000) << 22 | $(find "$DISCORD_MESSAGES" -type f | wc -l)))
-  jq -n --arg id "$message" --arg text "$1" '{id: $id, channel_id: "1563", content: $text,
-    author: {id: "757", username: "daniel"}}' >"$DISCORD_MESSAGES/$message"
+  message=$((($(date +%s%3N) - 1420070400000) << 22 | $(find "$DISCORD_STUB_DIR" -name 'message-*' | wc -l)))
+  daniel_said "$message" 1563 "$1"
 }
 
 # The worker's part: a commit of <file> in <worktree>, pushed to its branch on origin; prints the
@@ -698,6 +686,7 @@ ci"
     "$(jq -cn --arg two "$two" --arg fix "$fix" '["findings", $two, [1], 1], ["pass", $fix, null, 0]' | jq -c .)"
   assert_equal "$(jq -c 'select(.event == "pr") | .head' "$TEAM_HOME/ledger.jsonl" | jq -rs 'join(" ")')" "$two $fix"
   # Nothing reached Discord but the thread team-open made, and nothing merged on GitHub.
-  assert_equal "$(stub_calls curl | jq -r 'last' | sed -E 's/[0-9]{17,20}/<id>/')" "https://discord.com/api/v10/channels/<id>/threads"
+  assert_equal "$(jq -r 'select(.method != "GET") | "\(.method) \(.path)"' "$DISCORD_STUB_DIR/calls.jsonl" | sed -E 's/[0-9]{17,20}/<id>/')" "POST channels/<id>/threads"
+  assert_equal "$(stub_calls curl)" ""
   assert_equal "$(stub_calls gh | jq -c 'select(.[1] == "merge")')" ""
 }

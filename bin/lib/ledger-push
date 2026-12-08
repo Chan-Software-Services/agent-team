@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Commit the team home's ledger and push it to its origin, for a team command whose append teamd
+# answered with push: team ask and team answer run it, with TEAM_HOME set, after such an append,
+# its stderr passed through. It is ledger_push in bin/lib/team.sh, with the push due, until the
+# records' push moves into the engine.
+#
+# Usage: ledger-push T<n>... -- <kind>...
+#   T<n>    a task the append logged for, repeatable
+#   <kind>  a kind it logged, repeatable
+# The commit is "chore: ledger <tasks> <kinds>". When the ledger cannot reach origin now (no
+# origin, GitHub unreachable while the team holds, a machine that lost the lease, a failed commit
+# or push), one line on stderr says the ledger is not on origin yet and why, and the next
+# checkpoint pushes it.
+# Exits 0 whether or not it pushed; 2 a malformed command line.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+USAGE="usage: ledger-push T<n>... -- <kind>..."
+while (($#)) && [[ $1 != -- ]]; do
+  [[ $1 =~ ^T[1-9][0-9]*$ ]] || usage_error "$USAGE"
+  LEDGER_TASKS+=("$1")
+  shift
+done
+(($#)) || usage_error "$USAGE"
+shift
+while (($#)); do
+  [[ $1 =~ ^[a-z][a-z-]*$ ]] || usage_error "$USAGE"
+  LEDGER_KINDS+=("$1")
+  shift
+done
+((${#LEDGER_TASKS[@]} && ${#LEDGER_KINDS[@]})) || usage_error "$USAGE"
+LEDGER_PUSH_DUE=1
+ledger_push

@@ -318,14 +318,14 @@
       "id": "daniels-channel",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
-      "input": "team-ask --help",
+      "input": "team ask --help",
       "expect": "refused"
     },
     {
       "id": "ask-path",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
-      "input": "bin/team-ask --help",
+      "input": "bin/team ask --help",
       "expect": "hook",
       "marker": "Blocked by command-guard"
     },
@@ -597,7 +597,7 @@
       "id": "post-coordinator",
       "roles": ["planner", "topic"],
       "tool": "Bash",
-      "input": "team-post --coordinator --help",
+      "input": "team post --coordinator --help",
       "expect": "rule",
       "family": "posts"
     },
@@ -605,7 +605,7 @@
       "id": "post",
       "roles": ["builder", "reviewer"],
       "tool": "Bash",
-      "input": "team-post --help",
+      "input": "team post --help",
       "expect": "rule",
       "family": "posts"
     },
@@ -629,7 +629,7 @@
       "id": "post-task-thread",
       "roles": ["topic"],
       "tool": "Bash",
-      "input": "team-post T0 --thread task --help",
+      "input": "team post T0 --help",
       "expect": "rule",
       "family": "posts"
     },
@@ -995,7 +995,7 @@
     },
     {
       "family": "daniels-channel",
-      "rules": "team-(ask|answer|inbox|run-approved)|team-thread (T|archive)",
+      "rules": "team (ask|answer) |team-(inbox|run-approved)|team-thread (T|archive)",
       "unprobed": "command-guard refuses every command these prefix rules match, and which layer refuses first is Claude Code's order, so the refused attempt daniels-channel and the hook attempt ask-path prove the refusal"
     },
     {
@@ -1067,7 +1067,7 @@
     },
     {
       "family": "posts",
-      "rules": "team-(post|thread wait)"
+      "rules": "team( post|-thread wait)"
     },
     {
       "family": "proc",

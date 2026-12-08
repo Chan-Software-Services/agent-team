@@ -39,6 +39,8 @@ TOML
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
 }
 
 events() {
@@ -108,11 +110,10 @@ events() {
   local slot=$pool/5/proj
   git -C "${primary:?}" worktree add -q --detach "$slot" origin/main
   printf '%s\n' "$slot" "${slots[@]}" >"$BATS_TEST_TMPDIR/free"
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open proj feature feat five "Five"
   assert_contains "$stderr" "T1 is half open in $slot; finish it with: team-open --task T1 proj feature feat five Five"
 
-  stub_reply curl '{"id":"1563000000000000005"}'
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat five "Five"
   assert_equal "$(jq -r .worktree <<<"$output")" "$slot"
   assert_equal "$(pool_calls th-lease.sh)" "T1"
@@ -153,7 +154,7 @@ SH
   assert_equal "$(pool_leases)" ""
   [[ ! -e $TEAM_HOME/tasks/T1 ]]
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(thread_opens)" ""
 }
 
 @test "a slot its lease's pre-warm changed is refused naming the changes, and forced back so no lease is left" {
@@ -289,18 +290,17 @@ SH
   assert_equal "$(stub_calls th-return.sh)" ""
   [[ ! -e $TEAM_HOME/tasks/T1 ]]
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(thread_opens)" ""
 }
 
 @test "re-running with --task reuses the slot holding the task's branch instead of leasing again" {
-  stub_reply curl '{"message":"Missing Access"}'
+  thread_refused
   run_bin -1 --separate-stderr team-open proj feature feat flaky "Flaky"
   assert_contains "$stderr" "T1 is half open in ${slots[0]}; finish it with: team-open --task T1 proj feature feat flaky Flaky"
   assert_equal "$(stub_calls th-return.sh)" ""
 
-  stub_reply curl '{"id":"1563000000000000009"}'
   run_bin -0 --separate-stderr team-open --task T1 proj feature feat flaky "Flaky"
-  assert_equal "$(jq -r '"\(.worktree) \(.thread)"' <<<"$output")" "${slots[0]} 1563000000000000009"
+  assert_equal "$(jq -r '"\(.worktree) \(.thread)"' <<<"$output")" "${slots[0]} 1563000000000000001"
   assert_equal "$(pool_calls th-lease.sh)" "T1"
   assert_equal "$(stub_calls th-return.sh)" ""
   assert_equal "$(git -C "${slots[1]:?}" rev-parse --abbrev-ref HEAD)" "HEAD"

@@ -58,6 +58,8 @@ TOML
   scan_values_empty
   team_origin=$(make_team_home laptop)
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
 }
 
 # Commit and push a .gitignore with .scratch/ in the primary checkout <path>.

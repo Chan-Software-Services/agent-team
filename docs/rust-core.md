@@ -93,8 +93,8 @@ The enum's names and its opaque references are door-neutral from step 2 (`thread
 `team-model`'s upcaster reads versions 0 and 1 from one table of the renames (`team_model::rename`), and bash's readers of the renamed kinds and fields read through `bin/lib/upcast.jq`, generated from the same table; `teamd ledger append` refuses a kind or field in version 1's name, naming the new one.
 
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
-The team ids are a task's, a ticket's, an ask's, a park's and a hand-off's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`).
-A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which only `ledger-accepted` carries: the ledger contract refuses it on any other kind and `T<n>` on that one, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
+The team ids are a task's, a ticket's, an ask's, a park's, a hand-off's, an item's and a word's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`, and from step 4 `ItemId` and `WordId`).
+A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which `ledger-accepted` always carries, and which the effect kinds and an item's or a word's kinds carry for an effect, an item or a word of the team's own: the ledger contract refuses it on any other kind and `T<n>` on `ledger-accepted`, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
 An outside id is typed as an `ExternalRef`, its adapter (`DoorDiscord`, `HarnessClaudeCode` or `VcsGithub`) and its id, and a door's message, conversation or channel is a `DoorRef`, an `ExternalRef` whose adapter is a door; at step 2 only the door references in the event enum are typed so, a session and a PR staying strings.
 A session's team id comes with the session machine at step 3, a word's with the word's machine at step 4, and an effect's id is its effect key.
 
@@ -143,10 +143,10 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Plan | Drafted (no approval yet); approved, a version with its files' hashes and its scope; withdrawn; a version replaced by a later approval whose files differ | Stored | `plan-approved` and its withdrawal | 2 |
 | Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5 |
 | Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read | 4 |
-| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `asked` and `answered`, `bin/lib/notice.jq`, the problems `team-sweep` derives, `team-assistant`, `team-current` | 4 to 6 |
+| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5, 6 |
 | Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
 | Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5 |
-| Word | Logged, voided, deferred | Stored | The message ids in events | 4 |
+| Word | Logged, voided, deferred | Stored | `team_model::word`, built | 4 |
 | Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission) derived | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5 |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 7 |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5 |
@@ -181,6 +181,7 @@ The principals are Daniel through a door; Daniel's own user at the command line;
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
 `teamd` issues a token per door from step 4 and per session from step 5, never shared; until then every peer of the same user is `DanielAtCommandLine`.
+The door's token is built: `teamd service ensure` writes it to `doors/<door>.token` under the machine's state directory, mode 0600, and a peer that presents it is the `Door` principal of that door, whose verbs are `hello`, `events` and `door_result` alone.
 A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until tokens whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
@@ -204,10 +205,15 @@ Each word has its own validity rule:
 | An ops link | Single use |
 | A permission answer | Single use, bound to its request |
 | An answer to a request | Bound to that request |
+| A hold's lift | Bound to that hold |
+| A default merge word's restore | Bound to its scope |
+| A schedule word | Bound to its kind |
+| A proposal approval | The proposal's body hash |
 
 The reference to a word's source, opaque to the core, lives in its `Attestation`.
-The door of its kind re-reads the source when the word is first logged and on a resume or a takeover, not before every action.
-An edited or deleted source voids the word, and an unreachable door defers it, as an attention item with a priority, never voided and never passed unchecked (H259 r3).
+The door of its kind re-reads the source when the word is first logged, at every merge until step 5 (T738 Q5), and after a lease take, not before every action.
+An edited or deleted source voids the word, every word, since an edit means the text is not the one Daniel sent (T738 Q4), and an unreachable door defers it with a `word-deferred` line, never voided and never passed unchecked, until a later read confirms or voids it (H259 r3).
+A withdrawal and a hold only narrow, so they are no words: they are logged at once, read back by no door, and a door that is down never delays stopping work.
 
 Action tiers are one table in `team-model`, of three tiers: free, approve each time, and banned even when approved.
 The table gathers today's scattered deny rules and hooks, and `team-guard` enforces it, for `teamd`'s own actions at step 5 and for sessions at step 8 (H259 r6).
@@ -277,6 +283,8 @@ Five kinds of process make up the running team:
 `teamd` is a service and not a broker: it holds no queue of its own, everything it knows is in the records, and stopping it loses nothing.
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary, T734, H325.
 Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, T734.
+A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3).
+A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when it wrote a token.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
 An append is one write and one `fsync`, and a torn last line is cut at the start.
@@ -470,11 +478,13 @@ Daniel talks to sessions, by any door that reaches them, and no one has to addre
 
 The door is the one human-facing concept: a separate process on the API that renders asks and notices, collects attested words and carries conversation to a session through `send_to_session`, which `teamd` delivers through the harness port's send (H272 Q6).
 Discord stays the door, behind the API, one door among possible others: `door-discord` now, `door-web` later (H267 Q1).
-Today's door is the Discord channel plugin inside the coordinator's and the assistant's sessions, with the bash scripts that post and read back; `door-discord` retires both, its first half at step 4 and its second at step 6.
+Today's door is the Discord channel plugin inside the coordinator's and the assistant's sessions; `door-discord` retires it, its first half at step 4 and its second at step 6.
+The first half is built, a service of its own beside `teamd` ([The engine and its processes](#the-engine-and-its-processes)): it does the posts of `team post`, `team ask` and the conversation verbs and every read of a word's source, so no bash script reads a word back with the bot token.
 
 The API has a command side and an event side.
 The command side is typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off_lease`, `answer_permission`, `status`, `list_inbox`, `send_to_session`, `uptake` and the task verbs.
-The event side is a resumable stream by sequence number.
+The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
+A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
 A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
 A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
 
@@ -508,6 +518,7 @@ The names are proposals, and a new, renamed or removed crate is a ticket's to na
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
 Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log, `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec).
 T737 makes `team-cli` depend on `harness-claude-code`, which the crate rules allow, since `team-cli` takes no `team-core`.
+Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` and `rustls-native-certs` for the door's HTTPS to Discord, and `getrandom` for the door's token (T738 spec).
 Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
 Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect` as a dev dependency of `team-core` alone, for the lease's spec, with one `deny.toml` exception for the crate `colored` (MPL-2.0) it pulls in (T716 Q2).
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
@@ -759,8 +770,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/claude-assistant-read` | `team-core` | `harness` | 6 | Starts and ends the assistant's read session, one production question each |
 | `bin/claude-coordinator` | `team-core` | `harness` | 5 | Starts the coordinator's session, a launch of the judgment kind |
 | `bin/team` | `team-cli` | `api` | 8 | Runs the `team` binary for bash and for the hooks that run `team guard`; goes with the bash |
-| `bin/team-answer` | `team-core` | `api` | 4 | `answer_ask`, with Daniel's `Attestation` |
-| `bin/team-ask` | `team-core` | `api` | 4 | Opens a request, an item each door renders |
 | `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator |
 | `bin/team-bootstrap` | `team-cli` | `platform` | 8 | A fresh machine |
 | `bin/team-brief` | `team-core` | `vcs` | 5 | Briefs from `templates/` |
@@ -784,14 +793,13 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-land` | `team-core` | `vcs` | 5 | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5 | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
-| `bin/team-log` | `team-core` | `api` | 3 to 5 | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words at step 4, the rest at step 5; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
-| `bin/team-merge` | `team-core` | `vcs`, `api` | 5 | `give_merge_word`; the verifier it calls is step 4's |
+| `bin/team-log` | `team-core` | `api` | 3 to 5 | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words through `teamd`'s verifier from step 4 (`team word log`), the rest at step 5; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
+| `bin/team-merge` | `team-core` | `vcs`, `api` | 5 | `give_merge_word`; it reads Daniel's words through `team word read`, step 4's verifier |
 | `bin/team-models` | `team-core` | `none` | 5 | The model and effort config's reader (`sops/models.md`); its types are `team-model`'s |
 | `bin/team-next` | `team-core` | `api`, `vcs` | 5 | Lifecycle actions |
 | `bin/team-open` | `team-core` | `vcs`, `api` | 5 | |
 | `bin/team-ops-end` | `team-core` | `harness` | 5 | Ends an ops session and purges its records |
 | `bin/team-pool-move` | `team-cli` | `vcs` | 8 | Moves a project's worktree pool with its origin |
-| `bin/team-post` | `door-discord` | `api` | 4 | Renders a notice or a post |
 | `bin/team-proc` | `team-platform` | `platform` | 5 | A process's counters, for sessions denied `/proc` |
 | `bin/team-project` | `team-core` | `none` | 5 | The registry's reader; its types are `team-model`'s |
 | `bin/team-queue` | `team-core` | `none` | 4 | Proposals in place of queue files |
@@ -810,7 +818,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5 | |
 | `bin/team-stowed` | `team-core` | `harness` | 5 | Releases a held compaction |
 | `bin/team-sweep` | `team-core` | `harness` | 3, 5 | Splits in two: a session's observed activity (the session machine, step 3) and the rules that open attention items (step 5) |
-| `bin/team-thread` | `door-discord` | `api` | 4, 6 | A task's and an interview's conversation in the door; interviews as lists at step 6 |
+| `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5 | The planner's ticket and spec rules |
 | `bin/team-time` | `team-core` | `api` | 5 | A read model view |
 | `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at their own steps |
@@ -881,6 +889,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/context-mark.sh` | `retires` | `none` | 5 | Its reader |
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
 | `bin/lib/delete_rules.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/discord-channels` | `door-discord` | `api` | 6 | Config: the door's channels, which `team.sh` reads too until step 6 |
 | `bin/lib/disk.sh` | `team-core` | `platform` | 5 | |
 | `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | 8 | One check per file, each a probe |
 | `bin/lib/drills.jq` | `team-model` | `none` | 7 | |
@@ -900,6 +909,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
+| `bin/lib/ledger-push` | `team-core` | `vcs` | 5 | `ledger_push` for the `team` commands, until the records' push moves into the engine |
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 3 | Replaced by the API's claims |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5 |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
@@ -910,6 +920,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
 | `bin/lib/outbound.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
+| `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's file rules, which `teamd` runs until `team-guard` takes them |
 | `bin/lib/prices.json` | `team-model` | `provider` | 5 | Config: model prices |
 | `bin/lib/probe.json` | `team-cli` | `harness` | 8 | Config: the refusal probe |
 | `bin/lib/queue.jq` | `team-model` | `none` | 4 | Proposals and their readiness |
@@ -931,7 +942,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
 | `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash; goes with the bash |
 | `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | |
-| `bin/lib/threads.sh` | `door-discord` | `api` | 4 | |
+| `bin/lib/threads.sh` | `door-discord` | `api` | 4, 6 | Archives through the door from step 4; what stays, the quiet-a-day rule and the reads `team-thread wait` and `history` use, goes with the conversation reading at step 6 |
 | `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5 | |
 | `bin/lib/time.jq` | `team-model` | `none` | 5 | |
 | `bin/lib/tmp-leftovers` | `team-core` | `platform` | 5 | Config |
@@ -957,23 +968,23 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 | Kind | Written today by | Written in the core by | Seam |
 | - | - | - | - |
-| `answered` | `team-log`, `team-answer` | `answer_ask` | `api` |
-| `architecture-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
-| `asked` | `team-log`, `team-ask` | a request's opening (step 4) | `api` |
-| `attachment-posted` | `team-post` | a door through the API | `api` |
-| `attachment-retracted` | `team-post` | a door through the API | `api` |
+| `answered` | `team-log` (no `message` or `item`), `teamd` (`team answer`) | `answer_ask` | `api` |
+| `architecture-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
+| `asked` | `team-log` (no `script` or `sha256`), `teamd` (`team ask`) | a request's opening (step 4) | `api` |
+| `attachment-posted` | `teamd`, for `team post` (step 4) | a door through the API | `api` |
+| `attachment-retracted` | `teamd`, for `team post --retract` (step 4) | a door through the API | `api` |
 | `blocked` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `branch-renamed` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `vcs` |
 | `caught-up` | `team-catch-up` | `team-core` | `vcs` |
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
-| `conversation` | `team-thread` | a door through the API | `api` |
+| `conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
 | `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` from a worker's report (step 3) | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
 | `done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `effect-claimed` | none | `teamd` | `none` |
-| `effect-settled` | none | `teamd` | `none` |
+| `effect-claimed` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
+| `effect-settled` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
 | `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
 | `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
@@ -981,27 +992,27 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `held` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
 | `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `interview-conversation` | `team-thread` | a door through the API | `api` |
+| `interview-conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd`, on `team lease take --accept-ledger` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
-| `merge-approved` | `team-log` | `give_merge_word` | `api` |
-| `merge-default-restored` | `team-log` | `team-core`, on Daniel's word | `api` |
+| `merge-approved` | `teamd` (`team word log`, which `team-log` runs) | `give_merge_word` | `api` |
+| `merge-default-restored` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired, `team-log` refuses a new one | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
 | `paused` | `team-log`, `team-worker`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| `plan-approved` | `team-log` | `approve_plan` | `api` |
+| `plan-approved` | `team-log` (the coordinator's), `teamd` (Daniel's, `team word log`, which `team-log` runs) | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
-| `question` | `team-log`, `team-ask`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
+| `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
-| `resumed` | `team-log`, `team-answer` | `team-core` | `none` |
+| `resumed` | `team-log` (no `message`), `teamd` (`team answer`, and with a `message`, `team word log`, which `team-log` runs) | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
-| `retro-schedule` | `team-log` | `team-core`, on Daniel's word | `api` |
+| `retro-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
 | `review` | `team-log` | a reviewer's report (step 3) | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
@@ -1020,7 +1031,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 #### Kinds the design adds
 
-None is in the contract yet but the effect kinds, which step 2 added; each is named by the step that adds it.
+None is in the contract yet but the effect kinds, which step 2 added, and the item and word kinds, which step 4 added; each is named by the step that adds it.
 
 <!-- data: port-map-new-kinds -->
 
@@ -1028,9 +1039,9 @@ None is in the contract yet but the effect kinds, which step 2 added; each is na
 | - | - | - |
 | `effect-claimed`, `effect-settled` | Every outside effect, by its effect key (kind, target, idempotency key); the kinds are in the contract from step 2 | 3 (the reconciler), 5 (each action) |
 | A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5 |
-| An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members | 4 (requests, notices), 5 (attention items), 6 (hand-offs) |
+| An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5 (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
-| A word voided or deferred at its source | The re-check of a word | 4 |
+| A word voided or deferred at its source | The re-check of a word; `word-voided`, `word-deferred` and `word-confirmed` are in the contract from step 4 | 4 |
 | A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
@@ -1080,8 +1091,9 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/owner-details.json` | the machine | `team-guard` | `platform` | 5 | A secret file: the owner's details the content scan looks for, which `SecretStore` restores |
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots, write set and wrappers |
-| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
+| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
+| `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `crates/team-api/api-v1.schema.json` | the code | `team-api` | `api` | - | Generated, held by a drift test and a no-breaking-change test |
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
@@ -1236,5 +1248,10 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T716 q11 | `ledger-accepted` lines carry the reserved task id `team`, a `TaskId` of its own that the ledger contract allows on that kind alone and every task reader skips | - | [The record](#the-record) |
 | T716 q3-fence | Every read that finds the lease lost fences the machine at once, not only a renew or the probe | - | [ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md) |
 | T716 team-guard | `team-guard` is a library crate, run as `team guard`, a subcommand of the `team` binary, and not a binary of its own | - | [ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md) |
+| T738 Q3 | `agent-team-door-discord` is a user service of its own, with its own token, installed and restarted by `teamd service ensure` and `team-merge` without asking | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T738 Q4 | An edited message voids every word | - | [Authority](#authority) |
+| T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
+| T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
+| T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
 
 <!-- /data: decisions -->

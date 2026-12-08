@@ -80,6 +80,6 @@ Read the files of the `tasks/T<n>/ui/capture-<k>/` that `ui-capture`'s line name
 - A capture's files stay on the machine that took it: the team home's git ignores `tasks/*/ui/`, so no checkpoint, records commit or handoff carries one, and `team-close` removes it when the task closes.
   A worker on another machine after a handoff has no capture: give it the page and the element in words.
 - You never post a capture.
-  A walk's planner, in its interview thread, posts only `page.png` and `element.png` of a capture, images and never a capture's text, by Daniel's decision (T222's D2), under `team-post`'s guards: the page's port is one of the task's own stack, or the one named by Daniel's word, at the walk's start, that the primary was just reseeded, and no file of the capture holds an address outside the fixture domains.
+  A walk's planner, in its interview thread, posts only `page.png` and `element.png` of a capture, images and never a capture's text, by Daniel's decision (T222's D2), under `team post`'s guards: the page's port is one of the task's own stack, or the one named by Daniel's word, at the walk's start, that the primary was just reseeded, and no file of the capture holds an address outside the fixture domains.
   Each posted image stays in that thread, and is retracted only for a mistake.
   Anywhere else, a brief points at a capture.

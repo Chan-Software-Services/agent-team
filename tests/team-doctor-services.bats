@@ -267,7 +267,7 @@ FAIL assistant channel: no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env,
 @test "the interview channel line fails unless the channel is set, has no access.json group and lets the bot read, open threads, post in them and attach images" {
   only_checks 167-interview-channel.sh
   local line="interview channel" give="fix: Daniel gives the bot's role"
-  local make="fix: Daniel makes a text channel for interviews, with no access.json group, and a PR sets its id as INTERVIEW_CHANNEL in bin/lib/team.sh"
+  local make="fix: Daniel makes a text channel for interviews, with no access.json group, and a PR sets its id as the interview line of bin/lib/discord-channels"
   tools_at arch
   run_bin -0 team-doctor
   assert_equal "$(line_of "$line")" "PASS interview channel: $INTERVIEW_ID has no access.json group, so the coordinator never hears an interview, and the bot may read it, open threads, post in them and attach images"
@@ -318,7 +318,7 @@ guilds/$GUILD_ID/roles"
     {\"id\": \"700000000000000049\", \"type\": 0, \"allow\": \"0\", \"deny\": \"$(interview_bits 10 15 16 35 38)\"}]"
   run_bin -1 team-doctor
   assert_equal "$(line_of "$line")" "FAIL interview channel: the bot lacks Send Messages in Threads in the interview channel $INTERVIEW_ID; $give Send Messages in Threads in the interview channel's permissions"
-  # Attach Files is bit 15, for team-post --attach, as the channel's overwrites may deny it alone.
+  # Attach Files is bit 15, for team post --attach, as the channel's overwrites may deny it alone.
   interview_server "$(interview_bits 10 16 35 38)" '[]'
   run_bin -1 team-doctor
   assert_equal "$(line_of "$line")" "FAIL interview channel: the bot lacks Attach Files in the interview channel $INTERVIEW_ID; $give Attach Files in the interview channel's permissions"
@@ -359,7 +359,7 @@ guilds/$GUILD_ID/roles"
   [[ $(stub_calls curl) != *"$FAKE_DISCORD_TOKEN"* ]]
 
   TEAM_ASSISTANT_CHANNEL='' run_bin -1 team-doctor
-  assert_equal "$(line_of "$line")" "FAIL assistant channel: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing; fix: unset TEAM_ASSISTANT_CHANNEL, so ASSISTANT_CHANNEL in bin/lib/team.sh names #assistant"
+  assert_equal "$(line_of "$line")" "FAIL assistant channel: no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing; fix: unset TEAM_ASSISTANT_CHANNEL, so the assistant line of bin/lib/discord-channels names #assistant"
 
   # The coordinator's group for #assistant, whatever it lets in.
   jq --arg c "$ASSISTANT_ID" '.groups[$c] = {requireMention: true, allowFrom: []}' "$HOME/.claude/channels/discord/access.json" >"$BATS_TEST_TMPDIR/access.json"
@@ -379,7 +379,7 @@ guilds/$GUILD_ID/roles"
   jq '.type = 2' "$STUB_FIXTURES/discord/channels/$ASSISTANT_ID.json" >"$BATS_TEST_TMPDIR/channel.json"
   cp "$BATS_TEST_TMPDIR/channel.json" "$STUB_FIXTURES/discord/channels/$ASSISTANT_ID.json"
   run_bin -1 team-doctor
-  assert_equal "$(line_of "$line")" "FAIL assistant channel: $ASSISTANT_ID is not a text channel (type 2), so no thread opens under it; fix: Daniel makes #assistant a text channel, and a PR sets its id as ASSISTANT_CHANNEL in bin/lib/team.sh"
+  assert_equal "$(line_of "$line")" "FAIL assistant channel: $ASSISTANT_ID is not a text channel (type 2), so no thread opens under it; fix: Daniel makes #assistant a text channel, and a PR sets its id as the assistant line of bin/lib/discord-channels"
 
   # Each permission the bot lacks, by the bot's own deny there, fails alone, naming it.
   local -A bits=([View Channel]=10 [Send Messages]=11 [Read Message History]=16 [Create Public Threads]=35

@@ -660,15 +660,22 @@ exit 75
 SH
 }
 
-# thread_poster: stubs team-post, keeping each call's arguments and the text of the file it posts in
-# $GH_DIR/thread-posts.
+# thread_poster: stands in for team post behind bin/team (TEAM_CLI), keeping each post's arguments
+# and the text of the file it posts in $GH_DIR/thread-posts; every other verb runs the test's team.
 thread_poster() {
-  poster team-post 1001
-  stub_script team-post <<SH
-printf '%s\n' "\$*" >>"$GH_DIR/thread-posts"
-cat "\${@: -1}" >>"$GH_DIR/thread-posts"
-echo 1001
+  cat >"$BATS_TEST_TMPDIR/team-cli" <<SH
+#!/usr/bin/env bash
+if [[ \$1 == post ]]; then
+  shift
+  printf '%s\n' "\$*" >>"$GH_DIR/thread-posts"
+  cat "\${@: -1}" >>"$GH_DIR/thread-posts"
+  echo 1001
+  exit 0
+fi
+exec $(printf %q "$TEAM_CLI") "\$@"
 SH
+  chmod +x "$BATS_TEST_TMPDIR/team-cli"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/team-cli
 }
 
 # The look log of PR 5, and the ledger's events of a kind, compact.

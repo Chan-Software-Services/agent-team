@@ -1077,7 +1077,7 @@ register() {
 
 # T3's merge-due line for PR 5.
 due() {
-  echo "T3 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T3; on a refusal, ask Daniel for the per-head word with team-ask"
+  echo "T3 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T3; on a refusal, ask Daniel for the per-head word with team ask"
 }
 
 @test "merge-due: an awaiting-merge task whose default word holds and nothing else parking it" {
@@ -1089,7 +1089,7 @@ due() {
   assert_equal "$output" "$(due)"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map([.task, .kind, .session, .name, .next])' <<<"$output")" \
-    '[["T3","merge-due",null,null,"run team-merge T3; on a refusal, ask Daniel for the per-head word with team-ask"]]'
+    '[["T3","merge-due",null,null,"run team-merge T3; on a refusal, ask Daniel for the per-head word with team ask"]]'
   no_github
 
   # The per-head ask naming the PR's URL parks it again, until the merge-approved settles it.
@@ -1328,7 +1328,7 @@ rules_drop() {
   local runners="the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T3 again once they say the runners are back"
   # backlog <time>: merge-due after a runner backlog drop of PR 5 at <time>.
   backlog() {
-    echo "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at $1; next: $runners; on a refusal, ask Daniel for the per-head word with team-ask"
+    echo "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at $1; next: $runners; on a refusal, ask Daniel for the per-head word with team ask"
   }
   opened T3
   launch T3 reviewer 11111111
@@ -1341,7 +1341,7 @@ rules_drop() {
   assert_equal "$output" "$(backlog 2026-10-22T03:30:00Z)"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map([.task, .kind, .next])' <<<"$output")" \
-    "$(jq -cn --arg next "$runners; on a refusal, ask Daniel for the per-head word with team-ask" '[["T3", "merge-due", $next]]')"
+    "$(jq -cn --arg next "$runners; on a refusal, ask Daniel for the per-head word with team ask" '[["T3", "merge-due", $next]]')"
   # The queue's own check timeout, with no failure read on the trial commit.
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
@@ -1366,7 +1366,7 @@ rules_drop() {
     echo "the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of $1's merge queue while the backlog stands, and run team-merge T3 --pr $2 again once they say the runners are back"
   }
   local due="T3 merge-due: awaiting the merge of $url, $other on the default word, the approved plan, with no ask open; the merge queue dropped $url at 2026-10-22T03:30:00Z"
-  local ask="on a refusal, ask Daniel for the per-head word with team-ask"
+  local ask="on a refusal, ask Daniel for the per-head word with team ask"
   register other
   opened T3
   event T3 worktree-added '{project: "other", branch: "feat/T3-work", base: "dev", base_sha: "0123456", worktree: "/w/2"}'

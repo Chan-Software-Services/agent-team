@@ -134,6 +134,13 @@ fn the_triggers_see_through_quotes_backslashes_continuations_escapes_and_braces(
         "gh pr list",
         "git push",
         "team-merge T7",
+        "team post T7 --file q.md",
+        "team p'o'st --coordinator --file q.md",
+        "team conversation archive 1561000000000000300",
+        "team ask T7 sign-in --file q.md",
+        "team a's'k T7 sign-in --file q.md",
+        "team answer T7 sign-in 1564000000000000001",
+        "team answer --item 3 1564000000000000001",
         "g''h pr list",
         "pu\\sh",
         "p\"u\"sh",
@@ -145,7 +152,15 @@ fn the_triggers_see_through_quotes_backslashes_continuations_escapes_and_braces(
     ] {
         assert!(triggers(command), "{command}");
     }
-    for command in ["ls", "git status", "echo {a}", "echo a,b}", "team status"] {
+    for command in [
+        "ls",
+        "git status",
+        "echo {a}",
+        "echo a,b}",
+        "team status",
+        "cat tasks/T7/brief.md",
+        "grep -n asks.rs answered.md",
+    ] {
         assert!(!triggers(command), "{command}");
     }
 }

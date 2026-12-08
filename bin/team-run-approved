@@ -2,7 +2,7 @@
 # Run a script Daniel approved, bound to the exact bytes they were asked on.
 #
 # Usage: team-run-approved T<n> <id>
-# To ask: team-ask T<n> <id> --file <question> --script <path>, which hashes the script first, puts
+# To ask: team ask T<n> <id> --file <question> --script <path>, which hashes the script first, puts
 # its absolute path and sha256 in the question Daniel reads, and logs the one asked with both, so
 # Daniel's OK names the bytes. The ask is the task's latest asked id=<id>.
 # An approved script is self-contained: only its own bytes are hashed and checked, never a file it
@@ -11,14 +11,14 @@
 #   - it is not a worker session (worker_refusal in bin/lib/team.sh): the coordinator runs it;
 #   - the task is open, and the ask names a script;
 #   - the ask has an answered of <id> logged after it, and the latest one names a Discord
-#     message, as team-answer logs it: one logged for an answer given at the terminal runs
+#     message, as team answer logs it: one logged for an answer given at the terminal runs
 #     nothing, so Daniel runs the script themselves or answers in Discord;
 #   - no ran of <id> was logged since the ask, so a second run needs a new ask;
 #   - the script, its symbolic links resolved, is a file under one of the task's open worktrees
 #     or the team home's tasks/T<n>/;
 #   - its sha256 now is the ask's, or the refusal names both hashes;
 #   - this machine holds the lease, confirmed against origin (team lease check), as for a launch;
-#   - that message, read back from Discord now, holds as team-answer held it (answer_message in
+#   - that message, read back from Discord now, holds as team answer held it (answer_message in
 #     bin/lib/team.sh: Daniel's, in the task's thread or #coordinator, sent after the question,
 #     never edited), or the refusal gives its reason;
 #   - when that answered names no item, its text has a line that starts with the word yes, in
@@ -28,7 +28,7 @@
 #     "not yet", "yesterday's plan", "wait" and "T8 yes", a line that names another task, run
 #     nothing, the refusal quoting the rule and saying to ask again; so a later answer, such as
 #     "no, wait" after a "yes", supersedes an earlier one;
-#   - when it names item <n>, as team-answer --item <n> logs it for a reply by the waiting
+#   - when it names item <n>, as team answer --item <n> logs it for a reply by the waiting
 #     list's numbers, its text read as numbered parts (numbered_parts in bin/lib/ledger.jq) has
 #     at least one part numbered <n>, and every part numbered <n> has a text that starts with the
 #     word yes, by the same word rule, after an optional task id, the ask's own: with item 5,
@@ -71,13 +71,13 @@ ask=$(ledger_jq 'to_entries | map(select(.value.event == "asked" and .value.id =
 script=$(jq -r '.script // empty' <<<"$ask") expected=$(jq -r '.sha256 // empty' <<<"$ask")
 asked_at=$(jq -r .ts <<<"$ask")
 [[ -n $script && -n $expected ]] ||
-  die "$task's ask $id, at $asked_at, names no script: an approved script is asked with team-ask $task $id --file <question> --script <path>"
+  die "$task's ask $id, at $asked_at, names no script: an approved script is asked with team ask $task $id --file <question> --script <path>"
 since=$(jq -c --argjson k "$(jq .k <<<"$ask")" '.[$k + 1:]' <<<"$events")
 answered=$(jq -c --arg id "$id" 'map(select(.event == "answered" and .id == $id)) | last // empty' <<<"$since")
 [[ -n $answered ]] || die "$task's ask $id, at $asked_at, has no answered since: Daniel has not answered it"
 message=$(jq -r '(.message | if type == "object" then .id else . end) // empty | tostring' <<<"$answered")
 [[ -n $message ]] ||
-  die "$task's ask $id, at $asked_at, runs nothing on its latest answered, at $(jq -r .ts <<<"$answered"), which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team-answer $task $id <message id> to log"
+  die "$task's ask $id, at $asked_at, runs nothing on its latest answered, at $(jq -r .ts <<<"$answered"), which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team answer $task $id <message id> to log"
 ran=$(jq -r --arg id "$id" 'map(select(.event == "ran" and .id == $id)) | first // empty | "\(.ts), exit \(.exit)"' <<<"$since")
 [[ -z $ran ]] || die "$task already ran $id since its ask, at $ran: a new run needs a new ask"
 
@@ -96,7 +96,7 @@ actual=$(sha256sum "$copy" | cut -d' ' -f1)
 
 lease_gate "an approved script"
 
-# Daniel's latest answer, read back from Discord and held to what team-answer held it to. Logged
+# Daniel's latest answer, read back from Discord and held to what team answer held it to. Logged
 # by its number on the waiting list, every part with that number must start with yes, naming no
 # task but this one; logged with none, it must have a line that starts with yes, naming no task
 # but this one: a line of a batched reply that names another task answers that task's ask.
@@ -107,11 +107,11 @@ if [[ -n $item ]]; then
   ledger_jq '[.message.content | strings | numbered_parts[] | select(.n == $item)]
     | length > 0 and all(.text | test("^(?:t\($t)(?:[:,]\\s*|\\s+))?yes\\b"; "i"))' \
     -e --argjson item "$item" --arg t "${task#T}" <<<"$word" >/dev/null ||
-    die "$task's ask $id, at $asked_at, runs nothing: Daniel's latest answer, Discord message $message, answers item $item with no yes, and the script runs only on a reply whose every part numbered $item starts with the word yes, in any case, after an optional task id, this task's alone; ask again with team-ask $task $id --file <question> --script <path>"
+    die "$task's ask $id, at $asked_at, runs nothing: Daniel's latest answer, Discord message $message, answers item $item with no yes, and the script runs only on a reply whose every part numbered $item starts with the word yes, in any case, after an optional task id, this task's alone; ask again with team ask $task $id --file <question> --script <path>"
 else
   jq -e --arg n "${task#T}" '.message.content | strings | split("\n")
     | any(test("^\\s*(?:(?:[0-9]+[.)]|[-*])\\s*)?(?:t\($n)(?:[:,]\\s*|\\s+))?yes\\b"; "i"))' <<<"$word" >/dev/null ||
-    die "$task's ask $id, at $asked_at, runs nothing: Daniel's latest answer, Discord message $message, has no line that starts with yes, and the script runs only on a reply with a line that starts with the word yes, in any case, after an optional list marker (1., 2), - or *) and this task's id, no other ($task, $task: or $task,); ask again with team-ask $task $id --file <question> --script <path>"
+    die "$task's ask $id, at $asked_at, runs nothing: Daniel's latest answer, Discord message $message, has no line that starts with yes, and the script runs only on a reply with a line that starts with the word yes, in any case, after an optional list marker (1., 2), - or *) and this task's id, no other ($task, $task: or $task,); ask again with team ask $task $id --file <question> --script <path>"
 fi
 
 # The run's directory, with no symbolic link from agent-team/ down, then its lock, held to the end.

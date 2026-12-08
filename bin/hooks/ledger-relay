@@ -6,23 +6,20 @@
 # Usage: ledger-relay, with Claude Code's hook event on stdin
 #
 # A topic, planner or reviewer session's shell runs in confine.py's write domain, where
-# ledger_append spools attachment-posted, attachment-retracted and walk-message events to the session tmp's
-# ledger-relay.jsonl and refuses every other kind (bin/lib/ledger-relay.sh). Claude Code runs this
-# hook in exec form, outside the domain, so it writes the ledger for them. In a session whose
-# AGENT_TEAM_ROLE is topic, planner or reviewer, when
-# /tmp/agent-team-<AGENT_TEAM_TASK>/ledger-relay.jsonl is a regular file of this user's, no link,
-# in a directory of this user's, it takes the spool's lock, renames it to ledger-relay.<pid>.jsonl,
-# releases the lock, and for each line, in order, appends its event with ledger_append as that
-# line's writer when every check holds: the line is one JSON object with a writer and an event,
-# the event's task is the session's AGENT_TEAM_TASK, its kind is one of the three, it meets the
-# ledger contract with the writer one of its kind's writers (teamd ledger check, through
-# bin/lib/ledger-relay.sh's ledger_relay_checked), and an attachment-posted or attachment-retracted
-# event names one of the task's own Discord threads of its conversation_kind field, as any of the
-# ledger's interview-conversation or conversation events of the task names it; a line identical to one already in the
-# ledger, but for the hash chain teamd adds, is skipped. Then it removes the taken file. A
-# taken file a killed run left is processed first, the oldest first, so a rerun appends nothing
-# twice; one run at a time per task, on a lock of the spool's directory waited on 20 s at most,
-# and the ledger's lock 20 s at most, within the hook's 30.
+# ledger_append spools walk-message events to the session tmp's ledger-relay.jsonl and refuses every
+# other kind (bin/lib/ledger-relay.sh). Claude Code runs this hook in exec form, outside the domain,
+# so it writes the ledger for them. In a session whose AGENT_TEAM_ROLE is topic, planner or
+# reviewer, when /tmp/agent-team-<AGENT_TEAM_TASK>/ledger-relay.jsonl is a regular file of this
+# user's, no link, in a directory of this user's, it takes the spool's lock, renames it to
+# ledger-relay.<pid>.jsonl, releases the lock, and for each line, in order, appends its event with
+# ledger_append as that line's writer when every check holds: the line is one JSON object with a
+# writer and an event, the event's task is the session's AGENT_TEAM_TASK, its kind is walk-message,
+# and it meets the ledger contract with the writer one of its kind's writers (teamd ledger check,
+# through bin/lib/ledger-relay.sh's ledger_relay_checked); a line identical to one already in the
+# ledger, but for the hash chain teamd adds, is skipped. Then it removes the taken file. A taken
+# file a killed run left is processed first, the oldest first, so a rerun appends nothing twice; one
+# run at a time per task, on a lock of the spool's directory waited on 20 s at most, and the
+# ledger's lock 20 s at most, within the hook's 30.
 # A line that fails a check, or that ledger_append refuses, is not appended: it prints
 # "ledger-relay: refused a relayed event: <why>" on stderr for each and keeps the line in
 # ledger-relay.refused.jsonl beside the spool.

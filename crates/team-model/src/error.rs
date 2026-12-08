@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
-use crate::ids::Adapter;
+use crate::ids::{Adapter, DoorKind};
 use crate::lease::Anchor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -303,6 +303,71 @@ pub enum Reason {
         since: Option<String>,
         until: String,
     },
+    InvalidItemId(String),
+    InvalidWordId(String),
+    ItemNeverOpened(String),
+    ItemOpenedAlready(String),
+    ItemNotSurfaced(String),
+    ItemAnsweredAlready(String),
+    ItemExpiredAlready(String),
+    ItemClosedAlready(String),
+    WordNeverLogged(String),
+    WordLoggedAlready(String),
+    WordDeferredAlready(String),
+    WordNotDeferred(String),
+    WordVoidedAlready(String),
+    WordNotFound {
+        message: String,
+        places: String,
+    },
+    WordNotDaniels {
+        message: String,
+        author: String,
+    },
+    WordDeleted(String),
+    WordEdited(String),
+    WordBeforeBound {
+        message: String,
+        what: String,
+    },
+    WordOutOfPlace {
+        message: String,
+        place: String,
+        kind: String,
+        places: String,
+    },
+    WordHasNoText(String),
+    WordUnreadable {
+        door: String,
+        message: String,
+        reason: String,
+    },
+    DoorNotConnected {
+        door: DoorKind,
+        what: String,
+    },
+    DoorDidNotAnswer {
+        door: DoorKind,
+        what: String,
+        seconds: u64,
+    },
+    NoSuchDoorJob(String),
+    TokenNamesNoDoor,
+    EventsPastTheLedger {
+        after: u64,
+        lines: u64,
+    },
+    PostRefused(String),
+    ConversationRefused(String),
+    AskRefused(String),
+    AskNotLogged(String),
+    AnswerRefused(String),
+    WordRefused(String),
+    DoorFailed {
+        door: DoorKind,
+        what: String,
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -457,6 +522,39 @@ impl Reason {
             Reason::PathNotAbsolute { .. } => "path_not_absolute",
             Reason::WorktreeNotADirectory(..) => "worktree_not_a_directory",
             Reason::SplitOutsideWindow { .. } => "split_outside_window",
+            Reason::InvalidItemId(..) => "invalid_item_id",
+            Reason::InvalidWordId(..) => "invalid_word_id",
+            Reason::ItemNeverOpened(..) => "item_never_opened",
+            Reason::ItemOpenedAlready(..) => "item_opened_already",
+            Reason::ItemNotSurfaced(..) => "item_not_surfaced",
+            Reason::ItemAnsweredAlready(..) => "item_answered_already",
+            Reason::ItemExpiredAlready(..) => "item_expired_already",
+            Reason::ItemClosedAlready(..) => "item_closed_already",
+            Reason::WordNeverLogged(..) => "word_never_logged",
+            Reason::WordLoggedAlready(..) => "word_logged_already",
+            Reason::WordDeferredAlready(..) => "word_deferred_already",
+            Reason::WordNotDeferred(..) => "word_not_deferred",
+            Reason::WordVoidedAlready(..) => "word_voided_already",
+            Reason::WordNotFound { .. } => "word_not_found",
+            Reason::WordNotDaniels { .. } => "word_not_daniels",
+            Reason::WordDeleted(..) => "word_deleted",
+            Reason::WordEdited(..) => "word_edited",
+            Reason::WordBeforeBound { .. } => "word_before_bound",
+            Reason::WordOutOfPlace { .. } => "word_out_of_place",
+            Reason::WordHasNoText(..) => "word_has_no_text",
+            Reason::WordUnreadable { .. } => "word_unreadable",
+            Reason::DoorNotConnected { .. } => "door_not_connected",
+            Reason::DoorDidNotAnswer { .. } => "door_did_not_answer",
+            Reason::NoSuchDoorJob(_) => "no_such_door_job",
+            Reason::TokenNamesNoDoor => "token_names_no_door",
+            Reason::PostRefused(_) => "post_refused",
+            Reason::ConversationRefused(_) => "conversation_refused",
+            Reason::AskRefused(_) => "ask_refused",
+            Reason::AskNotLogged(_) => "ask_not_logged",
+            Reason::AnswerRefused(_) => "answer_refused",
+            Reason::WordRefused(_) => "word_refused",
+            Reason::DoorFailed { .. } => "door_failed",
+            Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
     }
 }
@@ -984,6 +1082,94 @@ impl fmt::Display for Reason {
                 ),
                 None => write!(formatter, "the split {split} is not before --until {until}"),
             },
+            Reason::InvalidItemId(id) => write!(
+                formatter,
+                "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, notice/<source> or notice/<source>/<key>"
+            ),
+            Reason::InvalidWordId(id) => write!(
+                formatter,
+                "'{id}' is not a word id, which looks like <the word's kind>/<task>/<its message id>"
+            ),
+            Reason::ItemNeverOpened(id) => write!(formatter, "item {id} was never opened"),
+            Reason::ItemOpenedAlready(id) => write!(formatter, "item {id} was opened already"),
+            Reason::ItemNotSurfaced(id) => write!(
+                formatter,
+                "item {id} was never surfaced, so it cannot be reminded"
+            ),
+            Reason::ItemAnsweredAlready(id) => write!(formatter, "item {id} is answered already"),
+            Reason::ItemExpiredAlready(id) => write!(formatter, "item {id} has expired"),
+            Reason::ItemClosedAlready(id) => write!(formatter, "item {id} is closed"),
+            Reason::WordNeverLogged(id) => write!(formatter, "word {id} was never logged"),
+            Reason::WordLoggedAlready(id) => write!(formatter, "word {id} was logged already"),
+            Reason::WordDeferredAlready(id) => write!(formatter, "word {id} is deferred already"),
+            Reason::WordNotDeferred(id) => write!(
+                formatter,
+                "word {id} is not deferred, so there is nothing to confirm"
+            ),
+            Reason::WordVoidedAlready(id) => write!(formatter, "word {id} is void"),
+            Reason::WordNotFound { message, places } => {
+                write!(formatter, "message {message} is not in {places}")
+            }
+            Reason::WordNotDaniels { message, author } => write!(
+                formatter,
+                "message {message} is not Daniel's: its author is {author}"
+            ),
+            Reason::WordDeleted(message) => write!(formatter, "message {message} was deleted"),
+            Reason::WordEdited(message) => write!(
+                formatter,
+                "message {message} was edited, so it is not the text Daniel sent; ask for the word again in a new message"
+            ),
+            Reason::WordBeforeBound { message, what } => {
+                write!(formatter, "message {message} was sent before {what}")
+            }
+            Reason::WordOutOfPlace {
+                message,
+                place,
+                kind,
+                places,
+            } => write!(
+                formatter,
+                "message {message} is in {place}, and {kind} counts only in {places}"
+            ),
+            Reason::WordHasNoText(message) => write!(formatter, "message {message} has no text"),
+            Reason::WordUnreadable {
+                door,
+                message,
+                reason,
+            } => write!(
+                formatter,
+                "{door} could not read message {message}: {reason}; nothing is logged"
+            ),
+            Reason::DoorNotConnected { door, what } => write!(
+                formatter,
+                "{door} is not connected: {what} was not done; nothing is logged"
+            ),
+            Reason::DoorDidNotAnswer {
+                door,
+                what,
+                seconds,
+            } => write!(
+                formatter,
+                "{door} took {what} but did not answer within {seconds} seconds, so it may or may not be done"
+            ),
+            Reason::NoSuchDoorJob(id) => write!(
+                formatter,
+                "no door job {id} waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since"
+            ),
+            Reason::TokenNamesNoDoor => formatter.write_str("the token names no door"),
+            Reason::EventsPastTheLedger { after, lines } => write!(
+                formatter,
+                "the ledger has {lines} lines, so there is no line {after} to stream after"
+            ),
+            Reason::PostRefused(why)
+            | Reason::ConversationRefused(why)
+            | Reason::AskRefused(why)
+            | Reason::AskNotLogged(why)
+            | Reason::AnswerRefused(why)
+            | Reason::WordRefused(why) => formatter.write_str(why),
+            Reason::DoorFailed { door, what, reason } => {
+                write!(formatter, "{door} could not do {what}: {reason}")
+            }
         }
     }
 }
@@ -1321,10 +1507,12 @@ mod tests {
             ),
             (
                 Reason::VerbNotGranted {
-                    principal: Principal::Door,
+                    principal: Principal::Door {
+                        kind: DoorKind::Discord,
+                    },
                     verb: Verb::Append,
                 },
-                "a door may not call append",
+                "door-discord may not call append",
             ),
             (
                 Reason::TeamdNotRunning(PathBuf::from("/h/records")),
@@ -1777,6 +1965,167 @@ mod tests {
                     until: "2026-12-03T00:00:00Z".to_owned(),
                 },
                 "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
+            ),
+            (
+                Reason::InvalidItemId("request/T1".to_owned()),
+                "'request/T1' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, notice/<source> or notice/<source>/<key>",
+            ),
+            (
+                Reason::InvalidWordId("held/T1/2".to_owned()),
+                "'held/T1/2' is not a word id, which looks like <the word's kind>/<task>/<its message id>",
+            ),
+            (
+                Reason::ItemNeverOpened("notice/ci".to_owned()),
+                "item notice/ci was never opened",
+            ),
+            (
+                Reason::ItemOpenedAlready("notice/ci".to_owned()),
+                "item notice/ci was opened already",
+            ),
+            (
+                Reason::ItemNotSurfaced("notice/ci".to_owned()),
+                "item notice/ci was never surfaced, so it cannot be reminded",
+            ),
+            (
+                Reason::ItemAnsweredAlready("notice/ci".to_owned()),
+                "item notice/ci is answered already",
+            ),
+            (
+                Reason::ItemExpiredAlready("notice/ci".to_owned()),
+                "item notice/ci has expired",
+            ),
+            (
+                Reason::ItemClosedAlready("notice/ci".to_owned()),
+                "item notice/ci is closed",
+            ),
+            (
+                Reason::WordNeverLogged("resumed/T1/2".to_owned()),
+                "word resumed/T1/2 was never logged",
+            ),
+            (
+                Reason::WordLoggedAlready("resumed/T1/2".to_owned()),
+                "word resumed/T1/2 was logged already",
+            ),
+            (
+                Reason::WordDeferredAlready("resumed/T1/2".to_owned()),
+                "word resumed/T1/2 is deferred already",
+            ),
+            (
+                Reason::WordNotDeferred("resumed/T1/2".to_owned()),
+                "word resumed/T1/2 is not deferred, so there is nothing to confirm",
+            ),
+            (
+                Reason::WordVoidedAlready("resumed/T1/2".to_owned()),
+                "word resumed/T1/2 is void",
+            ),
+            (
+                Reason::WordNotFound {
+                    message: "2".to_owned(),
+                    places: "the task's conversation or #coordinator".to_owned(),
+                },
+                "message 2 is not in the task's conversation or #coordinator",
+            ),
+            (
+                Reason::WordNotDaniels {
+                    message: "2".to_owned(),
+                    author: "bot (7)".to_owned(),
+                },
+                "message 2 is not Daniel's: its author is bot (7)",
+            ),
+            (Reason::WordDeleted("2".to_owned()), "message 2 was deleted"),
+            (
+                Reason::WordEdited("2".to_owned()),
+                "message 2 was edited, so it is not the text Daniel sent; ask for the word again in a new message",
+            ),
+            (
+                Reason::WordBeforeBound {
+                    message: "2".to_owned(),
+                    what: "the asked plan at 2026-12-07T10:00:00Z".to_owned(),
+                },
+                "message 2 was sent before the asked plan at 2026-12-07T10:00:00Z",
+            ),
+            (
+                Reason::WordOutOfPlace {
+                    message: "2".to_owned(),
+                    place: "conversation 9 (another channel)".to_owned(),
+                    kind: "a merge word".to_owned(),
+                    places: "#coordinator".to_owned(),
+                },
+                "message 2 is in conversation 9 (another channel), and a merge word counts only in #coordinator",
+            ),
+            (
+                Reason::WordHasNoText("2".to_owned()),
+                "message 2 has no text",
+            ),
+            (
+                Reason::WordUnreadable {
+                    door: "door-discord".to_owned(),
+                    message: "2".to_owned(),
+                    reason: "Discord answered 503".to_owned(),
+                },
+                "door-discord could not read message 2: Discord answered 503; nothing is logged",
+            ),
+            (
+                Reason::DoorNotConnected {
+                    door: DoorKind::Discord,
+                    what: "the read of message 2".to_owned(),
+                },
+                "door-discord is not connected: the read of message 2 was not done; nothing is logged",
+            ),
+            (
+                Reason::DoorDidNotAnswer {
+                    door: DoorKind::Discord,
+                    what: "the post to T1's conversation".to_owned(),
+                    seconds: 30,
+                },
+                "door-discord took the post to T1's conversation but did not answer within 30 seconds, so it may or may not be done",
+            ),
+            (
+                Reason::NoSuchDoorJob("job-0a1b2c3d-7".to_owned()),
+                "no door job job-0a1b2c3d-7 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
+            ),
+            (Reason::TokenNamesNoDoor, "the token names no door"),
+            (
+                Reason::EventsPastTheLedger { after: 9, lines: 4 },
+                "the ledger has 4 lines, so there is no line 9 to stream after",
+            ),
+            (
+                Reason::PostRefused("nothing to post: /t/post is blank".to_owned()),
+                "nothing to post: /t/post is blank",
+            ),
+            (
+                Reason::ConversationRefused("T7 has no interview conversation".to_owned()),
+                "T7 has no interview conversation",
+            ),
+            (
+                Reason::AskRefused(
+                    "T7 is a topic: its questions are its own, in its thread".to_owned(),
+                ),
+                "T7 is a topic: its questions are its own, in its thread",
+            ),
+            (
+                Reason::AskNotLogged(
+                    "the question was not posted, so nothing is logged".to_owned(),
+                ),
+                "the question was not posted, so nothing is logged",
+            ),
+            (
+                Reason::AnswerRefused("T7 never asked port; it has asked nothing".to_owned()),
+                "T7 never asked port; it has asked nothing",
+            ),
+            (
+                Reason::WordRefused(
+                    "a merge word counts only in #coordinator, so no --place names another place for it".to_owned(),
+                ),
+                "a merge word counts only in #coordinator, so no --place names another place for it",
+            ),
+            (
+                Reason::DoorFailed {
+                    door: DoorKind::Discord,
+                    what: "the post to T1's thread".to_owned(),
+                    reason: "Discord answered 403; nothing was posted".to_owned(),
+                },
+                "door-discord could not do the post to T1's thread: Discord answered 403; nothing was posted",
             ),
         ];
         let mut ids = std::collections::BTreeMap::new();

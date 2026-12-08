@@ -31,10 +31,13 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
 use teamd::api::{self, Activity, Found, Identity, Job, Shared, SharedPlatform, Snapshot};
+use teamd::doors::Doors;
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
+use teamd::stream;
 use teamd::watchdog::{self, Watchdog};
+use teamd::words::{Recheck, Rechecks};
 use vcs_github::gh::GitHub;
 
 use crate::{Streams, json_line, own_uid, say, session, vcs};
@@ -118,6 +121,9 @@ async fn listen(
     let idle_exit = serving.idle_exit;
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| signal_failed(&error))?;
+    let mut hangup = signal(SignalKind::hangup()).map_err(|error| signal_failed(&error))?;
+    let doors = Doors::new()?;
+    log_tokens(&doors, platform.as_ref(), "at its start");
     let socket = socket_path(&platform.runtime_dir(), home)?;
     let listener = platform.listen(&socket)?.into_tokio()?;
     let (jobs, queue) = mpsc::channel(QUEUED_APPENDS);
@@ -146,6 +152,7 @@ async fn listen(
         serving.code.clone(),
     );
     let github = Arc::clone(&platform);
+    let (rechecks, wanted) = Rechecks::channel();
     let shared = Arc::new(Shared {
         platform,
         identity,
@@ -160,6 +167,9 @@ async fn listen(
         intake: tokio::sync::Mutex::new(()),
         vcs: Arc::new(move || vcs::boxed(Arc::clone(&github))),
         harness: Arc::new(session::boxed_adapter),
+        doors,
+        keep_alive: stream::KEEP_ALIVE,
+        rechecks,
     });
     let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(
@@ -174,6 +184,12 @@ async fn listen(
             stopping.clone(),
         ))
     });
+    let rechecking = tokio::spawn(teamd::words::rechecking(
+        Arc::clone(&shared),
+        wanted,
+        stopping.clone(),
+    ));
+    shared.rechecks.want(Recheck::All);
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     watchdog.ready();
@@ -198,12 +214,16 @@ async fn listen(
                 tracing::info!("SIGINT: teamd stops serving");
                 break;
             }
+            _ = hangup.recv() => {
+                log_tokens(&shared.doors, shared.platform.as_ref(), "on SIGHUP");
+            }
             () = next_wake(scheduler.as_ref()) => {
                 if let Some(scheduler) = &mut scheduler {
                     let ticked = scheduler.tick(shared.platform.as_ref(), SystemClock.now());
                     log_schedule(ticked.lines);
                     if ticked.beat {
                         watchdog.alive();
+                        shared.rechecks.want(Recheck::Deferred);
                     }
                 }
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
@@ -222,6 +242,9 @@ async fn listen(
     drop(listener);
     remove_socket(&socket);
     stop.send_replace(true);
+    if let Err(error) = rechecking.await {
+        tracing::warn!("the re-check of Daniel's words ended badly: {error}");
+    }
     if let Err(error) = notifying.await {
         tracing::warn!("the notices to the coordinator ended badly: {error}");
     }
@@ -253,6 +276,21 @@ async fn listen(
         );
     }
     written
+}
+
+fn log_tokens(doors: &Doors, platform: &dyn Platform, when: &str) {
+    let problems = doors.reload(platform);
+    for problem in &problems {
+        tracing::warn!("{problem}");
+    }
+    tracing::info!(
+        "the doors' tokens were read {when}{}",
+        if problems.is_empty() {
+            ""
+        } else {
+            ", some not"
+        }
+    );
 }
 
 fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Vec<Claim> {
@@ -356,6 +394,13 @@ fn write(
                     tracing::info!("a read of the owed notices answered no one");
                 }
             }
+            Job::Conversations { task, reply } => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|replay| replay.conversations.of(&task).cloned());
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of {task}'s conversations answered no one");
+                }
+            }
             Job::Stop => break,
         }
     }
@@ -449,6 +494,8 @@ fn machine_name(machine: Machine) -> &'static str {
         Machine::Lifecycle => "lifecycle",
         Machine::Plan => "plan",
         Machine::Effect => "effect",
+        Machine::Item => "item",
+        Machine::Word => "word",
     }
 }
 

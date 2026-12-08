@@ -11,11 +11,11 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which no other kind takes, the lifecycle table does not check and every reader that lists tasks skips.",
+    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.",
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
-    "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh, team-ask and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
+    "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",
   "kinds": {
@@ -66,15 +66,15 @@
       }
     },
     "conversation": {
-      "writer": "team-thread",
+      "writer": "teamd",
       "required": {
         "conversation": "id"
       }
     },
     "interview-conversation": {
-      "writer": "team-thread",
+      "writer": "teamd",
       "inbox": true,
-      "about": "team-thread --interview: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
+      "about": "team conversation open --interview or --topic: conversation, a door's reference to the task's thread under the interview channel, where a planner interviews Daniel, or a topic task's under the topic channel (TOPIC_CHANNEL), where its topic session talks with them",
       "required": {
         "conversation": "id"
       }
@@ -390,10 +390,9 @@
     "question": {
       "writer": [
         "team-log",
-        "team-ask",
         "teamd"
       ],
-      "about": "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team-ask put it to Daniel",
+      "about": "a worker's question; an ops session's carries chars, its length in characters, never its text, and message, a door's reference to the question's first message in the task's conversation when team ask put it to Daniel",
       "required": {
         "role": "string"
       },
@@ -442,10 +441,10 @@
     "asked": {
       "writer": [
         "team-log",
-        "team-ask"
+        "teamd"
       ],
       "inbox": true,
-      "about": "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by team-ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team-ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+      "about": "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
       "required": {
         "id": "string",
         "text": "string"
@@ -457,18 +456,18 @@
         "tickets": "array"
       },
       "field_writers": {
-        "script": "team-ask",
-        "sha256": "team-ask"
+        "script": "teamd",
+        "sha256": "teamd"
       }
     },
     "answered": {
       "writer": [
         "team-log",
-        "team-answer"
+        "teamd"
       ],
       "inbox": true,
       "push": true,
-      "about": "Daniel's answer to the asked of its id; message: a door's reference to the message team-answer read it from, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by team-answer --item alone",
+      "about": "Daniel's answer to the asked of its id; message: a door's reference to the message teamd read it from and verified for team answer, its one writer, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by teamd for team answer --item alone",
       "required": {
         "id": "string",
         "answer": "string"
@@ -478,7 +477,8 @@
         "item": "number"
       },
       "field_writers": {
-        "item": "team-answer"
+        "item": "teamd",
+        "message": "teamd"
       }
     },
     "handoff": {
@@ -514,10 +514,13 @@
       }
     },
     "plan-approved": {
-      "writer": "team-log",
+      "writer": [
+        "team-log",
+        "teamd"
+      ],
       "inbox": true,
       "push": true,
-      "about": "the task's plan approved by Daniel, with ask the asked it answers and message a door's reference to their message, which team-log requires of every new line of theirs, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
+      "about": "the task's plan approved by Daniel, with ask the asked it answers and message a door's reference to their message, which team-log requires of every new line of theirs and teamd appends for team word log once its verifier read it back, or by the coordinator, with neither; plan each file approved, the team home's tasks/T<n>/plan.md and the task directory's spec.md and scope.txt (plan_files in bin/lib/team.sh), to its sha256, and scope scope.txt's lines, both written by team-log itself; a line with no plan is from before T276, read as the coordinator's whatever its by (plan_approval in bin/lib/ledger.jq); it stands until a later plan-approval-withdrawn; parallel the approved cap on the tickets of each phase that build at once, one from 1 to 3 per phase in phase order joined by commas (2, 2,1), the last holding for any later phase, and with none every phase builds one ticket at a time",
       "required": {
         "by": [
           "Daniel",
@@ -530,6 +533,9 @@
         "plan": "object",
         "scope": "array",
         "parallel": "string"
+      },
+      "field_writers": {
+        "message": "teamd"
       },
       "field_when": {
         "ask": {
@@ -727,16 +733,19 @@
     "resumed": {
       "writer": [
         "team-log",
-        "team-answer"
+        "teamd"
       ],
       "inbox": true,
-      "about": "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
+      "about": "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
       "required": {},
       "optional": {
         "id": "string",
         "all": "boolean",
         "message": "id",
         "brief": "string"
+      },
+      "field_writers": {
+        "message": "teamd"
       }
     },
     "pr": {
@@ -882,10 +891,10 @@
       }
     },
     "merge-approved": {
-      "writer": "team-log",
+      "writer": "teamd",
       "inbox": true,
       "push": true,
-      "about": "Daniel's word on the PR at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
+      "about": "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
       "required": {
         "url": "string",
         "message": "id"
@@ -950,10 +959,10 @@
       }
     },
     "merge-default-restored": {
-      "writer": "team-log",
+      "writer": "teamd",
       "inbox": true,
       "push": true,
-      "about": "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and team-merge holds it only when Discord shows the message there from an allowFrom author, so a giving back of all gives back a project or task withdrawn by name before it",
+      "about": "Daniel gave the default merge word back for scope (task, a registered project or all, as a merge-default-withdrawn's) in message in channel, door's references to the message and to #coordinator's channel or the conversation of the task the line is logged under; team-log refuses one when no withdrawal stands that it covers, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited, and so does team-merge before it acts, so a giving back of all gives back a project or task withdrawn by name before it",
       "required": {
         "scope": "string",
         "message": "id",
@@ -1031,18 +1040,18 @@
       }
     },
     "retro-schedule": {
-      "writer": "team-log",
+      "writer": "teamd",
       "push": true,
-      "about": "Daniel's word on how often a retro runs, read by team-retro from the latest across the ledger; every_hours 0 stops the retros",
+      "about": "Daniel's word on how often a retro runs, appended by teamd for team word log once its verifier read message back, read by team-retro from the latest across the ledger; every_hours 0 stops the retros",
       "required": {
         "every_hours": "number",
         "message": "id"
       }
     },
     "architecture-schedule": {
-      "writer": "team-log",
+      "writer": "teamd",
       "push": true,
-      "about": "Daniel's word on how often an architecture review runs, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
+      "about": "Daniel's word on how often an architecture review runs, appended by teamd for team word log once its verifier read message back, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
       "required": {
         "every_hours": "number",
         "message": "id"
@@ -1172,7 +1181,7 @@
     "walk": {
       "writer": "team-ui",
       "inbox": true,
-      "about": "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team-post",
+      "about": "a manual QC walk of the task turned on or off (team-ui --walk start or stop), only when that changes it: the walk is on while the task's latest walk is on and the task is not closed, since its ts, and while it is on each message of Daniel's in the task's conversation is a walk message the coordinator captures the page with; conversation_kind interview on an on event puts the walk in the task's interview conversation, where its planner captures instead; reseeded on an on event is a door's reference to Daniel's message saying the primary stack was just reseeded, which team-ui read back before logging it, and reseeded_port the one port that message names, whose captures that walk clears for team post",
       "required": {
         "state": [
           "on",
@@ -1199,8 +1208,8 @@
       }
     },
     "attachment-posted": {
-      "writer": "team-post",
-      "about": "one image team-post --attach sent: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
+      "writer": "teamd",
+      "about": "one image team post --attach sent, appended by teamd with the post's settle: its conversation_kind (task or interview), door's references to its conversation and the message holding it, and its base name; a message of several images has one line each, and what left the machine is never removed from the ledger",
       "required": {
         "conversation_kind": [
           "interview",
@@ -1212,8 +1221,8 @@
       }
     },
     "attachment-retracted": {
-      "writer": "team-post",
-      "about": "team-post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
+      "writer": "teamd",
+      "about": "team post --retract deleted the message that message names, a door's reference, which attachment-posted lines of the task record; a copy Discord's CDN holds may outlive it",
       "required": {
         "conversation_kind": [
           "interview"
@@ -1245,6 +1254,119 @@
       },
       "optional": {
         "detail": "string"
+      }
+    },
+    "item-opened": {
+      "writer": "teamd",
+      "about": "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since and detail, the kind's own data (a request's place and close condition, a notice's rule, source, key, start and detail); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "kind": [
+          "request",
+          "notice"
+        ],
+        "owes": [
+          "daniel",
+          "coordinator",
+          "assistant"
+        ],
+        "waits": [
+          "daniel",
+          "coordinator",
+          "assistant",
+          "team"
+        ],
+        "text": "string"
+      },
+      "optional": {
+        "where": "string",
+        "close": "string",
+        "review": "string",
+        "priority": "number",
+        "rule": "string",
+        "source": "string",
+        "key": "string",
+        "since": "string",
+        "detail": "string"
+      }
+    },
+    "item-surfaced": {
+      "writer": "teamd",
+      "about": "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant or the inbox); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "place": [
+          "conversation",
+          "coordinator",
+          "assistant",
+          "inbox"
+        ],
+        "messages": "array"
+      },
+      "optional": {
+        "conversation": "id",
+        "number": "number"
+      }
+    },
+    "item-reminded": {
+      "writer": "teamd",
+      "about": "a surfaced item was reminded of in message, a door's reference to the reminder; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "message": "id"
+      }
+    },
+    "item-expired": {
+      "writer": "teamd",
+      "about": "an unanswered item passed its expiry; written by teamd alone, from step 4",
+      "required": {
+        "item": "string"
+      }
+    },
+    "item-closed": {
+      "writer": "teamd",
+      "about": "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "reason": [
+          "answered",
+          "settled",
+          "done",
+          "ended",
+          "expired",
+          "superseded"
+        ]
+      },
+      "optional": {
+        "message": "id"
+      }
+    },
+    "word-voided": {
+      "writer": "teamd",
+      "about": "a logged or deferred word of Daniel's no longer counts, by its word id (team_model::ids::WordId, <the word's kind>/<task>/<its message id>), since its message was edited, deleted, is not Daniel's or moved out of the places its kind counts in, as the door read it back; written by teamd alone, from step 4",
+      "required": {
+        "word": "string",
+        "reason": [
+          "edited",
+          "deleted",
+          "not-daniels",
+          "moved"
+        ]
+      }
+    },
+    "word-deferred": {
+      "writer": "teamd",
+      "about": "a logged word whose message the door could not read at a re-check, with the reason; it counts for nothing until a word-confirmed, and is never voided for that alone; written by teamd alone, from step 4",
+      "required": {
+        "word": "string",
+        "reason": "string"
+      }
+    },
+    "word-confirmed": {
+      "writer": "teamd",
+      "about": "a deferred word read back unchanged, so it counts again; written by teamd alone, from step 4",
+      "required": {
+        "word": "string"
       }
     },
     "ledger-accepted": {

@@ -268,6 +268,19 @@ fn uptake_posts_the_query_and_waits_up_to_ten_minutes_for_the_answer() {
 }
 
 #[test]
+fn a_doors_client_shows_that_it_holds_a_token_and_never_the_token() {
+    let fixture = fixture();
+    serve(&fixture, healthy);
+    let token = "ab".repeat(32);
+    let door = Client::connect_as_door(&fixture.runtime, &fixture.home, &token).expect("connects");
+    let shown = format!("{door:?}");
+    assert!(!shown.contains(&token), "the token shows in {shown}");
+    assert!(shown.contains("token: Some(..)"), "{shown}");
+    let plain = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+    assert!(format!("{plain:?}").contains("token: None"));
+}
+
+#[test]
 fn append_posts_the_request_and_reads_the_answer() {
     let fixture = fixture();
     serve(&fixture, healthy);

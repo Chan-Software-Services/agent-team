@@ -79,7 +79,7 @@ SH
   assert_equal "$output" "built team: status"
   run -0 "$code/bin/team" status --json
   assert_equal "$output" "built team: status --json"
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
 }
 
 # A PreToolUse call of Bash in an indexed worktree of the test's own, as Claude Code sends it, on

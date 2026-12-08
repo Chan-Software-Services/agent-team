@@ -116,7 +116,7 @@ rustup default $channel"
   grep -qxF 'export PATH="$HOME/.cargo/bin:$PATH" # team-bootstrap' "$HOME/.bashrc"
   # The teamd stage's build and service, which its own test covers.
   mkdir -p "$CODE_CHECKOUT/target/release"
-  printf '#!/bin/sh\necho %s\n' "'{\"installed\":true,\"active\":true,\"binary_current\":true}'" >"$CODE_CHECKOUT/target/release/teamd"
+  printf '#!/bin/sh\necho %s\n' "'{\"installed\":true,\"active\":true,\"binary_current\":true,\"door_discord\":{\"installed\":true,\"active\":true,\"binary_current\":true}}'" >"$CODE_CHECKOUT/target/release/teamd"
   chmod +x "$CODE_CHECKOUT/target/release/teamd"
   run_bin -0 team-bootstrap --stage check
   assert_equal "$(stage_lines check | tail -n1)" "summary: set up, and this machine holds the lease"
@@ -142,16 +142,22 @@ cat >target/release/teamd <<'TEAMD'
 #!/bin/sh
 echo "TEAM_HOME=$TEAM_HOME $*" >>"$STUB_CALLS/teamd.log"
 case $* in
-  'service ensure') touch "$STUB_FIXTURES/ensured"; echo "teamd installed and started as agent-team-teamd" ;;
+  'service ensure') touch "$STUB_FIXTURES/ensured"; rm -f "$STUB_FIXTURES/door-gone"
+    echo "teamd installed and started as agent-team-teamd"
+    echo "door-discord installed and started as agent-team-door-discord" ;;
   'service status --json')
-    if [ -e "$STUB_FIXTURES/ensured" ]; then echo '{"installed":true,"active":true,"binary_current":true}'
-    else echo '{"installed":false,"active":false,"binary_current":null}'; fi ;;
+    up='{"installed":true,"active":true,"binary_current":true}'
+    down='{"installed":false,"active":false,"binary_current":null}'
+    door=$up
+    if [ -e "$STUB_FIXTURES/door-gone" ]; then door=$down; fi
+    if [ -e "$STUB_FIXTURES/ensured" ]; then echo "{\"installed\":true,\"active\":true,\"binary_current\":true,\"door_discord\":$door}"
+    else echo "{\"installed\":false,\"active\":false,\"binary_current\":null,\"door_discord\":$down}"; fi ;;
 esac
 TEAMD
 chmod +x target/release/teamd
 echo "$PWD" >>"$STUB_CALLS/cargo.pwd"
 SH
-  local build="cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT"
+  local build="cargo build --release --locked --bin teamd --bin team --bin door-discord in $CODE_CHECKOUT"
   local ensure="$CODE_CHECKOUT/target/release/teamd service ensure"
   run_bin -0 team-bootstrap --stage teamd --dry-run
   assert_equal "$output" "teamd: would run: $build (target/release/teamd is not built)
@@ -161,11 +167,11 @@ teamd: would run: $ensure"
   run_bin -0 team-bootstrap --stage teamd
   assert_equal "$output" "teamd: running: $build (target/release/teamd is not built)
 teamd: running: $ensure"
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
   assert_equal "$(cat "$STUB_CALLS/cargo.pwd")" "$CODE_CHECKOUT"
   assert_equal "$(cat "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd is active and runs it"
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd and agent-team-door-discord are active and run their binaries"
   assert_equal "$(stub_calls cargo | wc -l)" 1
 
   # A service that is not installed, its binary current: only the ensure runs.
@@ -174,6 +180,14 @@ teamd: running: $ensure"
   assert_equal "$output" "teamd: running: $ensure (the user service agent-team-teamd is not installed)"
   assert_equal "$(stub_calls cargo | wc -l)" 1
   assert_equal "$(grep -c 'service ensure' "$STUB_CALLS/teamd.log")" 1
+
+  # teamd current, the door's unit gone: the same ensure puts it back.
+  touch "$STUB_FIXTURES/door-gone"
+  : >"$STUB_CALLS/teamd.log"
+  run_bin -0 team-bootstrap --stage teamd
+  assert_equal "$output" "teamd: running: $ensure (the user service agent-team-door-discord is not installed)"
+  assert_equal "$(grep -c 'service ensure' "$STUB_CALLS/teamd.log")" 1
+  [[ ! -e $STUB_FIXTURES/door-gone ]]
 
   # A source newer than the binary, and a build that fails: the run stops with the log's lines,
   # and no ensure runs.
@@ -204,20 +218,26 @@ cat >target/release/teamd <<'TEAMD'
 #!/bin/sh
 echo "TEAM_HOME=$TEAM_HOME $*" >>"$STUB_CALLS/teamd.log"
 case $* in
-  'service ensure') touch "$STUB_FIXTURES/ensured"; echo "teamd installed and started as agent-team-teamd" ;;
+  'service ensure') touch "$STUB_FIXTURES/ensured"; rm -f "$STUB_FIXTURES/door-gone"
+    echo "teamd installed and started as agent-team-teamd"
+    echo "door-discord installed and started as agent-team-door-discord" ;;
   'service status --json')
-    if [ -e "$STUB_FIXTURES/ensured" ]; then echo '{"installed":true,"active":true,"binary_current":true}'
-    else echo '{"installed":false,"active":false,"binary_current":null}'; fi ;;
+    up='{"installed":true,"active":true,"binary_current":true}'
+    down='{"installed":false,"active":false,"binary_current":null}'
+    door=$up
+    if [ -e "$STUB_FIXTURES/door-gone" ]; then door=$down; fi
+    if [ -e "$STUB_FIXTURES/ensured" ]; then echo "{\"installed\":true,\"active\":true,\"binary_current\":true,\"door_discord\":$door}"
+    else echo "{\"installed\":false,\"active\":false,\"binary_current\":null,\"door_discord\":$down}"; fi ;;
 esac
 TEAMD
 chmod +x target/release/teamd
 SH
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: running: cargo build --release --locked --bin teamd --bin team in $CODE_CHECKOUT (target/release/teamd is not built)
+  assert_equal "$output" "teamd: running: cargo build --release --locked --bin teamd --bin team --bin door-discord in $CODE_CHECKOUT (target/release/teamd is not built)
 teamd: running: $CODE_CHECKOUT/target/release/teamd service ensure"
   assert_equal "$(grep -v 'status --json' "$STUB_CALLS/teamd.log")" "TEAM_HOME=$TEAM_HOME service ensure"
   run_bin -0 team-bootstrap --stage teamd
-  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd is active and runs it"
+  assert_equal "$output" "teamd: done: target/release/teamd is not older than its sources, and agent-team-teamd and agent-team-door-discord are active and run their binaries"
 }
 
 @test "tools: rustup with no default toolchain gets rust-toolchain.toml's channel as its default, and a default already set is left" {

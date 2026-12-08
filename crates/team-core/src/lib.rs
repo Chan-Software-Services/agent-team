@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 
+pub mod conversations;
+pub mod door;
+pub mod door_post;
 pub mod effects;
+pub mod fence;
+pub mod items;
 pub mod lease;
 pub mod ledger;
 pub mod notice;
@@ -8,6 +13,7 @@ pub mod replay;
 pub mod reports;
 pub mod sessions;
 pub mod uptake;
+pub mod words;
 pub mod writer;
 
 #[must_use]

@@ -25,10 +25,11 @@ The classes:
   gh: gh or gh-axi.
   team_write: team-merge, team-land, team-catch-up, team-open or team-close.
   assistant_write: team-assistant or team-current.
-  post: team-post, team-ask or team-inbox.
-  answer: team-answer.
+  post: team-inbox, or team with post or ask as its first word.
+  answer: team with answer as its first word.
   wait: team-thread with wait as its first word.
-  archive: team-thread with archive as its first word.
+  archive: team-thread with archive as its first word, or team with conversation and archive as its
+    first two.
   ci_wait: team-ci-wait or team-ci-run.
 Where eval is given a substitution, whose output it runs (eval "$(cat <<EOF ... EOF)"), each line
 of that word is read as a command too, a heredoc's body lines among them, once: an eval in such a
@@ -66,10 +67,7 @@ NAMED = {
     "team-close": "team_write",
     "team-assistant": "assistant_write",
     "team-current": "assistant_write",
-    "team-post": "post",
-    "team-ask": "post",
     "team-inbox": "post",
-    "team-answer": "answer",
     "team-ci-wait": "ci_wait",
     "team-ci-run": "ci_wait",
 }
@@ -93,6 +91,12 @@ def class_of(words):
         return "push" if _git_command(args) == "push" else None
     if name == "team-thread":
         return {"wait": "wait", "archive": "archive"}.get(args[0]) if args else None
+    if name == "team":
+        if args[:1] in (["post"], ["ask"]):
+            return "post"
+        if args[:1] == ["answer"]:
+            return "answer"
+        return "archive" if args[:2] == ["conversation", "archive"] else None
     return NAMED.get(name)
 
 

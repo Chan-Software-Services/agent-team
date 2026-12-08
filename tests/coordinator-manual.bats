@@ -59,7 +59,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29794
+manual_bytes=29727
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -186,11 +186,11 @@ manual_task_numbers() {
   grep -qF '`team-brief T<n> planner-walk' "$intake"
   grep -qF -- '--reseeded <its message id>' "$intake"
   grep -qF '`walk-stale`' "$intake"
-  # The rule D2 changed: images only, a walk's planner only, under team-post's guards.
+  # The rule D2 changed: images only, a walk's planner only, under team post's guards.
   if grep -F "Nothing of a capture is posted to Discord, a walk's captures included" "$intake"; then return 1; fi
   grep -qF "You never post a capture." "$intake"
   grep -qF "A walk's planner, in its interview thread, posts only \`page.png\` and \`element.png\`" "$intake"
-  grep -qF 'under `team-post`'"'"'s guards' "$intake"
+  grep -qF 'under `team post`'"'"'s guards' "$intake"
   grep -qF '`planner-walk`' "$REPO_ROOT/roles/planner.md"
   grep -qF 'planner-walk' "$REPO_ROOT/bin/team-brief"
   grep -qF 'planner-walk' "$REPO_ROOT/bin/team-thread"
@@ -441,7 +441,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   assert_equal "$(wc -l <<<"$rows")" 2
   grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a `tasks/queued/` file (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team-models --check`),' <<<"$rows"
   grep -qF 'and a `now` or `fable` that message does not say is asked of Daniel first;' <<<"$rows"
-  grep -qF 'a `decision` an ask'"'"'s answer with `team-answer T<n> <id> <message id> --channel <channel id>`, a hold or a relay to a worker' <<<"$rows"
+  grep -qF 'a `decision` an ask'"'"'s answer with `team answer T<n> <id> <message id> --channel <channel id>`, a hold or a relay to a worker' <<<"$rows"
   grep -qF 'then `team-assistant answer H<n> --file <answer>` (`--task T<n>` for a task opened from it) and send `assistant` `COORDINATOR ANSWER H<n>`.' <<<"$rows"
   grep -qF '| `ASSISTANT ANSWER H<n>`, its answer to yours | `team-assistant show H<n>` |' <<<"$rows"
   # Each kind the coordinator sends and reads is one team-assistant knows.
@@ -703,11 +703,11 @@ $WORKER_INSTRUCTIONS"
   approve=$(grep '^3\. \*\*Approve\.\*\*' "$manual")
   build=$(awk '/^4\. \*\*Build\.\*\*/ { on = 1 } /^5\. / { on = 0 } on' "$manual")
   grep -qF '`team-tickets T<n> --graph`' <<<"$approve"
-  grep -qF '`team-ask T<n> plan --file <question> --attach <png>`' <<<"$approve"
+  grep -qF '`team ask T<n> plan --file <question> --attach <png>`' <<<"$approve"
   grep -qF 'goes without the image when `--graph` made none' <<<"$approve"
   grep -qF '`team-tickets T<n> --graph`' <<<"$build"
   grep -qF '`team-state` says `graph stale`' <<<"$build"
-  grep -qF '`team-post T<n> --file <text> --attach <png>`' <<<"$build"
+  grep -qF '`team post T<n> --file <text> --attach <png>`' <<<"$build"
 }
 
 @test "the manual says the two words: the rule, the merge with no ask, the refusal, the withdrawals and a failed post" {
@@ -717,8 +717,8 @@ $WORKER_INSTRUCTIONS"
   grep -qF "A PR merges only on Daniel's per-head word or on the default word, the task's approved plan, unasked but never for agent-team until the reviewer App is set up, on a short-list path (\`bin/lib/guarded\`), a security or real-data finding, a changed plan or a withdrawal (\`~/agent-team/sops/merging.md\`); and never red:" <<<"$rule"
   grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them, naming those notes' <<<"$merge"
   grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>` (`merge-default-restored` gives it back);' <<<"$merge"
-  grep -qF 'on a refusal of the default word, ask Daniel for the per-head word with `team-ask`, its text naming the PR'"'"'s URL, or approve a changed plan again as step 3 says;' <<<"$merge"
-  grep -qF 'after a merge on the default word, post with `team-post` the text of any post it says failed' <<<"$merge"
+  grep -qF 'on a refusal of the default word, ask Daniel for the per-head word with `team ask`, its text naming the PR'"'"'s URL, or approve a changed plan again as step 3 says;' <<<"$merge"
+  grep -qF 'after a merge on the default word, post with `team post` the text of any post it says failed' <<<"$merge"
   # The texts the manual quotes are the scripts' own.
   grep -qF '"merge on the default word: run team-merge' "$REPO_ROOT/bin/team-next"
   grep -qF '" | default word covers it"' "$REPO_ROOT/bin/lib/ledger.jq"
@@ -780,10 +780,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`team-log T<n> merge-default-restored scope=<task|project|all> message=<id> channel=<id>`' "$sop"
   run "$REPO_ROOT/bin/team-log" --help
   assert_equal "$status" 0
-  grep -qE '^  plan-approved +team-log +by \(Daniel\|coordinator\); optional ask, message \(id\), plan \(object\), scope \(list\)' <<<"$output"
+  grep -qE '^  plan-approved +team-log, teamd +by \(Daniel\|coordinator\); optional ask, message \(id\), plan \(object\), scope \(list\)' <<<"$output"
   grep -qE '^  plan-approval-withdrawn +team-log +message \(id\)' <<<"$output"
   grep -qE '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\)' <<<"$output"
-  grep -qE '^  merge-default-restored +team-log +scope, message \(id\), channel \(id\)' <<<"$output"
+  grep -qE '^  merge-default-restored +teamd +scope, message \(id\), channel \(id\)' <<<"$output"
   # The order, the files the approval hashes, and the giving back of all said plainly.
   grep -qF '1. The per-head word, when a `merge-approved` names the PR'"'"'s URL.' "$sop"
   grep -qF '2. The default word, when none does, or when the per-head word does not hold for a reason of its own.' "$sop"
@@ -796,8 +796,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`@<project>`' "$sop"
   grep -qF '`@own`' "$sop"
   # The texts the scripts print, as the SOP quotes them.
-  grep -qF '"(Daniel'"'"'s default word does not hold: ask them for the per-head word on the head <short head> with team-ask, naming <url>)"' "$sop"
-  grep -qF '(Daniel'"'"'s default word does not hold: ask them for the per-head word on $on with team-ask, naming $url)' "$REPO_ROOT/bin/team-merge"
+  grep -qF '"(Daniel'"'"'s default word does not hold: ask them for the per-head word on the head <short head> with team ask, naming <url>)"' "$sop"
+  grep -qF '(Daniel'"'"'s default word does not hold: ask them for the per-head word on $on with team ask, naming $url)' "$REPO_ROOT/bin/team-merge"
   grep -qF '"merge on the default word: run team-merge T<n> for ..."' "$sop"
   grep -qF '"merge on the default word: run team-merge \($merge) for \($facts)"' "$REPO_ROOT/bin/team-next"
   for line in 'default word covers it' 'default word withdrawn' 'default word does not cover it: '; do
@@ -814,12 +814,12 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$sop"
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF 'A release to `main`: it stays Daniel'"'"'s own' "$sop"
-  # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, but
-  # merge-due, team-sweep's finding.
+  # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, or by
+  # teamd for the words team-log logs through team word log, but merge-due, team-sweep's finding.
   grep -qF '`merge-due` finding' "$sop"
   grep -qF '"merge-due"' "$REPO_ROOT/bin/lib/ledger.jq"
   for kind in $(grep -ohE '`(merge|plan)-[a-z-]+`' "$manual" "$sop" | tr -d '`' | grep -vx merge-due | sort -u); do
-    assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer // empty] | flatten | index("team-log") != null' "$contract")" true
+    assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer // empty] | flatten | (index("team-log") != null or index("teamd") != null)' "$contract")" true
   done
   # The review briefs' guarded areas and the stow skill's row of Daniel's decisions.
   grep -qF 'and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`' "$REPO_ROOT/templates/briefs/review/direct-pr.md"
@@ -1008,13 +1008,13 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qxF -- "- One restart needs no ask, by Daniel's lasting yes: on \`team-timers health\`'s \`heartbeat\` problem, restart \`agent-team-teamd\` (\`~/agent-team/target/release/teamd service restart\`), check \`team-timers status\` shows a fresh run, then \`team-checkpoint --force\`." <<<"$own"
 }
 
-@test "the retro and stow skills take Daniel's Discord answers through team-ask and team-answer, team-log answered only for one with no message" {
+@test "the retro and stow skills take Daniel's Discord answers through team ask and team answer, team-log answered only for one with no message" {
   local retro=$plugin/skills/retro/SKILL.md stow=$plugin/skills/stow/SKILL.md
-  grep -Fq '`team-ask T<n> retro --file <file>`' "$retro"
-  grep -Fq '`team-answer T<n> retro <message id>`' "$retro"
-  # The retro asks only through team-ask, so it logs no asked or answered by hand.
+  grep -Fq '`team ask T<n> retro --file <file>`' "$retro"
+  grep -Fq '`team answer T<n> retro <message id>`' "$retro"
+  # The retro asks only through team ask, so it logs no asked or answered by hand.
   if grep -En 'team-log T<n> (asked|answered)' "$retro"; then return 1; fi
-  grep -Fq 'a Discord answer with `team-answer T<n> <ask id> <message id>`' "$stow"
+  grep -Fq 'a Discord answer with `team answer T<n> <ask id> <message id>`' "$stow"
   grep -Fq 'one with no message (given at the terminal) with `team-log T<n> answered id=<ask id> answer=<text>`' "$stow"
 }
 
@@ -1032,15 +1032,15 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`team-close T<n>`' "$skill"
 }
 
-@test "the architecture-review skill asks Daniel through team-ask with the report's PNG and takes the answer through team-answer" {
+@test "the architecture-review skill asks Daniel through team ask with the report's PNG and takes the answer through team answer" {
   local skill=$plugin/skills/architecture-review/SKILL.md relay
   relay=$(awk '/^3\. \*\*Relay\.\*\*/ { on = 1 } /^4\. / { on = 0 } on' "$skill")
-  assert_contains "$relay" '`team-ask T<n> architecture --file <file> --attach <report.png>`'
+  assert_contains "$relay" '`team ask T<n> architecture --file <file> --attach <report.png>`'
   assert_contains "$relay" 'with no `--attach` when there is no PNG'
   # The candidates are bold numbers, never a Markdown ordered list, which Discord renumbers.
   assert_contains "$relay" 'one line per candidate, `**<n>** - <title>, <strength>`'
-  grep -Fq '`team-answer T<n> architecture <message id>`' "$skill"
-  # It asks only through team-ask, so it logs no asked or answered by hand.
+  grep -Fq '`team answer T<n> architecture <message id>`' "$skill"
+  # It asks only through team ask, so it logs no asked or answered by hand.
   if grep -En 'team-log T<n> (asked|answered)' "$skill"; then return 1; fi
 }
 
@@ -1058,8 +1058,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
   assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> message=<id>`'
-  # The form the skill gives is the one team-log takes.
-  grep -Eq '^  architecture-schedule +team-log +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
+  # The form the skill gives is the one team-log takes, which teamd appends once it read the message back.
+  grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
   act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
   assert_contains "$act" '`tasks/queued/agent-team-review-notes-<YYYY-MM-DD>.md`'
   assert_contains "$act" 'size S for up to 10 notes to patch and M above'
@@ -1197,7 +1197,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   section assistant 'What you do' | grep -qxF -- "- The heartbeat posts the digest in \`#assistant\`; when Daniel asks what waits or replies to a digest, answer from \`team-digest draft\` and the records, and a numbered answer goes to \`#coordinator\`, which you tell them."
   grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`team-inbox\` writes, run by the heartbeat and by each script that changes the list, \`team-log\` included." <<<"$discord"
   grep -qxF -- "  When Daniel asks what waits, \`team-inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
-  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team-inbox --item <n>\` names: an ask's answer is \`team-answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
+  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team-inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
   # Step 6 is the one that logs the merge word, as the routing line points.
   grep -qE '^6\. \*\*Merge\.\*\*' "$manual"
   grep -qF 'log the message it came in with `team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha you asked on>`' "$manual"
@@ -1205,10 +1205,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   # ranked list once the answer is sent.
   grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team-inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"
   grep -qxF -- "- When Daniel asks only what waits on them, run \`team-inbox --post\` alone, with no status." "$skill"
-  # The commands those lines name are team-inbox's and team-answer's forms.
+  # The commands those lines name are team-inbox's and team answer's forms.
   "$REPO_ROOT/bin/team-inbox" --help | grep -qF -- '--item <n>'
   "$REPO_ROOT/bin/team-inbox" --help | grep -qF -- '--post'
-  "$REPO_ROOT/bin/team-answer" --help | grep -qF -- 'team-answer --item <n> <discord message id>'
+  "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message> with --item'
 }
 
 @test "no doc, prompt, skill or script but team-inbox names the Waiting on you message" {
