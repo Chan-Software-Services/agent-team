@@ -56,8 +56,9 @@ def canonical_event: if type == "object" and (.url | type) == "string" then .url
 # one): .message | door_id.
 def door_id: if type == "object" then .id else . end;
 
-# The task of the team's own lines (ledger-accepted), the one task that is not T<n>: the lifecycle
-# neither checks nor folds its lines, and every reader that lists tasks skips it.
+# The task of the team's own lines (ledger-accepted, and an item's or a word's of the team's own),
+# the one task that is not T<n>: the lifecycle neither checks nor folds its lines, and every
+# reader that lists tasks skips it.
 def team_task: "team";
 
 # A jq type, or a field type of the contract, as a noun: "a list", "a number", "null".
@@ -443,7 +444,7 @@ def ends_launch($launch):
 #           ends none; a merge-approved ends every old wait on Daniel (lifecycle_old_wait_on_daniel).
 #   asks    the asks no later event settles (settles), as {id, text, ts, i, passed, tickets}, passed
 #           whether a launch since named it in past_ask (team-worker --past-ask), so it parks
-#           nothing; tickets the asked's tickets (team-ask --tickets), the only launches it holds
+#           nothing; tickets the asked's tickets (team ask --tickets), the only launches it holds
 #           being those tickets' builders', or null for an ask that holds the whole task.
 #   stow    null, or the task's stow since its latest launch, as {state, cause, roles, since, i}:
 #           state stowing from a stowing (a stow under way, its cause and roles the stowing's),
@@ -511,7 +512,7 @@ def lifecycle_launch_ends($e):
 
 # Whether the resumed $e ends a park of the state: an id naming it ends a typed park whose cause's
 # resume is id, or daniel with $e's message, Daniel's word, and an old one whatever its
-# cause, as team-answer ends an old ask's wait; all true ends one whose cause (legacy_cause's on an
+# cause, as team answer ends an old ask's wait; all true ends one whose cause (legacy_cause's on an
 # old line) takes all; an old line with none of id, all and brief ends every old park, and a
 # brief alone ends none.
 def lifecycle_resume_ends($e):
@@ -723,7 +724,7 @@ def lifecycle_problems($e):
        | if $park == null then
            "\($e.task) has no standing park \($e.id); its standing parks: \(.parks | map(.id) | if . == [] then "none" else join(", ") end)"
          elif $park | lifecycle_ask_wait then
-           "\($e.id) is the wait on ask \($park.ask), which ends when the ask is answered (team-answer), not with a resumed"
+           "\($e.id) is the wait on ask \($park.ask), which ends when the ask is answered (team answer), not with a resumed"
          elif ($park | lifecycle_rules.resume == "daniel" and (lifecycle_resume_ends($e) | not)) then
            "\($e.id) is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
          else empty end
@@ -821,7 +822,7 @@ def unsettled_asks: . as $events | [lifecycle.asks[] | {k: .i, ask: $events[.i]}
 # the id of Daniel's message it reseeded on, and the one port that clears when it has one, else
 # null, as for a task with none or a
 # closed one, whose walk ended
-# with it. Read by team-ui --walk, capture_refusal, team-post, task_state and walk_last_note.
+# with it. Read by team-ui --walk, capture_refusal, task_state and walk_last_note.
 def qc_walk:
   if task_status == "closed" then null
   else map(select(.event == "walk")) | last
@@ -1158,23 +1159,59 @@ def live_session_ids($sessions):
 # answers.
 def latest_asked($id): [.[] | select(.event == "asked" and .id == $id)] | last;
 
+# The word <id> (a word's id, <event>/<task>/<message id>), as the task's word-voided,
+# word-deferred and word-confirmed lines leave it, by team-model's word table: logged, the state of
+# a word no line names; deferred after a word-deferred of a logged word, which a word-confirmed
+# makes logged again; voided after a word-voided, for good. A line the table refuses changes
+# nothing: word_state(<id>)
+def word_state($word):
+  reduce (.[] | select((.event == "word-voided" or .event == "word-deferred" or .event == "word-confirmed") and .word == $word)) as $line
+    ("logged";
+     if . == "voided" then .
+     elif $line.event == "word-voided" then "voided"
+     elif $line.event == "word-deferred" then (if . == "logged" then "deferred" else . end)
+     elif . == "deferred" then "logged"
+     else . end);
+
+# The id of the word a line of Daniel's logs, <event>/<task>/<message id>.
+def word_of: "\(.event)/\(.task)/\(.message | door_id)";
+
+# Why the word <id> does not stand, from the latest word-voided or word-deferred naming it among
+# the events, as text: "voided at <ts> (<reason>)" or "deferred at <ts>, as Discord could not be
+# read (<reason>)", or empty when it stands: word_unstood(<id>)
+def word_unstood($word):
+  word_state($word) as $state
+  | select($state != "logged")
+  | last(.[] | select(.event == "word-\($state)" and .word == $word))
+  | if $state == "voided" then "voided at \(.ts) (\(.reason))"
+    else "deferred at \(.ts), as Discord could not be read (\(.reason))" end;
+
 # The task's plan approval, from its latest plan-approved or plan-approval-withdrawn, or null when
-# it has neither, as {state, by, ask, message, plan, scope, parallel, ts, legacy}: state
+# it has neither, as {state, by, ask, message, plan, scope, parallel, ts, legacy, word}: state
 # approved or withdrawn; by, ask, plan, scope and parallel (the phases' caps) the approval's (null
 # on a withdrawal, and parallel null when it names none), message (its message's door reference) and ts
 # the latest event's; legacy true for an approval logged before T276, with no plan, which is
-# read as the coordinator's whatever its by says, so no old line is Daniel's read-back word.
+# read as the coordinator's whatever its by says, so no old line is Daniel's read-back word; word
+# the state of Daniel's approval as a word (word_state: logged, deferred or voided), null for any
+# other. An approval whose word is voided or deferred does not stand: plan_stands says so.
 def plan_approval:
-  [.[] | select(.event == "plan-approved" or .event == "plan-approval-withdrawn")] | last
+  . as $events
+  | [.[] | select(.event == "plan-approved" or .event == "plan-approval-withdrawn")] | last
   | if . == null then null
     elif .event == "plan-approval-withdrawn" then
       {state: "withdrawn", by: null, ask: null, message, plan: null, scope: null, parallel: null, ts,
-       legacy: false}
+       legacy: false, word: null}
     else
       (.plan == null) as $legacy
       | {state: "approved", by: (if $legacy then "coordinator" else .by end), ask: (.ask // null),
          message: (.message // null), plan: (.plan // null), scope: (.scope // null),
-         parallel: (.parallel // null), ts, legacy: $legacy} end;
+         parallel: (.parallel // null), ts, legacy: $legacy,
+         word: (if $legacy or .by != "Daniel" or .message == null then null
+                else word_of as $word | $events | word_state($word) end)} end;
+
+# Whether the task's plan approval stands: plan_approval is approved and, when it is Daniel's word,
+# that word is neither voided nor deferred.
+def plan_stands: plan_approval | . != null and .state == "approved" and (.word // "logged") == "logged";
 
 # Whether a merge-default-withdrawn or merge-default-restored covers the PRs of task $task in
 # project $project: its scope is task and it is logged under $task, its scope is $project, or all.
@@ -1696,11 +1733,13 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
   | (if $approval == null then null
      elif $approved == null then [.[] | select(.event == "pr" and (.url | strings | rtrimstr("/")) == $url)] | last
      else head_logged($url; $approved) end) as $logged
+  | (first(if $approval == null then empty else $approval | word_of as $word | $events | word_unstood($word) end) // null) as $unstood
   | {word: "head", applies: ($approval != null),
      reasons: (if $approval == null then ["no merge-approved event for \($url): Daniel's word is not recorded"]
+               elif $unstood != null then ["merge-approved names Discord message \($approval.message | door_id), a word the re-check \($unstood): ask Daniel for the word again"]
                elif $logged == null then ["merge-approved names the head \(($approved // "")[:7]), which no pr event of \($url), nor a review since, logged: ask again on the PR's head"]
                else [] end),
-     facts: {approval: $approval, head: $approved, logged: (if $logged == null then null else $logged | {ts, event} end)}} as $per_head
+     facts: {approval: $approval, head: $approved, logged: (if $logged == null then null else $logged | {ts, event} end), unstood: $unstood}} as $per_head
   | plan_approval as $plan
   | ([to_entries[] | select(.value.event == "plan-approved")] | last | .key) as $at
   | ($withdrawals | default_cover(first($events[] | .task | strings) // ""; $project)) as $cover
@@ -1708,6 +1747,8 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
      reasons: (if $plan == null then ["\($task) has no approved plan: no plan-approved is logged"]
                elif $plan.state == "withdrawn" then
                  ["\($task)'s plan approval was withdrawn at \($plan.ts) in Discord message \($plan.message | door_id): approve the plan again"]
+               elif ($plan.word // "logged") != "logged" then
+                 ["\($task)'s plan approval, Discord message \($plan.message | door_id), is a word the re-check \($events | word_unstood("plan-approved/\($task)/\($plan.message | door_id)")): ask Daniel to approve the plan again"]
                elif ($own | own_bar_own) and $own.app == null then
                  ["the team's own project merges unattended only behind the reviewer App's check, which is not set up"]
                else [(select($own | own_bar_own) | "the team's own project merges unattended only on a plan Daniel approved, and "
@@ -1725,7 +1766,9 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
                    restored: (if $cover.event == "merge-default-restored" then $cover else null end),
                    withdrawn: (if $cover.event == "merge-default-withdrawn" then $cover else null end)}
                + if $plan.by == "Daniel" then
-                   {ask: $plan.ask, message: $plan.message, asked: ($events[:$at] | latest_asked($plan.ask))}
+                   {ask: $plan.ask, message: $plan.message, asked: ($events[:$at] | latest_asked($plan.ask)),
+                    unstood: (if ($plan.word // "logged") == "logged" then null
+                              else $events | word_unstood("plan-approved/\($task)/\($plan.message | door_id)") end)}
                  else {} end end)} as $default
   | [$per_head, $default] | map(.holds = (.applies and .reasons == []))
   | {words: ., word: (first(.[] | select(.holds) | .word) // null)};
@@ -1963,7 +2006,7 @@ def merge_due_finding($withdrawals; $sessions; $own; $landing):
       | finding($task; "merge-due"; null; null;
           "awaiting the merge of \($due | join(", ")) on the default word, the approved plan, with no ask open"
             + ($behind | map("; the merge queue dropped \(.url) at \(.since)") | add // "");
-          "\(merge_due_step($due; [$behind[].url])); on a refusal, ask Daniel for the per-head word with team-ask")
+          "\(merge_due_step($due; [$behind[].url])); on a refusal, ask Daniel for the per-head word with team ask")
     else empty end;
 
 # The queued events among $lines, lines of the ledger as one text, one {task, url, since} each:
@@ -2800,7 +2843,7 @@ def snapshot_text:
 # Whether the default word may hold for some PR, over every ledger event as an array: an open task
 # awaits merge with its plan approved. team-sweep and team-inbox read the registry for own_in only
 # then.
-def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and plan_approval.state == "approved");
+def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and plan_stands);
 
 # The following defs serve team-inbox, a task's events as an array, then every ledger event as one.
 
@@ -2816,7 +2859,8 @@ def approves_pr($pr):
 # Whether Daniel's per-head word stands for the PR $pr (one of task_prs) on the task's events, as
 # sops/merging.md has it as far as the ledger shows: the latest merge-approved naming its url (a
 # trailing slash aside) names a head the ledger logged for it (head_logged), or none, as a legacy
-# line, and no review logged after that event has a verdict other than pass. So the word holds
+# line, its word is neither voided nor deferred (word_state), and no review logged after that event
+# has a verdict other than pass. So the word holds
 # through a merge of the base whose re-review passed, and a review that found something ends it;
 # that the new head adds only merges of the base stays team-merge's to check.
 def word_stands($pr):
@@ -2824,11 +2868,13 @@ def word_stands($pr):
   | ([to_entries[] | select(.value.event == "merge-approved" and (.value.url | strings | rtrimstr("/")) == $url)]
      | last) as $approval
   | $approval != null
+    and word_state($approval.value | word_of) == "logged"
     and ($approval.value.head == null or head_logged($url; $approval.value.head) != null)
     and all(.[$approval.key + 1:][]; .event != "review" or .verdict == "pass");
 
 # The task's PRs that wait on Daniel's word to merge, from task_prs: none unless its phase is
-# awaiting-merge, then each not merged that no merge-approved names at its head (approves_pr), that
+# awaiting-merge, then each not merged that no merge-approved names at its head (approves_pr) with
+# its word neither voided nor deferred (word_state), that
 # does not stand in the merge queue (queued_prs: its word was given, and team-merge is landing it),
 # that the queue did not drop for a failure of its own with no head logged since (trial_failed_prs:
 # the round is the builder's, and no word is asked on the head that failed its trial merge), nor for
@@ -2845,7 +2891,8 @@ def merge_ready_prs($withdrawals; $own):
   | if phase != "awaiting-merge" then []
     else [$events | (queued_prs, trial_failed_prs, trial_rules_prs)[] | .url] as $queued
     | [$prs[] | select(pr_merged($events; $prs) | not) | select(.url | IN($queued[]) | not) | . as $pr
-      | select(any($events[]; approves_pr($pr)) or ($events | word_stands($pr)) | not)
+      | select(any($events[]; approves_pr($pr) and (word_of as $word | $events | word_state($word)) == "logged")
+          or ($events | word_stands($pr)) | not)
       | select($own != null and ($events | default_holds($pr; $withdrawals; $own)) | not)] end;
 
 # Each open task's count of the other open tasks blocked on it, over by_task's answer: {"T<n>": n},

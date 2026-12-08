@@ -272,21 +272,18 @@ ticket() {
   assert_equal "$(merged_events | wc -l)" 1
 }
 
-@test "the message is read with the bot token on stdin, never on the command line or in the output" {
+@test "the message is read back through team word read's door, never by team-merge with the bot token" {
   run_bin -0 team-merge T14
-  assert_equal "$(reads)" \
-    '["-fsS","-H","@-","https://discord.com/api/v10/channels/1563/messages/1562661774950400000"]'
-  assert_equal "$(cat "$discord/stdin")" "Authorization: Bot $FAKE_DISCORD_TOKEN"
+  assert_equal "$(reads)" "1563 1562661774950400000"
+  assert_equal "$(stub_calls curl | jq -c 'select(.[-1] | test("/messages/[0-9]+$"))')" ""
   [[ $output != *"$FAKE_DISCORD_TOKEN"* ]]
-  [[ $(cat "$STUB_CALLS"/*.log) != *"$FAKE_DISCORD_TOKEN"* ]]
 }
 
 @test "Daniel's word in #coordinator counts when it is not in the task's thread" {
   approved_by 757 1562486564871995482
   run_bin -0 team-merge T14
-  assert_equal "$(reads | jq -r '.[-1]')" \
-    "https://discord.com/api/v10/channels/1563/messages/1562661774950400000
-https://discord.com/api/v10/channels/1562486564871995482/messages/1562661774950400000"
+  assert_equal "$(reads)" "1563 1562661774950400000
+1562486564871995482 1562661774950400000"
   assert_equal "$(merged_events | jq -r .by)" "Discord message 1562661774950400000 in #coordinator 1562486564871995482, from daniel (757)"
 }
 
@@ -294,7 +291,7 @@ https://discord.com/api/v10/channels/1562486564871995482/messages/15626617749504
   jq -c 'select(.event != "conversation")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   approved_by 757 1562486564871995482
   run_bin -0 team-merge T14
-  assert_equal "$(reads | jq -r '.[-1]')" "https://discord.com/api/v10/channels/1562486564871995482/messages/1562661774950400000"
+  assert_equal "$(reads | tail -n 1)" "1562486564871995482 1562661774950400000"
 }
 
 @test "the PR is the latest pr event, or --pr naming one of the task's pr events" {
@@ -369,7 +366,7 @@ proj_moved() {
   jq -c 'if .event == "merge-approved" then .message = "1562631575961600000" else . end' \
     "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-  refused "Discord message 1562631575961600000 was sent at 2026-10-22T01:00:00Z, before the pr event of https://github.com/owner/proj/pull/5 at 2026-10-22T02:00:00Z, so it is not Daniel's word on this PR"
+  refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the pr event of https://github.com/owner/proj/pull/5, so it is not Daniel's word on this PR"
   assert_equal "$(stub_calls curl)" ""
 }
 
@@ -399,7 +396,7 @@ proj_moved() {
   ledger_line --arg h "$head" '{ts: "2026-10-22T03:30:00Z", task: "T14", event: "review", verdict: "pass", head: $h}'
   ledger_line --arg h "$head" '{ts: "2026-10-22T04:00:00Z", task: "T14", event: "pr", url: "https://github.com/owner/proj/pull/5", head: $h}'
   event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$head\"}"
-  refused "Discord message 1562661774950400000 was sent at 2026-10-22T03:00:00Z, before the review event of https://github.com/owner/proj/pull/5 at ${head:0:7} at 2026-10-22T03:30:00Z, so it is not Daniel's word on this PR"
+  refused "message 1562661774950400000 was sent before 2026-10-22T03:30:00Z, the review event of https://github.com/owner/proj/pull/5 at ${head:0:7}, so it is not Daniel's word on this PR"
   assert_equal "$(stub_calls curl)" ""
 }
 
@@ -533,7 +530,7 @@ proj_moved() {
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"proj\"}"
   review "$head" pass
-  refused "Discord message 1562661774950400000 was sent at 2026-10-22T03:00:00Z, before the pr event of https://github.com/owner/proj/pull/5 at ${approved:0:7} at 2026-10-22T03:30:00Z, so it is not Daniel's word on this PR"
+  refused "message 1562661774950400000 was sent before 2026-10-22T03:30:00Z, the pr event of https://github.com/owner/proj/pull/5 at ${approved:0:7}, so it is not Daniel's word on this PR"
   assert_equal "$(stub_calls curl)" ""
 }
 
@@ -546,13 +543,13 @@ proj_moved() {
 }
 
 @test "an approval whose message cannot be fetched is refused" {
-  rm "$discord/1563-1562661774950400000.json"
-  refused "Discord message 1562661774950400000 cannot be fetched from the task's thread 1563 or #coordinator 1562486564871995482: curl: (22) The requested URL returned error: 404"
+  rm "$DISCORD_STUB_DIR/message-1563-1562661774950400000.json"
+  refused "message 1562661774950400000 is not in the task's conversation or #coordinator"
 }
 
 @test "an answer from Discord that is not the approval's message does not count" {
-  jq '.id = "1562661774950400001"' "$discord/1563-1562661774950400000.json" >"$discord/x" && mv "$discord/x" "$discord/1563-1562661774950400000.json"
-  refused "Discord message 1562661774950400000 cannot be fetched from the task's thread 1563 or #coordinator 1562486564871995482: curl: (22) The requested URL returned error: 404; not that message"
+  jq '.id = "1562661774950400001"' "$DISCORD_STUB_DIR/message-1563-1562661774950400000.json" >"$DISCORD_STUB_DIR/x" && mv "$DISCORD_STUB_DIR/x" "$DISCORD_STUB_DIR/message-1563-1562661774950400000.json"
+  refused "door-discord could not read message 1562661774950400000: Discord's answer for message 1562661774950400000 in 1563 is not that message; nothing is logged"
 }
 
 @test "an approval whose message is not a Discord message id is refused without asking Discord" {
@@ -562,20 +559,27 @@ proj_moved() {
   assert_equal "$(stub_calls curl)" ""
 }
 
-@test "an approval by an author not in the plugin's allowFrom list is refused" {
-  approved_by 999
-  refused "Discord message 1562661774950400000 is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+@test "a word the re-check voided or deferred is refused naming that line, with no read of Discord, and one it confirmed holds again" {
+  event T14 word-deferred '{word: "merge-approved/T14/1562661774950400000", reason: "door-discord is not connected"}'
+  refused "merge-approved names Discord message 1562661774950400000, a word the re-check deferred at 2026-10-22T02:00:00Z, as Discord could not be read (door-discord is not connected): ask Daniel for the word again"
+  assert_equal "$(reads)" ""
+  event T14 word-confirmed '{word: "merge-approved/T14/1562661774950400000"}'
+  event T14 word-voided '{word: "merge-approved/T14/1562661774950400000", reason: "edited"}'
+  refused "merge-approved names Discord message 1562661774950400000, a word the re-check voided at 2026-10-22T02:00:00Z (edited): ask Daniel for the word again"
+  assert_equal "$(reads)" ""
+  jq -c 'select(.event != "word-voided")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-merge T14
+  assert_equal "$(reads)" "1563 1562661774950400000"
 }
 
-@test "an approval that cannot be checked, with no token or no allowlist, is refused" {
-  rm "$HOME/.claude/channels/discord/access.json"
-  refused "cannot read allowFrom from ~/.claude/channels/discord/access.json, so the approval cannot be checked"
+@test "an approval by an author who is not Daniel is refused" {
+  approved_by 999
+  refused "message 1562661774950400000 is not Daniel's: its author is daniel (999)"
+}
+
+@test "an approval the door cannot check, its allowFrom not a list, is refused and nothing is logged" {
   echo '{"allowFrom": "757"}' >"$HOME/.claude/channels/discord/access.json"
-  refused "cannot read allowFrom from ~/.claude/channels/discord/access.json, so the approval cannot be checked"
-  echo '{"allowFrom": ["757"]}' >"$HOME/.claude/channels/discord/access.json"
-  : >"$HOME/.claude/channels/discord/.env"
-  refused "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env, so the approval cannot be checked"
-  assert_equal "$(stub_calls curl)" ""
+  refused "door-discord could not read message 1562661774950400000: cannot read allowFrom from ~/.claude/channels/discord/access.json, so the source cannot be read; nothing is logged"
 }
 
 @test "a PR that is not open, is a draft or conflicts is refused" {
@@ -719,7 +723,7 @@ EOF
   approved_by 999
   pr_field '.isDraft = true | .baseRefName = "main"'
   checks '[{"name": "test", "bucket": "pass", "state": "SUCCESS"}]'
-  refused "Discord message 1562661774950400000 is by daniel (999)" "PR #5 is a draft" "PR #5 targets main" \
+  refused "message 1562661774950400000 is not Daniel's: its author is daniel (999)" "PR #5 is a draft" "PR #5 targets main" \
     "required check lint is missing" "required check agent-review is missing" \
     "agent-review is missing on the head, not success"
 }
@@ -845,7 +849,7 @@ EOF
   assert_contains "$stderr" "team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
 team-merge: teamd built at ${merge:0:7}"
   # teamd is built in the code checkout, from the merged sources.
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
   [[ -x $code/target/release/teamd ]]
 }
 
@@ -860,16 +864,20 @@ team-merge: teamd built at ${merge:0:7}"
 team-merge: cannot build teamd: error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error; the log: $code/target/teamd-build.log; run cargo build --release --locked --bin teamd in $code; the next append builds it"
 }
 
-@test "after teamd's build, teamd service ensure installs and starts teamd, saying its line, and with no old timer nothing moves" {
+@test "after teamd's build, teamd service ensure writes the door's token and installs and starts teamd and door-discord, saying both lines, and with no old timer nothing moves" {
   merging_the_code
   run_bin -0 --separate-stderr team-merge T14
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
-team-merge: teamd installed and started as agent-team-teamd"
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord"
   [[ -f $HOME/.config/systemd/user/agent-team-teamd.service && -e $HOME/.fake-systemd/agent-team-teamd.service.active ]]
   # The unit runs this checkout's teamd, with the team home and the PATH of the merge's shell.
   grep -qx "ExecStart=$REPO_ROOT/target/release/teamd serve" "$HOME/.config/systemd/user/agent-team-teamd.service"
   grep -qx "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$HOME/.config/systemd/user/agent-team-teamd.service"
+  # The door's unit runs this checkout's door-discord, with its token written first.
+  grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$HOME/.config/systemd/user/agent-team-door-discord.service"
+  [[ -e $HOME/.fake-systemd/agent-team-door-discord.service.active && -s $HOME/.local/state/agent-team/doors/discord.token ]]
   [[ $stderr != *heartbeat* && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
 }
 
@@ -884,6 +892,7 @@ team-merge: teamd installed and started as agent-team-teamd"
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
 team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord
 team-merge: the heartbeat moved into teamd"
   [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   [[ ! -e $units/agent-team-heartbeat.timer && ! -e $units/agent-team-heartbeat.service ]]
@@ -898,6 +907,7 @@ team-merge: the heartbeat moved into teamd"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | wc -l)" 1
   assert_contains "$stderr" "team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord
 team-merge: the heartbeat did not move into teamd: "
   assert_contains "$stderr" "; run team-timers enable"
   [[ -e $units/agent-team-heartbeat.timer ]]
@@ -931,13 +941,14 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   [[ ! -e $units/agent-team-teamd.service && -e $units/agent-team-heartbeat.timer ]]
 }
 
-@test "on macOS, after teamd's build, teamd service ensure runs and is said as on Linux, and with no old job nothing moves" {
+@test "on macOS, after teamd's build, teamd service ensure runs and both its lines are said as on Linux, and with no old job nothing moves" {
   merging_the_code
   as_macos
   run_bin -0 --separate-stderr team-merge T14
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
-team-merge: teamd installed and started as agent-team-teamd"
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord"
   [[ $stderr != *heartbeat* && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   assert_equal "$(stub_calls launchctl)" ""
 }
@@ -954,6 +965,7 @@ team-merge: teamd installed and started as agent-team-teamd"
   merge=$(jq -r .merge <<<"$output")
   assert_contains "$stderr" "team-merge: teamd built at ${merge:0:7}
 team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord
 team-merge: the heartbeat moved into teamd"
   [[ -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
   [[ ! -e $agents/agent-team.heartbeat.plist && ! -e $HOME/.fake-launchd/agent-team.heartbeat ]]
@@ -961,7 +973,8 @@ team-merge: the heartbeat moved into teamd"
   # Once: the old job is gone, so the next merge's ensure moves nothing.
   merge_again
   run_bin -0 --separate-stderr team-merge T14
-  assert_contains "$stderr" "team-merge: teamd is running and current"
+  assert_contains "$stderr" "team-merge: teamd is running and current
+team-merge: door-discord is running and current"
   [[ $stderr != *heartbeat* ]]
   assert_equal "$(cut -d " " -f 1-3 "$HOME/.fake-launchd/heartbeat-calls")" "bootout lock held"
 }
@@ -1079,7 +1092,8 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it
 team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
 team-merge: teamd built at ${merge:0:7}
-team-merge: teamd installed and started as agent-team-teamd"
+team-merge: teamd installed and started as agent-team-teamd
+team-merge: door-discord installed and started as agent-team-door-discord"
   run_bin -1 --separate-stderr team-merge T99
   assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it"
 }
@@ -1151,6 +1165,12 @@ hooking() {
   green_pr
 }
 
+# team-merge's own reads of the session list (claude agents --json --all): the stub claude's calls,
+# but for teamd's look-up of who reads Daniel's word through team word read (claude agents --json).
+session_reads() {
+  stub_calls claude | jq -c 'select(. != ["agents", "--json"])'
+}
+
 # The live session list claude agents answers with, one "<name> <short id> <state>" each:
 # live_list <session>...
 live_list() {
@@ -1191,7 +1211,7 @@ live_list() {
   assert_contains "$stderr" "team-merge: the merge's follow changed the hooks of these live sessions, which keep the ones they started with until relaunched: coordinator, T20-builder-02
 team-merge: relaunch on a resume brief each that has work left: T20-builder-02
 team-merge: tell Daniel to relaunch: coordinator"
-  assert_equal "$(stub_calls claude)" '["agents","--json","--all"]'
+  assert_equal "$(session_reads)" '["agents","--json","--all"]'
   # The list is read as the checkout moves, before the build, during which a new launch could start.
   [[ $stderr == *"fast-forwarded"*"tell Daniel to relaunch"*"teamd built at"* ]]
 }
@@ -1233,14 +1253,19 @@ team-merge: relaunch on a resume brief each that has work left: T20-reviewer"
   live_list "coordinator c0000001 working"
   run_bin -0 --separate-stderr team-merge T14
   [[ $stderr != *relaunch* ]]
-  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(session_reads)" ""
 }
 
 @test "a session list that cannot be read after a change of hooks is said, and the merge exits 0" {
   merging_the_code
   # shellcheck disable=SC2016 # Bash the helper runs in the branch's clone
   hooking 'echo "{\"hooks\": {}}" >coordinator.settings.json'
-  stub_reply claude 'no daemon' 1
+  # teamd's look-up of who reads the word lists the sessions as ever; the follow's read of them all
+  # fails.
+  stub_script claude <<'SH'
+if [[ $* == "agents --json --all" ]]; then echo "no daemon"; exit 1; fi
+echo "[]"
+SH
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | wc -l)" 1
   assert_contains "$stderr" "team-merge: the merge's follow changed the hooks of coordinator.settings.json, but the live sessions cannot be read (claude agents --json --all): relaunch every session that started with them"
@@ -1256,7 +1281,7 @@ team-merge: relaunch on a resume brief each that has work left: T20-reviewer"
   both_words 1562661774950400000 "$approved"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r '[.approval, .head, .by] | join(" ")')" "default $head the plan $COORDINATOR_PLAN"
-  assert_equal "$(jq -r .content "$discord/posts" | grep -c "on the plan $COORDINATOR_PLAN")" 1
+  assert_equal "$(posted | jq -r .content | grep -c "on the plan $COORDINATOR_PLAN")" 1
 }
 
 @test "a per-head word whose message is not Daniel's falls to a default word that holds" {
@@ -1307,7 +1332,7 @@ team-merge: relaunch on a resume brief each that has work left: T20-reviewer"
 @test "a per-head word sent before the pr event falls to the default word, both words' reasons named when it does not hold" {
   both_words 1562631575961600000
   review "$head" findings
-  refused "Discord message 1562631575961600000 was sent at 2026-10-22T01:00:00Z, before the pr event of https://github.com/owner/proj/pull/5 at 2026-10-22T02:00:00Z, so it is not Daniel's word on this PR" \
+  refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the pr event of https://github.com/owner/proj/pull/5, so it is not Daniel's word on this PR" \
     "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(ask_per_head)"
   [[ $stderr != *"no merge-approved"* ]]
 }

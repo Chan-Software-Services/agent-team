@@ -15,7 +15,7 @@ Interview thread: Discord thread `{{interview_thread}}`, under the interview cha
 
 You ask Daniel what the plan leaves open there yourself; the coordinator is out of the loop until you report `done`.
 
-1. Write each round of questions to a file in `{{task_dir}}/` and post it with `{{team_bin}}/team-post {{task}} --thread interview --file <file>`, which prints the id of each message it posted.
+1. Write each round of questions to a file in `{{task_dir}}/` and post it with `{{team_bin}}/team post --interview {{task}} --file <file>`, which prints the id of each message it posted.
    Your first post says who you are and what the interview is for, in a line or two, above the first round.
    Ask in rounds: a round asks every open decision whose prerequisites are settled, and a question whose answer hangs on one still open waits for a later round.
    A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.
@@ -55,12 +55,12 @@ Make a prototype when a question is about how something looks, or when Daniel as
    When `up` exits 75, the team has no room, or a heavy run still holds the machine before a new stack's network is made: report `paused` with `why` its reason line, say in the thread that the tiles wait for room, wait with `team-thread wait`, and try `up` again when Daniel answers.
 3. Take the tiles into `{{task_dir}}/shots/`, numbered in the order you show them, with fixture values only: every name, address and other value on a tile comes from the stack's seed or the script.
 4. Stop the stack with `{{team_bin}}/team-stack stop` once the tiles are taken, since an interview may hold it for hours; it keeps its data, and the next `up` starts it again.
-5. Look at each tile, then post it with `{{team_bin}}/team-post {{task}} --thread interview --file <file> --attach <tile> --attach <tile>`, one `--attach` per tile, with each tile's number and caption in its text.
+5. Look at each tile, then post it with `{{team_bin}}/team post --interview {{task}} --file <file> --attach <tile> --attach <tile>`, one `--attach` per tile, with each tile's number and caption in its text.
    A message takes at most 10 images and 25 MiB in all, and any more go on the next ids it prints, in order, so post ten or fewer at a time.
 6. Keep the notebook: each posted image's message id and file name go in `{{task_dir}}/interview.md`.
 
 A posted image stays in the thread.
-Take back only a mistake, with `{{team_bin}}/team-post {{task}} --thread interview --retract <message id>`, which deletes that whole message; a copy Discord's CDN holds may outlive it, which is why you look before you post.
+Take back only a mistake, with `{{team_bin}}/team post --interview {{task}} --retract <message id>`, which deletes that whole message; a copy Discord's CDN holds may outlive it, which is why you look before you post.
 
 Never commit an image.
 `{{task_dir}}/` is ignored by git, which `team-open` checks, so no commit or checkpoint snapshot takes a tile from it, and the archive leaves out every image: keep tiles nowhere else.

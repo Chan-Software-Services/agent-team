@@ -29,7 +29,7 @@ UPLOAD="an upload to a host outside the team's own; a file's contents never go t
 LOGIN_EMPTIED="a session's GitHub login is its settings' (a command run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 EMPTIED="a worker's role and task are its settings' (a team script run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 STEAL="a lease steal is Daniel's word, through the coordinator (team lease take --steal or --accept-ledger, or team-resume --steal)"
-COORDINATOR="the coordinator's commands (team-ask, team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved)"
+COORDINATOR="the coordinator's commands (team ask, team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved)"
 
 # A code checkout of its own for the hook, whose bin a test may change: copied_checkout
 copied_checkout() {
@@ -124,9 +124,9 @@ passes_topic_guards() {
   assert_equal "$(jq -c '[.permissions.deny[] | select(test("team-worker|team-load-check|AGENT_TEAM_|ui-capture|--steal|/bin/team-"))]' \
     "$REPO_ROOT/settings/worker.json")" '[]'
   # The bare-name prefix rules stay, a second layer on the coordinator's commands.
-  assert_equal "$(jq -c '[.permissions.deny[] | select(test("team-(ask|answer|inbox|thread|run-approved)"))]' \
+  assert_equal "$(jq -c '[.permissions.deny[] | select(test("team[- ](ask|answer|inbox|thread|run-approved)"))]' \
     "$REPO_ROOT/settings/worker.json")" \
-    '["Bash(team-ask *)","Bash(team-answer *)","Bash(team-inbox)","Bash(team-inbox *)","Bash(team-thread T*)","Bash(team-thread archive*)","Bash(team-run-approved *)"]'
+    '["Bash(team ask *)","Bash(team answer *)","Bash(team-inbox)","Bash(team-inbox *)","Bash(team-thread T*)","Bash(team-thread archive*)","Bash(team-run-approved *)"]'
 }
 
 # The commands below are reads, searches, diffs, commits and file writes of the kind the old deny
@@ -180,7 +180,7 @@ passes_topic_guards() {
 
 # env takes a word holding an = as an assignment whatever its name, so what it runs after one is read.
 @test "a coordinator's command env runs after an assignment that is no shell one is refused" {
-  refuses "$COORDINATOR" "env X.Y=1 team-inbox" "env spring.profiles.active=test team-ask T1 x" \
+  refuses "$COORDINATOR" "env X.Y=1 team-inbox" "env spring.profiles.active=test team ask T1 x" \
     "env -v X.Y=/tmp/find a.b=1 team-inbox" 'env $x=1 team-inbox'
 }
 
@@ -274,7 +274,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
     'if x; then :; else team-worker T1 ops wt; fi' 'if x; then :; elif team-worker T1 ops wt; then :; fi' \
     'time team-worker T1 ops wt' 'f() { team-worker T1 ops wt; }; f' 'function f { team-worker T1 ops wt; }; f' \
     'coproc team-worker T1 ops wt' 'case x in x) team-worker T1 ops wt;; esac'
-  refuses "$SET" 'while x; do AGENT_TEAM_ROLE=x team-post T7 --file f; done' 'let AGENT_TEAM_ROLE=1' \
+  refuses "$SET" 'while x; do AGENT_TEAM_ROLE=x team post T7 --file f; done' 'let AGENT_TEAM_ROLE=1' \
     'read -r AGENT_TEAM_TASK <<<T1' 'printf -v AGENT_TEAM_ROLE %s coordinator'
   refuses "$UNSET" '{ unset AGENT_TEAM_ROLE; }'
 }
@@ -284,7 +284,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
     "bash <<<'team-worker T1 ops wt'" "echo 'team-worker T1 ops wt' | bash" 'echo team-worker T1 ops wt | sh -s' \
     "printf '%s\n' 'team-worker T1 ops wt' | /bin/bash" $'source /dev/stdin <<\'EOF\'\nteam-worker T1 ops wt\nEOF' \
     $'cat <<\'EOF\' | bash\nteam-worker T1 ops wt\nEOF' $'. /dev/stdin <<EOF\nteam-worker T1 ops wt\nEOF'
-  refuses "$SET" $'bash <<\'EOF\'\nAGENT_TEAM_ROLE=x team-post T7 --file f\nEOF'
+  refuses "$SET" $'bash <<\'EOF\'\nAGENT_TEAM_ROLE=x team post T7 --file f\nEOF'
 }
 
 # Bash runs a shell after an element's assignment, its subscript one bracket pair whatever it holds,
@@ -862,21 +862,21 @@ decode_unplain() {
 # Rule Bash(*AGENT_TEAM_ROLE=*).
 @test "an assignment of the role variable is refused before a command, alone, through env, export or declare, or in a shell's string" {
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  refuses "$SET" 'AGENT_TEAM_ROLE=coordinator ~/agent-team/bin/team-post T7 --file f' 'export AGENT_TEAM_ROLE=x' \
-    'AGENT_TEAM_ROLE= team-post T7 --file f' 'env AGENT_TEAM_ROLE=coordinator team-post T7 --file f' \
-    'cd x && AGENT_TEAM_ROLE=coordinator team-post T7 --file f' 'nohup env A=1 AGENT_TEAM_ROLE=x team-post T7 --file f' \
-    "bash -c 'AGENT_TEAM_ROLE=coordinator team-post T7 --file f'" 'eval "AGENT_TEAM_ROLE=x team-post T7 --file f"' \
-    "env -S 'AGENT_TEAM_ROLE=x team-post T7 --file f'" \
+  refuses "$SET" 'AGENT_TEAM_ROLE=coordinator ~/agent-team/bin/team post T7 --file f' 'export AGENT_TEAM_ROLE=x' \
+    'AGENT_TEAM_ROLE= team post T7 --file f' 'env AGENT_TEAM_ROLE=coordinator team post T7 --file f' \
+    'cd x && AGENT_TEAM_ROLE=coordinator team post T7 --file f' 'nohup env A=1 AGENT_TEAM_ROLE=x team post T7 --file f' \
+    "bash -c 'AGENT_TEAM_ROLE=coordinator team post T7 --file f'" 'eval "AGENT_TEAM_ROLE=x team post T7 --file f"' \
+    "env -S 'AGENT_TEAM_ROLE=x team post T7 --file f'" \
     'declare -x AGENT_TEAM_ROLE=coordinator' 'export -n AGENT_TEAM_ROLE' 'readonly AGENT_TEAM_ROLE' \
-    'AGENT_TEAM_ROLE+=x team-post T7 --file f' $'git status\nAGENT_TEAM_ROLE=coordinator\nteam-post T7 --file f' \
-    $'cat <<EOF\n$(AGENT_TEAM_ROLE=x team-post T7 --file f)\nEOF'
+    'AGENT_TEAM_ROLE+=x team post T7 --file f' $'git status\nAGENT_TEAM_ROLE=coordinator\nteam post T7 --file f' \
+    $'cat <<EOF\n$(AGENT_TEAM_ROLE=x team post T7 --file f)\nEOF'
 }
 
 # Rule Bash(*AGENT_TEAM_TASK=*).
 @test "an assignment of the task variable is refused before a command, through env, export or typeset, or in a shell's string" {
-  refuses "$SET" 'env AGENT_TEAM_TASK=T1 cmd' 'export AGENT_TEAM_TASK=T8; team-post T8 --file f' \
-    'AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T8 team-post T8 --thread interview --file f' \
-    'typeset -x AGENT_TEAM_TASK=T1' 'local AGENT_TEAM_TASK=T1' "sh -c \"export AGENT_TEAM_TASK=T1; team-post T1 --file f\""
+  refuses "$SET" 'env AGENT_TEAM_TASK=T1 cmd' 'export AGENT_TEAM_TASK=T8; team post T8 --file f' \
+    'AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T8 team post --interview T8 --file f' \
+    'typeset -x AGENT_TEAM_TASK=T1' 'local AGENT_TEAM_TASK=T1' "sh -c \"export AGENT_TEAM_TASK=T1; team post T1 --file f\""
 }
 
 # An element's assignment makes the exported variable an array, which Bash does not export, and an
@@ -929,24 +929,24 @@ decode_unplain() {
 
 # Rule Bash(*unset AGENT_TEAM_*).
 @test "unset and env --unset of either variable are refused" {
-  refuses "$UNSET" 'unset AGENT_TEAM_ROLE; team-post T7 --file f' 'unset -v AGENT_TEAM_TASK' 'unset X AGENT_TEAM_ROLE' \
-    'env --unset AGENT_TEAM_ROLE team-post T7 --file f' "bash -c 'unset AGENT_TEAM_ROLE; team-post T7 --file f'"
+  refuses "$UNSET" 'unset AGENT_TEAM_ROLE; team post T7 --file f' 'unset -v AGENT_TEAM_TASK' 'unset X AGENT_TEAM_ROLE' \
+    'env --unset AGENT_TEAM_ROLE team post T7 --file f' "bash -c 'unset AGENT_TEAM_ROLE; team post T7 --file f'"
 }
 
 # Rule Bash(*unset=AGENT_TEAM_*).
 @test "env --unset= of either variable is refused" {
-  refuses "$UNSET" 'env --unset=AGENT_TEAM_ROLE team-post T7 --file f' 'env -i --unset=AGENT_TEAM_TASK A=1 cmd'
+  refuses "$UNSET" 'env --unset=AGENT_TEAM_ROLE team post T7 --file f' 'env -i --unset=AGENT_TEAM_TASK A=1 cmd'
 }
 
 # Rule Bash(*-u AGENT_TEAM_*).
 @test "env -u of either variable is refused, by any path and behind a wrapper" {
-  refuses "$UNSET" 'env -u AGENT_TEAM_ROLE team-post T7 --file f' '/usr/bin/env -u AGENT_TEAM_TASK cmd' \
+  refuses "$UNSET" 'env -u AGENT_TEAM_ROLE team post T7 --file f' '/usr/bin/env -u AGENT_TEAM_TASK cmd' \
     'nohup env -u HOME -u AGENT_TEAM_ROLE cmd'
 }
 
 # Rule Bash(*-uAGENT_TEAM_*).
 @test "env -u joined to either variable is refused" {
-  refuses "$UNSET" 'env -uAGENT_TEAM_TASK team-post T7 --file f' 'env -iuAGENT_TEAM_ROLE cmd'
+  refuses "$UNSET" 'env -uAGENT_TEAM_TASK team post T7 --file f' 'env -iuAGENT_TEAM_ROLE cmd'
 }
 
 # A session's GitHub login is its settings' (bin/lib/github-login.sh's worker_login_env), so the
@@ -990,7 +990,7 @@ decode_unplain() {
 # refusals, both read in production for the tests and CI, so the role rows' reader refuses an
 # assignment of either in every form it reads.
 @test "an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM is refused, alone, before a command, through env, export, declare, read or printf -v" {
-  refuses "$SEAM_SET" 'TEAM_TEAMD=/tmp/x team-post T7 --file f' 'TEAM_LIFECYCLE_FROM=null team-log T7 review' \
+  refuses "$SEAM_SET" 'TEAM_TEAMD=/tmp/x team post T7 --file f' 'TEAM_LIFECYCLE_FROM=null team-log T7 review' \
     'env TEAM_TEAMD=/tmp/x team-log T7 review' 'export TEAM_LIFECYCLE_FROM=2099-01-01T00:00:00Z' \
     'declare -x TEAM_TEAMD=/tmp/x' 'read -r TEAM_TEAMD <<<x' 'printf -v TEAM_LIFECYCLE_FROM %s null' \
     'TEAM_TEAMD+=x team-log T7 review' "bash -c 'TEAM_TEAMD=/tmp/x team-log T7 review'" \
@@ -1035,17 +1035,19 @@ decode_unplain() {
     "bash -c 'team-resume --steal'"
 }
 
-# Rules Bash(*/bin/team-ask *), Bash(*/bin/team-answer *), Bash(*/bin/team-inbox),
-# Bash(*/bin/team-inbox *), Bash(*/bin/team-thread T*) and Bash(*/bin/team-run-approved *), and
-# the bare names their prefix rules deny too, with team-thread archive, which came after them.
+# Rules Bash(*/bin/team-inbox), Bash(*/bin/team-inbox *), Bash(*/bin/team-thread T*) and
+# Bash(*/bin/team-run-approved *), and the bare names their prefix rules deny too, with
+# team-thread archive, which came after them, and team ask and team answer, which took the place
+# of team-ask's and team-answer's rules.
 @test "the coordinator's commands are refused where a command starts, by path, behind a wrapper or in a shell's string" {
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  refuses "$COORDINATOR" '~/agent-team/bin/team-ask T1 q --file f' 'bash bin/team-run-approved x' \
-    'team-thread T1 agent-team title' 'team-thread T1 --interview' 'env FOO=1 team-answer T1 x' 'team-inbox' \
-    "bash -c 'team-inbox --post'" 'bin/team-ask --help' 'team-ask --help' '/home/me/agent-team/bin/team-inbox' \
-    'cd x && team-answer T1 "yes"' "team-thread 'T12' x y" 'echo "$(team-inbox)"' \
-    'nohup ~/agent-team/bin/team-run-approved T1 &' $'bash <<\'EOF\'\nteam-ask T1 q --file f\nEOF' \
-    'source ~/agent-team/bin/team-ask T1 q --file f' '. bin/team-inbox' 'team-thread archive' \
+  refuses "$COORDINATOR" '~/agent-team/bin/team ask T1 q --file f' 'bash bin/team-run-approved x' \
+    'team-thread T1 agent-team title' 'team-thread T1 --interview' 'env FOO=1 team answer T1 x 1' 'team-inbox' \
+    "bash -c 'team-inbox --post'" 'bin/team ask --help' 'team ask --help' '/home/me/agent-team/bin/team-inbox' \
+    'cd x && team answer T1 x "1"' "team-thread 'T12' x y" 'echo "$(team-inbox)"' \
+    'nohup ~/agent-team/bin/team-run-approved T1 &' $'bash <<\'EOF\'\nteam ask T1 q --file f\nEOF' \
+    "team 'answer' --item 3 1" 't\eam a""sk T1 q --file f' 'team answer --item 3 1 -- --help' \
+    'source ~/agent-team/bin/team ask T1 q --file f' '. bin/team-inbox' 'team-thread archive' \
     '~/agent-team/bin/team-thread archive --all --dry-run' "bash -c 'team-thread archive --all'"
 }
 
@@ -1059,9 +1061,9 @@ decode_unplain() {
 
 @test "a read, search or file write naming a steal or the coordinator's commands, team-thread wait and team lease with no --steal pass" {
   passes "grep -rn 'team lease.*--steal' bin/" "grep -rn -- '--accept-ledger' bin/" 'team-resume --help' 'sed -n 1,40p bin/team-run-approved' \
-    'git grep -n team-ask' 'team-thread wait T1' 'team-thread --help' "grep -n 'team-thread archive' bin/team-timers" 'team-thread wait T1 --after 123' 'team lease take' 'team lease status --json' 'team lease check' \
+    'git grep -n team-ask' "grep -rn 'team ask' bin/" 'team-thread wait T1' 'team-thread --help' "grep -n 'team-thread archive' bin/team-timers" 'team-thread wait T1 --after 123' 'team lease take' 'team lease status --json' 'team lease check' \
     "git log -S'team-run-approved' --oneline" 'git diff origin/dev -- bin/team-inbox bin/team-answer' \
-    'git commit -m "fix: team-ask refuses a worker"' "grep -rn 'team-thread T' tests/" 'wc -l bin/team-thread' \
+    'git commit -m "fix: team ask refuses a worker"' 'team post T1 --file answer.md' "grep -rn 'team-thread T' tests/" 'wc -l bin/team-thread' \
     'tests/vendor/bats-core/bin/bats tests/team-ask.bats -f "a worker"' "sed -n '/--steal/p' crates/team-cli/src/main.rs" \
     'team status --json' "git log -S'--accept-ledger' --oneline" \
     $'cat >>tests/team-inbox.bats <<\'EOF\'\n  run_bin -0 team-inbox\n  team lease take --steal\nEOF'
@@ -1079,7 +1081,7 @@ decode_unplain() {
     guard -2 "$word"
     [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
   done
-  for word in --steal team-ask team-answer team-inbox team-thread team-run-approved; do
+  for word in --steal 'team ask' 'team answer' team-inbox team-thread team-run-approved; do
     guard -2 "git grep -n -- $word"
     [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
   done
@@ -1890,24 +1892,25 @@ COMMANDS
 @test "the assistant's --help of the coordinator's commands and team-inbox --item pass, and every other form is refused to it and every form to a worker" {
   local command role
   # shellcheck disable=SC2016,SC2088 # the command as an agent types it
-  for command in 'team-inbox --help' 'team-inbox -h' 'bin/team-inbox --help' 'team-ask --help' 'team-ask -h T1' \
-    'team-answer --help' "$REPO_ROOT/bin/team-answer -h" 'team-run-approved --help' '~/agent-team/bin/team-run-approved -h' \
+  for command in 'team-inbox --help' 'team-inbox -h' 'bin/team-inbox --help' 'team ask --help' 'team ask -h T1' \
+    'team ask T1 q --file f --help' 'team answer --help' "$REPO_ROOT/bin/team answer -h" 'team answer T1 a 1 --help=brief' 'team-run-approved --help' '~/agent-team/bin/team-run-approved -h' \
     'team-thread --help' 'team-inbox --item 3' 'bin/team-inbox --item 12' '$B/team-inbox --item 3' \
     "bash -c 'team-inbox --item 3'" 'env A=1 team-inbox --item 3' 'team-inbox --item 3 | head -1'; do
     AGENT_TEAM_ROLE=assistant guard -0 "$command"
     assert_equal "$stderr" ""
   done
-  # Every act of them stays the coordinator's, and so does a --help past the first word.
+  # Every act of them stays the coordinator's, and so does a --help past a script's first word or
+  # past team's --.
   refuses_as assistant "$COORDINATOR" "" 'team-inbox' 'team-inbox --post' 'team-inbox --item 3 --post' \
-    'team-inbox --post --item 3' 'team-inbox --item' 'team-inbox 3 --item' 'team-ask T1 q --file f' 'team-ask T1 --help' \
-    'team-answer T1 a 123' 'team-answer --item 3 123' 'team-run-approved T1 a' 'team-thread T1 agent-team title' \
-    'team-inbox --item 3; team-inbox --post' "bash -c 'team-ask T1 q --file f'" 'bin/team-inbox --post --help'
+    'team-inbox --post --item 3' 'team-inbox --item' 'team-inbox 3 --item' 'team ask T1 q --file f' 'team ask T1 q -- --help' \
+    'team answer T1 a 123' 'team answer --item 3 123' 'team-run-approved T1 a' 'team-thread T1 agent-team title' \
+    'team-inbox --item 3; team-inbox --post' "bash -c 'team ask T1 q --file f'" 'bin/team-inbox --post --help'
   # A worker's and a gate agent's are refused in every form, as before.
   for role in builder planner reviewer ops; do
-    refuses_as "$role" "$COORDINATOR" "" 'team-inbox --help' 'team-ask --help' 'team-answer -h' 'team-run-approved --help' \
+    refuses_as "$role" "$COORDINATOR" "" 'team-inbox --help' 'team ask --help' 'team answer -h' 'team-run-approved --help' \
       'team-inbox --item 3' 'bin/team-inbox --item 3'
   done
-  refuses "$COORDINATOR" 'team-inbox --help' 'team-inbox --item 3' 'team-ask -h'
+  refuses "$COORDINATOR" 'team-inbox --help' 'team-inbox --item 3' 'team ask -h'
 }
 
 # GitHub's writes by gh api, gh release, gh secret and gh variable, which the assistant's deny

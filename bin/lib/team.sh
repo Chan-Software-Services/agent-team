@@ -22,7 +22,7 @@
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, LEDGER_INBOX_DUE for refresh_inbox, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and bin/lib/teamd.sh, whose header lists its own: teamd_path, teamd_build and teamd_stale;
+# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path, teamd_build and teamd_stale;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
@@ -180,9 +180,9 @@ json_vars() {
   done
 }
 
-# The one rule on email addresses, which data-check's two policies, ledger_append and a worker's
-# team-post hold to: the kind of one address: none (no address), service, fixture, owner (<owner>,
-# git's user.email, lowercase, when given), provider or other: email_kind <address> [<owner>]
+# The one rule on email addresses, which data-check's two policies and ledger_append hold to: the
+# kind of one address: none (no address), service, fixture, owner (<owner>, git's user.email,
+# lowercase, when given), provider or other: email_kind <address> [<owner>]
 email_kind() {
   local addr=${1,,} owner=${2:-}
   local name=${addr%@*} domain=${addr##*@}
@@ -503,8 +503,8 @@ plan_files() {
 # Why team-run-approved would never run the script at <path>, a file, for <task>, or fail when it
 # would: its symbolic links resolved, it lies under none of the task's open worktrees or the team
 # home's tasks/<task>/ (each resolved too), so the reason names <path> as given, ends "so <so>"
-# and lists those places. team-ask --script refuses with it before asking, and team-run-approved
-# before running: script_place_refusal <task> <path> <so>
+# and lists those places. team-run-approved refuses with it before running, as teamd's ask verb
+# (team ask --script) does before asking: script_place_refusal <task> <path> <so>
 script_place_refusal() {
   local task=$1 path=$2 so=$3 real worktree place
   local -a places=()
@@ -943,8 +943,8 @@ offline_hold() {
 # commit whose lease.json teamd could not read, a lease it cannot judge, or a lease record it cannot
 # read while origin names this machine, passes the lease part, since the heartbeat owns offline;
 # in a session, team guard fence refuses the call then, a guard that cannot decide. A reachable
-# origin with no lease branch reads as released, which is no cause. team-post, team-answer and
-# the others that act for the holder call it: lease_refusal <does>
+# origin with no lease branch reads as released, which is no cause. The scripts that act for the
+# holder call it: lease_refusal <does>
 lease_refusal() {
   local machine named=1 why
   machine=$(machine_name 2>/dev/null) || machine="this machine" named=0
@@ -965,8 +965,8 @@ lease_refusal() {
 # when the caller passes --read, for a read-only form of a coordinator's script (team-inbox --item,
 # team-queue list, waits and index --check, team-log --check and --check-lifecycle), which reads what the
 # coordinator reads and writes nothing; a call passes one or the other. Worker settings
-# deny most of the same commands by their bare name, and command-guard refuses team-ask,
-# team-answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved by any path where a command
+# deny most of the same commands by their bare name, and command-guard refuses team ask,
+# team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved by any path where a command
 # starts; this holds where both miss a spelling:
 # worker_refusal <task or ""> <does> [--interview | --read]
 worker_refusal() {
@@ -2005,9 +2005,22 @@ render_template() {
     '$text | gsub("\\{\\{(?<key>[a-z][a-z0-9_]*)\\}\\}"; $values[.key] // "{{\(.key)}}")'
 }
 
+# The team's Discord channels, read from bin/lib/discord-channels, the one place they are named
+# (door-discord reads it too), with builtins, since every script sources this library; each has
+# its override, TEAM_<NAME>_CHANNEL, as that file's header says. A missing or unreadable file
+# leaves every one unset, which the scripts that need one refuse as none set.
+declare -A _team_channels=()
+if [[ -r $TEAM_LIB/discord-channels ]]; then
+  while IFS= read -r _team_channel_line || [[ -n $_team_channel_line ]]; do
+    if [[ $_team_channel_line =~ ^(coordinator|interview|topic|assistant)=([0-9]+)$ ]]; then
+      _team_channels[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    fi
+  done <"$TEAM_LIB/discord-channels"
+fi
+
 # The Discord channel #coordinator, under which every task's thread is opened.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-COORDINATOR_CHANNEL=${TEAM_COORDINATOR_CHANNEL:-1562486564871995482}
+COORDINATOR_CHANNEL=${TEAM_COORDINATOR_CHANNEL:-${_team_channels[coordinator]:-}}
 
 # The most seconds before an ops launch that Daniel's message asking for it may have been sent, by
 # the time in its id: team-worker refuses an older one.
@@ -2019,14 +2032,13 @@ OPS_REQUEST_MAX_AGE=3600
 # coordinator (it keys a thread on its parent). TEAM_INTERVIEW_CHANNEL overrides it, an empty one
 # included, which the scripts refuse as none set.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-INTERVIEW_CHANNEL=${TEAM_INTERVIEW_CHANNEL-1565336720998928556}
+INTERVIEW_CHANNEL=${TEAM_INTERVIEW_CHANNEL-${_team_channels[interview]:-}}
 
 # The Discord channel under which each topic task's thread is opened (team-thread T<n>
-# --interview): the interview channel's, so topics sit beside the interviews, and moving them to a
-# channel of their own is this one line. TEAM_TOPIC_CHANNEL overrides it, an empty one included,
-# which team-thread refuses as none set.
+# --interview), bin/lib/discord-channels' topic line. TEAM_TOPIC_CHANNEL overrides it, an empty
+# one included, which team-thread refuses as none set.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-TOPIC_CHANNEL=${TEAM_TOPIC_CHANNEL-$INTERVIEW_CHANNEL}
+TOPIC_CHANNEL=${TEAM_TOPIC_CHANNEL-${_team_channels[topic]:-}}
 
 # The most seconds before a topic's open that Daniel's message asking for it may have been sent, by
 # the time in its id: team-open refuses an older one.
@@ -2042,7 +2054,8 @@ TOPIC_MAX_OPEN=2
 # coordinator never hears it. TEAM_ASSISTANT_CHANNEL overrides it, an empty one included, which
 # the scripts that need it refuse as none set, naming the variable.
 # shellcheck disable=SC2034 # read by the scripts that source this library
-ASSISTANT_CHANNEL=${TEAM_ASSISTANT_CHANNEL-1570965039278596199}
+ASSISTANT_CHANNEL=${TEAM_ASSISTANT_CHANNEL-${_team_channels[assistant]:-}}
+unset _team_channels _team_channel_line
 
 # Print the type of the image whose bytes are on stdin, by its first 16, png, jpeg, gif, webp, bmp,
 # tiff, ico or heif, or nothing: the images the data rules refuse (data-check) and the archive leaves
@@ -2112,49 +2125,27 @@ discord_link() {
   echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
 }
 
-# Read Daniel's word from Discord: message <id> from the first of the places that has it, through
-# discord_api, its author one of Daniel's ids (the top-level allowFrom of the Discord plugin's
-# ~/.claude/channels/discord/access.json), so a decision of theirs is read from Discord, never
-# taken on a model's word. Each place is a name ending in its channel id, as "#coordinator 1562...".
-# Prints {place, channel, who: "<username> (<author id>)", message: <Discord's message>}. Fails
-# with the one reason on stderr: no allowFrom or no token ("..., so <what> cannot be checked"),
-# no place has the message (each place's error), or its author is not in allowFrom.
-# daniel_message <message id> <what> <place>...
+# Read Daniel's word: message <id> of word kind <kind>, through team word read, which has teamd read
+# it back through the door (door-discord's read-source) and run its verifier for the kind, whose
+# table (team_model::verify) lists the places each kind counts in; so a decision of theirs is read
+# from Discord, never taken on a model's word, and no script reads a word back with the bot token.
+# <task> (T<n>, or "" for none) gives the task's conversations as places; --since <time or message
+# id> refuses a message sent before it; each <place> is a name ending in its channel id, as
+# "#coordinator 1562...", where the door reads. Prints {place, channel, who: "<username> (<author
+# id>)", message: {id, content, created}}; fails with the verifier's one reason on stderr, exit 1
+# refused and 75 when teamd or the door cannot read it.
+# daniel_message <message id> <kind> <task or ""> [--since <time or message id>] [<place>...]
 daniel_message() {
-  local message=$1 what=$2 allow found='' place reply miss misses=() tried who
-  allow=$(jq -ce '.allowFrom | select(type == "array") | map(tostring)' \
-    "$HOME/.claude/channels/discord/access.json" 2>/dev/null) || {
-    echo "cannot read allowFrom from ~/.claude/channels/discord/access.json, so $what cannot be checked" >&2
-    return 1
-  }
-  discord_token >/dev/null || {
-    echo "no DISCORD_BOT_TOKEN in ~/.claude/channels/discord/.env, so $what cannot be checked" >&2
-    return 1
-  }
-  miss=$(team_mktemp)
-  for place in "${@:3}"; do
-    if reply=$(discord_api "channels/${place##* }/messages/$message" 2>"$miss") &&
-      jq -e --arg m "$message" 'type == "object" and .id == $m and (.author.id | type) == "string"' <<<"$reply" >/dev/null 2>&1; then
-      found=$place
-      break
-    fi
-    misses+=("$(grep -m1 . "$miss" || echo "not that message")")
-  done
-  team_tmp_rm "$miss"
-  if [[ -z $found ]]; then
-    tried=$(printf '%s\n' "${@:3}" | sed '$!s/$/ or/' | paste -sd ' ')
-    echo "Discord message $message cannot be fetched from $tried: $(printf '%s\n' "${misses[@]}" | sort -u | paste -sd ';' | sed 's/;/; /g')" >&2
-    return 1
+  local message=$1 kind=$2 task=$3 arguments=()
+  shift 3
+  [[ -z $task ]] || arguments+=(--task "$task")
+  if [[ ${1:-} == --since ]]; then
+    arguments+=(--since "$2")
+    shift 2
   fi
-  who="$(jq -r '.author.username // "unknown"' <<<"$reply") ($(jq -r '.author.id' <<<"$reply"))"
-  if jq -e --argjson allow "$allow" '.author.id as $a | $allow | index($a) | not' <<<"$reply" >/dev/null; then
-    echo "Discord message $message is by $who, who is not in allowFrom of ~/.claude/channels/discord/access.json" >&2
-    return 1
-  fi
-  jq -c --arg place "$found" --arg channel "${found##* }" --arg who "$who" \
-    '{place: $place, channel: $channel, who: $who, message: .}' <<<"$reply"
+  for place in "$@"; do arguments+=(--place "$place"); done
+  TEAM_HOME=$TEAM_HOME "$TEAM_LIB/../team" word read "$message" --kind "$kind" "${arguments[@]}"
 }
-
 # The assistant's thread list: the ids of the threads under #assistant found so far, one per
 # line, appended by the assistant's Discord guard, team-assistant thread and assistant_place
 # (assistant_thread_keep), and named by the start digest's catch-up step. It is trusted by
@@ -2183,7 +2174,7 @@ assistant_thread_keep() {
 # assistant's channel by Discord's answer alone, never by a file; a thread found so is added to
 # the thread list (assistant_thread_keep). Fails with the one reason on stderr: no channel is
 # set (TEAM_ASSISTANT_CHANNEL empty), the channel cannot be read, or it is neither.
-# team-assistant and team-answer --channel hold Daniel's word to it: assistant_place <id>
+# team-assistant holds Daniel's word to it: assistant_place <id>
 assistant_place() {
   local channel=$1 reply error
   [[ -n $ASSISTANT_CHANNEL ]] || {
@@ -2224,9 +2215,8 @@ interview_thread_task() {
 # thread is taken too, for a word read again after it was taken (team-assistant show). Fails with
 # the one reason on stderr: no task's interview-conversation names it, its task is no topic, it is an
 # earlier thread of the topic, the topic is closed, no topic channel is set (TEAM_TOPIC_CHANNEL
-# empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule, so
-# team-answer --channel never takes a topic's thread; team-assistant holds Daniel's word to
-# either: topic_place <id> [--closed]
+# empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule;
+# team-assistant holds Daniel's word to either: topic_place <id> [--closed]
 topic_place() {
   local channel=$1 closed=${2:-} task path topic latest status reply error
   task=$(interview_thread_task "$channel")
@@ -2268,54 +2258,19 @@ topic_place() {
   echo "the topic thread $channel of $task"
 }
 
-# Read Discord message <message> as Daniel's answer to <task>'s ask <id>, held to what an answer
-# is held to: sent after the latest asked of <id> in <events> (the task's events, one JSON
-# array), that is after its question's message (the asked's message, which team-ask
-# logs), else no earlier than the asked's ts, as Discord ids order by time; Daniel's
-# (daniel_message), in the task's thread, else #coordinator, or first in <place> when given (a
-# daniel_message place, which only team-answer --channel passes, for #assistant or a thread under
-# it, assistant_place); and never edited, so its text is the text Daniel sent. With <does>, a
-# machine that is fenced or lost the lease (lease_refusal <does>) is refused after the time check
-# and before Discord is read. Prints daniel_message's {place, channel, who, message}, the text
-# being .message.content; fails with the one reason on stderr. team-answer and team-run-approved
-# hold an answer to it: answer_message <task> <id> <message> <events> [<does> [<place>]]
+# Read Discord message <message> as Daniel's yes to <task>'s script ask <id> (daniel_message, kind
+# script-yes): sent after the latest asked of <id> in <events> (the task's events, one JSON array),
+# that is after its question's message (the asked's message, which team ask logs), else no earlier
+# than the asked's ts; Daniel's, in the task's conversation, else #coordinator, and never edited.
+# Prints daniel_message's {place, channel, who, message}, the text being .message.content; fails
+# with the one reason on stderr. team-run-approved holds an answer to it (teamd's answer verb, team
+# answer, holds one in crates/teamd/src/asks.rs): answer_message <task> <id> <message> <events>
 answer_message() {
-  local task=$1 id=$2 message=$3 events=$4 sent asked question asked_ts why thread places=() word edited
-  [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || {
-    echo "$message is not a Discord message id, so it is not Daniel's answer to $task's $id" >&2
+  local task=$1 id=$2 message=$3 events=$4 since
+  since=$(jq -r --arg id "$id" 'map(select(.event == "asked" and .id == $id)) | last
+    | ((.message | if type == "object" then .id else . end | strings | select(test("^[1-9][0-9]{0,18}$"))) // .ts // empty)' <<<"$events") ||
     return 1
-  }
-  # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
-  sent=$(((10#$message >> 22) / 1000 + 1420070400))
-  asked=$(jq -c --arg id "$id" 'map(select(.event == "asked" and .id == $id)) | last' <<<"$events") || return 1
-  question=$(jq -r '.message.id // empty | tostring' <<<"$asked") || return 1
-  if [[ $question =~ ^[1-9][0-9]{0,18}$ ]]; then
-    ((10#$message > 10#$question)) || {
-      echo "Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before $task's question $id (Discord message $question), so it is not Daniel's answer to it" >&2
-      return 1
-    }
-  else
-    asked_ts=$(jq -r .ts <<<"$asked") || return 1
-    ((sent >= $(date -ud "$asked_ts" +%s))) || {
-      echo "Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before $task asked $id at $asked_ts, so it is not Daniel's answer to it" >&2
-      return 1
-    }
-  fi
-  if [[ -n ${5:-} ]] && why=$(lease_refusal "$5"); then
-    echo "$why" >&2
-    return 1
-  fi
-  if [[ -n ${6:-} ]]; then places+=("$6"); fi
-  thread=$(jq -r 'map(select(.event == "conversation") | .conversation.id | strings) | last // empty' <<<"$events") || return 1
-  if [[ -n $thread ]]; then places+=("the task's thread $thread"); fi
-  places+=("#coordinator $COORDINATOR_CHANNEL")
-  word=$(daniel_message "$message" "the answer" "${places[@]}") || return 1
-  edited=$(jq -r '.message.edited_timestamp // empty' <<<"$word") || return 1
-  [[ -z $edited ]] || {
-    echo "Discord message $message was edited at $edited, so its text may not be what Daniel first sent: ask them to send the answer again as a new message" >&2
-    return 1
-  }
-  printf '%s\n' "$word"
+  daniel_message "$message" script-yes "$task" ${since:+--since "$since"}
 }
 
 # Bring the team home's waiting.md up to date with this checkout's team-inbox, at the end of a

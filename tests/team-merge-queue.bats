@@ -57,10 +57,10 @@ no_land_call() {
   with_queue
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(queue_events | jq -r '.event + " " + (.approval // "")')" "$(printf '%s\n' "queued " "merged default")"
-  assert_equal "$(jq -r .content "$discord/posts")" "$(merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`")"
-  assert_equal "$(jq -r .channel "$discord/posts")" 1563
+  assert_equal "$(posted | jq -r .content)" "$(merge_post "$COORDINATOR_PLAN" "\`git revert -m 1 $merge\`")"
+  assert_equal "$(posted | jq -r .channel)" 1563
   # The post came after the merged event, never at the queued one.
-  assert_equal "$(jq -r .merged "$discord/posts" | sort -u)" 1
+  assert_equal "$(posted_after_merged)" after
 }
 
 @test "a PR the queue dropped for a failure of its own is logged dequeued with its failures, and goes back to the builder" {

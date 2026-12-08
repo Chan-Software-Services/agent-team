@@ -53,6 +53,8 @@ TOML
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
 }
 
 # Commit and push a .gitignore with .scratch/ in the primary checkout <path>.
@@ -110,7 +112,7 @@ ledger_line() {
     base: "main", base_sha: $sha, worktree: $wt}')"
   assert_equal "$(events opened | wc -l)" "1"
   assert_equal "$(events conversation | wc -l)" "1"
-  assert_equal "$(stub_calls curl | wc -l)" "1"
+  assert_equal "$(thread_opens | wc -l)" "1"
   assert_equal "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "$plan"
   assert_equal "$(git -C "${home_slots[0]:?}" rev-parse --abbrev-ref HEAD)" "chore/T1-import-planning"
   run_bin -0 team-log --check
@@ -131,7 +133,7 @@ ledger_line() {
   assert_equal "$(events worktree-added | jq -r '"\(.task) \(.project) \(.worktree)"')" "T1 home $worktree"
   assert_equal "$(stub_calls th-lease.sh | wc -l)" "1"
   assert_equal "$(events opened | wc -l)" "1"
-  assert_equal "$(stub_calls curl | wc -l)" "1"
+  assert_equal "$(thread_opens | wc -l)" "1"
   run_bin -0 team-log --check
 }
 

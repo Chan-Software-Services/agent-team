@@ -55,6 +55,8 @@ TOML
 
   # Discord answers every post and thread with an id.
   stub_reply curl '{"id":"1563000000000000001"}'
+  # The task's thread opens through the door on the stub Discord, as 1563000000000000001 and on.
+  discord_stub 1563000000000000001
   fake_service_managers
   # claude: each machine's sessions in its own HOME's sessions.json; --bg starts one, its id from
   # the machine and the name; stop marks it stopped, rm takes it off; no plugins and no MCP servers.
@@ -492,7 +494,9 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   git -C "${wt:?}" add c.txt
   git -C "${wt:?}" commit -q -m "feat: c"
   echo "later" >"$wt/a.txt"
-  run_bin -0 team-log T1 plan-approved by=Daniel ask=plan message=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  local approval=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  daniel_said "$approval"
+  run_bin -0 team-log T1 plan-approved by=Daniel ask=plan message="$approval"
   run_bin -0 team-log T1 paused cause=worker reason="waiting on Daniel"
   age_lease 75
 

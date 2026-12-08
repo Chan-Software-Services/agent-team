@@ -25,7 +25,8 @@
 #                       started with guard_check, and refuses (exit 2) at the first match, with
 #                       guard_at naming the pattern, entry or project, or could not decide when a
 #                       file or the team home cannot be read, and returns 0 when every check
-#                       passes. A session whose AGENT_TEAM_ROLE is assistant passes after secrets.
+#                       passes. A session whose AGENT_TEAM_ROLE is assistant, and the
+#                       team-assistant surface (content_denial's <what>), pass after secrets.
 #   content_block <reason> [<row>], content_undecided <reason>
 #                       print "Blocked: <reason>" and exit 2, refused at the current check (or at
 #                       its <row>), or could not decide there.
@@ -233,7 +234,7 @@ content_scan() {
 
   guard_check secrets
   content_secrets "$norm"
-  [[ ${AGENT_TEAM_ROLE:-} != assistant ]] || return 0
+  [[ ${AGENT_TEAM_ROLE:-} != assistant && ${CONTENT_WHAT:-} != team-assistant ]] || return 0
 
   guard_check owner
   content_values_read owner "$CONTENT_OWNER_FILE" ||

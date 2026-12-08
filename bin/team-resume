@@ -8,9 +8,10 @@
 # Usage: team-resume [--wait | --steal]
 # One line per step, each prefixed by the step; each step is idempotent, so a run that stopped
 # anywhere, run again, finishes the resume. In order:
-#   1. teamd        teamd service ensure: the installed service started when it is stopped, as
-#                   every handoff leaves it, and a machine that did not reboot since does not start
-#                   it itself. One that fails refuses with nothing changed. Before the lease read,
+#   1. teamd        teamd service ensure: the installed services, teamd's and door-discord's,
+#                   started when stopped, as every handoff leaves teamd, and a machine that did not
+#                   reboot since does not start them itself, a line for each. One that fails
+#                   refuses with nothing changed. Before the lease read,
 #                   which with no teamd serving reads as GitHub unreachable, and before the doctor,
 #                   which fails a stopped teamd.
 #   2. github       team lease status reads the lease from origin, and fences this machine when
@@ -217,7 +218,7 @@ main() {
   out=$( (exec {lock_fd}>&- && teamd_run service ensure && printf '%s\n' "$TEAMD_OUT") 2>"$err") ||
     die "teamd: $(first_error); fix it, then run team-resume again"
   cat "$err" >&2
-  echo "teamd: $out"
+  printf 'teamd: %s\n' "${out//$'\n'/$'\n'teamd: }"
 
   # 2. GitHub.
   lease=$(read_lease)

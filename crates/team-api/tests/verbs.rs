@@ -25,6 +25,17 @@ fn every_target() -> Vec<Target> {
         Target::LeaseRenew,
         Target::LeaseRelease,
         Target::LeaseAnchor,
+        Target::Events,
+        Target::DoorResult {
+            id: "job-7".to_owned(),
+        },
+        Target::Post,
+        Target::ConversationOpen,
+        Target::ConversationArchive,
+        Target::Ask,
+        Target::AnswerAsk,
+        Target::ReadWord,
+        Target::LogWord,
     ]
 }
 
@@ -53,6 +64,23 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::LeaseRenew, Method::Post, "/v1/lease/renew"),
             (Verb::LeaseRelease, Method::Post, "/v1/lease/release"),
             (Verb::LeaseAnchor, Method::Post, "/v1/lease/anchor"),
+            (Verb::Events, Method::Get, "/v1/events"),
+            (Verb::DoorResult, Method::Post, "/v1/door/jobs/job-7"),
+            (Verb::Post, Method::Post, "/v1/posts"),
+            (
+                Verb::ConversationOpen,
+                Method::Post,
+                "/v1/conversations/open"
+            ),
+            (
+                Verb::ConversationArchive,
+                Method::Post,
+                "/v1/conversations/archive"
+            ),
+            (Verb::Ask, Method::Post, "/v1/asks"),
+            (Verb::AnswerAsk, Method::Post, "/v1/answers"),
+            (Verb::ReadWord, Method::Post, "/v1/words/read"),
+            (Verb::LogWord, Method::Post, "/v1/words/log"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
@@ -93,7 +121,17 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Get, "/v1/reports/team/r-1"),
         (Method::Get, "/v1/reports/T12/.."),
         (Method::Get, "/v1/reports/T12/r%201"),
-        (Method::Get, EVENTS_PATH),
+        (Method::Post, EVENTS_PATH),
+        (Method::Get, "/v1/events/"),
+        (Method::Get, "/v1/door/jobs/job-7"),
+        (Method::Post, "/v1/door/jobs/"),
+        (Method::Post, "/v1/door/jobs/a/b"),
+        (Method::Post, "/v1/door/jobs/.."),
+        (Method::Post, "/v1/door/jobs/a%20b"),
+        (Method::Get, "/v1/posts"),
+        (Method::Get, "/v1/asks"),
+        (Method::Get, "/v1/words/read"),
+        (Method::Post, "/v1/words"),
         (Method::Post, "/v1/lease/status"),
         (Method::Get, "/v1/lease/take"),
         (Method::Post, "/v1/lease"),
@@ -104,7 +142,7 @@ fn a_route_under_another_method_or_path_is_none() {
 }
 
 #[test]
-fn the_events_stream_is_reserved_under_v1() {
+fn the_events_stream_is_under_v1() {
     assert_eq!(EVENTS_PATH, "/v1/events");
 }
 

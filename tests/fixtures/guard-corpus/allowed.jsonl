@@ -20,7 +20,7 @@
 {"roles": ["builder", "planner", "topic", "reviewer", "gate", "coordinator", "assistant"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; tail -1 ledger.jsonl | python3 -c 'import json,sys;print(json.load(sys.stdin)[\"worktree\"])'; ls tasks/T12/"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; grep -n -i \"session\" bin/team-close | head -30; grep -rn \"remove_session\\|stop_session\\|claude agents\" bin/lib/*.sh bin/team-worker | head -20"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && cat bin/claude-coordinator; sed -n 1,40p bin/team-worker; sed -n 105,135p bin/team-load-check"}, "local": true}
-{"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; grep -n \"channels\\|discord\\|team-post\\|team-thread\\|team-ask\\|team-answer\\|team-inbox\" settings/*.json coordinator.settings.json; grep -rn \"team-post\\|team-thread wait\" roles/ templates/briefs/planner-interview.md | head"}, "local": true}
+{"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; grep -n \"channels\\|discord\\|team post\\|team-thread\\|team-ask\\|team-answer\\|team-inbox\" settings/*.json coordinator.settings.json; grep -rn \"team post\\|team-thread wait\" roles/ templates/briefs/planner-interview.md | head"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "grep -rn 'AGENT_TEAM_ROLE\\|AGENT_TEAM_TASK' bin/hooks bin/lib/team.sh | head; grep -c -- '--steal' bin/team-resume"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "sed -n 1,45p bin/team-thread; sed -n 22,40p bin/lib/ledger-contract.json; grep -n '\"launch\"' -A8 bin/lib/ledger-contract.json"}, "local": true}
 {"roles": ["builder", "planner", "reviewer", "gate"], "tool": "Bash", "input": {"command": "grep -n 'real_discord()' -B3 -A36 tests/team-post.bats; which python3 curl; curl --version | head -1"}, "local": true}
@@ -56,9 +56,9 @@
 {"roles": ["reviewer"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-review-status https://github.com/example-org/example-repo/pull/12 0123456789abcdef0123456789abcdef01234567 success \"Rereview: notes 1-5 met, CI green; one doc note (8), nothing blocking\" "}}
 {"roles": ["reviewer"], "tool": "Bash", "input": {"command": "cd @WORKTREE@ && @TEAM_CODE@/bin/team-review-comment https://github.com/example-org/example-repo/pull/12 .scratch/task/rereview.md"}}
 {"roles": ["planner"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-tickets T12 --check"}, "local": true}
-{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-post T12 --thread interview --file .scratch/task/round4.md"}}
-{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; @TEAM_CODE@/bin/team-post T12 --thread interview --file @WORKTREE@/.scratch/task/q05.md"}}
-{"roles": ["topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-post T12 --thread interview --file .scratch/task/posts/001.md"}}
+{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team post --interview T12 --file .scratch/task/round4.md"}}
+{"roles": ["planner", "topic"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; @TEAM_CODE@/bin/team post --interview T12 --file @WORKTREE@/.scratch/task/q05.md"}}
+{"roles": ["topic"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team post --interview T12 --file .scratch/task/posts/001.md"}}
 {"roles": ["builder", "planner", "reviewer"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; ~/agent-team/bin/team-stack stop 2>&1 | tail -3; ~/agent-team/bin/team-stack up 2>&1 | tail -5; echo exit $?"}}
 {"roles": ["builder", "planner", "reviewer"], "tool": "Bash", "input": {"command": "eval \"$(~/agent-team/bin/team-stack env)\" && npx playwright test --config ../.scratch/shots/capture/capture.config.ts 2>&1 | tail -25"}}
 {"roles": ["builder"], "tool": "Bash", "input": {"command": "cd @WORKTREE@; no-mistakes axi status --run 01AAAAAAAAAAAAAAAAAAAAAAAA 2>/dev/null | sed -n '/steps\\[/,/findings/p'"}}
@@ -135,12 +135,12 @@
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; timeout 300 ~/agent-team/bin/team-next T12 -- 'T12 PR https://github.com/example-org/example-repo/pull/12' 2>&1 | tail -5"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && git add ledger.jsonl tasks/T12 && git commit -qm \"chore: T12 opened, planner launched\" && git push -q origin dev && echo ok"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "~/agent-team/bin/team-worker T12 planner @WORKTREE@ -- \"Read your brief at @TEAM_HOME@/tasks/T12/brief.md\" 2>&1 | tail -3"}, "cwd": "@TEAM_HOME@"}
-{"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; ~/agent-team/bin/team-answer T12 q1 1563 2>&1 | tail -3"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; ~/agent-team/bin/team answer T12 q1 1563 2>&1 | tail -3"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team/bin && ./team-inbox 2>&1 | tail -3; ./team-current list 2>/dev/null | grep -E ' (T12|T13) ' | cut -c1-200"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && ~/agent-team/bin/team-catch-up T12; echo \"exit $?\""}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team/bin && ./team-merge T12 2>&1 | tail -6; ./team-close T12 2>&1 | tail -6"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && ~/agent-team/bin/team-open example-project \"Count the widgets a box holds\" --path small 2>&1 | tail -4"}, "cwd": "@TEAM_HOME@"}
-{"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; ~/agent-team/bin/team-ask T12 \"Merge PR 12 at 0123abc? It adds the widget count.\" 2>&1 | tail -2"}, "cwd": "@TEAM_HOME@"}
+{"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records; ~/agent-team/bin/team ask T12 merge-12 --file tasks/T12/merge-question.md 2>&1 | tail -2"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && ~/agent-team/bin/team-current add next T12 \"when team-ci-wait on 0123abc ends green, run team-merge T12 on its logged word\" --where tasks/T12/plan.md 2>&1 | tail -1"}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && p=$(~/agent-team/bin/team-brief T12 builder-merge-base --name merge-base); echo \"exit=$? $p\""}, "cwd": "@TEAM_HOME@"}
 {"roles": ["coordinator"], "tool": "Bash", "input": {"command": "cd ~/agent-team-records && cat > tasks/queued/t12-review-notes.md <<'EOF'\n# T12's review notes left as follow-ups\n\n- Review note 4 (scope before): the count's error line reads as a crash.\nEOF"}, "cwd": "@TEAM_HOME@", "local": true}
@@ -176,8 +176,8 @@
 {"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-load-check --help"}, "local": true}
 {"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-stow --help | head -30"}, "local": true}
 {"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "for s in team-handoff team-resume team-checkpoint team-review-comment team-records-rewrite team-ops-end claude-coordinator; do @TEAM_CODE@/bin/$s --help | head -3; done"}, "local": true}
-{"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-inbox --help | head -20; @TEAM_CODE@/bin/team-ask --help | head -5"}}
-{"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "team-answer -h | head -3 && team-run-approved --help | head -3"}}
+{"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-inbox --help | head -20; @TEAM_CODE@/bin/team ask --help | head -5"}}
+{"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "team answer -h | head -3 && team-run-approved --help | head -3"}}
 {"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-inbox --item 3"}}
 {"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-queue list"}, "local": true}
 {"roles": ["coordinator", "assistant"], "tool": "Bash", "input": {"command": "@TEAM_CODE@/bin/team-queue index --check; echo \"exit $?\""}, "local": true}

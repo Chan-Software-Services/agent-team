@@ -27,14 +27,11 @@ setup() {
   git -C "${primary:?}" commit -q -m "docs: the operations doc"
   git -C "${primary:?}" push -q origin dev
   registry conventioner '"prod-read", "prod-write", "vercel-read", "prod-mongo"' agent-team '"browser"'
-  echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
-    >"$HOME/.claude/channels/discord/access.json"
   hold_lease home-pc >/dev/null
-  export DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
-  stub_discord
-  jq -n --arg id "$THREAD" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_DIR/channel-$THREAD.json"
-  jq -n --arg id "$OTHER" '{id: $id, type: 11, parent_id: "1562486564871995482"}' >"$DISCORD_DIR/channel-$OTHER.json"
+  discord_stub
+  stub_channels
+  jq -n --arg id "$THREAD" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' >"$DISCORD_STUB_DIR/channel-$THREAD.json"
+  jq -n --arg id "$OTHER" '{id: $id, type: 11, parent_id: "1562486564871995482"}' >"$DISCORD_STUB_DIR/channel-$OTHER.json"
   stub_claude
   question=$HOME/.local/state/agent-team/assistant-files/question.md
   mkdir -p "${question%/*}"
@@ -66,16 +63,15 @@ TOML
   done
 }
 
-# The fake Discord API: GET channels/<c>/messages/<m> answers $DISCORD_DIR/<c>-<m>.json and GET
-# channels/<c> answers $DISCORD_DIR/channel-<c>.json; anything else fails as curl -f does on a 404.
-stub_discord() {
+# The bot token's reads of a channel, which claude-assistant-read still makes to hold a thread to
+# #assistant (assistant_place in bin/lib/team.sh): GET channels/<c> answers the stub Discord's
+# (discord_stub) channel-<c>.json, the file the door reads too, and anything else fails as curl -f
+# does on a 404. Daniel's messages are read through team word read and the door, never by curl.
+stub_channels() {
   stub_script curl <<'EOF'
 url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
-  cat "$DISCORD_DIR/channel-${BASH_REMATCH[1]}.json"
+if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)$ && -f $DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json ]]; then
+  cat "$DISCORD_STUB_DIR/channel-${BASH_REMATCH[1]}.json"
 else
   echo "curl: (22) The requested URL returned error: 404" >&2
   exit 22
@@ -95,17 +91,18 @@ says() {
     esac
     shift 2
   done
-  n=$(($(cat "$DISCORD_DIR/count" 2>/dev/null || echo 0) + 1))
-  echo "$n" >"$DISCORD_DIR/count"
+  n=$(($(cat "$DISCORD_STUB_DIR/count" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$DISCORD_STUB_DIR/count"
   ms=$(($(date +%s%3N) - ago * 1000))
   message=$((((ms - 1420070400000) << 22) | n))
   jq -n --arg c "$1" --arg id "$message" --arg a "$author" \
     '{id: $id, channel_id: $c, content: "How many stalls?", author: {id: $a, username: "daniel"}}' \
-    >"$DISCORD_DIR/$1-$message.json"
+    >"$DISCORD_STUB_DIR/message-$1-$message.json"
   link=https://discord.com/channels/1560000000000000000/$1/$message
 }
 
-# The stub claude: its session list is $STUB_FIXTURES/agents.json (an empty list without one);
+# The stub claude: its session list is $STUB_FIXTURES/agents.json (an empty list without one), and
+# the live list teamd reads to tell who runs team word read (claude agents --json) is empty;
 # stop succeeds, and rm takes the session off the list, or fails while $STUB_FIXTURES/rm-fails
 # exists; a launch prints a session id, or fails when $STUB_FIXTURES/claude-fails exists; each
 # launch's working directory is a line of $STUB_CALLS/claude.cwd.
@@ -115,6 +112,7 @@ if [[ $* == "agents --json --all" ]]; then
   cat "$STUB_FIXTURES/agents.json" 2>/dev/null || echo '[]'
   exit 0
 fi
+if [[ $* == "agents --json" ]]; then echo '[]'; exit 0; fi
 case $1 in
   stop) exit 0 ;;
   rm)
@@ -396,11 +394,11 @@ How many stalls are booked for the next convention?"
 
 @test "a message that is not Daniel's, or that Discord does not have, is refused" {
   says --author 999 "$ASSISTANT"
-  refused 1 "Discord message $message is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json" \
+  refused 1 "message $message is not Daniel's: its author is daniel (999)" \
     --request "$link" --toolkit prod-read --file "$question"
   says "$ASSISTANT"
-  rm "$DISCORD_DIR/$ASSISTANT-$message.json"
-  refused 1 "Discord message $message cannot be fetched from #assistant $ASSISTANT: curl: (22) The requested URL returned error: 404" \
+  rm "$DISCORD_STUB_DIR/message-$ASSISTANT-$message.json"
+  refused 1 "message $message is not in #assistant or a conversation under it" \
     --request "$link" --toolkit prod-read --file "$question"
 }
 
@@ -449,7 +447,7 @@ How many stalls are booked for the next convention?"
 @test "a TERM, HUP or INT in the middle of the launch leaves no directory, settings, MCP config, request line or temporary file" {
   says "$ASSISTANT"
   {
-    echo 'if [[ $* == "agents --json --all" ]]; then echo "[]"; exit 0; fi'
+    echo 'if [[ $* == "agents --json --all" || $* == "agents --json" ]]; then echo "[]"; exit 0; fi'
     stalled "$BATS_TEST_TMPDIR/launching"
     echo 'echo "Started background session 4f2a9c1e (assistant-read)."'
   } | stub_script claude
@@ -707,7 +705,7 @@ check_prompt() {
   assert_contains "$stderr" ", more than 60 minutes before this launch, the limit for a load check's request: ask Daniel for a new message"
   says --author 999 "$COORDINATOR"
   check_start -1 -- --request "$link" --toolkit prod-read --file "$prompt"
-  assert_equal "$stderr" "claude-assistant-read: Discord message $message is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  assert_equal "$stderr" "claude-assistant-read: message $message is not Daniel's: its author is daniel (999)"
   # A message an ops launch of T0's or of a task's used.
   says "$COORDINATOR"
   echo "$message 2026-11-24T10:00:00Z 5b3c0d2f" >"$state/ops-requests"

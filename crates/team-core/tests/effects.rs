@@ -3,8 +3,8 @@
 use std::cell::Cell;
 
 use team_core::effects::{self, CHECKS, Check, Claim, Row, Settle};
-use team_core::notice;
 use team_core::replay;
+use team_core::{door_post, notice};
 use team_model::effect::EffectKey;
 use team_model::error::{Error, Reason};
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
@@ -76,12 +76,17 @@ fn no_vcs() -> Result<Box<dyn Vcs>, Error> {
 }
 
 #[test]
-fn the_table_has_one_row_a_kind_and_session_send_is_sent_again() {
+fn the_table_has_one_row_a_kind_session_send_is_sent_again_and_door_post_fails() {
     let send = CHECKS
         .iter()
         .find(|row| row.effect == notice::EFFECT)
         .expect("a session-send row");
     assert!(matches!(send.check, Check::Resend));
+    let post = CHECKS
+        .iter()
+        .find(|row| row.effect == door_post::EFFECT)
+        .expect("a door-post row");
+    assert!(matches!(post.check, Check::Fail(words) if words == door_post::INTERRUPTED));
     for (index, row) in CHECKS.iter().enumerate() {
         assert!(
             CHECKS[index + 1..]
@@ -100,6 +105,25 @@ fn a_session_send_claim_is_left_to_be_sent_again() {
     assert_eq!(reconciled.resend, standing);
     assert!(reconciled.settles.is_empty());
     assert!(reconciled.logs.is_empty());
+}
+
+#[test]
+fn a_door_post_claim_is_settled_failed_with_the_spec_s_words_and_logged() {
+    let standing = [claim("door-post", "post-0a1b2c3d")];
+    let reconciled = effects::reconcile(&standing, CHECKS, &no_vcs);
+    let words = "interrupted at teamd's start: the post may have gone";
+    assert_eq!(
+        reconciled.settles,
+        [(standing[0].clone(), Settle::Failed(words.to_owned()))]
+    );
+    assert!(reconciled.resend.is_empty());
+    assert_eq!(reconciled.logs.len(), 1);
+    assert!(reconciled.logs[0].contains(words), "{:?}", reconciled.logs);
+    assert!(
+        reconciled.logs[0].contains("post-0a1b2c3d"),
+        "{:?}",
+        reconciled.logs
+    );
 }
 
 #[test]

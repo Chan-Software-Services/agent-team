@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
-use crate::ids::{DoorRef, TaskId, Ts, digits};
+use crate::ids::{DoorRef, ItemId, TaskId, Ts, WordId, digits};
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -27,6 +27,10 @@ impl WireField for Vec<Value> {
     const FIELD_TYPE: FieldType = FieldType::Array;
 }
 
+impl WireField for Vec<DoorRef> {
+    const FIELD_TYPE: FieldType = FieldType::Array;
+}
+
 impl WireField for Vec<u64> {
     const FIELD_TYPE: FieldType = FieldType::Numbers;
 }
@@ -41,6 +45,14 @@ impl WireField for bool {
 
 impl WireField for DoorRef {
     const FIELD_TYPE: FieldType = FieldType::Id;
+}
+
+impl WireField for ItemId {
+    const FIELD_TYPE: FieldType = FieldType::String;
+}
+
+impl WireField for WordId {
+    const FIELD_TYPE: FieldType = FieldType::String;
 }
 
 impl WireField for Digits {
@@ -346,6 +358,41 @@ one_of! {
     EffectSettledOutcome {
         Done = "done",
         Failed = "failed",
+    },
+    ItemOpenedKind {
+        Request = "request",
+        Notice = "notice",
+    },
+    ItemOpenedOwes {
+        Daniel = "daniel",
+        Coordinator = "coordinator",
+        Assistant = "assistant",
+    },
+    ItemOpenedWaits {
+        Daniel = "daniel",
+        Coordinator = "coordinator",
+        Assistant = "assistant",
+        Team = "team",
+    },
+    ItemSurfacedPlace {
+        Conversation = "conversation",
+        Coordinator = "coordinator",
+        Assistant = "assistant",
+        Inbox = "inbox",
+    },
+    ItemClosedReason {
+        Answered = "answered",
+        Settled = "settled",
+        Done = "done",
+        Ended = "ended",
+        Expired = "expired",
+        Superseded = "superseded",
+    },
+    WordVoidedReason {
+        Edited = "edited",
+        Deleted = "deleted",
+        NotDaniels = "not-daniels",
+        Moved = "moved",
     },
 }
 
@@ -831,6 +878,60 @@ events! {
         key: String = "key",
         outcome: EffectSettledOutcome = "outcome",
         detail: Option<String> = "detail",
+        note: Option<String> = "note",
+    },
+    ItemOpened = "item-opened" {
+        item: ItemId = "item",
+        kind: ItemOpenedKind = "kind",
+        owes: ItemOpenedOwes = "owes",
+        waits: ItemOpenedWaits = "waits",
+        text: String = "text",
+        r#where: Option<String> = "where",
+        close: Option<String> = "close",
+        review: Option<String> = "review",
+        priority: Option<Number> = "priority",
+        rule: Option<String> = "rule",
+        source: Option<String> = "source",
+        key: Option<String> = "key",
+        since: Option<String> = "since",
+        detail: Option<String> = "detail",
+        note: Option<String> = "note",
+    },
+    ItemSurfaced = "item-surfaced" {
+        item: ItemId = "item",
+        place: ItemSurfacedPlace = "place",
+        messages: Vec<DoorRef> = "messages",
+        conversation: Option<DoorRef> = "conversation",
+        number: Option<Number> = "number",
+        note: Option<String> = "note",
+    },
+    ItemReminded = "item-reminded" {
+        item: ItemId = "item",
+        message: DoorRef = "message",
+        note: Option<String> = "note",
+    },
+    ItemExpired = "item-expired" {
+        item: ItemId = "item",
+        note: Option<String> = "note",
+    },
+    ItemClosed = "item-closed" {
+        item: ItemId = "item",
+        reason: ItemClosedReason = "reason",
+        message: Option<DoorRef> = "message",
+        note: Option<String> = "note",
+    },
+    WordVoided = "word-voided" {
+        word: WordId = "word",
+        reason: WordVoidedReason = "reason",
+        note: Option<String> = "note",
+    },
+    WordDeferred = "word-deferred" {
+        word: WordId = "word",
+        reason: String = "reason",
+        note: Option<String> = "note",
+    },
+    WordConfirmed = "word-confirmed" {
+        word: WordId = "word",
         note: Option<String> = "note",
     },
     LedgerAccepted = "ledger-accepted" {

@@ -6,9 +6,12 @@ use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AppendAnswer, AppendRequest, ErrorEnvelope, Hello, LeaseAnchorRequest,
-    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
-    ReportShowAnswer, SessionsAnswer, Status,
+    API_VERSION, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
+    AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, EventsQuery, Hello,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -97,6 +100,58 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::LeaseAnchor => (
             Some(generator.subschema_for::<LeaseAnchorRequest>().to_value()),
             Some(generator.subschema_for::<LeaseAnswer>().to_value()),
+        ),
+        Verb::Events => (
+            Some(generator.subschema_for::<EventsQuery>().to_value()),
+            Some(generator.subschema_for::<StreamFrame>().to_value()),
+        ),
+        Verb::DoorResult => (
+            Some(generator.subschema_for::<DoorJobResult>().to_value()),
+            Some(generator.subschema_for::<DoorResultAnswer>().to_value()),
+        ),
+        Verb::Post => (
+            Some(generator.subschema_for::<PostRequest>().to_value()),
+            Some(generator.subschema_for::<PostAnswer>().to_value()),
+        ),
+        Verb::ConversationOpen => (
+            Some(
+                generator
+                    .subschema_for::<ConversationOpenRequest>()
+                    .to_value(),
+            ),
+            Some(
+                generator
+                    .subschema_for::<ConversationOpenAnswer>()
+                    .to_value(),
+            ),
+        ),
+        Verb::ConversationArchive => (
+            Some(
+                generator
+                    .subschema_for::<ConversationArchiveRequest>()
+                    .to_value(),
+            ),
+            Some(
+                generator
+                    .subschema_for::<ConversationArchiveAnswer>()
+                    .to_value(),
+            ),
+        ),
+        Verb::Ask => (
+            Some(generator.subschema_for::<AskRequest>().to_value()),
+            Some(generator.subschema_for::<AskAnswer>().to_value()),
+        ),
+        Verb::AnswerAsk => (
+            Some(generator.subschema_for::<AnswerAskRequest>().to_value()),
+            Some(generator.subschema_for::<AnswerAskAnswer>().to_value()),
+        ),
+        Verb::ReadWord => (
+            Some(generator.subschema_for::<ReadWordRequest>().to_value()),
+            Some(generator.subschema_for::<ReadWordAnswer>().to_value()),
+        ),
+        Verb::LogWord => (
+            Some(generator.subschema_for::<LogWordRequest>().to_value()),
+            Some(generator.subschema_for::<LogWordAnswer>().to_value()),
         ),
     }
 }

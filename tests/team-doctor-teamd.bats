@@ -3,7 +3,8 @@
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
 # older than its sources, and whether the user service agent-team-teamd is installed, active, not
-# older than it and given a watchdog; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
+# older than it and given a watchdog, and agent-team-door-discord installed, active and not older
+# than its binary; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
 # crates/teamd/tests/service.rs teamd service status.
 
 load helpers/common
@@ -29,7 +30,7 @@ setup() {
 }
 
 # The checkout's teamd, built an hour ago, a stub whose teamd service status --json prints the
-# status it is given (service_is), else one of a service installed, active and current, and
+# status it is given (service_is), else one of both services installed, active and current, and
 # logs each call with its TEAM_HOME.
 built() {
   mkdir -p "$CODE_CHECKOUT/target/release"
@@ -41,19 +42,26 @@ if [ -e "$(dirname "$0")/status-fails" ]; then
   exit 1
 fi
 if [ -e "$(dirname "$0")/status.json" ]; then cat "$(dirname "$0")/status.json"; else
-  echo '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":true,"binary_current":true,"current":true}'
+  echo '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":true,"binary_current":true,"current":true,"door_discord":{"installed":true,"active":true,"main_pid":4343,"since":"2026-12-03T09:00:01Z","unit_current":true,"binary_current":true,"current":true}}'
 fi
 SH
   chmod +x "$CODE_CHECKOUT/target/release/teamd"
   touch -d '1 hour ago' "$CODE_CHECKOUT/target/release/teamd"
 }
 
-# service_is <json>: what the built teamd's service status --json prints.
+# service_is <json>: what the built teamd's service status --json prints, its door_discord one
+# installed, active and current unless <json> names it.
 service_is() {
-  echo "$1" >"$CODE_CHECKOUT/target/release/status.json"
+  jq -c '{door_discord: {installed: true, active: true, main_pid: 4343, since: "2026-12-03T09:00:01Z",
+    unit_current: true, binary_current: true, current: true}} + .' <<<"$1" >"$CODE_CHECKOUT/target/release/status.json"
 }
 
-pass="PASS teamd: target/release/teamd is not older than its sources, and agent-team-teamd is active and runs it"
+# door_is <json>: as service_is, teamd's service installed, active and current, door-discord's <json>.
+door_is() {
+  service_is "{\"installed\":true,\"active\":true,\"main_pid\":4242,\"since\":\"2026-12-03T09:00:00Z\",\"unit_current\":true,\"binary_current\":true,\"current\":true,\"door_discord\":$1}"
+}
+
+pass="PASS teamd: target/release/teamd is not older than its sources, and agent-team-teamd and agent-team-door-discord are active and run their binaries"
 
 @test "the teamd line passes when target/release/teamd is not older than its sources and the service is active and runs it" {
   built
@@ -83,6 +91,28 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
   mv "$CODE_CHECKOUT" "$HOME/agent-team"
   CODE_CHECKOUT=$HOME/agent-team run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: cannot read the user service agent-team-teamd: teamd: systemctl --user show agent-team-teamd failed: Failed to connect to user scope bus via local transport: No such file or directory; fix: ~/agent-team/target/release/teamd service ensure"
+}
+
+@test "the teamd line fails when agent-team-door-discord is not installed, not active, or runs an older binary, naming teamd service ensure" {
+  built
+  door_is '{"installed":false,"active":false,"main_pid":null,"since":null,"unit_current":false,"binary_current":null,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord is not installed; fix: $ensure"
+  door_is '{"installed":true,"active":false,"main_pid":null,"since":null,"unit_current":true,"binary_current":null,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord is not active; fix: $ensure"
+  door_is '{"installed":true,"active":true,"main_pid":4343,"since":"2026-12-03T09:00:01Z","unit_current":true,"binary_current":false,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord runs a binary other than target/release/door-discord as it is now (pid 4343 since 2026-12-03T09:00:01Z); fix: $ensure"
+  # teamd's own failure is said first.
+  service_is '{"installed":true,"active":false,"main_pid":null,"since":null,"unit_current":true,"binary_current":null,"current":false,"door_discord":{"installed":false,"active":false}}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd is not active; fix: $ensure"
+  # A status that names no door is a teamd older than its sources would print: unknown.
+  echo '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":true,"binary_current":true,"current":true}' \
+    >"$CODE_CHECKOUT/target/release/status.json"
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord is unknown: teamd service status --json printed no door_discord; fix: $ensure"
 }
 
 @test "on macOS the teamd line reads agent-team-teamd's LaunchAgent as on Linux" {

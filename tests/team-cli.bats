@@ -79,7 +79,7 @@ SH
   assert_equal "$output" "built team: status"
   run -0 "$code/bin/team" status --json
   assert_equal "$output" "built team: status --json"
-  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","-q"]'
+  assert_equal "$(stub_calls cargo)" '["build","--release","--locked","--bin","teamd","--bin","team","--bin","door-discord","-q"]'
 }
 
 @test "team status, with no teamd serving the team home, exits 75 with the words to start one" {

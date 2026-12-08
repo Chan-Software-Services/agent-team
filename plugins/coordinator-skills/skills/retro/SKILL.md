@@ -16,8 +16,8 @@ The retro itself changes nothing; what Daniel approves becomes its own work.
    Write the question to a file (`mktemp`): a first line asking Daniel to decide the retro's proposals by number, then the report's "What the last changes did" rows, one line each: the change, its verdict and its counts in a phrase.
    Then its proposals, one line each: its number, the change, and its evidence in a phrase.
    After them, one line from the report's Worker time: the builders' median and 90th-percentile lifetime and the top three sinks with their hours.
-   Put it with `team-ask T<n> retro --file <file>`, which posts it in the retro's thread, pings Daniel in `#coordinator` and logs the ask and its wait.
-4. **Record the answer.** Daniel answers per number; take each message of theirs on it with `team-answer T<n> retro <message id>`, which checks the message is theirs, logs it as the answer, clears the wait and prints its text.
+   Put it with `team ask T<n> retro --file <file>`, which posts it in the retro's thread, pings Daniel in `#coordinator` and logs the ask and its wait.
+4. **Record the answer.** Daniel answers per number; take each message of theirs on it with `team answer T<n> retro <message id>`, which checks the message is theirs, logs it as the answer, clears the wait and prints its text.
    A change to the schedule in it (a new cadence, or stop) is logged on the same task: `team-log T<n> retro-schedule every_hours=<hours, 0 to stop> message=<id>`.
 5. **Act.** Make approved changes to records (the paths `~/agent-team/bin/lib/records` lists) in place, never committing them by hand: the heartbeat's checkpoint commits them on `dev`, or `team-checkpoint --force` at once.
    Once they are made, log them on the retro itself: `team-log T<n> retro-change retro=T<n> proposals="<their numbers>"`.

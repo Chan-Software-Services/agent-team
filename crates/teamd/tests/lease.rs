@@ -31,7 +31,10 @@ use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
 use teamd::api::{Activity, Identity, Job, Shared, Snapshot, connection};
+use teamd::doors::Doors;
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
+use teamd::stream::KEEP_ALIVE;
+use teamd::words::{Recheck, Rechecks};
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -78,6 +81,7 @@ struct Teamd {
     home: PathBuf,
     appended: Arc<Mutex<Vec<Request>>>,
     refuse_appends: Arc<AtomicBool>,
+    rechecks: Mutex<mpsc::UnboundedReceiver<Recheck>>,
     log: Log,
     stop: Option<oneshot::Sender<()>>,
     server: Option<JoinHandle<()>>,
@@ -158,6 +162,7 @@ impl Teamd {
         let refuse_appends = Arc::new(AtomicBool::new(false));
         let (stop, stopped) = oneshot::channel();
         let (ready, listening) = std_mpsc::channel();
+        let (rechecks, wanted) = Rechecks::channel();
         let log = Log::default();
         let server = {
             let shared_platform = Arc::clone(&platform);
@@ -177,6 +182,7 @@ impl Teamd {
                     lease,
                     &home,
                     (appended, refuse_appends),
+                    rechecks,
                     stopped,
                     &ready,
                 );
@@ -193,10 +199,16 @@ impl Teamd {
             home,
             appended,
             refuse_appends,
+            rechecks: Mutex::new(wanted),
             log,
             stop: Some(stop),
             server: Some(server),
         }
+    }
+
+    fn rechecks(&self) -> Vec<Recheck> {
+        let mut wanted = self.rechecks.lock().unwrap_or_else(PoisonError::into_inner);
+        std::iter::from_fn(|| wanted.try_recv().ok()).collect()
     }
 
     fn client(&self) -> Client {
@@ -303,6 +315,7 @@ fn serve(
     lease: LeaseService,
     home: &Path,
     (appended, refuse): Appends,
+    rechecks: Rechecks,
     stopped: oneshot::Receiver<()>,
     ready: &std_mpsc::Sender<()>,
 ) {
@@ -356,6 +369,9 @@ fn serve(
             intake: tokio::sync::Mutex::new(()),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
+            doors: Doors::new().expect("the doors"),
+            keep_alive: KEEP_ALIVE,
+            rechecks,
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {
@@ -384,6 +400,9 @@ fn serve(
                         let _ignored = reply.send(answer);
                     }
                     Job::Stop => break,
+                    Job::Conversations { reply, .. } => {
+                        let _ignored = reply.send(Err(unserved("a conversations read")));
+                    }
                     Job::AppendAll(_, reply) => {
                         let _ignored = reply.send(Err(unserved("a batch")));
                     }
@@ -560,6 +579,11 @@ fn a_take_of_a_released_lease_holds_it_and_appends_nothing() {
     );
     assert_eq!(teamd.on_origin().holder.as_deref(), Some(MACHINE));
     assert_eq!(teamd.appended(), Vec::new());
+    assert_eq!(
+        teamd.rechecks(),
+        [Recheck::All],
+        "a take reads every word in force again"
+    );
 }
 
 #[test]
@@ -584,6 +608,7 @@ fn a_steal_asks_naming_the_holder_then_takes_once_the_name_is_typed() {
         "{}",
         asked.text
     );
+    assert_eq!(teamd.rechecks(), [], "an ask takes nothing");
     let stolen = client
         .lease_take(&LeaseTakeRequest {
             steal: Some(LeaseSteal {
@@ -598,6 +623,7 @@ fn a_steal_asks_naming_the_holder_then_takes_once_the_name_is_typed() {
         written("home-pc holds the lease, epoch 4, stolen from laptop")
     );
     assert_eq!(teamd.on_origin().stolen_from.as_deref(), Some("laptop"));
+    assert_eq!(teamd.rechecks(), [Recheck::All]);
 }
 
 #[test]
@@ -662,6 +688,7 @@ fn a_mistyped_steal_is_refused_and_leaves_the_lease_as_it_was() {
         .expect_err("mistyped");
     assert_eq!(refused(&error), (Class::Refused, "steal_mistyped"));
     assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
+    assert_eq!(teamd.rechecks(), []);
 }
 
 #[test]

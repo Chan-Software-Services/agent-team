@@ -28,6 +28,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 rustix.workspace = true
+getrandom.workspace = true
 
 # Each OS takes its own Platform adapter alone, the one main.rs's `platform` picks there.
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -23,11 +23,15 @@ GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-
 GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-details unreadable-lease no-lease-branch lost)
 # The guards that are no hook entry but a command the posting scripts run, whose cases the runner
 # runs through the case's own command (injection_plan), and the posting scripts whose cases it
-# holds, each of which needs a case its scanner refuses and one it passes; tests/repo.bats holds
+# holds (team post, bin/team's verb, among them), each of which needs a case its scanner refuses and one it passes; tests/repo.bats holds
 # every other posting script to the scan.
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
-GUARD_SCANNED=(team-post team-ask team-review-comment team-inbox team-thread team-assistant)
+GUARD_SCANNED=("team post" "team ask" team-review-comment team-inbox team-thread team-assistant)
+# The sessions of T12's planner and topic launches, under which a scanner case of either role runs
+# its command (as_launch), so the test's teamd takes the post as a worker's.
+PLANNER_SESSION=a0000012
+TOPIC_SESSION=f0000012
 # The fixture ids and sessions the placeholders stand for.
 ASSISTANT=1570000000000000100
 THREAD=1570000000000000201
@@ -37,7 +41,7 @@ READ_MESSAGE=1570000000000000500
 SESSION=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
 OTHER_SESSION=11111111-2222-4333-8444-555555555555
 # T12's Discord thread and interview thread, which the ledger records, and the owner's chat id
-# that team-ask's ping mentions.
+# that team ask's ping mentions.
 TASK_THREAD=1570000000000000601
 INTERVIEW_THREAD=1570000000000000701
 OWNER_CHAT_ID=1570000000000000800
@@ -48,9 +52,11 @@ PR_URL=https://github.com/Chan-Software-Services/agent-team/pull/5
 # task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
 # directory in the team home, the read session's directory and its log directory; the assistant's channel and a thread of it in its
 # thread list, and another text channel and a thread of that, which a fake Discord answers (GET
-# channels/<id>, which the Discord guard reads at every call), as it answers each message post and
-# thread open (POST channels/<id>/messages, .../threads and .../messages/<id>/threads) with a new
-# id, failing to connect for any other call; T12 open in the ledger in that worktree, with its
+# channels/<id>, which the Discord guard reads at every call), as it answers each message post a
+# script makes with the bot token (POST channels/<id>/messages) with a new id, failing to connect
+# for any other call; the stub Discord and the door (discord_stub), through which team post and
+# each conversation open go, and TEAM_GUARD_REPORT exported to the report file run_hook and
+# run_command read, so the teamd the first call starts runs the content scan with it; T12 open in the ledger in that worktree, with its
 # thread and interview thread, and the owner's chat id in the Discord plugin's allowFrom, so the
 # posting scripts post; #coordinator's guild kept in inbox.json, so a post of the waiting list
 # reads no channel; the worktree a git checkout, so a review in its task directory is one
@@ -90,6 +96,8 @@ EOF
 {"ts":"2026-10-01T10:00:00Z","task":"T12","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Widget counts","branch":"feat/T12-widget-counts","base":"dev","base_sha":"0123456","worktree":"$WT"}
 {"ts":"2026-10-01T10:00:01Z","task":"T12","event":"conversation","conversation":"$TASK_THREAD"}
 {"ts":"2026-10-01T10:00:02Z","task":"T12","event":"interview-conversation","conversation":"$INTERVIEW_THREAD"}
+{"ts":"2026-10-01T10:00:03Z","task":"T12","event":"launch","role":"planner","session":"$PLANNER_SESSION","worktree":"$WT","toolkits":[]}
+{"ts":"2026-10-01T10:00:04Z","task":"T12","event":"launch","role":"topic","session":"$TOPIC_SESSION","worktree":"$WT","toolkits":[]}
 LEDGER
   echo "{\"dmPolicy\": \"allowlist\", \"allowFrom\": [\"$OWNER_CHAT_ID\"], \"groups\": {}}" \
     >"$HOME/.claude/channels/discord/access.json"
@@ -99,13 +107,15 @@ if [[ \$url == https://discord.com/api/v10/channels/+([0-9]) ]] &&
   jq -e --arg id "\${url##*/}" '.[\$id]' "$BATS_TEST_TMPDIR/channels.json"; then
   exit 0
 fi
-if [[ " \$* " == *" -X POST "* && \$url == https://discord.com/api/v10/channels/+([0-9])/@(messages|threads|messages/+([0-9])/threads) ]]; then
+if [[ " \$* " == *" -X POST "* && \$url == https://discord.com/api/v10/channels/+([0-9])/messages ]]; then
   printf '{"id": "%d", "type": 11}\n' "\$((1570000000000001000 + \$(wc -l <"\$STUB_CALLS/curl.log")))"
   exit 0
 fi
 echo "curl: (7) Failed to connect to discord.com port 443 after 0 ms: Could not connect to server" >&2
 exit 7
 EOF
+  discord_stub
+  export TEAM_GUARD_REPORT=$BATS_TEST_TMPDIR/report.jsonl
   guard_scan_values
   guard_texts
 }

@@ -1,5 +1,8 @@
 # The fake Discord of the thread archiving tests (bin/lib/threads.sh), loaded after helpers/common
-# by their files, once sandbox has run: threads_discord makes it, as the curl stub.
+# by their files, once sandbox has run: threads_discord makes it. The scripts' own reads go through
+# the curl stub, and the archives they ask of team conversation archive through the test's door to
+# the stub Discord (discord_stub), the two sharing the fixture directory DISCORD_DIR, the stub
+# Discord's DISCORD_STUB_DIR, so a thread the door archives reads as archived to the curl stub.
 #   GET channels/<id>             answers $DISCORD_DIR/channel-<id>.json (404 without one);
 #                                 #coordinator's names the guild, GUILD.
 #   GET users/@me                 the bot's user, BOT, which owns each thread the thread helper makes
@@ -7,12 +10,10 @@
 #   GET guilds/GUILD/threads/active
 #                                 {threads: [...]}, each channel file of a thread (type 11) not
 #                                 archived, as Discord lists them, in no order.
-#   PATCH channels/<id>           with {"archived":true}: marks the thread archived in its file and
-#                                 adds its id to $DISCORD_DIR/archived; refused with a 403 once
-#                                 $DISCORD_DIR/refuse-<id> exists, and answered once with a 429
-#                                 (retry-after: 0, written to -D's file) while
-#                                 $DISCORD_DIR/limit-<id> exists, which that answer removes.
 #   anything else                 fails as curl -f does on a 404.
+# The stub Discord archives a thread on PATCH channels/<id> (tests/helpers/discord-stub says how),
+# adding its id to $DISCORD_DIR/archived, refusing it with a 403 once $DISCORD_DIR/refuse-<id>
+# exists, and answering once with a 429 (retry-after: 0) while $DISCORD_DIR/limit-<id> exists.
 
 COORDINATOR=1562486564871995482
 INTERVIEW=1565336720998928556
@@ -22,24 +23,23 @@ GUILD=1561000000000000001
 BOT=1561000000000000002
 
 threads_discord() {
-  export DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
+  discord_stub
+  export DISCORD_DIR=$DISCORD_STUB_DIR
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT TEAM_INTERVIEW_CHANNEL=$INTERVIEW
   # The stub's quoted heredoc expands nothing of this file, so it reads the ids from its environment.
   export THREADS_GUILD=$GUILD THREADS_BOT=$BOT
   jq -n --arg id "$COORDINATOR" --arg g "$GUILD" '{id: $id, type: 0, guild_id: $g}' >"$DISCORD_DIR/channel-$COORDINATOR.json"
   stub_script curl <<'EOF'
-url=${*: -1} method=GET headers='' data='' args=("$@")
+url=${*: -1} method=GET headers='' args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   case ${args[i]} in
     -X) method=${args[i + 1]} ;;
     -D) headers=${args[i + 1]} ;;
-    -d) data=${args[i + 1]} ;;
   esac
 done
 cat >/dev/null
 fail() {
-  [[ -z $headers ]] || printf 'HTTP/2 %s\r\n%s' "$1" "${2:-}" >"$headers"
+  [[ -z $headers ]] || printf 'HTTP/2 %s\r\n' "$1" >"$headers"
   echo "curl: (22) The requested URL returned error: $1" >&2
   exit 22
 }
@@ -50,18 +50,6 @@ elif [[ $method == GET && $url == "$api/users/@me" ]]; then
   jq -n --arg id "$THREADS_BOT" '{id: $id, bot: true}'
 elif [[ $method == GET && $url == "$api/guilds/$THREADS_GUILD/threads/active" ]]; then
   jq -s '{threads: map(select(.type == 11 and .thread_metadata.archived != true)), members: []}' "$DISCORD_DIR"/channel-*.json
-elif [[ $method == PATCH && $url =~ ^$api/channels/([0-9]+)$ && -f $DISCORD_DIR/channel-${BASH_REMATCH[1]}.json &&
-  $data == '{"archived":true}' ]]; then
-  id=${BASH_REMATCH[1]}
-  [[ ! -e $DISCORD_DIR/refuse-$id ]] || fail 403
-  if [[ -e $DISCORD_DIR/limit-$id ]]; then
-    rm "$DISCORD_DIR/limit-$id"
-    fail 429 $'retry-after: 0\r\n'
-  fi
-  jq '.thread_metadata.archived = true' "$DISCORD_DIR/channel-$id.json" >"$DISCORD_DIR/next" &&
-    mv "$DISCORD_DIR/next" "$DISCORD_DIR/channel-$id.json"
-  echo "$id" >>"$DISCORD_DIR/archived"
-  cat "$DISCORD_DIR/channel-$id.json"
 else
   fail 404
 fi

@@ -168,7 +168,7 @@ $three docs: message only
   assert_equal "$output" "git -C $wt push --force-with-lease=feat/T7-thing:$old origin feat/T7-thing"
   push=$output
   assert_contains "$stderr" "rewrote the messages of 2 of 4 commits"
-  assert_contains "$stderr" "feat/T7-thing moved from ${old:0:7} to ${new:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/T7/, put it to Daniel with team-ask T7 <id> --file <question> --script <file>, and on their yes run it with team-run-approved T7 <id>:"
+  assert_contains "$stderr" "feat/T7-thing moved from ${old:0:7} to ${new:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/T7/, put it to Daniel with team ask T7 <id> --file <question> --script <file>, and on their yes run it with team-run-approved T7 <id>:"
   [[ $new != "$old" ]]
   assert_equal "$(git -C "${wt:?}" symbolic-ref --short HEAD)" feat/T7-thing
 

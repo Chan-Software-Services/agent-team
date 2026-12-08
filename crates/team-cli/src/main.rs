@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
 
+mod ask;
+mod conversation;
 mod guard;
 mod lease;
+mod post;
 mod report;
 mod sessions;
 mod status;
+mod word;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -23,7 +27,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports and MCP server, and its guard hooks",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, MCP server, and its guard hooks",
     disable_version_flag = true
 )]
 struct Command {
@@ -79,13 +83,205 @@ enum Group {
         about = "Run a PreToolUse guard hook over the hook's JSON on stdin"
     )]
     Guard(GuardCommand),
+    #[command(
+        about = "Ask Daniel a question in the task's conversation and ping #coordinator",
+        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped), checks each image, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch under the post's key, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\nThe ping's <@id> mentions are each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under teamd's HOME, the list the Discord plugin takes Daniel's messages from.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nThen runs bin/lib/ledger-push when teamd's answer says push, and bin/team-inbox, a failure of which is one line on stderr, the ask standing.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a script that is missing or out of place, no Daniel id to ping, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+    )]
+    Ask {
+        #[arg(value_name = "TASK", value_parser = ask::task, help = "The task, as T<n>")]
+        task: String,
+        #[arg(value_name = "ID", value_parser = ask::id, help = "The ask's id")]
+        id: String,
+        #[arg(
+            long,
+            value_name = "QUESTION",
+            value_parser = ask::path,
+            help = "The file of the question's text"
+        )]
+        file: PathBuf,
+        #[arg(
+            long,
+            value_name = "ROLE",
+            value_parser = ask::role,
+            help = "The role whose question it is"
+        )]
+        from: Option<String>,
+        #[arg(
+            long,
+            value_name = "PATH",
+            value_parser = ask::path,
+            help = "The script whose run the ask asks for"
+        )]
+        script: Option<PathBuf>,
+        #[arg(
+            long,
+            value_name = "NN,...",
+            value_parser = ask::tickets,
+            help = "The tickets the ask is about"
+        )]
+        tickets: Option<String>,
+        #[arg(
+            long,
+            value_name = "IMAGE",
+            value_parser = ask::path,
+            help = "An image to post with the question"
+        )]
+        attach: Vec<PathBuf>,
+    },
+    #[command(
+        about = "Log Daniel's answer to an ask, read back from their message",
+        after_long_help = "Takes T<n> <id> <message>, or <message> with --item.\nSends the answer_ask verb to teamd, which reads the message back through the door (door-discord's read-source, from the task's latest conversation, else #coordinator, or with --channel from that channel alone), runs the verifier (a script's yes for an ask logged with a script, else an answer), and appends the answered line, the message's text verbatim, and a resumed for each old wait on the ask, in one batch.\nThe task must be open and have asked <id>, with no answered of it from that message yet; the message must be Daniel's, never edited, sent after the ask's question, in the task's conversation or #coordinator (#assistant or a conversation under it with --channel), and have text.\n--channel is refused for the ask plan, an ask logged with a script, and with --item.\n--item <n> takes the ask bin/team-inbox --item <n> names, and the message's numbered parts must name n; the answered carries item.\nThen runs bin/lib/ledger-push when teamd's answer says push, and bin/team-inbox, a failure of which is one line on stderr, the answer standing.\nPrints the message's text, or with --item the text of each part naming n, one per line.\nRefuses, logging nothing: each case above, with the verifier's words for the message's, a machine that is fenced or lost the lease, and a work session (\"a <role> session logs no answer of Daniel's: that is the coordinator's; send it your message\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+    )]
+    Answer {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 1..=3,
+            required = true,
+            help = "T<n> <id> <message>, or <message> with --item"
+        )]
+        words: Vec<String>,
+        #[arg(
+            long,
+            value_name = "CHANNEL",
+            value_parser = ask::message,
+            help = "The channel the message is in, #assistant or a conversation under it"
+        )]
+        channel: Option<String>,
+        #[arg(long, value_name = "N", value_parser = ask::item, help = "The inbox's number of the ask")]
+        item: Option<u32>,
+    },
+    #[command(subcommand, about = "Read and log Daniel's words through the verifier")]
+    Word(WordCommand),
+    #[command(
+        about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
+        after_long_help = "Sends the post verb to teamd, which reads the file's text (its trailing blank lines and spaces dropped), checks each image, scans the text and the images' names (bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post it and appends the settle, and each image's attachment-posted, in one batch under the post's key.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nRefuses, posting nothing: a missing or blank file, an image that is missing, empty, over 20 MiB or named with a control character, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd runs bin/lib/post-checks' file rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
+    )]
+    Post {
+        #[arg(
+            value_name = "TASK",
+            required_unless_present_any = ["coordinator", "assistant", "interview"],
+            help = "The task whose conversation it posts to, as T<n>"
+        )]
+        task: Option<String>,
+        #[arg(long, conflicts_with_all = ["task", "assistant", "interview", "attach"], help = "Post to #coordinator")]
+        coordinator: bool,
+        #[arg(long, conflicts_with_all = ["task", "interview", "attach"], help = "Post to #assistant")]
+        assistant: bool,
+        #[arg(
+            long,
+            value_name = "TASK",
+            conflicts_with = "task",
+            help = "Post to the task's interview conversation"
+        )]
+        interview: Option<String>,
+        #[arg(
+            long,
+            value_name = "TEXT",
+            required_unless_present = "retract",
+            help = "The file of the text"
+        )]
+        file: Option<PathBuf>,
+        #[arg(long, value_name = "IMAGE", help = "An image to post with the text")]
+        attach: Vec<PathBuf>,
+        #[arg(
+            long,
+            value_name = "MESSAGE",
+            conflicts_with_all = ["file", "attach", "task", "coordinator", "assistant"],
+            help = "Delete a message the ledger records as carrying images in the task's interview conversation, and log attachment-retracted"
+        )]
+        retract: Option<String>,
+    },
+    #[command(
+        subcommand,
+        about = "Open and archive a task's conversations through the door"
+    )]
+    Conversation(ConversationCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum WordCommand {
+    #[command(
+        about = "Read a message back through the door and verify it as Daniel's word",
+        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+    )]
+    Read {
+        #[arg(value_name = "MESSAGE", help = "The message's id")]
+        message: String,
+        #[arg(long, value_name = "KIND", help = "The word's kind")]
+        kind: String,
+        #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
+        task: Option<String>,
+        #[arg(long, value_name = "PLACE", help = "A place the word counts in")]
+        place: Vec<String>,
+        #[arg(
+            long,
+            value_name = "TIME_OR_MESSAGE",
+            help = "The earliest the word may be from: a UTC time or a message whose time bounds it"
+        )]
+        since: Option<String>,
+    },
+    #[command(
+        about = "Log a granting word of Daniel's after reading it back and verifying it",
+        after_long_help = "bin/team-log's way to log a granting word: merge-approved, Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a merge-approved's message sent no earlier than the event that first logged its head, a plan-approved's than its ask), and appends the line under writer teamd.\nThen runs bin/lib/ledger-push when teamd's answer says push, and bin/team-inbox, a failure of which is one line on stderr, the word standing.\nRefuses, logging nothing: any other line, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+    )]
+    Log {
+        #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
+        line: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ConversationCommand {
+    #[command(
+        about = "Open a task's conversation, interview or topic, or a thread under #assistant, through the door",
+        after_long_help = "Sends the conversation_open verb to teamd, which prints the conversation the ledger already logs for the task and kind without calling the door, or scans the name (bin/lib/content-scan --what team-thread, or team-assistant for --assistant), has door-discord open it and logs it: conversation for a task's, interview-conversation for --interview or --topic, nothing for --assistant.\nPrints the conversation's id.\nRefuses a work session, whatever the conversation, and a new interview or topic conversation on a machine that is fenced or lost the lease.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+    )]
+    Open {
+        #[arg(
+            value_name = "TASK",
+            required_unless_present = "assistant",
+            help = "The task, as T<n>"
+        )]
+        task: Option<String>,
+        #[arg(long, value_name = "NAME", help = "The conversation's name")]
+        name: String,
+        #[arg(
+            long,
+            conflicts_with = "topic",
+            help = "Open the task's interview conversation"
+        )]
+        interview: bool,
+        #[arg(long, help = "Open a topic conversation")]
+        topic: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["task", "interview", "topic"],
+            help = "Open a thread under #assistant, logged nowhere"
+        )]
+        assistant: bool,
+        #[arg(
+            long,
+            value_name = "MESSAGE",
+            conflicts_with_all = ["task", "interview", "topic"],
+            help = "Open the #assistant thread from this message"
+        )]
+        from: Option<String>,
+    },
+    #[command(
+        about = "Archive a conversation through the door",
+        after_long_help = "Sends the conversation_archive verb to teamd, which has door-discord archive it.\nPrints \"archived <id>\", or \"<id> was archived already\".\nRefused from a work session, and on a machine that is fenced or lost the lease.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+    )]
+    Archive {
+        #[arg(value_name = "ID", help = "The conversation's id")]
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
 enum GuardCommand {
     #[command(
         about = "Keep a machine that lost the lease from acting: exit 2 blocks the tool call",
-        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push or a team- script, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nChecks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they can run; a refusal stops at lease:post, lease:answer, lease:wait, lease:archive, lease:push, fence:push, offline:push, offline:gh, offline:ci-wait or offline:wait.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, missing or unreadable cannot decide.\nThe fenced file is written by any lease reading that finds this machine's lease lost, a steal's or an --accept-ledger's prompt included, which still prints, and only a take clears it, the steal typed at a steal's prompt among them.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
+        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push, a team- script or team post, ask, answer or conversation archive, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nChecks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they can run; a refusal stops at lease:post, lease:answer, lease:wait, lease:archive, lease:push, fence:push, offline:push, offline:gh, offline:ci-wait or offline:wait.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, missing or unreadable cannot decide.\nThe fenced file is written by any lease reading that finds this machine's lease lost, a steal's or an --accept-ledger's prompt included, which still prints, and only a take clears it, the steal typed at a steal's prompt among them.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
     )]
     Fence {
         #[arg(
@@ -241,10 +437,49 @@ fn parse(arguments: &[OsString], stderr: &mut dyn Write) -> Result<Command, u8> 
     cli()
         .try_get_matches_from(arguments)
         .and_then(|matches| Command::from_arg_matches(&matches))
+        .and_then(Command::checked)
         .map_err(|error| {
             let _ignored = write!(stderr, "{}", error.render());
             u8::try_from(error.exit_code()).unwrap_or(2)
         })
+}
+
+impl Command {
+    fn checked(self) -> Result<Self, clap::Error> {
+        if let Group::Answer { words, item, .. } = &self.group {
+            let wanted = if item.is_some() { 1 } else { 3 };
+            if words.len() != wanted {
+                let message = "takes T<n> <id> <message>, or <message> with --item <n>";
+                let kind = clap::error::ErrorKind::WrongNumberOfValues;
+                return Err(answer_usage(kind, message));
+            }
+            let checks: &[WordCheck] = if item.is_some() {
+                &[ask::message]
+            } else {
+                &[ask::task, ask::id, ask::message]
+            };
+            for (word, check) in words.iter().zip(checks) {
+                if let Err(message) = check(word) {
+                    return Err(answer_usage(
+                        clap::error::ErrorKind::ValueValidation,
+                        &message,
+                    ));
+                }
+            }
+        }
+        Ok(self)
+    }
+}
+
+type WordCheck = fn(&str) -> Result<String, String>;
+
+fn answer_usage(kind: clap::error::ErrorKind, message: &str) -> clap::Error {
+    let mut team = cli();
+    team.build();
+    match team.find_subcommand_mut("answer") {
+        Some(answer) => answer.error(kind, message),
+        None => team.error(kind, message),
+    }
 }
 
 impl LeaseCommand {
@@ -344,6 +579,124 @@ fn run(
                 .serve(&mut io::BufReader::new(stdin), out.stdout)
                 .map(|()| 0)
         }
+        Group::Ask {
+            task,
+            id,
+            file,
+            from,
+            script,
+            tickets,
+            attach,
+        } => {
+            let platform = platform(os)?;
+            let text = ask::ask(
+                platform.as_ref(),
+                ask::Asked {
+                    task,
+                    id,
+                    file,
+                    from,
+                    script,
+                    tickets,
+                    attach,
+                },
+                out.stderr,
+            )?;
+            write_out(out, &text)
+        }
+        Group::Answer {
+            words,
+            channel,
+            item,
+        } => {
+            let platform = platform(os)?;
+            let text = ask::answer(
+                platform.as_ref(),
+                ask::Answered {
+                    words,
+                    channel,
+                    item,
+                },
+                out.stderr,
+            )?;
+            write_out(out, &text)
+        }
+        Group::Word(WordCommand::Read {
+            message,
+            kind,
+            task,
+            place,
+            since,
+        }) => {
+            let platform = platform(os)?;
+            let text = word::read(
+                platform.as_ref(),
+                word::Read {
+                    message,
+                    kind,
+                    task,
+                    places: place,
+                    since,
+                },
+            )?;
+            write_out(out, &text)
+        }
+        Group::Word(WordCommand::Log { line }) => {
+            let platform = platform(os)?;
+            let text = word::log(platform.as_ref(), &line, out.stderr)?;
+            write_out(out, &text)
+        }
+        Group::Post {
+            task,
+            coordinator,
+            assistant,
+            interview,
+            file,
+            attach,
+            retract,
+        } => {
+            let platform = platform(os)?;
+            let text = post::run(
+                platform.as_ref(),
+                post::Asked {
+                    task,
+                    coordinator,
+                    assistant,
+                    interview,
+                    file,
+                    attach,
+                    retract,
+                },
+            )?;
+            write_out(out, &text)
+        }
+        Group::Conversation(ConversationCommand::Open {
+            task,
+            name,
+            interview,
+            topic,
+            assistant,
+            from,
+        }) => {
+            let platform = platform(os)?;
+            let text = conversation::open(
+                platform.as_ref(),
+                conversation::Asked {
+                    task,
+                    name,
+                    interview,
+                    topic,
+                    assistant,
+                    from,
+                },
+            )?;
+            write_out(out, &text)
+        }
+        Group::Conversation(ConversationCommand::Archive { id }) => {
+            let platform = platform(os)?;
+            let text = conversation::archive(platform.as_ref(), id)?;
+            write_out(out, &text)
+        }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
             platform(os),
@@ -352,6 +705,13 @@ fn run(
             out.stderr,
         )),
     }
+}
+
+fn write_out(out: &mut Out<'_>, text: &str) -> Result<u8, Error> {
+    out.stdout
+        .write_all(text.as_bytes())
+        .map_err(|error| output_failed(&error))
+        .map(|()| 0)
 }
 
 fn exit(code: u8) -> ExitCode {
@@ -465,6 +825,15 @@ mod tests {
                 &["team", "mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
+                &["team", "ask"],
+                &["team", "answer"],
+                &["team", "word"],
+                &["team", "word", "read"],
+                &["team", "word", "log"],
+                &["team", "post"],
+                &["team", "conversation"],
+                &["team", "conversation", "open"],
+                &["team", "conversation", "archive"],
             ]
             .map(|path| path
                 .iter()
@@ -636,6 +1005,146 @@ mod tests {
                     format!("no platform adapter for {os}"),
                     75
                 )
+            );
+        }
+    }
+
+    #[test]
+    fn team_word_read_takes_its_kind_task_places_and_since_and_log_refuses_a_line_that_is_not_json()
+    {
+        for line in [
+            &["team", "word", "read", "1562", "--kind", "merge"][..],
+            &[
+                "team",
+                "word",
+                "read",
+                "1562",
+                "--kind",
+                "answer",
+                "--task",
+                "T1",
+                "--place",
+                "#coordinator 77",
+                "--place",
+                "78",
+                "--since",
+                "2026-12-07T10:00:00Z",
+            ],
+            &["team", "word", "log", "{}"],
+        ] {
+            assert!(parse(&words(line), &mut Vec::new()).is_ok(), "{line:?}");
+        }
+        let (result, stdout) = outcome(&["team", "word", "log", "{"], std::env::consts::OS);
+        let error = result.expect_err("refused");
+        assert_eq!((error.class, stdout), (Class::Refused, String::new()));
+        assert!(
+            error
+                .to_string()
+                .starts_with("team word log takes one ledger line, a JSON object: "),
+            "{error}"
+        );
+        assert_eq!(exit_code(&error), 1);
+    }
+
+    #[test]
+    fn an_answer_takes_a_task_an_id_and_a_message_or_a_message_with_item() {
+        for line in [
+            &["team", "answer", "T1", "plan", "1562"][..],
+            &["team", "answer", "T1", "plan", "1562", "--channel", "77"],
+            &["team", "answer", "--item", "3", "1562"],
+        ] {
+            assert!(parse(&words(line), &mut Vec::new()).is_ok(), "{line:?}");
+        }
+        for line in [
+            &["team", "answer", "T1", "1562"][..],
+            &["team", "answer", "1562"],
+            &["team", "answer", "--item", "3", "T1", "plan", "1562"],
+        ] {
+            let mut stderr = Vec::new();
+            assert_eq!(parse(&words(line), &mut stderr).err(), Some(2), "{line:?}");
+            let said = String::from_utf8(stderr).expect("utf-8");
+            assert!(
+                said.contains("takes T<n> <id> <message>, or <message> with --item <n>")
+                    && said.contains("Usage: team answer"),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_post_names_one_place_and_a_conversation_opens_one_kind() {
+        for line in [
+            &["team", "post", "T1", "--coordinator", "--file", "t.md"][..],
+            &[
+                "team",
+                "post",
+                "--coordinator",
+                "--assistant",
+                "--file",
+                "t.md",
+            ],
+            &["team", "post", "T1", "--interview", "T1", "--file", "t.md"],
+            &["team", "post", "T1"],
+            &["team", "post", "--file", "t.md"],
+            &["team", "post", "T1", "--retract", "1562"],
+            &[
+                "team",
+                "post",
+                "--interview",
+                "T1",
+                "--file",
+                "t.md",
+                "--retract",
+                "1562",
+            ],
+            &[
+                "team",
+                "post",
+                "--coordinator",
+                "--file",
+                "t.md",
+                "--attach",
+                "a.png",
+            ],
+            &["team", "conversation", "open", "--name", "x"],
+            &[
+                "team",
+                "conversation",
+                "open",
+                "T1",
+                "--name",
+                "x",
+                "--assistant",
+            ],
+            &[
+                "team",
+                "conversation",
+                "open",
+                "T1",
+                "--name",
+                "x",
+                "--from",
+                "1562",
+            ],
+            &[
+                "team",
+                "conversation",
+                "open",
+                "T1",
+                "--name",
+                "x",
+                "--interview",
+                "--topic",
+            ],
+            &["team", "answer"],
+            &["team", "answer", "T1", "plan", "1562", "extra"],
+            &["team", "word", "read", "1562"],
+            &["team", "ask", "T1", "plan"],
+        ] {
+            assert_eq!(
+                parse(&words(line), &mut Vec::new()).err(),
+                Some(2),
+                "{line:?}"
             );
         }
     }

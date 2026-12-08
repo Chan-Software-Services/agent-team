@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# A worker's post's file rules: teamd's post verb runs it, with TEAM_HOME set, before the content
+# scan, on a planner's question or a topic session's message to its own task's interview
+# conversation (team post --interview T<n>), the one post a work session may send. It is the bash
+# oracle of these rules until team-guard takes them.
+#
+# Usage: post-checks T<n> --file <path> [--attach <image>]...
+#   T<n>      the sender's own task
+#   --file    the post's text
+#   --attach  an image sent with it, repeatable
+# The text must be inside the task's own directory (<worktree>/<task_dir> of its open worktrees),
+# and each image there too, or be page.png or element.png of a capture cleared below; each no
+# symbolic link, no file with a second hard link, and an image a PNG, JPEG, WebP or GIF by its
+# first bytes; both judged by the real path. Nothing else in tasks/T<n>/ui/ leaves in a worker's
+# post: the top of ui/ holds Daniel's own images, a flat capture an older team-ui left, and files
+# team-ui --attach copied from another channel, which nothing here clears. These go by path, and a
+# copy is a new file that no path check can see. The text is scanned by data-check's rule
+# (refused_emails code in bin/lib/team.sh): an address outside the fixture domains refuses it.
+# A capture, tasks/T<n>/ui/capture-<k>/, is cleared by where its page came from, since localhost
+# does not mean fixture data. ui-page.md's fixed fourth line must name a page over http on localhost
+# or 127.0.0.1 with a port, and that port must be one team-stack env gives for an open worktree of
+# the task, on a stack labelled with the task. Failing that, the task's walk must be on, its start
+# must name Daniel's word that the primary stack was just reseeded (team-ui --reseeded, which read
+# it from Discord), the port must be the one that word names, and the capture must have been taken
+# since that start. Then every other file in the capture must be a plain file, and is scanned by
+# the same rule as the text. The scan cannot see a name, or anything in an image, so the page's
+# origin is the guard and the scan a backstop.
+# Each refusal names the path and, for an address, the capture, the file and the kind, never the
+# value, and leaves the capture in place.
+# Exit 0 passes, printing nothing; 1 refuses, its one line on stderr, which teamd gives as the
+# post's refusal; 2 a malformed command line.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+USAGE="usage: post-checks T<n> --file <path> [--attach <image>]..."
+task='' file='' attachments=()
+while (($#)); do
+  case $1 in
+    --file) (($# > 1)) || usage_error "$USAGE"; file=$2; shift ;;
+    --attach) (($# > 1)) || usage_error "$USAGE"; attachments+=("$2"); shift ;;
+    T*) [[ -z $task ]] || usage_error "$USAGE"; task=$1 ;;
+    *) usage_error "$USAGE" ;;
+  esac
+  shift
+done
+[[ $task =~ ^T[1-9][0-9]*$ && -n $file ]] || usage_error "$USAGE"
+
+# Refuse the post with the rule's words, alone on stderr: refuse <words>
+refuse() {
+  echo "$*" >&2
+  exit 1
+}
+
+# The ports of the task's own stack, read at most once, and why a worktree of it gave none, from what
+# team-stack env gives each of its open worktrees.
+OWN_PORTS=() OWN_PORTS_READ=0 OWN_PORTS_WHY=''
+read_own_ports() {
+  local worktree out line owner ports
+  ((!OWN_PORTS_READ)) || return 0
+  OWN_PORTS_READ=1
+  while IFS= read -r worktree; do
+    if ! out=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-stack" env --worktree "$worktree" 2>&1 </dev/null); then
+      OWN_PORTS_WHY=$(grep -m 1 . <<<"$out" || echo "team-stack env failed")
+      continue
+    fi
+    owner='' ports=()
+    while IFS= read -r line; do
+      if [[ $line =~ ^export\ TH_[A-Za-z0-9_]*_PORT=([0-9]+)$ ]]; then
+        ports+=("${BASH_REMATCH[1]}")
+      elif [[ $line == "export TEAM_TASK="* ]]; then
+        owner=${line#export TEAM_TASK=}
+      fi
+    done <<<"$out"
+    if [[ $owner == "$task" ]]; then
+      OWN_PORTS+=("${ports[@]}")
+    else
+      OWN_PORTS_WHY="its stack is ${owner:-no task}'s"
+    fi
+  done < <(task_worktrees "$task" | jq -r .worktree)
+}
+
+# Refuse <path> unless its capture directory <dir> shows a page proved clear, as the header says:
+# check_capture <path> <dir>
+check_capture() {
+  local path=$1 dir=$2 capture=${2##*/} no_page lines=() taken port own cleared=0 since='' word='' word_port='' why entry found
+  no_page="cannot attach $path: $capture's ui-page.md names no page on a local port"
+  [[ -e $dir/ui-page.md || -L $dir/ui-page.md ]] ||
+    refuse "cannot attach $path: $capture holds no ui-page.md, so nothing says where its page came from"
+  [[ ! -L $dir/ui-page.md && -f $dir/ui-page.md ]] || refuse "cannot attach $path: $capture's ui-page.md is a link"
+  # ui-capture's first four lines: the heading, a blank, when, and the page. A later line, a page's
+  # title or a console line, may say anything.
+  mapfile -t -n 4 lines <"$dir/ui-page.md"
+  [[ ${lines[2]:-} =~ ^Captured\ ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)\ by\ ui-capture\  ]] || refuse "$no_page"
+  taken=${BASH_REMATCH[1]}
+  [[ ${lines[3]:-} =~ ^Page:\ http://(localhost|127\.0\.0\.1):([0-9]+)/ ]] || refuse "$no_page"
+  port=${BASH_REMATCH[2]}
+  read_own_ports
+  for own in "${OWN_PORTS[@]}"; do
+    [[ $own != "$port" ]] || cleared=1
+  done
+  if ((!cleared)); then
+    json_vars --ledger since='qc_walk.since' word='qc_walk.reseeded' word_port='qc_walk.reseeded_port' <<<"$(task_event_array "$task")"
+    why=${OWN_PORTS_WHY:+ ($OWN_PORTS_WHY)}
+    [[ -n $word ]] ||
+      refuse "cannot attach $path: $capture's page is on port $port, no port of $task's own stack$why, and its walk's start names no word of Daniel's that the primary stack was just reseeded"
+    [[ $port == "$word_port" ]] ||
+      refuse "cannot attach $path: $capture's page is on port $port, no port of $task's own stack$why, and Daniel's word $word clears only port ${word_port:-none}"
+    (($(date -ud "$taken" +%s) >= $(date -ud "$since" +%s))) ||
+      refuse "cannot attach $path: $capture was taken before the walk that Daniel's word $word clears began"
+  fi
+  while IFS= read -r -d '' entry; do
+    [[ -f $entry && ! -L $entry && $(stat -c %h -- "$entry") == 1 ]] ||
+      refuse "cannot attach $path: $capture's ${entry##*/} is a link or no plain file"
+    found=$(refused_emails code <"$entry")
+    [[ -z $found ]] || refuse "cannot attach $path: $capture's ${entry##*/} holds ${found//$'\n'/ and }"
+  done < <(find "$dir" -mindepth 1 -maxdepth 1 ! -name page.png ! -name element.png -print0 | LC_ALL=C sort -z)
+}
+
+# Refuse an image that may not leave in a worker's post: check_attachment <path>
+check_attachment() {
+  local path=$1 real capture image
+  [[ -f $path && -r $path ]] || refuse "no image to attach: $path"
+  [[ ! -L $path && $(stat -c %h -- "$path") == 1 ]] || refuse "cannot attach $path: it is a link"
+  real=$(realpath -e -- "$path")
+  if [[ ${real#"$ui"/} =~ ^(capture-[1-9][0-9]*)/([^/]+)$ ]]; then
+    capture=${BASH_REMATCH[1]} image=${BASH_REMATCH[2]}
+    [[ $image == page.png || $image == element.png ]] ||
+      refuse "cannot attach $path: only page.png and element.png of a capture may be attached"
+    check_capture "$path" "$ui/$capture"
+  else
+    path_under "$real" "${TASK_OWN_DIRS[@]}" ||
+      refuse "cannot attach $path: a worker session attaches only from $task's task directory"
+  fi
+  [[ -n $(image_type "$path") ]] || refuse "cannot attach $path: not a PNG, JPEG, WebP or GIF by its first bytes"
+}
+
+# A worker's files stay in the task's own place, each open worktree's task directory; ui/ holds
+# its captures, each cleared on its own.
+ui=$(realpath -m -- "$TEAM_HOME/tasks/$task/ui")
+task_own_dirs "$task"
+[[ -f $file && -r $file ]] || refuse "no file to post: $file"
+path_under "$(realpath -e -- "$file")" "${TASK_OWN_DIRS[@]}" ||
+  refuse "cannot post $file: a worker session posts only a file in $task's task directory"
+text_found=$(refused_emails code <"$file")
+[[ -z $text_found ]] || refuse "cannot post $file: it holds ${text_found//$'\n'/ and }"
+for path in "${attachments[@]}"; do check_attachment "$path"; done

@@ -336,7 +336,7 @@ off"
   [[ ! -e $ui ]]
 }
 
-# The guard on the Agent Chrome: a worker's image can leave through team-post, so no worker session
+# The guard on the Agent Chrome: a worker's image can leave through team post, so no worker session
 # reaches that window through team-ui but the one the tests after this one name. A settings deny is
 # the speed bump, this the refusal.
 @test "with no interview walk on, no worker session captures, attaches or runs a walk, its own task's included; the coordinator's capture still runs" {
@@ -616,25 +616,14 @@ $TEAM_HOME/tasks/T9/ui/capture-2"
   assert_contains "$output" "D1 of T216's report"
 }
 
-# Daniel's message <id> in channel <channel> saying <text>, by <author> (757, the one in allowFrom,
-# unless given); the stub answers a read of it, and a read of any other with a 404:
+# Message <id> in channel <channel> saying <text>, by <author> (Daniel's 757 unless given), on the
+# stub Discord (discord_stub), which answers a read of any other with a 404:
 # discord_word <channel> <id> <text> [<author>]
 discord_word() {
-  export DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
-  echo '{"allowFrom": ["757"]}' >"$HOME/.claude/channels/discord/access.json"
-  jq -n --arg id "$2" --arg text "$3" --arg a "${4:-757}" \
-    '{id: $id, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_DIR/$1-$2.json"
-  stub_script curl <<'EOF'
-cat >/dev/null
-url=${*: -1}
-if [[ $url =~ channels/([0-9]+)/messages/([0-9]+)$ && -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-else
-  echo "curl: (22) The requested URL returned error: 404" >&2
-  exit 22
-fi
-EOF
+  discord_stub
+  daniel_said "$2" "$1" "$3"
+  [[ -z ${4:-} ]] || jq --arg a "$4" '.author.id = $a' "$DISCORD_STUB_DIR/message-$1-$2.json" >"$DISCORD_STUB_DIR/m"
+  [[ -z ${4:-} ]] || mv "$DISCORD_STUB_DIR/m" "$DISCORD_STUB_DIR/message-$1-$2.json"
 }
 
 # A Discord message id sent <seconds> ago (0 unless given): word_id [<seconds>]
@@ -655,9 +644,9 @@ THREAD=1563000000000000009
   assert_equal "$(jq -c 'select(.event == "walk") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
     "{\"task\":\"T7\",\"event\":\"walk\",\"state\":\"on\",\"conversation_kind\":\"interview\",\"reseeded\":{\"door\":\"discord\",\"id\":\"$id\"},\"reseeded_port\":5173}"
   run_bin -0 team-log --check
-  # The read went to Discord with the token on stdin, never on the command line.
-  assert_contains "$(stub_calls curl)" "channels/$THREAD/messages/$id"
-  [[ $(stub_calls curl) != *"$FAKE_DISCORD_TOKEN"* ]]
+  # The read went to Discord through the door, never by team-ui with the bot token.
+  assert_equal "$(message_reads)" "$THREAD $id"
+  assert_equal "$(stub_calls curl | grep -c 'messages/' || true)" 0
   local since
   since=$(jq -r 'select(.event == "walk") | .ts' "$TEAM_HOME/ledger.jsonl")
   run_bin -0 team-ui T7 --walk status
@@ -685,7 +674,7 @@ THREAD=1563000000000000009
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
   assert_contains "$stderr" "stop it before starting it on Daniel's word $id"
   assert_equal "$(jq -c 'select(.event == "walk" and .reseeded)' "$TEAM_HOME/ledger.jsonl")" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
 @test "--reseeded takes the one port its word names, and refuses a word that names none or two" {
@@ -714,8 +703,7 @@ THREAD=1563000000000000009
   run_bin -0 team-ui T7 --walk start --in interview --reseeded "$id"
   run_bin -0 team-ui T7 --walk stop
   id=$(word_id 1)
-  export TEAM_COORDINATOR_CHANNEL=1562000000000000001
-  discord_word "$TEAM_COORDINATOR_CHANNEL" "$id" "primary reseeded, localhost:5173/"
+  discord_word 1562486564871995482 "$id" "primary reseeded, localhost:5173/"
   run_bin -0 team-ui T7 --walk start --in interview --reseeded "$id"
   assert_contains "$output" "on Daniel's word $id"
 }
@@ -726,7 +714,7 @@ THREAD=1563000000000000009
   id=$(word_id 2)
   discord_word "$THREAD" "$id" "I just reseeded the primary." 999
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
-  assert_equal "$stderr" "team-ui: Discord message $id is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json"
+  assert_equal "$stderr" "team-ui: message $id is not Daniel's: its author is daniel (999)"
   id=$(word_id 3)
   discord_word "$THREAD" "$id" "go with recs."
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
@@ -739,17 +727,14 @@ THREAD=1563000000000000009
   # An age far from those above, since word_id counts seconds: a clock that ticks once between two
   # calls gives "4 seconds ago" the same id as "3 seconds ago", which Discord's stub then has.
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$(word_id 1800)"
-  assert_contains "$stderr" "cannot be fetched from T7's thread $THREAD or #coordinator"
-  rm "$HOME/.claude/channels/discord/access.json"
-  run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded "$id"
-  assert_equal "$stderr" "team-ui: cannot read allowFrom from ~/.claude/channels/discord/access.json, so the word that the primary stack was reseeded cannot be checked"
+  assert_contains "$stderr" "is not in conversation $THREAD, the task's latest conversation or #coordinator"
   assert_equal "$(walk_events T7)" ""
 }
 
 @test "--reseeded needs a message id and --walk start --in interview, and an interview thread to read it from" {
   run_bin -1 --separate-stderr team-ui T7 --walk start --in interview --reseeded 1564000000000000020
   assert_equal "$stderr" "team-ui: T7 has no interview thread in the ledger; team-thread T7 --interview opens one"
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
   interview_thread T7
   local form
   for form in "--walk start" "--walk stop" "--walk status" "--capture"; do

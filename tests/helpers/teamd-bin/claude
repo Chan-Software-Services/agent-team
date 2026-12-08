@@ -3,13 +3,17 @@
 # PATH, ahead of the test's stubs: while a report is sent (as_launch in tests/helpers/common.bash
 # writes $BATS_TEST_TMPDIR/teamd-sessions.json for the while), agents --json prints the sessions it
 # lists, and every other call, the lease's included, runs the test's claude stub,
-# $BATS_TEST_TMPDIR/stubs/claude. With no stub, agents --json prints [] and any other call fails,
-# so the service never reaches the machine's claude.
+# $BATS_TEST_TMPDIR/stubs/claude. With no stub, or a stub given no fixture, agents --json prints []
+# (every post asks it who sends the post), and with no stub any other call fails, so the service
+# never reaches the machine's claude.
 set -euo pipefail
 tmp=${BATS_TEST_TMPDIR:?claude: BATS_TEST_TMPDIR is not set}
 list=$tmp/teamd-sessions.json
+fixture=${STUB_FIXTURES:-$tmp/fixtures}/claude
 if [[ $* == "agents --json" && -e $list ]]; then
   printf '%s\n' "$(<"$list")"
+elif [[ $* == "agents --json" && ! -e $fixture.sh && ! -e $fixture.out && ! -e $fixture.status ]]; then
+  echo '[]'
 elif [[ -x $tmp/stubs/claude ]]; then
   exec "$tmp/stubs/claude" "$@"
 elif [[ $* == "agents --json" ]]; then

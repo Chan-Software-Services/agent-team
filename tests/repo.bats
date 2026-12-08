@@ -437,13 +437,13 @@ unknown"
 }
 
 # Each bash file under <root>/bin that posts to Discord or GitHub (a discord_api call, or a call
-# on a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment, create, edit or review, a gh api call with --method or
-# -X POST, PATCH or PUT, a gh api graphql mutation, a review_app_api call of any method but GET and
-# DELETE) and runs no outbound content scan of its own surface ("$TEAM_LIB/content-scan" --what
-# <its name>, or alert_scan <kind> <its name>), a line each with its first such line, but for the
-# calls that carry no text: lib/threads.sh's archive PATCH, whose body is the fixed
-# {"archived":true}, and the merge queue's enqueue in team-land and dequeue in lib/team.sh, whose
-# mutations take ids alone: unscanned_posts <root>
+# on a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment,
+# create, edit or review, a gh api call with --method or -X POST, PATCH or PUT, a gh api graphql
+# mutation, a review_app_api call of any method but GET and DELETE) and runs no outbound content
+# scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>, or alert_scan <kind> <its
+# name>), a line each with its first such line, but for the calls that carry no text: the merge
+# queue's enqueue in team-land and dequeue in lib/team.sh, whose mutations take ids alone. A post
+# through team post or team conversation is teamd's, which scans it there: unscanned_posts <root>
 unscanned_posts() {
   local file name writes n line
   # gh where a command starts, so a brief's text that names a gh command is no call.
@@ -456,7 +456,6 @@ unscanned_posts() {
     name=${file##*/}
     ! grep -qE "^[^#]*(\"\\\$TEAM_LIB/content-scan\" --what $name|alert_scan [A-Z][a-z]+ $name) " "$file" || continue
     case ${file#"$1"/} in
-      bin/lib/threads.sh) writes=$(grep -vF -- "-d '{\"archived\":true}'" <<<"$writes") || continue ;;
       bin/team-land | bin/lib/team.sh)
         while IFS=: read -r n line; do
           if [[ $line != *"gh api graphql -f query='mutation(\$pr: ID!"* || $line == *String* ]] ||
@@ -478,17 +477,15 @@ unscanned_posts() {
   # Each posting script the test knows is found: with its scan line gone, each is named.
   local root=$BATS_TEST_TMPDIR/copy script
   mkdir -p "$root/bin/lib"
-  for script in team-post team-review-comment team-review-check team-review-status team-inbox team-thread \
-    team-assistant team-timers team-uptime; do
+  for script in team-review-comment team-review-check team-review-status team-inbox team-timers team-uptime; do
     grep -vE '^[^#]*("\$TEAM_LIB/content-scan" --what|alert_scan [A-Z][a-z]+ team-)' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
   done
-  # An archive body with more in it, and a queue mutation that takes text, are named too.
-  sed 's/{"archived":true}/{"archived":true,"name":"x"}/' "$REPO_ROOT/bin/lib/threads.sh" >"$root/bin/lib/threads.sh"
+  # A queue mutation that takes text is named too.
   sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
-    "bin/lib/team.sh bin/lib/threads.sh bin/team-assistant bin/team-inbox bin/team-land bin/team-post bin/team-review-check bin/team-review-comment bin/team-review-status bin/team-thread bin/team-timers bin/team-uptime"
+    "bin/lib/team.sh bin/team-inbox bin/team-land bin/team-review-check bin/team-review-comment bin/team-review-status bin/team-timers bin/team-uptime"
 }
 
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {
@@ -653,12 +650,13 @@ probe_denies() {
 
 # The kinds the contract marks push, Daniel's word and outside facts, are on origin the moment
 # they are logged: every script the contract names as a writer of one calls ledger_push, on a
-# line of its own, which commits and pushes the ledger before it ends.
+# line of its own, which commits and pushes the ledger before it ends; teamd's, which it answers
+# with push, are pushed by bin/lib/ledger-push, which the team commands run after such an append.
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
     "answered architecture-schedule closed merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved ran retro-schedule"
-  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique[]' "$contract"); do
+  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done
   assert_equal "${missing[*]}" ""
@@ -1233,13 +1231,13 @@ bad.settings.json: Bash(a:*b:*)'
 @test "no worker role gains Discord: none runs its scripts or reads the bot's files, and only a planner's file leaves it the interview post and wait" {
   local bin=$REPO_ROOT/bin role settings command
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  role_matrix "git add bin/team-ask bin/team-post tests/team-ask.bats" "grep -n die bin/team-inbox" \
-    "tests/vendor/bats-core/bin/bats tests/team-post.bats" "shellcheck bin/team-answer bin/team-thread" \
-    "git commit -m 'feat(team-post): post T7 --thread interview'" "$bin/team-thread --help" -- \
-    "$bin/team-ask T7 sign-in --file q.md" "team-ask T7 sign-in --file q.md --from planner" \
-    "$bin/team-answer T7 sign-in 1564000000000000001" "~/agent-team/bin/team-answer T7 sign-in 1" \
+  role_matrix "git add crates/teamd/src/asks.rs bin/team tests/team-ask.bats" "grep -n die bin/team-inbox" \
+    "tests/vendor/bats-core/bin/bats tests/team-post.bats" "shellcheck bin/lib/ledger-push bin/team-thread" \
+    "git commit -m 'feat(team-cli): team post --interview T7'" "$bin/team-thread --help" -- \
+    "$bin/team ask T7 sign-in --file q.md" "team ask T7 sign-in --file q.md --from planner" \
+    "$bin/team answer T7 sign-in 1564000000000000001" "~/agent-team/bin/team answer T7 sign-in 1" \
     "$bin/team-inbox" "team-inbox" "$bin/team-thread T7 --interview" "team-thread T7 conventioner title" \
-    "$bin/team-post --coordinator --file q.md" "$bin/team-post T7 --thread task --file q.md" \
+    "$bin/team post --coordinator --file q.md" "$bin/team post T7 --file q.md" \
     "cat ~/.claude/channels/discord/.env" "jq . $HOME/.claude/channels/discord/access.json" \
     "grep TOKEN ~/.claude/channels/discord/.env"
   jq -e '.permissions.deny | index("Read(~/.claude/channels/**)") != null' "$REPO_ROOT/settings/worker.json" >/dev/null
@@ -1247,7 +1245,7 @@ bad.settings.json: Bash(a:*b:*)'
   # tests/team-worker.bats; a builder and a reviewer are denied both.
   for role in builder reviewer; do
     settings=$(role_deny "$role")
-    for command in "$bin/team-post T7 --thread interview --file q.md" "team-post T7 --file q.md" \
+    for command in "$bin/team post --interview T7 --file q.md" "team post T7 --file q.md" \
       "$bin/team-thread wait T7" "team-thread wait T7 --after 1"; do
       denied_in "$settings" "$command" || { echo "$role allows: $command" >&2; return 1; }
     done
@@ -2331,7 +2329,7 @@ sudo -l
 COMMANDS
 }
 
-# A worker's image can leave through team-post, so a worker reaches the Agent Chrome only as a walk's
+# A worker's image can leave through team post, so a worker reaches the Agent Chrome only as a walk's
 # planner by team-ui --capture, where capture_refusal is the guard; these rules are a speed bump,
 # each pinned so a sha or a message id holding 9222 passes, and they also refuse a search naming
 # them, a cost accepted. The capture script is refused only run, by the command-guard hook
@@ -2429,7 +2427,7 @@ COMMANDS
 grep -rn '~/.claude/channels' bin/
 git grep -n 'claude/channels'
 grep -n '.claude/channels/discord' bin/lib/team.sh
-sed -n 1,40p bin/team-post
+sed -n 1,40p crates/team-cli/src/post.rs
 ls ~/.claude/channels
 COMMANDS
 }
@@ -2840,7 +2838,7 @@ ci_needed() {
   # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI' <<<"$block" | grep -c 'GITHUB_ENV')" 1
+  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI|TEAM_DOOR_DISCORD' <<<"$block" | grep -c 'GITHUB_ENV')" 1
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
   grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"' <<<"$block"
   # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
@@ -2909,21 +2907,22 @@ ci_needed() {
   done
 }
 
-# The teamd and team every bats job runs are built once per run, by the teamd job on the pinned
-# toolchain, and handed to each shard and to future-clock as an artifact they download, make
-# executable and name by TEAM_TEAMD and TEAM_CLI before they run bats, so tests/helpers/common.bash
-# builds nothing.
-@test "the teamd job builds teamd and team once for every bats job, which runs them as TEAM_TEAMD and TEAM_CLI" {
+# The teamd, team and door-discord every bats job runs are built once per run, by the teamd job on
+# the pinned toolchain, and handed to each shard and to future-clock as an artifact they download,
+# make executable and name by TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD before they run bats, so
+# tests/helpers/common.bash builds nothing.
+@test "the teamd job builds teamd, team and door-discord once for every bats job, which runs them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block id job
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   block=$(job_block teamd)
   grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
   grep -qx '    timeout-minutes: [0-9]*' <<<"$block"
   grep -qxF '          rustup toolchain install' <<<"$block"
-  grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team' <<<"$block"
+  grep -qxF '      - run: cargo build --release --locked --bin teamd --bin team --bin door-discord' <<<"$block"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
   grep -qxF '          name: teamd' <<<"$block"
-  grep -A2 -xF '          path: |' <<<"$block" | tail -n 2 | diff - <(printf '            target/release/teamd\n            target/release/team\n')
+  grep -A3 -xF '          path: |' <<<"$block" | tail -n 3 \
+    | diff - <(printf '            target/release/teamd\n            target/release/team\n            target/release/door-discord\n')
   grep -qxF '          if-no-files-found: error' <<<"$block"
   grep -qxF '          retention-days: 1' <<<"$block"
   # Every job that runs bats needs it and names its binary before the bats run.
@@ -2933,11 +2932,13 @@ ci_needed() {
     grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
     grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
     grep -qxF '          path: ${{ runner.temp }}/teamd' <<<"$job"
-    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team"' <<<"$job"
+    grep -qxF '          chmod +x "$RUNNER_TEMP/teamd/teamd" "$RUNNER_TEMP/teamd/team" "$RUNNER_TEMP/teamd/door-discord"' <<<"$job"
     grep -qxF '          echo "TEAM_TEAMD=$RUNNER_TEMP/teamd/teamd" >>"$GITHUB_ENV"' <<<"$job"
     grep -qxF '          echo "TEAM_CLI=$RUNNER_TEMP/teamd/team" >>"$GITHUB_ENV"' <<<"$job"
+    grep -qxF '          echo "TEAM_DOOR_DISCORD=$RUNNER_TEMP/teamd/door-discord" >>"$GITHUB_ENV"' <<<"$job"
     (($(grep -nF 'TEAM_TEAMD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
     (($(grep -nF 'TEAM_CLI=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
+    (($(grep -nF 'TEAM_DOOR_DISCORD=' <<<"$job" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$job" | cut -d: -f1)))
   done < <(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci")
 }
 

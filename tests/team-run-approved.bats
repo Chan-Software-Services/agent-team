@@ -13,47 +13,33 @@ setup() {
   echo "{\"ts\":\"2026-11-01T10:00:00Z\",\"task\":\"T7\",\"event\":\"opened\",\"project\":\"agent-team\",\"path\":\"feature\",\"type\":\"feat\",\"title\":\"x\",\"branch\":\"feat/T7-x\",\"base\":\"dev\",\"base_sha\":\"0123456\",\"worktree\":\"$WT\"}" \
     >>"$TEAM_HOME/ledger.jsonl"
   approved_script "$WT/scripts/fix.sh" 3
-  echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
-    >"$HOME/.claude/channels/discord/access.json"
-  DISCORD_DIR=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$DISCORD_DIR"
-  export DISCORD_DIR
-  echo 0 >"$DISCORD_DIR/next"
-  stub_discord
-}
-
-# The fake Discord API: GET channels/<c>/messages/<m> answers $DISCORD_DIR/<c>-<m>.json, a
-# missing one fails as curl -f does on a 404.
-stub_discord() {
-  stub_script curl <<'EOF'
-url=${*: -1}
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-else
-  echo "curl: (22) The requested URL returned error: 404" >&2
-  exit 22
-fi
-EOF
+  discord_stub
+  echo 0 >"$DISCORD_STUB_DIR/next"
 }
 
 # The next Discord message id, later than every one before it in the test: next_message
 next_message() {
   local n
-  n=$(($(cat "$DISCORD_DIR/next") + 1))
-  echo "$n" >"$DISCORD_DIR/next"
+  n=$(($(cat "$DISCORD_STUB_DIR/next") + 1))
+  echo "$n" >"$DISCORD_STUB_DIR/next"
   echo $((1564000000000000000 + n * 4194304))
 }
 
-# Message <id> in #coordinator by author <author id>, saying <text>: message <id> <author> <text>
+# The stub Discord's file of message <id> in #coordinator: coordinator_message <id>
+coordinator_message() {
+  echo "$DISCORD_STUB_DIR/message-1562486564871995482-$1.json"
+}
+
+# Message <id> in #coordinator by author <author id>, saying <text>, on the stub Discord
+# (discord_stub): message <id> <author> <text>
 message() {
   jq -n --arg c 1562486564871995482 --arg id "$1" --arg a "$2" --arg text "$3" \
     '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' \
-    >"$DISCORD_DIR/1562486564871995482-$1.json"
+    >"$(coordinator_message "$1")"
 }
 
-# Daniel's answer <text> to ask <id>, sent in #coordinator now and logged as team-answer logs it,
-# or as team-answer --item <n> logs it when <n> is given; prints its message id:
+# Daniel's answer <text> to ask <id>, sent in #coordinator now and logged as team answer logs it,
+# or as team answer --item <n> logs it when <n> is given; prints its message id:
 # answer <id> <text> [<n>]
 answer() {
   local m
@@ -91,14 +77,14 @@ hash_of() {
   sha256sum "$1" | cut -d' ' -f1
 }
 
-# Log an ask about <script> as <id>, as team-ask --script logs it, and Daniel's answer in
+# Log an ask about <script> as <id>, as team ask --script logs it, and Daniel's answer in
 # Discord, <text> or yes: approve <id> <script> [<text>]
 approve() {
   asked_about "$1" run-it "$2"
   answer "$1" "${3:-yes}" >/dev/null
 }
 
-# Log the asked team-ask --script logs, its script <script> as given and its question a Discord
+# Log the asked team ask --script logs, its script <script> as given and its question a Discord
 # message sent now: asked_about <id> <text> <script>
 asked_about() {
   jq -nc --arg ts "$(date -u +%FT%TZ)" --arg id "$1" --arg text "$2" --arg script "$3" --arg sha256 "$(hash_of "$3")" \
@@ -114,13 +100,13 @@ asked_at() {
 # The refusal of a reply with no line that starts with yes to ask <id>, Discord message <m>:
 # no_yes <id> <m>
 no_yes() {
-  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, has no line that starts with yes, and the script runs only on a reply with a line that starts with the word yes, in any case, after an optional list marker (1., 2), - or *) and this task's id, no other (T7, T7: or T7,); ask again with team-ask T7 $1 --file <question> --script <path>"
+  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, has no line that starts with yes, and the script runs only on a reply with a line that starts with the word yes, in any case, after an optional list marker (1., 2), - or *) and this task's id, no other (T7, T7: or T7,); ask again with team ask T7 $1 --file <question> --script <path>"
 }
 
 # The refusal of a reply by number <n> whose parts numbered <n> do not all say yes to ask <id>,
 # Discord message <m>: no_item_yes <id> <m> <n>
 no_item_yes() {
-  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, answers item $3 with no yes, and the script runs only on a reply whose every part numbered $3 starts with the word yes, in any case, after an optional task id, this task's alone; ask again with team-ask T7 $1 --file <question> --script <path>"
+  echo "T7's ask $1, at $(asked_at "$1"), runs nothing: Daniel's latest answer, Discord message $2, answers item $3 with no yes, and the script runs only on a reply whose every part numbered $3 starts with the word yes, in any case, after an optional task id, this task's alone; ask again with team ask T7 $1 --file <question> --script <path>"
 }
 
 # The ledger's events of T7 after the opened, without ts, one per line.
@@ -128,16 +114,22 @@ events() {
   jq -c 'select(.event != "opened") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
+# The ledger's lines but the re-check's (word-voided, word-deferred and word-confirmed), which a
+# test teamd starting again appends for a word an earlier step deleted or edited.
+logged() {
+  jq -c 'select(.event | IN("word-voided", "word-deferred", "word-confirmed") | not)' "$TEAM_HOME/ledger.jsonl"
+}
+
 # Refuses with <output>, after <before> when given, running nothing and logging nothing:
 # refuses <output> <id> [<before>]
 refuses() {
   local before
-  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  before=$(logged)
   run_bin -1 team-run-approved T7 "$2"
   assert_equal "$output" "${3:-}team-run-approved: $1"
   [[ ! -e $MARK ]]
   [[ ! -e $RUNS/$2.log && ! -e $RUNS/$2.started ]]
-  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  assert_equal "$(logged)" "$before"
 }
 
 @test "--help prints the header" {
@@ -206,7 +198,7 @@ SCRIPT
   refuses "T7 never asked fix" fix
   run_bin -0 team-log T7 asked id=plain text=no-script
   run_bin -0 team-log T7 answered id=plain answer=yes
-  refuses "T7's ask plain, at $(jq -r 'select(.event == "asked") | .ts' "$TEAM_HOME/ledger.jsonl"), names no script: an approved script is asked with team-ask T7 plain --file <question> --script <path>" plain
+  refuses "T7's ask plain, at $(jq -r 'select(.event == "asked") | .ts' "$TEAM_HOME/ledger.jsonl"), names no script: an approved script is asked with team ask T7 plain --file <question> --script <path>" plain
   # An answer to an earlier ask of the same id answers nothing asked since.
   approve fix "$WT/scripts/fix.sh"
   asked_about fix again "$WT/scripts/fix.sh"
@@ -416,41 +408,39 @@ ran"
   run_bin -0 team-log T7 answered id=fix answer=yes
   local answered
   answered=$(jq -r 'select(.event == "answered") | .ts' "$TEAM_HOME/ledger.jsonl")
-  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team-answer T7 fix <message id> to log" fix
+  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team answer T7 fix <message id> to log" fix
   # A yes in Discord before it is superseded by it too.
   approve fix "$WT/scripts/fix.sh"
   run_bin -0 team-log T7 answered id=fix answer=yes
   answered=$(jq -r 'select(.event == "answered") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
-  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team-answer T7 fix <message id> to log" fix
+  refuses "T7's ask fix, at $(asked_at fix), runs nothing on its latest answered, at $answered, which names no Discord message, as one logged for an answer given at the terminal: Daniel runs the script themselves, or answers in Discord for team answer T7 fix <message id> to log" fix
 }
 
 @test "refused with nothing run: an answer Discord does not have, not Daniel's, edited, or sent before the question" {
-  local m prefix
+  local m
   # Discord has no such message.
   asked_about gone run-it "$WT/scripts/fix.sh"
   m=$(answer gone yes)
-  rm "$DISCORD_DIR/1562486564871995482-$m.json"
-  refuses "T7's ask gone, at $(asked_at gone), runs nothing on Daniel's latest answer: Discord message $m cannot be fetched from #coordinator 1562486564871995482: curl: (22) The requested URL returned error: 404" gone
-  # Someone not in allowFrom wrote it.
+  rm "$(coordinator_message "$m")"
+  refuses "T7's ask gone, at $(asked_at gone), runs nothing on Daniel's latest answer: message $m is not in the task's conversation or #coordinator" gone
+  # Someone who is not Daniel wrote it.
   asked_about other run-it "$WT/scripts/fix.sh"
   m=$(answer other yes)
   message "$m" 999 yes
-  refuses "T7's ask other, at $(asked_at other), runs nothing on Daniel's latest answer: Discord message $m is by daniel (999), who is not in allowFrom of ~/.claude/channels/discord/access.json" other
+  refuses "T7's ask other, at $(asked_at other), runs nothing on Daniel's latest answer: message $m is not Daniel's: its author is daniel (999)" other
   # It was edited after it was sent.
   asked_about edited run-it "$WT/scripts/fix.sh"
   m=$(answer edited yes)
-  jq '. + {edited_timestamp: "2026-11-01T10:05:00.000000+00:00"}' "$DISCORD_DIR/1562486564871995482-$m.json" >"$DISCORD_DIR/m"
-  mv "$DISCORD_DIR/m" "$DISCORD_DIR/1562486564871995482-$m.json"
-  refuses "T7's ask edited, at $(asked_at edited), runs nothing on Daniel's latest answer: Discord message $m was edited at 2026-11-01T10:05:00.000000+00:00, so its text may not be what Daniel first sent: ask them to send the answer again as a new message" edited
+  jq '. + {edited_timestamp: "2026-11-01T10:05:00.000000+00:00"}' "$(coordinator_message "$m")" >"$DISCORD_STUB_DIR/m"
+  mv "$DISCORD_STUB_DIR/m" "$(coordinator_message "$m")"
+  refuses "T7's ask edited, at $(asked_at edited), runs nothing on Daniel's latest answer: message $m was edited, so it is not the text Daniel sent; ask for the word again in a new message" edited
   # It was sent before the question, so it answers an earlier one.
   m=$(next_message)
   message "$m" 757 yes
   asked_about early run-it "$WT/scripts/fix.sh"
   jq -nc --arg m "$m" '{ts: "2026-11-01T10:00:00Z", task: "T7", event: "answered", id: "early", answer: "yes", message: $m}' >>"$TEAM_HOME/ledger.jsonl"
-  prefix="T7's ask early, at $(asked_at early), runs nothing on Daniel's latest answer: Discord message $m was sent at"
   run_bin -1 team-run-approved T7 early
-  assert_contains "$output" "team-run-approved: $prefix"
-  assert_contains "$output" ", before T7's question early (Discord message $((m + 4194304))), so it is not Daniel's answer to it"
+  assert_equal "$output" "team-run-approved: T7's ask early, at $(asked_at early), runs nothing on Daniel's latest answer: message $m was sent before message $((m + 4194304))"
   [[ ! -e $MARK ]]
 }
 

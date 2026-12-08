@@ -706,6 +706,8 @@ prod_write_tools=(insert-many update-many delete-many create-index drop-index)
 # passes every check
 ops_setup() {
   local clone
+  # The stub Discord team-worker reads Daniel's request from, through team word read's door.
+  discord_stub
   registry "$(printf '%s\n' '[proj.pool]' 'provider = "git"' 'slots = []')"
   clone=$(make_repo proj)
   wt=$HOME/wt/proj-1
@@ -782,7 +784,7 @@ oplog_lines() {
   request=$(ops_request "$OPS_COORDINATOR")
   run_bin -0 team-load-check --role ops --worktree "$wt" --request "$request" --toolkit prod-read
   # team-worker launched it on Daniel's message, read back from #coordinator, and recorded it.
-  assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$OPS_COORDINATOR/messages/${request##*/}"
+  assert_equal "$(message_reads)" "$OPS_COORDINATOR ${request##*/}"
   assert_equal "$(cut -d ' ' -f 1,3 "$HOME/.local/state/agent-team/ops-requests")" "${request##*/} 6f93fe38"
   assert_contains "$(last_prompt)" "on Daniel's request $request."
   assert_contains "$output" "load check: Daniel, a 1Password prompt is coming on the PC: approve it"
@@ -869,7 +871,7 @@ oplog_lines() {
   run_bin -1 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read --toolkit prod-write
   assert_contains "$output" "team-worker: toolkit 'prod-write' is not one of proj's toolkits in projects.toml (prod-read): a new toolkit for a project takes Daniel's yes, then its name in that project's toolkits line in projects.toml"
   assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "--bg")')" ""
-  assert_equal "$(stub_calls curl)" ""
+  assert_equal "$(message_reads)" ""
 }
 
 @test "an ops session with a stray tool, a shell or a readable /proc fails, and is still ended" {

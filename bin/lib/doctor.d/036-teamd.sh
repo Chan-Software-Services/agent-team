@@ -8,7 +8,10 @@
 #               fails when the service is not installed, not active, runs a binary other than it
 #               (by the file's device and inode, never start times), or its installed unit has no
 #               watchdog (watchdog_seconds 0; null, where the service manager keeps none,
-#               passes), or when its status cannot be read,
+#               passes), or when its status cannot be read; then it fails when the user
+#               service agent-team-door-discord, from the same status's door_discord, is not
+#               installed, not active or runs a binary other than target/release/door-discord
+#               as it is now, or when the status names no door_discord; each with
 #               the fix `<code checkout>/target/release/teamd service ensure`; it passes
 #               otherwise. It never builds, and TEAM_TEAMD does not change it. No line without
 #               a rust-toolchain.toml, as the toolchain's own line.
@@ -30,10 +33,17 @@ if [[ -f $teamd_code/rust-toolchain.toml ]]; then
       elif .binary_current == false then "runs a binary other than target/release/teamd as it is now (pid \(.main_pid // "?") since \(.since // "?"))"
       elif .watchdog_seconds == 0 then "has no watchdog, so a teamd whose heartbeat stalls is never restarted"
       else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_why="is unknown: teamd service status --json printed no status"
+    teamd_door_why=$(jq -er '.door_discord | if . == null then "is unknown: teamd service status --json printed no door_discord"
+      elif .installed != true then "is not installed"
+      elif .active != true then "is not active"
+      elif .binary_current == false then "runs a binary other than target/release/door-discord as it is now (pid \(.main_pid // "?") since \(.since // "?"))"
+      else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_door_why="is unknown: teamd service status --json printed no door_discord"
     if [[ -n $teamd_why ]]; then
       report teamd FAIL "the user service agent-team-teamd $teamd_why" "$teamd_ensure"
+    elif [[ -n $teamd_door_why ]]; then
+      report teamd FAIL "the user service agent-team-door-discord $teamd_door_why" "$teamd_ensure"
     else
-      report teamd PASS "$teamd_fresh, and agent-team-teamd is active and runs it"
+      report teamd PASS "$teamd_fresh, and agent-team-teamd and agent-team-door-discord are active and run their binaries"
     fi
   fi
 fi

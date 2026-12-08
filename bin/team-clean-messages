@@ -30,7 +30,7 @@
 # git -C <worktree> push --force-with-lease=<branch>:<old head> origin <branch> (the lease is
 # origin's head of the branch: the old head, an older one while commits are unpushed, empty while
 # origin has none), the one line of a script, which it says on stderr the coordinator writes to a
-# file in the team home's tasks/T<n>/, puts to Daniel with team-ask --script and runs on their yes
+# file in the team home's tasks/T<n>/, puts to Daniel with team ask --script and runs on their yes
 # with team-run-approved, since its settings deny a force push. With nothing to clean it says so
 # and exits 0.
 # When the project's no-mistakes remote holds the branch, the gate's next run would refuse the old
@@ -331,7 +331,7 @@ ledger_append "$(jq -cn --arg task "$task" --arg project "$project" --arg branch
     ((removed == 1)) && removed="1 line" || removed="$removed lines"
     echo "  $(describe "$sha") ($removed removed)"
   done
-  echo "team-clean-messages: $branch moved from ${old_head:0:7} to ${new_head:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/$task/, put it to Daniel with team-ask $task <id> --file <question> --script <file>, and on their yes run it with team-run-approved $task <id>:"
+  echo "team-clean-messages: $branch moved from ${old_head:0:7} to ${new_head:0:7}; nothing is pushed. The push, on stdout, is the one line of a script: write it to a file in the team home's tasks/$task/, put it to Daniel with team ask $task <id> --file <question> --script <file>, and on their yes run it with team-run-approved $task <id>:"
 } >&2
 echo "$push"
 

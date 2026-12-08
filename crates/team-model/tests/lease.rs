@@ -1391,3 +1391,45 @@ fn a_cannot_decide_reason_is_a_refusal_with_its_class() {
         }
     }
 }
+
+fn input(fixture: &Fixture) -> FenceInput<'_> {
+    FenceInput {
+        machine: fixture.machine,
+        homeless: fixture.homeless,
+        state_dir: Path::new(STATE),
+        fenced: fixture.fenced.as_ref(),
+        offline: fixture.offline.as_ref(),
+        record: &fixture.record,
+        probe: &fixture.probe,
+        now: fixture.now,
+        utc_offset: 3600,
+    }
+}
+
+#[test]
+fn lease_refusal_refuses_a_fenced_machine_or_one_that_lost_the_lease_and_passes_the_rest() {
+    let words = |fixture: &Fixture| {
+        input(fixture)
+            .lease_refusal(POSTS)
+            .map(|reason| Error::refused(reason).to_string())
+    };
+    assert_eq!(words(&holding()), None);
+    assert_eq!(words(&lost()), Some(lost_words(POSTS)));
+    assert_eq!(words(&fenced()), Some(fenced_words(POSTS)));
+    assert_eq!(words(&probe_checked(600)), None);
+    let unread = Fixture {
+        probe: Reading::Unreadable,
+        ..holding()
+    };
+    assert_eq!(words(&unread), None);
+    let homeless_fenced = Fixture {
+        homeless: Some("no team home"),
+        ..fenced()
+    };
+    assert_eq!(words(&homeless_fenced), Some(fenced_words(POSTS)));
+    let homeless = Fixture {
+        homeless: Some("no team home"),
+        ..lost()
+    };
+    assert_eq!(words(&homeless), None);
+}

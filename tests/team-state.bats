@@ -920,7 +920,7 @@ EOF
 
 @test "parks lists the standing parks with their ids and causes, a typed one's own and an old one's legacy_cause, in the JSON and on the line" {
   open_task
-  # An old line, with no cause, and typed lines as team-log and team-ask log them.
+  # An old line, with no cause, and typed lines as team-log and team-ask logged them.
   event T14 blocked '{reason: "Bash(git push) denied by a deny rule"}'
   ledger_line '{ts: "2026-10-22T02:10:00Z", task: "T14", event: "paused", reason: "stowed, handoff written", cause: "stow",
     role: "builder", session: "59709d99"}'

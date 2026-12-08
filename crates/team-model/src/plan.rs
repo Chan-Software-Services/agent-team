@@ -3,6 +3,7 @@ use serde_json::Value;
 
 use crate::canonical::RepoMoves;
 use crate::lifecycle::{get, named, or_null, same};
+use crate::word::{self, WordInput, WordState};
 
 named! {
     PlanState {
@@ -113,6 +114,9 @@ pub struct PlanApproval {
     pub parallel: Value,
     pub ts: Value,
     pub legacy: bool,
+    pub word: Option<WordState>,
+    #[serde(skip)]
+    pub word_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,6 +171,10 @@ impl Plan {
         let Value::String(kind) = get(event, "event") else {
             return None;
         };
+        if let Some(input) = word_input(kind) {
+            self.word_step(event, input);
+            return None;
+        }
         let event_kind = PlanEvent::from_name(kind)?;
         let row = transition(self.state, event_kind)?;
         let ts = get(event, "ts").clone();
@@ -174,6 +182,16 @@ impl Plan {
             PlanEvent::Approved => {
                 let plan = get(event, "plan");
                 let legacy = plan.is_null();
+                let message = or_null(get(event, "message"));
+                let word_id =
+                    (!legacy && get(event, "by") == &Value::from("Daniel") && !message.is_null())
+                        .then(|| {
+                            format!(
+                                "plan-approved/{}/{}",
+                                text_of(get(event, "task")),
+                                text_of(door_id(&message))
+                            )
+                        });
                 let approval = PlanApproval {
                     state: PlanState::Approved,
                     by: if legacy {
@@ -182,12 +200,14 @@ impl Plan {
                         get(event, "by").clone()
                     },
                     ask: or_null(get(event, "ask")),
-                    message: or_null(get(event, "message")),
+                    message,
                     plan: or_null(plan),
                     scope: or_null(get(event, "scope")),
                     parallel: or_null(get(event, "parallel")),
                     ts: ts.clone(),
                     legacy,
+                    word: word_id.as_ref().map(|_| WordState::Logged),
+                    word_id,
                 };
                 let same_plan = self
                     .versions
@@ -235,11 +255,28 @@ impl Plan {
                     parallel: Value::Null,
                     ts,
                     legacy: false,
+                    word: None,
+                    word_id: None,
                 });
             }
         }
         self.state = row.to;
         Some(row)
+    }
+
+    fn word_step(&mut self, event: &Value, input: WordInput) {
+        let Some(approval) = self.approval.as_mut() else {
+            return;
+        };
+        let (Some(state), Some(id)) = (approval.word, approval.word_id.as_deref()) else {
+            return;
+        };
+        if get(event, "word") != &Value::from(id) {
+            return;
+        }
+        if let Some(Ok(to)) = word::transition(Some(state), input) {
+            approval.word = Some(to);
+        }
     }
 
     #[must_use]
@@ -252,5 +289,32 @@ impl Plan {
         self.versions
             .last()
             .filter(|latest| latest.state == VersionState::Approved)
+    }
+}
+
+fn word_input(kind: &str) -> Option<WordInput> {
+    match kind {
+        "word-voided" => Some(WordInput::Void),
+        "word-deferred" => Some(WordInput::Defer),
+        "word-confirmed" => Some(WordInput::Confirm),
+        _ => None,
+    }
+}
+
+fn door_id(reference: &Value) -> &Value {
+    match reference {
+        Value::Object(fields) => fields.get("id").unwrap_or(&Value::Null),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            reference
+        }
+    }
+}
+
+fn text_of(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) | Value::Array(_) => {
+            value.to_string()
+        }
     }
 }

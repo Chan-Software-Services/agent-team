@@ -444,3 +444,287 @@ pub enum CallLimit {
     Gate,
     CiWait,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DoorJobKind {
+    ReadSource,
+    Post,
+    Edit,
+    Retract,
+    ConversationOpen,
+    ConversationArchive,
+}
+
+impl DoorJobKind {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            DoorJobKind::ReadSource => "read-source",
+            DoorJobKind::Post => "post",
+            DoorJobKind::Edit => "edit",
+            DoorJobKind::Retract => "retract",
+            DoorJobKind::ConversationOpen => "conversation-open",
+            DoorJobKind::ConversationArchive => "conversation-archive",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DoorJob {
+    pub id: String,
+    pub kind: DoorJobKind,
+    pub deadline: String,
+    #[serde(flatten)]
+    pub fields: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct DoorJobResult(pub serde_json::Map<String, serde_json::Value>);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DoorResultAnswer {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PostTo {
+    Task,
+    Interview,
+    Coordinator,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PostRequest {
+    pub to: PostTo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attach: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retract: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PostAnswer {
+    pub post: String,
+    pub messages: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retracted: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AskRequest {
+    pub task: String,
+    pub id: String,
+    pub file: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tickets: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attach: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PushDue {
+    pub tasks: Vec<String>,
+    pub kinds: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AskAnswer {
+    pub task: String,
+    pub id: String,
+    pub question: Vec<String>,
+    pub ping: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AnswerAskRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u32>,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AnswerAskAnswer {
+    pub task: String,
+    pub id: String,
+    pub text: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReadWordRequest {
+    pub message: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WordMessage {
+    pub id: String,
+    pub content: String,
+    pub created: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReadWordAnswer {
+    pub place: String,
+    pub channel: String,
+    pub who: String,
+    pub message: WordMessage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LogWordRequest {
+    pub line: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LogWordAnswer {
+    pub word: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConversationKind {
+    Task,
+    Interview,
+    Topic,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationOpenRequest {
+    pub kind: ConversationKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationOpenAnswer {
+    pub conversation: String,
+    pub opened: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationArchiveRequest {
+    pub conversation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationArchiveAnswer {
+    pub already: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EventsQuery {
+    #[serde(default)]
+    pub after: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "event", rename_all = "lowercase")]
+pub enum StreamFrame {
+    Ledger { id: u64, data: serde_json::Value },
+    Job { data: DoorJob },
+}
+
+impl StreamFrame {
+    #[must_use]
+    pub fn to_sse(&self) -> String {
+        match self {
+            StreamFrame::Ledger { id, data } => {
+                format!("event: ledger\nid: {id}\ndata: {data}\n\n")
+            }
+            StreamFrame::Job { data } => format!(
+                "event: job\ndata: {}\n\n",
+                serde_json::Value::from(data.clone())
+            ),
+        }
+    }
+
+    pub fn from_sse(block: &str) -> Option<Result<StreamFrame, String>> {
+        let mut event = None;
+        let mut id = None;
+        let mut data: Option<String> = None;
+        for line in block.lines() {
+            if line.starts_with(':') {
+                continue;
+            }
+            let (field, value) = line.split_once(':').unwrap_or((line, ""));
+            let value = value.strip_prefix(' ').unwrap_or(value);
+            match field {
+                "event" => event = Some(value.to_owned()),
+                "id" => id = Some(value.to_owned()),
+                "data" => {
+                    data = Some(match data {
+                        Some(before) => format!("{before}\n{value}"),
+                        None => value.to_owned(),
+                    });
+                }
+                _ => {}
+            }
+        }
+        let event = event?;
+        Some(frame(&event, id.as_deref(), data.as_deref().unwrap_or("")))
+    }
+}
+
+fn frame(event: &str, id: Option<&str>, data: &str) -> Result<StreamFrame, String> {
+    match event {
+        "ledger" => {
+            let id = id
+                .and_then(|id| id.parse::<u64>().ok())
+                .ok_or_else(|| format!("a ledger frame's id {id:?} is not a line number"))?;
+            let data = serde_json::from_str(data)
+                .map_err(|cause| format!("ledger frame {id}'s data is not JSON: {cause}"))?;
+            Ok(StreamFrame::Ledger { id, data })
+        }
+        "job" => serde_json::from_str(data)
+            .map(|data| StreamFrame::Job { data })
+            .map_err(|cause| format!("a job frame's data is not a door job: {cause}")),
+        other => Err(format!("the stream sent an unknown event {other:?}")),
+    }
+}
+
+impl From<DoorJob> for serde_json::Value {
+    fn from(job: DoorJob) -> serde_json::Value {
+        let mut object = serde_json::Map::new();
+        object.insert("id".to_owned(), serde_json::Value::from(job.id));
+        object.insert("kind".to_owned(), serde_json::Value::from(job.kind.name()));
+        for (key, value) in job.fields {
+            object.entry(key).or_insert(value);
+        }
+        object.insert("deadline".to_owned(), serde_json::Value::from(job.deadline));
+        serde_json::Value::Object(object)
+    }
+}

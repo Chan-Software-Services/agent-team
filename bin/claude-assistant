@@ -2,7 +2,7 @@
 # Start the assistant: the long-lived session Daniel talks to in #assistant on Discord, beside the
 # coordinator, which keeps the tasks, the workers, the ledger and the merges.
 #
-# It hears only #assistant (ASSISTANT_CHANNEL in bin/lib/team.sh) and the threads under it,
+# It hears only #assistant (the assistant line of bin/lib/discord-channels) and the threads under it,
 # through a Discord state directory of its own, ~/.claude/channels/discord-assistant/ (mode 700),
 # which its settings name to the Discord plugin as DISCORD_STATE_DIR, with DISCORD_ACCESS_MODE
 # static, so the access file is pinned at boot and no pairing or /discord:access edit changes it.
@@ -129,7 +129,7 @@ launch_lock assistant
 launch_singleton assistant
 launch_unlocked lease_gate "an assistant"
 [[ -n $ASSISTANT_CHANNEL ]] ||
-  die "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use ASSISTANT_CHANNEL in bin/lib/team.sh"
+  die "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty), so the assistant would hear nothing: unset it to use the assistant line of bin/lib/discord-channels"
 
 # The coordinator's Discord state, whose token the assistant's links to and whose ids it hears.
 discord=$HOME/.claude/channels/discord

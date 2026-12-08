@@ -4,8 +4,10 @@
 #
 # setup gives the sandbox the project proj (owner/proj, base dev, squash, required check test),
 # Daniel (user 757) in allowFrom, PR #5 green on the head $head (green_pr) with Daniel's word in
-# message 1562661774950400000 in T14's thread 1563 (approved_by), the stub gh and Discord
-# (stub_gh, stub_discord, inbox_discord) answering from $GH_DIR and $DISCORD_DIR, and T14 open
+# message 1562661774950400000 in T14's thread 1563 on the stub Discord (approved_by), the stub gh
+# (stub_gh) answering from $GH_DIR, the bot-token Discord calls' curl stub (stub_discord,
+# inbox_discord), the stub Discord (discord_stub) that team post's door posts to and team word read
+# reads from, and T14 open
 # with its thread, its pr event and its merge-approved (open_task). Each helper below says what it
 # sets or checks.
 # shellcheck shell=bash
@@ -28,15 +30,14 @@ toolkits = []
 provider = "git"
 slots = ["slots/proj/1", "slots/proj/2"]
 TOML
-  # The content scanner's values files, so team-merge's posts get past the scan (team-post).
+  # The content scanner's values files, so team-merge's posts get past the scan (team post).
   scan_values_empty
-  echo '{"dmPolicy": "allowlist", "allowFrom": ["757"], "groups": {}, "pending": {}}' \
-    >"$HOME/.claude/channels/discord/access.json"
+  discord_stub
   head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
   merge=9f8e7d6c5b4a39281706f5e4d3c2b1a098765432
-  gh_dir=$BATS_TEST_TMPDIR/gh discord=$BATS_TEST_TMPDIR/discord
-  mkdir -p "$gh_dir" "$discord"
-  export GH_DIR=$gh_dir DISCORD_DIR=$discord MERGE_SHA=$merge
+  gh_dir=$BATS_TEST_TMPDIR/gh
+  mkdir -p "$gh_dir"
+  export GH_DIR=$gh_dir MERGE_SHA=$merge
   green_pr
   approved_by 757
   stub_gh
@@ -156,67 +157,58 @@ esac
 EOF
 }
 
-# The fake Discord API: GET channels/<c>/messages/<m> answers $DISCORD_DIR/<c>-<m>.json, a
-# missing one fails as curl -f does on a 404. A POST to channels/<c>/messages (team-post's) is
-# kept as a line {channel, content, merged} in $DISCORD_DIR/posts, merged counting the ledger's
-# merged events when it came, and answered with a new id, or fails with a 500 when
-# $DISCORD_DIR/refuse lists the channel. The headers curl read from stdin are kept.
-# team-inbox's calls go to the fake Discord of helpers/inbox.
+# The fake Discord API of the bot-token calls: team-inbox's go to the fake Discord of helpers/inbox,
+# and any other fails as curl -f does on a 404. team post's go through the door to the stub Discord
+# (posted says what it took), as team word read's reads do.
 stub_discord() {
   stub_script curl <<'EOF'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
-cat >>"$DISCORD_DIR/stdin"
-url=${*: -1} args=("$@")
-if [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages$ && " $* " == *" -X POST "* ]]; then
-  channel=${BASH_REMATCH[1]}
-  for ((i = 0; i < ${#args[@]} - 1; i++)); do
-    case ${args[i]} in
-      -d) body=${args[i + 1]} ;;
-      -D) headers=${args[i + 1]} ;;
-    esac
-  done
-  if grep -qx "$channel" "$DISCORD_DIR/refuse" 2>/dev/null; then
-    echo "HTTP/1.1 500 Internal Server Error" >"$headers"
-    echo "curl: (22) The requested URL returned error: 500" >&2
-    exit 22
-  fi
-  merged=$(grep -c '"event":"merged"' "$TEAM_HOME/ledger.jsonl" || true)
-  jq -c --arg c "$channel" --argjson merged "$merged" '{channel: $c, content, merged: $merged}' <<<"$body" >>"$DISCORD_DIR/posts"
-  echo "HTTP/1.1 200 OK" >"$headers"
-  echo "{\"id\": \"$((1571000000000000000 + $(wc -l <"$DISCORD_DIR/posts")))\"}"
-elif [[ $url =~ ^https://discord\.com/api/v10/channels/([0-9]+)/messages/([0-9]+)$ &&
-  -f $DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json ]]; then
-  cat "$DISCORD_DIR/${BASH_REMATCH[1]}-${BASH_REMATCH[2]}.json"
-else
-  echo "curl: (22) The requested URL returned error: 404" >&2
-  exit 22
-fi
+echo "curl: (22) The requested URL returned error: 404" >&2
+exit 22
 EOF
 }
 
-# The reads of a message by id, team-inbox's calls left out.
+# The stub Discord's reads of a message by id (message_reads).
 reads() {
-  stub_calls curl | jq -c 'select(.[-1] | test("/messages/[0-9]+$")) | select(index("-X") | not)'
+  message_reads
 }
 
-# What team-post sent, one "<channel> <content as JSON>" per line.
+# What the stub Discord holds of team post, one {channel, content} per message the bot posted, in
+# order: Daniel's words a test wrote there are left out.
+posted() {
+  local files=("$DISCORD_STUB_DIR"/message-*.json)
+  [[ -f ${files[0]} ]] || return 0
+  jq -sc 'map(select(.author.bot == true)) | sort_by(.id | tonumber)[] | {channel: .channel_id, content}' "${files[@]}"
+}
+
+# What team post sent, one "<channel> <content as JSON>" per line.
 posts() {
-  jq -r '"\(.channel) \(.content | @json)"' "$discord/posts" 2>/dev/null || true
+  posted | jq -r '"\(.channel) \(.content | @json)"'
+}
+
+# Whether each post's claim came after the ledger's one merged event, never before it.
+posted_after_merged() {
+  jq -sr 'to_entries | (map(select(.value.event == "merged")) | map(.key)) as $merged
+    | map(select(.value.event == "effect-claimed" and .value.effect == "door-post") | .key) as $posts
+    | if ($merged | length) == 1 and ($posts | length) > 0 and all($posts[]; . > $merged[0])
+      then "after" else "merged \($merged) posts \($posts)" end' "$TEAM_HOME/ledger.jsonl"
 }
 
 # Undo a merge for the test's next run: the merged event, the posts and gh's calls gone, PR #5
 # open and green again.
 merge_again() {
   jq -c 'select(.event != "merged")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
-  rm -f "$discord/posts" "$STUB_CALLS/gh.log"
+  rm -f "$STUB_CALLS/gh.log"
+  grep -lZ '"bot": *true' "$DISCORD_STUB_DIR"/message-*.json 2>/dev/null | xargs -0r rm -f
   green_pr
 }
 
-# Message 1562661774950400000 in the task's thread (or the channel given), written by the user id given.
+# Message 1562661774950400000 on the stub Discord, which team-merge reads back through team word
+# read, in the task's thread (or the channel given), written by the user id given.
 approved_by() {
-  rm -f "$discord"/*-1562661774950400000.json
+  rm -f "$DISCORD_STUB_DIR"/message-*-1562661774950400000.json
   jq -n --arg author "$1" --arg channel "${2:-1563}" '{id: "1562661774950400000", channel_id: $channel,
-    content: "merge it", author: {id: $author, username: "daniel"}}' >"$discord/${2:-1563}-1562661774950400000.json"
+    content: "merge it", author: {id: $author, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-${2:-1563}-1562661774950400000.json"
 }
 
 # Run team-merge expecting a refusal: exit 1, stderr naming every reason given, gh pr merge never
@@ -513,7 +505,7 @@ passed() {
 
 # The line a refusal on the default word ends with.
 ask_per_head() {
-  echo "(Daniel's default word does not hold: ask them for the per-head word on the head ${head:0:7} with team-ask, naming https://github.com/owner/proj/pull/5)"
+  echo "(Daniel's default word does not hold: ask them for the per-head word on the head ${head:0:7} with team ask, naming https://github.com/owner/proj/pull/5)"
 }
 
 # The post after a default merge on the plan <on> ("the coordinator approved at <ts>", or for

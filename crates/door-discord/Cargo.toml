@@ -1,0 +1,39 @@
+[package]
+name = "door-discord"
+version = "0.1.0"
+description = "The agent team's Discord door: it takes its jobs from teamd's event stream and does each against Discord's REST API"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "door-discord"
+path = "src/main.rs"
+
+[dependencies]
+team-api = { path = "../team-api", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+jiff.workspace = true
+tokio.workspace = true
+hyper.workspace = true
+hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
+http-body-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+hyper-rustls.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+
+[dev-dependencies]
+teamd = { path = "../teamd", version = "0.1.0" }
+team-core = { path = "../team-core", version = "0.1.0" }
+team-model = { path = "../team-model", version = "0.1.0" }
+team-platform = { path = "../team-platform", version = "0.1.0", features = ["contract-suite"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

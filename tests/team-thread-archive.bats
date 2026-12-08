@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # team-thread archive: the pass that archives the team's Discord threads whose work is done, under
 # bin/lib/threads.sh's rule (waiting.json names nothing of the thread, and its last message is a
-# day old), on a fake Discord (helpers/discord-threads). Each test writes waiting.json after the
+# day old), on a fake Discord (helpers/discord-threads), whose stub Discord archives what the door
+# is asked to. Each test writes waiting.json after the
 # ledger, as team-inbox does, since one older than the ledger or a list archives nothing.
 
 load helpers/common
@@ -33,6 +34,11 @@ task_threads() {
     old) event "$1" closed '{"archive": [], "returned": [], "kept": []}' ;;
     open) ;;
   esac
+}
+
+# The stub Discord's archive calls, one path per line: patches
+patches() {
+  [[ ! -e $DISCORD_DIR/calls.jsonl ]] || jq -r 'select(.method == "PATCH") | .path' "$DISCORD_DIR/calls.jsonl"
 }
 
 # The assistant's topic <id>, closed with team-assistant thread --close: topic_closed <id>
@@ -107,7 +113,7 @@ keeps 1563000000000001001 T10's thread: item 2 of waiting.md waits on Daniel in 
 keeps 1563000000000001002 T10's interview thread: item 2 of waiting.md waits on Daniel in it
 would archive 1 thread, keeps 3"
   assert_equal "$(archived_threads)" ""
-  assert_equal "$(stub_calls curl | grep -c PATCH)" "0"
+  assert_equal "$(patches)" ""
 
   waiting '[]'
   run_bin -0 team-thread archive --all
@@ -127,19 +133,20 @@ archived 1563000000000001002 T10's interview thread: T10 · agent-team · Old"
   run_bin -1 team-thread archive
   assert_equal "$(archived_threads)" 1563000000000000701
   assert_equal "$(leftovers)" ""
-  # TERM, HUP or INT while Discord archives a thread: the pass ends by the signal.
+  # TERM, HUP or INT while the door archives a thread: the pass ends by the signal.
   rm "$DISCORD_DIR/refuse-1563000000000000702"
-  mv "$STUB_FIXTURES/curl.sh" "$STUB_FIXTURES/curl-discord.sh"
   {
-    echo 'if [[ " $* " == *" PATCH "* ]]; then'
+    echo '#!/usr/bin/env bash'
+    echo 'if [[ "$1 $2" == "conversation archive" ]]; then'
     stalled "$BATS_TEST_TMPDIR/archiving"
     echo '  exit 0'
     echo 'fi'
-    echo 'source "$STUB_FIXTURES/curl-discord.sh"'
-  } | stub_script curl
+    printf 'exec %q "$@"\n' "$REPO_ROOT/tests/helpers/team-for-tests"
+  } >"$BATS_TEST_TMPDIR/team-stalled"
+  chmod +x "$BATS_TEST_TMPDIR/team-stalled"
   for sig in TERM:143 HUP:129 INT:130; do
     rm -f "$BATS_TEST_TMPDIR/archiving"
-    signalled "${sig%:*}" "$BATS_TEST_TMPDIR/archiving" "$REPO_ROOT/bin/team-thread" archive
+    TEAM_CLI=$BATS_TEST_TMPDIR/team-stalled signalled "${sig%:*}" "$BATS_TEST_TMPDIR/archiving" "$REPO_ROOT/bin/team-thread" archive
     assert_equal "$status:$(leftovers)" "${sig#*:}:"
   done
 }
@@ -194,8 +201,10 @@ archived 1563000000000001002 T10's interview thread: T10 · agent-team · Old"
   touch "$DISCORD_DIR/refuse-1563000000000000701" "$DISCORD_DIR/limit-1563000000000000801"
   run_bin -1 --separate-stderr team-thread archive
   assert_equal "$output" "archived 1563000000000000801 T8's thread: T8 · agent-team · Done"
-  assert_equal "$stderr" "team-thread: could not archive 1563000000000000701 T7's thread: curl: (22) The requested URL returned error: 403"
-  assert_equal "$(stub_calls curl | grep -c '"PATCH"')" "3"
+  assert_equal "$stderr" "team-thread: could not archive 1563000000000000701 T7's thread: door-discord could not do the archive of conversation 1563000000000000701: Discord refused PATCH channels/1563000000000000701 (403 Forbidden): Missing Permissions"
+  assert_equal "$(patches)" "channels/1563000000000000701
+channels/1563000000000000801
+channels/1563000000000000801"
 }
 
 @test "a Discord that cannot be read archives nothing, saying why" {
