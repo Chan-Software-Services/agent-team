@@ -61,6 +61,7 @@
 # Then it prints "team-ci-run: waiting on <run url> (<event>, <found|started>) of <short sha>" and
 # becomes team-ci-wait --run <run url> <sha>, whose output and exit code are its own from there:
 # the jobs named, a failure classed as the branch's own or as infrastructure with the rerun to run,
+# an end at the first look a job fails as the branch's own while others still run, naming those,
 # and a deadline of 90 minutes. So it always ends.
 # Exit 0 the run of <sha> passed, 1 it did not, or there is no run to wait on (refused, origin not
 # at <sha>, a dispatch that failed or ran another head), 2 a malformed command line, 75 try again
