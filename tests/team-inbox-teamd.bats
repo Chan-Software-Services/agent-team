@@ -140,3 +140,70 @@ withdrawal T4 2026-10-01T11:00:00Z"
   assert_equal "$(grep -Fx -e asked -e answered -e pr -e review -e merged -e closed -e walk -e merge-default-withdrawn -e word-voided <<<"$kinds" | LC_ALL=C sort | tr '\n' ' ')" \
     "answered asked closed merge-default-withdrawn merged pr review walk word-voided "
 }
+
+@test "team inbox writes waiting.md as team-inbox wrote it, numbering inbox-rules' items in its rank order, and writes no waiting.json" {
+  keep_guild
+  every_rule
+  run_bin -0 team-inbox
+  cp "$TEAM_HOME/waiting.md" "$BATS_TEST_TMPDIR/team-inbox.md"
+  rm "$TEAM_HOME/waiting.json" "$TEAM_HOME/waiting.md"
+  run_bin -0 --separate-stderr team inbox
+  assert_equal "$output" "wrote waiting.md: 8 items"
+  assert_equal "$stderr" ""
+  assert_equal "$(cat "$TEAM_HOME/waiting.md")" "$(cat "$BATS_TEST_TMPDIR/team-inbox.md")"
+  [[ ! -e $TEAM_HOME/waiting.json ]]
+  run_bin -0 --separate-stderr team inbox --lines
+  assert_equal "$output" "$(cat "$BATS_TEST_TMPDIR/team-inbox.md")"
+  assert_equal "$(grep -c '^- \*\*' <<<"$output")" 8
+  assert_equal "$(grep -Fx -- "$RANKED" <<<"$output")" "$RANKED"
+  # Each derived item is a request teamd opened, and every listed item took its number once.
+  assert_equal "$(jq -r 'select(.event == "item-opened") | .rule' "$TEAM_HOME/ledger.jsonl" | sort | tr '\n' ' ')" \
+    "interview merge-ready topic walk walk "
+  assert_equal "$(jq -r 'select(.event == "item-numbered") | .number' "$TEAM_HOME/ledger.jsonl" | tr '\n' ' ')" \
+    "1 2 3 4 5 6 7 8 "
+}
+
+@test "team inbox --item names an item as team-inbox --item did, and refuses a number no item holds" {
+  every_rule
+  run_bin -0 team inbox --item 1
+  assert_equal "$output" "pr T4 https://github.com/owner/proj/pull/4"
+  run_bin -0 team inbox --item 5
+  assert_equal "$output" "interview T9 9999"
+  run_bin -0 team inbox --item 8
+  assert_equal "$output" "interview T12 1212"
+  run_bin -1 --separate-stderr team inbox --item 9
+  assert_equal "$output" ""
+  assert_equal "$stderr" "no item 9 waits; the list holds 1, 2, 3, 4, 5, 6, 7 and 8"
+}
+
+@test "team inbox --json prints teamd's answer: each item with its number, line and name, the withdrawals, and the ranking line" {
+  every_rule
+  run_bin -0 --separate-stderr team inbox --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '.items[0] | [.number, .rule, .item, .name, .line]' <<<"$output")" \
+    '[1,"merge-ready","request/pr/https://github.com/owner/proj/pull/4","pr T4 https://github.com/owner/proj/pull/4","- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)"]'
+  assert_equal "$(jq -r '.ranking' <<<"$output")" "$RANKED"
+  assert_equal "$(jq -r '.withdrawals[].line' <<<"$output")" \
+    "-# Default merge word withdrawn for project proj since message 1564100000000000001 in <#1562486564871995482>"
+  assert_equal "$(jq -c '[.owes, .as_of, .failure]' <<<"$output")" '[[],null,null]'
+}
+
+@test "team inbox --adopt numbers each listed item as the left waiting.json did and deletes it, and a rerun with no file does nothing" {
+  every_rule
+  run_bin -0 team-inbox
+  jq '(.items[] | select(.key | startswith("pr ")) | .n) = 12' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
+  mv "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
+  rm "$TEAM_HOME/waiting.md"
+  run_bin -0 --separate-stderr team inbox --adopt
+  assert_equal "${lines[0]}" "adopted 12 for request/pr/https://github.com/owner/proj/pull/4"
+  assert_equal "$(grep -c '^adopted ' <<<"$output")" 8
+  assert_equal "${lines[8]}" "wrote waiting.md: 8 items"
+  [[ ! -e $TEAM_HOME/waiting.json ]]
+  grep -qF -- "- **12** T4 Four: ready to merge" "$TEAM_HOME/waiting.md"
+  run_bin -0 team inbox --item 12
+  assert_equal "$output" "pr T4 https://github.com/owner/proj/pull/4"
+  lines_before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 team inbox --adopt
+  assert_equal "$output" "no waiting.json is left to adopt"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$lines_before"
+}

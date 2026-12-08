@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The team every test runs, as TEAM_CLI (tests/helpers/common.bash's sandbox): the run's prebuilt
 # binary, TEAM_CLI_FOR_TESTS, run with the arguments given. For team status, team lease, team
-# sessions, team report, team post, team ask, team answer, team word and team conversation, which
+# sessions, team report, team post, team ask, team answer, team word, team conversation and team
+# inbox, which
 # ask the running teamd serve of TEAM_HOME, it first starts the test's own service when none serves
 # that home, as teamd-for-tests does for an append, and runs with the test's stubs off PATH
 # (tests/helpers/teamd-start.bash says how); for team post, team ask, team answer, team word and
@@ -14,7 +15,7 @@
 set -euo pipefail
 
 team=${TEAM_CLI_FOR_TESTS:?team-for-tests: TEAM_CLI_FOR_TESTS names no team}
-if [[ ${1:-} != @(status|lease|sessions|report|post|ask|answer|word|conversation) ]]; then
+if [[ ${1:-} != @(status|lease|sessions|report|post|ask|answer|word|conversation|inbox) ]]; then
   exec "$team" "$@"
 fi
 for word in "$@"; do

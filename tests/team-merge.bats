@@ -899,6 +899,33 @@ team-merge: the heartbeat moved into teamd"
   [[ ! -e $HOME/.fake-systemd/agent-team-heartbeat.timer.active ]]
 }
 
+@test "a merge from phase 3 on, with a waiting.json left in the team home, adopts its numbers into teamd's inbox once" {
+  merging_the_code
+  rm "$code/bin/team-inbox"
+  jq -nc '{schema: "team-waiting/1", items: [], withdrawn: [], owed: [], posted: null}' >"$TEAM_HOME/waiting.json"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: door-discord installed and started as agent-team-door-discord
+team-merge: the inbox adopted waiting.json's numbers"
+  [[ ! -e $TEAM_HOME/waiting.json && -e $TEAM_HOME/waiting.md ]]
+  # Once: no waiting.json is left, so the next merge adopts nothing.
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  [[ $stderr != *adopt* ]]
+}
+
+@test "a merge before phase 3 leaves a waiting.json to team-inbox, and an adopt that fails is said with the command to run" {
+  merging_the_code
+  jq -nc '{schema: "team-waiting/1", items: [], withdrawn: [], owed: [], posted: null}' >"$TEAM_HOME/waiting.json"
+  run_bin -0 --separate-stderr team-merge T14
+  [[ $stderr != *adopt* && -e $TEAM_HOME/waiting.json ]]
+  rm "$code/bin/team-inbox"
+  jq -nc '{schema: "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: the inbox did not adopt waiting.json's numbers: waiting.json cannot be read: its schema is not team-waiting/1; run team inbox --adopt"
+  [[ -e $TEAM_HOME/waiting.json ]]
+}
+
 @test "a cutover that fails is said with its reason and the command to run, and the merge exits 0" {
   merging_the_code
   local units=$HOME/.config/systemd/user
