@@ -34,6 +34,8 @@ section() {
 # their "Compact instructions" sections alone (118 and 261 bytes), and the planner's and the
 # reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is denied"
 # section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
+# The reviewer's then came down to its size when its "Fetch afresh" gave way to the review
+# briefs' line on the heads they fetched.
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit and which no cap here holds.
 ROLE_CAPS="assistant 8190
@@ -41,7 +43,7 @@ assistant-read 4476
 builder 3882
 ops 5735
 planner 3267
-reviewer 4566
+reviewer 4542
 topic 5858"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
