@@ -329,15 +329,19 @@ Daniel wants to design the release checklist: what it checks, when it runs, wher
     --about "$about" --project proj release-checklist "The release checklist"
   assert_equal "$(events launch | wc -l)" "1"
   # A list that is no array, an object, a list of no JSON and a claude that fails each refuse the
-  # rerun, and no session is started.
+  # rerun, and no session is started. Only team-topic's own read, agents --json --all, meets them:
+  # teamd's agents --json, which tells who opens the thread, still reads the list.
   for answer in '{}' 'not json' fail; do
-    if [[ $answer == fail ]]; then
-      stub_script claude <<'STUB'
-if [[ $1 == agents ]]; then echo "claude: no" >&2; exit 1; fi
+    echo "$answer" >"$STUB_FIXTURES/agents-all"
+    stub_script claude <<'STUB'
+if [[ $* == "agents --json --all" ]]; then
+  answer=$(<"$STUB_FIXTURES/agents-all")
+  [[ $answer != fail ]] || { echo "claude: no" >&2; exit 1; }
+  echo "$answer"
+  exit 0
+fi
+if [[ $1 == agents ]]; then cat "$STUB_FIXTURES/agents.json"; exit 0; fi
 STUB
-    else
-      echo "$answer" >"$STUB_FIXTURES/agents.json"
-    fi
     AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-topic open --task T1 --daniel "$daniel" --channel "$ASKED_IN" \
       --about "$about" --project proj release-checklist "The release checklist"
     assert_contains "$stderr" "team-topic: cannot read the session list (claude agents --json --all)"
