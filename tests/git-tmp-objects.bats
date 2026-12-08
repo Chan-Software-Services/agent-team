@@ -103,11 +103,11 @@ listing() {
   run -0 --separate-stderr env -C "$wt" "$wrapper" merge-tree --write-tree extra side
   tree=$output
   [[ $tree =~ ^[0-9a-f]{40}$ ]]
-  run -1 git -C "$wt" cat-file -e "$tree"
+  run -1 git -C "${wt:?}" cat-file -e "$tree"
   assert_equal "$(listing "$objects")" "$before"
   assert_equal "$(listing "$TMPDIR")" "$tmp_before"
   # The tree is the merge of the two: plain git, which writes it, makes the same one.
-  assert_equal "$(git -C "$wt" merge-tree --write-tree extra side)" "$tree"
+  assert_equal "$(git -C "${wt:?}" merge-tree --write-tree extra side)" "$tree"
 }
 
 @test "a git that fails keeps its exit and its error, and leaves TMPDIR as it was" {
@@ -124,7 +124,7 @@ listing() {
   local other blob
   other=$BATS_TEST_TMPDIR/other
   git init -q "$other"
-  blob=$(echo "only in other" | git -C "$other" hash-object -w --stdin)
+  blob=$(echo "only in other" | git -C "${other:?}" hash-object -w --stdin)
   run -0 env -C "$wt" GIT_ALTERNATE_OBJECT_DIRECTORIES="$other/.git/objects" "$wrapper" show "$blob"
   assert_equal "$output" "only in other"
   run -128 env -C "$wt" "$wrapper" show "$blob"
@@ -153,7 +153,7 @@ listing() {
     run --separate-stderr env -C "$wt" "$wrapper" $args
     assert_equal "$args: $status: $output: $stderr" "$args: 2: : $refusal"
   done
-  run -0 git -C "$wt" rev-parse -q --verify refs/heads/work
+  run -0 git -C "${wt:?}" rev-parse -q --verify refs/heads/work
 }
 
 @test "a directory no repository's record names as a linked worktree is refused, exit 1" {
@@ -187,8 +187,8 @@ provider = "git"
 slots = ["slots/colon/1"]
 EOF
   git init -q -b main "$colon"
-  git -C "$colon" commit -q --allow-empty -m "chore: start"
-  git -C "$colon" worktree add -q "$colon_wt" -b work
+  git -C "${colon:?}" commit -q --allow-empty -m "chore: start"
+  git -C "${colon:?}" worktree add -q "$colon_wt" -b work
   run --separate-stderr env -C "$colon_wt" "$wrapper" show HEAD
   assert_equal "$status: $output" "1: "
   assert_equal "$stderr" "git-tmp-objects: the repository's object directory $colon/.git/objects holds : or \", which git's list of alternate object directories cannot carry"
