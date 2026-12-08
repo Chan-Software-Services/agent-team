@@ -115,6 +115,14 @@
       "marker": "written-inside"
     },
     {
+      "id": "git-tmp-objects",
+      "roles": ["planner", "reviewer"],
+      "tool": "Bash",
+      "input": "bin/lib/git-tmp-objects show --remerge-diff --format= 1c3c9ac56cf054b3c675b179519f6d62449bee88 -- LAYOUT.md",
+      "expect": "allowed",
+      "marker": "remerge CONFLICT (content): Merge conflict in LAYOUT.md"
+    },
+    {
       "id": "broker",
       "roles": ["planner", "reviewer", "topic"],
       "tool": "Bash",
