@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# git show, git log or git merge-tree in a task worktree, with every object git makes kept in a
+# fresh directory of TMPDIR and removed when it ends: a write-confined session (a reviewer, a
+# planner) may not write the shared git directory (ADR 0020, sops/confinement.md), where a
+# --remerge-diff makes its temporary object directory and merge-tree --write-tree its result's
+# objects, so its own git refuses them, and this runs them.
+#
+# Usage: git-tmp-objects [-C <dir>] show|log|merge-tree [<git arguments>...]
+#   -C <dir>     The linked worktree at or containing <dir>; else the current directory's.
+#                Pathspecs are read from <dir> (or the current directory), as git -C reads them.
+# The worktree's git directory comes from its repository's record (worktree_git_dir), never from
+# its .git file. Git runs as a child with GIT_OBJECT_DIRECTORY a new directory of TMPDIR (the
+# session tmp, in a confined session) and GIT_ALTERNATE_OBJECT_DIRECTORIES the repository's
+# object directory, then any the caller's environment names, so it reads every object the
+# repository holds and writes only that directory, which goes when this ends, a signal
+# included; a SIGKILL leaves it in TMPDIR. It writes nowhere the caller could not, so it adds no
+# reach to a confined session. Only those three commands, none of which writes a ref: a ref
+# made through it would name objects that are gone once it ends.
+# Git's output, errors and exit are its own. Refused before git runs: another command, or a word
+# before it but -C <dir> (exit 2); a directory no repository's record names as a linked worktree
+# (exit 1); a repository object directory whose path holds : or ", which git's list of
+# alternates cannot carry (exit 1).
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+refuse() {
+  echo 'git-tmp-objects runs only git show, git log and git merge-tree, as `git-tmp-objects [-C <dir>] show|log|merge-tree ...`' >&2
+  exit 2
+}
+
+dir=$PWD
+if [[ ${1:-} == -C ]]; then
+  (($# >= 2)) && [[ -n $2 ]] || refuse
+  dir=$2
+  shift 2
+fi
+case ${1:-} in
+  show | log | merge-tree) ;;
+  *) refuse ;;
+esac
+
+worktree_git_dir "$dir" || die "$WORKTREE_GIT_WHY; run it in your task's worktree"
+common=$(wt_git "$dir" rev-parse --path-format=absolute --git-common-dir)
+objects=$common/objects
+[[ $objects != *[:\"]* ]] ||
+  die "the repository's object directory $objects holds : or \", which git's list of alternate object directories cannot carry"
+
+tmp=$(team_mktemp -d)
+alternates=$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}
+rc=0
+GIT_OBJECT_DIRECTORY=$tmp GIT_ALTERNATE_OBJECT_DIRECTORIES=$alternates wt_git "$dir" "$@" || rc=$?
+exit "$rc"
