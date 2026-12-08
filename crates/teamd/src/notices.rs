@@ -13,8 +13,8 @@ use team_api::wire::{
 use team_core::door::JobKind;
 use team_core::effects::{self, Claim, Settle};
 use team_core::items::notices::{
-    self, Action, Do, Judging, Notice, State, Wanted, closed_line, effect_key, ended_line,
-    opened_line, reminded_line, surfaced_line,
+    self, Action, Do, Judging, Notice, State, Wanted, closed_line, digest_line, effect_key,
+    ended_line, opened_line, reminded_line, surfaced_line,
 };
 use team_core::{door_post, fence};
 use team_model::effect::{EffectKey, EffectState};
@@ -23,7 +23,7 @@ use team_model::ids::{DoorRef, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
 use team_model::lease::{LocalLease, RECORD, Time};
 use team_model::word::WordState;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
 use crate::api::Shared;
 use crate::asks::push_due;
@@ -70,6 +70,7 @@ pub async fn judge(
 }
 
 pub async fn list(shared: Arc<Shared>) -> Result<NoticeListAnswer, Error> {
+    drop(JUDGING.lock().await);
     let notices = shared.snapshot.borrow().notices.standing().to_vec();
     Ok(NoticeListAnswer {
         notices: notices.iter().map(shown).collect(),
@@ -147,6 +148,11 @@ async fn run(
         plan.closed
             .iter()
             .map(|closed| closed_line(&closed.notice.id, closed.why, &now).to_string()),
+    );
+    lines.extend(
+        plan.retexted
+            .iter()
+            .map(|notice| digest_line(notice, &now).to_string()),
     );
     let mut push = None;
     if !lines.is_empty() {
@@ -746,7 +752,16 @@ fn finish_left(shared: &Shared, left: &Left) {
     );
 }
 
-pub async fn move_and_own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
+#[must_use]
+pub fn hold() -> Option<MutexGuard<'static, ()>> {
+    JUDGING.try_lock().ok()
+}
+
+pub async fn move_and_own(
+    shared: Arc<Shared>,
+    interrupted: Vec<Claim>,
+    held: Option<MutexGuard<'static, ()>>,
+) {
     let mover = Arc::clone(&shared);
     let left = tokio::task::spawn_blocking(move || plan_left(&mover))
         .await
@@ -775,5 +790,6 @@ pub async fn move_and_own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
             }
         }
     }
+    drop(held);
     own(shared, interrupted).await;
 }

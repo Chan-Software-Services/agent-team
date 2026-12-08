@@ -199,6 +199,7 @@ async fn listen(
     let owning = tokio::spawn(teamd::notices::move_and_own(
         Arc::clone(&shared),
         interrupted,
+        teamd::notices::hold(),
     ));
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());

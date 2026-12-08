@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use team_model::effect::{EffectKey, Effects};
 use team_model::error::{Error, Reason};
-use team_model::event::{Event, EventKind, ItemOpened};
+use team_model::event::{Event, EventKind, ItemOpened, ItemSurfacedPlace};
 use team_model::ids::{DoorRef, ItemId, ItemKind, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_id, notice_source};
 use team_model::lease::Time;
@@ -106,6 +106,7 @@ pub struct Plan {
     pub actions: Vec<Action>,
     pub closed: Vec<Closed>,
     pub opened: Vec<ItemId>,
+    pub retexted: Vec<Notice>,
 }
 
 pub const POST_KEY: &str = "post";
@@ -129,7 +130,13 @@ impl Notices {
         if let EventKind::ItemOpened(opened) = &event.kind {
             self.opened(opened, at);
         } else if let EventKind::ItemSurfaced(surfaced) = &event.kind {
-            if let Some(notice) = self.get_mut(&surfaced.item) {
+            if let Some(notice) = self.get_mut(&surfaced.item)
+                && surfaced.place == ItemSurfacedPlace::Digest
+            {
+                if let Some(text) = &surfaced.text {
+                    notice.text.clone_from(text);
+                }
+            } else if let Some(notice) = self.get_mut(&surfaced.item) {
                 notice.state = State::Posted;
                 notice.posted = Some(at.to_owned());
                 notice.message = surfaced.messages.first().cloned();
@@ -380,6 +387,19 @@ pub fn plan(
     plan.actions.extend(ends);
     if row.post == NoticePost::Digest {
         plan.actions.clear();
+        for notice in &mut plan.notices {
+            let was = held.iter().find(|old| old.id == notice.id);
+            let wanted = judging
+                .wanted
+                .iter()
+                .find(|wanted| notice.source == source && wanted.key == notice.key);
+            if let (Some(was), Some(wanted)) = (was, wanted)
+                && was.text != wanted.text
+            {
+                notice.text.clone_from(&wanted.text);
+                plan.retexted.push(notice.clone());
+            }
+        }
     }
     Ok(plan)
 }
@@ -476,6 +496,12 @@ pub fn surfaced_line(notice: &Notice, messages: &[DoorRef], posted: &str, at: &s
         fields.insert("text".to_owned(), json!(posted));
     }
     line
+}
+
+#[must_use]
+pub fn digest_line(notice: &Notice, at: &str) -> Value {
+    json!({"ts": at, "task": TaskId::team().as_str(), "event": "item-surfaced",
+        "item": notice.id.as_str(), "place": "digest", "messages": [], "text": notice.text})
 }
 
 #[must_use]

@@ -205,6 +205,15 @@ draft_views() {
   for view in team team-sweep team-uptime team-quota team-queue; do
     ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/$view"
   done
+  # team answers team notice list --digest --json from team-notices.json, no notices without one,
+  # and team inbox --lines from its reply.
+  stub_script team <<'SH'
+if [[ $1 == notice ]]; then
+  if [[ -f $STUB_FIXTURES/team-notices.json ]]; then print_file "$STUB_FIXTURES/team-notices.json"; else echo '{"notices": []}'; fi
+  exit 0
+fi
+print_file "$STUB_FIXTURES/team.out"
+SH
   stub_reply team $'**Waiting on you**\nNothing waits on you.'
   stub_reply team-sweep '[]'
   stub_reply team-uptime '{"schema": "team-uptime/1", "line": "Production: all 2 checks up, last checked 05:55"}'
@@ -304,7 +313,8 @@ Production: all 2 checks up, last checked 05:55
 - T20 Cache design <#2020>: session none, last message 3 h ago
 - T21 Toolkits <#2121>: session live, last message unknown"
   # Each source was asked as the spec says, and each topic's thread once.
-  assert_equal "$(stub_calls team)" '["inbox","--lines"]'
+  assert_equal "$(stub_calls team | sort)" '["inbox","--lines"]
+["notice","list","--digest","--json"]'
   assert_equal "$(stub_calls team-sweep)" '["--json"]'
   assert_equal "$(stub_calls team-uptime)" '["status","--json"]'
   assert_equal "$(stub_calls team-quota)" '["status","--json"]'
@@ -394,17 +404,13 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
   draft_views
   local state=$HOME/.local/state/agent-team
   mkdir -p "$state/janitor"
-  # Two digest-source notices, oldest first, and one of a source that pings, which is not listed.
-  jq -n '{schema: "team-notices/1", written: "2026-11-24T22:00:00Z", upgraded: ["health", "offline", "login-refused", "uptime"],
-    notices: {
-      "tmp": {source: "tmp", key: "tmp", state: "open", since: null, text: "/tmp on home-pc is 52% full (8.3 GiB of 16.0 GiB), past 50%.",
-        holding: null, opened: "2026-11-24T20:00:00Z", tried: null, posted: null, message: null, reminded: null},
-      "quota/seven_day/70/2026-11-30T01:00:00Z": {source: "quota", key: "seven_day/70/2026-11-30T01:00:00Z", state: "open", since: null,
-        text: "Claude usage: the week is at 71%, past 70%; it resets Mon 09:00.",
-        holding: null, opened: "2026-11-24T18:00:00Z", tried: null, posted: null, message: null, reminded: null},
-      "health/step-sweep": {source: "health", key: "step-sweep", state: "posted", since: null, text: "the sweep fails",
-        holding: null, opened: "2026-11-24T19:00:00Z", tried: null, posted: "2026-11-24T19:00:00Z", message: "1", reminded: null}}}' \
-    >"$state/notices.json"
+  # The digest sources' notices, as team notice list --digest --json gives them, oldest first.
+  jq -n '{notices: [
+      {id: "notice/quota/seven_day/70/2026-11-30T01:00:00Z", source: "quota", key: "seven_day/70/2026-11-30T01:00:00Z",
+        state: "open", text: "Claude usage: the week is at 71%, past 70%; it resets Mon 09:00.", opened: "2026-11-24T18:00:00Z", digest: true},
+      {id: "notice/tmp", source: "tmp", key: "tmp", state: "open",
+        text: "/tmp on home-pc is 52% full (8.3 GiB of 16.0 GiB), past 50%.", opened: "2026-11-24T20:00:00Z", digest: true}]}' \
+    >"$STUB_FIXTURES/team-notices.json"
   # The day's janitor report, by this machine's date at now, and an older day's, which is not read.
   printf '%s\n' "# Docker on home-pc, $(date -d "@$TEAM_DIGEST_NOW" +%F)" "" "## Alerts" "" \
     "- disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB" \
@@ -428,14 +434,13 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
 - Resources: Daniel set the team to auto full at Tue 17:00
 - Resources: auto lowered the team to minor at Tue 21:00: other programs use 16.0 GiB of 32.0 GiB
 - Resources: auto raised the team to full at Wed 05:10: other programs use 8.0 GiB of 32.0 GiB"
-  # A notice record that cannot be read is its unread line, and the rest still shows.
-  echo 'not json' >"$state/notices.json"
+  # Notices teamd cannot list are their unread line, and the rest still shows.
+  echo 'not json' >"$STUB_FIXTURES/team-notices.json"
   run_bin -0 --separate-stderr team-digest draft
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '/^\*\*Usage and warnings\*\*$/,/^$/p' <<<"$output" | sed -n 2,4p)" "- Week: 38% left, resets Mon 09:00
--# Usage and warnings unread: ~/.local/state/agent-team/notices.json is not a team-notices/1 record
+-# Usage and warnings unread: team notice list printed no notices
 - Docker: disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB"
-  [[ $(cat "$state/notices.json") == "not json" ]]
 }
 
 @test "a source that fails is its section's unread line, and the draft still prints" {
@@ -443,7 +448,14 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
   opened 2026-11-24T13:00:00Z T20 "Cache design" topic
   event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
   mkdir -p "$TEAM_HOME/tasks/queued"
-  stub_script team <<<'echo "team inbox: a planner session edits nothing in Discord" >&2; exit 1'
+  stub_script team <<'SH'
+if [[ $1 == notice ]]; then
+  echo "team notice list: teamd does not answer" >&2
+else
+  echo "team inbox: a planner session edits nothing in Discord" >&2
+fi
+exit 1
+SH
   stub_script team-sweep <<<'echo "team-sweep: cannot read the live session list" >&2; exit 1'
   stub_script team-uptime <<SH
 echo "team-uptime: something first" >&2
@@ -470,6 +482,7 @@ SH
 
 **Usage and warnings**
 -# Usage and warnings unread: team-quota status printed no team-quota/1 object
+-# Usage and warnings unread: teamd does not answer
 
 **Topics**
 - T20 Cache design <#2020>: session unknown, last message unknown"

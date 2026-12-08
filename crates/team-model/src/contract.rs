@@ -1990,13 +1990,19 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant or the inbox); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; text, a notice's post as it went out, when it is not item-opened's text; written by teamd alone, from step 4",
+            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant, the inbox, or the posted digest, for a notice of a digest source, whose line carries no messages and whose text is what the digest lists from then on); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; text, a notice's post as it went out, or the digest's text, when it is not item-opened's text; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
             (
                 "place",
-                FieldType::OneOf(&["conversation", "coordinator", "assistant", "inbox"]),
+                FieldType::OneOf(&[
+                    "conversation",
+                    "coordinator",
+                    "assistant",
+                    "inbox",
+                    "digest",
+                ]),
             ),
             ("messages", FieldType::Array),
         ],

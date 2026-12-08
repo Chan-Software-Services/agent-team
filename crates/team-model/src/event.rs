@@ -391,6 +391,7 @@ one_of! {
         Coordinator = "coordinator",
         Assistant = "assistant",
         Inbox = "inbox",
+        Digest = "digest",
     },
     ItemClosedReason {
         Answered = "answered",

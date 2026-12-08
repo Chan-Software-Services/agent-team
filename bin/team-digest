@@ -47,8 +47,8 @@
 #   team-uptime status --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
 #     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
-#     quota reading yet"; then each open notice of a digest source (quota, github and tmp, which
-#     the heartbeat keeps in notices.json and never posts), oldest first, "- <its text>"; each
+#     quota reading yet"; then each notice of a digest source (quota, github and tmp, which teamd
+#     keeps and never posts), as team notice list --digest prints it, oldest first; each
 #     alert of this machine's janitor report of the day at now, janitor/<local date>.md, "- Docker:
 #     <kind>: <alert>"; and each level.jsonl change of the period, "- Resources: auto lowered (or
 #     raised) the team to <level> at <ddd HH:MM>: <reason>" or "- Resources: <by> set the team to
@@ -316,30 +316,29 @@ week_line() {
   fi
 }
 
-# The lines of Usage and warnings after the week's, as one JSON array: each open notice of a digest
-# source (bin/lib/notice.jq's notice_sources), oldest first, "- <its text>", or the notice record's
-# unread line; each alert of this machine's janitor report of the day at now, "- Docker: <alert>";
-# and each level.jsonl change of the period after <since>, oldest first, its time in the zone:
-# warnings <since>
+# The lines of Usage and warnings after the week's, as one JSON array: each notice of a digest
+# source teamd keeps (team notice list --digest --json, its view in the scratch directory), oldest
+# first, "- <its text>", or its unread line; each alert of this machine's janitor report of the day
+# at now, "- Docker: <alert>"; and each level.jsonl change of the period after <since>, oldest
+# first, its time in the zone: warnings <since>
 # shellcheck disable=SC2016 # jq's variables
 warnings() {
   local notices report levels=$TEAM_HOME/level.jsonl
-  # shellcheck source=bin/lib/notices.sh
-  source "$TEAM_LIB/notices.sh"
-  notices=$(notices_read 2>"$scratch/notices.err") ||
-    notices=$(error_view "$scratch/notices.err" "the notice record cannot be read")
+  if [[ $(<"$scratch/notices.rc") != 0 ]] ||
+    ! notices=$(jq -ce 'select(.notices | type == "array")' "$scratch/notices.out" 2>/dev/null); then
+    notices=$(error_view "$scratch/notices.err" "team notice list printed no notices" "team notice list: ")
+  fi
   report=$STATE_DIR/janitor/$(date -d "@$NOW" +%F).md
   [[ -f $report ]] || report=/dev/null
   [[ -f $levels ]] || levels=/dev/null
   awk '$0 == "## Alerts" { on = 1; next } /^## / { on = 0 } on && /^- /' "$report" >"$scratch/alerts"
   TZ=$ZONE LC_ALL=C jq -nc -L "$TEAM_LIB" --argjson notices "$notices" --rawfile alerts "$scratch/alerts" \
     --rawfile levels "$levels" --argjson since "$1" --argjson now "$NOW" '
-    include "notice"; include "capacity"; include "stack";
+    include "capacity"; include "stack";
     def at: .ts | strings | try fromdateiso8601 catch null;
     def shown: at | strflocaltime("%a %H:%M");
     (if $notices.error != null then ["-# Usage and warnings unread: \($notices.error)"]
-     else [$notices.notices // {} | .[] | select(notice_sources[.source].post == "digest")]
-       | sort_by(.opened) | map("- \(.text)") end)
+     else $notices.notices | map("- \(.text)") end)
     + ($alerts | split("\n") | map(select(. != "") | "- Docker: " + .[2:]))
     + ([$levels | split("\n")[] | fromjson? | objects | select(well_formed_level)]
        | [foreach .[] as $r ({level: "full"}; {before: .level, level: $r.level, r: $r}; .)]
@@ -394,6 +393,8 @@ compose() {
     view inbox team inbox --lines &
     pids+=("$!")
   fi
+  view notices team notice list --digest --json &
+  pids+=("$!")
   view sweep team-sweep --json &
   pids+=("$!")
   view uptime team-uptime status --json &

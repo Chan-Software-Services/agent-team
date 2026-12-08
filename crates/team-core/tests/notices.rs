@@ -670,3 +670,48 @@ fn a_dropped_key_closes_with_no_end_action_and_its_problem_opens_again_under_a_n
         vec![fresh]
     );
 }
+
+#[test]
+fn a_digest_notice_takes_each_judgings_text_through_an_item_surfaced_in_the_digest_and_stays_open()
+{
+    let held = vec![notice("tmp", "tmp", State::Open)];
+    let plan = judge(
+        "tmp",
+        &held,
+        &[wanted("tmp", "/tmp on m1 is 61% full")],
+        None,
+        None,
+    );
+    assert!(plan.actions.is_empty());
+    let retexted: Vec<(String, String)> = plan
+        .retexted
+        .iter()
+        .map(|notice| (notice.id.to_string(), notice.text.clone()))
+        .collect();
+    assert_eq!(
+        retexted,
+        [("notice/tmp".to_owned(), "/tmp on m1 is 61% full".to_owned())]
+    );
+    let again = judge(
+        "tmp",
+        &plan.notices,
+        &[wanted("tmp", "/tmp on m1 is 61% full")],
+        None,
+        None,
+    );
+    assert!(again.retexted.is_empty());
+
+    let line = notices::digest_line(&plan.retexted[0], "2026-12-09T10:05:00Z");
+    assert_eq!(
+        line,
+        json!({"ts": "2026-12-09T10:05:00Z", "task": "team", "event": "item-surfaced",
+            "item": "notice/tmp", "place": "digest", "messages": [],
+            "text": "/tmp on m1 is 61% full"})
+    );
+    let read = replayed(&[opened_line(&held[0]), line]);
+    let kept = read.first().expect("kept");
+    assert_eq!(
+        (kept.state, kept.text.as_str(), kept.posted.clone()),
+        (State::Open, "/tmp on m1 is 61% full", None)
+    );
+}
