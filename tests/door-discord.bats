@@ -100,6 +100,19 @@ door_log() {
     '{"method":"POST","path":"channels/1562486564871995482/messages","authorized":false,"body":{"content":"hi"}}'
 }
 
+@test "discord_stub waits for the stub Discord in a test whose sleep is a stub that fails at once" {
+  stub_command sleep
+  stub_script sleep <<'EOF'
+exit 99
+EOF
+  # The setup's own sleeps hashed the machine's; the stub is the one PATH finds from here.
+  hash -r
+  rm "$DISCORD_STUB_DIR/port"
+  unset TEAM_DISCORD_API
+  discord_stub
+  [[ $TEAM_DISCORD_API == "http://127.0.0.1:$(<"$DISCORD_STUB_DIR/port")/api/v10" ]]
+}
+
 @test "the stub Discord lives as long as the shell it is tied to, past any idle time, and exits with it" {
   local dir=$BATS_TEST_TMPDIR/tied owner stub tick
   mkdir -p "$dir"

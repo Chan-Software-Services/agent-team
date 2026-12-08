@@ -454,6 +454,12 @@ with_lifecycle_from() {
   teamd_test_stop
 }
 
+# pause <seconds>: wait that long with Bash's own read, never the sleep on PATH, so a helper's wait
+# holds in a test that stubs sleep.
+pause() {
+  read -rt "$1" <> <(:) || :
+}
+
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait at
 # most 5 seconds for it to let the lock go. Nothing when none serves the home.
@@ -465,7 +471,7 @@ teamd_test_stop() {
   kill -TERM "$pid" 2>/dev/null || return 0
   for ((tick = 0; tick < 100; tick++)); do
     flock -n "$instance" true && return 0
-    sleep 0.05
+    pause 0.05
   done
   echo "teamd_test_stop: the teamd serve of $TEAM_HOME (pid $pid) still serves 5 seconds after TERM" >&2
   return 1
@@ -843,7 +849,7 @@ discord_stub() {
   ) </dev/null >>"$BATS_TEST_TMPDIR/discord-stub.log" 2>&1 &
   for ((tick = 0; tick < 100; tick++)); do
     [[ ! -s $DISCORD_STUB_DIR/port ]] || { read -r port <"$DISCORD_STUB_DIR/port" && break; }
-    sleep 0.05
+    pause 0.05
   done
   [[ -n $port ]] || { echo "discord_stub: the stub Discord did not listen within 5 seconds" >&2 && return 1; }
   export TEAM_DISCORD_API=http://127.0.0.1:$port/api/v10
