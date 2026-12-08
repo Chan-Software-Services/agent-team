@@ -425,6 +425,9 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
                 task: owe.task.as_str().to_owned(),
                 line: inbox::owed_line(shown),
                 item: Some(owe.id.as_str().to_owned()),
+                by: Some(owe.list.name().to_owned()),
+                review: owe.review().map(str::to_owned),
+                listed: Some(owe.line()),
             })
             .collect(),
         withdrawals: plan
@@ -434,6 +437,9 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
                 task: candidate.task.clone(),
                 line: inbox::withdrawal_line(candidate),
                 item: None,
+                by: None,
+                review: None,
+                listed: None,
             })
             .collect(),
         ranking: inbox::RANKING.to_owned(),

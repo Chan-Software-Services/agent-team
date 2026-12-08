@@ -228,6 +228,14 @@ impl Owe {
     }
 
     #[must_use]
+    pub fn review(&self) -> Option<&str> {
+        match &self.end {
+            Some(End::Review(date)) => Some(date.as_str()),
+            Some(End::Until(_)) | None => None,
+        }
+    }
+
+    #[must_use]
     pub fn shown_task(&self) -> Option<&str> {
         (!self.task.is_team()).then(|| self.task.as_str())
     }

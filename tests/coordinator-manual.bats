@@ -36,7 +36,7 @@ section() {
 # section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit and which no cap here holds.
-ROLE_CAPS="assistant 8190
+ROLE_CAPS="assistant 8181
 assistant-read 4476
 builder 3882
 ops 5735
@@ -401,12 +401,13 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   grep -qF 'only in the hand-off forms and the stow reply' <<<"$(section assistant 'Talking to the coordinator')"
 }
 
-@test "the assistant's role keeps its asks and owed replies in its own list, pointing to team-current's help for each item's end" {
+@test "the assistant's role keeps its owed replies as owes and its promised steps in its own list, pointing to each help for an item's end" {
   local list
   list=$(section assistant 'Your list')
   grep -qF '`assistant/current.md`' <<<"$list"
-  grep -qF 'with `team-current add`: `ask` or `owe`, `next` for a step you promised on a trigger, `watch` for a command you left running' <<<"$list"
-  grep -qxF -- '- Before your first `team-current add`, read `team-current --help`: its kinds, its close conditions (`--until`) and its review dates, one of which each item takes.' <<<"$list"
+  grep -qxF -- '- Each reply or report you owe Daniel is a `team owe add` the turn you take it on; ask them questions in `#assistant`.' <<<"$list"
+  grep -qF '`team-current add` keeps `next` for a step promised on a trigger (their answer too), `watch` for a command left running' <<<"$list"
+  grep -qxF -- '- First read `team owe add --help=full` and `team-current --help`: the close conditions (`--until`) and review dates, one of which each takes.' <<<"$list"
   grep -qF 'renew a due one only with its reason' <<<"$list"
   # The grammar the role points to is in team-current's help: the kinds, each close condition,
   # both review dates and the renewal's reason.
@@ -414,7 +415,12 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   help=$("$REPO_ROOT/bin/team-current" --help)
   grep -qF 'team-current add <kind> <task or -> <text> --where <detail>' <<<"$help"
   grep -qF '(--until <condition> | --review | --review-by <YYYY-MM-DD>)' <<<"$help"
-  grep -qF 'a kind other than ask, owe, next or watch' <<<"$help"
+  grep -qF 'a kind other than next or watch' <<<"$help"
+  # team owe add's help holds the same grammar for an owe.
+  local owe_help
+  owe_help=$("$TEAM_CLI_FOR_TESTS" owe add --help=full)
+  grep -qF 'The close conditions: handoff H<n> answered, task T<n> opened|closed|merged' <<<"$owe_help"
+  grep -qF -- '--review is 3 days out, and --review-by a date from today to 7 days out' <<<"$owe_help"
   grep -qF -- '--review, 3 days out, or --review-by, at most 7' <<<"$help"
   grep -qF 'team-current renew <id> (--review | --review-by <YYYY-MM-DD>) --reason <text>' <<<"$help"
   local condition

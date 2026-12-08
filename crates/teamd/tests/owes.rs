@@ -239,6 +239,20 @@ fn an_owe_is_added_owed_in_the_inbox_renewed_and_doned_by_its_lists_session_alon
         "{}",
         inbox.text
     );
+    let review = added
+        .line
+        .split(" | ")
+        .nth(2)
+        .and_then(|end| end.strip_prefix("review "));
+    assert_eq!(
+        (
+            inbox.owes[0].by.as_deref(),
+            inbox.owes[0].review.as_deref(),
+            inbox.owes[0].listed.as_deref()
+        ),
+        (Some("coordinator"), review, Some(added.line.as_str()))
+    );
+    assert!(review.is_some(), "{}", added.line);
 
     let theirs = client
         .owe_done(&OweDoneRequest {
@@ -396,6 +410,15 @@ fn an_imported_ask_is_a_numbered_item_an_imported_owe_is_owed_and_a_rerun_moves_
             "-# Owed you: Assistant: the weekly digest".to_owned(),
             Some(owe.item.clone())
         )]
+    );
+    let owes = &inbox.owes[0];
+    assert_eq!(
+        (
+            owes.by.as_deref(),
+            owes.review.as_deref(),
+            owes.listed.as_deref()
+        ),
+        (Some("assistant"), None, Some(OWE.trim_start_matches("- ")))
     );
 
     let again = client

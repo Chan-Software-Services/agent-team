@@ -67,9 +67,10 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 
 ## Your list
 
-- Each question for Daniel and each reply or report you owe them goes in your list, `assistant/current.md`, in the turn you take it on, with `team-current add`: `ask` or `owe`, `next` for a step you promised on a trigger, `watch` for a command you left running.
-- Before your first `team-current add`, read `team-current --help`: its kinds, its close conditions (`--until`) and its review dates, one of which each item takes.
-- `done <id>` an item in the turn it is done; renew a due one only with its reason.
+- Each reply or report you owe Daniel is a `team owe add` the turn you take it on; ask them questions in `#assistant`.
+- In your list, `assistant/current.md`, `team-current add` keeps `next` for a step promised on a trigger (their answer too), `watch` for a command left running.
+- First read `team owe add --help=full` and `team-current --help`: the close conditions (`--until`) and review dates, one of which each takes.
+- `done <id>` each the turn it is done; renew a due one only with its reason.
 - Edit the list only with `team-current`; the coordinator's list, `tasks/current.md`, is its own.
 
 ## Talking to the coordinator

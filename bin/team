@@ -9,12 +9,13 @@
 #   team conversation open T<n> --name <name> [--interview | --topic]
 #   team conversation open --assistant --name <name> [--from <message id>]
 #   team conversation archive <id>
-#   team ask T<n> <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
+#   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
 #   team answer T<n> <id> <message id> [--channel <channel id>] | --item <n> <message id>
 #   team inbox [--lines | --item <n> | --json | --adopt]
 #   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
 #   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by <date>) [--list coordinator|assistant]
 #   team owe done <id> | renew <id> (--review | --review-by <date>) --reason <text>
+#   team owe import --list coordinator|assistant <line>, team-current reconcile --migrate-requests's move of one line
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
 #   team guard fence [--coordinator | --assistant]

@@ -2353,6 +2353,24 @@
             "string",
             "null"
           ]
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "review": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "listed": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
