@@ -212,7 +212,7 @@ Each word has its own validity rule:
 
 The reference to a word's source, opaque to the core, lives in its `Attestation`.
 The door of its kind re-reads the source when the word is first logged, at every merge until step 5 (T738 Q5), and after a lease take, not before every action.
-An edited or deleted source voids the word, every word, since an edit means the text is not the one Daniel sent (T738 Q4), and an unreachable door defers it, as an attention item with a priority, never voided and never passed unchecked (H259 r3).
+An edited or deleted source voids the word, every word, since an edit means the text is not the one Daniel sent (T738 Q4), and an unreachable door defers it with a `word-deferred` line, never voided and never passed unchecked, until a later read confirms or voids it (H259 r3).
 A withdrawal and a hold only narrow, so they are no words: they are logged at once, read back by no door, and a door that is down never delays stopping work.
 
 Action tiers are one table in `team-model`, of three tiers: free, approve each time, and banned even when approved.
