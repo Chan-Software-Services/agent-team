@@ -12,7 +12,7 @@ Take the first place that fits.
 1. **A script.**
    A step that always follows another, or a check, belongs in the script that runs first.
    The script then does it every time, and no session spends context on it.
-   The example: the manual once said to run `team-inbox` after `team-log`, and now `team-log` brings `waiting.md` up to date itself after an event that changes what waits on Daniel, so no one runs `team-inbox` after logging.
+   The example: the manual once said to run `team-inbox` after `team-log`, and now `teamd` brings `waiting.md` up to date itself after an event that changes what waits on Daniel, so no one runs anything after logging.
 2. **A coordinator skill.**
    A procedure run on a cue (a handoff, a stow, a retro, a status report) belongs in a skill under `plugins/coordinator-skills/skills/`.
    The manual names the skill and its cue, and the steps load only when the cue comes.

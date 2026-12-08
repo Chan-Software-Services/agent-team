@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # The inbox's candidates, what waits on Daniel by the ledger, as one JSON array on one line, in
-# team-inbox's rank order: each ask not settled (settles in bin/lib/ledger.jq), each PR ready to
+# the inbox's rank order: each ask not settled (settles in bin/lib/ledger.jq), each PR ready to
 # merge, each interview, topic and walk under way, then each standing withdrawal of the default
-# merge word. Each is {key, rule, item, task, text, link, since, unblocks, name}: key team-inbox's
+# merge word. Each is {key, rule, item, task, text, link, since, unblocks, name}: key the inbox's
 # ("ask T<n> <id> <asked's ts>", "pr <url>", "interview T<n> <thread>", "walk T<n> <start>",
 # "withdrawal T<n> <ts>"); rule ask, merge-ready, interview, topic, walk or withdrawal; item the
 # request's id (request/T<n>/<id>/<asked's ts>, request/pr/<url>,
 # request/interview|topic/T<n>/<thread>, request/walk/T<n>/<start>), null for a withdrawal; text
 # the line's words before its link; link what the line shows in <>, or null; since when it began;
-# unblocks {tasks, tickets, prs}, as team-inbox counts them, with team-tickets run once per task;
+# unblocks {tasks, tickets, prs}, as the inbox counts them, with team-tickets run once per task;
 # name the words team inbox --item prints for it, null for a withdrawal. inbox_candidates in
 # bin/lib/ledger.jq reads them from the ledger.
 # teamd runs it, with TEAM_HOME set and bounded at 60 seconds, after an append of a kind below, at
@@ -24,8 +24,8 @@
 #
 # Usage: inbox-rules
 # Reads the ledger, the registry when an open task awaits merge with its plan approved
-# (own_projects), team-tickets for each task with a candidate, and the guild team-inbox keeps for
-# #coordinator in ~/.local/state/agent-team/inbox.json; with no guild there, an ask links to its
+# (own_projects), team-tickets for each task with a candidate, and the guild for #coordinator in
+# ~/.local/state/agent-team/inbox.json, which team-inbox wrote and nothing writes now; with no guild there, an ask links to its
 # thread. Writes nothing but stdout, and on stderr one line for each part it counts without
 # (a registry it cannot read lists every PR ready to merge; a task whose tickets cannot be read
 # counts none).
@@ -58,7 +58,7 @@ while IFS= read -r task; do
   else
     echo "inbox-rules: counts no ready tickets for $task, since team-tickets failed: $(grep . "$scratch/tickets" | tail -n 1 || echo "it said nothing")" >&2
   fi
-done < <(ledger_jq 'ledger_events | inbox_items($own; []; {}) | [.items[].task] | unique[]' -nRr --argjson own "$own" "$ledger")
+done < <(ledger_jq 'ledger_events | inbox_items($own; {}) | [.items[].task] | unique[]' -nRr --argjson own "$own" "$ledger")
 
 ledger_jq 'ledger_events | inbox_candidates($own; $tickets; $guild | if . == "" then null else . end)' \
   -nRc --argjson own "$own" --argjson tickets "$tickets" --arg guild "$guild" "$ledger"

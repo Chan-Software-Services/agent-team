@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# team-timers' disk step: on the holder after the tmp step and before the inbox step, the real
+# team-timers' disk step: on the holder after the tmp step and before the threads step, the real
 # team-janitor disk, whose job part reads a fixture jobs tree under the sandbox's HOME ($JOBS,
 # never the machine's ~/.claude/jobs) and whose Go part trims a fixture Go build cache of the
 # test's own ($GC, TEAM_GO_CACHE, absent until go_cache makes it), never the machine's. The
@@ -29,7 +29,6 @@ setup() {
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
   inbox_discord alerts
-  inbox_guild_kept
   TMP_ROOT=$TEAM_SYSTEM_ROOT/tmp
   mkdir -p "$TMP_ROOT"
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
@@ -94,6 +93,17 @@ go_cap() {
   export TEAM_GO_CACHE_CAP_KB=$1
 }
 
+# Make team-thread archive, the threads step's command, print one line, in a code checkout of the
+# test's own, so a run whose step under test failed shows a later step ran.
+threads_say() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  rm "$CODE_CHECKOUT/bin/team-thread"
+  printf '#!/usr/bin/env bash\n[[ $* == archive ]] && echo "a later step ran"\n' >"$CODE_CHECKOUT/bin/team-thread"
+  chmod +x "$CODE_CHECKOUT/bin/team-thread"
+}
+
 # Replace team-janitor with the bash read from stdin, in a code checkout of the test's own.
 fake_janitor() {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
@@ -115,9 +125,8 @@ stub_sleep() {
   stub_script sleep </dev/null
 }
 
-@test "on the holder the disk step runs after the tmp step and before the inbox step, logging each line team-janitor disk prints" {
+@test "on the holder the disk step runs after the tmp step and before the threads step, logging each line team-janitor disk prints" {
   [[ ! -e $HOME/.config/agent-team/stack.json ]]
-  inbox_kept
   stale_tmp nm-cli-home-123
   closed_job T422 0f178ea8
   go_cache
@@ -127,7 +136,7 @@ stub_sleep() {
   go_cap 1000
   run_bin -0 team-timers run
   assert_equal "$output" "$(cat "$log")"
-  assert_equal "$(steps "$output")" "lease checkpoint tmp disk inbox"
+  assert_equal "$(steps "$output")" "lease checkpoint tmp disk"
   local lines
   lines=$(disk_lines "$output")
   assert_equal "$(sed -n 1p <<<"$lines")" "cleared the job tmp of T422's builder 0f178ea8 (2 MB; T422 is closed)"
@@ -153,14 +162,14 @@ stub_sleep() {
 }
 
 @test "a team-janitor disk that fails is the disk step failing with its reason; the later steps still run and the run exits 1" {
-  inbox_kept
+  threads_say
   closed_job T422 0f178ea8
   # A directory that is not Go's over the cap: never trimmed, and the run fails naming it.
   go_cache "Something else's cache."
   go_entry 0a/0a01-a 600 300
   go_cap 100
   run_bin -1 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint disk inbox"
+  assert_equal "$(steps "$output")" "lease checkpoint disk threads"
   local lines
   lines=$(disk_lines "$output")
   assert_equal "$lines" "cleared the job tmp of T422's builder 0f178ea8 (2 MB; T422 is closed)

@@ -15,11 +15,12 @@ use team_model::effect::EffectKey;
 use team_model::error::{Error, Reason};
 use team_model::lease::{ASSISTANT_POSTS, POSTS};
 use team_model::lifecycle::{Status, StowState, TABLE};
+use team_platform::{Finished, ProcessSpec, Stdio};
 
 use crate::api::Shared;
 use crate::asks::push_due;
 use crate::inbox;
-use crate::posts::{self, Failure, Staged, append_all, append_one, door_failed, went};
+use crate::posts::{self, Failure, Staged, append_all, append_one, door_failed};
 
 pub const MESSAGE_LIMIT: usize = 2000;
 pub const SUPPRESS_EMBEDS: u64 = 4;
@@ -105,6 +106,7 @@ pub async fn post(
     let mut ids: Vec<String> = Vec::new();
     let mut sent: Vec<&str> = Vec::new();
     let mut failure = None;
+    let mut failed_at = 0;
     for (index, text) in messages.iter().enumerate() {
         let named = if messages.len() == 1 {
             what.to_owned()
@@ -150,12 +152,18 @@ pub async fn post(
         }
         ids.extend(went_now);
         if failure.is_some() {
+            failed_at = index + 1;
             break;
         }
     }
     let settle = match &failure {
         None => effects::Settle::Done,
-        Some((_, failure)) => effects::Settle::Failed(went(&failure.reason(), &ids)),
+        Some((_, failure)) => effects::Settle::Failed(sent_before(
+            &failure.reason(),
+            &ids,
+            failed_at,
+            messages.len(),
+        )),
     };
     let mut lines = vec![effects::settle(
         &mut claimed,
@@ -171,7 +179,14 @@ pub async fn post(
     if let Some((named, failure)) = failure {
         return Err(match failure {
             Failure::Teamd(error) => error,
-            Failure::Door(door) => door_failed(&named, &door, &ids),
+            Failure::Door(door) => door_failed(
+                &named,
+                &DoorFailure {
+                    reason: sent_before(&door.reason, &ids, failed_at, messages.len()),
+                    ..door
+                },
+                &[],
+            ),
         });
     }
     let channel_id = inbox::channel_id(&shared.code, channel);
@@ -390,23 +405,33 @@ async fn health(shared: &Arc<Shared>, warnings: &mut Vec<String>) -> Result<Opti
     if shared.platform.machine().is_err() {
         return Ok(None);
     }
-    let arguments: Vec<OsString> = vec!["health".into(), "--json".into()];
-    let shown = format!("{TIMERS} health --json");
-    let why = match posts::bounded(shared, TIMERS, arguments, (shown, HEALTH_LIMIT)).await {
-        Ok(Ok(stdout)) => match health_view(&stdout) {
-            Some(line) => return Ok(line),
-            None => "team-timers health exited 0 with no view".to_owned(),
+    let home = shared.platform.team_home()?;
+    let mut spec = ProcessSpec::new(shared.code.join(TIMERS)).args(["health", "--json"]);
+    spec.environment = vec![("TEAM_HOME".into(), home.into_os_string())];
+    spec.unset_environment = vec!["AGENT_TEAM_ROLE".into(), "AGENT_TEAM_TASK".into()];
+    spec.stdin = Stdio::Null;
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let running = Arc::clone(&shared.platform);
+    let finished = tokio::task::spawn_blocking(move || {
+        let child = running.spawn(&spec)?;
+        running.finish(child, Some(HEALTH_LIMIT))
+    })
+    .await
+    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
+    let why = match finished {
+        Ok(Finished {
+            status: Some(status),
+            stdout,
+            stderr,
+        }) => match health_read(status.code(), &stdout, &stderr) {
+            Ok(line) => return Ok(line),
+            Err(why) => why,
         },
-        Ok(Err(said)) => last_line(&said).unwrap_or(&said).to_owned(),
-        Err(Error {
-            reason: Reason::CommandTimedOut { .. },
-            ..
-        }) => {
-            format!(
-                "team-timers health timed out after {} s",
-                HEALTH_LIMIT.as_secs()
-            )
-        }
+        Ok(Finished { status: None, .. }) => format!(
+            "team-timers health timed out after {} s",
+            HEALTH_LIMIT.as_secs()
+        ),
         Err(error) => error.to_string(),
     };
     let why = homely(&why);
@@ -417,6 +442,36 @@ async fn health(shared: &Arc<Shared>, warnings: &mut Vec<String>) -> Result<Opti
         "**Health**: unknown - {}",
         cut(&why, HEALTH_CUT)
     )))
+}
+
+pub fn health_read(
+    code: Option<i32>,
+    stdout: &str,
+    stderr: &str,
+) -> Result<Option<String>, String> {
+    if let Some(line) = health_view(stdout) {
+        return Ok(line);
+    }
+    Err(match (last_line(stderr), code) {
+        (Some(said), _) => said.trim().to_owned(),
+        (None, Some(code)) => format!("team-timers health exited {code} with no view"),
+        (None, None) => "team-timers health was ended by a signal with no view".to_owned(),
+    })
+}
+
+#[must_use]
+pub fn sent_before(reason: &str, ids: &[String], failed: usize, of: usize) -> String {
+    if ids.is_empty() {
+        return reason.to_owned();
+    }
+    let reason = reason
+        .strip_suffix("; nothing was posted")
+        .unwrap_or(reason);
+    format!(
+        "{reason}; message {failed} of {of} was not posted, and the {} before it went: {}",
+        ids.len(),
+        ids.join(", ")
+    )
 }
 
 #[must_use]

@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
 # team-digest: the posted digest's schedule, read from the team home's assistant/digest.json, and
 # its next slots in the schedule's zone and in UTC, whatever the machine's own zone; its draft, from
-# each source stubbed; and its run, which posts each slot's digest once through the real team-inbox
-# on the fake Discord of tests/helpers/inbox.bash.
+# each source stubbed; and its run, which posts each slot's digest once through the real team inbox
+# --post --assistant, through the test's door to the stub Discord (discord_stub).
 
 load helpers/common
 load helpers/inbox
 
 setup() {
   sandbox
-  # run posts through team-inbox, whose post passes the outbound content scan.
+  # run posts through team inbox, whose post passes the outbound content scan.
   scan_registry
   mkdir -p "$TEAM_HOME/assistant"
   schedule=$TEAM_HOME/assistant/digest.json
@@ -189,7 +189,7 @@ write_schedule() {
 }
 
 # The draft's sources, each a stub: team-digest runs from a code checkout of the test's own whose
-# team-inbox, team-sweep, team-uptime, team-quota and team-queue are the logging stub, answering
+# team (for team inbox), team-sweep, team-uptime, team-quota and team-queue are the logging stub, answering
 # with nothing waiting, no finding, production up, the week 62% used and no queue; the live session
 # list is empty and Discord answers GET channels/<id> from $STUB_FIXTURES/threads/<id>.json, any
 # other call failing as a 404 does.
@@ -202,10 +202,10 @@ draft_views() {
   copy_bin "$CODE_CHECKOUT/bin"
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   local view
-  for view in team-inbox team-sweep team-uptime team-quota team-queue; do
+  for view in team team-sweep team-uptime team-quota team-queue; do
     ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/$view"
   done
-  stub_reply team-inbox $'**Waiting on you**\nNothing waits on you.'
+  stub_reply team $'**Waiting on you**\nNothing waits on you.'
   stub_reply team-sweep '[]'
   stub_reply team-uptime '{"schema": "team-uptime/1", "line": "Production: all 2 checks up, last checked 05:55"}'
   stub_reply team-quota '{"schema": "team-quota/1", "reading": {"at": "2026-11-24T21:50:00Z"}, "age_minutes": 12, "fresh": true,
@@ -249,7 +249,7 @@ FOOT="-# Answer by number in #coordinator, or in the linked thread; the four wor
 
 @test "draft prints every section from its source, in order, for the period since the last 24 hours" {
   draft_views
-  stub_reply team-inbox "**Waiting on you**
+  stub_reply team "**Waiting on you**
 - **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **3** T20 Cache design: topic under way <#2020> - unblocks 0
 $RANKED
@@ -304,7 +304,7 @@ Production: all 2 checks up, last checked 05:55
 - T20 Cache design <#2020>: session none, last message 3 h ago
 - T21 Toolkits <#2121>: session live, last message unknown"
   # Each source was asked as the spec says, and each topic's thread once.
-  assert_equal "$(stub_calls team-inbox)" '["--lines"]'
+  assert_equal "$(stub_calls team)" '["inbox","--lines"]'
   assert_equal "$(stub_calls team-sweep)" '["--json"]'
   assert_equal "$(stub_calls team-uptime)" '["status","--json"]'
   assert_equal "$(stub_calls team-quota)" '["status","--json"]'
@@ -315,7 +315,7 @@ https://discord.com/api/v10/channels/2121"
 
 @test "draft shows each item's unblocks at the before the night slot alone, when over 0, and the foot only when something waits" {
   draft_views
-  stub_reply team-inbox "**Waiting on you**
+  stub_reply team "**Waiting on you**
 - **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T5 keep: Keep (it) - unblocks 1 (1 task)
 - **3** Assistant: the thing - unblocks 0
@@ -341,7 +341,7 @@ $RANKED"
 $RANKED"
 
   # With nothing waiting it says so, with no foot, and every empty section is left out.
-  stub_reply team-inbox $'**Waiting on you**\nNothing waits on you.'
+  stub_reply team $'**Waiting on you**\nNothing waits on you.'
   stub_reply team-uptime '{"schema": "team-uptime/1", "line": null}'
   run_bin -0 team-digest draft
   assert_equal "$output" "**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei
@@ -443,7 +443,7 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
   opened 2026-11-24T13:00:00Z T20 "Cache design" topic
   event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
   mkdir -p "$TEAM_HOME/tasks/queued"
-  stub_script team-inbox <<<'echo "team-inbox: a planner session edits nothing in Discord" >&2; exit 1'
+  stub_script team <<<'echo "team inbox: a planner session edits nothing in Discord" >&2; exit 1'
   stub_script team-sweep <<<'echo "team-sweep: cannot read the live session list" >&2; exit 1'
   stub_script team-uptime <<SH
 echo "team-uptime: something first" >&2
@@ -512,28 +512,31 @@ SH
   done
   rm "$schedule"
   local asked
-  asked=$(stub_calls team-inbox | wc -l)
+  asked=$(stub_calls team | wc -l)
   run_bin -0 team-digest draft
   assert_equal "$output" "the digest is off: no $TEAM_HOME/assistant/digest.json"
-  assert_equal "$(stub_calls team-inbox | wc -l)" "$asked"
+  assert_equal "$(stub_calls team | wc -l)" "$asked"
 }
 
-# The run's views: draft_views' stubbed sources, but team-inbox is the real one, posting on the fake
-# Discord (inbox_discord), #coordinator's guild kept; this machine is home-pc; and Discord answers
-# GET users/@me with the bot's user and GET channels/<#assistant>/messages?limit=50 with every
-# message the fake Discord holds, newest first, each the bot's, then the messages of
-# $STUB_FIXTURES/history-extra.json (one JSON object a line), and with a 500 once
-# $STUB_FIXTURES/history-refused exists.
+# The run's views: draft_views' stubbed sources, but team is the real one, through
+# tests/helpers/team-for-tests, posting through the test's door to the stub Discord (discord_stub),
+# its message ids 1569000000000000001 and on, #coordinator's guild kept; this machine is home-pc;
+# and Discord answers team-digest's own curl calls, GET users/@me with the stub Discord's bot user
+# and GET channels/<#assistant>/messages?limit=50 with every message the stub Discord holds in
+# #assistant, newest first, then the messages of $STUB_FIXTURES/history-extra.json (one JSON object
+# a line), and with a 500 once $STUB_FIXTURES/history-refused exists.
 run_views() {
   draft_views
-  rm "$CODE_CHECKOUT/bin/team-inbox"
-  cp "$REPO_ROOT/bin/team-inbox" "$CODE_CHECKOUT/bin/team-inbox"
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/usr/bin/env bash\nexec "$TEAM_CLI" "$@"\n' >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
+  discord_stub 1569000000000000001
   stub_script curl <<'SH'
 case ${*: -1} in
   https://discord.com/api/v10/users/@me)
-    echo '{"id": "1555000000000000000", "bot": true}'
+    echo '{"id": "1561000000000000002", "bot": true}'
     exit 0
     ;;
   "https://discord.com/api/v10/channels/1570965039278596199/messages?limit=50")
@@ -541,20 +544,17 @@ case ${*: -1} in
       echo "curl: (22) The requested URL returned error: 500" >&2
       exit 22
     fi
-    for history_file in "$STUB_FIXTURES"/inbox/1569*.json; do
+    for history_file in "$DISCORD_STUB_DIR"/message-1570965039278596199-*.json; do
       [[ -f $history_file ]] || continue
-      history_id=${history_file##*/}
-      jq -c --arg id "${history_id%.json}" '{id: $id, content, author: {id: "1555000000000000000", bot: true}}' "$history_file"
-    done | jq -s 'sort_by(.id) | reverse' >"$STUB_FIXTURES/history.json"
+      jq -c '{id, content, author}' "$history_file"
+    done | jq -s 'sort_by([(.id | length), .id]) | reverse' >"$STUB_FIXTURES/history.json"
     { [[ ! -f $STUB_FIXTURES/history-extra.json ]] || cat "$STUB_FIXTURES/history-extra.json"; } | jq -s --slurpfile bot "$STUB_FIXTURES/history.json" '$bot[0] + .'
     exit 0
     ;;
 esac
-source "$STUB_FIXTURES/inbox.sh"
 echo "curl: (22) The requested URL returned error: 404" >&2
 exit 22
 SH
-  inbox_discord
   inbox_guild_kept
 }
 
@@ -581,15 +581,28 @@ new_digests() {
   tail -n +4 "$TEAM_HOME/assistant/digests.jsonl" | jq -c .
 }
 
-# Date team-inbox's record of its last post at <at>, as the real clock it reads would: inbox_posted_at <at>
-inbox_posted_at() {
-  jq --arg at "$1" '.posted.at = $at' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
-  cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
+# The stub Discord's calls that post or change a message, one "<method> <path>" per line.
+post_calls() {
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] ||
+    jq -r 'select(.method != "GET") | "\(.method) \(.path)"' "$DISCORD_STUB_DIR/calls.jsonl"
 }
 
-# The content of the fake Discord's message numbered <n> (1569...<n>): message <n>
+# The stub Discord answers the next post in #assistant with <answer>, its {status, body,
+# retry_after?}, after letting the <after> posts before it through (none when not given):
+# post_answers <answer> [<after>]
+post_answers() {
+  jq -c --argjson after "${2:-0}" '. + {after: $after}' <<<"$1" \
+    >"$DISCORD_STUB_DIR/answer-POST-channels_${ASSISTANT}_messages.json"
+}
+
+# The place of the latest inbox-posted of the ledger read from stdin.
+posted_place() {
+  jq -r 'select(.event == "inbox-posted") | .place' | tail -n 1
+}
+
+# The content of the stub Discord's message numbered <n> (1569...<n>): message <n>
 message() {
-  jq -r .content "$STUB_FIXTURES/inbox/$((1569000000000000000 + $1)).json"
+  jq -r .content "$DISCORD_STUB_DIR"/message-*-"$((1569000000000000000 + $1))".json
 }
 
 @test "run posts the due slot's digest in #assistant at 06:00, as draft shows it, and nothing at 05:59 or after its posted" {
@@ -598,24 +611,24 @@ message() {
   TEAM_DIGEST_NOW=$AT_0559 run_bin -0 --separate-stderr team-digest run
   assert_equal "$output$stderr" ""
   assert_equal "$(new_digests)" ""
-  assert_equal "$(inbox_calls)" ""
+  assert_equal "$(post_calls)" ""
 
   TEAM_DIGEST_NOW=$AT_0600 run_bin -0 team-digest draft
   local drafted=$output
   TEAM_DIGEST_NOW=$AT_0600 run_bin -0 --separate-stderr team-digest run
   assert_equal "$stderr" ""
   assert_equal "$output" "posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei: https://discord.com/channels/$INBOX_GUILD/$ASSISTANT/1569000000000000001"
-  assert_equal "$(inbox_calls)" "POST channels/$ASSISTANT/messages"
+  assert_equal "$(post_calls)" "POST channels/$ASSISTANT/messages"
   assert_equal "$(message 1)" "$drafted"
   assert_equal "$(message 1 | head -n 1)" "$HEAD_0600"
   assert_equal "$(new_digests)" "{\"slot\":\"2026-11-24T22:00:00Z\",\"state\":\"posting\",\"machine\":\"home-pc\",\"at\":\"2026-11-24T22:00:00Z\",\"head\":\"$HEAD_0600\",\"late\":false}
 {\"slot\":\"2026-11-24T22:00:00Z\",\"state\":\"posted\",\"machine\":\"home-pc\",\"at\":\"2026-11-24T22:00:00Z\",\"messages\":[\"1569000000000000001\"],\"late\":false}"
-  # team-inbox recorded the post, so the numbers it showed hold.
-  assert_equal "$(jq -r .posted.channel "$TEAM_HOME/waiting.json")" "$ASSISTANT"
+  # teamd recorded the post, so the numbers it showed hold.
+  assert_equal "$(posted_place <"$TEAM_HOME/ledger.jsonl")" assistant
 
   TEAM_DIGEST_NOW=$((AT_0600 + 300)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$output$stderr" ""
-  assert_equal "$(inbox_calls)" "POST channels/$ASSISTANT/messages"
+  assert_equal "$(post_calls)" "POST channels/$ASSISTANT/messages"
   assert_equal "$(new_digests | wc -l)" 2
 }
 
@@ -634,7 +647,7 @@ message() {
   assert_equal "$stderr" ""
   assert_equal "$output" "skipped the overnight progress digest due 2026-11-25 06:00 Asia/Taipei: missed by over 3 h"
   assert_equal "$(new_digests)" '{"slot":"2026-11-24T22:00:00Z","skipped":"missed by over 3 h"}'
-  assert_equal "$(inbox_calls | wc -l)" 1
+  assert_equal "$(post_calls | wc -l)" 1
   TEAM_DIGEST_NOW=$AT_0901 run_bin -0 --separate-stderr team-digest run
   assert_equal "$output$stderr" ""
 }
@@ -647,7 +660,7 @@ message() {
   assert_equal "$output" "skipped the check-in digest due 2026-11-24 12:00 Asia/Taipei: missed by over 3 h
 skipped the before the night digest due 2026-11-24 18:00 Asia/Taipei: missed by over 3 h
 posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: https://discord.com/channels/$INBOX_GUILD/$ASSISTANT/1569000000000000001"
-  assert_equal "$(inbox_calls)" "POST channels/$ASSISTANT/messages"
+  assert_equal "$(post_calls)" "POST channels/$ASSISTANT/messages"
   assert_equal "$(tail -n +2 "$TEAM_HOME/assistant/digests.jsonl" | jq -c '[.slot, .state // .skipped]' | paste -sd ' ')" \
     '["2026-11-24T04:00:00Z","missed by over 3 h"] ["2026-11-24T10:00:00Z","missed by over 3 h"] ["2026-11-24T22:00:00Z","posting"] ["2026-11-24T22:00:00Z","posted"]'
 }
@@ -656,14 +669,12 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   run_views
   tuesday_posted
   TEAM_DIGEST_NOW=$AT_0600 run_bin -0 team-digest run
-  # The run stopped after the post, before its posted line; team-inbox had recorded the post in
-  # waiting.json, at 06:00:05 as the real clock stamps it.
+  # The run stopped after the post, before its posted line.
   sed -i '$d' "$TEAM_HOME/assistant/digests.jsonl"
-  inbox_posted_at 2026-11-24T22:00:05Z
   TEAM_DIGEST_NOW=$((AT_0600 + 300)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$stderr" ""
   assert_equal "$output" "found the overnight progress digest due 2026-11-25 06:00 Asia/Taipei on Discord, posted by a run that stopped before it recorded it: message 1569000000000000001 in #assistant"
-  assert_equal "$(inbox_calls)" "POST channels/$ASSISTANT/messages"
+  assert_equal "$(post_calls)" "POST channels/$ASSISTANT/messages"
   assert_equal "$(new_digests | tail -n 1)" '{"slot":"2026-11-24T22:00:00Z","state":"posted","machine":"home-pc","at":"2026-11-24T22:05:00Z","messages":["1569000000000000001"],"late":false}'
   assert_equal "$(stub_calls curl | jq -r '.[-1]' | grep -c '^https://discord.com/api/v10/users/@me$')" 1
 
@@ -671,7 +682,7 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   # one of Daniel's that quotes it, so the digest is posted.
   head -n 4 "$TEAM_HOME/assistant/digests.jsonl" >"$BATS_TEST_TMPDIR/posting"
   cp "$BATS_TEST_TMPDIR/posting" "$TEAM_HOME/assistant/digests.jsonl"
-  rm "$STUB_FIXTURES/inbox/1569000000000000001.json"
+  rm "$DISCORD_STUB_DIR/message-$ASSISTANT-1569000000000000001.json"
   jq -nc --arg head "$HEAD_0600" '{id: "1569000000000000005", content: "\($head)\nwhat about 2?", author: {id: "1550000000000000001"}}' \
     >"$STUB_FIXTURES/history-extra.json"
   TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
@@ -679,22 +690,20 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   assert_equal "$(new_digests | jq -c '[.state, .messages]' | paste -sd ' ')" '["posting",null] ["posting",null] ["posted",["1569000000000000002"]]'
 
   # A digest of two messages whose second Discord refused: the first went, so the next run finds
-  # it and records the slot as posted with its id, however waiting.json dates the post.
+  # it and records the slot as posted with its id.
   head -n 3 "$TEAM_HOME/assistant/digests.jsonl" >"$BATS_TEST_TMPDIR/tuesday"
   cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
   rm "$STUB_FIXTURES/history-extra.json"
   stub_reply team-sweep "$(jq -nc '[range(10) | {task: "T\(. + 50)", kind: "silent", text: ("T\(. + 50) silent " + "x" * 280)}]')"
-  echo "4 500" >"$STUB_FIXTURES/inbox/fail-post"
+  post_answers '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}' 1
   TEAM_DIGEST_NOW=$((AT_0600 + 900)) run_bin -1 --separate-stderr team-digest run
-  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: Discord refused the post of the digest's message 2 of 2: curl: (22) The requested URL returned error: 500"
+  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: door-discord could not do the post of the digest's message 2 of 2: Discord refused POST channels/$ASSISTANT/messages (403 Forbidden): Missing Access; message 2 of 2 was not posted, and the 1 before it went: 1569000000000000003"
   assert_equal "$(message 3 | head -n 1)" "$HEAD_0600"
-  rm "$STUB_FIXTURES/inbox/fail-post"
-  inbox_posted_at 2026-11-24T22:15:05Z
   TEAM_DIGEST_NOW=$((AT_0600 + 1200)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$stderr" ""
   assert_equal "$output" "found the overnight progress digest due 2026-11-25 06:00 Asia/Taipei on Discord, posted by a run that stopped before it recorded it: message 1569000000000000003 in #assistant"
   assert_equal "$(new_digests | jq -c '[.state, .messages]' | paste -sd ' ')" '["posting",null] ["posted",["1569000000000000003"]]'
-  assert_equal "$(inbox_calls | grep -c '^POST ')" 4
+  assert_equal "$(post_calls | grep -c '^POST ')" 4
 }
 
 @test "run pushes its posting and posted lines at once, so a holder that steals the lease after a crash posts no digest again" {
@@ -705,23 +714,21 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   TEAM_DIGEST_NOW=$AT_0600 run_bin -0 --separate-stderr team-digest run
   assert_equal "$stderr" ""
   assert_equal "$(git -C "${origin:?}" log -2 --format=%s dev | paste -sd '|')" \
-    "chore: digest 2026-11-24T22:00:00Z posted|chore: waiting list posted"
+    "chore: digest 2026-11-24T22:00:00Z posted|chore: ledger team effect-settled inbox-posted"
   assert_equal "$(git -C "${origin:?}" log -3 --format=%s dev | tail -n 1)" "chore: digest 2026-11-24T22:00:00Z posting"
   assert_equal "$(git -C "${origin:?}" show dev:assistant/digests.jsonl)" "$(cat "$TEAM_HOME/assistant/digests.jsonl")"
   # The holder posts the list in #coordinator and dies before a checkpoint: a holder that steals
-  # the lease has origin's records, whose waiting.json names #coordinator's post.
-  run_bin -0 team-inbox --post
-  assert_equal "$(git -C "${origin:?}" show dev:waiting.json | jq -r .posted.channel)" 1562486564871995482
+  # the lease has origin's records, whose ledger holds #coordinator's post.
+  run_bin -0 team inbox --post
+  assert_equal "$(git -C "${origin:?}" show dev:ledger.jsonl | posted_place)" coordinator
   git -C "${origin:?}" show dev:assistant/digests.jsonl >"$TEAM_HOME/assistant/digests.jsonl"
-  git -C "${origin:?}" show dev:waiting.json >"$TEAM_HOME/waiting.json"
   TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$output$stderr" ""
-  assert_equal "$(inbox_calls | grep -c "^POST channels/$ASSISTANT/")" 1
+  assert_equal "$(post_calls | grep -c "^POST channels/$ASSISTANT/")" 1
 
   # A run that stopped after its posting line went to origin: the next holder looks on Discord,
-  # whose #assistant lacks the list (the fake's history holds every channel's posts).
-  git -C "${origin:?}" show dev~2:assistant/digests.jsonl >"$TEAM_HOME/assistant/digests.jsonl"
-  rm "$STUB_FIXTURES/inbox/1569000000000000002.json"
+  # whose #assistant holds the digest, and not #coordinator's list.
+  git -C "${origin:?}" show dev:assistant/digests.jsonl | head -n 4 >"$TEAM_HOME/assistant/digests.jsonl"
   assert_equal "$(new_digests | jq -r .state)" posting
   TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -0 --separate-stderr team-digest run
   assert_equal "$output" "found the overnight progress digest due 2026-11-25 06:00 Asia/Taipei on Discord, posted by a run that stopped before it recorded it: message 1569000000000000001 in #assistant"
@@ -731,7 +738,7 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   # posts, its lines recorded here for the next checkpoint to push.
   head -n 3 "$TEAM_HOME/assistant/digests.jsonl" >"$BATS_TEST_TMPDIR/tuesday"
   cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
-  rm "$STUB_FIXTURES/inbox/1569000000000000001.json"
+  rm "$DISCORD_STUB_DIR/message-$ASSISTANT-1569000000000000001.json"
   echo '{"since": "2026-11-10T10:00:00Z"}' >"$HOME/.local/state/agent-team/offline"
   TEAM_DIGEST_NOW=$((AT_0600 + 900)) run_bin -0 --separate-stderr team-digest run
   assert_contains "$output" "posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei: "
@@ -740,7 +747,7 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posted"
   rm "$HOME/.local/state/agent-team/offline"
   cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
-  rm "$STUB_FIXTURES"/inbox/1569*.json
+  rm "$DISCORD_STUB_DIR"/message-"$ASSISTANT"-*.json
   git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/nowhere.git"
   TEAM_DIGEST_NOW=$((AT_0600 + 1200)) run_bin -0 --separate-stderr team-digest run
   assert_contains "$output" "posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: "
@@ -751,9 +758,9 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   # A post Discord refuses, its posting line unpushed: the refusal is the first stderr line, the
   # one the heartbeat logs as the step's failure, and the push's line follows it.
   cp "$BATS_TEST_TMPDIR/tuesday" "$TEAM_HOME/assistant/digests.jsonl"
-  echo "1 500" >"$STUB_FIXTURES/inbox/fail-post"
+  post_answers '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}'
   TEAM_DIGEST_NOW=$((AT_0600 + 1500)) run_bin -1 --separate-stderr team-digest run
-  assert_equal "${stderr_lines[0]}" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: Discord refused the post of the digest: curl: (22) The requested URL returned error: 500"
+  assert_equal "${stderr_lines[0]}" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: door-discord could not do the post of the digest: Discord refused POST channels/$ASSISTANT/messages (403 Forbidden): Missing Access; nothing was posted"
   assert_contains "${stderr_lines[1]}" "team-digest: the 2026-11-24T22:00:00Z posting line is not on origin yet ("
   assert_equal "${#stderr_lines[@]}" 2
   assert_equal "$(new_digests | jq -r .state)" posting
@@ -771,29 +778,28 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   assert_equal "$stderr" "team-digest: home-pc is fenced since 2026-11-24T21:00:00Z (holder seen other, epoch 2): a fenced machine posts no digest; the holder's heartbeat posts it"
   assert_equal "$(git -C "${origin:?}" rev-parse dev)" "$tip"
   assert_equal "$(new_digests)" ""
-  assert_equal "$(inbox_calls)" ""
+  assert_equal "$(post_calls)" ""
 }
 
 @test "a post Discord refuses exits 1, or 75 on a 429, leaving the posting for the next run; so does an unreadable #assistant" {
   run_views
   tuesday_posted
-  echo "1 429 3" >"$STUB_FIXTURES/inbox/fail-post"
+  post_answers '{"status": 429, "body": {"message": "You are being rate limited.", "retry_after": 3600}, "retry_after": 3600}'
   TEAM_DIGEST_NOW=$AT_0600 run_bin -75 --separate-stderr team-digest run
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: Discord is rate-limiting the bot (429) on the post of the digest: try again in 3 s"
+  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: door-discord could not do the post of the digest: Discord is rate-limiting the bot (429) on POST channels/$ASSISTANT/messages: try again in 3600 s, past the job's deadline; nothing was posted"
   assert_equal "$(new_digests | jq -r .state)" posting
 
-  echo "1 500" >"$STUB_FIXTURES/inbox/fail-post"
+  post_answers '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}'
   TEAM_DIGEST_NOW=$((AT_0600 + 300)) run_bin -1 --separate-stderr team-digest run
-  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: Discord refused the post of the digest: curl: (22) The requested URL returned error: 500"
+  assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: door-discord could not do the post of the digest: Discord refused POST channels/$ASSISTANT/messages (403 Forbidden): Missing Access; nothing was posted"
   assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posting"
 
   # With #assistant unreadable, a posting is never posted again blind.
-  rm "$STUB_FIXTURES/inbox/fail-post"
   touch "$STUB_FIXTURES/history-refused"
   TEAM_DIGEST_NOW=$((AT_0600 + 600)) run_bin -1 --separate-stderr team-digest run
   assert_equal "$stderr" "team-digest: cannot read #assistant's latest messages to see whether the overnight progress digest due 2026-11-25 06:00 Asia/Taipei went: curl: (22) The requested URL returned error: 500"
-  assert_equal "$(inbox_calls | grep -c '^POST ')" 2
+  assert_equal "$(post_calls | grep -c '^POST ')" 2
   assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posting"
 
   rm "$STUB_FIXTURES/history-refused"
@@ -801,7 +807,7 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   assert_equal "$(new_digests | jq -r .state | paste -sd ' ')" "posting posting posting posted"
 }
 
-@test "a digest holding one of the owner's details is refused by team-inbox's content scan and posts nothing" {
+@test "a digest holding one of the owner's details is refused by team inbox's content scan and posts nothing" {
   run_views
   tuesday_posted
   jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
@@ -810,7 +816,7 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   TEAM_DIGEST_NOW=$AT_0600 run_bin -1 --separate-stderr team-digest run
   assert_equal "$output" ""
   assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: content-scan checks: arguments, input, secrets, owner; refused at owner:name."
-  assert_equal "$(inbox_calls | grep -c '^POST ')" 0
+  assert_equal "$(post_calls | grep -c '^POST ')" 0
   assert_equal "$(new_digests | jq -r .state)" posting
 }
 
@@ -829,7 +835,7 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   assert_equal "$output" "skipped the check-in digest due 2026-11-24 12:00 Asia/Tokyo: missed by over 3 h
 skipped the before the night digest due 2026-11-24 18:00 Asia/Tokyo: missed by over 3 h
 skipped the overnight progress digest due 2026-11-25 06:00 Asia/Tokyo: covered by the digest posted 2026-11-24T22:00:00Z"
-  assert_equal "$(inbox_calls | grep -c '^POST ')" 1
+  assert_equal "$(post_calls | grep -c '^POST ')" 1
 }
 
 @test "run refuses a worker and the assistant, and a run finding the lock held exits 0 silently" {
@@ -846,7 +852,7 @@ skipped the overnight progress digest due 2026-11-25 06:00 Asia/Tokyo: covered b
   exec {lock}>&-
   assert_equal "$output$stderr" ""
   assert_equal "$(new_digests)" ""
-  assert_equal "$(inbox_calls)" ""
+  assert_equal "$(post_calls)" ""
 }
 
 @test "run with no schedule does nothing, and a bad one fails once an hour, naming why" {
@@ -868,5 +874,5 @@ skipped the overnight progress digest due 2026-11-25 06:00 Asia/Tokyo: covered b
   write_schedule Asia/Taipei '"6:00"'
   TEAM_DIGEST_NOW=$((AT_0600 + 3720)) run_bin -1 team-digest run
   # Only the mended schedule's run posted.
-  assert_equal "$(inbox_calls | grep -c '^POST ')" 1
+  assert_equal "$(post_calls | grep -c '^POST ')" 1
 }

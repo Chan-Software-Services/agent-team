@@ -29,7 +29,6 @@ setup() {
   log=$state/heartbeat.log
   github=$state/github
   inbox_discord alerts
-  inbox_guild_kept
   # GitHub's answers: its rate_limit reading of the planned budgets, and nothing else.
   github_heartbeat_stub
   # The posts' times are this machine's local time: a zone off UTC by a half hour shows it.
@@ -82,9 +81,9 @@ gh_calls() {
   assert_equal "$output" '{"post":"digest","retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
 }
 
-@test "health.jq's steps have github after quota, before inbox" {
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "health"; health_steps | .[index("quota"):index("inbox") + 1]'
-  assert_equal "$output" '["quota","github","inbox"]'
+@test "health.jq's steps have github after quota, before finished" {
+  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "health"; health_steps | .[index("quota"):index("finished") + 1]'
+  assert_equal "$output" '["quota","github","finished"]'
 }
 
 @test "a reading under 70% writes budget.json, posts nothing, logs nothing and passes" {

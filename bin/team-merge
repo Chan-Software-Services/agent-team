@@ -219,7 +219,7 @@
 # only, team post (bin/team) posts one message to the task's thread and none to #coordinator (the posted
 # digest, bin/team-digest, lists the merge in #assistant): the task, the PR's
 # URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
-# the one team-inbox keeps in inbox.json, else #coordinator's channel's, its channel the one the
+# the one ~/.local/state/agent-team/inbox.json keeps, else #coordinator's channel's, its channel the one the
 # message was read in, with none the message named and a line on stderr saying why; or "on the plan
 # the coordinator approved at <ts>"), the merge commit, and how to revert: the PR page's Revert
 # button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and
@@ -266,12 +266,9 @@
 # with team-timers enable, which writes heartbeat-enabled and removes the old timer or job, saying
 # "the heartbeat moved into teamd", or "the heartbeat did not move into teamd: <reason>; run
 # team-timers enable", the exit staying 0. After an ensure that worked, while the team home holds
-# a waiting.json and the code checkout no longer holds bin/team-inbox (phase 3's merge on), it runs
-# team inbox --adopt, which numbers teamd's inbox from it and deletes it, so it runs once, saying
+# a waiting.json, it runs team inbox --adopt, which numbers teamd's inbox from it and deletes it, so it runs once, saying
 # "the inbox adopted waiting.json's numbers", or "the inbox did not adopt waiting.json's numbers:
 # <reason>; run team inbox --adopt", the exit staying 0.
-# Last, team-inbox takes the PR out of the team home's waiting.md; when that fails, a line on
-# stderr says so, and the exit stays 0.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
 # GitHub login its session names (use_owner_login in bin/lib/github-login.sh).
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
@@ -333,7 +330,7 @@ ensure_teamd() {
     return 0
   fi
   sed 's/^/team-merge: /' "$dir/ensure" >&2
-  if [[ -e $TEAM_HOME/waiting.json && ! -e $code/bin/team-inbox ]]; then
+  if [[ -e $TEAM_HOME/waiting.json ]]; then
     if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --adopt >/dev/null 2>"$dir/adopt-error" </dev/null; then
       echo "team-merge: the inbox adopted waiting.json's numbers" >&2
     else
@@ -1027,7 +1024,6 @@ log_dequeued() {
   ledger_append "$(jq -cn --arg task "$task" --arg url "$url" --arg head "${3:-$head}" --arg reason "$1" --argjson failed "${2:-[]}" \
     '{ts: (now | todate), task: $task, event: "dequeued", url: $url, head: $head, reason: $reason}
       + if $failed == [] then {} else {failed: $failed} end')"
-  refresh_inbox
 }
 refuse_on_problems
 # --holds ends here: the word and the checks hold, and nothing was changed.
@@ -1115,7 +1111,6 @@ if [[ -n $landing ]]; then
     ledger_append "$(jq -cn --arg task "$task" --arg url "$url" --arg head "$head" --arg project "$project" \
       '{ts: (now | todate), task: $task, event: "queued", url: $url, head: $head, project: $project}')"
     logged_queued=1
-    refresh_inbox
   fi
   # team-land holds the word and the checks again (--holds) before each trial commit's
   # agent-review, by the task it is given.
@@ -1343,8 +1338,7 @@ if [[ $word == default && -z $thread ]]; then
   echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in the posted digest alone" >&2
 elif [[ $word == default ]]; then
   if [[ -n $message ]]; then
-    # Daniel's message as a link, which needs the guild: the one team-inbox keeps in inbox.json,
-    # else Discord's.
+    # Daniel's message as a link, which needs the guild: the one inbox.json keeps, else Discord's.
     guild=$(jq -r --arg c "$COORDINATOR_CHANNEL" 'select((.channel | tostring) == $c) | .guild | tostring | select(test("^[0-9]+$"))' \
       "$HOME/.local/state/agent-team/inbox.json" 2>/dev/null) || guild=''
     if [[ -z $guild ]] && reply=$(discord_api "channels/$COORDINATOR_CHANNEL" --max-time 20 2>"$scratch/guild"); then
@@ -1382,4 +1376,3 @@ fi
 # The code checkout follows the base now, when this run merged its project or an earlier run left
 # the follow to the last one to end (code_follow, above).
 code_follow
-refresh_inbox

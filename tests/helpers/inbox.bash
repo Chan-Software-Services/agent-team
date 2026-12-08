@@ -1,8 +1,9 @@
-# A fake Discord for team-inbox, and for the heartbeat's alerts too, for the tests of every script
-# that runs them: `load helpers/inbox`, then call inbox_discord (inbox_discord alerts for the
-# heartbeat's suites) after the test's own curl stub, if it has one.
+# A fake Discord for the bot-token calls of curl, the heartbeat's alerts among them, for the tests
+# of every script that makes them: `load helpers/inbox`, then call inbox_discord (inbox_discord
+# alerts for the heartbeat's suites) after the test's own curl stub, if it has one. A post of team
+# inbox --post goes through the door to the stub Discord (discord_stub) instead.
 #
-# inbox_discord writes $STUB_FIXTURES/inbox.sh, which answers team-inbox's calls and exits, and
+# inbox_discord writes $STUB_FIXTURES/inbox.sh, which answers those calls and exits, and
 # returns at once for any other call. A curl stub of the test's own sources it first, with the line
 #   [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
 # and without one, inbox_discord installs a curl stub that fails every other call as curl -f does
@@ -15,7 +16,7 @@
 #                                              scripts' posts that name allowed_mentions too
 #                                              reach the test's own stub)
 #   PATCH channels/<c>/messages/<m>            replaces <m>'s body, or fails 404 when it is gone
-# A body is read from --data-binary @<file> (team-inbox's) or -d <json> (the heartbeat's).
+# A body is read from --data-binary @<file> or -d <json> (the heartbeat's).
 # Each call is a line "<method> <path under /api/v10/>" in $STUB_FIXTURES/inbox/calls. With
 # $STUB_FIXTURES/inbox/fail holding "<status> [<retry-after>]", every one of them fails so, its
 # status in the header dump after -D as curl writes it; with $STUB_FIXTURES/inbox/fail-post holding
@@ -86,7 +87,7 @@ exit 22
 EOF
 }
 
-# The waiting list as team-inbox last wrote it, the team home's waiting.md.
+# The waiting list as teamd last wrote it, the team home's waiting.md.
 waiting_shown() {
   cat "$TEAM_HOME/waiting.md"
 }
@@ -96,18 +97,14 @@ waiting_items_shown() {
   waiting_shown | sed '1d'
 }
 
-# The latest post of team-inbox --post, its messages' contents joined by newlines, as the fake
-# Discord holds the messages waiting.json's posted names.
+# The latest post of team inbox --post, its messages' contents joined by newlines, as the stub
+# Discord (discord_stub) holds the messages the ledger's latest inbox-posted names.
 posted_shown() {
   local id
-  jq -r '.posted.messages[]?' "$TEAM_HOME/waiting.json" | while read -r id; do
-    jq -r .content "$STUB_FIXTURES/inbox/$id.json"
-  done
-}
-
-# The latest post's resources line, none when it has none.
-inbox_resources_shown() {
-  posted_shown | sed -n '/^Resources: /p'
+  jq -nr '[inputs | select(.event == "inbox-posted")] | last | .messages[]?.id' "$TEAM_HOME/ledger.jsonl" |
+    while read -r id; do
+      jq -r .content "$DISCORD_STUB_DIR"/message-*-"$id".json
+    done
 }
 
 # The latest post's health line, none when it has none.
@@ -115,13 +112,13 @@ inbox_health_shown() {
   posted_shown | sed -nE '/^(-# Health|\*\*Health\*\*): /p'
 }
 
-# team-inbox's calls to the fake Discord, one "<method> <path>" per line.
+# The calls to the fake Discord, one "<method> <path>" per line.
 inbox_calls() {
   cat "$STUB_FIXTURES/inbox/calls" 2>/dev/null || true
 }
 
 # The old Waiting on you message, kept in inbox.json by a team-inbox from before waiting.md:
-# 1569000000000000000 in #coordinator, which the next run retires with one edit.
+# 1569000000000000000 in #coordinator, which nothing retires any more.
 inbox_kept() {
   mkdir -p "$HOME/.local/state/agent-team"
   jq -n --arg guild "$INBOX_GUILD" '{channel: "1562486564871995482", guild: $guild, message: "1569000000000000000"}' \
@@ -139,15 +136,15 @@ alerts_shown() {
   done <"$STUB_FIXTURES/inbox/alerts"
 }
 
-# #coordinator's guild kept in inbox.json, as team-inbox keeps it, so a run calls Discord for
-# nothing.
+# #coordinator's guild kept in inbox.json, which team inbox --post and bin/lib/inbox-rules read for
+# their links, so they call Discord for nothing.
 inbox_guild_kept() {
   mkdir -p "$HOME/.local/state/agent-team"
   jq -n --arg guild "$INBOX_GUILD" '{channel: "1562486564871995482", guild: $guild}' \
     >"$HOME/.local/state/agent-team/inbox.json"
 }
 
-# Make the team home's waiting.md a directory, so team-inbox cannot write the list.
+# Make the team home's waiting.md a directory, so teamd cannot write the list.
 waiting_unwritable() {
   rm -f "$TEAM_HOME/waiting.md"
   mkdir "$TEAM_HOME/waiting.md"

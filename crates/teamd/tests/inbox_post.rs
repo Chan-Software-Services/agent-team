@@ -2,8 +2,8 @@
 
 use serde_json::{Value, json};
 use teamd::inbox_post::{
-    DIGEST_FOOT, cut, digest_lines, digest_waiting, foot, health_view, link, pack, resources_line,
-    stowed_awaiting_resume,
+    DIGEST_FOOT, cut, digest_lines, digest_waiting, foot, health_read, health_view, link, pack,
+    resources_line, sent_before, stowed_awaiting_resume,
 };
 
 fn lines(text: &[&str]) -> Vec<String> {
@@ -118,6 +118,70 @@ fn the_health_view_gives_its_line_none_or_unreadable() {
     assert_eq!(health_view(r#"{"schema":"team-health/1"}"#), None);
     assert_eq!(health_view("not json"), None);
     assert_eq!(health_view(""), None);
+}
+
+#[test]
+fn a_health_view_printed_with_a_failing_exit_is_shown_as_it_is() {
+    let view = r#"{"schema":"team-health/1","ok":false,"line":"**Health**: the heartbeat last ran <t:1:R>"}"#;
+    assert_eq!(
+        health_read(Some(1), view, ""),
+        Ok(Some(
+            "**Health**: the heartbeat last ran <t:1:R>".to_owned()
+        ))
+    );
+    assert_eq!(
+        health_read(Some(1), r#"{"schema":"team-health/1","line":null}"#, "said"),
+        Ok(None)
+    );
+}
+
+#[test]
+fn with_no_view_the_health_reason_is_the_last_line_said_else_the_exit() {
+    assert_eq!(
+        health_read(
+            Some(1),
+            "not a view",
+            "team-timers: first\nteam-timers: last\n\n"
+        ),
+        Err("team-timers: last".to_owned())
+    );
+    assert_eq!(
+        health_read(Some(3), "", ""),
+        Err("team-timers health exited 3 with no view".to_owned())
+    );
+    assert_eq!(
+        health_read(Some(0), "", " \n"),
+        Err("team-timers health exited 0 with no view".to_owned())
+    );
+    assert_eq!(
+        health_read(None, "", ""),
+        Err("team-timers health was ended by a signal with no view".to_owned())
+    );
+}
+
+#[test]
+fn a_failed_message_names_the_messages_that_went_before_it() {
+    assert_eq!(
+        sent_before("refused; nothing was posted", &[], 1, 3),
+        "refused; nothing was posted"
+    );
+    assert_eq!(
+        sent_before("refused; nothing was posted", &["1".to_owned()], 2, 4),
+        "refused; message 2 of 4 was not posted, and the 1 before it went: 1"
+    );
+    assert_eq!(
+        sent_before("refused", &["1".to_owned(), "2".to_owned()], 3, 3),
+        "refused; message 3 of 3 was not posted, and the 2 before it went: 1, 2"
+    );
+    assert_eq!(
+        sent_before(
+            "nothing was posted; nothing was posted",
+            &["1".to_owned()],
+            2,
+            2
+        ),
+        "nothing was posted; message 2 of 2 was not posted, and the 1 before it went: 1"
+    );
 }
 
 #[test]

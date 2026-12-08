@@ -251,7 +251,7 @@ pub fn triggers(command: &str) -> bool {
         .filter(|character| !matches!(character, '\'' | '"' | '\\'))
         .collect::<String>();
     let text = format!("{command}\n{unquoted}");
-    ["gh", "push", "team-", "post", "conversation"]
+    ["gh", "push", "team-", "post", "adopt", "conversation"]
         .iter()
         .any(|word| text.contains(word))
         || ["ask", "answer"].iter().any(|word| has_word(&text, word))

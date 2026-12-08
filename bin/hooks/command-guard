@@ -16,8 +16,8 @@
 # Input it cannot read is refused, naming why: not JSON, no tool_name, or a Bash call whose
 # tool_input.command is missing or not a string. Another tool's call passes, and so does a command
 # naming none of team-worker, team-load-check, ui-capture, AGENT_TEAM_, GH_CONFIG_DIR, GH_TOKEN,
-# GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, --accept-ledger, team-inbox, team-thread, team-run-approved,
-# team and ask or answer as words of their own, curl,
+# GITHUB_TOKEN, TEAM_TEAMD, TEAM_LIFECYCLE_FROM, --steal, --accept-ledger, team-thread, team-run-approved,
+# team and ask, answer or inbox as words of their own, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, basenc,
 # openssl, push with an f after a dash or a +, git as a word of its own with push, commit, fetch,
 # merge, pull, update-ref or reset,
@@ -46,8 +46,8 @@
 # session's GitHub login), an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test
 # seams), a team script
 # run with its environment emptied, a lease steal or a team lease take --accept-ledger, the
-# coordinator's commands (but the assistant's first --help or -h of each and its team-inbox --item
-# <n>), the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
+# coordinator's commands (but the assistant's first --help or -h of each and its team inbox with
+# neither --post nor --adopt), the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
 # team lease a help word before its --), the assistant's GitHub write by gh or gh-axi
 # (gh api with a writing method, a body, a field with no GET or HEAD, or a GraphQL call that is no
 # query it can read; any other group or subcommand that is no read, an unknown group among them),
@@ -176,8 +176,8 @@ closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
   $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
   $text == *--steal* || $text == *--accept-ledger* ||
-  ($text =~ (^|[^[:alnum:]_.-])team([^[:alnum:]_.-]|$) && $text =~ (^|[^[:alnum:]_.-])(ask|answer)([^[:alnum:]_.-]|$)) ||
-  $text == *team-inbox* || $text == *team-thread* || $text == *team-run-approved* ||
+  ($text =~ (^|[^[:alnum:]_.-])team([^[:alnum:]_.-]|$) && $text =~ (^|[^[:alnum:]_.-])(ask|answer|inbox)([^[:alnum:]_.-]|$)) ||
+  $text == *team-thread* || $text == *team-run-approved* ||
   $text == *curl* || $text == *wget* || $text == *kill* || $text == *fuser* || $text == *-delete* ||
   $text == *base64* || $text == *basenc* || $text == *openssl* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||

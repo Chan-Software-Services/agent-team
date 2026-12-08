@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
-# The inbox teamd keeps: bin/lib/inbox-rules' candidates, read against team-inbox's own reading of
-# the same ledger, and team inbox, which prints teamd's list_inbox answer and adopts a waiting.json
-# left in the team home.
+# The inbox teamd keeps: bin/lib/inbox-rules' candidates, read against the list every_rule's ledger
+# makes, and team inbox, which prints teamd's list_inbox answer and adopts a waiting.json left in
+# the team home. tests/team-inbox.bats holds team inbox's own cases.
 
 load helpers/common
 load helpers/inbox
@@ -22,7 +22,7 @@ log_events() {
   for event; do jq -c --arg ts "${TS:-2026-10-01T11:00:00Z}" '{ts: $ts} + .' <<<"$event" >>"$TEAM_HOME/ledger.jsonl"; done
 }
 
-# Keep the guild for #coordinator as team-inbox keeps it.
+# Keep the guild for #coordinator, which the asks' links name.
 keep_guild() {
   mkdir -p "$HOME/.local/state/agent-team"
   jq -nc --arg guild "$INBOX_GUILD" '{channel: "1562486564871995482", guild: $guild}' >"$HOME/.local/state/agent-team/inbox.json"
@@ -70,32 +70,53 @@ every_rule() {
     '{"task":"T11","event":"closed","archive":[],"returned":[],"kept":[]}'
 }
 
-# Each candidate's line as team-inbox writes it, numbered as waiting.json numbers its key, from
-# inbox-rules' answer in $output: "- **<n>** <text> <<link>> - unblocks <sum> (<parts>)", or
-# "-# <text> <<link>>" for a withdrawal.
+# every_rule's list as waiting.md shows it with the guild kept, its items numbered in rank order:
+# every_items, then the withdrawal's line.
+every_items() {
+  cat <<EOF
+- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **2** T5 keep: Keep it? - unblocks 1 (1 task)
+- **3** T3 plan: Approve the plan? <https://discord.com/channels/$INBOX_GUILD/3333/1564000000000000003> - unblocks 1 (1 task)
+- **4** T3 port: Which port? <#3333> - unblocks 1 (1 task)
+- **5** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)
+- **6** T14 Fourteen: walk under way - unblocks 1 (1 task)
+- **7** T15 Fifteen: walk under way <#1515> - unblocks 1 (1 task)
+- **8** T12 Twelve: topic under way <#1212> - unblocks 0
+EOF
+}
+EVERY_WITHDRAWAL="-# Default merge word withdrawn for project proj since <https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1564100000000000001>"
+
+# Each candidate's line, numbered in its rank order, from inbox-rules' answer in $output:
+# "- **<n>** <text> <<link>> - unblocks <sum> (<parts>)", or "-# <text> <<link>>" for a withdrawal.
 candidate_lines() {
-  jq -r --slurpfile waiting "$TEAM_HOME/waiting.json" '
-    ($waiting[0].items | map({key, value: .n}) | from_entries) as $n
-    | .[] | (.unblocks | [(.tasks | select(. > 0) | "\(.) task\(if . == 1 then "" else "s" end)"),
+  jq -r '
+    to_entries[] | .key as $index | .value
+    | (.unblocks | [(.tasks | select(. > 0) | "\(.) task\(if . == 1 then "" else "s" end)"),
         (.tickets | select(. > 0) | "\(.) ticket\(if . == 1 then "" else "s" end)"),
         (.prs | select(. > 0) | "\(.) PR\(if . == 1 then "" else "s" end)")] | join(", ")) as $parts
     | (.text + if .link == null then "" else " <\(.link)>" end) as $shown
     | if .rule == "withdrawal" then "-# \($shown)"
-      else "- **\($n[.key])** \($shown) - unblocks \(.unblocks | add)" + if $parts == "" then "" else " (\($parts))" end end' <<<"$output"
+      else "- **\($index + 1)** \($shown) - unblocks \(.unblocks | add)" + if $parts == "" then "" else " (\($parts))" end end' <<<"$output"
 }
 
-@test "inbox-rules prints team-inbox's items in its rank order, each line team-inbox writes from its text and link" {
+@test "inbox-rules prints the items in their rank order, each line waiting.md shows made from its text and link" {
   keep_guild
   every_rule
-  run_bin -0 team-inbox
   run_bin -0 --separate-stderr lib/inbox-rules
   assert_equal "$stderr" ""
   # One JSON array on one line.
   assert_equal "$(wc -l <<<"$output")" 1
-  assert_equal "$(jq -r 'map(.key) | join("\n")' <<<"$output")" \
-    "$(jq -r '.items[].key' "$TEAM_HOME/waiting.json")
+  assert_equal "$(jq -r 'map(.key) | join("\n")' <<<"$output")" "pr https://github.com/owner/proj/pull/4
+ask T5 keep 2026-10-01T09:00:00Z
+ask T3 plan 2026-10-01T11:00:00Z
+ask T3 port 2026-10-01T11:00:00Z
+interview T9 9999
+walk T14 2026-10-01T11:00:00Z
+walk T15 2026-10-01T11:00:00Z
+interview T12 1212
 withdrawal T4 2026-10-01T11:00:00Z"
-  assert_equal "$(candidate_lines)" "$(waiting_items_shown | grep -v '^-# Ranked')"
+  assert_equal "$(candidate_lines)" "$(every_items)
+$EVERY_WITHDRAWAL"
   assert_equal "$(jq -c 'map([.rule, .item, .name])[]' <<<"$output")" \
     '["merge-ready","request/pr/https://github.com/owner/proj/pull/4","pr T4 https://github.com/owner/proj/pull/4"]
 ["ask","request/T5/keep/2026-10-01T09:00:00Z","ask T5 keep"]
@@ -106,9 +127,16 @@ withdrawal T4 2026-10-01T11:00:00Z"
 ["walk","request/walk/T15/2026-10-01T11:00:00Z","walk T15 1515"]
 ["topic","request/topic/T12/1212","interview T12 1212"]
 ["withdrawal",null,null]'
-  # Each names its task, when it began and what its answer unblocks, as waiting.json does.
-  assert_equal "$(jq -c '.[] | select(.rule != "withdrawal") | [.key, .task, .since, .unblocks]' <<<"$output")" \
-    "$(jq -c '.items[] | [.key, .task, .since, .unblocks]' "$TEAM_HOME/waiting.json")"
+  # Each names its task, when it began and what its answer unblocks.
+  assert_equal "$(jq -c '.[] | select(.rule != "withdrawal") | [.task, .since, .unblocks]' <<<"$output")" \
+    '["T4","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":1}]
+["T5","2026-10-01T09:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
+["T3","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
+["T3","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
+["T9","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
+["T14","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
+["T15","2026-10-01T11:00:00Z",{"tasks":1,"tickets":0,"prs":0}]
+["T12","2026-10-01T11:00:00Z",{"tasks":0,"tickets":0,"prs":0}]'
   assert_equal "$(jq -c '.[-1] | [.task, .since, .unblocks]' <<<"$output")" \
     '["T4","2026-10-01T11:00:00Z",{"tasks":0,"tickets":0,"prs":0}]'
 }
@@ -141,19 +169,21 @@ withdrawal T4 2026-10-01T11:00:00Z"
     "answered asked closed merge-default-withdrawn merged pr review walk word-voided "
 }
 
-@test "team inbox writes waiting.md as team-inbox wrote it, numbering inbox-rules' items in its rank order, and writes no waiting.json" {
+@test "team inbox writes waiting.md numbering inbox-rules' items in its rank order, and writes no waiting.json" {
   keep_guild
   every_rule
-  run_bin -0 team-inbox
-  cp "$TEAM_HOME/waiting.md" "$BATS_TEST_TMPDIR/team-inbox.md"
-  rm "$TEAM_HOME/waiting.json" "$TEAM_HOME/waiting.md"
   run_bin -0 --separate-stderr team inbox
   assert_equal "$output" "wrote waiting.md: 8 items"
   assert_equal "$stderr" ""
-  assert_equal "$(cat "$TEAM_HOME/waiting.md")" "$(cat "$BATS_TEST_TMPDIR/team-inbox.md")"
+  local listed
+  listed="**Waiting on you**
+$(every_items)
+$RANKED
+$EVERY_WITHDRAWAL"
+  assert_equal "$(cat "$TEAM_HOME/waiting.md")" "$listed"
   [[ ! -e $TEAM_HOME/waiting.json ]]
   run_bin -0 --separate-stderr team inbox --lines
-  assert_equal "$output" "$(cat "$BATS_TEST_TMPDIR/team-inbox.md")"
+  assert_equal "$output" "$listed"
   assert_equal "$(grep -c '^- \*\*' <<<"$output")" 8
   assert_equal "$(grep -Fx -- "$RANKED" <<<"$output")" "$RANKED"
   # Each derived item is a request teamd opened, and every listed item took its number once.
@@ -163,7 +193,7 @@ withdrawal T4 2026-10-01T11:00:00Z"
     "1 2 3 4 5 6 7 8 "
 }
 
-@test "team inbox --item names an item as team-inbox --item did, and refuses a number no item holds" {
+@test "team inbox --item names an item by its kind, and refuses a number no item holds" {
   every_rule
   run_bin -0 team inbox --item 1
   assert_equal "$output" "pr T4 https://github.com/owner/proj/pull/4"
@@ -190,10 +220,12 @@ withdrawal T4 2026-10-01T11:00:00Z"
 
 @test "team inbox --adopt numbers each listed item as the left waiting.json did and deletes it, and a rerun with no file does nothing" {
   every_rule
-  run_bin -0 team-inbox
-  jq '(.items[] | select(.key | startswith("pr ")) | .n) = 12' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
-  mv "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
-  rm "$TEAM_HOME/waiting.md"
+  # The waiting.json an older team inbox left, which numbered T4's PR 12 and the rest 2 to 8.
+  jq -n '{schema: "team-waiting/1", items: ([
+      "pr https://github.com/owner/proj/pull/4", "ask T5 keep 2026-10-01T09:00:00Z",
+      "ask T3 plan 2026-10-01T11:00:00Z", "ask T3 port 2026-10-01T11:00:00Z", "interview T9 9999",
+      "walk T14 2026-10-01T11:00:00Z", "walk T15 2026-10-01T11:00:00Z", "interview T12 1212"]
+    | to_entries | map({n: (if .key == 0 then 12 else .key + 1 end), key: .value}))}' >"$TEAM_HOME/waiting.json"
   run_bin -0 --separate-stderr team inbox --adopt
   assert_equal "${lines[0]}" "adopted 12 for request/pr/https://github.com/owner/proj/pull/4"
   assert_equal "$(grep -c '^adopted ' <<<"$output")" 8

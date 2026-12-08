@@ -23,15 +23,10 @@ LEDGER
   # The registry and the content scanner's values files, so a question gets past the scan.
   scan_registry
   discord_stub
-  inbox_reads
-  inbox_discord
-}
-
-# team-inbox's reads go to the fake Discord of helpers/inbox through the stub curl; nothing else
-# reaches curl.
-inbox_reads() {
+  # #coordinator's guild, which the inbox's rules read for an ask's link.
+  inbox_guild_kept
+  # Nothing reaches curl: each call fails as curl -f does on a 404.
   stub_script curl <<'EOF'
-[[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
 echo "curl: (22) The requested URL returned error: 404" >&2
 exit 22
 EOF
@@ -92,7 +87,8 @@ surfaced() {
   # The asked is the task's wait on Daniel, with no waiting line of its own.
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T7")) | [waiting.reason, parked]' \
     "$TEAM_HOME/ledger.jsonl")" '["ask sign-in",true]'
-  # waiting.md lists it by the end of the command, linked to the question.
+  # The inbox teamd writes to waiting.md lists it, linked to the question.
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | head -n 1)" \
     "- **1** T7 sign-in: Which of the two sign-in limits stays? <https://discord.com/channels/$INBOX_GUILD/2222/1561000000000001001> - unblocks 1 (1 task)"
 }
@@ -126,10 +122,10 @@ surfaced() {
   local reply=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
   daniel_said "$reply"
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "message=$reply" head=abc1234def
-  run_bin -0 team-inbox
-  assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' "$TEAM_HOME/waiting.json")" "ask T7 startup"
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' <<<"$output")" "ask T7 startup"
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 answered id=startup answer=yes
-  run_bin -0 team-inbox
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 }
 
@@ -180,12 +176,13 @@ asked"
 asked"
 }
 
-@test "a waiting list team-inbox cannot write is a line on stderr, and the ask stands" {
+@test "the ask writes no waiting.md, which teamd keeps, so one that cannot be written leaves the ask standing and unsaid" {
   waiting_unwritable
   run_bin -0 --separate-stderr team ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$output" '{"task":"T7","id":"sign-in","question":["1561000000000001001"],"ping":"1561000000000001002"}'
-  assert_equal "$stderr" "team ask: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
+  assert_equal "$stderr" ""
   assert_equal "$(logged | jq -r .event)" asked
+  [[ -d $TEAM_HOME/waiting.md ]]
 }
 
 @test "with no --from the ask is the coordinator's own, so no question is logged" {
@@ -212,6 +209,7 @@ asked"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   # waiting.md, and the snapshot's pending asks, show it by that line.
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | head -n 1)" \
     "- **1** T7 write-1: $line <https://discord.com/channels/$INBOX_GUILD/2222/1561000000000001001> - unblocks 1 (1 task)"
 }
@@ -270,7 +268,8 @@ scan_markers() {
   assert_equal "${stderr_lines[-1]}" "content-scan checks: arguments, input, secrets; refused at secrets:aws-access-key."
   assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" '{"task":"T7","event":"denied","role":"owner","what":"team-ask","why":"content-scan refused at secrets:aws-access-key"}'
-  assert_equal "$(waiting_items_shown)" ""
+  run_bin -0 team inbox
+  assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 }
 
 @test "an ops question naming a real-data marker is refused, with no exception for ops, and asks again by an id" {

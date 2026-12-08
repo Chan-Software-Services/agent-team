@@ -224,19 +224,17 @@ ticket() {
   assert_equal "$(merged_events | jq -c '[.pr, has("phases_left")]')" "[5,false]"
 }
 
-@test "a merge brings waiting.md up to date" {
+@test "a merged PR leaves the inbox teamd writes to waiting.md" {
   # Reviewed at the head and not yet approved, the PR waits on Daniel.
   jq -c 'select(.event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   event T14 review '{head: "a1b2c3d4", verdict: "pass"}'
-  run_bin -0 team-inbox
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | head -n 1)" \
     "- **1** T14 The tooling: ready to merge <https://github.com/owner/proj/pull/5> - unblocks 2 (1 task, 1 PR)"
   event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000", head: "a1b2c3d4"}'
-  : >"$STUB_FIXTURES/inbox/calls"
   run_bin -0 --separate-stderr team-merge T14
   [[ $stderr != *"waiting.md"* ]]
-  # The guild is kept, so the refresh calls Discord for nothing.
-  assert_equal "$(inbox_calls)" ""
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 }
 
@@ -252,23 +250,21 @@ ticket() {
   assert_equal "$(git -C "${team_origin:?}" diff-tree -r --no-commit-id --name-only dev)" "ledger.jsonl"
   assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .prev)')" "$(merged_events)"
 
-  # The story cannot be marked and waiting.md cannot be written, both after the merge.
+  # The story cannot be marked, after the merge.
   merge_again
   story_of E40/F01/S02
-  waiting_unwritable
   tip=$(git -C "${team_origin:?}" rev-parse dev)
   run_bin -0 --separate-stderr team-merge T14
   assert_contains "$stderr" "its story E40/F01/S02 is not marked done"
-  assert_contains "$stderr" "waiting.md is not updated"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger T14 merged"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev^)" "$tip"
   assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | jq -c 'select(.event == "merged") | del(.ts, .v, .prev)')" "$(merged_events)"
 }
 
-@test "a waiting list team-inbox cannot write is a line on stderr, and the merge stands" {
+@test "the merge writes no waiting.md, which teamd keeps, so one that cannot be written leaves the merge standing and unsaid" {
   waiting_unwritable
   run_bin -0 --separate-stderr team-merge T14
-  assert_contains "$stderr" "team-merge: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
+  [[ $stderr != *"waiting.md"* && -d $TEAM_HOME/waiting.md ]]
   assert_equal "$(merged_events | wc -l)" 1
 }
 
@@ -899,9 +895,8 @@ team-merge: the heartbeat moved into teamd"
   [[ ! -e $HOME/.fake-systemd/agent-team-heartbeat.timer.active ]]
 }
 
-@test "a merge from phase 3 on, with a waiting.json left in the team home, adopts its numbers into teamd's inbox once" {
+@test "a merge with a waiting.json left in the team home adopts its numbers into teamd's inbox once" {
   merging_the_code
-  rm "$code/bin/team-inbox"
   jq -nc '{schema: "team-waiting/1", items: [], withdrawn: [], owed: [], posted: null}' >"$TEAM_HOME/waiting.json"
   run_bin -0 --separate-stderr team-merge T14
   assert_contains "$stderr" "team-merge: door-discord installed and started as agent-team-door-discord
@@ -913,14 +908,9 @@ team-merge: the inbox adopted waiting.json's numbers"
   [[ $stderr != *adopt* ]]
 }
 
-@test "a merge before phase 3 leaves a waiting.json to team-inbox, and an adopt that fails is said with the command to run" {
+@test "an adopt that fails is said with the command to run, and the waiting.json stays" {
   merging_the_code
-  jq -nc '{schema: "team-waiting/1", items: [], withdrawn: [], owed: [], posted: null}' >"$TEAM_HOME/waiting.json"
-  run_bin -0 --separate-stderr team-merge T14
-  [[ $stderr != *adopt* && -e $TEAM_HOME/waiting.json ]]
-  rm "$code/bin/team-inbox"
   jq -nc '{schema: "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
-  merge_again
   run_bin -0 --separate-stderr team-merge T14
   assert_contains "$stderr" "team-merge: the inbox did not adopt waiting.json's numbers: waiting.json cannot be read: its schema is not team-waiting/1; run team inbox --adopt"
   [[ -e $TEAM_HOME/waiting.json ]]

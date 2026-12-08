@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Commit the team home's ledger and push it to its origin, for a team command whose append teamd
-# answered with push: team ask and team answer run it, with TEAM_HOME set, after such an append,
-# its stderr passed through. It is ledger_push in bin/lib/team.sh, with the push due, until the
-# records' push moves into the engine.
+# answered with push: team ask, team answer and team inbox --post run it, with TEAM_HOME set,
+# after such an append, its stderr passed through. It is ledger_push in bin/lib/team.sh, with the
+# push due, until the records' push moves into the engine.
 #
-# Usage: ledger-push T<n>... -- <kind>...
-#   T<n>    a task the append logged for, repeatable
+# Usage: ledger-push <task>... -- <kind>...
+#   <task>  a task the append logged for, T<n> or team (the team's own lines, as inbox-posted),
+#           repeatable
 #   <kind>  a kind it logged, repeatable
 # The commit is "chore: ledger <tasks> <kinds>". When the ledger cannot reach origin now (no
 # origin, GitHub unreachable while the team holds, a machine that lost the lease, a failed commit
@@ -15,9 +16,9 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
 
-USAGE="usage: ledger-push T<n>... -- <kind>..."
+USAGE="usage: ledger-push <task>... -- <kind>..."
 while (($#)) && [[ $1 != -- ]]; do
-  [[ $1 =~ ^T[1-9][0-9]*$ ]] || usage_error "$USAGE"
+  [[ $1 =~ ^(T[1-9][0-9]*|team)$ ]] || usage_error "$USAGE"
   LEDGER_TASKS+=("$1")
   shift
 done

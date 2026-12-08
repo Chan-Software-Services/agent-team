@@ -746,12 +746,9 @@ EOF
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
   [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
-  # It takes the waiting list the first run's inbox step wrote, a record too.
-  assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "memory/home/MEMORY.md
-waiting.json
-waiting.md"
+  assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "memory/home/MEMORY.md"
   assert_equal "$(tail -n 1 "$log")" "$(tail -n 1 <<<"$output")"
-  # The waiting list, which did not change, is not committed again.
+  # The memory note, which did not change, is not committed again.
   echo "steps" >"$TEAM_HOME/manual-steps.md"
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
@@ -831,8 +828,8 @@ provider = "git"
 slots = ["slots/home/1"]
 TOML
   scan_values_empty
-  # The task's thread opens through the door on the stub Discord; team-inbox's calls go to the fake
-  # Discord.
+  # The task's thread opens through the door on the stub Discord; the heartbeat's alerts go to the
+  # fake Discord.
   discord_stub 1563000000000000001
   stub_script curl <<'SH'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
@@ -1048,69 +1045,11 @@ SH
   assert_equal "$(leftover_timers)" ""
 }
 
-@test "the inbox step writes waiting.md once a run on the holder, logging only the old message's retire, a numbering afresh or a failure, which never fails the run" {
+@test "a run on the holder runs no inbox step and writes no waiting.json, teamd keeping the inbox" {
   run_bin -0 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint"
   assert_equal "$(inbox_calls)" ""
-  assert_equal "$(waiting_items_shown)" "Nothing waits on you."
-
-  # The old Waiting on you message is retired once, and that is logged.
-  inbox_kept
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  [[ $(grep ' inbox: ' <<<"$output") =~ ^[0-9T:Z-]+" inbox: retired https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1569000000000000000"$ ]]
-  assert_equal "$(inbox_calls)" "PATCH channels/1562486564871995482/messages/1569000000000000000"
-  : >"$STUB_FIXTURES/inbox/calls"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-  assert_equal "$(inbox_calls)" ""
-
-  # A waiting.json it cannot read is numbered afresh, which the next run would not show, so it is
-  # logged.
-  echo '{"schema": "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  [[ $(grep ' inbox: ' <<<"$output") =~ ^[0-9T:Z-]+" inbox: numbers the list afresh, since waiting.json cannot be read: its schema is not team-waiting/1"$ ]]
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-
-  waiting_unwritable
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  [[ $(grep ' inbox: ' <<<"$output") =~ ^[0-9T:Z-]+" inbox: failed: cannot write $TEAM_HOME/waiting.md: it is a directory"$ ]]
-
-  # A run that numbers afresh and then fails names the failure's own cause, and logs the
-  # numbering too, since waiting.json was written before waiting.md failed.
-  echo '{"schema": "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  assert_equal "$(grep ' inbox: ' <<<"$output" | sed -E 's/^[0-9T:Z-]+ //')" "inbox: numbers the list afresh, since waiting.json cannot be read: its schema is not team-waiting/1
-inbox: failed: cannot write $TEAM_HOME/waiting.md: it is a directory"
-}
-
-@test "the inbox step never runs off the lease, offline or on a fenced machine, and runs after the back step" {
-  inbox_kept
-  make_machine laptop
-  on_machine laptop run_bin -0 team-timers run
-  assert_equal "$(inbox_calls)" ""
-
-  stub_sleep </dev/null
-  discord_answers
-  cut_origin
-  run_bin -75 team-timers run
-  run_bin -75 team-timers run
-  assert_equal "$(inbox_calls)" ""
-  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "back checkpoint inbox"
-  assert_equal "$(inbox_calls)" "PATCH channels/1562486564871995482/messages/1569000000000000000"
-
-  steal_lease laptop home-pc
-  run_bin -0 team-timers run
-  assert_contains "$output" "fenced home-pc"
-  run_bin -0 team-timers run
-  assert_contains "$output" "home-pc is fenced since "
-  assert_equal "$(inbox_calls | wc -l)" 1
+  [[ ! -e $TEAM_HOME/waiting.json ]]
 }
 
 # Append T<n>'s thread and opened, of project agent-team, to <team home>'s ledger (default
@@ -1270,8 +1209,15 @@ SH
   chmod +x "$CODE_CHECKOUT/bin/team-digest" "$CODE_CHECKOUT/bin/team-thread"
 }
 
+# How many messages the stub Discord holds in #assistant.
+assistant_messages() {
+  find "$DISCORD_STUB_DIR" -name 'message-1570965039278596199-*.json' | wc -l
+}
+
 @test "on the holder the digest step runs team-digest run after the threads step, posting the due digest in #assistant, each line logged" {
-  # The real team-digest: a check-in at 12:00 UTC, the sandbox's now.
+  # The real team-digest: a check-in at 12:00 UTC, the sandbox's now, posted by team inbox through
+  # the test's door to the stub Discord.
+  discord_stub 1569000000000000001
   mkdir -p "$TEAM_HOME/assistant"
   echo '{"zone": "UTC", "times": ["12:00"]}' >"$TEAM_HOME/assistant/digest.json"
   run_bin -0 team-timers run
@@ -1279,14 +1225,14 @@ SH
   local posted
   posted=$(digest_lines "$output" | grep '^posted ')
   [[ $posted =~ ^posted\ the\ check-in\ digest\ due\ 2026-11-15\ 12:00\ UTC:\ https://discord\.com/channels/1560000000000000000/1570965039278596199/1569[0-9]{15}$ ]]
-  assert_equal "$(grep -c 'POST channels/1570965039278596199/messages' "$STUB_FIXTURES/inbox/calls")" 1
+  assert_equal "$(assistant_messages)" 1
   jq -se 'map(.state) == ["posting", "posted"] and .[1].machine == "home-pc"' "$TEAM_HOME/assistant/digests.jsonl"
   jq -e '(.steps | has("digest") | not) and .last_run.ended == "ok"' "$HOME/.local/state/agent-team/health.json"
 
   # The next run finds the slot posted and logs nothing.
   run_bin -0 team-timers run
   assert_equal "$(digest_lines "$output")" ""
-  assert_equal "$(grep -c 'POST channels/1570965039278596199/messages' "$STUB_FIXTURES/inbox/calls")" 1
+  assert_equal "$(assistant_messages)" 1
 
   # After the threads step and before the next step that logs.
   digest_stub
@@ -1463,14 +1409,18 @@ $fixed 1 ms: Couldn't connect to server), so 1 failing check(s) were not counted
   assert_equal "$(problems | grep -c -xE '^uptime: failed: this machine cannot reach the internet \(http://127\.0\.0\.1:9/: .+\), so 1 failing check\(s\) were not counted$')" 2
 }
 
-@test "the uptime step logs after the alert step's lines and before the inbox step's" {
+@test "the uptime step logs after the alert step's lines and before the tmp step's" {
   production 503 'Service Unavailable'
-  # ledger: a line no reader can parse, alerted at once; inbox: the old Waiting on you message,
-  # retired.
+  # ledger: a line no reader can parse, alerted at once; tmp: a stale no-mistakes leftover under
+  # the sandbox's /tmp root, on a tmpfs 10% full.
   echo 'not json' >>"$TEAM_HOME/ledger.jsonl"
-  inbox_kept
+  mkdir -p "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
+  touch -d '125 minutes ago' "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
+  echo "tmpfs 17179869184 1717986919 rw,usrquota" >"$BATS_TEST_TMPDIR/df"
+  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
+  export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
   run_bin -1 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint ledger alert uptime inbox"
+  assert_equal "$(steps "$output")" "lease checkpoint ledger alert uptime tmp"
 }
 
 @test "the uptime step never runs off the lease, offline or on a fenced machine, and runs after the back step" {
@@ -1806,7 +1756,7 @@ stub_sleep() {
 }
 
 # Discord answers each post (curl) with a message id, or with <status> and an error when given;
-# team-inbox's calls go to the fake Discord of helpers/inbox.
+# the calls the fake Discord of helpers/inbox answers go to it.
 discord_answers() {
   if [[ -z ${1:-} ]]; then
     stub_script curl <<'EOF'
@@ -1822,7 +1772,7 @@ EOF
   fi
 }
 
-# The content of each post to #coordinator, one JSON string per line, team-inbox's left out.
+# The content of each post to #coordinator, one JSON string per line.
 posts() {
   stub_calls curl | jq -c 'select(.[-1] == "https://discord.com/api/v10/channels/1562486564871995482/messages")
     | index("-d") as $i | select($i) | .[$i + 1] | fromjson | .content'
@@ -2291,10 +2241,10 @@ SH
   mkdir -p "${log%/*}"
   {
     echo "$(date -u -d '-31 days' +%FT%TZ) checkpoint: failed: an old failure"
-    echo "$(date -u -d '-29 days' +%FT%TZ) inbox: failed: a recent failure"
+    echo "$(date -u -d '-29 days' +%FT%TZ) tmp: failed: a recent failure"
   } >"$failures"
   run_bin -0 team-timers run
-  assert_equal "$(problems)" "inbox: failed: a recent failure"
+  assert_equal "$(problems)" "tmp: failed: a recent failure"
   assert_equal "$(find "${failures%/*}" -name "heartbeat-failures.log.*")" ""
 
   # TEAM_TIMERS_FAILURES_DAYS is the age kept.
@@ -2359,8 +2309,6 @@ janitor_files() {
   production 503 'Service Unavailable'
   uptime_curl answers
   stack_json '{"heartbeat_sweep": true, "heartbeat_janitor": true}'
-  # inbox: the old Waiting on you message, retired.
-  inbox_kept
   # coordinator: no session named coordinator is listed; finished: T7's idle reviewer, handed on
   # by its done, stopped; capacity: the same session, still listed by the stub and outside its
   # slice, placed.
@@ -2384,13 +2332,14 @@ LINES
   mkdir -p "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
   touch -d '125 minutes ago' "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
   echo "tmpfs 17179869184 1717986919 rw,usrquota" >"$BATS_TEST_TMPDIR/df"
+  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
   # stacks: the sweep stops the idle conventioner-2; checkpoint: always a line; pack: 200 loose
   # objects; janitor: no report of today yet.
   add_loose 200
   run_bin -0 team-timers run
   assert_equal "$output" "$(cat "$log")"
-  assert_equal "$(steps "$output")" "lease checkpoint coordinator uptime tmp inbox finished capacity level stacks pack janitor"
+  assert_equal "$(steps "$output")" "lease checkpoint coordinator uptime tmp finished capacity level stacks pack janitor"
 }
 
 @test "the stacks and janitor steps are off without stack.json, without their keys and while they are false: no line, no call" {
@@ -2903,17 +2852,17 @@ failed: timed out after 8 s"
 echo "closed 3f9a1c: task T5 merged"
 echo "team-current: kept 4b2d7e: cannot check pr https://github.com/o/r/pull/9 merged: gh: Not Found" >&2
 echo >&2
-echo "team-current: waiting.md is not updated: team-inbox failed" >&2
+echo "team-current: kept 5c3e8f: cannot check task T6 closed: the ledger could not be read" >&2
 SH
   chmod +x "$CODE_CHECKOUT/bin/team-current"
   run_bin -0 team-timers run
   assert_equal "$(current_lines "$output")" "closed 3f9a1c: task T5 merged
 kept 4b2d7e: cannot check pr https://github.com/o/r/pull/9 merged: gh: Not Found
-waiting.md is not updated: team-inbox failed"
+kept 5c3e8f: cannot check task T6 closed: the ledger could not be read"
   assert_equal "$(current_lines "$(cat "$log")")" "$(current_lines "$output")"
   # The lines from stderr are problems, kept in the failures log; the step itself went well.
   assert_contains "$(problems)" "current: kept 4b2d7e: cannot check pr https://github.com/o/r/pull/9 merged: gh: Not Found"
-  assert_contains "$(problems)" "current: waiting.md is not updated: team-inbox failed"
+  assert_contains "$(problems)" "current: kept 5c3e8f: cannot check task T6 closed: the ledger could not be read"
   [[ $(problems) != *"closed 3f9a1c"* ]]
   jq -e '.steps.current == null or .steps.current.reason == null' "$HOME/.local/state/agent-team/health.json"
 }

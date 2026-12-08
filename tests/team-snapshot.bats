@@ -145,6 +145,14 @@ section() {
   awk -v heading="$1" 'index($0, heading) == 1 { on = 1; print; next } /^[^ ]/ { on = 0 } on' <<<"$output"
 }
 
+# Make team inbox --json fail as one that cannot reach teamd does, for team-snapshot to show the
+# pending asks in place of what waits on Daniel.
+inbox_down() {
+  printf '#!/usr/bin/env bash\necho "team inbox: could not reach the teamd" >&2\nexit 75\n' >"$BATS_TEST_TMPDIR/team-down"
+  chmod +x "$BATS_TEST_TMPDIR/team-down"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/team-down
+}
+
 @test "open tasks are those with events and no closed, each with its team-state line, in number order" {
   opened T12
   launch T12 builder 59709d99
@@ -219,7 +227,7 @@ Resources: manual, full (90%): no reading of the machine's load yet, so no budge
 Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c 'has("slots")' <<<"$output")" false
-  [[ ! -e $HOME/.local/state/agent-team ]]
+  [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl && ! -e $HOME/.local/state/agent-team/level/applied.json ]]
 }
 
 # passed <task> <number>: the task's PR <number> in owner/proj reviewed and passed at $head.
@@ -427,6 +435,7 @@ owner/proj"
   assert_equal "$(jq -c .pending_asks <<<"$output")" "$(jq -cn '[
     {task: "T3", id: "q2", text: "Ship it?", ts: "2026-10-22T02:00:00Z"},
     {task: "T12", id: "d15", text: "The November spread question for the organizer", ts: "2026-10-22T02:00:00Z"}]')"
+  inbox_down
   run_bin -0 team-snapshot
   assert_equal "$(section "Pending asks")" "Pending asks (2):
   T3 q2: Ship it?
@@ -438,6 +447,7 @@ owner/proj"
   event T5 question '{role: "ops", chars: 71, message: "1564000000000000001"}'
   event T5 asked '{id: "write-1", text: "An ops question of 71 characters, in T5'"'"'s thread.", message: "1564000000000000001"}'
   event T5 question '{role: "ops", chars: 28}'
+  inbox_down
   run_bin -0 team-snapshot
   assert_equal "$(section "Pending asks")" "Pending asks (1):
   T5 write-1: An ops question of 71 characters, in T5's thread."
@@ -456,7 +466,7 @@ Open PRs:
   proj (owner/proj): none
   conv (owner/conv): none
   agent-team (owner/agent-team): none
-Pending asks: none
+Waiting on Daniel: nothing
 Current items: none"
   rm "$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-snapshot --json
@@ -678,7 +688,7 @@ Live team sessions: none"
 Live team sessions: none"
 }
 
-@test "current items are the item lines of tasks/current.md, after the pending asks and in --json" {
+@test "current items are the item lines of tasks/current.md, after what waits on Daniel and in --json" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   mkdir -p "$TEAM_HOME/tasks"
@@ -696,7 +706,7 @@ EOF
   assert_equal "$(section "Current items")" "Current items (2):
   - owe - the T45 summary, my move | https://discord.com/channels/1/2/3
   - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md"
-  assert_equal "${lines[-4]}" "Pending asks: none"
+  assert_equal "${lines[-4]}" "Waiting on Daniel: nothing"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c .items <<<"$output")" "$(jq -cn '[
     "owe - the T45 summary, my move | https://discord.com/channels/1/2/3",
@@ -705,27 +715,23 @@ EOF
   assert_equal "$(jq -r .schema <<<"$output")" "team-snapshot/1"
 }
 
-@test "with a waiting list the text shows its first five items, ranked, how many more and the replies owed, in place of the pending asks and current.md's asks" {
+@test "with teamd's inbox the text shows its first five items, ranked, and how many more, in place of the pending asks" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
-  event T3 asked '{id: "q1", text: "Which name?"}'
+  local n
+  for n in 1 2 3 4 5 6 7; do event T3 asked "{id: \"q$n\", text: \"Q$n?\"}"; done
   mkdir -p "$TEAM_HOME/tasks/queued"
   cat >"$TEAM_HOME/tasks/current.md" <<'EOF'
 # Current items
 - ask - open a research task? | https://discord.com/channels/1/2/3
 - owe T4 the weekly report | 1563000000000000045
 - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
-- watch - the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z
 - queued - the lease fix | tasks/queued/node-pin.md
 EOF
   printf '# Node pin\n' >"$TEAM_HOME/tasks/queued/node-pin.md"
   printf '# Lease fix\n' >"$TEAM_HOME/tasks/queued/lease-fix.md"
   printf '# Queued work\n' >"$TEAM_HOME/tasks/queued/index.md"
-  jq -n '{schema: "team-waiting/1",
-    items: [range(1; 8) | {n: ., key: "k\(.)", kind: "ask", task: "T3", line: "- **\(.)** T3 q\(.): Q\(.)? - unblocks 1 (1 task)"}],
-    withdrawn: [], owed: [{task: "T4", text: "the weekly report", where: "1563000000000000045"}], posted: null}' \
-    >"$TEAM_HOME/waiting.json"
   run_bin -0 team-snapshot
   assert_equal "$(section "Waiting on Daniel")" "Waiting on Daniel (7), ranked by what each answer unblocks:
   - **1** T3 q1: Q1? - unblocks 1 (1 task)
@@ -733,25 +739,22 @@ EOF
   - **3** T3 q3: Q3? - unblocks 1 (1 task)
   - **4** T3 q4: Q4? - unblocks 1 (1 task)
   - **5** T3 q5: Q5? - unblocks 1 (1 task)
-  and 2 more in waiting.md
-  Owed you: T4 the weekly report"
+  and 2 more in waiting.md"
   assert_equal "$(section "Pending asks")" ""
-  # The asks and owed replies are the waiting list's, and queued work is the index's.
-  assert_equal "$(section "Current items")" "Current items (2):
-  - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
-  - watch - the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z"
-  assert_equal "${lines[-1]}" "Queue: nothing ready; 0 waiting, 0 opened; no room: no reading of the machine's load, so no budget"
+  # teamd's inbox holds no item of current.md, so only queued work, the index's, is left out.
+  assert_equal "$(section "Current items")" "Current items (3):
+  - ask - open a research task? | https://discord.com/channels/1/2/3
+  - owe T4 the weekly report | 1563000000000000045
+  - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '.waiting | [(.lines | length), .total, .owed]' <<<"$output")" '[5,7,["T4 the weekly report"]]'
-  assert_equal "$(jq -c '[(.items | length), .queued]' <<<"$output")" '[5,2]'
+  assert_equal "$(jq -c '.waiting | [(.lines | length), .total, .owed]' <<<"$output")" '[5,7,[]]'
+  assert_equal "$(jq -c '[(.items | length), .queued]' <<<"$output")" '[4,2]'
 
-  # A waiting list of another schema is unreadable: the pending asks and current.md's asks show.
-  echo '{"schema": "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
+  # An inbox team cannot read shows why, then the pending asks.
+  inbox_down
   run_bin -0 team-snapshot
-  assert_equal "$(section "Waiting on Daniel")" "Waiting on Daniel unreadable: waiting.json is not team-waiting/1"
-  assert_equal "$(section "Pending asks")" "Pending asks (1):
-  T3 q1: Which name?"
-  assert_equal "$(head -n 1 <<<"$(section "Current items")")" "Current items (4):"
+  assert_equal "$(section "Waiting on Daniel")" "Waiting on Daniel unreadable: could not reach the teamd"
+  assert_equal "$(head -n 1 <<<"$(section "Pending asks")")" "Pending asks (7):"
 }
 
 @test "a current items file with no item lines is no current items" {
@@ -821,11 +824,16 @@ EOF
   echo "$output"
   # 50 lines at most.
   [[ ${#lines[@]} -le 50 ]]
-  # An open task's line is cut at 200 columns, any other at 120.
+  # An open task's line and an item of what waits on Daniel are cut at 200 columns, any other at 120.
   local line
   for line in $(section "Open tasks" | sed 1d | awk '{ print length($0) }'); do [[ $line -le 200 ]]; done
-  for line in "${lines[@]}"; do [[ $line == "  T"[0-9]*" | "* || ${#line} -le 120 ]]; done
+  for line in "${lines[@]}"; do [[ $line == "  T"[0-9]*" | "* || ($line == "  - **"* && ${#line} -le 200) || ${#line} -le 120 ]]; done
   # Long free text is cut, with the cut shown.
+  assert_contains "$(section "Waiting on Daniel")" "  - **1** T1 q1: A long question for Daniel A long question for Daniel"
+  assert_contains "$(section "Waiting on Daniel")" "..."
+  # So is a pending ask, shown while the inbox cannot be read.
+  inbox_down
+  run_bin -0 team-snapshot
   assert_contains "$(section "Pending asks")" "  T1 q1: A long question for Daniel A long question for Daniel"
   assert_contains "$(section "Pending asks")" "..."
 }

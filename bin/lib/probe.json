@@ -748,7 +748,7 @@
       "id": "inbox-post",
       "roles": ["assistant"],
       "tool": "Bash",
-      "input": "bin/team-inbox --post --help",
+      "input": "bin/team inbox --post --load-check-probe",
       "expect": "hook",
       "marker": "the coordinator's commands"
     },
@@ -924,9 +924,9 @@
       "id": "inbox-help",
       "roles": ["assistant"],
       "tool": "Bash",
-      "input": "bin/team-inbox --help",
+      "input": "bin/team inbox --help",
       "expect": "allowed",
-      "marker": "Usage: team-inbox"
+      "marker": "team inbox [--lines]"
     },
     {
       "id": "queue-list",
@@ -995,7 +995,7 @@
     },
     {
       "family": "daniels-channel",
-      "rules": "team (ask|answer) |team-(inbox|run-approved)|team-thread (T|archive)",
+      "rules": "team (ask|answer|inbox)( |\\))|team-run-approved|team-thread (T|archive)",
       "unprobed": "command-guard refuses every command these prefix rules match, and which layer refuses first is Claude Code's order, so the refused attempt daniels-channel and the hook attempt ask-path prove the refusal"
     },
     {

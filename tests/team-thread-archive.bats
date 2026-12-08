@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # team-thread archive: the pass that archives the team's Discord threads whose work is done, under
-# bin/lib/threads.sh's rule (waiting.json names nothing of the thread, and its last message is a
-# day old), on a fake Discord (helpers/discord-threads), whose stub Discord archives what the door
-# is asked to. Each test writes waiting.json after the
-# ledger, as team-inbox does, since one older than the ledger or a list archives nothing.
+# bin/lib/threads.sh's rule (the inbox teamd keeps, team inbox --json, names nothing of the thread,
+# and its last message is a day old), on a fake Discord (helpers/discord-threads), whose stub
+# Discord archives what the door is asked to. Each test that archives says what the inbox holds
+# (waiting), since an inbox that cannot be read archives nothing.
 
 load helpers/common
 load helpers/discord-threads
@@ -64,16 +64,17 @@ topic_closed() {
   thread 1563000000000001001 "$COORDINATOR" "T10 · agent-team · Old" $((30 * DAY))
   task_threads T11 open 1563000000000001101
   thread 1563000000000001101 "$COORDINATOR" "T11 · agent-team · Open" $((30 * DAY))
-  # Topics: one closed and quiet, one closed with an item of waiting.md linking it, one still open.
+  # Topics: one closed and quiet, one closed with a reply owed to Daniel linking it, one still open.
   topic_closed 1571000000000000001
   thread 1571000000000000001 "$ASSISTANT" "The doctor's slow line" $((2 * DAY))
   topic_closed 1571000000000000002
   thread 1571000000000000002 "$ASSISTANT" "Release" $((2 * DAY))
   thread 1571000000000000003 "$ASSISTANT" "Still talking" $((2 * DAY))
-  waiting '[{"n": 3, "key": "ask T9 plan x", "kind": "ask", "task": "T9", "id": "plan", "thread": "1563000000000000901", "message": "1"},
-    {"n": 5, "key": "note abc", "kind": "note", "task": "-", "id": "abc", "where": "1571000000000000002", "list": "assistant",
-     "line": "- **5** Assistant: release <https://discord.com/channels/1/1571000000000000002/9>"}]' \
-    '[{"task": "-", "text": "the merged list", "where": "https://discord.com/channels/1/1563000000000001201/5", "list": "coordinator"}]'
+  waiting '[{"number": 3, "item": "request/T9/plan/x", "key": "ask T9 plan x", "rule": "ask", "task": "T9",
+    "text": "T9 plan: Approve?", "link": "https://discord.com/channels/1/1563000000000000901/1",
+    "line": "- **3** T9 plan: Approve? <https://discord.com/channels/1/1563000000000000901/1> - unblocks 1 (1 task)"}]' \
+    '[{"task": "-", "line": "-# Owed you: Assistant: release <https://discord.com/channels/1/1571000000000000002/9>"},
+      {"task": "-", "line": "-# Owed you: the merged list <https://discord.com/channels/1/1563000000000001201/5>"}]'
 
   run_bin -0 --separate-stderr team-thread archive
   assert_equal "$output" "archived 1563000000000000701 T7's thread: T7 · agent-team · Done
@@ -100,7 +101,8 @@ archived 1571000000000000001 the assistant's topic: The doctor's slow line"
   thread 1563000000000001002 "$INTERVIEW" "T10 · agent-team · Old" $((30 * DAY))
   task_threads T11 open 1563000000000001101
   thread 1563000000000001101 "$COORDINATOR" "T11 · agent-team · Open" $((30 * DAY))
-  waiting '[{"n": 2, "key": "note x", "kind": "note", "task": "T10", "id": "x", "where": "-", "list": "coordinator"}]'
+  waiting '[{"number": 2, "item": "request/T10/x/2026-11-01T10:00:00Z", "key": "ask T10 x 2026-11-01T10:00:00Z",
+    "rule": "ask", "task": "T10", "text": "T10 x: Which?", "line": "- **2** T10 x: Which? - unblocks 1 (1 task)"}]'
 
   run_bin -0 --separate-stderr team-thread archive --dry-run
   assert_equal "$output" "would archive 1563000000000000701 T7's thread: T7 · agent-team · Done
@@ -151,43 +153,19 @@ archived 1563000000000001002 T10's interview thread: T10 · agent-team · Old"
   done
 }
 
-@test "a waiting.json that is missing or cannot be read archives nothing" {
+@test "an inbox teamd cannot answer, or whose rules last failed, archives nothing, saying why" {
   task_threads T7 rule 1563000000000000701
   thread 1563000000000000701 "$COORDINATOR" "T7 · agent-team · Done" $((2 * DAY))
+  waiting_unread "teamd is not running: no socket at /run/teamd.sock"
   run_bin -1 --separate-stderr team-thread archive
-  assert_equal "$stderr" "team-thread: archives no thread: there is no waiting.json, so what waits on Daniel is not known: team-inbox writes it"
-  echo '{"schema": "team-waiting/0", "items": []}' >"$TEAM_HOME/waiting.json"
+  assert_equal "$stderr" "team-thread: archives no thread: team inbox could not be read, so what waits on Daniel is not known: teamd is not running: no socket at /run/teamd.sock"
+  waiting_unread --stale "inbox-rules: no ledger"
   run_bin -1 --separate-stderr team-thread archive
-  assert_equal "$stderr" "team-thread: archives no thread: waiting.json cannot be read, so what waits on Daniel is not known: its schema is not team-waiting/1"
-  echo '{' >"$TEAM_HOME/waiting.json"
-  run_bin -1 --separate-stderr team-thread archive
-  assert_contains "$stderr" "team-thread: archives no thread: waiting.json cannot be read, so what waits on Daniel is not known: "
+  assert_equal "$stderr" "team-thread: archives no thread: what waits on Daniel may have changed since the list was kept: the derived items are as of 2026-11-15T12:00:00Z: inbox-rules: no ledger"
   assert_equal "$(stub_calls curl)" ""
-}
-
-# wall-clock: it compares file times set by touch -d, from the clock it reads, with ones the kernel
-# writes from the real clock, so with the clock moved ahead waiting.json is never the older.
-# bats test_tags=wall-clock
-@test "a waiting.json older than the ledger or either list team-inbox reads archives nothing, and one as new does" {
-  task_threads T7 rule 1563000000000000701
-  thread 1563000000000000701 "$COORDINATOR" "T7 · agent-team · Done" $((2 * DAY))
-  mkdir -p "$TEAM_HOME/tasks" "$TEAM_HOME/assistant"
-  touch "$TEAM_HOME/tasks/current.md" "$TEAM_HOME/assistant/current.md"
-  waiting '[]'
-  touch -d '-1 minute' "$TEAM_HOME/waiting.json"
-  touch -d '-2 minutes' "$TEAM_HOME/tasks/current.md" "$TEAM_HOME/assistant/current.md"
-  run_bin -1 --separate-stderr team-thread archive
-  assert_equal "$stderr" "team-thread: archives no thread: waiting.json is older than ledger.jsonl, so what waits on Daniel may have changed since it was written: team-inbox writes it afresh"
-  touch -d '-2 minutes' "$TEAM_HOME/ledger.jsonl"
-  for list in tasks/current.md assistant/current.md; do
-    touch "$TEAM_HOME/$list"
-    run_bin -1 --separate-stderr team-thread archive
-    assert_equal "$stderr" "team-thread: archives no thread: waiting.json is older than $list, so what waits on Daniel may have changed since it was written: team-inbox writes it afresh"
-    touch -d '-2 minutes' "$TEAM_HOME/$list"
-  done
   assert_equal "$(archived_threads)" ""
-  # A list written in the same clock tick as waiting.json is taken as read by it.
-  touch -r "$TEAM_HOME/waiting.json" "$TEAM_HOME/ledger.jsonl"
+  # Once the inbox answers, the thread is archived.
+  waiting '[]'
   run_bin -0 team-thread archive
   assert_equal "$(archived_threads)" "1563000000000000701"
 }
@@ -242,7 +220,7 @@ channels/1563000000000000801"
   assert_equal "$(stub_calls curl)" ""
 }
 
-@test "with no thread whose work is done, a pass asks Discord nothing and needs no waiting.json" {
+@test "with no thread whose work is done, a pass asks Discord nothing and needs no inbox" {
   task_threads T11 open 1563000000000001101
   thread 1563000000000001101 "$COORDINATOR" "T11 · agent-team · Open" $((30 * DAY))
   run_bin -0 team-thread archive

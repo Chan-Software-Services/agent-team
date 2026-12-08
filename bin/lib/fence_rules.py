@@ -25,7 +25,8 @@ The classes:
   gh: gh or gh-axi.
   team_write: team-merge, team-land, team-catch-up, team-open or team-close.
   assistant_write: team-assistant or team-current.
-  post: team-inbox, or team with post or ask as its first word.
+  post: team with post or ask as its first word, or with inbox as its first word and --post or
+    --adopt among its words.
   answer: team with answer as its first word.
   wait: team-thread with wait as its first word.
   archive: team-thread with archive as its first word, or team with conversation and archive as its
@@ -67,7 +68,6 @@ NAMED = {
     "team-close": "team_write",
     "team-assistant": "assistant_write",
     "team-current": "assistant_write",
-    "team-inbox": "post",
     "team-ci-wait": "ci_wait",
     "team-ci-run": "ci_wait",
 }
@@ -93,6 +93,8 @@ def class_of(words):
         return {"wait": "wait", "archive": "archive"}.get(args[0]) if args else None
     if name == "team":
         if args[:1] in (["post"], ["ask"]):
+            return "post"
+        if args[:1] == ["inbox"] and {"--post", "--adopt"} & set(args[1:]):
             return "post"
         if args[:1] == ["answer"]:
             return "answer"

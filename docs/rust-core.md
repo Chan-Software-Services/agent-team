@@ -116,7 +116,7 @@ Each side store becomes ledger events, a projection, a declared metric or text, 
 | `assistant/handoffs.jsonl`, `assistant/handoffs/` | Ledger events |
 | `assistant/topics.jsonl` | Ledger events |
 | `drills.jsonl` | Ledger events |
-| `waiting.json` | A projection |
+| `waiting.json` | Gone: its numbers ledger events (`item-numbered`, `inbox-posted`), the list the `waiting.md` projection |
 | `waiting.md` | A projection |
 | `notices.json` | A projection |
 | `level.jsonl` | A declared metric |
@@ -779,7 +779,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-drill` | `team-core` | `none` | 7 | A drill's run becomes a ledger event |
 | `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff, whose release goes through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-heavy` | `team-platform` | `platform` | 5 | The heavy-run lock and its scope: the trait here, each OS's body in its own crate |
-| `bin/team-inbox` | `team-core` | `api` | 4 | The inbox, a projection; `list_inbox` |
 | `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5 | Docker, `/tmp` and the home directory's caches |
 | `bin/team-land` | `team-core` | `vcs` | 5 | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5 | The resource level, a declared metric |
@@ -1056,7 +1055,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `level.jsonl` | the team home | `team-core` | `platform` | 5 | A declared metric |
 | `sessions.jsonl` | the team home | `team-core` | `harness` | 5, 6 | Becomes ledger events of the session machine, written by the engine with the launch at step 5, and for `claude-coordinator` at step 5 and `claude-assistant` at step 6 |
 | `drills.jsonl` | the team home | `team-model` | `none` | 7 | Becomes ledger events |
-| `waiting.json`, `waiting.md` | the team home | `team-core` | `api` | 4 | A projection: the inbox |
+| `waiting.md` | the team home | `team-core` | `api` | 4 | A projection: the inbox, which `teamd` writes; `waiting.json` is gone, a left one adopted once by `team inbox --adopt` |
 | `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | 4 | Retire into requests |
 | `tasks/queued/` | the team home | `team-core` | `none` | 4 | Becomes proposals |
 | `machine/secrets.json` | the team home | `team-platform` | `platform` | 8 | Config: `SecretStore`'s manifest |

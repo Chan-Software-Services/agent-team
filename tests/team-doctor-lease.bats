@@ -390,8 +390,8 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
 @test "the health line: PASS with the plain healthy line on the holder, FAIL on a heartbeat or checkpoint problem, WARN on any other, PASS off the lease" {
   only_checks 245-health.sh
   tools_at arch
-  # The heartbeat's runs below read the guild for waiting.md from a fake Discord, and list the two
-  # sessions it supervises, the coordinator and the assistant.
+  # The heartbeat's runs below post to a fake Discord, and list the two sessions it supervises, the
+  # coordinator and the assistant.
   stub_script curl <<'EOF'
 source "$STUB_FIXTURES/inbox.sh"
 echo "curl: (22) The requested URL returned error: 404" >&2
@@ -426,12 +426,13 @@ EOF
   [[ $(line_of health) =~ ^"FAIL health: checkpoint failing since "[0-9T:-]+"Z (1 run): team home: not on a branch, so the records are not committed; fix: $fix"$ ]]
   git -C "${TEAM_HOME:?}" checkout -q dev
 
-  # Any other problem warns: the inbox step failing.
-  waiting_unwritable
+  # Any other problem warns: the digest step failing, on a schedule that is no JSON object.
+  mkdir -p "$TEAM_HOME/assistant"
+  echo '[]' >"$TEAM_HOME/assistant/digest.json"
   run -0 "$CODE_CHECKOUT/bin/team-timers" run
   run_bin -0 team-doctor
-  [[ $(line_of health) =~ ^"WARN health: inbox failing since "[0-9T:-]+"Z (1 run): cannot write ".*"/waiting.md: it is a directory; fix: fix what each problem names; team-timers health lists them"$ ]]
-  rmdir "$TEAM_HOME/waiting.md"
+  [[ $(line_of health) =~ ^"WARN health: digest failing since "[0-9T:-]+"Z (1 run): assistant/digest.json: not a JSON object; fix: fix what each problem names; team-timers health lists them"$ ]]
+  rm "$TEAM_HOME/assistant/digest.json"
 
   # A heartbeat that last ran 20 minutes ago fails, as the heartbeat problem.
   run -0 "$CODE_CHECKOUT/bin/team-timers" run

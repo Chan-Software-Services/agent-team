@@ -803,7 +803,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
     grep -qF "\" | $line" "$REPO_ROOT/bin/lib/ledger.jq"
   done
   grep -qF '("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>")' "$sop"
-  grep -qF '"-# Default merge word withdrawn for \(default_scope_text) since "' "$REPO_ROOT/bin/lib/ledger.jq"
+  # The inbox's rules give the withdrawal's text, and team-core's withdrawal_line marks it -# before its link.
+  grep -qF 'text: ("Default merge word withdrawn for \(default_scope_text) since"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF 'format!("-# {}", candidate.shown())' "$REPO_ROOT/crates/team-core/src/items/inbox.rs"
   grep -qF '"Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)"' "$sop"
   grep -qF '"Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF '"on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>"' "$sop"
@@ -1193,25 +1195,25 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   # Pings narrow to what needs Daniel; the rest waits for the posted digest, which the assistant answers from.
   grep -qxF -- "- What reaches Daniel at once: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the health alerts, and GitHub offline or refusing the login; everything else waits for your next reply or the digest." <<<"$discord"
   section assistant 'What you do' | grep -qxF -- "- The heartbeat posts the digest in \`#assistant\`; when Daniel asks what waits or replies to a digest, answer from \`team-digest draft\` and the records, and a numbered answer goes to \`#coordinator\`, which you tell them."
-  grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`team-inbox\` writes, run by the heartbeat and by each script that changes the list, \`team-log\` included." <<<"$discord"
-  grep -qxF -- "  When Daniel asks what waits, \`team-inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
-  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team-inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
+  grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`teamd\` writes from the ledger whenever an event changes the list." <<<"$discord"
+  grep -qxF -- "  When Daniel asks what waits, \`team inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
+  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
   # Step 6 is the one that logs the merge word, as the routing line points.
   grep -qE '^6\. \*\*Merge\.\*\*' "$manual"
   grep -qF 'log the message it came in with `team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha you asked on>`' "$manual"
   # The status-report skill leads with the count and the item that unblocks the most, and posts the
   # ranked list once the answer is sent.
-  grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team-inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"
-  grep -qxF -- "- When Daniel asks only what waits on them, run \`team-inbox --post\` alone, with no status." "$skill"
-  # The commands those lines name are team-inbox's and team answer's forms.
-  "$REPO_ROOT/bin/team-inbox" --help | grep -qF -- '--item <n>'
-  "$REPO_ROOT/bin/team-inbox" --help | grep -qF -- '--post'
+  grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"
+  grep -qxF -- "- When Daniel asks only what waits on them, run \`team inbox --post\` alone, with no status." "$skill"
+  # The commands those lines name are team inbox's and team answer's forms.
+  "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--item <N>'
+  "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--post'
   "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message> with --item'
 }
 
-@test "no doc, prompt, skill or script but team-inbox names the Waiting on you message" {
+@test "no doc, prompt, skill or script names the Waiting on you message" {
   local found
-  found=$(cd "$REPO_ROOT" && grep -rlF 'Waiting on you message' bin roles plugins sops CLAUDE.md LAYOUT.md | grep -vxF bin/team-inbox || true)
+  found=$(cd "$REPO_ROOT" && grep -rlF 'Waiting on you message' bin roles plugins sops CLAUDE.md LAYOUT.md || true)
   assert_equal "$found" ""
 }
 

@@ -60,7 +60,7 @@ TOML
   # team-open's thread opens through the door on the stub Discord, as 1563000000000000001.
   discord_stub 1563000000000000001
   # The stub curl answers team-close's read of a thread the stub Discord opened as archived already,
-  # so the close leaves it be; team-inbox's calls go to the fake Discord.
+  # so the close leaves it be; the rest go to the fake Discord.
   stub_script curl <<'SH'
 if [[ ${*: -1} =~ ^https://discord\.com/api/v10/channels/(15630000000000000[0-9][0-9])$ && " $* " != *" -X "* ]]; then
   printf '{"id":"%s","type":11,"thread_metadata":{"archived":true}}\n' "${BASH_REMATCH[1]}"
@@ -187,19 +187,21 @@ rm 4f2a9c1e archive:2 worktrees:2"
 closed"
 }
 
-@test "a close takes the task out of waiting.md, and a list team-inbox cannot write is a line on stderr" {
+@test "a close takes the task out of the inbox teamd writes to waiting.md, and writes no waiting.md itself" {
   run_bin -0 team-open home feature feat work "Do the work"
   ledger_line '{ts: "2026-10-22T02:11:00Z", task: "T1", event: "asked", id: "go", text: "Go on?"}'
-  run_bin -0 team-inbox
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | head -n 1)" "- **1** T1 go: Go on? <#1563000000000000001> - unblocks 1 (1 task)"
   run_bin -0 --separate-stderr team-close T1
   [[ $stderr != *"waiting.md"* ]]
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 
+  # One that cannot be written leaves the close standing and unsaid.
   run_bin -0 team-open home feature feat more "Do more"
   waiting_unwritable
   run_bin -0 --separate-stderr team-close T2
-  assert_equal "$(tail -n 1 <<<"$stderr")" "team-close: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
+  [[ $stderr != *"waiting.md"* ]]
   assert_equal "$(events closed | jq -r .task)" "T1
 T2"
 }
@@ -2206,9 +2208,10 @@ threaded_task() {
   assert_equal "$output" ""
 }
 
-@test "a close keeps a thread in view while waiting.md holds a reply owed of the task" {
+# teamd's inbox holds no owed reply until current.md's come into it, so the test says its answer.
+@test "a close keeps a thread in view while the inbox holds a reply owed of the task" {
   threaded_task 172800 172800
-  printf '%s\n' "# Current items" "- owe T1 the closing summary, mine to send | 1563000000000000999" >"$TEAM_HOME/tasks/current.md"
+  waiting '[]' '[{"task": "T1", "line": "-# Owed you: T1 the closing summary, mine to send <#1563000000000000999>"}]'
   run_bin -0 --separate-stderr team-close T1
   assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: a reply owed to Daniel in waiting.md is of it; the heartbeat archives it once the rule allows (team-thread archive)"
   assert_contains "$stderr" "team-close: keeps T1's interview thread 1563000000000000702 in view: a reply owed to Daniel in waiting.md is of it;"
@@ -2232,14 +2235,11 @@ threaded_task() {
   assert_contains "$stderr" "team-close: keeps T1's interview thread 1563000000000000702 in view: Discord could not be read: curl: (22) The requested URL returned error: 404; the heartbeat archives it once the rule allows (team-thread archive)"
 }
 
-@test "a close whose inbox refresh failed archives no thread on the waiting.json from before it" {
+@test "a close whose inbox cannot be read, or whose rules last failed, archives no thread" {
   threaded_task 172800 172800
-  # The list as it stood before the close, current until the close logs closed.
-  waiting '[]'
-  mkdir -p "$HOME/.local/state/agent-team/inbox.lock"
+  waiting_unread --stale "inbox-rules: no ledger"
   run_bin -0 --separate-stderr team-close T1
-  assert_contains "$stderr" "team-close: waiting.md is not updated: "
-  assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: waiting.json is older than ledger.jsonl, so what waits on Daniel may have changed since it was written: team-inbox writes it afresh; the heartbeat archives it once the rule allows (team-thread archive)"
+  assert_contains "$stderr" "team-close: keeps T1's thread 1563000000000000001 in view: what waits on Daniel may have changed since the list was kept: the derived items are as of 2026-11-15T12:00:00Z: inbox-rules: no ledger; the heartbeat archives it once the rule allows (team-thread archive)"
   assert_equal "$(events closed | jq -r .event)" "closed"
   assert_equal "$(archived_threads)" ""
 }

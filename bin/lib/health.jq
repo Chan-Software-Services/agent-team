@@ -44,7 +44,11 @@ def health_limits($seams):
 # them, by name.
 def health_steps:
   ["run", "probe", "lease", "checkpoint", "ledger", "usage", "current", "queue", "coordinator", "uptime", "quota",
-   "github", "inbox", "finished", "capacity", "level", "stacks", "pack", "janitor"];
+   "github", "finished", "capacity", "level", "stacks", "pack", "janitor"];
+
+# The steps the heartbeat no longer runs, whose entries the fold drops: the inbox step, since
+# teamd writes waiting.md itself.
+def health_retired_steps: ["inbox"];
 
 # The ledger read in one pass, over its raw lines (jq -nR): the lines that are not JSON objects,
 # counted, the first 100 of them by line number, and the ts of the last event that is not a
@@ -98,7 +102,7 @@ def health_fold($run; $results; $limits):
       if .[$r.step] == null or (.[$r.step].failed | not) and $r.reason != null then
         .[$r.step] = {failed: ($r.reason != null), reason: $r.reason, more: ($r.more // 0)}
       else . end)) as $ran
-  | (reduce ($ran | to_entries[]) as $e ($prev.steps // {};
+  | (reduce ($ran | to_entries[]) as $e ($prev.steps // {} | del(.[health_retired_steps[]]);
       if $e.value.failed then
         .[$e.key] = ((.[$e.key] // null) as $old
           | if $old == null then {since: $run.now, runs: 1}

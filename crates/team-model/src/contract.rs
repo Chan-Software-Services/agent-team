@@ -2083,7 +2083,7 @@ const KINDS: &[KindSpec] = &[
         name: "inbox-posted",
         writer: Writers::One("teamd"),
         inbox: false,
-        push: false,
+        push: true,
         retired: None,
         about: Some(
             "the inbox was posted, in #coordinator or as the digest's list in #assistant: messages, the door's references to its messages, and items, each {number, item, line} it showed, whose numbers no new item takes until the next post; written by teamd alone, from step 4",

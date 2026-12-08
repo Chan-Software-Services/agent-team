@@ -102,14 +102,14 @@ The rows, in order:
     lease as its first word and --steal or --accept-ledger among its words before its --. Reason:
     a lease steal, and a take on a ledger that does not extend the anchor, is Daniel's word,
     through the coordinator.
-  coordinator-commands: team-inbox or team-run-approved with any words or none, team (bin/team)
-    with ask or answer as its first word, or team-thread with a task id (T and digits) or archive
+  coordinator-commands: team-run-approved with any words or none, team (bin/team) with ask,
+    answer or inbox as its first word, or team-thread with a task id (T and digits) or archive
     as its first word (team-thread wait T<n> passes, which each role's settings allow or deny);
     for the assistant alone (AGENT_TEAM_ROLE assistant), the coordinator's read forms pass:
-    team-inbox, team-run-approved or team-thread with a first word --help or -h, which the library
-    answers before the script does anything, team ask or team answer with a help word before its
-    --, which team answers itself, and team-inbox --item <n> with no other word, which reads
-    waiting.json alone.
+    team-run-approved or team-thread with a first word --help or -h, which the library answers
+    before the script does anything, team ask, team answer or team inbox with a help word before
+    its --, which team answers itself, and team inbox with neither --post nor --adopt before its
+    --, which reads teamd's inbox alone.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
@@ -411,9 +411,11 @@ SEAM_VARIABLES = ("TEAM_TEAMD", "TEAM_LIFECYCLE_FROM")
 DECLARERS = frozenset("export declare typeset local readonly let read mapfile readarray".split())
 # What runs a script by its path, with its options before it.
 INTERPRETERS = frozenset(("node", "deno", "bun", "npx", "source", "."))
-COORDINATOR = frozenset(("team-inbox", "team-run-approved"))
+COORDINATOR = frozenset(("team-run-approved",))
 # The team launcher's (bin/team's) commands of the coordinator, by its first word.
-TEAM_COORDINATOR = frozenset(("ask", "answer"))
+TEAM_COORDINATOR = frozenset(("ask", "answer", "inbox"))
+# The words of team inbox that act: the post in Discord and the adopt of a left waiting.json.
+INBOX_ACTS = frozenset(("--post", "--adopt"))
 # The launchers, the team scripts whose names do not begin team-.
 LAUNCHERS = frozenset(("claude-coordinator", "claude-assistant", "claude-assistant-read"))
 TASK_ID = re.compile(r"T[0-9]+")
@@ -737,10 +739,10 @@ def _thread(args):
 HELP = ("--help", "-h")
 
 
-def _coordinator_read(name, args):
+def _coordinator_read(args):
     """Whether the words after one of the coordinator's commands are a read the assistant may run:
-    a first --help or -h, or team-inbox --item <n> alone."""
-    return (bool(args) and args[0] in HELP) or (name == "team-inbox" and len(args) == 2 and args[0] == "--item")
+    a first --help or -h."""
+    return bool(args) and args[0] in HELP
 
 
 def _team_help(args):
@@ -749,15 +751,21 @@ def _team_help(args):
     return any(word in HELP or word.startswith("--help=") for word in _before_end(args))
 
 
+def _team_read(args):
+    """Whether the team launcher's words of one of the coordinator's commands are a read the
+    assistant may run: a help word before the --, or team inbox with no word that acts before it."""
+    return _team_help(args) or (args[0] == "inbox" and not INBOX_ACTS.intersection(_before_end(args)))
+
+
 def _coordinator(command, context):
     reads = context is not None and context.role == "assistant"
     for words in heads(command):
         if not words:
             continue
         name, args = command_name(words[0]), list(words[1:])
-        if name in COORDINATOR and not (reads and _coordinator_read(name, args)):
+        if name in COORDINATOR and not (reads and _coordinator_read(args)):
             return True
-        if name == "team" and args[:1] and args[0] in TEAM_COORDINATOR and not (reads and _team_help(args)):
+        if name == "team" and args[:1] and args[0] in TEAM_COORDINATOR and not (reads and _team_read(args)):
             return True
         if name == "team-thread" and _thread(args):
             return True
@@ -1869,7 +1877,7 @@ ROWS = (
     Row(
         "coordinator-commands",
         _coordinator,
-        "the coordinator's commands (team ask, team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved)",
+        "the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved)",
     ),
     Row("assistant-acts", _assistant_act, None),
     Row("assistant-github-write", _github_write, None),

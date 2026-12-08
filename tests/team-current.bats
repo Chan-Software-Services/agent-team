@@ -658,7 +658,7 @@ team-current: kept $(id_of "$handoff"): cannot check handoff H1 answered: the re
   assert_equal "$(cat "$current")" "$(printf '%s\n' "# Current items" "$task" "$handoff")"
 }
 
-@test "reconcile moves each list's old-form lines over once, one commit per list, and brings waiting.md up to date" {
+@test "reconcile moves each list's old-form lines over once, one commit per list, and writes no waiting.md" {
   local a="- ask - which domain for the docs site | https://discord.com/channels/1/2/3"
   local b="- next T4 open the Node pin task | tasks/queued/node-pin.md"
   local c="- owe - a reply | 1563000000000000045$TAIL"
@@ -677,7 +677,8 @@ migrated $(id_of "$d") as $(id_of "$d$TAIL"): $REVIEW"
 chore: current migrated 1 item"
   assert_equal "$(cat "$current")" "$(printf '%s\n' "# Current items" "$a$TAIL" "$b$TAIL" "$c")"
   assert_equal "$(cat "$mine")" "$(printf '%s\n' "# Assistant items" "$d$TAIL")"
-  assert_contains "$(cat "$TEAM_HOME/waiting.md")" "which domain for the docs site"
+  # teamd keeps the inbox and writes waiting.md.
+  [[ ! -e $TEAM_HOME/waiting.md ]]
   run_bin -0 team-current check
   # A second run finds nothing to move.
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
@@ -724,10 +725,10 @@ TOML
   run_bin -0 team-current add owe - the T4 summary --where 1563000000000000045 --review
   run_bin -0 team-current add next T4 open the Node pin task --where tasks/queued/node-pin.md --review
   run_bin -0 team-snapshot
-  # The owed reply is the waiting list's, which team-current brought up to date.
+  # teamd's inbox holds no owed reply of current.md's, so the snapshot shows it with the list's items.
   assert_contains "$output" "Waiting on Daniel: nothing
-  Owed you: the T4 summary
-Current items (1):
+Current items (2):
+  - owe - the T4 summary | 1563000000000000045$TAIL
   - next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c .items <<<"$output")" "[\"owe - the T4 summary | 1563000000000000045$TAIL\",\"next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL\"]"
@@ -755,14 +756,12 @@ Current items (1):
   TEAM_CURRENT_NOW=today run_bin -2 team-current list
 }
 
-@test "an ask or owe item added or done brings waiting.md up to date, and a next or watch item leaves it" {
+@test "an item added or done writes no waiting.md, which teamd keeps" {
   run_bin -0 team-current add next T4 open the Node pin task --where tasks/queued/node-pin.md --review
-  [[ ! -e $TEAM_HOME/waiting.md ]]
   run_bin -0 --separate-stderr team-current add ask - which domain for the docs site --where https://discord.com/channels/1/2/3 --review
   local id=${lines[0]}
   assert_equal "$stderr" ""
-  assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** which domain for the docs site <https://discord.com/channels/1/2/3> - unblocks 0"
-  run_bin -0 team-current "done" "$id"
-  assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
-Nothing waits on you."
+  run_bin -0 --separate-stderr team-current "done" "$id"
+  assert_equal "$stderr" ""
+  [[ ! -e $TEAM_HOME/waiting.md ]]
 }

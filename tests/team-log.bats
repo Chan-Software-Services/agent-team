@@ -280,16 +280,20 @@ TABLE
   assert_equal "$(stub_calls curl)$(stub_calls gh)" ""
 }
 
-@test "an event of a kind the contract marks inbox brings waiting.md up to date, and another kind leaves it" {
+# teamd reruns the inbox's rules on an append of a kind the contract marks inbox, at most once every
+# 30 seconds (crates/teamd/tests/inbox.rs), so the test reads the inbox on request.
+@test "an event of a kind the contract marks inbox changes the inbox teamd keeps, and team-log writes no waiting.md" {
   opened_task T14
   run_bin -0 --separate-stderr team-log T14 failed reason="a crash"
   assert_equal "$stderr" ""
-  [[ ! -e $TEAM_HOME/waiting.md ]]
   run_bin -0 --separate-stderr team-log T14 asked id=port text="Which port?"
   assert_equal "$stderr" ""
+  [[ ! -e $TEAM_HOME/waiting.md ]]
+  run_bin -0 team inbox
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "T14 port: Which port? <#1563000000000000000>"
   run_bin -0 --separate-stderr team-log T14 answered id=port answer=8080
   assert_equal "$stderr" ""
+  run_bin -0 team inbox
   assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
 Nothing waits on you."
 }

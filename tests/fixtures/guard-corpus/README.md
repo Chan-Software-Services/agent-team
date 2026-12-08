@@ -58,11 +58,11 @@ A scanner's file has the same first line and the same case fields, and each case
 - `expect`'s key for the scanner is its outcome: the command must exit nonzero, the last line of its stderr must be the scanner's checks line with that outcome, and the last report line must agree.
   With no key for the scanner the call must post: the command exits 0 and every report line is a pass of the scanner, at least one.
 
-A case may put its text in through another script first, as `team-inbox`'s do through `team-current`'s ask line before `--post`; the case's posting script is the last `@TEAM_CODE@/bin/<script>` its command calls.
+A case may put its text in through another script first, as `team inbox`'s do through `team-log`'s asked before `--post`; the case's posting script is the last `@TEAM_CODE@/bin/<script>` its command calls.
 Cases run in file order in one world for each role, so a case that leaves its text behind, as a refused ask stays on the waiting list, comes after the cases it would refuse too.
 The coverage test holds each posting script to a case its scanner refuses and one it passes, and names a script that lacks either; the faults of python3, jq and the team home are not run on a scanner's cases, since the posting scripts need jq and a team home before they reach it, and the scanner's own tests (`tests/content-scan.bats`) hold them.
 The world those commands post in: T12 is open in the ledger in the session's worktree, with a task thread and an interview thread, the owner's chat id is in the Discord plugin's `allowFrom`, and the fake Discord answers each message post and thread open with a new id.
-The worktree is a git checkout, `#coordinator`'s guild is kept in `team-inbox`'s `inbox.json`, and `gh` answers `pr comment` with the comment's URL and fails any other call.
+The worktree is a git checkout, `#coordinator`'s guild is kept in `inbox.json`, where `team inbox --post` reads it for its links, and `gh` answers `pr comment` with the comment's URL and fails any other call.
 
 ## What a guard says
 

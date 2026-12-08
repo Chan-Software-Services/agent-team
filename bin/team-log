@@ -133,19 +133,13 @@
 # then logged by team word log, which has teamd read the message back through the door
 # (door-discord) and run its verifier for the word's kind (team_model::verify's table: Daniel's
 # by allowFrom, unedited, sent no earlier than its bound, in a place the kind counts in), append
-# the line under writer teamd, push it and bring waiting.md up to date; its refusal is team-log's,
+# the line under writer teamd and push it; its refusal is team-log's,
 # exit 1, and exit 75 when teamd or the door cannot read the message, logging nothing either way.
 # An event of a kind the contract marks pushed at once (Daniel's word: answered, plan-approved,
 # plan-approval-withdrawn, merge-approved, merge-default-withdrawn, merge-default-restored,
 # retro-schedule, architecture-schedule) is committed and pushed to the team home's origin
 # before team-log ends (ledger_push in bin/lib/team.sh); a push that fails, or
 # one not tried while the team holds offline, is one line on stderr, and the exit stays 0.
-# An event of a kind the contract marks inbox (what waits on Daniel or how it ranks: an ask, an
-# answer, a merge word, a PR or its review, a done, a park) brings the team home's waiting.md up
-# to date once, after the push (refresh_inbox in bin/lib/team.sh: team-inbox; a
-# failure is one line on stderr, and the exit stays 0), so no one runs team-inbox after logging;
-# a fenced machine, one that lost the lease, or any while the team holds offline, leaves it to the
-# holder.
 # --check checks a ledger (default: the team home's) by teamd ledger check-contract: every line is
 # JSON with ts, task and event, and lines from strict_from on meet their kind's fields, a Discord
 # id written as a whole number (as team-log wrote one before the contract typed it), and a
@@ -632,21 +626,10 @@ base_merge_note() {
     | "team-log: \($task) gate run \(.run) re-gates a base merge, which the gated delivery brief asks no gate run for: a merge of the base is re-reviewed and checked by CI"' <<<"$1" >&2
 }
 
-# Bring waiting.md up to date when an event of a kind the contract marks inbox was logged, unless
-# the machine is fenced, the team holds offline (both read with no network call) or the machine
-# lost the lease (lease_refusal, whose read of origin ledger_push has just cached), which leave the
-# list to the holder: inbox
-inbox() {
-  [[ -n $LEDGER_INBOX_DUE ]] || return 0
-  ! fence_reason >/dev/null && ! offline_since >/dev/null || return 0
-  ! lease_refusal "writes no waiting list" >/dev/null || return 0
-  refresh_inbox
-}
-
 # Daniel's granting words (merge-approved, their plan-approved, merge-default-restored, a resumed
 # with a message, retro-schedule and architecture-schedule) are logged by team word log, which has
 # teamd read the message back through the door, verify it and append the line under writer teamd,
-# then push and refresh waiting.md; a refusal logs nothing. The rest are team-log's own appends.
+# then push; a refusal logs nothing. The rest are team-log's own appends.
 granting() {
   jq -e '.event as $e | ($e | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))
     or ($e == "plan-approved" and .by == "Daniel") or ($e == "resumed" and .message != null)' <<<"$1" >/dev/null
@@ -662,4 +645,3 @@ fi
 ledger_append "$(stamped "$typed")"
 base_merge_note "$typed"
 ledger_push
-inbox

@@ -78,10 +78,53 @@ archived_threads() {
   cat "$DISCORD_DIR/archived" 2>/dev/null || true
 }
 
-# The team home's waiting.json, holding <items> and <owed> (JSON lists, empty when not given),
-# written now, so a test writes it after the ledger and the lists, as team-inbox does (one older
-# than them archives nothing): waiting <items> [<owed>]
+# What teamd's inbox answers team inbox --json with, which thread_waiting (bin/lib/threads.sh)
+# reads, through a team of the test's own (TEAM_CLI) that prints it and hands every other command
+# to the test's team: <items> and <owes> in teamd's shapes (JSON lists, empty when not given; an
+# item {number, task, line, rule, unblocks, ...}, an owe {task, line}), an item with no number
+# taking its n: waiting <items> [<owes>]. Without it, team inbox --json is teamd's own, which runs
+# bin/lib/inbox-rules on the ledger.
 waiting() {
-  jq -n --argjson items "${1:-[]}" --argjson owed "${2:-[]}" \
-    '{schema: "team-waiting/1", items: $items, owed: $owed, posted: null, withdrawn: []}' >"$TEAM_HOME/waiting.json"
+  inbox_team
+  rm -f "$BATS_TEST_TMPDIR/inbox-team/fails"
+  jq -n --argjson items "${1:-[]}" --argjson owes "${2:-[]}" '{as_of: "2026-11-15T12:00:00Z", failure: null,
+    items: [$items[] | .number = (.number // .n)], owes: $owes, withdrawals: [], ranking: null, posted: null}' \
+    >"$BATS_TEST_TMPDIR/inbox-team/inbox.json"
+}
+
+# The same team, whose team inbox --json fails as one that cannot reach teamd does (exit 75, "team
+# inbox: <why>" on stderr), or, with --stale, answers with the inbox's rules last failing for <why>,
+# its derived items as of 2026-11-15T12:00:00Z: waiting_unread [--stale] <why>
+waiting_unread() {
+  inbox_team
+  if [[ $1 == --stale ]]; then
+    rm -f "$BATS_TEST_TMPDIR/inbox-team/fails"
+    jq -n --arg why "$2" '{as_of: "2026-11-15T12:00:00Z", failure: $why, items: [], owes: [], withdrawals: [],
+      ranking: null, posted: null}' >"$BATS_TEST_TMPDIR/inbox-team/inbox.json"
+  else
+    echo "team inbox: $1" >"$BATS_TEST_TMPDIR/inbox-team/fails"
+  fi
+}
+
+# Make TEAM_CLI the team of waiting and waiting_unread, once a test, over the test's own.
+inbox_team() {
+  local dir=$BATS_TEST_TMPDIR/inbox-team
+  [[ ! -x $dir/team ]] || return 0
+  mkdir -p "$dir"
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'dir=%q team=%q\n' "$dir" "$TEAM_CLI"
+    cat <<'EOF'
+if [[ $* == "inbox --json" ]]; then
+  if [[ -f $dir/fails ]]; then
+    cat "$dir/fails" >&2
+    exit 75
+  fi
+  exec cat "$dir/inbox.json"
+fi
+exec "$team" "$@"
+EOF
+  } >"$dir/team"
+  chmod +x "$dir/team"
+  export TEAM_CLI=$dir/team
 }

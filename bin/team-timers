@@ -199,8 +199,8 @@
 #                     and the heartbeat never starts or restarts a coordinator or an assistant,
 #                     however long one is missing or leaves its findings: that launches a session in
 #                     bypass mode, which is Daniel's to decide. The health record is written next.
-#              alert  On the holder, after that write of the record, so before the inbox step and
-#                     the janitor's, and again at the run's end (a run its time limit stopped
+#              alert  On the holder, after that write of the record, so before the janitor's
+#                     steps, and again at the run's end (a run its time limit stopped
 #                     included), never on a run that went offline, was refused its login, is
 #                     fenced or does not hold the lease, nor while the view's heartbeat problem
 #                     stands (a run that has outlasted its 15 minutes), so an open alert waits
@@ -342,26 +342,18 @@
 #                     stderr ("disk: failed: could not clear <path>: <why>"), so 12 runs in a row
 #                     are the step-disk alert. It is stopped after 180 s, killed 10 s later ("disk:
 #                     failed: timed out after 180 s").
-#              inbox  On the holder, after the disk step: team-inbox, which writes the team
-#                     home's waiting.md, so what waits on Daniel is there within five minutes
-#                     whatever changed it. It logs only the one edit that retires the message
-#                     team-inbox kept in #coordinator before waiting.md ("retired <link>"), a
-#                     waiting.json it could not read and numbered afresh ("numbers the list afresh,
-#                     since waiting.json cannot be read: <why>", on a failure too, which the
-#                     line after it names), and a failure, and a failure never fails the run.
-#              threads  On the holder, after the inbox step, so it reads the waiting.json that
-#                     step wrote: team-thread archive, which archives each Discord thread of a
-#                     task closed under the rule (team-close names its threads on closed) and of
-#                     each topic the assistant closed, once waiting.json names nothing of it and
+#              threads  On the holder, after the disk step: team-thread archive, which archives
+#                     each Discord thread of a task closed under the rule (team-close names its
+#                     threads on closed) and of each topic the assistant closed, once teamd's
+#                     inbox (team inbox --json, which teamd keeps and writes waiting.md from)
+#                     names nothing of it and
 #                     its last message is a day old (bin/lib/threads.sh), and asks Discord nothing
 #                     when there is none (bin/team-thread's header says how). Each line it prints
 #                     is logged ("threads: archived 1563... T7's thread: T7 · agent-team ·
 #                     <title>"), and a quiet run logs nothing. It is stopped after 120 s, killed
 #                     10 s later ("threads: failed: timed out after 120 s"), and a pass that fails
-#                     (Discord unreadable, an archive it refused, a waiting.json it cannot read or
-#                     that is older than the ledger or a list team-inbox reads, as after an inbox
-#                     step that failed once one of them changed) fails its
-#                     own step alone, never the run, so 12 runs in a row are the step-threads alert.
+#                     (Discord unreadable, an archive it refused, an inbox teamd cannot answer or
+#                     whose rules last failed) fails its own step alone, never the run, so 12 runs in a row are the step-threads alert.
 #              digest  On the holder, after the threads step, every run: team-digest run, which
 #                     posts the posted digest's due slot in #assistant once (bin/team-digest's
 #                     header and sops/digest.md say how) and does nothing with no
@@ -462,7 +454,7 @@
 # written to that log alone, with a log line "scan: withheld a post's text from #coordinator
 # (<why>); the full text is in ~/.local/state/agent-team/withheld-alerts.log".
 # In ~/.local/state/agent-team/: health.json (the health record, team-health/1, written whole by the
-# run alone, after the coordinator step, before the inbox step, and when the run ends, however it
+# run alone, after the coordinator step, before the alerts step, and when the run ends, however it
 # ends, a run its time limit stopped as timed-out: the last run, its start, end, how it ended (ok,
 # failed, offline, login-refused, not-holder, fenced or timed-out) and whether it held the lease;
 # the last good run; the lease's last renewal; the last good checkpoint; each step failing now,
@@ -537,22 +529,20 @@ SLACK_SECONDS=60
 PROBE_TIMEOUT=20
 RETRY_SECONDS=60
 POST_TIMEOUT=20
-# Seconds: the most team-inbox may take (its lock's wait and two calls).
-INBOX_TIMEOUT=120
 # Seconds: the most each step after the lease step may take on the holder, each command stopped then
 # and killed KILL_SECONDS later: the checkpoint 300 (CHECKPOINT_TIMEOUT), the current step 120
 # (CURRENT_TIMEOUT), the queue step 60 (QUEUE_TIMEOUT), the coordinator step's session list 30
 # (FINISHED_CALL_TIMEOUT) and sweep 60 (COORDINATOR_SWEEP_TIMEOUT), the uptime step 180
 # (UPTIME_TIMEOUT), the quota step 120 (its usage read 60, QUOTA_USAGE_TIMEOUT, and its status 60,
 # QUOTA_TIMEOUT), the github step 20 (GITHUB_TIMEOUT), the tmp step 120 (TMP_TIMEOUT), the disk
-# step 180 (DISK_TIMEOUT), the inbox step 120 (INBOX_TIMEOUT above), the threads step 120
+# step 180 (DISK_TIMEOUT), the threads step 120
 # (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
 # FINISHED_CALL_TIMEOUT, and no stop started once FINISHED_TIMEOUT has passed, so at most 90 s and
 # one last stop's 30), the capacity step's sample and place 60 each, the level step 300, the sweep
-# 300, the pack 300 and the janitor 1200. That is 3890 s in all, 4100 s with the kills (10 s each
-# for the other steps' twenty commands and the finished step's last stop), about 68 minutes. The
+# 300, the pack 300 and the janitor 1200. That is 3770 s in all, 3970 s with the kills (10 s each
+# for the other steps' nineteen commands and the finished step's last stop), about 66 minutes. The
 # lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
-# with it about 82 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
+# with it about 80 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
 # starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
 # read of origin. A lease past its ttl is stale, which changes only what team lease take says on
 # another machine (stale, not fresh): the holder still holds it, and the renewal makes it fresh
@@ -1240,7 +1230,7 @@ note_alert() {
     problem alert "$1: cannot write the notice record $NOTICES ($(first_error)), so this alert is judged again next run"
 }
 
-# The alerts, judged on the holder after the record's write before the inbox step and again at the
+# The alerts, judged on the holder after the record's write before the uptime step and again at the
 # run's end, as notices of the health source (bin/lib/notice.jq's notice_plan, of what
 # bin/lib/health.jq's health_alert_wanted calls for): each alert called for with none open is
 # posted once to #coordinator, one Discord refused is tried again at the next judging, one posted in
@@ -1620,40 +1610,8 @@ github_rate_limit() {
   [[ -z $GITHUB_WHY ]]
 }
 
-# The inbox step, on the holder after the disk step: team-inbox, logged only when it retired the
-# message it kept in #coordinator before waiting.md, numbered the list afresh (which no later run
-# would show), or failed, and never failing the run, since the next run writes the list again.
-inbox_step() {
-  local rc=0 out why line
-  out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$KILL_SECONDS" "$INBOX_TIMEOUT" "$bin/team-inbox" 2>"$err" {run_fd}>&-) || rc=$?
-  # A numbering afresh is logged however the run ends, since it may have written waiting.json
-  # before it failed, and is taken out of what a failure is named by.
-  while IFS= read -r line; do
-    log inbox "${line#team-inbox: }"
-  done < <(grep '^team-inbox: numbers the list afresh' "$err" || true)
-  sed -i '/^team-inbox: numbers the list afresh/d' "$err"
-  case $rc in
-    0)
-      while IFS= read -r line; do
-        [[ $line != retired* ]] || log inbox "$line"
-      done <<<"$out"
-      step_ok inbox
-      ;;
-    124 | 137)
-      problem inbox "failed: timed out after $INBOX_TIMEOUT s"
-      step_fail inbox "timed out after $INBOX_TIMEOUT s"
-      ;;
-    *)
-      why=$(grep -q . "$err" && first_error || echo "team-inbox exited $rc")
-      problem inbox "failed: $why"
-      step_fail inbox "$why"
-      ;;
-  esac
-}
-
-# The threads step, on the holder after the inbox step, so it reads the waiting.json that step
-# wrote, and archives nothing on one older than what it reads (thread_waiting in
-# bin/lib/threads.sh), as after an inbox step that failed: team-thread archive (THREADS_TIMEOUT,
+# The threads step, on the holder after the disk step, which archives nothing on an inbox teamd
+# cannot answer or whose rules last failed (thread_waiting in bin/lib/threads.sh): team-thread archive (THREADS_TIMEOUT,
 # killed KILL_SECONDS later), each line it prints logged; a pass that fails or is stopped fails
 # this step alone, never the run, since Discord may be down.
 threads_step() {
@@ -2066,7 +2024,6 @@ run_heartbeat() {
     github_step
     run_step tmp "$TMP_TIMEOUT" team-janitor tmp
     run_step disk "$DISK_TIMEOUT" team-janitor disk
-    inbox_step
     threads_step
     digest_step
     finished_step

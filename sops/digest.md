@@ -32,7 +32,7 @@ The period is since the latest `posted` line of `assistant/digests.jsonl` in the
 | Section | Source | What it shows |
 | - | - | - |
 | The head | the schedule and the clock | `**Digest: <label>**, <weekday date HH:MM> <zone>`, with ` (late: due <HH:MM>)` and now's time when now is more than 15 minutes past the slot |
-| Waiting on you | `team-inbox --lines` | the list's lines as `--post` shows them, numbered as `waiting.md` numbers them; each item's "unblocks <n>" only at the "before the night" slot and only when over 0; then the foot naming where a numbered answer counts, when anything waits, or "Nothing waits on you." |
+| Waiting on you | `team inbox --lines` | the list's lines as `--post` shows them, numbered as `waiting.md` numbers them; each item's "unblocks <n>" only at the "before the night" slot and only when over 0; then the foot naming where a numbered answer counts, when anything waits, or "Nothing waits on you." |
 | Merged | the ledger's `merged` events in the period | `<task> <title>: <PR link>`, at most 15, then "and <n> more" |
 | Opened and queued | the ledger's `opened` events in the period, then `team-queue list --json` while `tasks/queued/` exists | `<task> <title> (<path>)`, at most 15, then the ready count and the top ready item |
 | Stuck | `team-sweep --json` and the ledger | each finding standing now, at most 10, then each open task stowed, waiting to resume |
@@ -68,8 +68,8 @@ Each run, in order:
 5. Every other open slot with no line at all gets a `skipped` line and one log line: "missed by over 3 h" when more than 3 hours past, "covered by the digest posted <at>" when a digest went after it, else "a later slot came due".
 6. When the due slot has a `posting` line with no `posted` after it, a run stopped mid-post: it reads `#assistant`'s latest 50 messages, and the bot's message whose first line is that posting's `head` is the post, recorded as `posted` with nothing posted again.
    When Discord cannot be read the step fails and posts nothing, so the next run looks again.
-7. Otherwise it appends a `posting` line and pushes `assistant/digests.jsonl` to the team home's origin, then posts the digest as `team-digest draft` would show it, late when more than 15 minutes past, through `team-inbox --post --assistant`.
-   `team-inbox` posts in `#assistant` (retiring, as every run does, an old list message `inbox.json` still names in `#coordinator`) and records the numbers the post showed, so an answer by number in `#coordinator` still finds its item.
+7. Otherwise it appends a `posting` line and pushes `assistant/digests.jsonl` to the team home's origin, then posts the digest as `team-digest draft` would show it, late when more than 15 minutes past, through `team inbox --post --assistant`.
+   `teamd` posts it in `#assistant` and records the numbers the post showed (`inbox-posted`), so an answer by number in `#coordinator` still finds its item.
 8. On success it appends a `posted` line with the message ids, pushes the file again, and logs "posted the <label> digest due <date> <HH:MM> <zone>: <link>".
    When Discord refuses the post, the step fails (exit 75 on a 429, else 1) and the `posting` line stays for the next run.
    A push that fails is one stderr line, printed at the run's end and after any refusal of the post, so the step logs the refusal as its failure and a run that posted logs no push line; it fails nothing, and the next checkpoint pushes the line.

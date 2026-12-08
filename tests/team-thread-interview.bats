@@ -26,8 +26,8 @@ LEDGER
   echo 0 >"$DISCORD_DIR/poll"
   stub_discord
   declare -f say >"$DISCORD_DIR/say.bash"
-  # #coordinator's guild, as team-inbox keeps it after its first read, so the refresh of the
-  # waiting list after an interview thread opens calls Discord for nothing.
+  # #coordinator's guild, as inbox.json keeps it, so the inbox's rules, which teamd runs on the
+  # interview's appends, call Discord for nothing.
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"channel":"1562486564871995482","guild":"1560000000000000000"}' >"$HOME/.local/state/agent-team/inbox.json"
   stub_command sleep uname
@@ -241,7 +241,7 @@ reads() {
   stub_calls curl | jq -r '.[-1] | select(contains("/messages")) | ltrimstr("https://discord.com/api/v10/")'
 }
 
-@test "the interview thread opens under the interview channel, is logged once, is listed in waiting.md, and leaves the task's thread as it was" {
+@test "the interview thread opens under the interview channel, is logged once, is listed in the inbox, and leaves the task's thread as it was" {
   discord_stub
   local opened=1561000000000001001
   run_bin -0 --separate-stderr team-thread T7 --interview
@@ -250,13 +250,17 @@ reads() {
     "{\"method\":\"POST\",\"path\":\"channels/$INTERVIEW/threads\",\"authorized\":true,\"body\":{\"name\":\"T7 · conventioner · Sign-in limits\",\"type\":11,\"auto_archive_duration\":1440}}"
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T7\",\"event\":\"interview-conversation\",\"conversation\":{\"door\":\"discord\",\"id\":\"$opened\"}}"
-  # waiting.md lists the interview by the end of the command.
+  # The inbox lists the interview, in the waiting.md teamd writes.
+  run_bin -0 team inbox
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 Sign-in limits: interview under way <#$opened>"
 
+  # A second open logs nothing more (the inbox's read logged its numbering).
+  local before
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 team-thread T7 --interview
   assert_equal "$output" "$opened"
   assert_equal "$(opens | wc -l)" "1"
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "3"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
 
   # The task's own thread is still the one team-thread, team post and team-brief find.
   run_bin -0 team-thread T7 conventioner "Sign-in limits"

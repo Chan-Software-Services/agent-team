@@ -26,7 +26,6 @@ setup() {
   record=$state/health.json
   notices=$state/notices.json
   inbox_discord alerts
-  inbox_guild_kept
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.
   github_heartbeat_stub
 }
@@ -166,17 +165,18 @@ http_origin() {
   jq -e '.ok' <<<"$view"
 }
 
-@test "the post of the list carries the view's line after the resources line: ok after a good run, the failing checkpoint after two failed runs" {
+@test "team inbox --post carries the view's line after the resources line: ok after a good run, the failing checkpoint after two failed runs" {
+  discord_stub
   run_bin -0 team-timers run
   local checkpoint renewed
   checkpoint=$(date -u -r "$state/last-checkpoint" +%s)
   renewed=$(lease_json "$origin" | jq '.renewed_at | fromdateiso8601')
-  run_bin -0 team-inbox --post
+  run_bin -0 team inbox --post
   # The heartbeat took a reading, so the resources line names a budget.
   [[ $(posted_shown | tail -n 3 | head -n 1) == "Resources: manual, full (90%): "*" GiB and "*" cores for the team; 0.0 GiB reserved" ]]
   assert_equal "$(posted_shown | tail -n 2 | head -n 1)" \
     "-# Health: ok - last checkpoint <t:$checkpoint:R>, lease renewed <t:$renewed:R>, coordinator live, assistant live"
-  # waiting.md, which the heartbeat writes, holds neither line.
+  # waiting.md, which teamd writes, holds neither line.
   assert_equal "$(waiting_shown)" "**Waiting on you**
 Nothing waits on you."
 
@@ -189,7 +189,7 @@ Nothing waits on you."
   local since
   since=$(jq -r '.problems[] | select(.key == "checkpoint") | .since' <<<"$view")
   # The post shows the last run's line.
-  run_bin -0 team-inbox --post
+  run_bin -0 team inbox --post
   assert_equal "$(inbox_health_shown)" "$(jq -r .line <<<"$view")"
   assert_equal "$(inbox_health_shown)" \
     "**Health**: checkpoint failing since <t:$(date -d "$since" +%s):t> (2 runs): team home: not on a branch, so the records are not committed"
@@ -498,23 +498,38 @@ SH
   jq -e '.ok' <<<"$view"
 }
 
-@test "the record is written before the inbox step, so the inbox reads this run's, and again when the run ends" {
+# The heartbeat ran an inbox step until teamd wrote waiting.md itself; a record holding its last
+# failure would keep that problem for good, since a step that does not run keeps its entry.
+@test "a record holding a failing inbox step, which the heartbeat no longer runs, loses it at the next run" {
+  run_bin -0 team-timers run
+  date_record '.steps.inbox = {since: ago(30), runs: 2, reason: "cannot write waiting.md", more: 0, run: "old"}'
+  view
+  assert_equal "$(problem_of step-inbox | jq -r .key)" step-inbox
+  run_bin -0 team-timers run
+  jq -e '.steps | has("inbox") | not' "$record"
+  view
+  assert_equal "$view_status" 0
+  assert_equal "$(problem_of step-inbox)" null
+}
+
+@test "the record is written before the alerts step, so the alerts and the steps after them read this run's, and again when the run ends" {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
-  rm "$CODE_CHECKOUT/bin/team-inbox"
-  printf '#!/usr/bin/env bash\ncp "$HOME/.local/state/agent-team/health.json" "$HOME/at-inbox.json"\n' >"$CODE_CHECKOUT/bin/team-inbox"
-  chmod +x "$CODE_CHECKOUT/bin/team-inbox"
+  rm "$CODE_CHECKOUT/bin/team-uptime"
+  printf '#!/usr/bin/env bash\ncp "$HOME/.local/state/agent-team/health.json" "$HOME/at-uptime.json"\n' >"$CODE_CHECKOUT/bin/team-uptime"
+  chmod +x "$CODE_CHECKOUT/bin/team-uptime"
   run_bin -0 team-timers run
-  # At the inbox step: this run, still going, its checkpoint and ledger steps in.
+  # At the uptime step, the first after the alerts: this run, still going, its checkpoint and
+  # ledger steps in.
   jq -e --slurpfile final "$record" '.last_run.start == $final[0].last_run.start
     and .last_run.ended == null and .last_run.end == null and .last_run.holding and .last_checkpoint != null
-    and .ledger.count == 0' "$HOME/at-inbox.json"
+    and .ledger.count == 0' "$HOME/at-uptime.json"
   jq -e '.last_run.ended == "ok" and .last_run.end != null and .last_good_run == .last_run.start' "$record"
 }
 
 # The alerts: one post in #coordinator when a problem becomes alerting, nothing more while it
-# stands, and an edit of that post when it ends. The inbox's fake Discord answers them
+# stands, and an edit of that post when it ends. The inbox helper's fake Discord answers them
 # (alerts_shown); the times in them are this machine's local hours and minutes.
 
 # A UTC time as the heartbeat writes it in a post.
@@ -671,7 +686,7 @@ SH
   checkpoint_due
   run_bin -1 team-timers run
   assert_equal "$(alerts_shown)" ""
-  # Refused at the judging before the inbox step and again at the run's end.
+  # Refused at the judging before the uptime step and again at the run's end.
   assert_equal "$(alert_lines)" "alert: checkpoint: the post to #coordinator failed (curl: (22) The requested URL returned error: 503); it is tried again next run
 alert: checkpoint: the post to #coordinator failed (curl: (22) The requested URL returned error: 503); it is tried again next run"
   assert_equal "$(problems_logged | grep '^alert: ')" "$(alert_lines)"

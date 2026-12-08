@@ -557,16 +557,17 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   mkdir -p "$state"
   jq -n '{channel: "1562486564871995482", guild: "1560000000000000000"}' >"$state/inbox.json"
   run_bin -0 team-log T1 asked id=a text="Approve A?"
-  run_bin -0 team-inbox --post
-  assert_equal "$(jq -c '.posted.items | map([.n, .id])' "$TEAM_HOME/waiting.json")" '[[1,"a"]]'
+  run_bin -0 team inbox --post
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -c '[.posted.items[] | [.number, (.item | split("/")[2])]]' <<<"$output")" '[[1,"a"]]'
   run_bin -0 team-log T1 answered id=a answer=yes
   age_lease 75
 
   resume_by_stealing
   # laptop asks B: 1 is still the number Daniel saw on A, so B takes 2.
   on_machine laptop run_bin -0 team-log T1 asked id=b text="Approve B?"
-  on_machine laptop run_bin -0 team-inbox
-  assert_equal "$(jq -c '.items | map([.n, .id])' "$laptop/team/waiting.json")" '[[2,"b"]]'
+  on_machine laptop run_bin -0 team inbox --json
+  assert_equal "$(jq -c '[.items[] | [.number, (.item | split("/")[2])]]' <<<"$output")" '[[2,"b"]]'
 }
 
 @test "outage: home-pc's heartbeat holds the team offline, posting once and changing nothing on origin; when GitHub is back it renews, clears the hold and posts the window" {

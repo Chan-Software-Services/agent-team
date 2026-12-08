@@ -81,9 +81,7 @@
 # <reason>", "chore: current closed <id>: <condition>" or "chore: current migrated <n> item(s)",
 # then the team home's branch is pushed. A commit the team home's hooks refuse undoes the change
 # and exits 1; a push that fails keeps the commit for the next checkpoint to push, saying so on
-# stderr, and exits 0. A change to an ask or owe item then brings the team home's waiting.md up to
-# date, which lists both lists' (refresh_inbox in bin/lib/team.sh: team-inbox; a failure is one
-# line on stderr, and the exit stays 0).
+# stderr, and exits 0.
 # TEAM_CURRENT_NOW (a UTC time, as 2026-11-15T10:00:00Z) stands for now, the tests' seam.
 # Exit codes: 0 done, 1 refused or a check failed, 2 a malformed command line.
 set -euo pipefail
@@ -498,7 +496,7 @@ records_hold() {
 }
 
 # Remove the until item <line> of the list in use, whose condition holds, committing and printing
-# the change; sets changed_inbox when it is an ask or owe line: close_item <line>
+# the change: close_item <line>
 close_item() {
   closing=$1
   parse_item "$closing"
@@ -507,7 +505,6 @@ close_item() {
   records_edit=edit_close
   commit_change "chore: current closed $id: ${end#until }"
   [[ -n $gone ]] || echo "closed $id: ${end#until }"
-  [[ ! $closing =~ ^-\ (ask|owe)\  ]] || changed_inbox=1
 }
 
 # Close each until item of the list whose condition the team's own records settle (every condition
@@ -564,7 +561,6 @@ reconcile_records() {
     for old in "${!moved[@]}"; do
       if [[ ${lines[i]} == "${moved[$old]}" ]]; then
         echo "migrated $(item_id "$old") as $(item_id "${lines[i]}"): review $(days_out "$review_days")"
-        [[ ! $old =~ ^-\ (ask|owe)\  ]] || changed_inbox=1
       fi
     done
   done
@@ -669,7 +665,6 @@ case $command in
     # shellcheck disable=SC2034 # read by commit_records
     records_edit=edit_add
     commit_change "chore: current $kind $task"
-    [[ ! $kind =~ ^(ask|owe)$ ]] || refresh_inbox
     ;;
   done)
     (($# == 1)) || usage_error "$usage"
@@ -683,7 +678,6 @@ case $command in
     # shellcheck disable=SC2034 # read by commit_records
     records_edit=edit_done
     commit_change "chore: current done $id"
-    [[ ! $removed =~ ^-\ (ask|owe)\  ]] || refresh_inbox
     ;;
   renew)
     (($#)) || usage_error "$usage"
@@ -732,7 +726,6 @@ case $command in
     # shellcheck disable=SC2034 # read by commit_records
     records_edit=edit_renew
     commit_change "chore: current renew $id to $review: $reason"
-    [[ ! $kind =~ ^(ask|owe)$ ]] || refresh_inbox
     ;;
   list)
     (($# == 0)) || usage_error "$usage"
@@ -775,14 +768,12 @@ case $command in
     make_scratch
     reconciled=(coordinator assistant)
     [[ -z $named_list ]] || reconciled=("$named_list")
-    # What the team's own records settle first, in every list, and waiting.md with it: a GitHub
-    # that hangs, or a caller that stops the run meanwhile, then holds back the pr items alone.
+    # What the team's own records settle first, in every list: a GitHub that hangs, or a caller
+    # that stops the run meanwhile, then holds back the pr items alone.
     for step in reconcile_records reconcile_prs; do
-      changed_inbox=''
       for name in "${reconciled[@]}"; do
         "$step" "$name"
       done
-      [[ -z $changed_inbox ]] || refresh_inbox
     done
     ;;
   check)
