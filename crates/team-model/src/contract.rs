@@ -206,13 +206,15 @@ pub const TEAMD_KINDS: &[&str] = &[
     "item-reminded",
     "item-expired",
     "item-closed",
+    "item-numbered",
+    "inbox-posted",
     "word-voided",
     "word-deferred",
     "word-confirmed",
     "ledger-accepted",
 ];
 
-pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
+pub const TEAM_KINDS: &[&str] = &["item-numbered", "inbox-posted", "ledger-accepted"];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 
@@ -245,7 +247,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-confirmed",
 ];
 
-pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2058,6 +2060,40 @@ const KINDS: &[KindSpec] = &[
             ),
         ],
         optional: &[("message", FieldType::Id)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-numbered",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "an item of the inbox took the number Daniel answers it by, when it was first listed (or from the last waiting.json, at team inbox --adopt); it keeps the number while it is listed, and a later item-numbered of the item replaces it; written by teamd alone, from step 4",
+        ),
+        required: &[("item", FieldType::String), ("number", FieldType::Number)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "inbox-posted",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "the inbox was posted, in #coordinator or as the digest's list in #assistant: messages, the door's references to its messages, and items, each {number, item, line} it showed, whose numbers no new item takes until the next post; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("place", FieldType::OneOf(&["coordinator", "assistant"])),
+            ("messages", FieldType::Array),
+            ("items", FieldType::Array),
+        ],
+        optional: &[],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

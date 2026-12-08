@@ -11,7 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.",
+    "item-numbered, inbox-posted and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.",
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
@@ -1339,6 +1339,26 @@
       },
       "optional": {
         "message": "id"
+      }
+    },
+    "item-numbered": {
+      "writer": "teamd",
+      "about": "an item of the inbox took the number Daniel answers it by, when it was first listed (or from the last waiting.json, at team inbox --adopt); it keeps the number while it is listed, and a later item-numbered of the item replaces it; written by teamd alone, from step 4",
+      "required": {
+        "item": "string",
+        "number": "number"
+      }
+    },
+    "inbox-posted": {
+      "writer": "teamd",
+      "about": "the inbox was posted, in #coordinator or as the digest's list in #assistant: messages, the door's references to its messages, and items, each {number, item, line} it showed, whose numbers no new item takes until the next post; written by teamd alone, from step 4",
+      "required": {
+        "place": [
+          "coordinator",
+          "assistant"
+        ],
+        "messages": "array",
+        "items": "array"
       }
     },
     "word-voided": {

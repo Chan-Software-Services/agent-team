@@ -181,6 +181,8 @@ item-surfaced teamd item place messages
 item-reminded teamd item message
 item-expired teamd item
 item-closed teamd item reason
+item-numbered teamd item number
+inbox-posted teamd place messages items
 word-voided teamd word reason
 word-deferred teamd word reason
 word-confirmed teamd word
