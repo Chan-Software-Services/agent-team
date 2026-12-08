@@ -3114,6 +3114,48 @@ def waiting_item($n):
       end
   end;
 
+# bin/lib/inbox-rules' answer, over every ledger event: inbox_items' items over $own and $tickets,
+# no list of current items read, ranked as waiting_list ranks them, then its withdrawals, each
+# {key, rule, item, task, text, link, since, unblocks, name}. text and link are waiting_line's
+# (in guild $guild, null when unknown) and waiting_text's words, split at the link it shows in <>,
+# without the number, what the answer unblocks or the line's "-# "; item is the request's id, and
+# name waiting_item's words for the item.
+def inbox_candidates($own; $tickets; $guild):
+  def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
+  def zero: {tasks: 0, tickets: 0, prs: 0};
+  inbox_items($own; []; $tickets)
+  | [.items | sort_by([- waiting_rank, .since // "~"])[]
+     | (if .kind == "pr" then "merge-ready" elif .kind == "interview" and .topic then "topic" else .kind end) as $rule
+     | {key, rule: $rule,
+        item: (if .kind == "ask" then "request/\(.task)/\(.id)/\(.since)"
+          elif .kind == "pr" then "request/pr/\(.url | rtrimstr("/"))"
+          elif .kind == "walk" then "request/walk/\(.task)/\(.since)"
+          else "request/\($rule)/\(.task)/\(.thread)" end),
+        task,
+        text: (if .kind == "ask" then "\(.task) \(.id): \(.text | clip(150))"
+          elif .kind == "pr" then "\(named): ready to merge"
+          elif .kind == "walk" then "\(named): walk under way"
+          else "\(named): \($rule) under way" end),
+        link: (if .kind == "ask" then
+            if .thread == null then null
+            elif .message != null and $guild != null then "https://discord.com/channels/\($guild)/\(.thread)/\(.message)"
+            else "#\(.thread)" end
+          elif .kind == "pr" then .url
+          elif .thread == null then null
+          else "#\(.thread)" end),
+        since, unblocks: (zero + .unblocks),
+        name: (if .kind == "ask" then "ask \(.task) \(.id)"
+          elif .kind == "pr" then "pr \(.task) \(.url)"
+          elif .kind == "walk" then "walk \(.task)" + if .thread == null then "" else " \(.thread)" end
+          else "\(.kind) \(.task) \(.thread)" end)}]
+  + [.withdrawn[]
+     | {key: "withdrawal \(.task) \(.ts)", rule: "withdrawal", item: null, task,
+        text: ("Default merge word withdrawn for \(default_scope_text) since"
+          + if $guild == null then " message \(.message | door_id) in" else "" end),
+        link: (if $guild != null then "https://discord.com/channels/\($guild)/\(.channel | door_id)/\(.message | door_id)"
+          else "#\(.channel | door_id)" end),
+        since: .ts, unblocks: zero, name: null}];
+
 # The following defs serve team-retro, over every ledger event as one array.
 
 # The hours from one UTC time to another, to two decimals.
