@@ -7,7 +7,7 @@ mod vcs;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -165,7 +165,7 @@ enum Generated {
     UpcastJq,
 }
 
-#[derive(Debug, Clone, Copy, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum ServiceCommand {
     #[command(
         about = "Install the service's unit",
@@ -202,7 +202,7 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the services as they need, saying which",
-        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord, their state, and the file each process runs and the teamd and door-discord binaries, by device and inode.\nWrites each door's token file when it is missing or blank, as teamd door token does, then teamd's unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, then door-discord's unit when it is missing or differs, and each service's state, saying a line for teamd and then one for door-discord.\nRestarts a running, current teamd when it wrote a token, since teamd reads the tokens only at its start and on SIGHUP.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord, their state, and the file each process runs and the teamd and door-discord binaries, by device and inode.\nWrites each door's token file when it is missing or blank, as teamd door token does, then teamd's unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, then door-discord's unit when it is missing or differs, and each service's state, saying a line for teamd and then one for door-discord.\nNeither installs, starts nor restarts a service whose binary is not built, stops an installed one that is not active, and refuses naming the build.\nRestarts a running, current teamd when it wrote a token, since teamd reads the tokens only at its start and on SIGHUP.\nRefuses on a machine with no service manager."
     )]
     Ensure {
         #[arg(
@@ -210,6 +210,12 @@ enum ServiceCommand {
             help = "Write this shell's PATH into the unit too, as team-timers enable does"
         )]
         path: bool,
+        #[arg(
+            long,
+            value_name = "DIR",
+            help = "Point the units at this code checkout's binaries, not those of the one teamd was built in (a test's own)"
+        )]
+        code: Option<PathBuf>,
     },
 }
 
@@ -427,37 +433,42 @@ fn run_service(
     platform: &dyn Platform,
     streams: &mut Streams<'_>,
 ) -> Result<(), Error> {
-    let spec = || {
+    let spec = |code: &Path| {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path = path
             .to_str()
             .ok_or_else(|| Error::refused(Reason::UnitPathUnwritable(PathBuf::from(&path))))?;
-        service::spec(&platform.team_home()?, &service::code_dir(), path)
+        service::spec(&platform.team_home()?, code, path)
     };
-    let door_spec = || service::door_spec(&platform.team_home()?, &service::code_dir());
+    let door_spec = |code: &Path| service::door_spec(&platform.team_home()?, code);
+    let built = service::code_dir();
     let line = match command {
-        ServiceCommand::Install => service::install(platform, &spec()?)?,
+        ServiceCommand::Install => service::install(platform, &spec(&built)?)?,
         ServiceCommand::Uninstall => service::uninstall(platform)?,
         ServiceCommand::Start => service::start(platform)?,
         ServiceCommand::Stop => service::stop(platform)?,
         ServiceCommand::Restart => service::restart(platform)?,
-        ServiceCommand::Status { json: true } => {
-            json_line(&service::status(platform, &spec()?, &door_spec()?)?)
-        }
+        ServiceCommand::Status { json: true } => json_line(&service::status(
+            platform,
+            &spec(&built)?,
+            &door_spec(&built)?,
+        )?),
         ServiceCommand::Status { json: false } => {
-            service::status(platform, &spec()?, &door_spec()?)?
+            service::status(platform, &spec(&built)?, &door_spec(&built)?)?
                 .lines()
                 .join("\n")
         }
-        ServiceCommand::Ensure { path } => {
+        ServiceCommand::Ensure { path, code } => {
+            let code = code.unwrap_or(built);
             let path = if path {
                 service::UnitPath::Given
             } else {
                 service::UnitPath::Kept
             };
-            let (teamd, door) = service::ensure_all(platform, &spec()?, &door_spec()?, path)?;
+            let (teamd, door) =
+                service::ensure_all(platform, &spec(&code)?, &door_spec(&code)?, path)?;
             say(streams.stdout, &teamd.line(service::Unit::Teamd))?;
-            door.line(service::Unit::DoorDiscord)
+            door?.line(service::Unit::DoorDiscord)
         }
     };
     say(streams.stdout, &line)

@@ -9,12 +9,15 @@
 #               (by the file's device and inode, never start times), or its installed unit has no
 #               watchdog (watchdog_seconds 0; null, where the service manager keeps none,
 #               passes), or when its status cannot be read; then it fails when the user
-#               service agent-team-door-discord, from the same status's door_discord, is not
-#               installed, not active or runs a binary other than target/release/door-discord
-#               as it is now, or when the status names no door_discord; each with
-#               the fix `<code checkout>/target/release/teamd service ensure`; it passes
-#               otherwise. It never builds, and TEAM_TEAMD does not change it. No line without
-#               a rust-toolchain.toml, as the toolchain's own line.
+#               service agent-team-door-discord, from the same status's door_discord, has no
+#               binary to run (binary_missing), the fix
+#               `cd <code checkout> && cargo build --release --locked --bin door-discord`,
+#               or is not installed, not active or runs a binary other than
+#               target/release/door-discord as it is now, or when the status names no
+#               door_discord. Every other failure of a service has the fix
+#               `<code checkout>/target/release/teamd service ensure`; it passes otherwise.
+#               It never builds, and TEAM_TEAMD does not change it. No line without a
+#               rust-toolchain.toml, as the toolchain's own line.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin, the doctor's
 
@@ -38,8 +41,11 @@ if [[ -f $teamd_code/rust-toolchain.toml ]]; then
       elif .active != true then "is not active"
       elif .binary_current == false then "runs a binary other than target/release/door-discord as it is now (pid \(.main_pid // "?") since \(.since // "?"))"
       else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_door_why="is unknown: teamd service status --json printed no door_discord"
+    teamd_door_unbuilt=$(jq -r '.door_discord.binary_missing // empty' <<<"$teamd_status" 2>/dev/null) || teamd_door_unbuilt=""
     if [[ -n $teamd_why ]]; then
       report teamd FAIL "the user service agent-team-teamd $teamd_why" "$teamd_ensure"
+    elif [[ -n $teamd_door_unbuilt ]]; then
+      report teamd FAIL "target/release/door-discord is not built" "cd $(tilde "$teamd_code") && cargo build --release --locked --bin door-discord"
     elif [[ -n $teamd_door_why ]]; then
       report teamd FAIL "the user service agent-team-door-discord $teamd_door_why" "$teamd_ensure"
     else
