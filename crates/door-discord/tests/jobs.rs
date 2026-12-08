@@ -573,6 +573,25 @@ fn edit_patches_the_message_text() {
 }
 
 #[test]
+fn edit_with_no_mentions_parses_none() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("PATCH channels/{COORDINATOR}/messages/{MESSAGE}"),
+        vec![ok(json!({"id": MESSAGE}))],
+    );
+    let answer = fixture.run(
+        DoorJobKind::Edit,
+        json!({"message": discord(MESSAGE), "place": "coordinator", "text": "<@123> fixed", "mentions": "none"}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(Value::Object(answer), json!({}));
+    assert_eq!(
+        fixture.discord.calls()[0].json(),
+        json!({"content": "<@123> fixed", "allowed_mentions": {"parse": []}})
+    );
+}
+
+#[test]
 fn retract_deletes_only_the_bots_own_message_with_an_attachment() {
     let fixture = Fixture::new();
     let path = format!("channels/{INTERVIEW}/messages/{MESSAGE}");

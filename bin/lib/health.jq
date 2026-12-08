@@ -15,7 +15,7 @@
 #      many runs in a row, its latest reason, how many more failure lines it gave, and the id of
 #      the last run that counted it,
 #    ledger: {count, bad_lines, last_event}, the lines that are not JSON objects (the first 100
-#      line numbers) and the time of the last event that is not a denied,
+#      line numbers) and the time of the last event that is not a denied or a notice's own line,
 #    coordinator: what the last coordinator step that could read the session list saw: {live:
 #      true} when it listed a session named coordinator, else {live: false, since, runs, run},
 #      since when none has been, for how many runs in a row and the id of the last run that
@@ -25,9 +25,8 @@
 #      step that could run team-sweep --json saw, each keyed by its task, kind and session as the
 #      sweep watch keys them, with when a look first saw it since it last cleared (null before any
 #      step ran the sweep)}
-# Keys it does not name are kept as they are, an alerts key from before the notice record among
-# them until team-timers run moves it there. The open alerts are notices of the health source in
-# the notice record (bin/lib/notice.jq), which health_alert_wanted gives what to judge.
+# Keys it does not name are kept as they are. The open alerts are notices of the health source,
+# which teamd keeps (team notice judge), and health_alert_wanted gives what to judge.
 
 # The thresholds, each defined here once: a checkpoint failing for `runs` runs in a row alerts, a
 # heartbeat or a good checkpoint older than `stale_minutes` alerts, any other step alerts after
@@ -52,13 +51,17 @@ def health_retired_steps: ["inbox"];
 
 # The ledger read in one pass, over its raw lines (jq -nR): the lines that are not JSON objects,
 # counted, the first 100 of them by line number, and the ts of the last event that is not a
-# denied.
+# denied or a notice's own line (teamd's item and door-post lines of a notice/ item, which the
+# heartbeat's own alerts write, so an alert is never the coordinator logging).
+def ledger_notice_line:
+  .task == "team" and ([.item, .key] | any(type == "string" and startswith("notice/")));
 def ledger_scan:
   reduce inputs as $line ({n: 0, count: 0, bad_lines: [], last_event: null};
     .n += 1
     | ($line | try fromjson catch null) as $event
     | if ($event | type) == "object" then
-        if $event.event != "denied" and ($event.ts | type) == "string" then .last_event = $event.ts else . end
+        if $event.event != "denied" and ($event | ledger_notice_line | not) and ($event.ts | type) == "string"
+        then .last_event = $event.ts else . end
       else
         .count += 1 | if (.bad_lines | length) < 100 then .bad_lines += [.n] else . end
       end)
@@ -312,8 +315,8 @@ def health_alerts($lease; $now; $limits):
   [health_problems($lease; $now; $limits)[] | select(.alerting and (.alert | type) == "string")
     | {key, since, text: (.alert | health_cut(health_alert_limit))}];
 
-# The alerts to judge at $now, from the record (the input), as notice_plan's $wanted for the health
-# source (bin/lib/notice.jq): health_alerts' list, each {key, since, text}, or null when no judging
+# The alerts to judge at $now, from the record (the input), as team notice judge's problems for the
+# health source (team-timers' alerts step): health_alerts' list, each {key, since, text}, or null when no judging
 # may happen. Only on the holder, so a machine that does not hold judges nothing, and nothing while
 # a heartbeat, offline or login-refused problem stands (a run that has outlasted the stale
 # minutes, say), since each hides the checkpoint problem without saying it has ended; null for a

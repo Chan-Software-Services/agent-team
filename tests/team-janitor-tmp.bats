@@ -5,7 +5,7 @@
 # -d, and a live one is held by a real background sleep, stopped by its pid. The /tmp root's file
 # system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another, and Discord
 # is the inbox helper's fake, which keeps each alert's body, so a test shows the warning is never
-# posted.
+# posted. The warning is the tmp notice the test's teamd keeps, read through team notice list.
 
 load helpers/common
 load helpers/inbox
@@ -44,9 +44,9 @@ alerts_posted() {
   while read -r id; do jq -r .content "$STUB_FIXTURES/inbox/$id.json"; done <"$STUB_FIXTURES/inbox/alerts"
 }
 
-# The tmp notice the record holds, or null.
+# The tmp notice teamd keeps, as team notice list --json shows it, or null.
 tmp_notice() {
-  jq -c '.notices.tmp' "$STATE/notices.json"
+  "$REPO_ROOT/bin/team" notice list --json | jq -c '[.notices[] | select(.source == "tmp")][0]'
 }
 
 # Two entries of this user's under the /tmp root, for the largest: big, a 3 MB file, and small, a
@@ -750,11 +750,6 @@ agent-team-gate-ijkl9012"
   assert_contains "$output" "24 hours"
 }
 
-@test "notice.jq's table has the tmp source for the digest, no end action" {
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice"; notice_sources.tmp'
-  assert_equal "$output" '{"post":"digest","retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
-}
-
 @test "team-janitor tmp status --json prints the team-tmp/1 reading and status its text, writing nothing" {
   local entry
   # Six entries of this user's: the five largest are listed, largest first.
@@ -864,19 +859,24 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_equal "$(alerts_posted)" ""
 }
 
-@test "a warning posted before the move to the digest is never reminded, and takes each run's text" {
+@test "a warning posted before the move to the digest, left in notices.json, is moved once, never reminded, and takes each run's text" {
   reading 61
   mkdir -p "$STATE"
+  # This machine holds the lease since before the warning was posted, so it is this holding's.
+  jq -n '{commit: "c0ffee", holder: "home-pc", epoch: 1, state: "held", taken_at: "2025-12-01T00:00:00Z",
+    written_at: "2025-12-01T00:00:00Z"}' >"$STATE/lease.json"
   jq -n '{schema: "team-notices/1", written: null, upgraded: ["health", "offline", "login-refused", "uptime"],
-    notices: {tmp: {source: "tmp", key: "tmp", state: "posted", since: null, text: null, holding: null,
+    notices: {tmp: {source: "tmp", key: "tmp", state: "posted", since: null, text: "/tmp was full", holding: "2025-12-01T00:00:00Z",
       opened: "2026-01-01T00:00:00Z", tried: null, posted: "2026-01-01T00:00:00Z", message: "1", reminded: null, ended: null, detail: null}}}' \
     >"$STATE/notices.json"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   assert_equal "$(alerts_posted)" ""
-  assert_equal "$(jq -c '{state, reminded}' <<<"$(tmp_notice)")" '{"state":"posted","reminded":null}'
+  assert_equal "$(jq -c '{id, state, reminded}' <<<"$(tmp_notice)")" '{"id":"notice/tmp","state":"posted","reminded":null}'
   [[ $(jq -r .text <<<"$(tmp_notice)") == "/tmp on home-pc is 61% full "* ]]
+  [[ -e $STATE/notices.json.moved ]]
+  assert_equal "$(jq -c .notices "$STATE/notices.json")" '{}'
 }
 
 @test "team-janitor tmp's warning says the 80% clause only when the mount holds usrquota" {
@@ -913,7 +913,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   run_bin -0 team-janitor tmp --dry-run
   assert_equal "$output" ""
   assert_equal "$(alerts_posted)" ""
-  [[ ! -e $STATE/notices.json ]]
+  assert_equal "$(tmp_notice)" null
 }
 
 @test "team-janitor tmp reads the largest entries only for status" {

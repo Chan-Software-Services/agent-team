@@ -89,7 +89,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
         ledger::lifecycle_from_environment(),
     )?;
     log_replay(&writer);
-    let resend = reconcile(&platform, &mut writer);
+    let (resend, interrupted) = reconcile(&platform, &mut writer);
     let identity = Identity {
         team_home: canonical_home(&home)?,
         started_at: format!("{:.0}", SystemClock.now()),
@@ -106,7 +106,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
         writer,
         &home,
         serving,
-        Notices::new(resend),
+        (Notices::new(resend), interrupted),
     ));
     drop(lock);
     outcome
@@ -118,7 +118,7 @@ async fn listen(
     writer: Writer,
     home: &Path,
     serving: Serving,
-    notices: Notices,
+    (notices, interrupted): (Notices, Vec<Claim>),
 ) -> Result<(), Error> {
     let idle_exit = serving.idle_exit;
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
@@ -196,6 +196,11 @@ async fn listen(
         stopping.clone(),
     ));
     shared.rechecks.want(Recheck::All);
+    let owning = tokio::spawn(teamd::notices::move_and_own(
+        Arc::clone(&shared),
+        interrupted,
+        teamd::notices::hold(),
+    ));
     let mut connections = JoinSet::new();
     tracing::info!("serving {} on {}", home.display(), socket.display());
     watchdog.ready();
@@ -231,6 +236,7 @@ async fn listen(
                         watchdog.alive();
                         shared.rechecks.want(Recheck::Deferred);
                         shared.inbox.beat();
+                        tokio::spawn(teamd::notices::own(Arc::clone(&shared), Vec::new()));
                     }
                 }
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
@@ -256,6 +262,9 @@ async fn listen(
         && let Err(error) = keeping.await
     {
         tracing::warn!("the inbox's keeping ended badly: {error}");
+    }
+    if !owning.is_finished() {
+        owning.abort();
     }
     if let Err(error) = notifying.await {
         tracing::warn!("the notices to the coordinator ended badly: {error}");
@@ -305,7 +314,7 @@ fn log_tokens(doors: &Doors, platform: &dyn Platform, when: &str) {
     );
 }
 
-fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Vec<Claim> {
+fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> (Vec<Claim>, Vec<Claim>) {
     let standing = effects::standing(writer.replay());
     let vcs = || vcs::boxed(Arc::clone(platform));
     let reconciled = effects::reconcile(&standing, CHECKS, &vcs);
@@ -335,7 +344,12 @@ fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Vec<Claim> {
             );
         }
     }
-    reconciled.resend
+    let interrupted = reconciled
+        .settles
+        .into_iter()
+        .map(|(claim, _)| claim)
+        .collect();
+    (reconciled.resend, interrupted)
 }
 
 fn schedule_status(scheduler: Option<&Scheduler>) -> ScheduleStatus {

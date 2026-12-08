@@ -921,8 +921,6 @@ fn each_route_of_phase_three_not_yet_built_answers_that_it_is_not_built_yet() {
         ("POST", "/v1/owes", "owe_add"),
         ("POST", "/v1/owes/done", "owe_done"),
         ("POST", "/v1/owes/renew", "owe_renew"),
-        ("POST", "/v1/notices/judge", "notice_judge"),
-        ("GET", "/v1/notices", "notice_list"),
     ] {
         let (status, body) = home.raw(&format!(
             "{method} {path} HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"

@@ -170,10 +170,11 @@ fence_hook() {
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: $tool, tool_input: $input}')"
 }
 
-# The content of each post to #coordinator, one JSON string per line.
+# The content of each of the bot's messages in #coordinator on the stub Discord, where teamd posts
+# the heartbeat's notices, oldest first, one JSON string per line.
 posts() {
-  stub_calls curl | jq -c 'select(.[-1] == "https://discord.com/api/v10/channels/1562486564871995482/messages")
-    | .[index("-d") + 1] | fromjson | .content'
+  find "${DISCORD_STUB_DIR:?}" -maxdepth 1 -name 'message-1562486564871995482-*.json' -print0 |
+    xargs -0r jq -c 'select(.author.bot == true) | {id, content}' | jq -sc 'sort_by((.id | length), .id) | .[].content'
 }
 
 @test "handoff and resume: home-pc stows T1 and releases; laptop takes the lease at epoch 2, T1's worktree and its coordinator" {

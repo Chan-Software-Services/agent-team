@@ -34,6 +34,7 @@ const READERS: &[Verb] = &[
     Verb::Sessions,
     Verb::ReportShow,
     Verb::ListInbox,
+    Verb::NoticeList,
 ];
 
 #[test]

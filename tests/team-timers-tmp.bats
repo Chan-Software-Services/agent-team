@@ -124,9 +124,9 @@ removed $VAR_ROOT/git-template-4 (0 MB, untouched 2 h; no-mistakes)"
   assert_equal "$(sed -n 3p <<<"$lines")" "kept for the digest: /tmp is 52% full"
   assert_equal "$(wc -l <<<"$lines")" 3
   [[ ! -e $TMP_ROOT/nm-cli-home-123 && ! -e $VAR_ROOT/git-template-4 ]]
-  # The notice is kept for the posted digest, and no alert reached Discord.
-  [[ $(jq -r '.notices.tmp.text' "$state/notices.json") == "/tmp on home-pc is 52% full "* ]]
-  [[ ! -s $STUB_FIXTURES/inbox/alerts ]]
+  # The notice is kept for the posted digest by teamd, and no alert reached Discord.
+  [[ $("$REPO_ROOT/bin/team" notice list --json | jq -r '.notices[] | select(.source == "tmp") | .text') == "/tmp on home-pc is 52% full "* ]]
+  [[ ! -s $STUB_FIXTURES/inbox/alerts && ! -e ${DISCORD_STUB_DIR:-/nonexistent}/calls.jsonl ]]
   jq -e '(.steps | has("tmp") | not) and .last_run.ended == "ok"' "$state/health.json"
 }
 
@@ -188,6 +188,8 @@ EOF
 }
 
 @test "the tmp step never runs off the lease, offline or on a fenced machine, and runs after the back step" {
+  # teamd posts the outage and its end through the test's door to the stub Discord.
+  discord_stub
   stale_dir "$TMP_ROOT/nm-cli-home-1"
   make_machine laptop
   on_machine laptop run_bin -0 team-timers run
@@ -206,6 +208,8 @@ EOF
   [[ ! -e $TMP_ROOT/nm-cli-home-1 ]]
 
   stale_dir "$TMP_ROOT/nm-cli-home-2"
+  # laptop pulls first: the outage's notice lines moved the ledger, and the lease's anchor with it.
+  git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" pull -q
   steal_lease laptop home-pc
   run_bin -0 team-timers run
   assert_contains "$output" "fenced home-pc"

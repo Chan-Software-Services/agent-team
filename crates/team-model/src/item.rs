@@ -230,3 +230,126 @@ impl Items {
         &self.items
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticePost {
+    Coordinator,
+    Digest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeEnd {
+    Edit,
+    Post,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoticeSource {
+    pub name: &'static str,
+    pub post: NoticePost,
+    pub retry_open: bool,
+    pub end: Option<NoticeEnd>,
+    pub unposted_end: bool,
+    pub retry_end: bool,
+    pub holding: bool,
+    pub judged_by_teamd: bool,
+}
+
+const fn source(
+    name: &'static str,
+    post: NoticePost,
+    retry_open: bool,
+    end: Option<NoticeEnd>,
+    (unposted_end, retry_end, holding): (bool, bool, bool),
+) -> NoticeSource {
+    NoticeSource {
+        name,
+        post,
+        retry_open,
+        end,
+        unposted_end,
+        retry_end,
+        holding,
+        judged_by_teamd: false,
+    }
+}
+
+const fn teamds(row: NoticeSource) -> NoticeSource {
+    NoticeSource {
+        judged_by_teamd: true,
+        ..row
+    }
+}
+
+pub static NOTICE_SOURCES: &[NoticeSource] = &[
+    source(
+        "health",
+        NoticePost::Coordinator,
+        true,
+        Some(NoticeEnd::Edit),
+        (false, false, true),
+    ),
+    source(
+        "offline",
+        NoticePost::Coordinator,
+        false,
+        Some(NoticeEnd::Post),
+        (true, false, true),
+    ),
+    source(
+        "login-refused",
+        NoticePost::Coordinator,
+        true,
+        None,
+        (false, false, true),
+    ),
+    source(
+        "uptime",
+        NoticePost::Coordinator,
+        true,
+        Some(NoticeEnd::Post),
+        (false, true, true),
+    ),
+    source(
+        "quota",
+        NoticePost::Digest,
+        true,
+        None,
+        (false, false, false),
+    ),
+    source(
+        "github",
+        NoticePost::Digest,
+        true,
+        None,
+        (false, false, false),
+    ),
+    source("tmp", NoticePost::Digest, true, None, (false, false, true)),
+    teamds(source(
+        "door",
+        NoticePost::Coordinator,
+        true,
+        None,
+        (false, false, false),
+    )),
+    teamds(source(
+        "word",
+        NoticePost::Coordinator,
+        true,
+        None,
+        (false, false, false),
+    )),
+];
+
+#[must_use]
+pub fn notice_source(name: &str) -> Option<&'static NoticeSource> {
+    NOTICE_SOURCES.iter().find(|row| row.name == name)
+}
+
+pub fn notice_id(source: &str, key: &str) -> Result<ItemId, Error> {
+    if key == source {
+        ItemId::new(format!("notice/{source}"))
+    } else {
+        ItemId::new(format!("notice/{source}/{key}"))
+    }
+}

@@ -231,11 +231,20 @@
     },
     "notice_judge": {
       "method": "POST",
-      "path": "/v1/notices/judge"
+      "path": "/v1/notices/judge",
+      "request": {
+        "$ref": "#/$defs/NoticeJudgeRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/NoticeJudgeAnswer"
+      }
     },
     "notice_list": {
       "method": "GET",
-      "path": "/v1/notices"
+      "path": "/v1/notices",
+      "answer": {
+        "$ref": "#/$defs/NoticeListAnswer"
+      }
     }
   },
   "error": {
@@ -2495,6 +2504,279 @@
         "items",
         "messages",
         "links"
+      ]
+    },
+    "NoticeJudgeRequest": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeProblem"
+          }
+        },
+        "ends": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "close": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remind": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "source",
+        "problems"
+      ]
+    },
+    "NoticeProblem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": true
+      },
+      "required": [
+        "key"
+      ]
+    },
+    "NoticeJudgeAnswer": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeClosed"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeActed"
+          }
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeShown"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "opened",
+        "closed",
+        "actions",
+        "notices"
+      ]
+    },
+    "NoticeClosed": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "posted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "key",
+        "why"
+      ]
+    },
+    "NoticeActed": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withheld": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "told": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "do",
+        "id",
+        "key",
+        "ok",
+        "told"
+      ]
+    },
+    "NoticeShown": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "detail": true,
+        "opened": {
+          "type": "string"
+        },
+        "tried": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reminded": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "digest": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "key",
+        "state",
+        "text",
+        "opened",
+        "digest"
+      ]
+    },
+    "NoticeListAnswer": {
+      "type": "object",
+      "properties": {
+        "notices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeShown"
+          }
+        }
+      },
+      "required": [
+        "notices"
       ]
     },
     "ErrorEnvelope": {

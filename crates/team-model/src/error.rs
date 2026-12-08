@@ -301,6 +301,8 @@ pub enum Reason {
     ItemAnsweredAlready(String),
     ItemExpiredAlready(String),
     ItemClosedAlready(String),
+    NoticeSourceUnknown(String),
+    NoticeRefused(String),
     WordNeverLogged(String),
     WordLoggedAlready(String),
     WordDeferredAlready(String),
@@ -518,6 +520,8 @@ impl Reason {
             Reason::ItemAnsweredAlready(..) => "item_answered_already",
             Reason::ItemExpiredAlready(..) => "item_expired_already",
             Reason::ItemClosedAlready(..) => "item_closed_already",
+            Reason::NoticeSourceUnknown(..) => "notice_source_unknown",
+            Reason::NoticeRefused(..) => "notice_refused",
             Reason::WordNeverLogged(..) => "word_never_logged",
             Reason::WordLoggedAlready(..) => "word_logged_already",
             Reason::WordDeferredAlready(..) => "word_deferred_already",
@@ -1064,6 +1068,11 @@ impl fmt::Display for Reason {
             Reason::ItemAnsweredAlready(id) => write!(formatter, "item {id} is answered already"),
             Reason::ItemExpiredAlready(id) => write!(formatter, "item {id} has expired"),
             Reason::ItemClosedAlready(id) => write!(formatter, "item {id} is closed"),
+            Reason::NoticeRefused(why) => write!(formatter, "team notice judge refused: {why}"),
+            Reason::NoticeSourceUnknown(source) => write!(
+                formatter,
+                "'{source}' is no notice source: a source is one of health, offline, login-refused, uptime, quota, github or tmp, which team notice judge takes, or teamd's own door and word"
+            ),
             Reason::WordNeverLogged(id) => write!(formatter, "word {id} was never logged"),
             Reason::WordLoggedAlready(id) => write!(formatter, "word {id} was logged already"),
             Reason::WordDeferredAlready(id) => write!(formatter, "word {id} is deferred already"),
@@ -1936,6 +1945,14 @@ mod tests {
             (
                 Reason::ItemClosedAlready("notice/ci".to_owned()),
                 "item notice/ci is closed",
+            ),
+            (
+                Reason::NoticeRefused("no text".to_owned()),
+                "team notice judge refused: no text",
+            ),
+            (
+                Reason::NoticeSourceUnknown("disk".to_owned()),
+                "'disk' is no notice source: a source is one of health, offline, login-refused, uptime, quota, github or tmp, which team notice judge takes, or teamd's own door and word",
             ),
             (
                 Reason::WordNeverLogged("resumed/T1/2".to_owned()),

@@ -1,13 +1,12 @@
 # The notice module: the one lifecycle of every notice the heartbeat keeps of a standing problem,
 # none -> open -> posted -> (reminded)* -> ended -> closed, posted in #coordinator, or for a digest
-# source kept open for the posted digest (bin/team-digest) and never posted. Its callers judge
-# their notices through it and do the I/O (Discord, the record's file, its lock): bin/team-timers
-# for the health alerts, the offline hold's posts, the login refusal's, the quota's crossings and
-# GitHub's API budget's crossings, bin/team-uptime for the production outages (through
-# bin/lib/uptime.jq), and bin/team-janitor tmp for a memory /tmp past half full (through
-# bin/lib/tmp.sh), all through bin/lib/notices.sh. These are pure functions of the record, a
-# source's standing problems, the lease record's taken_at and now; nothing here knows a source's
-# texts or thresholds.
+# source kept open for the posted digest (bin/team-digest) and never posted. Its one caller,
+# bin/team-uptime, judges the production outages through it (through bin/lib/uptime.jq and
+# bin/lib/notices.sh) and does the I/O (Discord, the record's file, its lock). Every other source
+# is a notice item teamd keeps in the ledger (team notice judge, crates/team-core/src/items/
+# notices.rs, which ports this lifecycle); this module goes when team-uptime's checks move into
+# teamd. These are pure functions of the record, a source's standing problems, the lease record's
+# taken_at and now; nothing here knows a source's texts or thresholds.
 # No includes. Included as: jq -L bin/lib 'include "notice"; ...'
 #
 # The record, ~/.local/state/agent-team/notices.json, is team-notices/1, one per machine:

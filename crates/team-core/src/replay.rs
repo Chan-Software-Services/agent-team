@@ -18,6 +18,7 @@ use team_platform::Platform;
 use crate::conversations::Conversations;
 use crate::items::Items;
 use crate::items::inbox::Inbox;
+use crate::items::notices::Notices;
 use crate::ledger::{Appended, not_newer, read_ledger, torn};
 use crate::reports::recorded::{self, Recorded};
 use crate::words::Words;
@@ -74,6 +75,7 @@ pub struct Replay {
     pub sessions: Sessions,
     pub reports: BTreeMap<String, Recorded>,
     pub items: Items,
+    pub notices: Notices,
     pub inbox: Inbox,
     pub words: Words,
     pub conversations: Conversations,
@@ -99,6 +101,7 @@ impl Replay {
             sessions: Sessions::new(),
             reports: BTreeMap::new(),
             items: Items::new(),
+            notices: Notices::new(),
             inbox: Inbox::new(),
             words: Words::new(),
             conversations: Conversations::new(),
@@ -187,6 +190,7 @@ impl Replay {
                 if let Some(Err(error)) = self.items.apply(number, &event) {
                     refusal(Machine::Item, vec![error.to_string()]);
                 }
+                self.notices.apply(&event);
                 self.inbox.apply(number, &event);
                 if let Some(Err(error)) = self.words.apply(number, &event) {
                     refusal(Machine::Word, vec![error.to_string()]);

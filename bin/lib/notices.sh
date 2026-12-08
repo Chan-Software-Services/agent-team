@@ -1,6 +1,5 @@
-# The notice record's I/O, sourced after team.sh by the scripts that judge notices (team-timers,
-# team-uptime, and team-janitor for its tmp subcommand) and by team-digest, which reads the open
-# notices of the digest sources:
+# The notice record's I/O, sourced after team.sh by team-uptime alone, which judges the production
+# outages' notices; the other sources' notices are teamd's (team notice judge and team notice list):
 #
 #   # shellcheck source=bin/lib/notices.sh
 #   source "$TEAM_LIB/notices.sh"

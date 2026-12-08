@@ -391,6 +391,7 @@ one_of! {
         Coordinator = "coordinator",
         Assistant = "assistant",
         Inbox = "inbox",
+        Digest = "digest",
     },
     ItemClosedReason {
         Answered = "answered",
@@ -911,6 +912,7 @@ events! {
         key: Option<String> = "key",
         since: Option<String> = "since",
         detail: Option<String> = "detail",
+        holding: Option<String> = "holding",
         note: Option<String> = "note",
     },
     ItemSurfaced = "item-surfaced" {
@@ -919,6 +921,7 @@ events! {
         messages: Vec<DoorRef> = "messages",
         conversation: Option<DoorRef> = "conversation",
         number: Option<Number> = "number",
+        text: Option<String> = "text",
         note: Option<String> = "note",
     },
     ItemReminded = "item-reminded" {

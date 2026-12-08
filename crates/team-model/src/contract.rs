@@ -1953,7 +1953,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since and detail, the kind's own data (a request's place and close condition, a notice's rule, source, key, start and detail); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since, detail and holding, the kind's own data (a request's place and close condition, a notice's rule, source, key, start, detail and holding, the lease's taken_at it opened in); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
@@ -1978,6 +1978,7 @@ const KINDS: &[KindSpec] = &[
             ("key", FieldType::String),
             ("since", FieldType::String),
             ("detail", FieldType::String),
+            ("holding", FieldType::String),
         ],
         field_writers: &[],
         field_when: &[],
@@ -1990,19 +1991,26 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant or the inbox); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; written by teamd alone, from step 4",
+            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant, the inbox, or the posted digest, for a notice of a digest source, whose line carries no messages and whose text is what the digest lists from then on); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; text, a notice's post as it went out, or the digest's text, when it is not item-opened's text; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
             (
                 "place",
-                FieldType::OneOf(&["conversation", "coordinator", "assistant", "inbox"]),
+                FieldType::OneOf(&[
+                    "conversation",
+                    "coordinator",
+                    "assistant",
+                    "inbox",
+                    "digest",
+                ]),
             ),
             ("messages", FieldType::Array),
         ],
         optional: &[
             ("conversation", FieldType::Id),
             ("number", FieldType::Number),
+            ("text", FieldType::String),
         ],
         field_writers: &[],
         field_when: &[],

@@ -20,9 +20,10 @@ use crate::wire::{
     AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello, InboxAnswer,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostInboxAnswer, PostInboxRequest,
-    PostRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, canonical_home, socket_path,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
+    NoticeListAnswer, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, canonical_home,
+    socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -32,6 +33,7 @@ const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
@@ -192,6 +194,18 @@ impl Client {
             Some(body(request, &self.socket)?),
             POST_INBOX_WAIT,
         )
+    }
+
+    pub fn notice_judge(&self, request: &NoticeJudgeRequest) -> Result<NoticeJudgeAnswer, Error> {
+        self.call(
+            &Target::NoticeJudge,
+            Some(body(request, &self.socket)?),
+            NOTICE_JUDGE_WAIT,
+        )
+    }
+
+    pub fn notice_list(&self) -> Result<NoticeListAnswer, Error> {
+        self.call(&Target::NoticeList, None, INBOX_WAIT)
     }
 
     pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, Error> {

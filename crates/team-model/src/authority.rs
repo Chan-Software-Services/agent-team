@@ -269,6 +269,7 @@ const READERS: &[Verb] = &[
     Verb::Sessions,
     Verb::ReportShow,
     Verb::ListInbox,
+    Verb::NoticeList,
 ];
 
 const WORK: &[Verb] = &[Verb::Post];

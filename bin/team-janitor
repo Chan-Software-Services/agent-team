@@ -86,8 +86,8 @@
 # One run at a time, by a lock on ~/.local/state/agent-team/tmp.lock: a second run prints
 # "another team-janitor tmp is running; skipped" and exits 0. The sweep needs no lease.
 # After the removals, the run reads the /tmp root's file system, its type and mount options
-# (findmnt -T) and its size and use (df -Pk), and judges the warning: one notice of the tmp
-# source in the notice record (bin/lib/notice.jq, ~/.local/state/agent-team/notices.json), wanted
+# (findmnt -T) and its size and use (df -Pk), and judges the warning through team notice judge:
+# one notice of the tmp source, which teamd keeps in the ledger (team notice list), wanted
 # when the file system is a tmpfs, never on macOS, and at least 50% full by its own use, or, once
 # the notice stands, at least 45%, so a reading that hovers at 50% opens it once. tmp is a digest
 # source: the notice is never posted, and the posted digest (bin/team-digest) lists its text while
@@ -96,11 +96,12 @@
 #   of it. `team-janitor tmp status` lists the largest entries; today's removals: <the day's
 #   file, or none>.
 # the clause about 80% only when the mount options hold usrquota, and ", past 50%" only when it
-# is; it closes once it is no longer wanted. It is judged with the lease record's taken_at, so a
-# notice of an earlier holding is opened afresh. A run that opens it prints
+# is; it closes once it is no longer wanted. teamd judges it with the lease record's taken_at, so
+# a notice of an earlier holding is opened afresh. A run that opens it prints
 #   kept for the digest: /tmp is 52% full
-# A notice record that is not team-notices/1 is set aside as notices.json.bad, saying so on
-# stderr, and fails the run. A run that removes nothing and opens no warning prints nothing.
+# A team notice list or judge that fails is said on stderr ("team-janitor: cannot list teamd's
+# notices, ..." or "team-janitor: team notice judge did not judge the fill of /tmp: <why>") and
+# fails the run. A run that removes nothing and opens no warning prints nothing.
 # --dry-run removes nothing, writes nothing, takes no lock, judges no warning, and prints "would
 # remove" for "removed".
 #
@@ -121,8 +122,8 @@
 # bytes> <options>", is read in place of findmnt and df.
 #
 # Exit 0 done, nothing to remove included, 1 a removal failed, the processes, a root or the /tmp
-# root's file system could not be read, or the day's file or the notice record could not be
-# written, 2 usage error.
+# root's file system could not be read, the day's file could not be written or teamd did not
+# judge the notice, 2 usage error.
 #
 # Usage: team-janitor disk [--dry-run]
 #        team-janitor disk status [--json]
@@ -216,8 +217,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
 # The sweep of temporary files, before anything of Docker's is read.
 if [[ ${1:-} == tmp ]]; then
-  # shellcheck source=bin/lib/notices.sh
-  source "$TEAM_LIB/notices.sh"
   # shellcheck source=bin/lib/tmp.sh
   source "$TEAM_LIB/tmp.sh"
   tmp_main "${@:2}"

@@ -56,6 +56,8 @@ fn snapshot(lines: u64) -> Arc<Snapshot> {
         known: Vec::new(),
         effects: Effects::default(),
         kinds: HashMap::new(),
+        notices: team_core::items::notices::Notices::default(),
+        deferred: Vec::new(),
     })
 }
 
