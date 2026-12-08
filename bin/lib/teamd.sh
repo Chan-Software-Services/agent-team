@@ -31,6 +31,8 @@
 #   teamd_build [<seconds>]
 #                       builds the checkout's binaries under the same lock, current or not:
 #                       team-merge after its fast-forward, team-bootstrap's teamd stage.
+#                       team-merge runs it, and teamd_path, in a new Bash that sources this file as
+#                       the fast-forward left it, so both stay callable with this file sourced alone.
 #   teamd_stale
 #                       true when the checkout's teamd is missing or older than a source,
 #                       printing why ("target/release/teamd is not built", or "... is older than
