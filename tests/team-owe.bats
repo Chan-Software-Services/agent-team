@@ -142,10 +142,10 @@ log_events() {
   local bad="- owe T4a a task that is none | 1563000000000000048$end"
   printf '%s\n' "# Current items" "$old_ask" "$new_ask" "$until_owe" "$next" >"$TEAM_HOME/tasks/current.md"
   printf '%s\n' "# Assistant items" "$own_ask" "$bad" "$own_owe" >"$TEAM_HOME/assistant/current.md"
-  git -C "$TEAM_HOME" add -A
-  git -C "$TEAM_HOME" commit -qm "chore: items"
+  git -C "${TEAM_HOME:?}" add -A
+  git -C "${TEAM_HOME:?}" commit -qm "chore: items"
   local head
-  head=$(git -C "$TEAM_HOME" rev-parse HEAD)
+  head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   run_bin -0 --separate-stderr team-current reconcile --migrate-requests
   # Each list's moves follow its commit's line. The old-form ask takes a review 3 days out, so a
   # new id; the rest keep theirs.
@@ -159,7 +159,7 @@ log_events() {
 $next"
   assert_equal "$(cat "$TEAM_HOME/assistant/current.md")" "# Assistant items
 $bad"
-  assert_equal "$(git -C "$TEAM_HOME" log --reverse --format=%s "$head..HEAD")" "chore: current moved 3 items to requests
+  assert_equal "$(git -C "${TEAM_HOME:?}" log --reverse --format=%s "$head..HEAD")" "chore: current moved 3 items to requests
 chore: current moved 2 items to requests"
   # The asks are numbered items, the assistant's marked Assistant: and named with its list.
   local old_id=${lines[1]#moved }
@@ -172,10 +172,10 @@ chore: current moved 2 items to requests"
   run_bin -0 team inbox --item 3
   assert_equal "$output" "note team $(id_of "$own_ask") assistant"
 
-  head=$(git -C "$TEAM_HOME" rev-parse HEAD)
+  head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   run_bin -0 --separate-stderr team-current reconcile --migrate-requests
   assert_equal "$output" ""
-  assert_equal "$(git -C "$TEAM_HOME" rev-parse HEAD)" "$head"
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   # A line already a request is removed, as when the commit after its move failed.
   printf '%s\n' "$new_ask" >>"$TEAM_HOME/tasks/current.md"
   run_bin -0 team-current reconcile --migrate-requests --list coordinator
@@ -188,7 +188,7 @@ $next"
 @test "the coordinator's moved ask closes with team owe done, and team-current add refuses a new one" {
   local ask="- ask - which domain | $DISCORD | review 2026-11-18 | added 2026-11-15T10:00:00Z"
   printf '%s\n' "# Current items" "$ask" >"$TEAM_HOME/tasks/current.md"
-  git -C "$TEAM_HOME" commit -qam "chore: items"
+  git -C "${TEAM_HOME:?}" commit -qam "chore: items"
   run_bin -0 team-current reconcile --migrate-requests
   assert_equal "$(named)" "1 note team $(id_of "$ask")"
   run_bin -0 team owe "done" "$(id_of "$ask")"
