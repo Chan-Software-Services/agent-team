@@ -181,6 +181,16 @@ pub enum UnitPath {
     Given,
 }
 
+fn unbuilt(spec: &ServiceSpec) -> Option<Reason> {
+    if spec.program.is_file() {
+        return None;
+    }
+    Some(Reason::ServiceBinaryMissing {
+        binary: spec.program.file_name()?.to_string_lossy().into_owned(),
+        checkout: spec.program.ancestors().nth(3)?.to_path_buf(),
+    })
+}
+
 pub fn ensure(
     platform: &dyn Platform,
     spec: &ServiceSpec,
@@ -188,6 +198,12 @@ pub fn ensure(
 ) -> Result<Ensured, Error> {
     let name = &spec.name;
     let status = platform.service_status(name)?;
+    if let Some(missing) = unbuilt(spec) {
+        if status.installed && !status.active {
+            platform.service_stop(name)?;
+        }
+        return Err(Error::refused(missing));
+    }
     if !status.installed {
         platform.service_install(spec)?;
         platform.service_start(name)?;
@@ -224,7 +240,7 @@ pub fn ensure_all(
     spec: &ServiceSpec,
     door_spec: &ServiceSpec,
     path: UnitPath,
-) -> Result<(Ensured, Ensured), Error> {
+) -> Result<(Ensured, Result<Ensured, Error>), Error> {
     let mut written = false;
     for door in DoorKind::ALL {
         written |= doors::write_token(platform, *door, false)?;
@@ -234,8 +250,7 @@ pub fn ensure_all(
         restart(platform)?;
         teamd = Ensured::TokenRead;
     }
-    let door = ensure(platform, door_spec, UnitPath::Kept)?;
-    Ok((teamd, door))
+    Ok((teamd, ensure(platform, door_spec, UnitPath::Kept)))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -246,6 +261,7 @@ pub struct UnitReport {
     pub since: Option<String>,
     pub unit_current: bool,
     pub binary_current: Option<bool>,
+    pub binary_missing: Option<String>,
     pub current: bool,
 }
 
@@ -265,6 +281,7 @@ fn unit_status(
     let unit_current =
         status.installed && platform.service_matches(&with_installed_path(platform, spec)?)?;
     let binary_current = runs_installed(&spec.program, &status);
+    let binary_missing = unbuilt(spec).map(|missing| missing.to_string());
     let report = UnitReport {
         installed: status.installed,
         active: status.active,
@@ -275,7 +292,8 @@ fn unit_status(
             .map(|since| format!("{since:.0}")),
         unit_current,
         binary_current,
-        current: unit_current && binary_current != Some(false),
+        current: unit_current && binary_current != Some(false) && binary_missing.is_none(),
+        binary_missing,
     };
     Ok((report, status))
 }
@@ -300,30 +318,28 @@ impl UnitReport {
     #[must_use]
     pub fn lines(&self, unit: Unit) -> Vec<String> {
         let program = unit.program();
-        let installed = if self.installed {
-            "installed: yes".to_owned()
-        } else {
-            "installed: no (teamd service ensure installs it)".to_owned()
-        };
+        let installed = match (self.installed, &self.binary_missing) {
+            (true, _) => "installed: yes",
+            (false, Some(_)) => "installed: no",
+            (false, None) => "installed: no (teamd service ensure installs it)",
+        }
+        .to_owned();
         let active = match (self.active, self.main_pid, &self.since) {
             (false, _, _) => "active: no".to_owned(),
             (true, Some(pid), Some(since)) => format!("active: yes, pid {pid} since {since}"),
             (true, Some(pid), None) => format!("active: yes, pid {pid}"),
             (true, None, _) => "active: yes".to_owned(),
         };
-        let current = if !self.installed || self.current {
-            if self.current {
-                "current: yes"
-            } else {
-                "current: no"
+        let current = match &self.binary_missing {
+            Some(missing) => format!("current: no, {missing}"),
+            None if self.current => "current: yes".to_owned(),
+            None if !self.installed => "current: no".to_owned(),
+            None if !self.unit_current => {
+                "current: no, its unit is not this checkout's (teamd service ensure rewrites it)"
+                    .to_owned()
             }
-            .to_owned()
-        } else if !self.unit_current {
-            "current: no, its unit is not this checkout's (teamd service ensure rewrites it)"
-                .to_owned()
-        } else {
-            "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
-                .to_owned()
+            None => "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
+                .to_owned(),
         };
         [installed, active, current]
             .into_iter()

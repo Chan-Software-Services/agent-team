@@ -79,7 +79,9 @@ The rows, in order:
     of either (AGENT_TEAM_ROLE[0]=x), alone, before a command or through env; either, or an
     element, named by export, declare, typeset, local, readonly, let, read, mapfile or readarray;
     or by printf -v. Reason: a worker's role and task are its settings' (bin/lib/team.sh's
-    worker_refusal reads them).
+    worker_refusal reads them). Its allowed way: run the command with no role or task assigned,
+    leaving unrun one that refuses your role, and a test sets another role in its own code
+    (ROLE_WAY).
   role-unset: either, or an element of either, named by unset, or either by env's -u (alone or
     ending a short cluster, its value joined or next) or --unset. The same reason.
   login-assigned: an assignment of GH_CONFIG_DIR, GH_TOKEN or GITHUB_TOKEN (LOGIN_VARIABLES,
@@ -92,7 +94,9 @@ The rows, in order:
     form role-assigned reads, by the same reader. Reason: they are the ledger's test seams, which
     bin/lib/teamd.sh and teamd read in production too (the teamd an append runs, and from when the
     lifecycle table refuses), set by the tests and CI and never by a session. An unset passes,
-    since it leaves the team's own.
+    since it leaves the team's own. Its allowed way: run the command with no seam assigned, since
+    a checkout's scripts run that checkout's own teamd, and a test sets a seam in its own code
+    (SEAM_WAY).
   environment-emptied: a command named team-<anything>, claude-coordinator, claude-assistant or
     claude-assistant-read behind env -i (alone or among env's short options), env
     --ignore-environment (or a prefix GNU takes), env - or exec -c, past any wrappers between or
@@ -123,8 +127,8 @@ The rows, in order:
     those words, which team answers before it acts. Reason: the coordinator's acts, which an
     assistant session never runs (<the act and its subcommand>); its --help and a read of its file
     pass. Each act but team-heavy run also refuses the assistant itself (assistant_refusal in
-    bin/lib/team.sh, and team lease's own refusal in crates/team-cli), where the walk cannot read
-    a call.
+    bin/lib/team.sh, team-load-check's worker_refusal and team lease's own refusal in
+    crates/team-cli), where the walk cannot read a call.
   assistant-github-write, for the assistant alone: a GitHub write by gh or gh-axi, which its deny
     rules held by any gh api call with a field and any release, secret or variable call until this
     row, and the other groups' writes, many of which (gh gist create, gh workflow run) no deny
@@ -1816,8 +1820,17 @@ HOME_GIT_WAY = (
     " name its directory with git -C"
 )
 ROLE_REASON = "a worker's role and task are its settings' ({})"
+ROLE_WAY = (
+    "run the command with no role or task assigned; a command that refuses your role is not yours to run, so"
+    " leave it unrun and say so; a test that needs another role sets it in its own code (in agent-team, a bats"
+    ' file in the task directory: tests/README.md, "The sandbox")'
+)
 LOGIN_REASON = "a session's GitHub login is its settings' ({})"
 SEAM_REASON = "the ledger's test seams are the tests' and CI's, never a session's ({})"
+SEAM_WAY = (
+    "run the command with no seam assigned: a script then runs the teamd of its own checkout, which"
+    " tests/fold-check builds first when missing or stale; a test that needs a seam sets it in its own code"
+)
 
 ROWS = (
     # First, for every call: every row below reads the walk, whose reader does not read these
@@ -1837,6 +1850,7 @@ ROWS = (
         "role-assigned",
         _assigned(ROLE_VARIABLES),
         ROLE_REASON.format("an assignment of AGENT_TEAM_ROLE or AGENT_TEAM_TASK"),
+        ROLE_WAY,
     ),
     Row("role-unset", _unset(ROLE_VARIABLES), ROLE_REASON.format("an unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK")),
     Row(
@@ -1853,6 +1867,7 @@ ROWS = (
         "seam-assigned",
         _assigned(SEAM_VARIABLES),
         SEAM_REASON.format("an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM"),
+        SEAM_WAY,
     ),
     Row(
         "environment-emptied",

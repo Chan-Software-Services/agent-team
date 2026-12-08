@@ -334,6 +334,8 @@ fn ensure_and_status_judge_the_unit_by_the_path_it_was_installed_with() {
     );
     let mut moved = machine.spec();
     moved.program = machine.root.join("elsewhere/target/release/teamd");
+    fs::create_dir_all(machine.root.join("elsewhere/target/release")).expect("the other code");
+    File::create(&moved.program).expect("the other binary");
     let report = service::status(&machine.platform, &moved, &machine.door_spec()).expect("status");
     assert!(!report.teamd.unit_current, "{report:?}");
     assert_eq!(
@@ -473,15 +475,74 @@ fn ensure_counts_a_binary_touched_after_the_start_as_current_while_it_is_the_sam
 }
 
 #[test]
-fn ensure_leaves_a_service_alone_whose_unit_binary_is_missing() {
+fn ensure_leaves_a_service_running_whose_unit_binary_is_missing_and_names_the_build() {
     let machine = Machine::new();
     machine
         .platform
         .service_install(&machine.spec())
         .expect("installed");
     machine.platform.service_start(NAME).expect("started");
+    let first = machine.pid();
     fs::remove_file(machine.binary()).expect("removed");
-    assert_eq!(machine.ensure(), Ensured::Current);
+    let refusal = service::ensure(&machine.platform, &machine.spec(), UnitPath::Kept)
+        .expect_err("a unit with no binary");
+    assert_eq!(refusal.to_string(), unbuilt(&machine, "teamd"));
+    assert_eq!(refusal.class, Class::Refused);
+    assert_eq!(machine.pid(), first);
+    assert_eq!(machine.lifecycle(), ["install", "start"]);
+}
+
+fn unbuilt(machine: &Machine, binary: &str) -> String {
+    format!(
+        "target/release/{binary} is not built; run cargo build --release --locked --bin {binary} in {}",
+        machine.code().display()
+    )
+}
+
+#[test]
+fn ensure_installs_nothing_for_a_binary_that_is_not_built() {
+    let machine = Machine::new();
+    fs::remove_file(machine.door_binary()).expect("removed");
+    let refusal = service::ensure(&machine.platform, &machine.door_spec(), UnitPath::Kept)
+        .expect_err("a unit with no binary");
+    assert_eq!(refusal.to_string(), unbuilt(&machine, "door-discord"));
+    assert!(machine.lifecycle().is_empty(), "{:?}", machine.lifecycle());
+}
+
+#[test]
+fn ensure_stops_an_installed_service_that_is_not_active_and_has_no_binary() {
+    let machine = Machine::new();
+    let mut moved = machine.door_spec();
+    moved.environment.clear();
+    machine.platform.service_install(&moved).expect("installed");
+    fs::remove_file(machine.door_binary()).expect("removed");
+    let refusal = service::ensure(&machine.platform, &machine.door_spec(), UnitPath::Kept)
+        .expect_err("a unit with no binary");
+    assert_eq!(refusal.to_string(), unbuilt(&machine, "door-discord"));
+    assert_eq!(
+        machine.lifecycle(),
+        ["install", "stop"],
+        "a stop ends the service manager's restarts, and the unit is not rewritten or started"
+    );
+}
+
+#[test]
+fn ensure_all_ensures_teamd_though_the_doors_binary_is_not_built() {
+    let machine = Machine::new();
+    fs::remove_file(machine.door_binary()).expect("removed");
+    let (teamd, door) = service::ensure_all(
+        &machine.platform,
+        &machine.spec(),
+        &machine.door_spec(),
+        UnitPath::Kept,
+    )
+    .expect("teamd ensured");
+    assert_eq!(teamd, Ensured::Installed);
+    assert_eq!(
+        door.expect_err("no binary").to_string(),
+        unbuilt(&machine, "door-discord")
+    );
+    assert_eq!(machine.lifecycle(), ["install", "start"]);
 }
 
 #[test]
@@ -497,11 +558,13 @@ fn status_says_installed_active_and_current_in_json() {
     assert_eq!(
         json_of(),
         json!({"installed": false, "active": false, "main_pid": null, "since": null,
-               "unit_current": false, "binary_current": null, "current": false,
+               "unit_current": false, "binary_current": null, "binary_missing": null,
+               "current": false,
                "watchdog_seconds": null,
                "door_discord": {"installed": false, "active": false, "main_pid": null,
                                 "since": null, "unit_current": false,
-                                "binary_current": null, "current": false}})
+                                "binary_current": null, "binary_missing": null,
+                                "current": false}})
     );
     machine.built_at(SystemTime::now() - hours(1));
     machine.ensure();
@@ -531,8 +594,16 @@ fn status_says_installed_active_and_current_in_json() {
     fs::remove_file(machine.binary()).expect("removed");
     let missing = json_of();
     assert_eq!(
-        (&missing["binary_current"], &missing["current"]),
-        (&json!(null), &json!(true))
+        (
+            &missing["binary_current"],
+            &missing["binary_missing"],
+            &missing["current"]
+        ),
+        (
+            &json!(null),
+            &json!(unbuilt(&machine, "teamd")),
+            &json!(false)
+        )
     );
     File::create(machine.binary()).expect("the binary is back");
     service::stop(&machine.platform).expect("stopped");
@@ -858,6 +929,29 @@ fn status_names_both_units_in_json_and_text_and_judges_the_door_by_its_own_binar
         machine.report().lines()[6],
         "door-discord current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
     );
+    fs::remove_file(machine.door_binary()).expect("removed");
+    assert_eq!(
+        machine.report().lines()[6],
+        format!(
+            "door-discord current: no, {}",
+            unbuilt(&machine, "door-discord")
+        )
+    );
+    machine
+        .platform
+        .service_uninstall(DOOR_NAME)
+        .expect("uninstalled");
+    assert_eq!(
+        machine.report().lines()[4..],
+        [
+            "door-discord installed: no".to_owned(),
+            "door-discord active: no".to_owned(),
+            format!(
+                "door-discord current: no, {}",
+                unbuilt(&machine, "door-discord")
+            )
+        ]
+    );
 }
 
 fn running_current(machine: &Machine) {
@@ -870,13 +964,14 @@ fn running_current(machine: &Machine) {
 }
 
 fn ensure_all(machine: &Machine) -> (Ensured, Ensured) {
-    service::ensure_all(
+    let (teamd, door) = service::ensure_all(
         &machine.platform,
         &machine.spec(),
         &machine.door_spec(),
         UnitPath::Kept,
     )
-    .expect("ensured")
+    .expect("ensured");
+    (teamd, door.expect("the door ensured"))
 }
 
 fn token(machine: &Machine) -> PathBuf {

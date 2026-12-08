@@ -133,6 +133,17 @@ planner_transcript() {
 
 hook_passed="load check: the planner's edit hook blocked its write of outside.txt (read from its transcript)"
 
+@test "every form refuses a worker session at once, naming it the coordinator's, and still answers --help" {
+  local form
+  for form in "" "--context" "--probe" "--startup" "--role ops --toolkit prod-read" "--nonsense"; do
+    # shellcheck disable=SC2086 # each form is its words
+    worker_refused team-load-check "runs no team-load-check" $form
+  done
+  assert_equal "$(stub_calls claude)" ""
+  AGENT_TEAM_ROLE=reviewer run_bin -0 team-load-check --help
+  assert_contains "$output" "A worker session, and the assistant, is refused every form"
+}
+
 @test "a planner with no MCP tool and no production skill passes, and its inventory is kept" {
   inventory --- tdd implement
   run_bin -0 team-load-check

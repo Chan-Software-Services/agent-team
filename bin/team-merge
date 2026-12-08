@@ -252,15 +252,18 @@
 # (hooks_changed_sessions in bin/lib/ledger.jq, over claude agents --json --all): the workers to
 # relaunch on a resume brief where they have work left, and the coordinator and the assistant to
 # tell Daniel of. It names none when no such session's hooks changed; a session list that cannot be
-# read is said, naming the settings files, the exit staying 0. Then it builds teamd there
-# (teamd_build in bin/lib/teamd.sh), saying "teamd built at <short sha>", or teamd_build's own line
-# ("cannot build teamd: <reason>; ...") followed by "; the next append builds it", the exit staying
-# 0. Once built, on Linux and macOS, it runs teamd service ensure, so the services agent-team-teamd
+# read is said, naming the settings files, the exit staying 0. Then it builds teamd and the other
+# binaries there with the followed checkout's own bin/lib/teamd.sh, teamd_build run in a new Bash
+# that sources the file as it now is, so a binary the merge adds to the build is built, saying
+# "teamd built at <short sha>", or teamd_build's own line ("cannot build teamd: <reason>; ...")
+# followed by "; the next append builds it", the exit staying 0.
+# Once built, on Linux and macOS, it runs teamd service ensure, so the services agent-team-teamd
 # and agent-team-door-discord (systemd user units, or LaunchAgents on macOS) run the new teamd and
 # door-discord, each installed when missing, saying ensure's two lines, teamd's then door-discord's
-# ("teamd restarted: its process did not run the unit's binary as it is now" and the like), or
-# "teamd did not restart: <reason>; run teamd service ensure", the exit staying 0; a fenced machine
-# runs none, saying "teamd service ensure skipped: this machine is <fence>". After an ensure that
+# ("teamd restarted: its process did not run the unit's binary as it is now" and the like), and when
+# it fails the lines it said, then "teamd service ensure failed: <reason>; once that is fixed, run
+# teamd service ensure", the exit staying 0; a fenced machine runs none, saying "teamd service
+# ensure skipped: this machine is <fence>". After an ensure that
 # worked, while the old heartbeat is still installed (the agent-team-heartbeat timer unit on Linux,
 # the agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat into teamd once
 # with team-timers enable, which writes heartbeat-enabled and removes the old timer or job, saying
@@ -307,11 +310,18 @@ if [[ ! ${TEAM_MERGE_CODE_FD:-} =~ ^[0-9]+$ || ! -e /dev/fd/$TEAM_MERGE_CODE_FD 
   exec "$BASH" "$(dirname "$TEAM_LIB")/team-merge" "$@"
 fi
 
+# A function of the code checkout's bin/lib/teamd.sh, run in a new Bash that sources it: this run
+# read the file before the follow, so its own functions build and name what the old code did:
+# followed_teamd <function> [<args>]
+followed_teamd() {
+  "$BASH" -c 'source "$1" && shift && "$@"' _ "$code/bin/lib/teamd.sh" "$@"
+}
+
 # After teamd's build on Linux and macOS: teamd service ensure, then the heartbeat's once-only
 # move from the systemd timer or the launchd job into teamd, each said on stderr and never
 # failing the merge (the header says how), its files in <dir>: ensure_teamd <dir>
 ensure_teamd() {
-  local dir=$1 fenced said old
+  local dir=$1 fenced said old teamd failed=''
   case $(uname -s) in
     Linux) old=$HOME/.config/systemd/user/agent-team-heartbeat.timer ;;
     Darwin) old=$HOME/Library/LaunchAgents/agent-team.heartbeat.plist ;;
@@ -321,13 +331,15 @@ ensure_teamd() {
     echo "team-merge: teamd service ensure skipped: this machine is $fenced" >&2
     return 0
   fi
-  # teamd_run dies on a failure, so it runs in a subshell, whose last line is the reason.
-  if ! (teamd_run service ensure && printf '%s\n' "$TEAMD_OUT") >"$dir/ensure" 2>"$dir/ensure-error"; then
-    said=$(grep . "$dir/ensure-error" | tail -n 1) || said='teamd service ensure failed'
-    echo "team-merge: teamd did not restart: ${said#team-merge: }; run teamd service ensure" >&2
+  : >"$dir/ensure"
+  { teamd=$(followed_teamd teamd_path) && TEAM_HOME=$TEAM_HOME "$teamd" service ensure >"$dir/ensure"; } \
+    2>"$dir/ensure-error" || failed=1
+  sed 's/^/team-merge: /' "$dir/ensure" >&2
+  if [[ -n $failed ]]; then
+    said=$(grep . "$dir/ensure-error" | tail -n 1) || said='teamd said nothing'
+    echo "team-merge: teamd service ensure failed: $said; once that is fixed, run teamd service ensure" >&2
     return 0
   fi
-  sed 's/^/team-merge: /' "$dir/ensure" >&2
   [[ -e $old ]] || return 0
   if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-timers" enable >/dev/null 2>"$dir/cutover-error"; then
     echo "team-merge: the heartbeat moved into teamd" >&2
@@ -419,7 +431,7 @@ code_follow() {
       # Read now, before the build, during which a session could start on the merged hooks.
       [[ -z $before || -z $after || $before == "$after" ]] || name_relaunches "$before" "$after" "$dir"
       # The merged sources' teamd, built now so no script waits on its build later.
-      if teamd_build 2>"$dir/teamd-error"; then
+      if followed_teamd teamd_build 2>"$dir/teamd-error"; then
         echo "team-merge: teamd built at $(git -C "$code" rev-parse --short=7 HEAD)" >&2
         ensure_teamd "$dir"
       else

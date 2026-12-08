@@ -4,7 +4,8 @@
 # reaching every effect, cause and path of the lifecycle table: the two agree, and an oracle copy
 # with one line changed is named by task and path, never by an event's content, and exits 1;
 # tests/fixtures/fold/teamd-rewriting-replay-check stands in for teamd to make replay-check alone
-# differ, break a plan or fail.
+# differ, break a plan or fail. With TEAM_TEAMD unset, as a session runs it, it folds with the
+# teamd its own checkout built.
 
 load helpers/common
 
@@ -21,6 +22,22 @@ setup() {
 $fixture: check-lifecycle agrees, 34 of 128 lines break the table
 $fixture: replay-check agrees, 34 of 128 lines break a table"
   assert_equal "$stderr" ""
+}
+
+@test "with no seam set it folds with the teamd built in the checkout it is run from" {
+  local checkout=$BATS_TEST_TMPDIR/checkout
+  mkdir -p "$checkout/tests" "$checkout/target/release"
+  copy_bin "$checkout/bin"
+  cp "$REPO_ROOT/tests/fold-check" "$checkout/tests/"
+  printf '#!/bin/sh\necho "$2" >>"%s"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR/ran" "$TEAMD_FOR_TESTS" \
+    >"$checkout/target/release/teamd"
+  chmod +x "$checkout/target/release/teamd"
+  unset TEAM_TEAMD
+  run -0 --separate-stderr "$checkout/tests/fold-check" "$fixture"
+  assert_equal "${lines[0]}" "$fixture: 10 tasks: the Rust fold agrees with the jq fold"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/ran")" "fold
+check-lifecycle
+replay-check"
 }
 
 @test "an oracle whose table starts the bug path elsewhere names the one task and its first differing path" {

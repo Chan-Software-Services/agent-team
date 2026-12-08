@@ -3,18 +3,21 @@
 #               (crates/, Cargo.toml, Cargo.lock, rust-toolchain.toml and
 #               bin/lib/repo-moves.json), naming which, the fix
 #               `cd <code checkout> && cargo build --release --locked --bin teamd`. Built and
-#               current, it reads the user service agent-team-teamd (a systemd user unit on
-#               Linux, a LaunchAgent on macOS) with that binary's teamd service status --json, and
-#               fails when the service is not installed, not active, runs a binary other than it
-#               (by the file's device and inode, never start times), or its installed unit has no
+#               current, it reads the user services agent-team-teamd and agent-team-door-discord
+#               (systemd user units on Linux, LaunchAgents on macOS) with that binary's
+#               teamd service status --json, and fails when that cannot be read. It fails first
+#               when the door has no binary to run (door_discord's binary_missing), the fix
+#               `cd <code checkout> && cargo build --release --locked --bin door-discord`, since
+#               an ensure would refuse on it. Then it fails when agent-team-teamd is not
+#               installed, not active, runs a binary other than target/release/teamd (by the
+#               file's device and inode, never start times), or its installed unit has no
 #               watchdog (watchdog_seconds 0; null, where the service manager keeps none,
-#               passes), or when its status cannot be read; then it fails when the user
-#               service agent-team-door-discord, from the same status's door_discord, is not
-#               installed, not active or runs a binary other than target/release/door-discord
-#               as it is now, or when the status names no door_discord; each with
-#               the fix `<code checkout>/target/release/teamd service ensure`; it passes
-#               otherwise. It never builds, and TEAM_TEAMD does not change it. No line without
-#               a rust-toolchain.toml, as the toolchain's own line.
+#               passes); then when agent-team-door-discord is not installed, not active or runs a
+#               binary other than target/release/door-discord as it is now, or when the status
+#               names no door_discord. Each of these two has the fix
+#               `<code checkout>/target/release/teamd service ensure`; it passes otherwise.
+#               It never builds, and TEAM_TEAMD does not change it. No line without a
+#               rust-toolchain.toml, as the toolchain's own line.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin, the doctor's
 
@@ -38,7 +41,10 @@ if [[ -f $teamd_code/rust-toolchain.toml ]]; then
       elif .active != true then "is not active"
       elif .binary_current == false then "runs a binary other than target/release/door-discord as it is now (pid \(.main_pid // "?") since \(.since // "?"))"
       else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_door_why="is unknown: teamd service status --json printed no door_discord"
-    if [[ -n $teamd_why ]]; then
+    teamd_door_unbuilt=$(jq -r '.door_discord.binary_missing // empty' <<<"$teamd_status" 2>/dev/null) || teamd_door_unbuilt=""
+    if [[ -n $teamd_door_unbuilt ]]; then
+      report teamd FAIL "target/release/door-discord is not built" "cd $(tilde "$teamd_code") && cargo build --release --locked --bin door-discord"
+    elif [[ -n $teamd_why ]]; then
       report teamd FAIL "the user service agent-team-teamd $teamd_why" "$teamd_ensure"
     elif [[ -n $teamd_door_why ]]; then
       report teamd FAIL "the user service agent-team-door-discord $teamd_door_why" "$teamd_ensure"
