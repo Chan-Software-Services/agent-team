@@ -919,6 +919,7 @@ events! {
         messages: Vec<DoorRef> = "messages",
         conversation: Option<DoorRef> = "conversation",
         number: Option<Number> = "number",
+        text: Option<String> = "text",
         note: Option<String> = "note",
     },
     ItemReminded = "item-reminded" {

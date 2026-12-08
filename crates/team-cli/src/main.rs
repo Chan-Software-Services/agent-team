@@ -412,7 +412,7 @@ enum OweCommand {
 enum NoticeCommand {
     #[command(
         about = "Judge a source's standing problems: open, post, remind, edit and close its notices",
-        after_long_help = "Sends the notice_judge verb to teamd, which takes the source's standing problems from the file and opens, posts, reminds, edits and closes its notices by the source table.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the notice_judge verb to teamd, which takes the source's standing problems from the file and opens, posts, reminds, edits and closes its notices by the source table.\nThe file is a JSON array of problems, each {key, since, text, detail}, or an object {problems, ends, close}: ends maps a key to the text its end post says, and close names the keys whose notices close with no end action first.\nA source is health, offline, login-refused, uptime, quota, github or tmp; teamd judges door and word itself.\nPrints teamd's answer as one JSON object: opened, closed, actions and the source's notices."
     )]
     Judge {
         #[arg(long, value_name = "SOURCE", help = "The notices' source")]
@@ -433,7 +433,7 @@ enum NoticeCommand {
     },
     #[command(
         about = "List the notices teamd keeps",
-        after_long_help = "Reads teamd's notice_list answer.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads teamd's notice_list answer and prints a line for each notice, oldest first: \"<id> (<state>): <text>\", or with --digest the digest sources' alone as \"- <text>\"."
     )]
     List {
         #[arg(long, help = "Print them as the digest reads them")]
@@ -902,8 +902,20 @@ fn run(
         Group::Owe(OweCommand::Add { .. }) => owe::add(),
         Group::Owe(OweCommand::Done { .. }) => owe::done(),
         Group::Owe(OweCommand::Renew { .. }) => owe::renew(),
-        Group::Notice(NoticeCommand::Judge { .. }) => notice::judge(),
-        Group::Notice(NoticeCommand::List { .. }) => notice::list(),
+        Group::Notice(NoticeCommand::Judge {
+            source,
+            problems,
+            remind,
+        }) => {
+            let platform = platform(os)?;
+            let text = notice::judge(platform.as_ref(), (&source, &problems, remind), out.stderr)?;
+            write_out(out, &text)
+        }
+        Group::Notice(NoticeCommand::List { digest, json }) => {
+            let platform = platform(os)?;
+            let text = notice::list(platform.as_ref(), digest, json)?;
+            write_out(out, &text)
+        }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
             platform(os),
@@ -1420,37 +1432,6 @@ mod tests {
                     "team", "owe", "renew", "a0f3c9", "--review", "--reason", "later",
                 ],
                 "team owe renew",
-            ),
-            (
-                &[
-                    "team",
-                    "notice",
-                    "judge",
-                    "--source",
-                    "health",
-                    "--problems",
-                    "p.json",
-                ],
-                "team notice judge",
-            ),
-            (
-                &[
-                    "team",
-                    "notice",
-                    "judge",
-                    "--source",
-                    "quota",
-                    "--problems",
-                    "p.json",
-                    "--remind",
-                    "60",
-                ],
-                "team notice judge",
-            ),
-            (&["team", "notice", "list"], "team notice list"),
-            (
-                &["team", "notice", "list", "--digest", "--json"],
-                "team notice list",
             ),
         ] {
             let (result, stdout) = outcome(line, "linux");

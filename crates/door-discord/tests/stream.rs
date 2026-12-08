@@ -177,6 +177,8 @@ fn serve_teamd(
             known: Vec::new(),
             effects: Effects::default(),
             kinds: HashMap::new(),
+            notices: team_core::items::notices::Notices::default(),
+            deferred: Vec::new(),
         }));
         let (stopping_sender, stopping) = watch::channel(false);
         let ports: PortsFactory = Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")));

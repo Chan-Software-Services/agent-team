@@ -345,6 +345,8 @@ fn serve(
             known: Vec::new(),
             effects: Effects::default(),
             kinds: HashMap::new(),
+            notices: team_core::items::notices::Notices::default(),
+            deferred: Vec::new(),
         }));
         let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
             last_run: None,

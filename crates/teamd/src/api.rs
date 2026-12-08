@@ -23,10 +23,12 @@ use team_api::wire::{
     http_status,
 };
 use team_core::conversations::TaskConversations;
+use team_core::items::notices::Notices;
 use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
 use team_core::sessions::{self, Listed, NamedView, Poll, View};
+use team_core::words::Word;
 use team_core::writer::{self, Answer, Batch, Batched, Request, THIS_MACHINE, Writer};
 use team_harness::harness::Harness;
 use team_harness::listing::{RunningCall, StallLimit};
@@ -35,6 +37,7 @@ use team_model::effect::Effects;
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorKind, TaskId};
 use team_model::session::TaskSession;
+use team_model::word::WordState;
 use team_platform::socket::Hangup;
 use team_platform::{Platform, UnixStream};
 use team_vcs::vcs::Vcs;
@@ -98,6 +101,8 @@ pub struct Snapshot {
     pub known: Vec<TaskSession>,
     pub effects: Effects,
     pub kinds: HashMap<String, u64>,
+    pub notices: Notices,
+    pub deferred: Vec<Word>,
 }
 
 impl Snapshot {
@@ -118,6 +123,14 @@ impl Snapshot {
             known: replay.sessions.all().to_vec(),
             effects: replay.effects.clone(),
             kinds: replay.inbox.seen().clone(),
+            notices: replay.notices.clone(),
+            deferred: replay
+                .words
+                .all()
+                .iter()
+                .filter(|word| word.state == WordState::Deferred)
+                .cloned()
+                .collect(),
         }
     }
 }
@@ -437,8 +450,14 @@ async fn answer(
         Target::OweAdd => owes::add(shared),
         Target::OweDone => owes::done(shared),
         Target::OweRenew => owes::renew(shared),
-        Target::NoticeJudge => notices::judge(shared),
-        Target::NoticeList => notices::list(shared),
+        Target::NoticeJudge => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "judges no notice")?;
+            authorize(&sender, Verb::NoticeJudge)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| notices::judge(shared, request)).await?)
+        }
+        Target::NoticeList => json(&detached(shared, notices::list).await?),
     }
 }
 

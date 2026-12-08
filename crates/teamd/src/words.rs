@@ -365,7 +365,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) {
     }
 }
 
-async fn wait_for_door(shared: &Shared) {
+pub(crate) async fn wait_for_door(shared: &Shared) {
     let waited = tokio::time::timeout(DOOR_WAIT, async {
         while !shared.doors.connected(DoorKind::Discord) {
             tokio::time::sleep(DOOR_POLL).await;
