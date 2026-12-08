@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, MCP server, and its guard hooks
+# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes and notices, MCP server, and its guard hooks
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -11,6 +11,12 @@
 #   team conversation archive <id>
 #   team ask T<n> <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
 #   team answer T<n> <id> <message id> [--channel <channel id>] | --item <n> <message id>
+#   team inbox [--lines | --item <n> | --json | --adopt]
+#   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
+#   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by <date>) [--list coordinator|assistant]
+#   team owe done <id> | renew <id> (--review | --review-by <date>) --reason <text>
+#   team notice judge --source <source> --problems <file> [--remind <minutes>]
+#   team notice list [--digest] [--json]
 #   team guard fence [--coordinator | --assistant]
 #   team <command> --help[=brief|full] [--json]
 #

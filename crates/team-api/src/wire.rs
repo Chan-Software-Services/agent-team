@@ -610,6 +610,80 @@ pub struct LogWordAnswer {
     pub push: Option<PushDue>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Unblocks {
+    pub tasks: u64,
+    pub tickets: u64,
+    pub prs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxItem {
+    pub number: u32,
+    pub item: String,
+    pub key: String,
+    pub rule: String,
+    pub task: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    pub unblocks: Unblocks,
+    pub name: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxLine {
+    pub task: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxShownItem {
+    pub number: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxPost {
+    pub at: String,
+    pub place: String,
+    pub items: Vec<InboxShownItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxAnswer {
+    pub items: Vec<InboxItem>,
+    pub owes: Vec<InboxLine>,
+    pub withdrawals: Vec<InboxLine>,
+    pub ranking: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_of: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<InboxPost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AdoptedNumber {
+    pub number: u32,
+    pub item: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AdoptInboxAnswer {
+    pub found: bool,
+    pub adopted: Vec<AdoptedNumber>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<InboxAnswer>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConversationKind {

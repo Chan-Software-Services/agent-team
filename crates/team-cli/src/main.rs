@@ -3,7 +3,10 @@
 mod ask;
 mod conversation;
 mod guard;
+mod inbox;
 mod lease;
+mod notice;
+mod owe;
 mod post;
 mod report;
 mod sessions;
@@ -27,7 +30,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, MCP server, and its guard hooks",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes and notices, MCP server, and its guard hooks",
     disable_version_flag = true
 )]
 struct Command {
@@ -196,6 +199,71 @@ enum Group {
         about = "Open and archive a task's conversations through the door"
     )]
     Conversation(ConversationCommand),
+    #[command(
+        about = "Print the inbox, what waits on Daniel, as teamd numbers it",
+        after_long_help = "Reads teamd's list_inbox answer: the items waiting on Daniel, numbered and in rank order, with the owes, the withdrawals and the ranking line; teamd runs bin/lib/inbox-rules first when an append of a kind it reads came since its last run, and writes waiting.md in the team home from the answer after each change.\nPrints \"wrote waiting.md: <n> items\", or with --lines the list as #coordinator shows it, with --json the answer as one JSON object, with --item <n> the name of item n (\"ask T<n> <id>\", \"pr T<n> <url>\", \"walk T<n>\", \"interview T<n> <thread>\" or \"topic T<n> <thread>\").\nWhen the rules last failed or passed 60 seconds it says on stderr \"the derived items are as of <time>: <why>\".\n--adopt numbers once from a waiting.json left in the team home, logging an item-numbered for each of its items still listed and an inbox-posted for its post, deletes the file and prints what it numbered; with no file it does nothing.\n--post is not built yet: it exits 70 until a later release builds it.\nRefuses --item <n> no item holds, saying what the list holds, or what the last post showed as n, and an adopt from a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Inbox {
+        #[arg(long, conflicts_with_all = ["item", "json", "adopt", "post"], help = "Print the list as #coordinator shows it")]
+        lines: bool,
+        #[arg(
+            long,
+            value_name = "N",
+            value_parser = ask::item,
+            conflicts_with_all = ["json", "adopt", "post"],
+            help = "Print the name of the item numbered N"
+        )]
+        item: Option<u32>,
+        #[arg(long, conflicts_with_all = ["adopt", "post"], help = "Print the answer as one JSON object")]
+        json: bool,
+        #[arg(
+            long,
+            conflicts_with = "post",
+            help = "Number once from a waiting.json left in the team home, and delete it"
+        )]
+        adopt: bool,
+        #[arg(
+            long,
+            help = "Post the inbox to #coordinator, or with --assistant as the digest's list"
+        )]
+        post: bool,
+        #[arg(
+            long,
+            requires = "post",
+            help = "Post it as the digest's list in #assistant"
+        )]
+        assistant: bool,
+        #[arg(
+            long,
+            value_name = "FILE",
+            requires = "assistant",
+            help = "The file of the digest's text before the list"
+        )]
+        head: Option<PathBuf>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            requires = "assistant",
+            help = "The file of the digest's text after the list"
+        )]
+        tail: Option<PathBuf>,
+        #[arg(
+            long,
+            requires = "assistant",
+            help = "Say on each item what it unblocks"
+        )]
+        unblocks: bool,
+    },
+    #[command(
+        subcommand,
+        about = "Add, close and renew what the coordinator or the assistant owes Daniel"
+    )]
+    Owe(OweCommand),
+    #[command(
+        subcommand,
+        about = "Judge a source's standing problems and list the notices teamd keeps"
+    )]
+    Notice(NoticeCommand),
 }
 
 #[derive(Debug, Subcommand)]
@@ -274,6 +342,102 @@ enum ConversationCommand {
     Archive {
         #[arg(value_name = "ID", help = "The conversation's id")]
         id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum OweCommand {
+    #[command(
+        about = "Open an owe: a request the coordinator or the assistant owes Daniel",
+        after_long_help = "Sends the owe_add verb to teamd, which checks the close condition, review date and where as team-current does and logs the owe as an item-opened owed to Daniel; its id is the item's 6 hex digits.\nNot built yet: it exits 70 until a later release builds it.",
+        group(clap::ArgGroup::new("end").required(true).args(["until", "review", "review_by"]))
+    )]
+    Add {
+        #[arg(value_name = "TASK", help = "The task, as T<n>, or - for none")]
+        task: String,
+        #[arg(value_name = "TEXT", help = "What is owed")]
+        text: String,
+        #[arg(long = "where", value_name = "DETAIL", help = "Where it is owed")]
+        place: String,
+        #[arg(long, value_name = "CONDITION", help = "The condition that closes it")]
+        until: Option<String>,
+        #[arg(long, help = "Review it 3 days out")]
+        review: bool,
+        #[arg(
+            long,
+            value_name = "DATE",
+            help = "Review it by this date, at most 7 days out"
+        )]
+        review_by: Option<String>,
+        #[arg(
+            long,
+            value_name = "LIST",
+            value_parser = ["coordinator", "assistant"],
+            help = "The list it is on: coordinator or assistant"
+        )]
+        list: Option<String>,
+    },
+    #[command(
+        about = "Close an owe as done",
+        after_long_help = "Sends the owe_done verb to teamd, which closes the owe done.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Done {
+        #[arg(value_name = "ID", help = "The owe's id")]
+        id: String,
+    },
+    #[command(
+        about = "Give an owe a new review date",
+        after_long_help = "Sends the owe_renew verb to teamd, which replaces the owe's review date as team-current renew does.\nNot built yet: it exits 70 until a later release builds it.",
+        group(clap::ArgGroup::new("date").required(true).args(["review", "review_by"]))
+    )]
+    Renew {
+        #[arg(value_name = "ID", help = "The owe's id")]
+        id: String,
+        #[arg(long, help = "Review it 3 days out")]
+        review: bool,
+        #[arg(
+            long,
+            value_name = "DATE",
+            help = "Review it by this date, at most 7 days out"
+        )]
+        review_by: Option<String>,
+        #[arg(long, value_name = "TEXT", help = "Why it is renewed")]
+        reason: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum NoticeCommand {
+    #[command(
+        about = "Judge a source's standing problems: open, post, remind, edit and close its notices",
+        after_long_help = "Sends the notice_judge verb to teamd, which takes the source's standing problems from the file and opens, posts, reminds, edits and closes its notices by the source table.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    Judge {
+        #[arg(long, value_name = "SOURCE", help = "The notices' source")]
+        source: String,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "The file of the source's standing problems"
+        )]
+        problems: PathBuf,
+        #[arg(
+            long,
+            value_name = "MINUTES",
+            value_parser = clap::value_parser!(u64).range(1..),
+            help = "Remind of a notice still standing after this many minutes"
+        )]
+        remind: Option<u64>,
+    },
+    #[command(
+        about = "List the notices teamd keeps",
+        after_long_help = "Reads teamd's notice_list answer.\nNot built yet: it exits 70 until a later release builds it."
+    )]
+    List {
+        #[arg(long, help = "Print them as the digest reads them")]
+        digest: bool,
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
     },
 }
 
@@ -697,6 +861,36 @@ fn run(
             let text = conversation::archive(platform.as_ref(), id)?;
             write_out(out, &text)
         }
+        Group::Inbox {
+            lines,
+            item,
+            json,
+            adopt,
+            post,
+            ..
+        } => {
+            let shape = if post {
+                return Err(not_built("team inbox --post"));
+            } else if adopt {
+                inbox::Shape::Adopt
+            } else if let Some(item) = item {
+                inbox::Shape::Item(item)
+            } else if json {
+                inbox::Shape::Json
+            } else if lines {
+                inbox::Shape::Lines
+            } else {
+                inbox::Shape::Written
+            };
+            let platform = platform(os)?;
+            let text = inbox::run(platform.as_ref(), shape, out.stderr)?;
+            write_out(out, &text)
+        }
+        Group::Owe(OweCommand::Add { .. }) => owe::add(),
+        Group::Owe(OweCommand::Done { .. }) => owe::done(),
+        Group::Owe(OweCommand::Renew { .. }) => owe::renew(),
+        Group::Notice(NoticeCommand::Judge { .. }) => notice::judge(),
+        Group::Notice(NoticeCommand::List { .. }) => notice::list(),
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
             platform(os),
@@ -705,6 +899,10 @@ fn run(
             out.stderr,
         )),
     }
+}
+
+pub(crate) fn not_built(command: &str) -> Error {
+    Error::bug(Reason::NotBuiltYet(command.to_owned()))
 }
 
 fn write_out(out: &mut Out<'_>, text: &str) -> Result<u8, Error> {
@@ -834,6 +1032,14 @@ mod tests {
                 &["team", "conversation"],
                 &["team", "conversation", "open"],
                 &["team", "conversation", "archive"],
+                &["team", "inbox"],
+                &["team", "owe"],
+                &["team", "owe", "add"],
+                &["team", "owe", "done"],
+                &["team", "owe", "renew"],
+                &["team", "notice"],
+                &["team", "notice", "judge"],
+                &["team", "notice", "list"],
             ]
             .map(|path| path
                 .iter()
@@ -1140,6 +1346,171 @@ mod tests {
             &["team", "answer", "T1", "plan", "1562", "extra"],
             &["team", "word", "read", "1562"],
             &["team", "ask", "T1", "plan"],
+        ] {
+            assert_eq!(
+                parse(&words(line), &mut Vec::new()).err(),
+                Some(2),
+                "{line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_command_of_phase_three_not_yet_built_exits_70_saying_it_is_not_built_yet() {
+        for (line, command) in [
+            (&["team", "inbox", "--post"][..], "team inbox --post"),
+            (
+                &[
+                    "team",
+                    "inbox",
+                    "--post",
+                    "--assistant",
+                    "--head",
+                    "h.md",
+                    "--tail",
+                    "t.md",
+                    "--unblocks",
+                ],
+                "team inbox --post",
+            ),
+            (
+                &[
+                    "team",
+                    "owe",
+                    "add",
+                    "T1",
+                    "the plan",
+                    "--where",
+                    "#coordinator",
+                    "--review",
+                ],
+                "team owe add",
+            ),
+            (
+                &[
+                    "team",
+                    "owe",
+                    "add",
+                    "-",
+                    "x",
+                    "--where",
+                    "w",
+                    "--until",
+                    "merged T1",
+                    "--list",
+                    "assistant",
+                ],
+                "team owe add",
+            ),
+            (
+                &[
+                    "team",
+                    "owe",
+                    "add",
+                    "-",
+                    "x",
+                    "--where",
+                    "w",
+                    "--review-by",
+                    "2026-12-09",
+                ],
+                "team owe add",
+            ),
+            (&["team", "owe", "done", "a0f3c9"], "team owe done"),
+            (
+                &[
+                    "team", "owe", "renew", "a0f3c9", "--review", "--reason", "later",
+                ],
+                "team owe renew",
+            ),
+            (
+                &[
+                    "team",
+                    "notice",
+                    "judge",
+                    "--source",
+                    "health",
+                    "--problems",
+                    "p.json",
+                ],
+                "team notice judge",
+            ),
+            (
+                &[
+                    "team",
+                    "notice",
+                    "judge",
+                    "--source",
+                    "quota",
+                    "--problems",
+                    "p.json",
+                    "--remind",
+                    "60",
+                ],
+                "team notice judge",
+            ),
+            (&["team", "notice", "list"], "team notice list"),
+            (
+                &["team", "notice", "list", "--digest", "--json"],
+                "team notice list",
+            ),
+        ] {
+            let (result, stdout) = outcome(line, "linux");
+            let error = result.expect_err("not built yet");
+            assert_eq!(
+                (error.class, error.to_string(), stdout),
+                (
+                    Class::Bug,
+                    format!("{command} is not built yet"),
+                    String::new()
+                ),
+                "{line:?}"
+            );
+            assert_eq!(exit_code(&error), 70);
+        }
+    }
+
+    #[test]
+    fn an_inbox_prints_one_shape_and_an_owe_names_one_end() {
+        for line in [
+            &["team", "inbox", "--lines", "--json"][..],
+            &["team", "inbox", "--item", "2", "--json"],
+            &["team", "inbox", "--item", "0"],
+            &["team", "inbox", "--adopt", "--post"],
+            &["team", "inbox", "--adopt", "--lines"],
+            &["team", "inbox", "--assistant"],
+            &["team", "inbox", "--post", "--head", "h.md"],
+            &["team", "owe", "add", "T1", "x", "--where", "w"],
+            &[
+                "team",
+                "owe",
+                "add",
+                "T1",
+                "x",
+                "--where",
+                "w",
+                "--review",
+                "--until",
+                "merged T1",
+            ],
+            &["team", "owe", "add", "T1", "x", "--review"],
+            &[
+                "team", "owe", "add", "T1", "x", "--where", "w", "--review", "--list", "daniel",
+            ],
+            &["team", "owe", "renew", "a0f3c9", "--reason", "later"],
+            &["team", "owe", "renew", "a0f3c9", "--review"],
+            &["team", "notice", "judge", "--source", "health"],
+            &[
+                "team",
+                "notice",
+                "judge",
+                "--source",
+                "h",
+                "--problems",
+                "p",
+                "--remind",
+                "0",
+            ],
         ] {
             assert_eq!(
                 parse(&words(line), &mut Vec::new()).err(),

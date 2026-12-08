@@ -178,6 +178,14 @@ pub enum Verb {
     AnswerAsk,
     ReadWord,
     LogWord,
+    ListInbox,
+    AdoptInbox,
+    PostInbox,
+    OweAdd,
+    OweDone,
+    OweRenew,
+    NoticeJudge,
+    NoticeList,
 }
 
 impl Verb {
@@ -203,6 +211,14 @@ impl Verb {
         Verb::AnswerAsk,
         Verb::ReadWord,
         Verb::LogWord,
+        Verb::ListInbox,
+        Verb::AdoptInbox,
+        Verb::PostInbox,
+        Verb::OweAdd,
+        Verb::OweDone,
+        Verb::OweRenew,
+        Verb::NoticeJudge,
+        Verb::NoticeList,
     ];
 
     #[must_use]
@@ -229,6 +245,14 @@ impl Verb {
             Verb::AnswerAsk => "answer_ask",
             Verb::ReadWord => "read_word",
             Verb::LogWord => "log_word",
+            Verb::ListInbox => "list_inbox",
+            Verb::AdoptInbox => "adopt_inbox",
+            Verb::PostInbox => "post_inbox",
+            Verb::OweAdd => "owe_add",
+            Verb::OweDone => "owe_done",
+            Verb::OweRenew => "owe_renew",
+            Verb::NoticeJudge => "notice_judge",
+            Verb::NoticeList => "notice_list",
         }
     }
 }
@@ -239,7 +263,13 @@ impl fmt::Display for Verb {
     }
 }
 
-const READERS: &[Verb] = &[Verb::Hello, Verb::Status, Verb::Sessions, Verb::ReportShow];
+const READERS: &[Verb] = &[
+    Verb::Hello,
+    Verb::Status,
+    Verb::Sessions,
+    Verb::ReportShow,
+    Verb::ListInbox,
+];
 
 const WORK: &[Verb] = &[Verb::Post];
 

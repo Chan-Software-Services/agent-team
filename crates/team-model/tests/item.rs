@@ -306,7 +306,11 @@ fn a_derived_item_listed_again_after_it_closed_is_its_id_and_the_time_it_opened_
         assert_eq!(again.base().as_str(), base);
         assert_eq!(id(base)?.base().as_str(), base);
     }
-    for ask in ["request/T12/plan/2026-12-07T10:00:00Z", "request/T12/a0f3c9", "notice/ci"] {
+    for ask in [
+        "request/T12/plan/2026-12-07T10:00:00Z",
+        "request/T12/a0f3c9",
+        "notice/ci",
+    ] {
         assert_eq!(
             id(ask)?.again(&at).map_err(|error| error.reason),
             Err(Reason::InvalidItemId(format!("{ask}/2026-12-08T01:00:00Z")))

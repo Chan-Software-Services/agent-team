@@ -16,9 +16,9 @@ use tokio::task::JoinHandle;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer, AskRequest,
-    ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello,
+    AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
+    AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello, InboxAnswer,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
     LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
     ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, canonical_home,
@@ -31,6 +31,7 @@ const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
 pub struct Client {
@@ -178,6 +179,14 @@ impl Client {
 
     pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, Error> {
         self.call(&Target::Post, Some(body(request, &self.socket)?), POST_WAIT)
+    }
+
+    pub fn list_inbox(&self) -> Result<InboxAnswer, Error> {
+        self.call(&Target::ListInbox, None, INBOX_WAIT)
+    }
+
+    pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, Error> {
+        self.call(&Target::AdoptInbox, Some(Vec::new()), INBOX_WAIT)
     }
 
     pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {

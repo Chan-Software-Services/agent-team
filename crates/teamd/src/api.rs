@@ -48,6 +48,7 @@ use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
 use crate::words::{self, Recheck, Rechecks};
+use crate::{inbox, inbox_post, notices, owes};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -411,7 +412,24 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| words::log(shared, request)).await?)
         }
+        Target::ListInbox => json(&detached(shared, inbox::list).await?),
+        Target::AdoptInbox => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "adopts no inbox")?;
+            authorize(&sender, Verb::AdoptInbox)?;
+            json(&detached(shared, inbox::adopt).await?)
+        }
+        Target::PostInbox => inbox_post::post(shared),
+        Target::OweAdd => owes::add(shared),
+        Target::OweDone => owes::done(shared),
+        Target::OweRenew => owes::renew(shared),
+        Target::NoticeJudge => notices::judge(shared),
+        Target::NoticeList => notices::list(shared),
     }
+}
+
+pub fn not_built(verb: Verb) -> Error {
+    Error::bug(Reason::NotBuiltYet(format!("teamd's {}", verb.name())))
 }
 
 fn door_of(principal: &Principal) -> Option<DoorKind> {

@@ -36,6 +36,14 @@ fn every_target() -> Vec<Target> {
         Target::AnswerAsk,
         Target::ReadWord,
         Target::LogWord,
+        Target::ListInbox,
+        Target::AdoptInbox,
+        Target::PostInbox,
+        Target::OweAdd,
+        Target::OweDone,
+        Target::OweRenew,
+        Target::NoticeJudge,
+        Target::NoticeList,
     ]
 }
 
@@ -81,6 +89,14 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::AnswerAsk, Method::Post, "/v1/answers"),
             (Verb::ReadWord, Method::Post, "/v1/words/read"),
             (Verb::LogWord, Method::Post, "/v1/words/log"),
+            (Verb::ListInbox, Method::Get, "/v1/inbox"),
+            (Verb::AdoptInbox, Method::Post, "/v1/inbox/adopt"),
+            (Verb::PostInbox, Method::Post, "/v1/inbox/post"),
+            (Verb::OweAdd, Method::Post, "/v1/owes"),
+            (Verb::OweDone, Method::Post, "/v1/owes/done"),
+            (Verb::OweRenew, Method::Post, "/v1/owes/renew"),
+            (Verb::NoticeJudge, Method::Post, "/v1/notices/judge"),
+            (Verb::NoticeList, Method::Get, "/v1/notices"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
@@ -132,6 +148,15 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Get, "/v1/asks"),
         (Method::Get, "/v1/words/read"),
         (Method::Post, "/v1/words"),
+        (Method::Post, "/v1/inbox"),
+        (Method::Get, "/v1/inbox/adopt"),
+        (Method::Get, "/v1/inbox/post"),
+        (Method::Get, "/v1/inbox/"),
+        (Method::Get, "/v1/owes"),
+        (Method::Get, "/v1/owes/done"),
+        (Method::Post, "/v1/owes/"),
+        (Method::Post, "/v1/notices"),
+        (Method::Get, "/v1/notices/judge"),
         (Method::Post, "/v1/lease/status"),
         (Method::Get, "/v1/lease/take"),
         (Method::Post, "/v1/lease"),

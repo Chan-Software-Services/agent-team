@@ -6,12 +6,13 @@ use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
-    AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, EventsQuery, Hello,
-    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    API_VERSION, AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest,
+    AskAnswer, AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
+    ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
+    ErrorEnvelope, EventsQuery, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
+    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
+    LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
+    SessionsAnswer, Status, StreamFrame,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -153,6 +154,20 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<LogWordRequest>().to_value()),
             Some(generator.subschema_for::<LogWordAnswer>().to_value()),
         ),
+        Verb::ListInbox => (
+            None,
+            Some(generator.subschema_for::<InboxAnswer>().to_value()),
+        ),
+        Verb::AdoptInbox => (
+            None,
+            Some(generator.subschema_for::<AdoptInboxAnswer>().to_value()),
+        ),
+        Verb::PostInbox
+        | Verb::OweAdd
+        | Verb::OweDone
+        | Verb::OweRenew
+        | Verb::NoticeJudge
+        | Verb::NoticeList => (None, None),
     }
 }
 

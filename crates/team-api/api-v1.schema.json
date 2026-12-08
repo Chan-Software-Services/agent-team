@@ -192,6 +192,44 @@
       "answer": {
         "$ref": "#/$defs/LogWordAnswer"
       }
+    },
+    "list_inbox": {
+      "method": "GET",
+      "path": "/v1/inbox",
+      "answer": {
+        "$ref": "#/$defs/InboxAnswer"
+      }
+    },
+    "adopt_inbox": {
+      "method": "POST",
+      "path": "/v1/inbox/adopt",
+      "answer": {
+        "$ref": "#/$defs/AdoptInboxAnswer"
+      }
+    },
+    "post_inbox": {
+      "method": "POST",
+      "path": "/v1/inbox/post"
+    },
+    "owe_add": {
+      "method": "POST",
+      "path": "/v1/owes"
+    },
+    "owe_done": {
+      "method": "POST",
+      "path": "/v1/owes/done"
+    },
+    "owe_renew": {
+      "method": "POST",
+      "path": "/v1/owes/renew"
+    },
+    "notice_judge": {
+      "method": "POST",
+      "path": "/v1/notices/judge"
+    },
+    "notice_list": {
+      "method": "GET",
+      "path": "/v1/notices"
     }
   },
   "error": {
@@ -2129,6 +2167,251 @@
       },
       "required": [
         "word"
+      ]
+    },
+    "InboxAnswer": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxItem"
+          }
+        },
+        "owes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxLine"
+          }
+        },
+        "withdrawals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxLine"
+          }
+        },
+        "ranking": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failure": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InboxPost"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "owes",
+        "withdrawals",
+        "ranking",
+        "text"
+      ]
+    },
+    "InboxItem": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unblocks": {
+          "$ref": "#/$defs/Unblocks"
+        },
+        "name": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "item",
+        "key",
+        "rule",
+        "task",
+        "text",
+        "unblocks",
+        "name",
+        "line"
+      ]
+    },
+    "Unblocks": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tickets": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "prs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tasks",
+        "tickets",
+        "prs"
+      ]
+    },
+    "InboxLine": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "line"
+      ]
+    },
+    "InboxPost": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "place": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxShownItem"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "place",
+        "items"
+      ]
+    },
+    "InboxShownItem": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "line"
+      ]
+    },
+    "AdoptInboxAnswer": {
+      "type": "object",
+      "properties": {
+        "found": {
+          "type": "boolean"
+        },
+        "adopted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AdoptedNumber"
+          }
+        },
+        "inbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InboxAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "found",
+        "adopted"
+      ]
+    },
+    "AdoptedNumber": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "item"
       ]
     },
     "ErrorEnvelope": {

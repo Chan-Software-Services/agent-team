@@ -28,7 +28,13 @@ const DISCORD: Principal = Principal::Door {
     kind: DoorKind::Discord,
 };
 
-const READERS: &[Verb] = &[Verb::Hello, Verb::Status, Verb::Sessions, Verb::ReportShow];
+const READERS: &[Verb] = &[
+    Verb::Hello,
+    Verb::Status,
+    Verb::Sessions,
+    Verb::ReportShow,
+    Verb::ListInbox,
+];
 
 #[test]
 fn the_engine_holds_every_verb() {
@@ -75,7 +81,7 @@ fn a_door_holds_hello_events_and_door_result() {
 }
 
 #[test]
-fn the_verbs_are_steps_three_to_five_and_phase_twos_by_their_wire_names() {
+fn the_verbs_are_steps_three_to_five_and_phase_two_and_threes_by_their_wire_names() {
     let names: Vec<&str> = Verb::ALL.iter().map(|verb| verb.name()).collect();
     assert_eq!(
         names,
@@ -101,6 +107,14 @@ fn the_verbs_are_steps_three_to_five_and_phase_twos_by_their_wire_names() {
             "answer_ask",
             "read_word",
             "log_word",
+            "list_inbox",
+            "adopt_inbox",
+            "post_inbox",
+            "owe_add",
+            "owe_done",
+            "owe_renew",
+            "notice_judge",
+            "notice_list",
         ]
     );
 }

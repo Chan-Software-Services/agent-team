@@ -28,6 +28,14 @@ const ASK: &str = "/v1/asks";
 const ANSWER_ASK: &str = "/v1/answers";
 const READ_WORD: &str = "/v1/words/read";
 const LOG_WORD: &str = "/v1/words/log";
+const LIST_INBOX: &str = "/v1/inbox";
+const ADOPT_INBOX: &str = "/v1/inbox/adopt";
+const POST_INBOX: &str = "/v1/inbox/post";
+const OWE_ADD: &str = "/v1/owes";
+const OWE_DONE: &str = "/v1/owes/done";
+const OWE_RENEW: &str = "/v1/owes/renew";
+const NOTICE_JUDGE: &str = "/v1/notices/judge";
+const NOTICE_LIST: &str = "/v1/notices";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -53,6 +61,14 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::AnswerAsk => (Method::Post, ANSWER_ASK),
         Verb::ReadWord => (Method::Post, READ_WORD),
         Verb::LogWord => (Method::Post, LOG_WORD),
+        Verb::ListInbox => (Method::Get, LIST_INBOX),
+        Verb::AdoptInbox => (Method::Post, ADOPT_INBOX),
+        Verb::PostInbox => (Method::Post, POST_INBOX),
+        Verb::OweAdd => (Method::Post, OWE_ADD),
+        Verb::OweDone => (Method::Post, OWE_DONE),
+        Verb::OweRenew => (Method::Post, OWE_RENEW),
+        Verb::NoticeJudge => (Method::Post, NOTICE_JUDGE),
+        Verb::NoticeList => (Method::Get, NOTICE_LIST),
     }
 }
 
@@ -108,6 +124,14 @@ pub enum Target {
     AnswerAsk,
     ReadWord,
     LogWord,
+    ListInbox,
+    AdoptInbox,
+    PostInbox,
+    OweAdd,
+    OweDone,
+    OweRenew,
+    NoticeJudge,
+    NoticeList,
 }
 
 impl Target {
@@ -135,6 +159,14 @@ impl Target {
             Target::AnswerAsk => Verb::AnswerAsk,
             Target::ReadWord => Verb::ReadWord,
             Target::LogWord => Verb::LogWord,
+            Target::ListInbox => Verb::ListInbox,
+            Target::AdoptInbox => Verb::AdoptInbox,
+            Target::PostInbox => Verb::PostInbox,
+            Target::OweAdd => Verb::OweAdd,
+            Target::OweDone => Verb::OweDone,
+            Target::OweRenew => Verb::OweRenew,
+            Target::NoticeJudge => Verb::NoticeJudge,
+            Target::NoticeList => Verb::NoticeList,
         }
     }
 
@@ -166,7 +198,15 @@ impl Target {
             | Target::Ask
             | Target::AnswerAsk
             | Target::ReadWord
-            | Target::LogWord => route(self.verb()).1.to_owned(),
+            | Target::LogWord
+            | Target::ListInbox
+            | Target::AdoptInbox
+            | Target::PostInbox
+            | Target::OweAdd
+            | Target::OweDone
+            | Target::OweRenew
+            | Target::NoticeJudge
+            | Target::NoticeList => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -192,6 +232,14 @@ impl Target {
             ANSWER_ASK => Target::AnswerAsk,
             READ_WORD => Target::ReadWord,
             LOG_WORD => Target::LogWord,
+            LIST_INBOX => Target::ListInbox,
+            ADOPT_INBOX => Target::AdoptInbox,
+            POST_INBOX => Target::PostInbox,
+            OWE_ADD => Target::OweAdd,
+            OWE_DONE => Target::OweDone,
+            OWE_RENEW => Target::OweRenew,
+            NOTICE_JUDGE => Target::NoticeJudge,
+            NOTICE_LIST => Target::NoticeList,
             other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)
