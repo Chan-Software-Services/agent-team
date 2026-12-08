@@ -234,7 +234,7 @@ enum WordCommand {
 enum ConversationCommand {
     #[command(
         about = "Open a task's conversation, interview or topic, or a thread under #assistant, through the door",
-        after_long_help = "Sends the conversation_open verb to teamd, which prints the conversation the ledger already logs for the task and kind without calling the door, or scans the name (bin/lib/content-scan --what team-thread, or team-assistant for --assistant), has door-discord open it and logs it: conversation for a task's, interview-conversation for --interview or --topic, nothing for --assistant.\nPrints the conversation's id.\nA new interview or topic conversation is refused on a machine that is fenced or lost the lease.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+        after_long_help = "Sends the conversation_open verb to teamd, which prints the conversation the ledger already logs for the task and kind without calling the door, or scans the name (bin/lib/content-scan --what team-thread, or team-assistant for --assistant), has door-discord open it and logs it: conversation for a task's, interview-conversation for --interview or --topic, nothing for --assistant.\nPrints the conversation's id.\nRefuses a work session, whatever the conversation, and a new interview or topic conversation on a machine that is fenced or lost the lease.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
     )]
     Open {
         #[arg(
@@ -269,7 +269,7 @@ enum ConversationCommand {
     },
     #[command(
         about = "Archive a conversation through the door",
-        after_long_help = "Sends the conversation_archive verb to teamd, which has door-discord archive it.\nPrints \"archived <id>\", or \"<id> was archived already\".\nRefused on a machine that is fenced or lost the lease.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+        after_long_help = "Sends the conversation_archive verb to teamd, which has door-discord archive it.\nPrints \"archived <id>\", or \"<id> was archived already\".\nRefused from a work session, and on a machine that is fenced or lost the lease.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
     )]
     Archive {
         #[arg(value_name = "ID", help = "The conversation's id")]

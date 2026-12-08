@@ -216,8 +216,8 @@ enum ServiceCommand {
 #[derive(Debug, Clone, Copy, Subcommand)]
 enum DoorCommand {
     #[command(
-        about = "Write a door's token file when it is missing, printing nothing of the token",
-        after_long_help = "Reads the door's token file, doors/<door>.token under the state directory.\nWrites 32 random bytes as hex to it, mode 0600 in a 0700 directory, when it is missing, or always with --rotate; a running teamd reads it at its start and on SIGHUP.\nRefuses on a machine with no platform adapter."
+        about = "Write a door's token file when it is missing or blank, printing nothing of the token",
+        after_long_help = "Reads the door's token file, doors/<door>.token under the state directory.\nWrites 32 random bytes as hex to it, mode 0600 in a 0700 directory, when it is missing or blank, or always with --rotate; a running teamd reads it at its start and on SIGHUP.\nRefuses on a machine with no platform adapter."
     )]
     Token {
         #[arg(long, value_enum, help = "The door whose token it is")]
