@@ -670,6 +670,60 @@ pub struct InboxAnswer {
     pub posted: Option<InboxPost>,
 }
 
+impl InboxAnswer {
+    pub fn named(&self, number: u32) -> Result<&str, String> {
+        if let Some(item) = self.items.iter().find(|item| item.number == number) {
+            return Ok(&item.name);
+        }
+        let shown = self.posted.as_ref().and_then(|posted| {
+            posted
+                .items
+                .iter()
+                .find(|shown| shown.number == number)
+                .map(|shown| (posted.at.as_str(), shown.line.as_str()))
+        });
+        if let Some((at, line)) = shown {
+            return Err(format!(
+                "item {number} no longer waits: the list posted {at} showed it as {line}"
+            ));
+        }
+        let mut numbers: Vec<u32> = self.items.iter().map(|item| item.number).collect();
+        numbers.sort_unstable();
+        let words: Vec<String> = numbers.iter().map(u32::to_string).collect();
+        let holds = match words.split_last() {
+            None => "nothing waits".to_owned(),
+            Some((last, [])) => format!("the list holds {last}"),
+            Some((last, rest)) => format!("the list holds {} and {last}", rest.join(", ")),
+        };
+        Err(format!("no item {number} waits; {holds}"))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DigestPost {
+    pub head: PathBuf,
+    pub tail: PathBuf,
+    #[serde(default)]
+    pub unblocks: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct PostInboxRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<DigestPost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PostInboxAnswer {
+    pub items: usize,
+    pub messages: Vec<String>,
+    pub links: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AdoptedNumber {
     pub number: u32,

@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use team_api::door::DoorChannel;
 use team_api::wire::{
     AdoptInboxAnswer, AdoptedNumber, InboxAnswer, InboxItem, InboxLine, InboxPost, InboxShownItem,
     Unblocks,
@@ -29,7 +30,6 @@ pub const SPACING: Duration = Duration::from_secs(30);
 pub const WAITING: &str = "waiting.md";
 pub const LEFT: &str = "waiting.json";
 const CHANNELS: &str = "bin/lib/discord-channels";
-const ASSISTANT_OVERRIDE: &str = "TEAM_ASSISTANT_CHANNEL";
 const SCHEMA: &str = "team-waiting/1";
 
 pub struct Keeper {
@@ -535,14 +535,25 @@ fn id_text(id: &Value) -> String {
 }
 
 fn assistant_channel(code: &Path) -> Option<String> {
-    if let Some(channel) = std::env::var_os(ASSISTANT_OVERRIDE) {
-        return Some(channel.to_string_lossy().into_owned()).filter(|channel| !channel.is_empty());
+    channel_id(code, DoorChannel::Assistant)
+}
+
+#[must_use]
+pub fn channel_id(code: &Path, channel: DoorChannel) -> Option<String> {
+    let name = channel.name();
+    let set = std::env::var_os(format!("TEAM_{}_CHANNEL", name.to_uppercase()));
+    match (channel, set) {
+        (DoorChannel::Assistant, Some(set)) => {
+            return Some(set.to_string_lossy().into_owned()).filter(|set| !set.is_empty());
+        }
+        (_, Some(set)) if !set.is_empty() => return Some(set.to_string_lossy().into_owned()),
+        _ => {}
     }
+    let prefix = format!("{name}=");
     fs::read_to_string(code.join(CHANNELS))
         .ok()?
         .lines()
-        .find_map(|line| line.trim().strip_prefix("assistant="))
-        .map(str::to_owned)
+        .find_map(|line| line.trim().strip_prefix(prefix.as_str()).map(str::to_owned))
         .filter(|channel| !channel.is_empty())
 }
 

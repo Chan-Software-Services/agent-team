@@ -1,7 +1,9 @@
 use std::io::Write;
 
 use team_api::client::Client;
-use team_api::wire::InboxAnswer;
+use team_api::wire::{InboxAnswer, PostInboxRequest};
+
+use crate::ask::after;
 use team_model::error::{Error, Reason};
 use team_platform::Platform;
 
@@ -11,10 +13,27 @@ pub enum Shape {
     Json,
     Item(u32),
     Adopt,
+    Post(PostInboxRequest),
 }
 
 pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Result<String, Error> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
+    if let Shape::Post(request) = &shape {
+        let posted = client.post_inbox(request)?;
+        for warning in &posted.warnings {
+            let _ignored = writeln!(stderr, "team inbox: {warning}");
+        }
+        after("team inbox", posted.push.as_ref(), stderr);
+        let count = posted.items;
+        let mut text = format!(
+            "wrote waiting.md: {count} item{}\n",
+            if count == 1 { "" } else { "s" }
+        );
+        for link in &posted.links {
+            text.push_str(&format!("posted {link}\n"));
+        }
+        return Ok(text);
+    }
     if let Shape::Adopt = shape {
         let adopted = client.adopt_inbox()?;
         let Some(inbox) = adopted.inbox.filter(|_| adopted.found) else {
@@ -39,7 +58,7 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
             say_failure(&inbox, stderr);
             Ok(inbox.text)
         }
-        Shape::Written | Shape::Adopt => {
+        Shape::Written | Shape::Adopt | Shape::Post(_) => {
             if inbox.as_of.is_none()
                 && let Some(failure) = inbox.failure
             {
@@ -71,31 +90,8 @@ fn say_failure(inbox: &InboxAnswer, stderr: &mut dyn Write) {
 }
 
 fn item(inbox: &InboxAnswer, number: u32) -> Result<String, Error> {
-    if let Some(item) = inbox.items.iter().find(|item| item.number == number) {
-        return Ok(item.name.clone());
-    }
-    let shown = inbox.posted.as_ref().and_then(|posted| {
-        posted
-            .items
-            .iter()
-            .find(|shown| shown.number == number)
-            .map(|shown| (posted.at.as_str(), shown.line.as_str()))
-    });
-    let why = if let Some((at, line)) = shown {
-        format!("item {number} no longer waits: the list posted {at} showed it as {line}")
-    } else {
-        let mut numbers: Vec<u32> = inbox.items.iter().map(|item| item.number).collect();
-        numbers.sort_unstable();
-        format!("no item {number} waits; {}", holds(&numbers))
-    };
-    Err(Error::refused(Reason::InboxRefused(why)))
-}
-
-fn holds(numbers: &[u32]) -> String {
-    let words: Vec<String> = numbers.iter().map(u32::to_string).collect();
-    match words.split_last() {
-        None => "nothing waits".to_owned(),
-        Some((last, [])) => format!("the list holds {last}"),
-        Some((last, rest)) => format!("the list holds {} and {last}", rest.join(", ")),
-    }
+    inbox
+        .named(number)
+        .map(str::to_owned)
+        .map_err(|why| Error::refused(Reason::InboxRefused(why)))
 }

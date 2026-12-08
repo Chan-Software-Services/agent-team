@@ -20,9 +20,9 @@ use crate::wire::{
     AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello, InboxAnswer,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, canonical_home,
-    socket_path,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostInboxAnswer, PostInboxRequest,
+    PostRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -32,6 +32,7 @@ const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
 pub struct Client {
@@ -183,6 +184,14 @@ impl Client {
 
     pub fn list_inbox(&self) -> Result<InboxAnswer, Error> {
         self.call(&Target::ListInbox, None, INBOX_WAIT)
+    }
+
+    pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, Error> {
+        self.call(
+            &Target::PostInbox,
+            Some(body(request, &self.socket)?),
+            POST_INBOX_WAIT,
+        )
     }
 
     pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, Error> {

@@ -918,7 +918,6 @@ fn each_route_of_phase_three_not_yet_built_answers_that_it_is_not_built_yet() {
     let mut service = home.serve(SAFETY_IDLE);
     home.connect(&mut service);
     for (method, path, verb) in [
-        ("POST", "/v1/inbox/post", "post_inbox"),
         ("POST", "/v1/owes", "owe_add"),
         ("POST", "/v1/owes/done", "owe_done"),
         ("POST", "/v1/owes/renew", "owe_renew"),

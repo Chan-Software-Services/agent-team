@@ -427,7 +427,13 @@ async fn answer(
             authorize(&sender, Verb::AdoptInbox)?;
             json(&detached(shared, inbox::adopt).await?)
         }
-        Target::PostInbox => inbox_post::post(shared),
+        Target::PostInbox => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "edits nothing in Discord")?;
+            authorize(&sender, Verb::PostInbox)?;
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| inbox_post::post(shared, request)).await?)
+        }
         Target::OweAdd => owes::add(shared),
         Target::OweDone => owes::done(shared),
         Target::OweRenew => owes::renew(shared),

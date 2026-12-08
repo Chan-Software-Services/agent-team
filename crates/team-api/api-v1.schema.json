@@ -209,7 +209,13 @@
     },
     "post_inbox": {
       "method": "POST",
-      "path": "/v1/inbox/post"
+      "path": "/v1/inbox/post",
+      "request": {
+        "$ref": "#/$defs/PostInboxRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/PostInboxAnswer"
+      }
     },
     "owe_add": {
       "method": "POST",
@@ -2412,6 +2418,83 @@
       "required": [
         "number",
         "item"
+      ]
+    },
+    "PostInboxRequest": {
+      "type": "object",
+      "properties": {
+        "assistant": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DigestPost"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DigestPost": {
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "string"
+        },
+        "tail": {
+          "type": "string"
+        },
+        "unblocks": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "head",
+        "tail"
+      ]
+    },
+    "PostInboxAnswer": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "messages",
+        "links"
       ]
     },
     "ErrorEnvelope": {

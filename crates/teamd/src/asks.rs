@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -23,13 +22,12 @@ use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
 
 use crate::api::Shared;
+use crate::inbox;
 use crate::posts::{
-    self, Failure, Staged, WRITER, append_all, append_one, attachment, bounded, door_failed,
-    lease_refusal, now, random_hex, run, scan_files, went,
+    self, Failure, Staged, WRITER, append_all, append_one, attachment, door_failed, lease_refusal,
+    now, random_hex, run, scan_files, went,
 };
 
-const INBOX: &str = "bin/team-inbox";
-const INBOX_LIMIT: Duration = Duration::from_secs(60);
 const ACCESS: &str = ".claude/channels/discord/access.json";
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
@@ -611,21 +609,10 @@ async fn numbered(
             "--item takes a number from 1 to 999, not {number}"
         )));
     }
-    let arguments: Vec<OsString> = vec!["--item".into(), number.to_string().into()];
-    let shown = format!("{INBOX} --item {number}");
-    let said = bounded(shared, INBOX, arguments, (shown, INBOX_LIMIT))
-        .await?
-        .map_err(|said| {
-            let first = said
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or("team-inbox --item failed");
-            answer_refused(first.strip_prefix("team-inbox: ").unwrap_or(first))
-        })?;
-    let named = said.trim();
-    let mut words = named.splitn(4, ' ');
-    let (kind, task, id, list) = (
-        words.next().unwrap_or_default(),
+    let listed = inbox::list(Arc::clone(shared)).await?;
+    let named = listed.named(number).map_err(|why| answer_refused(&why))?;
+    let mut words = named.splitn(3, ' ');
+    let (kind, task, id) = (
         words.next().unwrap_or_default(),
         words.next().unwrap_or_default(),
         words.next().unwrap_or_default(),
@@ -648,12 +635,6 @@ async fn numbered(
                 "item {number} is {task}'s walk, whose notes Daniel posts in {place}; nothing is logged"
             )
         }
-        "note" if list == "assistant" => format!(
-            "item {number} is the assistant's item {id} of assistant/current.md, an ask with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
-        ),
-        "note" => format!(
-            "item {number} is the current item {id} of tasks/current.md, an ask with no asked, which no answer is logged for: act on the answer, then team-current done {id}"
-        ),
         _ => format!("item {number} is {named}, which no answer is logged for"),
     };
     Err(answer_refused(&refusal))

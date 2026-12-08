@@ -11,8 +11,8 @@ use crate::wire::{
     ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
     ErrorEnvelope, EventsQuery, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
     LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
-    LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
-    SessionsAnswer, Status, StreamFrame,
+    LogWordRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -162,12 +162,13 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             None,
             Some(generator.subschema_for::<AdoptInboxAnswer>().to_value()),
         ),
-        Verb::PostInbox
-        | Verb::OweAdd
-        | Verb::OweDone
-        | Verb::OweRenew
-        | Verb::NoticeJudge
-        | Verb::NoticeList => (None, None),
+        Verb::PostInbox => (
+            Some(generator.subschema_for::<PostInboxRequest>().to_value()),
+            Some(generator.subschema_for::<PostInboxAnswer>().to_value()),
+        ),
+        Verb::OweAdd | Verb::OweDone | Verb::OweRenew | Verb::NoticeJudge | Verb::NoticeList => {
+            (None, None)
+        }
     }
 }
 
