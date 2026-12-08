@@ -1,0 +1,498 @@
+#![cfg(test)]
+#![cfg(target_os = "linux")]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use team_api::client::Client;
+use team_api::wire::{AppendRequest, InboxAnswer};
+use team_model::error::Class;
+
+const START_WAIT: Duration = Duration::from_secs(20);
+const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
+const INTERVIEW: &str = "request/interview/T9/9999";
+const WALK: &str = "request/walk/T14/2026-12-08T09:00:00Z";
+const POSTED: &str = "1569000000000000001";
+
+static HOMES: AtomicUsize = AtomicUsize::new(0);
+
+struct Home {
+    root: PathBuf,
+    runtime: PathBuf,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ignored = fs::remove_dir_all(&self.root);
+        let _ignored = fs::remove_dir_all(&self.runtime);
+    }
+}
+
+impl Home {
+    fn new() -> Home {
+        let number = HOMES.fetch_add(1, Ordering::SeqCst);
+        let name = format!("teamd-inbox-{}-{number}", std::process::id());
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
+        let runtime = std::env::temp_dir().join(&name);
+        let _ignored = fs::remove_dir_all(&root);
+        let _ignored = fs::remove_dir_all(&runtime);
+        fs::create_dir_all(root.join("records")).expect("the team home");
+        fs::create_dir_all(root.join("code/bin/lib")).expect("the code checkout");
+        fs::create_dir_all(root.join("bin")).expect("the stub directory");
+        fs::create_dir_all(&runtime).expect("the runtime directory");
+        let home = Home { root, runtime };
+        home.stub(
+            &home.root.join("bin/claude"),
+            "#!/bin/sh\nprintf '%s\\n' '[]'\n",
+        );
+        home.stub(
+            &home.code().join("bin/lib/inbox-rules"),
+            &format!(
+                "#!/bin/sh\n# Triggers:\n#   ran\n#\necho run >> '{runs}'\nif [ -e '{fail}' ]; then cat '{fail}' >&2; exit 1; fi\ncat '{answer}'\n",
+                runs = home.root.join("runs").display(),
+                fail = home.root.join("fail").display(),
+                answer = home.root.join("answer.json").display(),
+            ),
+        );
+        fs::write(
+            home.code().join("bin/lib/discord-channels"),
+            "coordinator=1\nassistant=1570965039278596199\n",
+        )
+        .expect("the channels");
+        home.rules(&json!([]));
+        home
+    }
+
+    fn stub(&self, path: &Path, script: &str) {
+        fs::write(path, script).expect("the stub");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("its mode");
+    }
+
+    fn code(&self) -> PathBuf {
+        self.root.join("code")
+    }
+
+    fn records(&self) -> PathBuf {
+        self.root.join("records")
+    }
+
+    fn runs(&self) -> usize {
+        fs::read_to_string(self.root.join("runs"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+
+    fn rules(&self, candidates: &Value) {
+        fs::write(self.root.join("answer.json"), candidates.to_string()).expect("the answer");
+    }
+
+    fn fail(&self, said: &str) {
+        fs::write(self.root.join("fail"), said).expect("the failure");
+    }
+
+    fn mend(&self) {
+        fs::remove_file(self.root.join("fail")).expect("the failure goes");
+    }
+
+    fn events(&self) -> Vec<Value> {
+        fs::read_to_string(self.records().join("ledger.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| {
+                let mut event: Value = serde_json::from_str(line).expect("a ledger line");
+                if let Some(fields) = event.as_object_mut() {
+                    for noise in ["ts", "v", "prev", "writer", "machine"] {
+                        fields.remove(noise);
+                    }
+                }
+                event
+            })
+            .filter(|event| event["event"] != "ran")
+            .collect()
+    }
+
+    fn serve(&self, inbox: bool) -> Child {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
+        command
+            .args([
+                "serve",
+                "--idle-exit",
+                "60",
+                "--no-heartbeat",
+                "--no-lease-watch",
+            ])
+            .args(if inbox { &[][..] } else { &["--no-inbox"][..] })
+            .arg("--code")
+            .arg(self.code())
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("TEAM_HOME", self.records())
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.root.join("bin").display(),
+                    std::env::var("PATH").expect("the tests' PATH")
+                ),
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command.spawn().expect("teamd serve starts")
+    }
+
+    fn connect(&self, service: &mut Child) -> Client {
+        let started = Instant::now();
+        loop {
+            match Client::connect(&self.runtime.join("agent-team"), &self.records()) {
+                Ok(client) => return client,
+                Err(error) => {
+                    assert!(
+                        service.try_wait().expect("the service's state").is_none(),
+                        "teamd serve ended before answering"
+                    );
+                    assert!(
+                        started.elapsed() < START_WAIT,
+                        "teamd serve did not answer: {error}"
+                    );
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+
+    fn waiting(&self) -> String {
+        fs::read_to_string(self.records().join("waiting.md")).unwrap_or_default()
+    }
+}
+
+fn stop(service: &mut Child) {
+    let _ignored = service.kill();
+    let _ignored = service.wait();
+}
+
+fn ran(client: &Client) {
+    client
+        .append(&AppendRequest {
+            writer: "team-run-approved".to_owned(),
+            event: serde_json::from_str(RAN).expect("a JSON event"),
+            wait_seconds: Some(5),
+            key: None,
+        })
+        .expect("the append");
+}
+
+fn interview() -> Value {
+    json!({"key": "interview T9 9999", "rule": "interview", "item": INTERVIEW, "task": "T9",
+        "text": "T9 Nine: interview under way", "link": "#9999", "since": "2026-12-08T08:00:00Z",
+        "unblocks": {"tasks": 1, "tickets": 2, "prs": 0}, "name": "interview T9 9999"})
+}
+
+fn walk() -> Value {
+    json!({"key": "walk T14 2026-12-08T09:00:00Z", "rule": "walk", "item": WALK, "task": "T14",
+        "text": "T14 Fourteen: walk under way", "link": null, "since": "2026-12-08T09:00:00Z",
+        "unblocks": {"tasks": 1, "tickets": 0, "prs": 0}, "name": "walk T14"})
+}
+
+fn withdrawal() -> Value {
+    json!({"key": "withdrawal T4 2026-12-08T07:00:00Z", "rule": "withdrawal", "item": null,
+        "task": "T4", "text": "Default merge word withdrawn for project proj since",
+        "link": "https://discord.com/channels/1/2/3", "since": "2026-12-08T07:00:00Z",
+        "unblocks": {"tasks": 0, "tickets": 0, "prs": 0}, "name": null})
+}
+
+fn numbers(answer: &InboxAnswer) -> Vec<(u32, String)> {
+    answer
+        .items
+        .iter()
+        .map(|item| (item.number, item.item.clone()))
+        .collect()
+}
+
+#[test]
+fn teamd_opens_numbers_and_closes_the_derived_requests_the_rules_find_and_writes_waiting_md() {
+    let home = Home::new();
+    home.rules(&json!([interview(), withdrawal()]));
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    assert_eq!(home.runs(), 0);
+
+    let answer = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&answer), [(1, INTERVIEW.to_owned())]);
+    assert_eq!(
+        (answer.items[0].line.as_str(), answer.items[0].name.as_str()),
+        (
+            "- **1** T9 Nine: interview under way <#9999> - unblocks 3 (1 task, 2 tickets)",
+            "interview T9 9999"
+        )
+    );
+    assert_eq!(
+        answer.withdrawals[0].line,
+        "-# Default merge word withdrawn for project proj since <https://discord.com/channels/1/2/3>"
+    );
+    assert_eq!(
+        (answer.as_of.as_deref(), answer.failure.as_deref()),
+        (None, None)
+    );
+    let text = format!(
+        "**Waiting on you**\n- **1** T9 Nine: interview under way <#9999> - unblocks 3 (1 task, 2 tickets)\n{}\n-# Default merge word withdrawn for project proj since <https://discord.com/channels/1/2/3>\n",
+        answer.ranking
+    );
+    assert_eq!(answer.text, text);
+    assert_eq!(home.waiting(), text);
+    assert!(!home.records().join("waiting.json").exists());
+    assert_eq!(
+        home.events(),
+        [
+            json!({"task": "team", "event": "item-opened", "item": INTERVIEW, "kind": "request",
+                "owes": "daniel", "waits": "team", "text": "T9 Nine: interview under way <#9999>",
+                "rule": "interview", "key": "interview T9 9999", "since": "2026-12-08T08:00:00Z"}),
+            json!({"task": "team", "event": "item-numbered", "item": INTERVIEW, "number": 1}),
+        ]
+    );
+
+    home.rules(&json!([walk(), interview()]));
+    let unchanged = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&unchanged), [(1, INTERVIEW.to_owned())]);
+    assert_eq!(home.runs(), 1);
+
+    ran(&client);
+    let both = client.list_inbox().expect("the inbox");
+    assert_eq!(
+        numbers(&both),
+        [(2, WALK.to_owned()), (1, INTERVIEW.to_owned())]
+    );
+    assert_eq!(home.runs(), 2);
+
+    home.rules(&json!([walk()]));
+    ran(&client);
+    let settled = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&settled), [(2, WALK.to_owned())]);
+    assert_eq!(
+        home.events()[4..],
+        [json!({"task": "team", "event": "item-closed", "item": INTERVIEW, "reason": "settled"}),]
+    );
+    assert!(
+        home.waiting()
+            .contains("- **2** T14 Fourteen: walk under way - unblocks 1 (1 task)\n")
+    );
+
+    home.rules(&json!([]));
+    ran(&client);
+    let none = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&none), []);
+    assert_eq!(
+        home.waiting(),
+        "**Waiting on you**\nNothing waits on you.\n"
+    );
+    stop(&mut service);
+}
+
+#[test]
+fn a_failing_rules_program_keeps_the_derived_requests_teamd_had_and_says_as_of_when_and_why() {
+    let home = Home::new();
+    home.fail("inbox-rules: the ledger cannot be read\n");
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let never = client.list_inbox().expect("the inbox");
+    assert_eq!(
+        (numbers(&never), never.as_of, never.failure.as_deref()),
+        (
+            Vec::new(),
+            None,
+            Some(
+                "bin/lib/inbox-rules has not answered since teamd started: inbox-rules: the ledger cannot be read"
+            )
+        )
+    );
+    assert_eq!(home.waiting(), "");
+
+    home.mend();
+    home.rules(&json!([interview()]));
+    let first = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&first), [(1, INTERVIEW.to_owned())]);
+    let written = home.waiting();
+
+    home.fail("one line\nthe last line says why\n");
+    home.rules(&json!([]));
+    ran(&client);
+    let kept = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&kept), [(1, INTERVIEW.to_owned())]);
+    assert_eq!(kept.failure.as_deref(), Some("the last line says why"));
+    assert!(kept.as_of.is_some());
+    assert_eq!(home.waiting(), written);
+    assert!(
+        home.events()
+            .iter()
+            .all(|event| event["event"] != "item-closed")
+    );
+
+    let runs = home.runs();
+    client.list_inbox().expect("the inbox");
+    assert_eq!(home.runs(), runs, "no trigger since, so no run");
+    ran(&client);
+    client.list_inbox().expect("the inbox");
+    assert_eq!(home.runs(), runs + 1, "the next trigger runs it again");
+
+    home.mend();
+    ran(&client);
+    let mended = client.list_inbox().expect("the inbox");
+    assert_eq!((numbers(&mended), mended.failure), (Vec::new(), None));
+    assert_eq!(
+        home.events().last(),
+        Some(
+            &json!({"task": "team", "event": "item-closed", "item": INTERVIEW, "reason": "settled"})
+        )
+    );
+    stop(&mut service);
+}
+
+#[test]
+fn a_service_keeping_the_inbox_runs_the_rules_at_its_start_with_no_request() {
+    let home = Home::new();
+    home.rules(&json!([interview()]));
+    let mut service = home.serve(true);
+    home.connect(&mut service);
+    let started = Instant::now();
+    while home.events().len() < 2 || !home.waiting().contains("- **1** T9 Nine") {
+        assert!(started.elapsed() < START_WAIT, "{:?}", home.events());
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        home.events()[1],
+        json!({"task": "team", "event": "item-numbered", "item": INTERVIEW, "number": 1})
+    );
+    stop(&mut service);
+}
+
+#[test]
+fn adopt_numbers_once_from_a_left_waiting_json_keeps_its_post_and_deletes_it() {
+    let home = Home::new();
+    home.rules(&json!([walk(), interview()]));
+    fs::write(
+        home.records().join("waiting.json"),
+        json!({"schema": "team-waiting/1",
+            "items": [{"n": 4, "key": "interview T9 9999", "line": "- **4** T9 Nine"},
+                {"n": 1, "key": "ask T3 gone 2026-12-07T10:00:00Z", "line": "- **1** T3 gone"}],
+            "posted": {"at": "2026-12-08T09:30:00Z", "channel": "1570965039278596199",
+                "messages": [POSTED],
+                "items": [{"n": 4, "key": "interview T9 9999", "line": "- **4** T9 Nine"},
+                    {"n": 1, "key": "ask T3 gone 2026-12-07T10:00:00Z", "line": "- **1** T3 gone"}]}})
+        .to_string(),
+    )
+    .expect("the left waiting.json");
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let adopted = client.adopt_inbox().expect("the adoption");
+    assert!(adopted.found);
+    assert_eq!(
+        adopted
+            .adopted
+            .iter()
+            .map(|number| (number.number, number.item.as_str()))
+            .collect::<Vec<_>>(),
+        [(4, INTERVIEW)]
+    );
+    let inbox = adopted.inbox.expect("the inbox");
+    assert_eq!(
+        numbers(&inbox),
+        [(2, WALK.to_owned()), (4, INTERVIEW.to_owned())]
+    );
+    assert!(!home.records().join("waiting.json").exists());
+    let events = home.events();
+    assert_eq!(
+        events[0],
+        json!({"task": "team", "event": "inbox-posted", "place": "assistant",
+            "messages": [{"door": "discord", "id": POSTED}],
+            "items": [{"number": 4, "item": INTERVIEW, "line": "- **4** T9 Nine"},
+                {"number": 1, "line": "- **1** T3 gone"}],
+            "note": "from waiting.json, posted 2026-12-08T09:30:00Z"})
+    );
+    assert_eq!(
+        events[3..],
+        [
+            json!({"task": "team", "event": "item-numbered", "item": WALK, "number": 2}),
+            json!({"task": "team", "event": "item-numbered", "item": INTERVIEW, "number": 4}),
+        ]
+    );
+    let posted = inbox.posted.expect("the post");
+    assert_eq!(
+        (posted.place.as_str(), posted.items.len()),
+        ("assistant", 2)
+    );
+
+    let again = client.adopt_inbox().expect("a rerun");
+    assert_eq!(
+        (again.found, again.adopted.len(), again.inbox),
+        (false, 0, None)
+    );
+    assert_eq!(home.events().len(), events.len());
+    stop(&mut service);
+}
+
+#[test]
+fn adopt_keeps_a_waiting_json_it_cannot_read_or_whose_rules_fail() {
+    let home = Home::new();
+    let left = home.records().join("waiting.json");
+    fs::write(
+        &left,
+        json!({"schema": "team-waiting/0", "items": []}).to_string(),
+    )
+    .expect("the left waiting.json");
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let error = client.adopt_inbox().expect_err("refused");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (
+            Class::Refused,
+            "waiting.json cannot be read: its schema is not team-waiting/1".to_owned()
+        )
+    );
+    fs::write(
+        &left,
+        json!({"schema": "team-waiting/1", "items": []}).to_string(),
+    )
+    .expect("the left waiting.json");
+    home.fail("inbox-rules: no ledger\n");
+    let error = client.adopt_inbox().expect_err("refused");
+    assert_eq!(
+        error.to_string(),
+        "waiting.json is kept, since bin/lib/inbox-rules failed: inbox-rules: no ledger"
+    );
+    assert!(left.exists());
+    assert_eq!(home.events(), Vec::<Value>::new());
+    stop(&mut service);
+}
+
+#[test]
+fn the_kinds_that_trigger_the_rules_are_read_from_their_header_and_a_header_naming_none_names_none()
+{
+    let header =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib/inbox-rules"))
+            .expect("the rules");
+    let kinds = teamd::inbox::triggers(&header).expect("its kinds");
+    assert_eq!(
+        (
+            kinds.first().map(String::as_str),
+            kinds.last().map(String::as_str)
+        ),
+        (Some("asked"), Some("walk-message"))
+    );
+    assert!(kinds.len() > 30, "{kinds:?}");
+    assert!(
+        !kinds
+            .iter()
+            .any(|kind| kind.starts_with("item-") || kind == "inbox-posted")
+    );
+    assert_eq!(teamd::inbox::triggers("#!/bin/sh\n# Triggers:\n#\n"), None);
+    assert_eq!(teamd::inbox::triggers("#!/bin/sh\n# Usage: x\n"), None);
+}

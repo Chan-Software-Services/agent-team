@@ -103,6 +103,7 @@ pub struct Inbox {
     numbers: HashMap<ItemId, Numbered>,
     derived: HashMap<ItemId, ItemId>,
     posted: Option<Posted>,
+    seen: HashMap<String, u64>,
 }
 
 impl Inbox {
@@ -134,6 +135,19 @@ impl Inbox {
                 items: posted.items.clone(),
             });
         }
+    }
+
+    pub fn saw(&mut self, kind: &str, line: u64) {
+        if let Some(seen) = self.seen.get_mut(kind) {
+            *seen = line;
+        } else {
+            self.seen.insert(kind.to_owned(), line);
+        }
+    }
+
+    #[must_use]
+    pub fn seen(&self) -> &HashMap<String, u64> {
+        &self.seen
     }
 
     #[must_use]

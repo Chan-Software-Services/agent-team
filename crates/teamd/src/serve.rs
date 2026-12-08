@@ -32,6 +32,7 @@ use tracing_subscriber::{Layer, fmt};
 
 use teamd::api::{self, Activity, Found, Identity, Job, Shared, SharedPlatform, Snapshot};
 use teamd::doors::Doors;
+use teamd::inbox::{self, Keeper};
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
@@ -56,6 +57,7 @@ pub struct Serving {
     pub heartbeat: bool,
     pub code: PathBuf,
     pub lease_watch: bool,
+    pub inbox: bool,
 }
 
 pub fn run(platform: Box<dyn Platform + Send + Sync>, serving: Serving) -> Result<(), Error> {
@@ -170,6 +172,7 @@ async fn listen(
         doors,
         keep_alive: stream::KEEP_ALIVE,
         rechecks,
+        inbox: Keeper::new(&serving.code),
     });
     let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(
@@ -184,6 +187,9 @@ async fn listen(
             stopping.clone(),
         ))
     });
+    let keeping = serving
+        .inbox
+        .then(|| tokio::spawn(teamd::inbox::keep(Arc::clone(&shared), stopping.clone())));
     let rechecking = tokio::spawn(teamd::words::rechecking(
         Arc::clone(&shared),
         wanted,
@@ -224,6 +230,7 @@ async fn listen(
                     if ticked.beat {
                         watchdog.alive();
                         shared.rechecks.want(Recheck::Deferred);
+                        shared.inbox.beat();
                     }
                 }
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
@@ -244,6 +251,11 @@ async fn listen(
     stop.send_replace(true);
     if let Err(error) = rechecking.await {
         tracing::warn!("the re-check of Daniel's words ended badly: {error}");
+    }
+    if let Some(keeping) = keeping
+        && let Err(error) = keeping.await
+    {
+        tracing::warn!("the inbox's keeping ended badly: {error}");
     }
     if let Err(error) = notifying.await {
         tracing::warn!("the notices to the coordinator ended badly: {error}");
@@ -399,6 +411,15 @@ fn write(
                     .map(|replay| replay.conversations.of(&task).cloned());
                 if reply.send(answer).is_err() {
                     tracing::info!("a read of {task}'s conversations answered no one");
+                }
+            }
+            Job::Inbox(planning, reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|_| ())
+                    .and_then(|()| inbox::planned(platform.as_ref(), &mut writer, planning));
+                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a run of the inbox answered no one");
                 }
             }
             Job::Stop => break,

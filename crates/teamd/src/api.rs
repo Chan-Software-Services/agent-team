@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -73,6 +74,10 @@ pub enum Job {
         task: String,
         reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
     },
+    Inbox(
+        inbox::Planning,
+        oneshot::Sender<Result<inbox::Planned, Error>>,
+    ),
     Stop,
 }
 
@@ -92,6 +97,7 @@ pub struct Snapshot {
     pub sessions: Vec<TaskSession>,
     pub known: Vec<TaskSession>,
     pub effects: Effects,
+    pub kinds: HashMap<String, u64>,
 }
 
 impl Snapshot {
@@ -111,6 +117,7 @@ impl Snapshot {
             sessions: replay.sessions.standing().cloned().collect(),
             known: replay.sessions.all().to_vec(),
             effects: replay.effects.clone(),
+            kinds: replay.inbox.seen().clone(),
         }
     }
 }
@@ -139,6 +146,7 @@ pub struct Shared {
     pub doors: Doors,
     pub keep_alive: Duration,
     pub rechecks: Rechecks,
+    pub inbox: inbox::Keeper,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;

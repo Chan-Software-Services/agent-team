@@ -119,12 +119,15 @@ impl Home {
 
     fn spawn(&self, environment: &[(&str, &str)]) -> Service {
         Service(
-            self.command(&["serve", "--idle-exit", SAFETY_IDLE], environment)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("teamd serve starts"),
+            self.command(
+                &["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE],
+                environment,
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("teamd serve starts"),
         )
     }
 

@@ -137,7 +137,7 @@ impl Home {
     }
 
     fn serving(&self, idle_exit: &str) -> Command {
-        let mut command = self.command(&["serve", "--idle-exit", idle_exit]);
+        let mut command = self.command(&["serve", "--no-inbox", "--idle-exit", idle_exit]);
         command.stdin(Stdio::null());
         command
     }
@@ -583,7 +583,13 @@ fn no_heartbeat_runs_no_heartbeat_even_when_heartbeat_enabled_says_to() {
     fs::create_dir_all(home.state()).expect("the state directory");
     fs::write(home.state().join("heartbeat-enabled"), "").expect("the flag");
     let mut service = home
-        .command(&["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"])
+        .command(&[
+            "serve",
+            "--no-inbox",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+        ])
         .stdin(Stdio::null())
         .spawn()
         .expect("teamd serve starts");
@@ -658,7 +664,13 @@ fn serves_lease_watch_reads_origin_at_once_writing_an_unreachable_probe() {
     unreachable_origin(&home);
     let mut service = watched(
         &home,
-        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+        &[
+            "serve",
+            "--no-inbox",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+        ],
     );
     let _client = home.connect(&mut service);
     let probe = home.state().join(PROBE);
@@ -684,6 +696,7 @@ fn no_lease_watch_reads_no_origin_and_writes_no_probe() {
         &home,
         &[
             "serve",
+            "--no-inbox",
             "--idle-exit",
             SAFETY_IDLE,
             "--no-heartbeat",
@@ -827,7 +840,13 @@ fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_n
     assert!(!home.state().join(PROBE).exists());
     let mut service = watched(
         &home,
-        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+        &[
+            "serve",
+            "--no-inbox",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+        ],
     );
     let client = home.connect(&mut service);
     let probe = home.state().join(PROBE);
@@ -1311,7 +1330,7 @@ fn sessions_answers_each_standing_session_and_the_named_two_from_one_list_in_ten
     ]);
     let bin = home.stub_claude(&list);
     let mut service = home
-        .command(&["serve", "--idle-exit", SAFETY_IDLE])
+        .command(&["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE])
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .stdin(Stdio::null())
         .spawn()
@@ -1456,7 +1475,7 @@ fn assert_no_report_file(home: &Home, worktrees: &[&Path]) {
 }
 
 fn serve_with(home: &Home, bin: &Path) -> Child {
-    home.command(&["serve", "--idle-exit", SAFETY_IDLE])
+    home.command(&["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE])
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .stdin(Stdio::null())
         .spawn()
@@ -2975,6 +2994,7 @@ fn serve_holding(home: &Home) -> Child {
     let bin = home.stub_claude(&json!([]));
     let mut command = home.command(&[
         "serve",
+        "--no-inbox",
         "--idle-exit",
         SAFETY_IDLE,
         "--no-heartbeat",

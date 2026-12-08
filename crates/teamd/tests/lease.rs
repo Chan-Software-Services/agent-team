@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -344,6 +344,7 @@ fn serve(
             sessions: Vec::new(),
             known: Vec::new(),
             effects: Effects::default(),
+            kinds: HashMap::new(),
         }));
         let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
             last_run: None,
@@ -372,6 +373,7 @@ fn serve(
             doors: Doors::new().expect("the doors"),
             keep_alive: KEEP_ALIVE,
             rechecks,
+            inbox: teamd::inbox::Keeper::new(home),
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {
@@ -411,6 +413,9 @@ fn serve(
                     }
                     Job::Owed(reply) => {
                         let _ignored = reply.send(Err(unserved("a notice")));
+                    }
+                    Job::Inbox(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("the inbox")));
                     }
                 }
             }

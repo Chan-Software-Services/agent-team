@@ -1,15 +1,551 @@
+use std::collections::HashMap;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
-use team_api::wire::{AdoptInboxAnswer, InboxAnswer};
-use team_model::authority::Verb;
-use team_model::error::Error;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use team_api::wire::{
+    AdoptInboxAnswer, AdoptedNumber, InboxAnswer, InboxItem, InboxLine, InboxPost, InboxShownItem,
+    Unblocks,
+};
+use team_core::items::inbox::{self, Adoption, Candidate, Plan, Posted};
+use team_core::writer::{Batch, Writer};
+use team_model::canonical::RepoMoves;
+use team_model::error::{Error, Reason};
+use team_model::ids::Ts;
+use team_platform::Platform;
+use tokio::sync::{Mutex, Notify, oneshot, watch};
+use tokio::time::Instant;
 
-use crate::api::{Shared, not_built};
+use crate::api::{Job, Shared, Snapshot};
+use crate::posts::{self, APPEND_WAIT, WRITER};
 
-pub async fn list(_shared: Arc<Shared>) -> Result<InboxAnswer, Error> {
-    Err(not_built(Verb::ListInbox))
+pub const RULES: &str = "bin/lib/inbox-rules";
+pub const RULES_LIMIT: Duration = Duration::from_secs(60);
+pub const SPACING: Duration = Duration::from_secs(30);
+pub const WAITING: &str = "waiting.md";
+pub const LEFT: &str = "waiting.json";
+const CHANNELS: &str = "bin/lib/discord-channels";
+const ASSISTANT_OVERRIDE: &str = "TEAM_ASSISTANT_CHANNEL";
+const SCHEMA: &str = "team-waiting/1";
+
+pub struct Keeper {
+    triggers: Option<Vec<String>>,
+    kept: Mutex<Kept>,
+    beat: Notify,
 }
 
-pub async fn adopt(_shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
-    Err(not_built(Verb::AdoptInbox))
+#[derive(Default)]
+struct Kept {
+    answer: Option<Answered>,
+    failure: Option<String>,
+    handled: u64,
+    written: Option<String>,
+}
+
+struct Answered {
+    at: String,
+    candidates: Vec<Candidate>,
+}
+
+impl Keeper {
+    #[must_use]
+    pub fn new(code: &Path) -> Keeper {
+        let rules = code.join(RULES);
+        let triggers = match fs::read_to_string(&rules) {
+            Ok(header) => {
+                let triggers = triggers(&header);
+                if triggers.is_none() {
+                    tracing::warn!(
+                        "{} names no kinds that trigger it, so every append does",
+                        rules.display()
+                    );
+                }
+                triggers
+            }
+            Err(error) => {
+                tracing::warn!(
+                    "{} cannot be read ({error}), so every append triggers the inbox's rules",
+                    rules.display()
+                );
+                None
+            }
+        };
+        Keeper {
+            triggers,
+            kept: Mutex::new(Kept::default()),
+            beat: Notify::new(),
+        }
+    }
+
+    pub fn beat(&self) {
+        self.beat.notify_one();
+    }
+
+    fn mark(&self, snapshot: &Snapshot) -> u64 {
+        match &self.triggers {
+            Some(kinds) => kinds
+                .iter()
+                .filter_map(|kind| snapshot.kinds.get(kind))
+                .max()
+                .copied()
+                .unwrap_or(0),
+            None => snapshot.lines,
+        }
+    }
+}
+
+#[must_use]
+pub fn triggers(header: &str) -> Option<Vec<String>> {
+    let mut lines = header
+        .lines()
+        .skip_while(|line| line.trim_end() != "# Triggers:");
+    lines.next()?;
+    let kinds: Vec<String> = lines
+        .map_while(|line| line.strip_prefix("#   "))
+        .flat_map(str::split_whitespace)
+        .map(str::to_owned)
+        .collect();
+    (!kinds.is_empty()).then_some(kinds)
+}
+
+#[derive(Debug)]
+pub struct Planning {
+    candidates: Option<Vec<Candidate>>,
+    adoption: Option<Adoption>,
+    first: Vec<Value>,
+}
+
+#[derive(Debug)]
+pub struct Planned {
+    plan: Plan,
+    posted: Option<Posted>,
+    refused: Option<String>,
+}
+
+pub fn planned(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    planning: Planning,
+) -> Result<Planned, Error> {
+    let replay = writer.replay();
+    let Some(candidates) = planning.candidates else {
+        return Ok(Planned {
+            plan: Plan::default(),
+            posted: replay.inbox.posted().cloned(),
+            refused: None,
+        });
+    };
+    let at = Ts::at(SystemTime::now());
+    let plan = inbox::plan(
+        &candidates,
+        &replay.items,
+        &replay.inbox,
+        &at,
+        planning.adoption.as_ref(),
+    );
+    let events: Vec<String> = planning
+        .first
+        .iter()
+        .chain(&plan.events)
+        .map(Value::to_string)
+        .collect();
+    let mut refused = None;
+    if !events.is_empty() {
+        let batch = Batch {
+            writer: WRITER.to_owned(),
+            events,
+            wait: Some(APPEND_WAIT),
+            key: None,
+        };
+        if let Err(error) = writer.append_all_unless_gone(platform, &batch, &|| false) {
+            refused = Some(error.to_string());
+        }
+    }
+    Ok(Planned {
+        plan,
+        posted: writer.replay().inbox.posted().cloned(),
+        refused,
+    })
+}
+
+pub async fn keep(shared: Arc<Shared>, mut stopping: watch::Receiver<bool>) {
+    let mut appended = shared.snapshot.clone();
+    let mut forced = true;
+    let mut last: Option<Instant> = None;
+    loop {
+        if *stopping.borrow() {
+            break;
+        }
+        let due = forced || {
+            let kept = shared.inbox.kept.lock().await;
+            kept.answer.is_none() || mark(&shared) > kept.handled
+        };
+        if due {
+            let wait = last.map_or(Duration::ZERO, |at| SPACING.saturating_sub(at.elapsed()));
+            if !forced && !wait.is_zero() {
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = shared.inbox.beat.notified() => {}
+                    _ = stopping.changed() => break,
+                }
+            }
+            if let Err(error) = refreshed(&shared, forced).await {
+                tracing::warn!("the inbox could not be kept: {error}");
+            }
+            last = Some(Instant::now());
+            forced = false;
+        }
+        tokio::select! {
+            changed = appended.changed() => if changed.is_err() { break },
+            () = shared.inbox.beat.notified() => forced = true,
+            _ = stopping.changed() => break,
+        }
+    }
+}
+
+pub async fn list(shared: Arc<Shared>) -> Result<InboxAnswer, Error> {
+    refreshed(&shared, false).await
+}
+
+async fn refreshed(shared: &Arc<Shared>, force: bool) -> Result<InboxAnswer, Error> {
+    let mut kept = shared.inbox.kept.lock().await;
+    run_rules(shared, &mut kept, force).await;
+    let planned = plan(shared, &kept, None, Vec::new()).await?;
+    Ok(answer(shared, &mut kept, planned))
+}
+
+pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
+    let path = shared.platform.team_home()?.join(LEFT);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Ok(AdoptInboxAnswer {
+                found: false,
+                adopted: Vec::new(),
+                inbox: None,
+            });
+        }
+        Err(error) => return Err(refused(format!("{LEFT} cannot be read: {error}"))),
+    };
+    let left = left(&bytes)?;
+    let mut kept = shared.inbox.kept.lock().await;
+    run_rules(&shared, &mut kept, true).await;
+    if let Some(why) = &kept.failure {
+        return Err(refused(format!(
+            "{LEFT} is kept, since {RULES} failed: {why}"
+        )));
+    }
+    let candidates = kept
+        .answer
+        .as_ref()
+        .map_or(&[][..], |answered| answered.candidates.as_slice());
+    let first = left
+        .posted
+        .as_ref()
+        .map(|posted| posted_line(posted, candidates, &assistant_channel(&shared.code)))
+        .into_iter()
+        .collect();
+    let planned = plan(&shared, &kept, Some(left.adoption), first).await?;
+    if let Some(why) = &planned.refused {
+        return Err(refused(format!(
+            "{LEFT} is kept, since its numbers could not be logged: {why}"
+        )));
+    }
+    fs::remove_file(&path).map_err(|error| {
+        refused(format!(
+            "the numbers of {LEFT} are logged, but it could not be deleted: {error}"
+        ))
+    })?;
+    let adopted = planned
+        .plan
+        .adopted
+        .iter()
+        .map(|listed| AdoptedNumber {
+            number: listed.number,
+            item: listed.item.as_str().to_owned(),
+        })
+        .collect();
+    let inbox = answer(&shared, &mut kept, planned);
+    Ok(AdoptInboxAnswer {
+        found: true,
+        adopted,
+        inbox: Some(inbox),
+    })
+}
+
+fn mark(shared: &Shared) -> u64 {
+    let snapshot = Arc::clone(&shared.snapshot.borrow());
+    shared.inbox.mark(&snapshot)
+}
+
+async fn run_rules(shared: &Arc<Shared>, kept: &mut Kept, force: bool) {
+    let mark = mark(shared);
+    if !force && kept.answer.is_some() && mark <= kept.handled {
+        return;
+    }
+    kept.handled = mark;
+    match rules(shared).await {
+        Ok(candidates) => {
+            kept.answer = Some(Answered {
+                at: posts::now(),
+                candidates,
+            });
+            kept.failure = None;
+        }
+        Err(why) => {
+            tracing::warn!("the inbox keeps the derived items it had, since {RULES} failed: {why}");
+            kept.failure = Some(why);
+        }
+    }
+}
+
+async fn rules(shared: &Arc<Shared>) -> Result<Vec<Candidate>, String> {
+    let ran = posts::bounded(shared, RULES, Vec::new(), (RULES.to_owned(), RULES_LIMIT)).await;
+    match ran {
+        Ok(Ok(stdout)) => inbox::candidates(&stdout),
+        Ok(Err(said)) => Err(said
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or(&said)
+            .to_owned()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+async fn plan(
+    shared: &Shared,
+    kept: &Kept,
+    adoption: Option<Adoption>,
+    first: Vec<Value>,
+) -> Result<Planned, Error> {
+    let planning = Planning {
+        candidates: kept
+            .answer
+            .as_ref()
+            .map(|answered| answered.candidates.clone()),
+        adoption,
+        first,
+    };
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    shared
+        .jobs
+        .send(Job::Inbox(planning, reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
+}
+
+fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
+    let Planned {
+        plan,
+        posted,
+        refused,
+    } = planned;
+    for warning in &plan.warnings {
+        tracing::warn!("the inbox leaves an item out: {warning}");
+    }
+    let text = inbox::text(&plan.listed, &[], &plan.withdrawals);
+    if kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
+        match shared.platform.team_home() {
+            Ok(home) => match shared
+                .platform
+                .replace_atomically(&home.join(WAITING), text.as_bytes())
+            {
+                Ok(()) => kept.written = Some(text.clone()),
+                Err(error) => tracing::warn!("{WAITING} could not be written: {error}"),
+            },
+            Err(error) => tracing::warn!("{WAITING} could not be written: {error}"),
+        }
+    }
+    let (as_of, failure) = match (&kept.failure, &kept.answer) {
+        (Some(why), Some(answered)) => (Some(answered.at.clone()), Some(why.clone())),
+        (Some(why), None) => (
+            None,
+            Some(format!(
+                "{RULES} has not answered since teamd started: {why}"
+            )),
+        ),
+        (None, _) => (
+            None,
+            refused.map(|why| format!("the inbox's changes could not be logged: {why}")),
+        ),
+    };
+    InboxAnswer {
+        items: plan
+            .listed
+            .iter()
+            .map(|listed| {
+                let candidate = &listed.candidate;
+                InboxItem {
+                    number: listed.number,
+                    item: listed.item.as_str().to_owned(),
+                    key: candidate.key.clone(),
+                    rule: candidate.rule.clone(),
+                    task: candidate.task.clone(),
+                    text: candidate.text.clone(),
+                    link: candidate.link.clone(),
+                    since: candidate.since.clone(),
+                    unblocks: Unblocks {
+                        tasks: candidate.unblocks.tasks,
+                        tickets: candidate.unblocks.tickets,
+                        prs: candidate.unblocks.prs,
+                    },
+                    name: candidate
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| candidate.key.clone()),
+                    line: inbox::line(listed),
+                }
+            })
+            .collect(),
+        owes: Vec::new(),
+        withdrawals: plan
+            .withdrawals
+            .iter()
+            .map(|candidate| InboxLine {
+                task: candidate.task.clone(),
+                line: inbox::withdrawal_line(candidate),
+            })
+            .collect(),
+        ranking: inbox::RANKING.to_owned(),
+        text,
+        as_of,
+        failure,
+        posted: posted.map(|posted| InboxPost {
+            at: posted.at.as_str().to_owned(),
+            place: posted.place,
+            items: posted
+                .items
+                .iter()
+                .map(|shown| InboxShownItem {
+                    number: shown.number,
+                    item: shown.item.as_ref().map(|item| item.as_str().to_owned()),
+                    line: shown.line.clone(),
+                })
+                .collect(),
+        }),
+    }
+}
+
+#[derive(Deserialize)]
+struct LeftFile {
+    schema: Option<String>,
+    #[serde(default)]
+    items: Vec<LeftItem>,
+    posted: Option<LeftPosted>,
+}
+
+#[derive(Deserialize)]
+struct LeftItem {
+    n: u32,
+    key: String,
+    #[serde(default)]
+    line: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LeftPosted {
+    at: Option<String>,
+    channel: Option<Value>,
+    #[serde(default)]
+    messages: Vec<Value>,
+    #[serde(default)]
+    items: Vec<LeftItem>,
+}
+
+struct Left {
+    adoption: Adoption,
+    posted: Option<LeftPosted>,
+}
+
+fn left(bytes: &[u8]) -> Result<Left, Error> {
+    let file: LeftFile = serde_json::from_slice(bytes)
+        .map_err(|error| refused(format!("{LEFT} cannot be read: {error}")))?;
+    if file.schema.as_deref() != Some(SCHEMA) {
+        return Err(refused(format!(
+            "{LEFT} cannot be read: its schema is not {SCHEMA}"
+        )));
+    }
+    let moves = RepoMoves::embedded();
+    let numbers: HashMap<String, u32> = file
+        .items
+        .iter()
+        .map(|item| (moves.canonical_text(&item.key), item.n))
+        .collect();
+    let shown = file
+        .posted
+        .iter()
+        .flat_map(|posted| posted.items.iter().map(|item| item.n))
+        .collect();
+    let posted = file.posted.map(|mut posted| {
+        for item in &mut posted.items {
+            item.key = moves.canonical_text(&item.key);
+        }
+        posted
+    });
+    Ok(Left {
+        adoption: Adoption { numbers, shown },
+        posted,
+    })
+}
+
+fn posted_line(posted: &LeftPosted, candidates: &[Candidate], assistant: &Option<String>) -> Value {
+    let channel = posted.channel.as_ref().map(id_text);
+    let place = if channel.is_some() && channel == *assistant {
+        "assistant"
+    } else {
+        "coordinator"
+    };
+    let messages: Vec<Value> = posted
+        .messages
+        .iter()
+        .map(|message| json!({"door": "discord", "id": id_text(message)}))
+        .collect();
+    let items: Vec<Value> = posted
+        .items
+        .iter()
+        .map(|shown| {
+            let item = candidates
+                .iter()
+                .find(|candidate| candidate.key == shown.key)
+                .and_then(|candidate| candidate.item.clone());
+            let mut line =
+                json!({"number": shown.n, "line": shown.line.clone().unwrap_or_default()});
+            if let (Some(item), Some(fields)) = (item, line.as_object_mut()) {
+                fields.insert("item".to_owned(), Value::String(item));
+            }
+            line
+        })
+        .collect();
+    json!({
+        "ts": Ts::at(SystemTime::now()).as_str(), "task": "team", "event": "inbox-posted",
+        "place": place, "messages": messages, "items": items,
+        "note": format!("from {LEFT}, posted {}", posted.at.as_deref().unwrap_or("at a time it did not keep"))
+    })
+}
+
+fn id_text(id: &Value) -> String {
+    id.as_str().map_or_else(|| id.to_string(), str::to_owned)
+}
+
+fn assistant_channel(code: &Path) -> Option<String> {
+    if let Some(channel) = std::env::var_os(ASSISTANT_OVERRIDE) {
+        return Some(channel.to_string_lossy().into_owned()).filter(|channel| !channel.is_empty());
+    }
+    fs::read_to_string(code.join(CHANNELS))
+        .ok()?
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("assistant="))
+        .map(str::to_owned)
+        .filter(|channel| !channel.is_empty())
+}
+
+fn refused(why: String) -> Error {
+    Error::refused(Reason::InboxRefused(why))
 }

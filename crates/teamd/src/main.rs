@@ -68,6 +68,11 @@ enum Group {
             help = "Run no lease watch, so origin is read only by a lease verb"
         )]
         no_lease_watch: bool,
+        #[arg(
+            long,
+            help = "Run the inbox's rules only when a client asks for the inbox, never on an append or a heartbeat"
+        )]
+        no_inbox: bool,
     },
     #[command(subcommand, about = "Install, run and read the teamd service")]
     Service(ServiceCommand),
@@ -386,6 +391,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
             no_heartbeat,
             code,
             no_lease_watch,
+            no_inbox,
         } => serve::run(
             platform(os)?,
             serve::Serving {
@@ -393,6 +399,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
                 heartbeat: !no_heartbeat,
                 code: code.unwrap_or_else(service::code_dir),
                 lease_watch: !no_lease_watch,
+                inbox: !no_inbox,
             },
         ),
         Group::Service(command) => run_service(command, platform(os)?.as_ref(), streams),
@@ -621,6 +628,7 @@ mod tests {
                 &["teamd", "serve", "--idle-exit", "10"],
                 &["teamd", "serve", "--no-heartbeat"],
                 &["teamd", "serve", "--no-lease-watch"],
+                &["teamd", "serve", "--no-inbox"],
                 &["teamd", "service", "ensure"],
                 &["teamd", "service", "status", "--json"],
                 &["teamd", "door", "token", "--door", "discord"],

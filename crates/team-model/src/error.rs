@@ -353,6 +353,7 @@ pub enum Reason {
     AskNotLogged(String),
     AnswerRefused(String),
     WordRefused(String),
+    InboxRefused(String),
     DoorFailed {
         door: DoorKind,
         what: String,
@@ -540,6 +541,7 @@ impl Reason {
             Reason::AskNotLogged(_) => "ask_not_logged",
             Reason::AnswerRefused(_) => "answer_refused",
             Reason::WordRefused(_) => "word_refused",
+            Reason::InboxRefused(_) => "inbox_refused",
             Reason::DoorFailed { .. } => "door_failed",
             Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
@@ -1129,7 +1131,8 @@ impl fmt::Display for Reason {
             | Reason::AskRefused(why)
             | Reason::AskNotLogged(why)
             | Reason::AnswerRefused(why)
-            | Reason::WordRefused(why) => formatter.write_str(why),
+            | Reason::WordRefused(why)
+            | Reason::InboxRefused(why) => formatter.write_str(why),
             Reason::DoorFailed { door, what, reason } => {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
@@ -2028,6 +2031,12 @@ mod tests {
             (
                 Reason::PostRefused("nothing to post: /t/post is blank".to_owned()),
                 "nothing to post: /t/post is blank",
+            ),
+            (
+                Reason::InboxRefused(
+                    "waiting.json cannot be read: its schema is not team-waiting/1".to_owned(),
+                ),
+                "waiting.json cannot be read: its schema is not team-waiting/1",
             ),
             (
                 Reason::ConversationRefused("T7 has no interview conversation".to_owned()),

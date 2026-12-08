@@ -6,7 +6,7 @@
 )]
 mod fake;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -176,6 +176,7 @@ fn serve_teamd(
             sessions: Vec::new(),
             known: Vec::new(),
             effects: Effects::default(),
+            kinds: HashMap::new(),
         }));
         let (stopping_sender, stopping) = watch::channel(false);
         let ports: PortsFactory = Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")));
@@ -201,6 +202,7 @@ fn serve_teamd(
             doors: Doors::new().expect("the doors"),
             keep_alive: Duration::from_secs(15),
             rechecks: teamd::words::Rechecks::channel().0,
+            inbox: teamd::inbox::Keeper::new(home),
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {
@@ -220,6 +222,9 @@ fn serve_teamd(
                     }
                     Job::Owed(reply) => {
                         let _ignored = reply.send(Err(unserved("a notice")));
+                    }
+                    Job::Inbox(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("the inbox")));
                     }
                 }
             }

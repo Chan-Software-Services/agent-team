@@ -24,7 +24,9 @@
 # seconds for the lock (exit 75 when it is still held). It starts
 # setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
 # --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) --no-lease-watch (so the
-# service reads no origin and writes no probe.json the test did not ask for), and --code
+# service reads no origin and writes no probe.json the test did not ask for), --no-inbox unless
+# TEAMD_TEST_INBOX is set (so the inbox's rules run only when the test asks for the inbox, and
+# append nothing to a ledger the test did not ask for), and --code
 # CODE_CHECKOUT when the test made its own code checkout (so a report's scripts,
 # bin/lib/verdict-facts and the reviewer App files it reads, are the test's, as they were when the
 # service started) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log
@@ -87,8 +89,10 @@ teamd_test_start() {
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
       PATH=$teamd_test_path
+      inbox=(--no-inbox)
+      if [[ -n ${TEAMD_TEST_INBOX:-} ]]; then inbox=(); fi
       exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat --no-lease-watch \
-        ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
+        "${inbox[@]}" ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
     ) </dev/null >>"$log" 2>&1 &
     service=$!
     for ((tick = 0; tick < 100; tick++)); do

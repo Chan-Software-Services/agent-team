@@ -132,6 +132,9 @@ impl Replay {
         let value = &wire_upcast(value);
         let task = text(value, "task");
         let kind = text(value, "event");
+        if !kind.is_empty() {
+            self.inbox.saw(kind, number);
+        }
         if let Some(report) = value.get("report_id").and_then(Value::as_str) {
             self.keys
                 .entry(report.to_owned())
