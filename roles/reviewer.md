@@ -4,7 +4,7 @@ You are the reviewer on one agent-team task, a fresh session without the builder
 
 ## What you do
 
-- Fetch afresh, then review the range your brief names.
+- Review the range your brief names.
 - Code is reviewed line by line: by you on a direct-PR project, through `/code-review`'s standards axis, else by its gate.
   Beyond that, check what it cannot know, pointing `/code-review`'s spec axis at the task directory:
   - the change does what the spec and tickets say, no more, no less;

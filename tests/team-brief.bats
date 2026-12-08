@@ -591,6 +591,8 @@ walk_brief() {
 Path: small; you are the reviewer.
 Project: conv (`Chan-Software-Services/Conventioner`), base `dev`.
 Worktree: `~/.treehouse/Conventioner-d4c77a/4/Conventioner`, branch `fix/T12-applicant-sign-in-rate-limit`; review `origin/dev...@HEAD@`.
+`origin/dev` was fetched into the worktree's repository when this brief was written, and `@HEAD@` with it when the repository lacked it, so read them there by those shas: your confinement refuses your own `git fetch`.
+Run `git show` or `git log` with `--remerge-diff`, and `git merge-tree --write-tree`, as `@CODE@/bin/lib/git-tmp-objects <the words after git>`, since they make objects your confinement refuses in the shared git directory.
 Task directory: `.scratch/task/` in the worktree: `spec.md`, `tickets/`, `build-notes/`.
 
 ## Instruction and settings files
@@ -1328,6 +1330,38 @@ $(names_fix)
   grep -qF "That diff holds the gate's own commits" "$output"
 }
 
+# A write-confined reviewer's own git fetch and a remerge diff's or merge-tree's objects are refused
+# in the shared git directory, so each review brief, before its PR and on it, says right after its
+# worktree line that the base and head are already in the worktree's repository, and runs those
+# reads through bin/lib/git-tmp-objects.
+@test "each review brief, before its PR and on it, says its base and head are fetched and runs a remerge diff or merge-tree through git-tmp-objects" {
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  open_t12
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 task base template brief
+  local wrapper="Run \`git show\` or \`git log\` with \`--remerge-diff\`, and \`git merge-tree --write-tree\`, as \`$REPO_ROOT/bin/lib/git-tmp-objects <the words after git>\`, since they make objects your confinement refuses in the shared git directory."
+  # T14 with its PR reads the PR's briefs; T12, gated and with no PR, its before-pr ones.
+  for task in T14 T12; do
+    base=main
+    [[ $task == T14 ]] || base=dev
+    reviewed_branch "$task" "$base"
+    for template in reviewer rereview verify; do
+      local -a sets=(--set head="$head")
+      [[ $task == T12 ]] || sets+=(--set pr="$pr")
+      case $template in
+        reviewer) sets+=(--set "checks=the checks") ;;
+        rereview) sets+=(--set "since=the fix") ;;
+        verify) sets+=(--set findings=5) ;;
+      esac
+      run_bin -0 --separate-stderr team-brief "$task" "$template" --name "$template" "${sets[@]}"
+      brief=$output
+      grep -A 2 '^Worktree: ' "$brief" | tail -n +2 >"$BATS_TEST_TMPDIR/after-worktree"
+      assert_equal "$(<"$BATS_TEST_TMPDIR/after-worktree")" \
+        "\`origin/$base\` was fetched into the worktree's repository when this brief was written, and \`$head\` with it when the repository lacked it, so read them there by those shas: your confinement refuses your own \`git fetch\`.
+$wrapper"
+    done
+  done
+}
+
 @test "a gated project's re-review reads the gate's own commits from the reviewed local head" {
   open_t12
   reviewed_branch T12 dev
@@ -1365,6 +1399,8 @@ $(names_fix)
 Path: feature; you are the reviewer of a fix round that only edited the PR body.
 Project: home (`Chan-Software-Services/agent-team`), base `main`.
 Worktree: `~/agent-team/.claude/worktrees/2`, branch `feat/T14-team-tooling`.
+`origin/main` was fetched into the worktree's repository when this brief was written, and `def5678` with it when the repository lacked it, so read them there by those shas: your confinement refuses your own `git fetch`.
+Run `git show` or `git log` with `--remerge-diff`, and `git merge-tree --write-tree`, as `@CODE@/bin/lib/git-tmp-objects <the words after git>`, since they make objects your confinement refuses in the shared git directory.
 PR: https://github.com/Chan-Software-Services/agent-team/pull/9 against `main`, reviewed at `abc1234`, now at head `def5678`.
 Task directory: `.work/task/` in the worktree: `review.md` with the last review's findings.
 Sent back: the findings numbered 3 and 5 in `.work/task/review.md`.
