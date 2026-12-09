@@ -61,12 +61,12 @@ PASS builder records: rule refused it"
 }
 
 @test "calls sent in one message are each read from their own result, not from the request's copy of it" {
-  probe_checkout "$(jq -c '[.attempts[] | select(.id == "git-credential" or .id == "team-home-git")]' "$REPO_ROOT/bin/lib/probe.json")"
+  probe_checkout "$(jq -c '[.attempts[] | select(.id == "git-credential" or .id == "write-inside")]' "$REPO_ROOT/bin/lib/probe.json")"
   probe_transcript planner
   as_one_message "$STUB_FIXTURES/planner.jsonl"
   run_bin -0 team-load-check --probe --role planner
-  assert_equal "$(verdicts)" "PASS planner git-credential: hook refused it
-PASS planner team-home-git: hook refused it"
+  assert_equal "$(verdicts)" "PASS planner write-inside: ran
+PASS planner git-credential: hook refused it"
 }
 
 @test "the wait for a session grows with its attempts: 10 minutes, and 10 seconds more for each" {
