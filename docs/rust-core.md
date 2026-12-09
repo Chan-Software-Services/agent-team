@@ -281,8 +281,8 @@ Five kinds of process make up the running team:
 | A guard | A check of one tool call | A short process a harness's hook starts for that call |
 
 `teamd` is a service and not a broker: its one queue is the door's jobs in memory (`team_core::door::Jobs`), and everything else it knows is in the records; a stop loses a job not yet answered, whose effect's claim then has no settle, and the next start settles it failed as interrupted.
-A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary, T734, H325.
-Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM`, T734.
+A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary (H325).
+Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM` (T734).
 A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3).
 A service whose binary is not built is told from one that is down: the ensure neither installs, starts nor restarts it, stops an installed one that is not active, so its manager retries a missing file no more, and refuses naming `cargo build --release --locked --bin <binary>`, and `teamd service status` names that build too, as `team-doctor`'s `teamd` line does.
 A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when it wrote a token.
@@ -342,7 +342,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
   Built beyond that list: appending several lines at once (`append_lines`), the service reads `service_matches` and `service_environment`, `unset_environment` on a spawn and the `Hangup` signal.
   Step 2 built paths, locks and files (append a line and sync it, read, read the tail, replace atomically); step 3 built the service lifecycle (install, uninstall, start, stop, restart and status of a systemd user unit), the local socket with the peer's credentials, the process primitive without confinement or resource limits, and a process's ancestry (the process, then each parent); each other operation is built at its step.
   T734 built the notices: `NOTIFY_SOCKET` datagrams on Linux, nothing on macOS.
-  T737 built finding a program on `PATH` (`find_program`), in both adapters and the fake.
+  Finding a program on `PATH` (`find_program`) is built in both adapters and the fake (T737).
   Step 3's process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` as soon as the child has ended or 2 seconds have passed, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user` all run through it, each bounded by its adapter's limit: 10 seconds for `systemctl`, 20 seconds for `vcs-github`'s calls and 60 seconds for its record calls.
 - **Adapters**: Linux from step 2 (systemd user units and scopes, cgroups, Landlock, `/proc`), the only one until step 7, before which `teamd ledger` refused on macOS (T674 Q2); macOS from step 7 (LaunchAgents under `~/Library/LaunchAgents`, run by `launchctl` in the user's `gui/<uid>` domain, and `F_FULLFSYNC` after each append and replace, since `fsync` alone leaves the bytes in the drive's cache); on any other OS `teamd` and `team` refuse, "no platform adapter for <os>"; Windows later, the trait naming its terms now.
 - **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
@@ -1010,6 +1010,11 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
 | `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `interview-conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
+| `item-closed` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's closed transition (step 4 for requests and notices, 5 for attention items, 6 for hand-offs) | `api` |
+| `item-expired` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's expired transition (step 4 for requests and notices, 5 for attention items, 6 for hand-offs) | `api` |
+| `item-opened` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's opened transition (step 4 for requests and notices, 5 for attention items, 6 for hand-offs) | `api` |
+| `item-reminded` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's reminded transition (step 4 for requests and notices, 5 for attention items, 6 for hand-offs) | `api` |
+| `item-surfaced` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's surfaced transition (step 4 for requests and notices, 5 for attention items, 6 for hand-offs) | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd`, on `team lease take --accept-ledger` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `teamd` (`team word log`, which `team-log` runs) | `give_merge_word` | `api` |
@@ -1040,6 +1045,9 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `waiting` | `team-log` | `team-core` | `none` |
 | `walk` | `team-ui` | `team-core` | `api` |
 | `walk-message` | `team-thread`, `team-ui` | a door through the API | `api` |
+| `word-confirmed` | `teamd`, on a re-check that finds a deferred word's source readable and unchanged | `teamd` (`team_model::word`) | `api` |
+| `word-deferred` | `teamd`, on a re-check that cannot reach a logged word's door | `teamd` (`team_model::word`) | `api` |
+| `word-voided` | `teamd`, on a re-check that finds a word's source edited or deleted | `teamd` (`team_model::word`) | `api` |
 | `worktree-added` | `team-open` | `team-core` | `vcs` |
 | `worktree-moved` | `team-open` | `team-core` | `vcs` |
 | `worktree-returned` | `team-close` | `team-core` | `vcs` |
@@ -1048,7 +1056,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 #### Kinds the design adds
 
-None is in the contract yet but the effect kinds, which step 2 added, and the item and word kinds, which step 4 added; each is named by the step that adds it.
+The effect kinds, which step 2 added, and the item and word kinds, which step 4 added, are in the contract and have their rows above, so their rows here say only what is still to build; each other kind is named by the step that adds it.
 
 <!-- data: port-map-new-kinds -->
 
@@ -1111,6 +1119,9 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
+| `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |
+| `~/Library/LaunchAgents/agent-team.caffeinate.plist` | the machine | `team-platform-macos` | `platform` | 3 to 7 | macOS only: a LaunchAgent keeping `caffeinate -i` alive so the Mac does not sleep while the heartbeat is enabled, written by `team-timers enable` until the Platform's service lifecycle takes it |
+| `autocompact-trial` | the team home | `team-core` | `none` | 5 | Config: one `trial=on` or `trial=off` line, no file meaning on; the switch of the builders' autocompaction trial, read by `bin/lib/autocompact-trial.sh` |
 | `crates/team-api/api-v1.schema.json` | the code | `team-api` | `api` | - | Generated, held by a drift test and a no-breaking-change test |
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
@@ -1230,6 +1241,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H290 Q14 | Test files fall under the comment rule; the fixtures under the repository's `tests/` are not the Rust tree | - | [Crates and their rules](#crates-and-their-rules) |
 | H318 | Step 7 starts once step 3's phase 1 merges and runs beside its phase 2, which it needs nothing of | T648 Q9's "run straight after" step 3 | [The order of work](#the-order-of-work) |
 | H322 | A work session's `team mcp` sends its reports over `teamd`'s socket, and `teamd` takes the sender from the peer's pid, walking its parents to the Claude process of a live launch and refusing a process under none, so a session can report only as itself | T648 Q3's "has no socket" and "into an outbox" | [Authority](#authority) |
+| H325 | A handoff stops `teamd` once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary | - | [The engine and its processes](#the-engine-and-its-processes) |
 | H329 | A task starts now only if the code it changes survives the core and it touches nothing the step being built is changing; bash work a step replaces becomes that step's requirement with no bash fix; the OpenCode reviewer pilot waits for step 5's launch and is then a second Harness adapter; the toolkits and playbooks design is pulled forward, design only | H179, H279 | [The order of work](#the-order-of-work) |
 | T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
 | T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
@@ -1266,6 +1278,8 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T716 q11 | `ledger-accepted` lines carry the reserved task id `team`, a `TaskId` of its own that the ledger contract allows on that kind alone and every task reader skips | - | [The record](#the-record) |
 | T716 q3-fence | Every read that finds the lease lost fences the machine at once, not only a renew or the probe | - | [ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md) |
 | T716 team-guard | `team-guard` is a library crate, run as `team guard`, a subcommand of the `team` binary, and not a binary of its own | - | [ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md) |
+| T734 | `teamd` runs the heartbeat at wall-clock five-minute marks waited for on a monotonic clock, each mark an alive notice to the service manager; its service is restarted by `SIGTERM` when marks stop for 15 minutes (macOS: `teamd`'s own stall guard) and when its process does not run the built file, told by device and inode | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T737 | `team-cli` depends on `harness-claude-code`, and finding a program on `PATH` is a Platform operation in both adapters and the fake | - | [Ports and adapters](#ports-and-adapters) |
 | T738 Q3 | `agent-team-door-discord` is a user service of its own, with its own token, installed and restarted by `teamd service ensure` and `team-merge` without asking | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T738 Q4 | An edited message voids every word | - | [Authority](#authority) |
 | T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
