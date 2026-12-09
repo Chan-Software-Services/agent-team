@@ -124,6 +124,36 @@ status --json <dir>"
   done
 }
 
+@test "a worktree inside an indexed checkout gets an index of its own, and the checkout's is never synced" {
+  project
+  # As CodeGraph 1.6.5 does: status and sync of a directory with no index of its own read the
+  # nearest indexed ancestor's, here the project's parent, while init indexes the directory named.
+  stub_script codegraph <<'EOF'
+dir=${!#}
+case $1 in
+  status)
+    root=$dir
+    [[ -f $dir/.codegraph/codegraph.db ]] || root=${dir%/*}
+    jq -cn --arg root "$root" '{initialized: true, projectPath: $root, pendingChanges: {added: 0, modified: 0, removed: 0},
+      rebuildInProgress: false, index: {reindexRecommended: false, state: "complete"}}' ;;
+  init) [[ -f $STUB_FIXTURES/no-build ]] || : >"$dir/.codegraph/codegraph.db" ;;
+esac
+EOF
+  sync_hook
+  assert_equal "$output$stderr" ""
+  assert_equal "$(calls)" "status --json <dir>
+init <dir>
+status --json <dir>"
+  [[ -f $PROJECT/.codegraph/codegraph.db ]]
+  # An init that leaves the worktree with no index of its own leaves it stale, whatever the
+  # ancestor's index says of itself.
+  rm "$PROJECT/.codegraph/codegraph.db" "$STUB_CALLS/codegraph.log"
+  : >"$STUB_FIXTURES/no-build"
+  sync_hook
+  assert_equal "$stderr" ""
+  assert_equal "$output" "CodeGraph: this worktree's index is stale (it is not built), so its answers may miss or misplace code; check them against the files, or locate code as usual."
+}
+
 @test "while another process rebuilds the index it runs no step, and says the index is stale because of that rebuild" {
   project indexed
   # As 1.6.5 does: status reports the running rebuild, and a second index is refused at its lock.
@@ -302,4 +332,32 @@ status --json <dir>"
   for sub in status init index sync; do
     [[ $help =~ (^|$'\n')[[:space:]]+${sub}[[:space:]] ]] || { echo "codegraph --help lists no $sub" >&2; return 1; }
   done
+}
+
+@test "on the real codegraph a linked worktree inside an indexed checkout gets an index of its own" {
+  # agent-team's pool slots are linked worktrees under the indexed checkout's .claude/worktrees/,
+  # where codegraph status and sync read the checkout's index; the launch adds CodeGraph's server
+  # only when the worktree's own .codegraph/codegraph.db is there.
+  rm "$BATS_TEST_TMPDIR/stubs/codegraph"
+  command -v codegraph >/dev/null || skip "no codegraph installed"
+  local checkout=$BATS_TEST_TMPDIR/checkout before
+  # As agent-team does, the checkout tracks .codegraph/.gitignore alone, and ignores the worktrees.
+  mkdir -p "$checkout/.codegraph"
+  printf '%s\n' '*' '!.gitignore' >"$checkout/.codegraph/.gitignore"
+  echo '.claude/' >"$checkout/.gitignore"
+  printf '%s\n' 'export function hello() {' '  return 1;' '}' >"$checkout/greet.ts"
+  git -C "$checkout" init -q -b dev
+  git -C "$checkout" add -A
+  git -C "$checkout" commit -q -m init
+  CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph init "$checkout" >/dev/null 2>&1 </dev/null
+  before=$(stat -c %Y "$checkout/.codegraph/codegraph.db")
+  PROJECT=$checkout/.claude/worktrees/1
+  git -C "$checkout" worktree add -q --detach "$PROJECT"
+  [[ -d $PROJECT/.codegraph && ! -e $PROJECT/.codegraph/codegraph.db ]]
+  echo 'export const more = 2;' >"$PROJECT/more.ts"
+  sync_hook
+  assert_equal "$output$stderr" ""
+  [[ -s $PROJECT/.codegraph/codegraph.db ]]
+  assert_equal "$(CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph status --json "$PROJECT" | jq -c '[.projectPath, .fileCount]')" "[\"$PROJECT\",2]"
+  assert_equal "$(stat -c %Y "$checkout/.codegraph/codegraph.db")" "$before"
 }
