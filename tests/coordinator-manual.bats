@@ -893,7 +893,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   # builder-fix's own line is held by the T12 render in team-brief.bats.
   local brief
   for brief in planner-feature planner-interview; do
-    grep -qxF '   When the task fixes a bug, its first ticket reproduces the bug end to end, as its user meets it, with `/diagnosing-bugs`, and makes that reproduction a failing test before any code changes.' \
+    grep -qxF '   When the task fixes a bug, its first ticket starts by reproducing the bug end to end, as its user meets it, with `/diagnosing-bugs`, as a failing test before any code changes, and no ticket ends with that test failing: the one that adds it also makes it pass.' \
       "$REPO_ROOT/templates/briefs/$brief.md"
   done
 }
