@@ -3,6 +3,7 @@
 # worktree's CodeGraph index up to date (init, a full rebuild or a sync), printing nothing on a
 # fresh index and one line when it is stale or a command failed, on a stub codegraph that answers
 # status --json from files in the project's .codegraph/.
+# A last case runs the machine's own codegraph, when one is installed, on a small project.
 
 load helpers/common
 
@@ -273,4 +274,32 @@ status --json <dir>"
   project indexed
   run_bin -2 hooks/codegraph-sync extra </dev/null
   assert_equal "$(stub_calls codegraph)" ""
+}
+
+@test "on the real codegraph it builds a small project's index, then syncs an edit" {
+  # The machine's own codegraph, the one the sandbox's stub hides, else the test is skipped.
+  rm "$BATS_TEST_TMPDIR/stubs/codegraph"
+  command -v codegraph >/dev/null || skip "no codegraph installed"
+  local status_json
+  export CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1
+  project
+  printf '%s\n' 'export function hello() {' '  return 1;' '}' 'export function world() {' '  return hello();' '}' \
+    >"$PROJECT/greet.ts"
+  sync_hook
+  assert_equal "$output$stderr" ""
+  [[ -s $PROJECT/.codegraph/codegraph.db ]]
+  status_json=$(codegraph status --json "$PROJECT")
+  assert_equal "$(jq -c '[.initialized, .fileCount, .index.reindexRecommended]' <<<"$status_json")" '[true,1,false]'
+  [[ $(codegraph explore --path "$PROJECT" world) == *greet.ts* ]]
+  echo 'export const more = 2;' >"$PROJECT/more.ts"
+  sync_hook
+  assert_equal "$output$stderr" ""
+  status_json=$(codegraph status --json "$PROJECT")
+  assert_equal "$(jq -c '[.fileCount, .pendingChanges]' <<<"$status_json")" '[2,{"added":0,"modified":0,"removed":0}]'
+  # Each subcommand the hook runs is one the real CLI has.
+  local help sub
+  help=$(codegraph --help)
+  for sub in status init index sync; do
+    [[ $help =~ (^|$'\n')[[:space:]]+${sub}[[:space:]] ]] || { echo "codegraph --help lists no $sub" >&2; return 1; }
+  done
 }

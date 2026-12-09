@@ -57,6 +57,28 @@ launched T7-reviewer c0000001"
   assert_equal "$(bg_calls | wc -l)" 1
 }
 
+# The codegraph toolkit retired to a shim, but team-next carries a task's earlier launch toolkits
+# forward, so a hand-off of a task launched with it still asks team-worker for it: its project keeps
+# it listed until no open task's launches carry it.
+@test "a reviewer hand-off carries the builder's codegraph toolkit, launched while the project lists it and refused once it does not" {
+  local count
+  launched b0000002 brief '["codegraph"]'
+  sed -i 's/^toolkits = \["browser"\]$/toolkits = []/' "$TEAM_HOME/projects.toml"
+  on_github 9 "$sha"
+  sends builder pr "url=$url"
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-next T7 --checks "$(checks)" --report "$id"
+  assert_contains "$output" "team-worker: toolkit 'codegraph' is not one of proj's toolkits in projects.toml (it lists none)"
+  assert_equal "$(logged_from $((count + 1)))" ""
+  assert_equal "$(bg_calls)" ""
+  sed -i 's/^toolkits = \[\]$/toolkits = ["codegraph"]/' "$TEAM_HOME/projects.toml"
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  assert_contains "$output" "launched T7-reviewer c0000001"
+  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, toolkits}')" \
+    '{"role":"reviewer","toolkits":["codegraph"]}'
+  assert_equal "$(bg_calls | jq -r 'index("--plugin-dir") as $i | .[$i + 1]')" "$REPO_ROOT/toolkits/codegraph"
+}
+
 @test "one builder's PR of tickets it built with no DONE <NN> logs a ticket-done of each, carried by the PR, before the pr" {
   # The task's one builder, on its own brief, built and ticked both tickets.
   jq -c 'select(.event != "launch")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"

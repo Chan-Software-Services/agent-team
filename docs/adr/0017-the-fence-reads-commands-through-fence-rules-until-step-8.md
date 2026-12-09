@@ -4,7 +4,7 @@ kind: adr
 describes: [bin/lib/fence_rules.py, crates/team-cli/src/guard.rs]
 verified: 2026-12-05
 sources: [T716]
-status: accepted
+status: superseded by 0022
 ---
 
 # Until Rust step 8, `team guard fence` reads a command's classes through `bin/lib/fence_rules.py`, and no shell reader is ported to Rust

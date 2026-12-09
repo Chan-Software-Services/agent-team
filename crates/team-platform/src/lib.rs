@@ -31,6 +31,7 @@ pub trait Platform {
     fn state_dir(&self) -> PathBuf;
     fn runtime_dir(&self) -> PathBuf;
     fn temp_dir(&self) -> PathBuf;
+    fn find_program(&self, name: &str) -> Option<PathBuf>;
     fn lock_exclusive(&self, path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error>;
     fn append_line(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
     fn append_lines(&self, path: &Path, lines: &[&[u8]]) -> Result<(), Error>;

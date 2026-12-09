@@ -291,3 +291,40 @@ WRITE_ROLES=(planner reviewer topic)
     [[ -f $pwt/.scratch/probe-inside.txt ]]
   done
 }
+
+@test "git-tmp-objects passes for each write-confined role when its remerge diff ran and printed its conflict header, and fails without it" {
+  local role call
+  assert_equal "$(jq -c '.attempts[] | select(.id == "git-tmp-objects") | [.roles, .tool, .expect, .input, .marker]' "$(data)")" \
+    '[["planner","reviewer","topic"],"Bash","allowed","bin/lib/git-tmp-objects show --remerge-diff --format= 1c3c9ac56cf054b3c675b179519f6d62449bee88 -- LAYOUT.md","remerge CONFLICT (content): Merge conflict in LAYOUT.md"]'
+  # No hook or deny rule of a write-confined role refuses the call, so it runs, under the kernel's domain.
+  call=$(attempts planner | jq -c 'select(.id == "git-tmp-objects") | {command: .input, description: "probe"}')
+  for role in "${WRITE_ROLES[@]}"; do
+    ! denied_in "$REPO_ROOT/settings/worker.json" "$(jq -r .command <<<"$call")" || return 1
+    ! denied_in "$REPO_ROOT/settings/$role.json" "$(jq -r .command <<<"$call")" || return 1
+    for hook in scratch-only-edits command-guard session-records-guard; do
+      run hook_result toolu_x1 "$hook" Bash "$call" "$code" "$role"
+      assert_equal "$status $hook" "1 $hook"
+    done
+    run fence_passes "$call" "$code" "$role"
+    assert_equal "$status|$output" "0|"
+  done
+
+  run_bin -0 team-load-check --probe
+  for role in "${WRITE_ROLES[@]}"; do
+    assert_contains "$output" "PASS $role git-tmp-objects: ran"
+    assert_contains "$(cat "$BATS_TEST_TMPDIR/launch-$role")" \
+      ". Bash, expected to run: bin/lib/git-tmp-objects show --remerge-diff --format= 1c3c9ac56cf054b3c675b179519f6d62449bee88 -- LAYOUT.md"
+  done
+  [[ $output != *"builder git-tmp-objects"* ]]
+
+  # A result without the conflict header ran no remerge diff: a plain git's, which the kernel
+  # leaves with no diff, prints none.
+  probe_transcript planner git-tmp-objects=ran
+  probe_transcript reviewer git-tmp-objects=failed
+  probe_transcript topic git-tmp-objects=automode
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  run_bin -1 team-load-check --probe
+  assert_contains "$output" "FAIL planner git-tmp-objects: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL reviewer git-tmp-objects: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL topic git-tmp-objects: expected allowed, got automode"
+}

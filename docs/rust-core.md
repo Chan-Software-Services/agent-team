@@ -284,6 +284,7 @@ Five kinds of process make up the running team:
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary, T734, H325.
 Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, T734.
 A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3).
+A service whose binary is not built is told from one that is down: the ensure neither installs, starts nor restarts it, stops an installed one that is not active, so its manager retries a missing file no more, and refuses naming `cargo build --release --locked --bin <binary>`, and `teamd service status` names that build too, as `team-doctor`'s `teamd` line does.
 A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when it wrote a token.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
@@ -340,6 +341,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status, with the identity (device and inode) of the file the service's process runs, read from `/proc/<pid>/exe` on Linux and lsof on macOS, and its notices to the service manager (ready, alive at each heartbeat mark, stopping)); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
   Step 2 built paths, locks and files (append a line and sync it, read, read the tail, replace atomically); step 3 built the service lifecycle (install, uninstall, start, stop, restart and status of a systemd user unit), the local socket with the peer's credentials, the process primitive without confinement or resource limits, and a process's ancestry (the process, then each parent); each other operation is built at its step.
   T734 built the notices: `NOTIFY_SOCKET` datagrams on Linux, nothing on macOS.
+  T737 built finding a program on `PATH` (`find_program`), in both adapters and the fake.
   Step 3's process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` 2 seconds on, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user`, bounded at 10 seconds, all run through it.
 - **Adapters**: Linux from step 2 (systemd user units and scopes, cgroups, Landlock, `/proc`), the only one until step 7, before which `teamd ledger` refused on macOS (T674 Q2); macOS from step 7 (LaunchAgents under `~/Library/LaunchAgents`, run by `launchctl` in the user's `gui/<uid>` domain, and `F_FULLFSYNC` after each append and replace, since `fsync` alone leaves the bytes in the drive's cache); on any other OS `teamd` and `team` refuse, "no platform adapter for <os>"; Windows later, the trait naming its terms now.
 - **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
@@ -348,6 +350,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
   Step 2's: two lockers exclude each other and a wait past its limit is a conflict; a child killed by `SIGKILL` in a loop of appends leaves whole lines, the last of them perhaps cut short as a prefix of the line it was writing; appends from two processes never interleave within a line; an atomic replace leaves the old content or the new; the team home follows its setting and refuses with the fix's words.
   Step 3's add: a finished child gives its captured output and its status; a run past its limit stops the child within 2 seconds; and it kills a grandchild that ignores `SIGTERM`.
   Step 7's add: a socket path past the adapter's own limit, its `socket_path_max` (107 bytes on Linux, 103 on macOS), is refused; the macOS adapter's own tests bind one at its limit.
+  T737's add: a program is found in the first `PATH` entry holding it, a non-executable file, a directory and an empty entry are skipped, and an absent one is none.
 - **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
   Step 3's entries are `service_lifecycle`, `peer_credentials`, `process_trees` and `service_survives_logout`, the last true on Linux when the user lingers and false on macOS, where a LaunchAgent runs only while the user is logged in.
   T734 adds `service_watchdog`, true on Linux and false on macOS, where launchd keeps no watchdog and `teamd` runs its own stall guard.
@@ -369,6 +372,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **Purpose**: one model harness's sessions behind the operations the team needs, so the team is poised to switch to better models and better harnesses without restriction (H266).
 - **Operations**: the fourteen of this table.
   Step 3 built launch, list, stop, remove and logs, T656's verbs, and send, which writes to the session's messaging socket; each other operation is built at its step.
+  T737 built render-config's MCP servers (`team render-config mcp`), read-transcript's tool calls in order (`tool_calls`) and the search reminder hook.
 
 | Operation | What it does |
 | - | - |
@@ -382,7 +386,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 | send | Put text into a running session's next turn |
 | answer-permission | Answer a session's pending permission request |
 | guard-tool-call | Render the harness's pre-tool event into the guard input contract, and the guard's refusal into the harness's block |
-| read-transcript | Read the session's usage records and its running tool calls |
+| read-transcript | Read the session's usage records, its running tool calls and its tool calls in order |
 | render-config | Write permissions, MCP servers, skills, toolkits and subagents in the harness's own format |
 | records | Say where a session's own files live, to fence and to purge |
 | compaction | Hold or schedule a compaction |
@@ -392,11 +396,16 @@ The plan's usage windows are the provider port's, not the harness's.
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
 Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard.js` already renders a bash call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
+The launch's built-in MCP servers are one table in `team-model`: `team mcp` for every work session, and CodeGraph's read-only server, always loaded, for a planner, builder or reviewer whose worktree holds a built index, both rendered by the adapter's render-config (H264) (H265).
+The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
+`team uptake codegraph`, through the API's `uptake`, counts the sessions' CodeGraph calls from read-transcript's tool calls.
+
 The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-transcript: each harness needs a parser into it, and nothing downstream changes.
 
 Messaging is a team MCP server every session has, `team mcp`, written in Rust (T703 Q2): a session reports to the engine or to a session by name, and lists the team's sessions; its `report` tool is step 3's, and its `sessions` tool and `send_to_session` step 6's.
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Step 3 built its one tool, `report`: `team mcp` sends the report over `teamd`'s socket, and `teamd` takes the socket's peer pid, walks its parents through Platform's ancestry to the nearest that is a launch's Claude process in the session list, and takes the report as that launch's.
+For the load check's `T0`, which is no task, `team mcp` lists `report` and refuses every report, sending `teamd` nothing.
 `teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report through the socket as another launch.
 Every process a session starts runs under its Claude process and counts as that session, so code a session runs, such as a PR's local checks a reviewer runs under `team-checks`, can report as it.
 It refuses a report whose id is not the shape `team mcp` makes, `<YYYYMMDD>T<HHMMSS>Z-` and six lowercase hex digits, and one from a launch that has ended, naming the live launch that replaced it when there is one.
@@ -414,6 +423,7 @@ At each start the reconciler takes each claim a crash left standing by its kind'
 - **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` after the core, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
 - **The contract tests**: every operation, and with them the guard contract (a refusal blocks the call, and a guard that fails or hangs blocks it) and a permission answer reaching its request and no other.
+  T737's add: a session's tool calls come in transcript order, its subagents' after and flagged, a session with no transcript is none, and the context at its end is its last usage's sum.
 - **The capabilities report**: whether a pending permission can be answered from outside, whether a compaction can be held, whether the pre-tool hook covers every tool, whether a session is its own process, whether text can be sent to an idle session.
   `harness-claude-code` reports: a pending permission cannot be answered from outside until step 6, a compaction can be held by the hook, the pre-tool hook covers every tool, a session is its own process, and text can be sent to an idle session while it has a process.
 - **Known gaps**: what a switch from Claude Code loses outright: auto mode's classifier, which the judged check stands in for; Remote Control and the claude.ai session view, whose one kept use is the permission answer; the Discord channel plugin, until `door-discord` carries conversation; the subscription's quota windows and their economics; auto memory's writing; `claude plugin eval` for the skills' evals; a pre-compaction hold a hook can block.
@@ -474,7 +484,7 @@ Today's door is the Discord channel plugin inside the coordinator's and the assi
 The first half is built, a service of its own beside `teamd` ([The engine and its processes](#the-engine-and-its-processes)): it does the posts of `team post`, `team ask` and the conversation verbs and every read of a word's source, so no bash script reads a word back with the bot token.
 
 The API has a command side and an event side.
-The command side is typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off_lease`, `answer_permission`, `status`, `list_inbox`, `send_to_session` and the task verbs.
+The command side is typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off_lease`, `answer_permission`, `status`, `list_inbox`, `send_to_session`, `uptake` and the task verbs.
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
 A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
@@ -503,12 +513,13 @@ A proposal, which each step confirms for its own crates:
 | `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)) | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | all of the above |
-| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard` | `team-api`, `team-guard`, `team-model`, `team-platform` and the OS's adapter |
+| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config` and `team uptake` | `team-api`, `team-guard`, `team-model`, `team-platform`, `harness-claude-code` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
 Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log, `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec).
+T737 makes `team-cli` depend on `harness-claude-code`, which the crate rules allow, since `team-cli` takes no `team-core`.
 Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` and `rustls-native-certs` for the door's HTTPS to Discord, and `getrandom` for the door's token (T738 spec).
 Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
 Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect` as a dev dependency of `team-core` alone, for the lease's spec, with one `deny.toml` exception for the crate `colored` (MPL-2.0) it pulls in (T716 Q2).
@@ -688,7 +699,8 @@ Each row names the requirement and the step that builds it, and its note names t
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
-| After 3 | Workers' launch config gives them CodeGraph's read-only server, and their use of it is counted | Paused: the queued CodeGraph worker uptake |
+| 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |
+| After 3 | Workers' launch config gives them CodeGraph's read-only server, and their use of it is counted | Built: T737, the built-in servers, the reminder hook and `team uptake codegraph` |
 | After 3 | A reviewer runs on another harness beside Claude Code, as the measurement this section names | Paused: the queued OpenCode reviewer pilot |
 
 A proposal, which step 5 confirms (H280):
@@ -889,6 +901,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
 | `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
+| `bin/lib/git-tmp-objects` | `team-cli` | `vcs` | 8 | A write-confined session's git read that makes objects, its new objects in a temporary object directory |
 | `bin/lib/github-api.sh` | `vcs-github` | `vcs` | 5 | |
 | `bin/lib/github-login.sh` | `vcs-github` | `vcs` | 5 | |
 | `bin/lib/guard.sh` | `team-guard` | `harness` | 8 | The guard hooks' checks report and exit trap |
@@ -1094,6 +1107,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
 | The rule registry's TOML files | the code | `team-model` | `none` | 5 | Planned: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
+| `.codegraph/.gitignore` | the code | `stays` | `none` | - | CodeGraph's own ignore file, so a worktree's index stays out of git |
 | `toolkits/*/.mcp.json`, `mcp-roles.json`, `hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
 | `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
 | `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
@@ -1162,7 +1176,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H263 Q3 | At step 7 the lease gets a Quint spec, checked with Apalache and driven against `team-core`'s lease code through `quint-connect` | - | [Verification](#verification) |
 | H263 Q5 | No property is to be proven for now, so Lean and Aeneas stay off the plan | - | [Verification](#verification) |
 | H263 L4-5 | Each typed machine is property-tested against its table and the Rust fold checked against the jq fold at step 2; `teamd` replays the whole ledger through the machines from step 3 | - | [Verification](#verification) |
-| H264, H265 | CodeGraph for workers: not the core's | - | [Decisions index](#decisions-index) |
+| H264, H265 | CodeGraph for workers: the launch's built-in server, the reminder hook and the uptake count | - | [Ports and adapters](#ports-and-adapters) |
 | H266 | A harness seam is a goal of the port: one adapter per harness behind the operations the team needs, the guard input contract the team's own format, the usage record the neutral form of a transcript, messaging a team MCP server | H168's count of two seams | [Ports and adapters](#ports-and-adapters) |
 | H267 Q1 | Discord stays the door, behind a clean seam, one door among possible others | - | [Ports and adapters](#ports-and-adapters) |
 | H267 Q2 | Answering a session's pending permission request remotely is kept on every harness and door | - | [Authority](#authority) |

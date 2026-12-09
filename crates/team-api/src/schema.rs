@@ -14,7 +14,7 @@ use crate::wire::{
     LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
     OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
     PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer, ReadWordRequest,
-    ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -75,6 +75,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::ReportShow => (
             None,
             Some(generator.subschema_for::<ReportShowAnswer>().to_value()),
+        ),
+        Verb::Uptake => (
+            Some(generator.subschema_for::<UptakeQuery>().to_value()),
+            Some(generator.subschema_for::<UptakeAnswer>().to_value()),
         ),
         Verb::Report => (
             Some(generator.subschema_for::<Report>().to_value()),

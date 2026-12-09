@@ -3,14 +3,17 @@
 mod ask;
 mod conversation;
 mod guard;
+mod hook;
 mod inbox;
 mod lease;
 mod notice;
 mod owe;
 mod post;
+mod render;
 mod report;
 mod sessions;
 mod status;
+mod uptake;
 mod word;
 
 use std::ffi::OsString;
@@ -20,7 +23,7 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::help;
-use team_api::wire::{DigestPost, PostInboxRequest, exit_code};
+use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool, exit_code};
 use team_cli::mcp;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::ids::TaskId;
@@ -30,7 +33,7 @@ use team_platform::Platform;
 #[derive(Debug, Parser)]
 #[command(
     name = "team",
-    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes and notices, MCP server, and its guard hooks",
+    about = "The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes and notices, MCP server, its guard hooks, the hook that only informs, a launch's rendered config and CodeGraph's uptake",
     disable_version_flag = true
 )]
 struct Command {
@@ -64,11 +67,20 @@ enum Group {
     #[command(subcommand, about = "Read the reports sessions sent")]
     Report(ReportCommand),
     #[command(
+        subcommand,
+        about = "Count how planner, builder and reviewer sessions took up CodeGraph"
+    )]
+    Uptake(UptakeCommand),
+    #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice."
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
     )]
     Mcp {
-        #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
+        #[arg(
+            long,
+            value_name = "TASK",
+            help = "The task, as T<n>, or T0, the load check's"
+        )]
         task: String,
         #[arg(long, value_name = "NAME", help = "The session's name")]
         session: String,
@@ -86,6 +98,17 @@ enum Group {
         about = "Run a PreToolUse guard hook over the hook's JSON on stdin"
     )]
     Guard(GuardCommand),
+    #[command(
+        subcommand,
+        about = "Run a PreToolUse hook that only informs: it adds context and never blocks"
+    )]
+    Hook(HookCommand),
+    #[command(
+        name = "render-config",
+        subcommand,
+        about = "Print a launch's config in its harness's format"
+    )]
+    RenderConfig(RenderCommand),
     #[command(
         about = "Ask Daniel a question in the task's conversation and ping #coordinator",
         after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped), checks each image, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch under the post's key, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\nThe ping's <@id> mentions are each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under teamd's HOME, the list the Discord plugin takes Daniel's messages from.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a script that is missing or out of place, no Daniel id to ping, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
@@ -269,6 +292,38 @@ enum Group {
 }
 
 #[derive(Debug, Subcommand)]
+enum RenderCommand {
+    #[command(
+        about = "Print the launch's built-in MCP servers in Claude Code's format",
+        after_long_help = "Reads whether --worktree holds .codegraph/codegraph.db as a regular file and where PATH finds codegraph; it needs no team home and no teamd, and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic, and codegraph, CodeGraph's read-only MCP server at codegraph's absolute path, always loaded and with telemetry off, for a planner, builder or reviewer whose worktree is indexed when codegraph is found.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --worktree or --launcher, and a worktree that is not a directory."
+    )]
+    Mcp {
+        #[arg(
+            long,
+            value_name = "ROLE",
+            help = "The launch's role: planner, builder, reviewer, ops or topic"
+        )]
+        role: String,
+        #[arg(long, value_name = "TASK", help = "The task, as T<n>")]
+        task: String,
+        #[arg(long, value_name = "NAME", help = "The session's name")]
+        session: String,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "The launch's worktree, an absolute path"
+        )]
+        worktree: PathBuf,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "The team program the team server runs, an absolute path"
+        )]
+        launcher: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum WordCommand {
     #[command(
         about = "Read a message back through the door and verify it as Daniel's word",
@@ -298,6 +353,16 @@ enum WordCommand {
         #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
         line: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum HookCommand {
+    #[command(
+        name = "codegraph-reminder",
+        about = "Remind a worker's recursive search of an indexed worktree of CodeGraph",
+        after_long_help = "Reads the hook's JSON on stdin, at most 1 MiB, AGENT_TEAM_ROLE, HOME, and whether the Bash call's worktree root, its cwd or the nearest ancestor holding .git, holds .codegraph/codegraph.db as a regular file; it runs no codegraph command and reads no other file.\nFor a planner's, builder's or reviewer's recursive search (grep -r, rg, find, git grep and the rest) of that worktree, not filtered to files CodeGraph does not index, prints one PreToolUse JSON object whose additionalContext names the codegraph_explore tool and codegraph explore with the search's pattern, and a newline.\nRefuses nothing: it is not a guard, so for anything else, a malformed line or input included, it prints nothing and exits 0."
+    )]
+    CodegraphReminder,
 }
 
 #[derive(Debug, Subcommand)]
@@ -574,6 +639,30 @@ enum ReportCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum UptakeCommand {
+    #[command(
+        about = "Print the share of sessions that called CodeGraph, by role, period and arm, and whether the stop rule holds",
+        after_long_help = "Reads teamd's uptake answer: the ledger's planner, builder and reviewer launches from --since, or the first, to before --until, or now, with --project's alone when given, and each launch's transcript.\nGroups them by role, by period (before or after --split, or all with no split) and by arm (codegraph when the launch listed the codegraph toolkit, else -).\nPrints a header line, one row per group, the stop rule's line over the after period's read sessions, or all of them with no split, and a line saying the query calls exclude codegraph sync, status, init and index; first is the first call's position among the session's calls as median/min/max, and - is a rate or value with nothing to count.\nTakes RFC 3339 times with an offset, in whole seconds, and sends them in UTC; refuses another time, exiting 2.\nWrites nothing but stdout.\nRefuses a split not strictly between --since and --until, exiting 1, and exits 75 when no teamd serves the team home."
+    )]
+    Codegraph {
+        #[arg(
+            long,
+            value_name = "PROJECT",
+            help = "Count only launches for this project"
+        )]
+        project: Option<String>,
+        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches from this time on")]
+        since: Option<String>,
+        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Count launches before this time; now when not given")]
+        until: Option<String>,
+        #[arg(long, value_name = "TIME", value_parser = uptake::time, help = "Split the launches into before and after this time")]
+        split: Option<String>,
+        #[arg(long, help = "Print one JSON object, the API's uptake answer")]
+        json: bool,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Adapter {
     Linux,
@@ -690,6 +779,7 @@ impl LeaseCommand {
 struct Env {
     lease: lease::Env,
     guard: guard::Settings,
+    hook: hook::Settings,
 }
 
 struct Out<'a> {
@@ -743,6 +833,26 @@ fn run(
                 .map_err(|error| output_failed(&error))
                 .map(|()| 0)
         }
+        Group::Uptake(UptakeCommand::Codegraph {
+            project,
+            since,
+            until,
+            split,
+            json,
+        }) => {
+            let query = UptakeQuery {
+                tool: UptakeTool::Codegraph,
+                project,
+                since,
+                until,
+                split,
+            };
+            let text = uptake::run(platform(os)?.as_ref(), &query, json)?;
+            out.stdout
+                .write_all(text.as_bytes())
+                .map_err(|error| output_failed(&error))
+                .map(|()| 0)
+        }
         Group::Mcp {
             task,
             session,
@@ -751,7 +861,7 @@ fn run(
             let platform = platform(os)?;
             let mut server = mcp::Server {
                 platform: platform.as_ref(),
-                task: TaskId::new(task)?,
+                task: mcp::task_of(task)?,
                 session,
                 session_id: std::env::var("CLAUDE_CODE_SESSION_ID")
                     .ok()
@@ -978,6 +1088,31 @@ fn run(
             stdin,
             out.stderr,
         )),
+        Group::Hook(HookCommand::CodegraphReminder) => {
+            Ok(hook::codegraph_reminder(&env.hook, stdin, out.stdout))
+        }
+        Group::RenderConfig(RenderCommand::Mcp {
+            role,
+            task,
+            session,
+            worktree,
+            launcher,
+        }) => {
+            let text = render::mcp(
+                platform(os)?.as_ref(),
+                render::McpRequest {
+                    role,
+                    task,
+                    session,
+                    worktree,
+                    launcher,
+                },
+            )?;
+            out.stdout
+                .write_all(text.as_bytes())
+                .map_err(|error| output_failed(&error))
+                .map(|()| 0)
+        }
     }
 }
 
@@ -1001,13 +1136,15 @@ fn main() -> ExitCode {
     }
     let settings = guard::Settings::from_process();
     let guarded = guard::named(&arguments);
-    let parsed = if guarded {
+    let informing = hook::named(&arguments);
+    let parsed = if guarded || informing {
         parse(&arguments, &mut Vec::new())
     } else {
         parse(&arguments, &mut stderr)
     };
     let command = match parsed {
         Ok(command) => command,
+        Err(_) if informing => return exit(0),
         Err(_) if guarded => return exit(guard::refuse_arguments(&settings, &mut stderr)),
         Err(code) => return exit(code),
     };
@@ -1017,6 +1154,7 @@ fn main() -> ExitCode {
         &Env {
             lease: lease::Env::from_process(),
             guard: settings,
+            hook: hook::Settings::from_process(),
         },
         &mut io::stdin().lock(),
         &mut Out {
@@ -1050,6 +1188,7 @@ mod tests {
                 tty: PathBuf::from("/nonexistent/tty"),
             },
             guard: guard::Settings::default(),
+            hook: hook::Settings::default(),
         };
         let result = run(
             command,
@@ -1096,9 +1235,15 @@ mod tests {
                 &["team", "sessions"],
                 &["team", "report"],
                 &["team", "report", "show"],
+                &["team", "uptake"],
+                &["team", "uptake", "codegraph"],
                 &["team", "mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
+                &["team", "hook"],
+                &["team", "hook", "codegraph-reminder"],
+                &["team", "render-config"],
+                &["team", "render-config", "mcp"],
                 &["team", "ask"],
                 &["team", "answer"],
                 &["team", "word"],
@@ -1168,6 +1313,16 @@ mod tests {
             &["team"][..],
             &["team", "status", "--yaml"],
             &["team", "report", "show", "T1"],
+            &["team", "uptake"],
+            &["team", "uptake", "serena"],
+            &["team", "uptake", "codegraph", "--since", "yesterday"],
+            &[
+                "team",
+                "uptake",
+                "codegraph",
+                "--split",
+                "2026-12-01T00:00:00.5Z",
+            ],
             &["team", "mcp", "--task", "T1"],
             &[
                 "team",
@@ -1218,6 +1373,11 @@ mod tests {
             &["team", "guard"],
             &["team", "guard", "fence", "--coordinator", "--assistant"],
             &["team", "guard", "fence", "--worker"],
+            &["team", "hook"],
+            &["team", "hook", "codegraph-reminder", "--json"],
+            &["team", "render-config"],
+            &["team", "render-config", "settings"],
+            &["team", "render-config", "mcp", "--role", "builder"],
         ] {
             let mut stderr = Vec::new();
             let code = parse(&words(line), &mut stderr).expect_err("malformed");
@@ -1563,9 +1723,28 @@ mod tests {
             ("windows", &["team", "sessions"]),
             ("freebsd", &["team", "sessions", "--json"]),
             ("windows", &["team", "report", "show", "T1", "r1"]),
+            ("freebsd", &["team", "uptake", "codegraph", "--json"]),
             (
                 "freebsd",
                 &["team", "mcp", "--task", "T1", "--session", "s"],
+            ),
+            (
+                "windows",
+                &[
+                    "team",
+                    "render-config",
+                    "mcp",
+                    "--role",
+                    "builder",
+                    "--task",
+                    "T1",
+                    "--session",
+                    "s",
+                    "--worktree",
+                    "/",
+                    "--launcher",
+                    "/bin/team",
+                ],
             ),
         ] {
             let (result, stdout) = outcome(line, os);

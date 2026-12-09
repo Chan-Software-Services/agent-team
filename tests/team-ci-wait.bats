@@ -2532,6 +2532,105 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$(jq -r .outcome <<<"$output")" passed
 }
 
+# T745: a job that fails as the branch's own ends the wait while the run goes on, so a builder's
+# background team-ci-run wakes it within a look of the failure (T738's run 47957743061).
+
+@test "--run ends at the look a job fails as the branch's own while others run, naming the jobs still running" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job lint in_progress "" 70)" "$(run_job "test-shards (1)" in_progress "" 73)" \
+    "$(run_job future-clock in_progress "" 75)"
+  run_jobs 3 "$(run_job lint completed success 70)" "$(run_job "test-shards (1)" completed failure 73)" \
+    "$(run_job future-clock in_progress "" 75)"
+  job 3 73 "GitHub Actions 3" "Set up job=success" "Run tests/run bats --shard 1/3=failure"
+  answer 3 job-73 "$(jq -c '.steps[1] += {started_at: "2026-12-08T00:40:02Z", completed_at: "2026-12-08T01:19:20Z"}' "$GH_DIR/job-73.3")"
+  answer 3 log-73 "2026-12-08T01:19:19.0000000Z not ok 12 a test of the branch's own"
+  # Left alone, the run would hold the wait until it completes.
+  the_run 140 completed failure
+  both --run "$run_url" "$head"
+  assert_equal "$text_status" 1
+  # The look that first lists the failure ends it: the stub sleep stepped no look past it.
+  assert_equal "$(ended_at)" 3
+  assert_equal "$text_output" "team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: test-shards (1) failed: https://github.com/owner/proj/actions/runs/7001/job/73
+  still running, not waited on: future-clock (https://github.com/owner/proj/actions/runs/7001/job/75)"
+  assert_equal "$(jq -c '.outcome, (.failures[] | [.name, .class, .kind, .state, .run, .job, .step])' <<<"$output")" '"failed"
+["test-shards (1)","pr","failed","failure",7001,73,"Run tests/run bats --shard 1/3"]'
+  # Each wait read the failed job and its log once.
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/73' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -c -F 'actions/jobs/73/logs' "$GH_DIR/calls")" 2
+}
+
+@test "--run keeps the wait past a setup failure, a cancelled job and an earlier attempt's failure until the run completes" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job docs completed failure 72)" "$(run_job e2e completed cancelled 74)" "$(run_job lint in_progress "" 70)"
+  job 0 72 "GitHub Actions 2" "Set up job=success" "Run actions/checkout@v4=failure"
+  job 0 74 "GitHub Actions 4" "Set up job=success" "Run the e2e=cancelled"
+  the_run 4 completed failure
+  run_jobs 4 "$(run_job docs completed failure 72)" "$(run_job e2e completed cancelled 74)" "$(run_job lint completed success 70)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$output" "team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: e2e was cancelled: https://github.com/owner/proj/actions/runs/7001/job/74
+  infrastructure: docs failed in setup, at its step \"Run actions/checkout@v4\" (https://github.com/owner/proj/actions/runs/7001/job/72); rerun it with gh run rerun 7001 --job 72 --repo owner/proj, then wait on the run again"
+  # Its jobs were read once, at the first look that saw them, and kept for the end.
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/72' "$GH_DIR/calls")" 1
+
+  # A rerun's first seconds list the earlier attempt's failed job: no end until the new attempt's run completes.
+  answer 0 run-7001 "$(jq -c '.run_attempt = 2' "$GH_DIR/run-7001.0")"
+  run_jobs 0 "$(run_job lint completed failure 70 | jq -c '.run_attempt = 1')"
+  job 0 70 "GitHub Actions 1" "Set up job=success" "Run the lint=failure"
+  run_jobs 2 "$(run_job lint in_progress "" 76 | jq -c '.run_attempt = 2')"
+  the_run 4 completed success
+  answer 4 run-7001 "$(jq -c '.run_attempt = 2' "$GH_DIR/run-7001.4")"
+  run_jobs 4 "$(run_job lint completed success 76 | jq -c '.run_attempt = 2')"
+  echo 0 >"$GH_DIR/look"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 4
+  assert_contains "$output" "team-ci-wait: every check passed on a1b2c3d: lint passed"
+  # The earlier attempt's job was never read for a class.
+  if grep -x 'api repos/owner/proj/actions/jobs/70' "$GH_DIR/calls"; then return 1; fi
+}
+
+@test "--run keeps the wait past a job that failed on apt's fetch, reading its job, its log and the branch's changes once" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint in_progress "" 70)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror-job.json")"
+  answer 0 log-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log")"
+  answer 0 compare '{"files": [{"filename": "src/app.ts"}]}'
+  the_run 3 completed failure
+  run_jobs 3 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint completed success 70)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 3
+  assert_contains "$output" "infrastructure: e2e shard 4/10 failed in setup, at its step \"Run ./.github/actions/e2e-stack\", where apt could not fetch the runner's packages"
+  [[ $output != *"still running"* ]]
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/71' "$GH_DIR/calls")" 1
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 1
+  assert_equal "$(grep -c -F "api repos/owner/proj/compare/dev...$head" "$GH_DIR/calls")" 1
+}
+
+@test "--run reads no class of a failed job whose job read fails, and ends at the next look that reads it" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job lint in_progress "" 70)" "$(run_job test completed failure 73)"
+  answer 0 job-73 fail
+  job 2 73 "GitHub Actions 3" "Set up job=success" "Run the tests=failure"
+  answer 2 log-73 "2026-12-08T01:19:19.0000000Z not ok 1"
+  both --run "$run_url" "$head"
+  assert_equal "$text_status" 1
+  assert_equal "$(ended_at)" 2
+  assert_equal "$text_output" "team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: test failed: https://github.com/owner/proj/actions/runs/7001/job/73
+  still running, not waited on: lint (https://github.com/owner/proj/actions/runs/7001/job/70)"
+  assert_equal "$(jq -c '[.outcome, (.failures | length)]' <<<"$output")" '["failed",1]'
+  # A read at each look up to the one that read it, then none, in each of the two waits.
+  assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/73' "$GH_DIR/calls")" 6
+}
+
 @test "--run with gh failing, the offline hold, and the deadline with nothing read end with exit 75 as the PR's wait does" {
   answer 0 run-7001 fail
   run_bin team-ci-wait --run "$run_url" "$head"

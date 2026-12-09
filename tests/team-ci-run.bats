@@ -252,6 +252,29 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   the branch's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
 }
 
+@test "a red run still in progress ends exit 1 at the look its job fails, and a second call on the head ends the same way at its first look" {
+  the_run 0 "$(a_run 7001 workflow_dispatch in_progress)"
+  run_jobs 0 7001 lint:in_progress::70 test:in_progress::71
+  run_jobs 2 7001 lint:in_progress::70 test:completed:failure:71
+  answer 0 job-71 '{"id": 71, "runner_name": "GitHub Actions 1", "steps": [{"name": "Run tests/run bats", "number": 1, "status": "completed", "conclusion": "failure"}]}'
+  run_bin team-ci-run proj "$branch" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 2
+  assert_equal "$output" "team-ci-run: waiting on $run_url (workflow_dispatch, started) of a1b2c3d
+team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the branch's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71
+  still running, not waited on: lint (https://github.com/owner/proj/actions/runs/7001/job/70)"
+  # Called again on the same head, it finds the run, still open with the same failed job.
+  listed 2 "$(a_run 7001 workflow_dispatch in_progress)"
+  run_bin team-ci-run proj "$branch" "$head"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 2
+  assert_equal "${lines[0]}" "team-ci-run: waiting on $run_url (workflow_dispatch, found) of a1b2c3d"
+  assert_equal "${lines[4]}" "  still running, not waited on: lint (https://github.com/owner/proj/actions/runs/7001/job/70)"
+  assert_equal "$(dispatches | wc -l)" 1
+}
+
 @test "a run of the head that exists is waited on with no dispatch, the newest by id, of any event and branch" {
   listed 0 "$(a_run 6990 pull_request completed failure)" "$(a_run 7001 workflow_dispatch in_progress)" \
     "$(a_run 6995 workflow_dispatch completed success)"

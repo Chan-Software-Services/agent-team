@@ -157,6 +157,10 @@ pub enum Reason {
         name: String,
         pid: Option<u32>,
     },
+    ServiceBinaryMissing {
+        binary: String,
+        checkout: PathBuf,
+    },
     UnitPathUnwritable(PathBuf),
     PlistUnwritable(String),
     InvalidVariableName(String),
@@ -293,6 +297,17 @@ pub enum Reason {
         blocked: bool,
     },
     NotBuiltYet(String),
+    UnknownLaunchRole(String),
+    PathNotAbsolute {
+        option: String,
+        path: PathBuf,
+    },
+    WorktreeNotADirectory(PathBuf),
+    SplitOutsideWindow {
+        split: String,
+        since: Option<String>,
+        until: String,
+    },
     InvalidItemId(String),
     InvalidWordId(String),
     ItemNeverOpened(String),
@@ -466,6 +481,7 @@ impl Reason {
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::ServiceNotifyFailed { .. } => "service_notify_failed",
             Reason::ServiceStillActive { .. } => "service_still_active",
+            Reason::ServiceBinaryMissing { .. } => "service_binary_missing",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::PlistUnwritable(..) => "plist_unwritable",
             Reason::InvalidVariableName(..) => "invalid_variable_name",
@@ -513,6 +529,10 @@ impl Reason {
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
             Reason::NotBuiltYet(..) => "not_built_yet",
+            Reason::UnknownLaunchRole(..) => "unknown_launch_role",
+            Reason::PathNotAbsolute { .. } => "path_not_absolute",
+            Reason::WorktreeNotADirectory(..) => "worktree_not_a_directory",
+            Reason::SplitOutsideWindow { .. } => "split_outside_window",
             Reason::InvalidItemId(..) => "invalid_item_id",
             Reason::InvalidWordId(..) => "invalid_word_id",
             Reason::ItemNeverOpened(..) => "item_never_opened",
@@ -815,6 +835,11 @@ impl fmt::Display for Reason {
             Reason::ServiceStillActive { name, pid: None } => {
                 write!(formatter, "{name} is still active after its stop")
             }
+            Reason::ServiceBinaryMissing { binary, checkout } => write!(
+                formatter,
+                "target/release/{binary} is not built; run cargo build --release --locked --bin {binary} in {}",
+                checkout.display()
+            ),
             Reason::UnitPathUnwritable(path) => write!(
                 formatter,
                 "the path {} cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
@@ -1053,6 +1078,31 @@ impl fmt::Display for Reason {
                 }
             ),
             Reason::NotBuiltYet(command) => write!(formatter, "{command} is not built yet"),
+            Reason::UnknownLaunchRole(text) => write!(
+                formatter,
+                "'{text}' is not a launch's role: planner, builder, reviewer, ops or topic"
+            ),
+            Reason::PathNotAbsolute { option, path } => write!(
+                formatter,
+                "{option} names {}, which is not an absolute path",
+                path.display()
+            ),
+            Reason::WorktreeNotADirectory(path) => write!(
+                formatter,
+                "the worktree {} is not a directory",
+                path.display()
+            ),
+            Reason::SplitOutsideWindow {
+                split,
+                since,
+                until,
+            } => match since {
+                Some(since) => write!(
+                    formatter,
+                    "the split {split} is not strictly between --since {since} and --until {until}"
+                ),
+                None => write!(formatter, "the split {split} is not before --until {until}"),
+            },
             Reason::InvalidItemId(id) => write!(
                 formatter,
                 "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>"
@@ -1631,6 +1681,13 @@ mod tests {
                 "agent-team-teamd is still active after its stop",
             ),
             (
+                Reason::ServiceBinaryMissing {
+                    binary: "door-discord".to_owned(),
+                    checkout: PathBuf::from("/home/you/agent-team"),
+                },
+                "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in /home/you/agent-team",
+            ),
+            (
                 Reason::UnitPathUnwritable(PathBuf::from("opt/teamd")),
                 "the path opt/teamd cannot go in a unit file, which takes an absolute UTF-8 path with no control character and no trailing space or backslash",
             ),
@@ -1916,6 +1973,37 @@ mod tests {
             (
                 Reason::NotBuiltYet("team owe add".to_owned()),
                 "team owe add is not built yet",
+            ),
+            (
+                Reason::UnknownLaunchRole("coordinator".to_owned()),
+                "'coordinator' is not a launch's role: planner, builder, reviewer, ops or topic",
+            ),
+            (
+                Reason::PathNotAbsolute {
+                    option: "--worktree".to_owned(),
+                    path: PathBuf::from("work/tree"),
+                },
+                "--worktree names work/tree, which is not an absolute path",
+            ),
+            (
+                Reason::WorktreeNotADirectory(PathBuf::from("/work/tree")),
+                "the worktree /work/tree is not a directory",
+            ),
+            (
+                Reason::SplitOutsideWindow {
+                    split: "2026-12-01T00:00:00Z".to_owned(),
+                    since: Some("2026-12-02T00:00:00Z".to_owned()),
+                    until: "2026-12-03T00:00:00Z".to_owned(),
+                },
+                "the split 2026-12-01T00:00:00Z is not strictly between --since 2026-12-02T00:00:00Z and --until 2026-12-03T00:00:00Z",
+            ),
+            (
+                Reason::SplitOutsideWindow {
+                    split: "2026-12-04T00:00:00Z".to_owned(),
+                    since: None,
+                    until: "2026-12-03T00:00:00Z".to_owned(),
+                },
+                "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
             ),
             (
                 Reason::InvalidItemId("request/T1".to_owned()),

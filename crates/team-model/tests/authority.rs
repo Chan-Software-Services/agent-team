@@ -35,6 +35,7 @@ const READERS: &[Verb] = &[
     Verb::ReportShow,
     Verb::ListInbox,
     Verb::NoticeList,
+    Verb::Uptake,
 ];
 
 #[test]
@@ -92,6 +93,7 @@ fn the_verbs_are_steps_three_to_five_and_phase_two_and_threes_by_their_wire_name
             "status",
             "sessions",
             "report_show",
+            "uptake",
             "report",
             "lease_status",
             "lease_check",
@@ -171,6 +173,7 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
         ),
         (Principal::DanielThroughDoor, Verb::Status),
         (DISCORD, Verb::ReportShow),
+        (session(SessionKind::Work, "builder"), Verb::Uptake),
     ]
     .into_iter()
     .map(|(principal, verb)| {
@@ -198,6 +201,10 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
                 "a door acting for Daniel may not call status"
             ),
             (Class::Refused, "door-discord may not call report_show"),
+            (
+                Class::Refused,
+                "a builder's work session may not call uptake"
+            ),
         ]
         .map(|(class, words)| (class, words.to_owned()))
     );

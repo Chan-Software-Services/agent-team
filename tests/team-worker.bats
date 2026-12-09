@@ -96,7 +96,7 @@ merge_method = "merge"
 required_checks = []
 task_dir = ".scratch/task"
 docs = []
-toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "codegraph", "effect", "rust", "spec-review", "kit-a", "kit-b", "kit-c"]
+toolkits = ["prod-read", "prod-write", "vercel-read", "prod-mongo", "browser", "effect", "rust", "spec-review", "kit-a", "kit-b", "kit-c"]
 $extra
 pool = { provider = "git", slots = ["slots/$name/1", "slots/$name/2"] }
 
@@ -336,6 +336,139 @@ run_fake() {
   ticket_worktree 03
   run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
   assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
+}
+
+# index_worktree <worktree>: CodeGraph's index in <worktree>, as a finished codegraph index leaves
+# it, and a stub codegraph on PATH.
+index_worktree() {
+  mkdir -p "$1/.codegraph"
+  : >"$1/.codegraph/codegraph.db"
+  stub_command codegraph
+}
+
+# codegraph_server <worktree>: the codegraph server team render-config mcp gives a launch in
+# <worktree>, the stub on PATH its command.
+codegraph_server() {
+  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: $cg,
+    args: ["serve", "--mcp", "--path", $wt, "--no-telemetry"], env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1"},
+    alwaysLoad: true}'
+}
+
+@test "a planner, builder or reviewer in an indexed worktree with codegraph on PATH has CodeGraph's server, always loaded, and is allowed codegraph_explore" {
+  open_task T7
+  index_worktree "$wt1"
+  local role t=$TEAM_HOME/tasks/T7
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$role: $(jq -c .mcpServers.codegraph "$t/mcp.$role.proj.json")" "$role: $(codegraph_server "$wt1")"
+    assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"codegraph\",\"team\"]"
+    jq -e '.permissions.allow | index("mcp__codegraph__codegraph_explore")' "$t/settings.$role.proj.json" >/dev/null
+  done
+  # Codegraph itself is not run by the launch: its server is Claude Code's to start.
+  assert_equal "$(stub_calls codegraph)" ""
+}
+
+@test "a planner, builder or reviewer in a worktree with no CodeGraph index has no CodeGraph server, though codegraph is on PATH" {
+  open_task T7
+  stub_command codegraph
+  local role t=$TEAM_HOME/tasks/T7
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"team\"]"
+  done
+  # A .codegraph/ that is still being built, with no codegraph.db yet.
+  mkdir "$wt1/.codegraph"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -c '.mcpServers | keys' "$t/mcp.builder.proj.json")" '["team"]'
+}
+
+@test "an ops session in an indexed worktree has the team's server and no CodeGraph server" {
+  index_worktree "$wt1"
+  open_task T7
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(jq -c '.mcpServers | has("codegraph"), has("team")' "$(generated mcp ops)" | tr '\n' ' ')" "false true "
+}
+
+@test "a topic in an indexed worktree has neither the team's server nor CodeGraph's" {
+  index_worktree "$wt1"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  assert_equal "$(jq -c .mcpServers "$TEAM_HOME/tasks/T7/mcp.topic.proj.json")" '{}'
+}
+
+@test "a toolkit's server named team or codegraph is replaced by the launch's built-in one" {
+  fake_checkout
+  index_worktree "$wt1"
+  echo '{"mcpServers": {"team": {"command": "kit-team"}, "codegraph": {"command": "kit-codegraph"}, "beta": {"command": "b"}}}' \
+    >"$code/toolkits/kit-c/.mcp.json"
+  open_task T7
+  run_fake T7 planner "$wt1" --toolkit kit-c -- go
+  assert_equal "$status" 0
+  local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
+  assert_equal "$(jq -c .mcpServers.team "$mcp")" \
+    "$(jq -cn --arg code "$code" '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
+  assert_equal "$(jq -c .mcpServers.codegraph "$mcp")" "$(codegraph_server "$wt1")"
+  assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
+}
+
+# The CodeGraph line is the CodeGraph server's duty, roles/servers/codegraph/<role>.md, which
+# team-worker appends to a session's system prompt exactly when its MCP config holds the server.
+@test "a planner, builder or reviewer with CodeGraph's server is told to reach for it before grep, after the role and its toolkits' duties; one without the server is not" {
+  open_task T7
+  local line='In a worktree with a CodeGraph index (`.codegraph/`), find and understand code with the `codegraph_explore` tool, or `codegraph explore "<names or a question>"`, before grep, find or whole-file reads; grep stays right for literal text, config and files CodeGraph does not index'
+  local role file duty
+  for role in planner builder reviewer; do
+    duty="- $line."
+    [[ $role != reviewer ]] || duty="- $line, and still read the exact lines you cite."
+    assert_equal "$role: $(cat "$REPO_ROOT/roles/servers/codegraph/$role.md")" "$role: ## The CodeGraph server
+
+$duty"
+    run -1 grep -F 'codegraph_explore' "$REPO_ROOT/roles/$role.md"
+  done
+  # No index: no server, and no duty.
+  stub_command codegraph
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    run -1 grep -F 'CodeGraph' "$(prompt_file)"
+  done
+  index_worktree "$wt1"
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit rust -- go
+    file=$(prompt_file)
+    assert_equal "$role: $(sed -n '/^# Project instructions/q; p' "$file")" "$role: $(cat "$REPO_ROOT/roles/$role.md")
+
+$(cat "$REPO_ROOT/toolkits/rust/roles/$role.md")
+
+$(cat "$REPO_ROOT/roles/servers/codegraph/$role.md")"
+  done
+  open_topic T8
+  run_bin -0 team-worker T8 topic "$wt1" -- go
+  run -1 grep -F 'CodeGraph' "$(prompt_file)"
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(prompt_file)" "$REPO_ROOT/roles/ops.md"
+}
+
+@test "a launch whose built-in servers cannot be rendered dies naming team's last line, with no session started or logged" {
+  fake_checkout
+  mv "$code/bin/team" "$code/bin/team.real"
+  cat >"$code/bin/team" <<'EOF2'
+#!/usr/bin/env bash
+if [[ $1 == render-config ]]; then
+  echo "team: a first line" >&2
+  echo "the worktree is not a directory" >&2
+  exit 1
+fi
+exec "$(dirname "$0")/team.real" "$@"
+EOF2
+  chmod +x "$code/bin/team"
+  open_task T7
+  run_fake T7 planner "$wt1" -- go
+  assert_equal "$status" 1
+  assert_equal "$output" "team-worker: could not render the launch's built-in MCP servers: the worktree is not a directory"
+  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(launches)" ""
 }
 
 
@@ -991,7 +1124,7 @@ TOML
     "**Trusted repo**: a worker's working directory is a linked git worktree of one of those repositories, on its task's branch, with origin at that repository on GitHub: github.com/owner/proj"
 }
 
-@test "every role's settings run the fence and command guard hooks on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
+@test "every role's settings run the fence and command guard hooks and then the CodeGraph reminder on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
   open_task T7
   local role settings
   for role in planner builder reviewer; do
@@ -999,7 +1132,8 @@ TOML
     settings=$TEAM_HOME/tasks/T7/settings.$role.proj.json
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' "$settings")" \
       "$REPO_ROOT/bin/team guard fence
-$REPO_ROOT/bin/hooks/command-guard"
+$REPO_ROOT/bin/hooks/command-guard
+$REPO_ROOT/bin/team hook codegraph-reminder"
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob|Bash") | .hooks[].command' "$settings")" \
       "$REPO_ROOT/bin/hooks/session-records-guard"
     if [[ $role == builder ]]; then
@@ -1018,7 +1152,7 @@ $REPO_ROOT/bin/hooks/command-guard"
     -x $REPO_ROOT/bin/hooks/session-records-guard ]]
 }
 
-@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse hook" {
+@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse guard hook, and no onFailure on the reminder" {
   open_task T7
   ops_stub
   local role settings expected
@@ -1031,6 +1165,7 @@ $REPO_ROOT/bin/hooks/command-guard"
     settings=$(generated settings "$role")
     expected="team guard fence block 60
 command-guard block 10
+team hook codegraph-reminder null 10
 session-records-guard block 10"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
@@ -1038,6 +1173,8 @@ session-records-guard block 10"
     esac
     assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(if (.command | endswith("/bin/team")) then [.command | ltrimstr("'"$REPO_ROOT"'/bin/")] + .args | join(" ") else .command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/") end) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
       "$(sort <<<"$expected")"
+    # The reminder only informs, so its entry has no onFailure at all: a failure never blocks.
+    assert_equal "$(jq '[.hooks.PreToolUse[].hooks[] | select(.args == ["hook", "codegraph-reminder"]) | has("onFailure")]' "$settings" | jq -c .)" '[false]'
     # The write hook holds ops to its one file, and planners and reviewers to .scratch/.
     case $role in
       planner | reviewer) expected='[]' ;;
@@ -2152,15 +2289,6 @@ t0_writes() {
   assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.planner.proj.json")" '{"mcpServers":{}}'
 }
 
-@test "the codegraph toolkit adds its plugin directory and no MCP server" {
-  open_task T7
-  run_bin -0 team-worker T7 builder "$wt1" --toolkit codegraph -- go
-  assert_equal "$(bg_calls | tail -n 1 | jq -c '[index("--plugin-dir") as $i | .[$i + 1]]')" \
-    "$(jq -cn --arg code "$REPO_ROOT" '["\($code)/toolkits/codegraph"]')"
-  assert_equal "$(jq -c "del(.mcpServers.team)" "$TEAM_HOME/tasks/T7/mcp.builder.proj.json")" '{"mcpServers":{}}'
-  assert_equal "$(launches | jq -c .toolkits)" '["codegraph"]'
-}
-
 # rust-analyzer is declared in the plugin's manifest, which Claude Code reads from the plugin
 # directory, so the toolkit adds no MCP server for any role (tests/toolkits/rust.test.mjs).
 @test "the rust toolkit adds its plugin directory and no MCP server, for the planner, the builder and the reviewer" {
@@ -2349,15 +2477,15 @@ again() {
   assert_equal "$(launches | jq -c .toolkits)" '["spec-review","browser"]'
   run_bin -0 team-log --check
   # A toolkit that is not skills-only still needs the project's line, on a delivery too.
-  unlist codegraph
+  unlist rust
   again T7
-  refused_launch "toolkit 'codegraph' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, kit-a, kit-b, kit-c): $UNLISTED" \
-    T7 builder "$wt1" --toolkit codegraph -- "$brief_prompt"
+  refused_launch "toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED" \
+    T7 builder "$wt1" --toolkit rust -- "$brief_prompt"
 }
 
 @test "a ticket builder, a launch with no brief record and a reviewer get no delivery toolkit; given spec-review unlisted they launch with it, and another unlisted toolkit is refused as before" {
-  unlist spec-review codegraph
-  local unlisted="toolkit 'codegraph' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, kit-a, kit-b, kit-c): $UNLISTED"
+  unlist spec-review rust
+  local unlisted="toolkit 'rust' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, kit-a, kit-b, kit-c): $UNLISTED"
   # launch: "<role> <template, or none for a prompt naming no brief>"
   local launch role template prompt
   for launch in "builder builder-ticket" "builder builder-merge-base" "builder resume" "builder none" \
@@ -2376,10 +2504,10 @@ again() {
     run_bin -0 team-worker T7 "$role" "$wt1" --toolkit spec-review -- "$prompt"
     assert_equal "$launch: $(plugin_dirs)" "$launch: $(jq -cn --arg k "$REPO_ROOT/toolkits" '["\($k)/spec-review"]')"
     assert_equal "$launch: $(launches | jq -c .toolkits)" "$launch: [\"spec-review\"]"
-    # codegraph has hooks/, so it is checked against the list, alone or beside spec-review.
+    # rust has hooks/, so it is checked against the list, alone or beside spec-review.
     again T7
-    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit codegraph -- "$prompt"
-    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit spec-review --toolkit codegraph -- "$prompt"
+    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit rust -- "$prompt"
+    refused_launch "$unlisted" T7 "$role" "$wt1" --toolkit spec-review --toolkit rust -- "$prompt"
   done
 }
 
@@ -2540,7 +2668,7 @@ skills_only_kit() {
     calls=$(bg_calls | wc -l) logged=$(wc -l <"$TEAM_HOME/ledger.jsonl")
     run_fake T7 planner "$wt1" --toolkit "$kit" -- go
     assert_equal "$change: $status" "$change: 1"
-    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, codegraph, effect, rust, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
+    assert_equal "$change: $output" "$change: team-worker: toolkit '$kit' is not one of proj's toolkits in projects.toml (prod-read, prod-write, vercel-read, prod-mongo, browser, effect, rust, spec-review, kit-a, kit-b, kit-c): $UNLISTED"
     assert_equal "$change: $(bg_calls | wc -l) $(wc -l <"$TEAM_HOME/ledger.jsonl")" "$change: $calls $logged"
   done
   # The toolkit's own name is in that text too: one that is not lowercase letters, digits and
@@ -3086,7 +3214,7 @@ assert_prod_write_gated() {
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   local s=$TEAM_HOME/tasks/T7/settings.ops.json rule
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The write hook holds the session to that one file, and blocks when it fails.
   assert_equal "$(jq -c '[.hooks.PreToolUse[].hooks[] | select(.command | endswith("/scratch-only-edits"))
     | [.command, .args, .onFailure, .timeout]]' "$s")" \
@@ -3166,7 +3294,7 @@ Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
 
   local s=$t/settings.ops.json
   assert_prod_write_gated "$s"
-  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+  assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
   # The ops log's hooks cover both toolkits' tools, and block a write whose line is lost.
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | endswith("/ops-log"))
     | "\(.matcher) \(.hooks[0].onFailure)"' "$s")" '^mcp__.*(prod-(read|write|mongo)|vercel-read).*__ block'
@@ -3212,7 +3340,7 @@ matcher_matches() {
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|vcp_|VERCEL|op://|token|mongodb(\+srv)?://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     matcher_matches "$s" mcp__vercel-read__list-deployments mcp__plugin_vercel-read_vercel-read__runtime-logs \
       mcp__prod-read__find mcp__plugin_prod-write_prod-write__delete-many
@@ -3250,7 +3378,7 @@ matcher_matches() {
     run -1 grep -Eq '@TEAM_CODE@|@TASK@|mongodb(\+srv)?://|MDB_MCP|op://|password' "$mcp"
 
     local s=$t/settings.ops.json
-    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
+    assert_equal "$(jq -c .permissions.allow "$s")" '["mcp__team__report","mcp__codegraph__codegraph_explore","mcp__prod-read__*","mcp__vercel-read__*","mcp__prod-mongo__*","Edit(./.scratch/answer.md)"]'
     assert_prod_write_gated "$s"
     assert_equal "$(jq -c '[.permissions.deny[] | select(contains("conventioner-backups") and (startswith("Bash(") | not))]' "$s")" \
       '["Read(~/conventioner-backups/**)","Edit(~/conventioner-backups/**)"]'

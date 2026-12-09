@@ -24,13 +24,16 @@
 
 bats_require_minimum_version 1.5.0
 
+# The checkout under test, whichever worktree it is: the one these helpers are in, never found
+# from the test file, so a bats file anywhere (a probe in a task directory) may load them.
+# TESTS_DIR is its tests/, whatever a test names REPO_ROOT later.
+REPO_ROOT=$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)
+TESTS_DIR=$REPO_ROOT/tests
+
 # The scripts' platform rules apply to the tests too: on macOS, .bats files get the GNU tools.
 # shellcheck source=bin/lib/platform.sh
-source "$BATS_TEST_DIRNAME/../bin/lib/platform.sh"
+source "$REPO_ROOT/bin/lib/platform.sh"
 PAUSE_SLEEP=$(type -P sleep)
-
-# The checkout under test, whichever worktree it is.
-REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
 # The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS
@@ -373,7 +376,7 @@ secret_for() {
 # content scanner's values files with nothing to look for (scan_values_empty), so a script that
 # reaches the scanner gets past its real-data check: scan_registry
 scan_registry() {
-  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  cp "$TESTS_DIR/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   scan_values_empty
 }
 

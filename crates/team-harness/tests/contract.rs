@@ -3,6 +3,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use team_harness::contract::{Subject, iso_timestamp};
 use team_harness::fake::{FakeHarness, ScriptedTranscript};
+use team_harness::harness::SessionCalls;
 use team_harness::listing::SessionListing;
 
 struct Fake;
@@ -28,6 +29,10 @@ impl Subject for Fake {
         if let Some(session_id) = &session.session_id {
             harness.script_transcript(session_id, transcript.clone());
         }
+    }
+
+    fn script_calls(harness: &FakeHarness, _root: &Path, harness_id: &str, calls: &SessionCalls) {
+        harness.script_calls(harness_id, calls.clone());
     }
 
     fn listen(harness: &FakeHarness, _root: &Path, _session: &SessionListing) -> usize {

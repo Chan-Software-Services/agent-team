@@ -1,8 +1,0 @@
-{
-  "name": "codegraph",
-  "version": "0.2.0",
-  "description": "For a builder or reviewer in a worktree whose project keeps a .codegraph/ directory: prints a short banner at session start telling the session to locate code with codegraph explore first; every worker session's own hook, bin/hooks/codegraph-sync, keeps that worktree's CodeGraph index up to date. No MCP server, no skill.",
-  "author": {
-    "name": "Daniel Chan"
-  }
-}

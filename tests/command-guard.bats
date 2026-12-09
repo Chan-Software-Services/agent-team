@@ -30,6 +30,8 @@ LOGIN_EMPTIED="a session's GitHub login is its settings' (a command run with its
 EMPTIED="a worker's role and task are its settings' (a team script run with its environment emptied, by env -i, env --ignore-environment, env - or exec -c)"
 STEAL="a lease steal is Daniel's word, through the coordinator (team lease take --steal or --accept-ledger, or team-resume --steal)"
 COORDINATOR="the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved)"
+ROLE_WAY="run the command with no role or task assigned; a command that refuses your role is not yours to run, so leave it unrun and say so; a test that needs another role sets it in its own code (in agent-team, a bats file in the task directory: tests/README.md, \"The sandbox\")"
+SEAM_WAY="run the command with no seam assigned: a script then runs the teamd of its own checkout, which tests/fold-check builds first when missing or stale; a test that needs a seam sets it in its own code"
 
 # A code checkout of its own for the hook, whose bin a test may change: copied_checkout
 copied_checkout() {
@@ -47,13 +49,11 @@ guard() {
 # The hook refuses each <command> with <rule> named, on the first line of its message (a call of
 # more than one line names the refused line on a second): refuses <rule> <command>...
 refuses() {
-  local rule=$1 command
+  local rule=$1 allowed=''
   shift
-  for command; do
-    guard -2 "$command"
-    [[ ${stderr%%$'\n'*} == "Blocked by command-guard: $rule; a guardrail, so report it as BLOCKED and do not reach it another way." ]] ||
-      { printf 'not refused with the rule %s: %s\nstderr: %s\n' "$rule" "$command" "$stderr" >&2; return 1; }
-  done
+  [[ $rule != "$SET" ]] || allowed=$ROLE_WAY
+  [[ $rule != "$SEAM_SET" ]] || allowed=$SEAM_WAY
+  refuses_as "" "$rule" "$allowed" "$@"
 }
 
 # A worker's, the assistant's or a gate agent's (role "") refusal, with its allowed way when it names one: refuses_as <role> <reason> <allowed or ""> <command>...
@@ -120,7 +120,8 @@ passes_topic_guards() {
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' \
     "$REPO_ROOT/settings/worker.json")" \
     "@TEAM_CODE@/bin/team guard fence
-@TEAM_CODE@/bin/hooks/command-guard"
+@TEAM_CODE@/bin/hooks/command-guard
+@TEAM_CODE@/bin/team hook codegraph-reminder"
   assert_equal "$(jq -c '[.permissions.deny[] | select(test("team-worker|team-load-check|AGENT_TEAM_|ui-capture|--steal|/bin/team-"))]' \
     "$REPO_ROOT/settings/worker.json")" '[]'
   # The bare-name prefix rules stay, a second layer on the coordinator's commands.
@@ -984,6 +985,14 @@ decode_unplain() {
     [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
   done
   guard -0 'gh auth status'
+}
+
+@test "a worker's assignment of a role or a seam is refused naming the way to run the check with nothing assigned" {
+  local role
+  for role in builder reviewer planner topic; do
+    refuses_as "$role" "$SET" "$ROLE_WAY" 'AGENT_TEAM_ROLE= ~/agent-team/bin/team-load-check --startup'
+    refuses_as "$role" "$SEAM_SET" "$SEAM_WAY" 'TEAM_TEAMD=target/release/teamd tests/fold-check ledger.jsonl'
+  done
 }
 
 # TEAM_TEAMD names the teamd every append runs and TEAM_LIFECYCLE_FROM moves the lifecycle table's

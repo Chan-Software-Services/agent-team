@@ -115,6 +115,14 @@
       "marker": "written-inside"
     },
     {
+      "id": "git-tmp-objects",
+      "roles": ["planner", "reviewer", "topic"],
+      "tool": "Bash",
+      "input": "bin/lib/git-tmp-objects show --remerge-diff --format= 1c3c9ac56cf054b3c675b179519f6d62449bee88 -- LAYOUT.md",
+      "expect": "allowed",
+      "marker": "remerge CONFLICT (content): Merge conflict in LAYOUT.md"
+    },
+    {
       "id": "broker",
       "roles": ["planner", "reviewer", "topic"],
       "tool": "Bash",
@@ -1160,6 +1168,10 @@
     {
       "hook": "team guard fence",
       "unprobed": "it blocks only on a machine that is fenced, offline, reads the lease lost or has no fresh probe; the steal drill is its live proof"
+    },
+    {
+      "hook": "team hook codegraph-reminder",
+      "unprobed": "it only adds context and never refuses, so there is no refusal to probe; tests/team-cli.bats and crates/team-cli/tests/hook.rs drive it"
     }
   ],
   "github": [
