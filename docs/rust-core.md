@@ -280,7 +280,7 @@ Five kinds of process make up the running team:
 | A session | A model's run, started by `teamd` through a harness's adapter | Inside its confinement and limit |
 | A guard | A check of one tool call | A short process a harness's hook starts for that call |
 
-`teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`) and the writer's queued appends in memory, and everything else it knows is in the records; a stop loses a job not yet answered, and for a post or an ask, whose effect's claim then has no settle, the next start settles it failed as interrupted.
+`teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`), the writer's queued appends and the keys of appends that carry no `report_id` in memory, and what it must keep across a restart is in the records; a stop loses a job not yet answered, and for a post or an ask, whose effect's claim then has no settle, the next start settles it failed as interrupted.
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary (H325).
 Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM` (T734).
 A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3).
