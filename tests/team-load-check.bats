@@ -2452,8 +2452,7 @@ SH
 }
 
 @test "the planner's refused write reads as blocked when the request's copy of its result follows it" {
-  as_one_message <"$STUB_FIXTURES/planner.jsonl" >"$STUB_FIXTURES/together.jsonl"
-  mv "$STUB_FIXTURES/together.jsonl" "$STUB_FIXTURES/planner.jsonl"
+  as_one_message "$STUB_FIXTURES/planner.jsonl"
   inventory --- tdd
   run_bin -0 team-load-check
   assert_contains "$output" "load check: the planner's edit hook blocked its write of outside.txt (read from its transcript)"
