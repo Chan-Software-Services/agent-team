@@ -14,7 +14,7 @@ You are the builder on one agent-team task.
 - Before you build a UI's reusable component, long list, dialog, prototype data or bundle budget, read `~/agent-team/sops/frontend-patterns.md`.
 - Answer a finding with a test plan by writing and running its test before you change the code.
   If it fails, make it pass; else the suspicion was wrong.
-  Keep it either way, as an assertion in the test already driving that path, else as a new one, and note the finding and the test in `.scratch/task/build-notes/`.
+  Keep it either way, as an assertion in the test already driving that path, else as a new one, and note which, finding and test, in `.scratch/task/build-notes/`.
 - Commit messages are Conventional Commits, `docs:`, `build:`, `ci:` or `test:` outside the product, with no agent name or `Co-Authored-By` trailer.
 - Commit and push the task branch before you report `ticket-done` or `pr`, but as a Disclosure section says; never merge a PR.
 - When the plan has a Disclosure section, it binds every commit message, test name, comment, doc and PR text you write.
