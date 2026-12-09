@@ -888,6 +888,16 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   section builder 'What you do' | grep -qF 'When the plan has a Disclosure section, it binds every commit message, test name, comment, doc and PR text you write.'
 }
 
+@test "a bug fix starts by reproducing the bug end to end with /diagnosing-bugs, in the builder's role and a planner's first ticket" {
+  section builder 'What you do' | grep -qxF '  A bug fix first reproduces it end to end, as its user meets it, with `/diagnosing-bugs`.'
+  # builder-fix's own line is held by the T12 render in team-brief.bats.
+  local brief
+  for brief in planner-feature planner-interview; do
+    grep -qxF '   When the task fixes a bug, its first ticket reproduces the bug end to end, as its user meets it, with `/diagnosing-bugs`, and makes that reproduction a failing test before any code changes.' \
+      "$REPO_ROOT/templates/briefs/$brief.md"
+  done
+}
+
 # T172 ticket 07: team-brief derives the deliver, round and verify briefs' facts.
 @test "the manual leaves builder-deliver's goal, builder-round's facts and verify's findings to team-brief" {
   grep -qF 'one builder delivers with `builder-deliver`, which takes the goal from the plan'"'"'s `## Goal`:' "$manual"
