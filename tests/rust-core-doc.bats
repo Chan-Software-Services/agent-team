@@ -235,7 +235,7 @@ step_lines() {
       prev = ""
       for (i = 1; i <= n; i++) {
         if (done_by[i] != "-" && done_by[i] !~ /^T[1-9][0-9]*$/) print line[i] ": step " step[i] " is done by " done_by[i] ", which is neither - nor a task id T<n>"
-        if (step[i] !~ /^[0-9]+[a-z]?$/) { print line[i] ": step " step[i] " is not a whole number"; continue }
+        if (step[i] !~ /^[0-9]+[a-z]?$/) { print line[i] ": step " step[i] " is not a whole number or a whole number with a lower-case letter"; continue }
         s = step[i]; own = key(s); num = s + 0
         if (s ~ /[a-z]$/) { if (num in bare) print line[i] ": step " num " has rows with and without a letter"; lettered[num] = 1 }
         else { if (num in lettered) print line[i] ": step " num " has rows with and without a letter"; bare[num] = 1 }
@@ -366,7 +366,7 @@ step_lines() {
   assert_equal "$(step_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
     printf '%s\n' '8: step 1 needs itself' '9: step 3 needs step 4, a later step' '10: step 2 comes after step 3' \
       '10: step 2 needs step 9, which is no step of the table' \
-      '11: step 4 needs 0 and 1, which is neither - nor steps joined by a comma' '12: step x is not a whole number'
+      '11: step 4 needs 0 and 1, which is neither - nor steps joined by a comma' '12: step x is not a whole number or a whole number with a lower-case letter'
   )"
 }
 
