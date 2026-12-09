@@ -193,7 +193,7 @@ impl<'a> Leases<'a> {
                 "fenced since {}, so the watch fences nothing more",
                 fenced.since
             ))),
-            None => model::observe(seen),
+            None => model::watch(seen),
         })
     }
 

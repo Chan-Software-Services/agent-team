@@ -385,6 +385,43 @@ fn take_of_a_lease_held_elsewhere_is_retried_when_fresh_and_refused_when_stale()
 }
 
 #[test]
+fn a_lease_renewed_more_than_a_minute_ahead_of_the_clock_is_stale() {
+    let renewed_ahead = |seconds: i64| {
+        let mut lease = held(OTHER, 4, 5);
+        lease.renewed_at = Some(Time::from_seconds(now().seconds() + seconds).iso());
+        seen(lease, None)
+    };
+    assert_eq!(
+        [0, 60, 61, 28_800].map(|seconds| renewed_ahead(seconds).stale()),
+        [false, false, true, true]
+    );
+    let ahead = renewed_ahead(28_800);
+    assert_eq!(
+        refusal(&take(&ahead, BASE)),
+        (
+            Class::Refused,
+            "the lease is held by mac (epoch 4), stale: renewed 480 minutes ahead of this machine's clock; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal".to_owned()
+        )
+    );
+    assert_eq!(
+        refusal(&renew(&ahead)).1,
+        "box does not hold the lease: mac holds it (epoch 4, renewed 480 minutes ahead of this machine's clock)"
+    );
+    assert_eq!(
+        steal_prompt(&ahead),
+        "The lease: holder: mac, epoch 4, renewed 2026-12-04T20:00:00Z (480 minutes ahead of this machine's clock, stale).\nType the holder's name to steal the lease: "
+    );
+    let released = Seen {
+        lease: Lease {
+            state: State::Released,
+            ..ahead.lease.clone()
+        },
+        ..ahead
+    };
+    assert!(!released.stale(), "only a held lease is stale");
+}
+
+#[test]
 fn take_refuses_a_ledger_that_does_not_extend_the_anchor() {
     let mut lease = released_by(OTHER, 4);
     lease.anchor = Some(Anchor::of(BASE));
@@ -755,7 +792,7 @@ fn the_anchor_is_the_whole_line_count_and_the_last_whole_line_s_hash() {
 fn configs() -> Vec<Seen> {
     let mut leases = vec![Lease::released()];
     for holder in [ME, OTHER] {
-        for renewed in [5, 90] {
+        for renewed in [5, 90, -480] {
             for anchored in [false, true] {
                 for state in [State::Held, State::Released] {
                     let mut lease = held(holder, 3, renewed);
@@ -878,7 +915,7 @@ fn steps() -> impl Strategy<Value = Step> {
         1 => Just(Step::OtherTakes),
         1 => Just(Step::OtherReleases),
         1 => Just(Step::OtherRenews),
-        1 => (1_i64..120).prop_map(Step::Tick),
+        1 => (-600_i64..120).prop_map(Step::Tick),
         1 => Just(Step::Append),
         1 => Just(Step::Rewrite),
     ]
@@ -1193,6 +1230,39 @@ fn a_probe_older_than_180_seconds_cannot_decide() {
         blocked_words(&format!(
             "this machine's lease probe /state/probe.json was last written at {checked}, over 180 seconds ago, so teamd's lease watch is not running"
         ))
+    );
+}
+
+#[test]
+fn a_probe_more_than_a_minute_ahead_of_the_clock_cannot_decide() {
+    assert_eq!(
+        judge(&probe_checked(-60), Role::Coordinator, Call::Discord).verdict,
+        Verdict::Pass
+    );
+    assert!(matches!(
+        undecided(&judge(
+            &probe_checked(-61),
+            Role::Coordinator,
+            Call::Discord
+        ))
+        .0,
+        Unread::ProbeAhead { .. }
+    ));
+    let judged = judge(&probe_checked(-28_800), Role::Coordinator, Call::Discord);
+    let (cause, words) = undecided(&judged);
+    assert_eq!(
+        cause,
+        &Unread::ProbeAhead {
+            path: PathBuf::from("/state/probe.json"),
+            checked: "2026-12-04T20:00:00Z".to_owned(),
+        }
+    );
+    assert!(cause.blocked());
+    assert_eq!(
+        words,
+        blocked_words(
+            "this machine's lease probe /state/probe.json was last written at 2026-12-04T20:00:00Z, ahead of this machine's clock, so teamd's lease watch has not written it since the clock went back"
+        )
     );
 }
 

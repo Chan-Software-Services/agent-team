@@ -315,7 +315,7 @@ The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapt
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease, the epoch and the fence are one module of `team-core`, one closed state type every command reads.
 The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
-`teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)); a fenced machine's `teamd` refuses to append.
+`teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)) and renewing this machine's own lease when its renewal is stamped more than 60 seconds ahead of the clock; a fenced machine's `teamd` refuses to append.
 A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal (T716 Q3).
 
 Diagnostics go to `teamd`'s log under the platform's state path, never into the ledger (T648 gap7).

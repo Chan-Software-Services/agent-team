@@ -8,11 +8,11 @@
 # push and gh, while the team holds offline. It reads only this machine's records: origin's lease
 # comes from the probe teamd's lease watch writes, which probe (team lease status) refreshes here,
 # since the test teamd runs no watch. A call the lease decides is refused, could not decide at
-# lease, when the hook cannot read the lease: a probe missing, unreadable or over 180 seconds old,
-# origin unreachable at the probe, no machine name, a lease commit whose lease.json teamd could not
-# read, or, with origin naming this machine, a lease record that exists but cannot be read. Every
-# refusal ends with its checks line, which guard_run moves to checks. home-pc holds the lease on a
-# bare origin; laptop is the other machine.
+# lease, when the hook cannot read the lease: a probe missing, unreadable, over 180 seconds old or
+# stamped ahead of the clock, origin unreachable at the probe, no machine name, a lease commit whose
+# lease.json teamd could not read, or, with origin naming this machine, a lease record that exists
+# but cannot be read. Every refusal ends with its checks line, which guard_run moves to checks.
+# home-pc holds the lease on a bare origin; laptop is the other machine.
 
 load helpers/common
 
@@ -208,7 +208,7 @@ lease_decided_refused() {
   coordinator_call -0 "team-merge T7"
 }
 
-@test "a probe over 180 seconds old, missing or unreadable is refused, naming the probe, with or without a teamd; a fresh one still decides" {
+@test "a probe over 180 seconds old, stamped ahead of the clock, missing or unreadable is refused, naming the probe, with or without a teamd; a fresh one still decides" {
   teamd_test_stop
   # A probe of the last 180 seconds, as teamd's watch writes, needs no teamd.
   age_probe 179
@@ -218,6 +218,12 @@ lease_decided_refused() {
   local checked
   checked=$(jq -r .checked_at "$state/probe.json")
   lease_decided_refused "$(unread "this machine's lease probe $state/probe.json was last written at $checked, over 180 seconds ago, so teamd's lease watch is not running" home-pc "report it as BLOCKED and do not reach it another way.")"
+  # A clock that jumped ahead and back leaves a probe from the future, which no dead watch may pass on.
+  age_probe -30
+  reply -0
+  age_probe -28800
+  checked=$(jq -r .checked_at "$state/probe.json")
+  lease_decided_refused "$(unread "this machine's lease probe $state/probe.json was last written at $checked, ahead of this machine's clock, so teamd's lease watch has not written it since the clock went back" home-pc "report it as BLOCKED and do not reach it another way.")"
   echo 'not json' >"$state/probe.json"
   lease_decided_refused "$(unread "this machine's lease probe $state/probe.json could not be read" home-pc "report it as BLOCKED and do not reach it another way.")"
   jq -n '{checked_at: "yesterday", reachable: true, tip: ""}' >"$state/probe.json"
