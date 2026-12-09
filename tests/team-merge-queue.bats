@@ -52,6 +52,28 @@ no_land_call() {
   assert_equal "$status" 0
 }
 
+@test "a PR the queue merged although its own trial commit's checks failed is logged merged as for any other, and said at once and again as the run ends, with the failed jobs and a fix task at once" {
+  with_queue
+  land merged "merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test" \
+    '[{"name": "test", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "Run tests"}]'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(queue_events)" "$(queued; merged_on_head)"
+  assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg m "$merge" --arg h "$head" --arg url "$url" '{task: "T14",
+    pr: $url, merge: $m, head: $h, by: "Discord message 1562661774950400000 in the task'"'"'s thread 1563, from daniel (757)"}')"
+  said="team-merge: PR #5 is merged as ${merge:0:7}, but a red check reached dev: merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test
+  test failed (Run tests): https://github.com/owner/proj/actions/runs/1/job/2
+  open a fix task for it at once: the merge is logged as for any other"
+  assert_equal "$(grep -c 'a red check reached' <<<"$stderr")" 2
+  assert_equal "$(tail -n 3 <<<"$stderr")" "$said"
+  assert_contains "$stderr" "$said"
+}
+
+@test "a PR the queue merged over a green group says nothing of a red check" {
+  with_queue
+  run_bin -0 --separate-stderr team-merge T14
+  if [[ $stderr == *"red check"* ]]; then return 1; fi
+}
+
 @test "a merge through the queue does what follows a merge: the default word's post, sent once it merged" {
   default_word
   with_queue

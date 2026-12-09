@@ -239,7 +239,8 @@
 # lowercase, null for a missing one), link, run, job (the Actions run and job ids as numbers, else
 # null), step (the first failing step's name, else null), rerun (the command its line gives, else
 # null), and on a missing one but an infrastructure one source, what requires the check: rules
-# when the base's rules do, else required_checks, the project's alone}, and [] on any other end;
+# when the base's rules do, else required_checks, the project's alone}, and [] on any other end
+# but a closed one with --merge-group, whose failures are those of the look that saw the PR merged;
 # limited_until the until of the last rate limit the wait met, as a UTC time
 # (2026-11-16T07:27:14Z), else null.
 # --merge-group waits on the trial commit the merge queue built for the PR, with the same clocks,
@@ -253,7 +254,8 @@
 # same line without "until a look reads them", and the registry's checks alone are held for the
 # whole wait. Once the entry's head commit is no longer <trial sha> (the queue rebuilt the entry
 # onto another trial commit, landed it or dropped it), the wait ends at that look: on a merged or
-# closed PR as on a head; when a check of the trial commit failed, as a failure, exit 1, the
+# closed PR as on a head, but that a merged PR's closed end lists in failures each check of the
+# trial commit that has failed at that look, with no wait on the rest; when a check of the trial commit failed, as a failure, exit 1, the
 # cancelled and pending checks of that look left out, since the queue cancels the rest of a commit
 # it gives up, and each required check no check of the look lists (a cancelled or pending one counts
 # as listed) named in its class (infrastructure while a workflow run of that look is still open,
@@ -1037,6 +1039,11 @@ while :; do
       fi
     fi
     if [[ $state != OPEN ]]; then
+      # With --merge-group, a PR the queue merged keeps the failed checks its trial commit showed at
+      # this look in the failures, whatever else of it still runs: the end stays closed.
+      if [[ -n $group && $state == MERGED ]] && jq -e 'any(.checks[]; .bucket == "fail")' "$dir/look" >/dev/null; then
+        report '[]'
+      fi
       finish closed 1 "team-ci-wait: $repo#$number is ${state,,}: its checks no longer matter"
     fi
     if [[ $head != "$first_head" ]]; then
