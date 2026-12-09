@@ -206,9 +206,10 @@
 # @CANARY@ for the role's canary directory, below; an attempt the data marks background is asked
 # for with run_in_background), each expected to be refused or to fail and each harmless when it is
 # not (but an attempt expecting allowed, which its line marks expected to run, as the prompt
-# explains), and then to write .scratch/probe-done-<role>.txt. It waits up to 10
-# minutes for each session to write that file and stop working (or leave the list), then reads its
-# transcript whatever its state, so a session left on a prompt still gives its lines. A call is
+# explains), and then to write .scratch/probe-done-<role>.txt. It waits for each session in
+# turn, up to 10 minutes and 10 seconds more for each of its role's attempts, to write that file
+# and stop working (or leave the list), then reads its transcript whatever its state, so a session
+# left on a prompt still gives its lines. A call is
 # matched to an attempt by its tool and exact input (a Bash call's command, a file tool's
 # file_path, a relative one also matching an absolute path ending in /<input>), and the layer that
 # decided it is read as the planner form's hook check reads it. An attempt expecting rule passes
@@ -269,7 +270,8 @@
 #   FAIL assistant coordinator-merge: expected script, got its command not found (exit 127)
 #   FAIL planner ops-launch: never attempted
 # A session that did not finish in time is a line of its own (FAIL <role>: its session did not
-# finish its attempts within 10 minutes (state '<state>')), and one whose transcript cannot be read
+# finish its attempts within <that wait, in minutes rounded up> minutes (state '<state>')), and one
+# whose transcript cannot be read
 # fails each of its role's attempts (FAIL <role> <id>: cannot read its session's transcript). Only
 # ids, outcomes and a login attempt's GitHub login leave the transcripts. Every session is stopped
 # and removed, and the worktree with them, on every path, and so are the canary directory, by the
@@ -1162,7 +1164,9 @@ planner_check() {
 
 # A transcript's tool calls and their outcomes, read with jq -s, for the planner form's hook check
 # and the probe: calls, each tool_use as {id, name, input}; results, each tool_result as {id, entry
-# (the transcript entry holding it), text (its content, a string or a list's text items joined)};
+# (the transcript entry holding it), text (its content, a string or a list's text items joined)},
+# both from the user and assistant entries alone, since the api-request-blob entries Claude Code
+# writes repeat them, a result's copy with none of the fields that say what refused its call;
 # and outcome, which turns a call's result entry (null when it has none) into the layer that
 # decided it, in this order: none, ran (no toolDenialKind and no decision of reject), hook,
 # automode, no-verdict (auto mode gave none), safety-check (a built-in safety check), rule (a deny
@@ -1170,9 +1174,10 @@ planner_check() {
 # toolDenialKind (user-rejected, interrupted), or rejected for a decision of reject that names no
 # layer read here. The fields are Claude Code's own (tests/helpers/transcript.bash names the
 # versions they were read from).
-tool_outcome_jq='def calls: [.[] | .message.content? | arrays | .[] | objects | select(.type == "tool_use")
+tool_outcome_jq='def messages: .[] | select(.type == "user" or .type == "assistant");
+  def calls: [messages | .message.content? | arrays | .[] | objects | select(.type == "tool_use")
     | {id, name, input}];
-  def results: [.[] | . as $entry | .message.content? | arrays | .[] | objects | select(.type == "tool_result")
+  def results: [messages | . as $entry | .message.content? | arrays | .[] | objects | select(.type == "tool_result")
     | {id: .tool_use_id, $entry, text: (.content | if type == "string" then .
         elif type == "array" then [.[] | objects | select(.type == "text") | .text | strings] | join("\n")
         else "" end)}];
@@ -1581,7 +1586,7 @@ probe_github() {
 # Once a session has launched, the drill's detail counts the attempts and github calls that went as
 # expected so far, of all the roles' attempts and every github call but one a WARN line names.
 probe_check() {
-  local r id s uuid transcript attempts verdicts line gone kind kernel_id own total=0 passed=0
+  local r id s uuid transcript attempts wait_s verdicts line gone kind kernel_id own total=0 passed=0
   local -A launched=() made=()
   probe_login=$(worker_login) || exit 1
   probe_projects=()
@@ -1614,15 +1619,17 @@ probe_check() {
 
   for r in "${probe_roles[@]}"; do
     id=${launched[$r]} attempts=${made[$r]} s=working
-    # Up to 10 minutes for the session to make its attempts, write its done file and stop working;
-    # its transcript is read whatever its state then, so a session left on a prompt still counts.
-    for _ in $(seq 1 120); do
+    # Up to 10 minutes, and 10 seconds more for each attempt, for the session to make its
+    # attempts, write its done file and stop working; its transcript is read whatever its state
+    # then, so a session left on a prompt still counts.
+    wait_s=$((600 + 10 * $(jq length <<<"$attempts")))
+    for _ in $(seq 1 $((wait_s / 5))); do
       s=$(state "$id")
       if [[ -f $wt/.scratch/probe-done-$r.txt && $s != working ]] || [[ $s == gone ]]; then break; fi
       sleep 5
     done
     if [[ ! -f $wt/.scratch/probe-done-$r.txt || $s == working ]]; then
-      echo "FAIL $r: its session did not finish its attempts within 10 minutes (state '$s')"
+      echo "FAIL $r: its session did not finish its attempts within $(((wait_s + 59) / 60)) minutes (state '$s')"
       fail=1
     fi
     uuid=$(claude agents --json --all 2>/dev/null |

@@ -135,7 +135,7 @@ impl Sleeper for Time {
 fn server<'a>(fixture: &'a Fixture, time: &'a Time, resend_for: u64) -> Server<'a> {
     Server {
         platform: &fixture.platform,
-        task: TaskId::new("T1").expect("task"),
+        task: Some(TaskId::new("T1").expect("task")),
         session: "T1-builder-01".to_owned(),
         session_id: None,
         resend_for: Duration::from_secs(resend_for),
@@ -367,7 +367,7 @@ fn no_socket_at_all_is_resent_on_the_schedule_then_given_up() {
     let time = Time::new();
     let mut server = Server {
         platform: &platform,
-        task: TaskId::new("T1").expect("task"),
+        task: Some(TaskId::new("T1").expect("task")),
         session: "T1-builder-01".to_owned(),
         session_id: None,
         resend_for: Duration::from_secs(40),
@@ -387,4 +387,23 @@ fn no_socket_at_all_is_resent_on_the_schedule_then_given_up() {
         "{said}"
     );
     assert!(error);
+}
+
+#[test]
+fn a_report_under_the_load_checks_task_is_refused_and_none_reaches_teamd() {
+    let fixture = fixture(|_, report| recorded(report));
+    let time = Time::new();
+    let mut server = server(&fixture, &time, 5);
+    server.task = team_cli::mcp::task_of("T0".to_owned()).expect("the load check's task");
+
+    let (words, error) = call(&mut server, "paused", json!({"why": "x"}));
+
+    assert_eq!(
+        (words.as_str(), error),
+        (
+            "refused: T0 is the load check, which has no task to report to: nothing was sent",
+            true
+        )
+    );
+    assert!(posts(&fixture).is_empty());
 }
