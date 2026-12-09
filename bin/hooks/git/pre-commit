@@ -9,7 +9,7 @@
 # pull request; with no gitleaks it passes that check, as on a machine without it.
 # pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
 # check too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
-# fast-forward merge) meets pre-push instead.
+# fast-forward merge) meets pre-push's records and branch checks instead, but no gitleaks check.
 # Exit 0 the commit may go ahead, 1 refused with the reason on stderr.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still commits.
