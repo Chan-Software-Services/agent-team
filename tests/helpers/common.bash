@@ -48,7 +48,7 @@ FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 # the first file to load this one, and kept in the run's directory. door-discord is resolved at the
 # first discord_stub, which resolves it as teamd and team are, in the checkout the run was started
 # from (RUN_CHECKOUT) with the home it was started with (RUN_HOME), never a test's copy of the
-# checkout (login_off_checkout) or its sandbox's home, so no test builds one. When one cannot be, its
+# checkout (login_off_checkout) or its sandbox's home, so no test builds one in its copy and the run builds it at most once. When one cannot be, its
 # TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
 # that run it fail.
 # prebuilt_for_tests <binary> <variable> <path function>: prints the path.
