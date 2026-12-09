@@ -423,7 +423,12 @@ pub fn lines(counts: &Counts, checks: &[Check], closed: &[Closed]) -> Vec<String
         .iter()
         .filter(|closed| closed.notice.source == SOURCE)
         .collect();
-    sorted.sort_by_key(|closed| rank(&closed.notice.key));
+    sorted.sort_by_key(|closed| {
+        (
+            rank(&closed.notice.key).unwrap_or(usize::MAX),
+            closed.notice.key.clone(),
+        )
+    });
     for closed in sorted {
         let key = &closed.notice.key;
         let posted = closed.notice.posted.is_some();
@@ -753,15 +758,27 @@ pub async fn status_of(shared: Arc<Shared>) -> Result<UptimeStatusAnswer, Error>
 
 pub async fn run(shared: Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
     posts::lease_refusal(&shared, DOES).await?;
+    if !holds(&shared).await {
+        return Err(Error::refused(Reason::NotLeaseHolder {
+            machine: shared
+                .platform
+                .machine()
+                .unwrap_or_else(|_| "this machine".to_owned()),
+            does: DOES.to_owned(),
+        }));
+    }
     round(&shared).await
 }
 
-pub async fn beat(shared: Arc<Shared>) {
+async fn holds(shared: &Arc<Shared>) -> bool {
     let platform = Arc::clone(&shared.platform);
-    let holds = tokio::task::spawn_blocking(move || fence::holds_here(platform.as_ref()))
+    tokio::task::spawn_blocking(move || fence::holds_here(platform.as_ref()))
         .await
-        .unwrap_or(false);
-    if !holds {
+        .unwrap_or(false)
+}
+
+pub async fn beat(shared: Arc<Shared>) {
+    if !holds(&shared).await {
         return;
     }
     match round(&shared).await {
@@ -801,10 +818,21 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
         return Ok(answer);
     }
     let now = posts::now();
-    let mut results = BTreeMap::new();
+    let mut fetches = tokio::task::JoinSet::new();
     for check in &checks {
-        let (result, _) = fetch(shared, &check.url, &check.expect).await;
-        results.insert(check.key(), result);
+        let (shared, key, url, expect) = (
+            Arc::clone(shared),
+            check.key(),
+            check.url.clone(),
+            check.expect.clone(),
+        );
+        fetches.spawn(async move { (key, fetch(&shared, &url, &expect).await.0) });
+    }
+    let mut results = BTreeMap::new();
+    while let Some(joined) = fetches.join_next().await {
+        let (key, result) =
+            joined.map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+        results.insert(key, result);
     }
     let failing = results.values().filter(|result| !result.ok).count();
     if failing > 0 {

@@ -318,6 +318,10 @@ pub enum Reason {
     NoticeSourceUnknown(String),
     NoticeRefused(String),
     UptimeUnread(String),
+    NotLeaseHolder {
+        machine: String,
+        does: String,
+    },
     WordNeverLogged(String),
     WordLoggedAlready(String),
     WordDeferredAlready(String),
@@ -543,6 +547,7 @@ impl Reason {
             Reason::NoticeSourceUnknown(..) => "notice_source_unknown",
             Reason::NoticeRefused(..) => "notice_refused",
             Reason::UptimeUnread(..) => "uptime_unread",
+            Reason::NotLeaseHolder { .. } => "not_lease_holder",
             Reason::WordNeverLogged(..) => "word_never_logged",
             Reason::WordLoggedAlready(..) => "word_logged_already",
             Reason::WordDeferredAlready(..) => "word_deferred_already",
@@ -1120,6 +1125,10 @@ impl fmt::Display for Reason {
             Reason::ItemExpiredAlready(id) => write!(formatter, "item {id} has expired"),
             Reason::ItemClosedAlready(id) => write!(formatter, "item {id} is closed"),
             Reason::NoticeRefused(why) => write!(formatter, "team notice judge refused: {why}"),
+            Reason::NotLeaseHolder { machine, does } => write!(
+                formatter,
+                "{machine} does not hold the lease: a machine that does not hold it {does}"
+            ),
             Reason::UptimeUnread(why) => {
                 write!(formatter, "the production checks cannot be read: {why}")
             }
@@ -2038,6 +2047,13 @@ mod tests {
             (
                 Reason::NoticeRefused("no text".to_owned()),
                 "team notice judge refused: no text",
+            ),
+            (
+                Reason::NotLeaseHolder {
+                    machine: "laptop".to_owned(),
+                    does: "checks no production; the holder's teamd checks it.".to_owned(),
+                },
+                "laptop does not hold the lease: a machine that does not hold it checks no production; the holder's teamd checks it.",
             ),
             (
                 Reason::UptimeUnread("bin/team-project exited 1".to_owned()),
