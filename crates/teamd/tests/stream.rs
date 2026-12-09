@@ -230,6 +230,7 @@ fn serve(
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
             doors: Doors::new().expect("the doors"),
+            staging: home.join("staged"),
             keep_alive,
             rechecks: teamd::words::Rechecks::channel().0,
         });

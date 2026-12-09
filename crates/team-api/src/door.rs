@@ -7,6 +7,26 @@ pub use team_model::ids::DoorRef;
 
 use crate::wire::{DoorJob, DoorJobResult};
 
+pub const MAX_FILES: usize = 10;
+pub const MAX_FILE: u64 = 20 * 1024 * 1024;
+pub const MAX_REQUEST: u64 = 25 * 1024 * 1024;
+pub const FRAMING: u64 = 64 * 1024;
+
+#[must_use]
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DoorChannel {
