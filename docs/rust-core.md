@@ -104,7 +104,7 @@ A line with no `v` after the first chained line was written outside the Rust app
 A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
 The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
 The lease's anchor is the ledger's line count and chain head: each checkpoint that pushes the records writes it, as does each lease handoff's release, and each take checks that the ledger extends it.
-Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a ledger that does not, and `teamd` records it as a `ledger-accepted` line (T716 Q4).
+Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a ledger that does not, and `teamd` records it as a `ledger-accepted` line (T716 Q4); the terminal is the `team` client's check, which reads the line from `/dev/tty` or the path in `TEAM_LEASE_TTY` and sends it in the body, so a session's shell can pass it until confinement (step 8).
 While a holding machine's ledger does not extend the anchor, its `teamd` refuses every append and `team status` shows the anchor.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 
@@ -180,9 +180,9 @@ A permission answer from a door's button is a single-use attestation bound to it
 The principals are Daniel through a door; Daniel's own user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself (T648 Q3).
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
-`teamd` issues a token per door from step 4 and per session from step 5, never shared; until then every peer of the same user is `DanielAtCommandLine`.
+`teamd` issues a token per door from step 4 and per session from step 5, never shared; a session's token scopes its verbs against its mistakes only, since no token stops a write to the ledger file, which step 8's confinement does, so until then every peer of the same user that presents none is `DanielAtCommandLine`, and a door's token is a boundary only once confinement holds.
 The door's token is built: `teamd service ensure` writes it to `doors/<door>.token` under the machine's state directory, mode 0600, and a peer that presents it is the `Door` principal of that door, whose verbs are `hello`, `events` and `door_result` alone.
-A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until tokens whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
+A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); the verbs table's work-session row grants `post` alone and `report` passes by the peer's launch, not by that row, while `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word` and `log_word` take their sender from the same ancestry and every other verb takes none, so a process under a worker's Claude process calls those as `DanielAtCommandLine`; `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until confinement (step 8) whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
 The authority policy is a guarded path in each of its forms, the authority tables of `team-model` and the rule registry's authority file, so a change to either needs Daniel's per-head word (H262 Q4).
@@ -316,7 +316,7 @@ Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease, the epoch and the fence are one module of `team-core`, one closed state type every command reads.
 The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
 `teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)); a fenced machine's `teamd` refuses to append.
-A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal (T716 Q3).
+A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal, which is the client's check as `--accept-ledger`'s is (T716 Q3).
 
 Diagnostics go to `teamd`'s log under the platform's state path, never into the ledger (T648 gap7).
 A proposal, which step 5 confirms ([The order of work](#the-order-of-work)):
@@ -410,7 +410,7 @@ For the load check's `T0`, which is no task, `team mcp` lists `report` and refus
 Every process a session starts runs under its Claude process and counts as that session, so code a session runs, such as a PR's local checks a reviewer runs under `team-checks`, can report as it.
 It refuses a report whose id is not the shape `team mcp` makes, `<YYYYMMDD>T<HHMMSS>Z-` and six lowercase hex digits, and one from a launch that has ended, naming the live launch that replaced it when there is one.
 `teamd` keeps no report on disk and judges one only while its sender waits on the socket, so no report it judges is read back from a file but the ledger (T703 design-9a336dee): the record of a report is its lines in the ledger, keyed by `report_id`.
-The ledger is what is trusted: `teamd` replays a ledger changed outside it, and takes any line carrying `report_id`, `report_kind` and `report_session` as a record, so until tokens a same-user process that writes such lines, or appends as writer `teamd`, forges a report past every check of the intake, shown and handed on as that session's; a builder is write-confined only where its project sets `confine=on`.
+The ledger is what is trusted: `teamd` replays a ledger changed outside it, and takes any line carrying `report_id`, `report_kind` and `report_session` as a record, so until confinement (step 8) a same-user process that writes such lines, or appends as writer `teamd`, forges a report past every check of the intake, shown and handed on as that session's; a builder is write-confined only where its project sets `confine=on`.
 A sender that closes its connection before the answer ends its report's judging, and drops its append while it waits on the ledger's lock: nothing is recorded until the sender's resend under the same id, which is judged afresh.
 When `teamd` answers neither a verdict nor a refusal, as when it is stopped or an append outwaits the ledger's lock, `team mcp` sends the report again under the same id for up to five minutes, then answers the worker that `teamd` has not answered, and a report of the same kind and fields the worker sends again goes under that id.
 A report whose id the ledger already holds is answered from the ledger's lines, appending nothing, when its task, session and kind are the ones those lines name, and refused otherwise.
@@ -484,7 +484,9 @@ Today's door is the Discord channel plugin inside the coordinator's and the assi
 The first half is built, a service of its own beside `teamd` ([The engine and its processes](#the-engine-and-its-processes)): it does the posts of `team post`, `team ask` and the conversation verbs and every read of a word's source, so no bash script reads a word back with the bot token.
 
 The API has a command side and an event side.
-The command side is typed requests with typed refusals: `answer_ask`, `approve_plan`, `give_merge_word`, `withdraw_approval`, `hand_off_lease`, `answer_permission`, `status`, `list_inbox`, `send_to_session`, `uptake` and the task verbs.
+The command side is typed requests with typed refusals.
+The built verbs are `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word` and `log_word`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
+The design's other names have a step: `approve_plan`, `give_merge_word` and `withdraw_approval` are the typed forms that replace `log_word` at step 5, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `list_inbox` is step 4's, `answer_permission` and `send_to_session` are step 6's, and the task verbs, which return a task's state, are step 5's read model views.
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
 A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
@@ -825,7 +827,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-review-status` | `team-cli` | `vcs` | 5 | A reviewer's report |
 | `bin/team-run-approved` | `team-core` | `platform`, `api` | 5 | Bound to the approved bytes, with a single-use `Attestation` |
 | `bin/team-secrets` | `team-platform` | `platform` | 8 | `SecretStore` and the 1Password provider |
-| `bin/team-snapshot` | `team-core` | `api` | 5 | A read model view; `status` |
+| `bin/team-snapshot` | `team-core` | `api` | 5 | A read model view; no verb returns a task's state today, and `status` is `teamd`'s own health alone |
 | `bin/team-stack` | `team-core` | `stacks`, `vcs` | 5 | |
 | `bin/team-state` | `team-core` | `api` | 5 | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5 | |
