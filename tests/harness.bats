@@ -226,11 +226,11 @@ door_discord_run_checkout() {
   local fake=$1 cargo_dir=$1-cargo
   mkdir -p "$fake/target/release" "$fake/crates" "$cargo_dir"
   cp -R "$REPO_ROOT/bin" "$REPO_ROOT/tests" "$fake/"
-  rm -rf "$fake/tests/vendor"
+  rm -rf "${fake:?}/tests/vendor"
   printf '%s\n' target/ >"$fake/.gitignore"
-  git -C "$fake" init -q -b dev
-  git -C "$fake" add -A
-  git -C "$fake" -c user.name=t -c user.email=t@t commit -q -m "test: fake checkout"
+  git -C "${fake:?}" init -q -b dev
+  git -C "${fake:?}" add -A
+  git -C "${fake:?}" -c user.name=t -c user.email=t@t commit -q -m "test: fake checkout"
   printf '%s\n' '#!/bin/sh' 'exit 0' >"$fake/target/release/teamd"
   cp "$fake/target/release/teamd" "$fake/target/release/team"
   chmod +x "$fake/target/release/teamd" "$fake/target/release/team"
