@@ -33,7 +33,8 @@
 //                        or at another URL: a fresh context in the same browser, carrying the
 //                        storage state the same way, and then the old context is closed;
 //                      - the same engine and URL at another width and height alone: the
-//                        viewport resized in place, the page not loaded again.
+//                        viewport resized in place, the page not loaded again, but for a mobile
+//                        size in WebKit, whose page is reloaded (launched.mjs's resize).
 //                      When the new window fails (an engine unavailable, a launch or a load
 //                      failing), what it opened is closed and the old window stays as it was.
 //                      While a switch runs, the toolbar's status says "Opening <engine> at
@@ -111,7 +112,7 @@
 // queued or running ("a switch is already running"); while it runs the status says "Collecting
 // selection...", and its line there ("Sent selection <id>: <n> items" or why it failed) stands
 // until the next selection or the page loads anew, a switch that only resizes the page showing it
-// again. Each change of the state is pushed to the window's page while it is on localhost.
+// again (not a mobile size in WebKit, which reloads it). Each change of the state is pushed to the window's page while it is on localhost.
 // A window whose page or browser Daniel closes is dropped (status's window null, "no window")
 // while the host runs on; `proto open` opens a new one.
 // An error answers { error: "<one line>" }: 400 a bad body, target or URL (one off localhost is
