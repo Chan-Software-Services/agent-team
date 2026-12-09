@@ -6,8 +6,8 @@
 #
 # Usage: post-checks T<n> --file <path> <real> <copy> [--attach <path> <real>]...
 #   T<n>      the sender's own task
-#   --file    the post's text: its path as the sender gave it, the real path teamd read it at, and
-#             teamd's copy of the text as it is posted
+#   --file    the post's text: its path as the post names it (team post makes it absolute), the real
+#             path teamd read it at, and teamd's copy of the text as it is posted
 #   --attach  an image sent with it, by the same first two, repeatable
 # The text must be inside the task's own directory (<worktree>/<task_dir> of its open worktrees), and
 # each image there too, or be page.png or element.png of a capture cleared below; both judged by the
