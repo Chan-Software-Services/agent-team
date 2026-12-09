@@ -9,10 +9,10 @@
 # comes from the probe teamd's lease watch writes, which probe (team lease status) refreshes here,
 # since the test teamd runs no watch. A call the lease decides is refused, could not decide at
 # lease, when the hook cannot read the lease: a probe missing, unreadable, over 180 seconds old or
-# stamped ahead of the clock, origin unreachable at the probe, no machine name, a lease commit whose
-# lease.json teamd could not read, or, with origin naming this machine, a lease record that exists
-# but cannot be read. Every refusal ends with its checks line, which guard_run moves to checks.
-# home-pc holds the lease on a bare origin; laptop is the other machine.
+# stamped more than 60 seconds ahead of the clock, origin unreachable at the probe, no machine name,
+# a lease commit whose lease.json teamd could not read, or, with origin naming this machine, a lease
+# record that exists but cannot be read. Every refusal ends with its checks line, which guard_run
+# moves to checks. home-pc holds the lease on a bare origin; laptop is the other machine.
 
 load helpers/common
 
