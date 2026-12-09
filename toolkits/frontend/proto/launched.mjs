@@ -30,10 +30,13 @@
 //                              since it last loaded (history.mjs), watched from before its first
 //                              load: what a selection is collected from (collector.mjs)
 //   window.url()               the page's URL now
-//   window.metrics()           what the page reports: innerWidth, innerHeight, devicePixelRatio,
-//                              maxTouchPoints, userAgent, cookie and url
+//   window.metrics()           what the page reports: innerWidth, innerHeight, layoutWidth,
+//                              layoutHeight, devicePixelRatio, maxTouchPoints, userAgent, cookie
+//                              and url
 //   window.resize(target)      the viewport set to the target's width and height, in place: the
-//                              page is not loaded again
+//                              page is not loaded again, but for a mobile target in WebKit, whose
+//                              layout viewport stays at the size before until the page loads anew,
+//                              so that page is reloaded
 //   await window.reload()      the page reloaded, resolving once it has loaded
 //   window.push(state)         the overlay's state pushed to the page (overlay-page.mjs)
 //   await window.toolbar(body), await window.pointer(body), await window.popup(url),
@@ -194,7 +197,13 @@ function makeWindow(browser, context, page, { key, history }, hooks, blockedWait
     page: () => page,
     url: () => page.url(),
     metrics: () => pageMetrics(page),
-    resize: (target) => page.setViewportSize({ width: target.width, height: target.height }),
+    resize: async (target) => {
+      await page.setViewportSize({ width: target.width, height: target.height });
+      // A headed WebKit keeps a mobile page's layout viewport at the size before, so what is fixed
+      // to it, the toolbar, stands outside the window's frame; only a page loaded anew takes the
+      // new size.
+      if (target.mobile && browser.browserType().name() === "webkit") await page.reload({ waitUntil: "load", timeout: loadTimeoutMs });
+    },
     reload: () => page.reload({ waitUntil: "load", timeout: loadTimeoutMs }),
     push: (state) => pushState(page, state),
     toolbar: (body) => toolbarAction(page, body),

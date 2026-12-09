@@ -70,8 +70,8 @@
 //   POST /v1/stop      { stopped: true }, then it closes its windows, removes the socket and the
 //                      token, and exits 0; SIGTERM, SIGINT and SIGHUP do the same
 //   POST /v1/test/page { action, url? } (PROTO_TEST_SEAM=1 only; 404 without it):
-//                      "metrics" -> the window page's innerWidth, innerHeight, devicePixelRatio,
-//                      maxTouchPoints, userAgent, cookie and url; "navigate" with `url` -> follows a link there
+//                      "metrics" -> the window page's innerWidth, innerHeight, layoutWidth,
+//                      layoutHeight, devicePixelRatio, maxTouchPoints, userAgent, cookie and url; "navigate" with `url` -> follows a link there
 //                      as a user would (launched.mjs's follow), then the metrics and `status`,
 //                      the host's status line ("Blocked <url>: off localhost", which the next
 //                      main-frame navigation clears) or null; "close-browser" -> closes the

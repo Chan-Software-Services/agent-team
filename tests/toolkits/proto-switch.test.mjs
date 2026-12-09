@@ -232,6 +232,35 @@ describe("a size switch", () => {
   }
 });
 
+describe("a switch between two mobile sizes", () => {
+  for (const engine of engines) {
+    // A headed WebKit left its layout viewport at the size before, so the toolbar, fixed to it,
+    // stood outside the window's frame; only a page loaded anew takes the new one. A headless run
+    // does not show the stale size, so what fails before the fix is that WebKit's page is not
+    // loaded again; the layout size is the check that a headed run, which the machine may not
+    // have, fails on.
+    test(`${engine}: the layout viewport is the window's size after each of repeated switches, ${engine === "webkit" ? "the page loaded anew" : "the page kept"}`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t);
+      if (!(await proto.engine(t, engine))) return;
+      assert.equal((await proto.run(["open", `${site.url}home`, "--target", `${engine}/phone`])).status, 0);
+      await streamsSettle(site, 1);
+      const host = await proto.hostPid();
+      const [browser] = children(host);
+      for (const [size, width, height] of [["phone-small", 360, 800], ["phone", 390, 844], ["phone-small", 360, 800], ["phone", 390, 844]]) {
+        const mark = site.mark();
+        const switched = await proto.run(["set", size]);
+        assert.deepEqual([switched.status, switched.stderr], [0, ""], size);
+        const seen = await proto.page("metrics");
+        assert.deepEqual([seen.innerWidth, seen.innerHeight, seen.layoutWidth, seen.layoutHeight], [width, height, width, height], size);
+        assert.equal(site.since(mark, site.url, "/home").length, engine === "webkit" ? 1 : 0, `${size}: the page's loads`);
+        assert.deepEqual(children(host), [browser], `${size}: the same browser`);
+        await streamsSettle(site, 1);
+      }
+    });
+  }
+});
+
 describe("a switch that fails", () => {
   test("to an unavailable engine answers 503 with its reason, and one whose page fails to load answers its error; the old window stays as it was", async (t) => {
     const site = await fixture(t);
