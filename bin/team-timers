@@ -1122,7 +1122,7 @@ notice_judge() {
   NOTICE_ANSWER=$(team team notice judge --source "$2" --problems "$notice_problems" 2>"$err" </dev/null) || return 1
   while IFS= read -r withheld; do
     [[ -z $withheld ]] ||
-      log scan "withheld a post's text from #coordinator ($withheld); the full text is in $state/withheld-alerts.log"
+      log scan "withheld a post's text from #coordinator ($withheld); the full text is in ~/.local/state/agent-team/withheld-alerts.log"
   done < <(jq -r '.actions[].withheld // empty' <<<"$NOTICE_ANSWER")
 }
 
