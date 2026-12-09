@@ -4,9 +4,12 @@
 # every commit, since dev changes only through a pull request merged on GitHub and a release
 # reaches main by fast-forward from dev. On any other branch, and on a detached HEAD, it refuses a
 # commit that adds or changes a records path (bin/lib/records), naming each; one that deletes a
-# record, or renames it to code, goes through.
-# pre-merge-commit runs it for a merge commit, which is judged by what it brings in; a commit that
-# skips both (cherry-pick, revert, am, a fast-forward merge) meets pre-push instead.
+# record, or renames it to code, goes through. Where gitleaks is on PATH, it also refuses a commit
+# whose staged change holds a secret-shaped line, which CI's data job refuses in every commit of a
+# pull request; with no gitleaks it passes that check, as on a machine without it.
+# pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
+# check too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
+# fast-forward merge) meets pre-push's records and branch checks instead, but no gitleaks check.
 # Exit 0 the commit may go ahead, 1 refused with the reason on stderr.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still commits.
@@ -29,3 +32,18 @@ held=$(git diff --cached --name-only --no-renames --diff-filter=d -z | only_reco
 [[ -z $held ]] || die "refused: records ($(records_list)) live in the team home, never in the code \
 repository; unstage them (git restore --staged -- <path>):
   ${held//$'\n'/$'\n'  }"
+
+if command -v gitleaks >/dev/null; then
+  top=$(git rev-parse --show-toplevel)
+  status=0
+  found=$(cd "$top" && gitleaks git --pre-commit --staged --no-banner --redact=100 . 2>&1) || status=$?
+  case $status in
+    0) ;;
+    1) printf '%s\n' "$found" >&2
+      die "refused: the staged change holds a secret-shaped line, which CI's data job refuses in every \
+commit of a PR; build the fixture from parts at run time (as fixture addresses use the fixture domains), \
+then stage it again" ;;
+    *) printf '%s\n' "$found" >&2
+      die "refused: gitleaks stopped with status $status before judging the staged change" ;;
+  esac
+fi
