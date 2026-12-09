@@ -12,12 +12,11 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::error::{Class, Error, Reason};
 use team_model::lease::{
-    ANSWERS, ARCHIVES, ASSISTANT_POSTS, ASSISTANT_PUSHES, Act, Anchor, COORDINATOR_PUSHES, Call,
-    Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
+    ANSWERS, ARCHIVES, ASSISTANT_POSTS, ASSISTANT_PUSHES, Act, Anchor, Ask, COORDINATOR_PUSHES,
+    Call, Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
     LocalLease, LocalRecords, Offline, Outcome, POSTS, Probe, Reading, Role, Seen, State, Status,
     TABLE, TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_ask,
-    accept_ledger_prompt, anchor, decide, fence_verdict, observe, release, renew, steal,
-    steal_prompt, table_row, take,
+    anchor, decide, fence_verdict, observe, release, renew, steal, table_row, take,
 };
 
 const ME: &str = "box";
@@ -408,8 +407,12 @@ fn a_lease_renewed_more_than_a_minute_ahead_of_the_clock_is_stale() {
         "box does not hold the lease: mac holds it (epoch 4, renewed 480 minutes ahead of this machine's clock)"
     );
     assert_eq!(
-        steal_prompt(&ahead),
+        Ask::steal(&ahead).prompt(),
         "The lease: holder: mac, epoch 4, renewed 2026-12-04T20:00:00Z (480 minutes ahead of this machine's clock, stale).\nType the holder's name to steal the lease: "
+    );
+    assert_eq!(
+        steal(&ahead, BASE, None),
+        Ok(Outcome::Ask(Ask::steal(&ahead)))
     );
     let released = Seen {
         lease: Lease {
@@ -449,15 +452,16 @@ fn take_refuses_a_ledger_that_does_not_extend_the_anchor() {
 #[test]
 fn steal_asks_then_takes_the_typed_holder_s_lease() {
     let before = seen(held(OTHER, 4, 5), None);
-    let prompt = steal_prompt(&before);
+    let asked = Ask::steal(&before);
     assert_eq!(
-        prompt,
+        asked.prompt(),
         format!(
             "The lease: holder: mac, epoch 4, renewed {} (5 minutes ago, fresh).\nType the holder's name to steal the lease: ",
             minutes_ago(5)
         )
     );
-    assert_eq!(steal(&before, BASE, None), Ok(Outcome::Ask(prompt)));
+    assert!(matches!(&asked, Ask::Steal { holder, .. } if holder == OTHER));
+    assert_eq!(steal(&before, BASE, None), Ok(Outcome::Ask(asked)));
     let typed = Typed {
         shown: OTHER.to_owned(),
         typed: OTHER.to_owned(),
@@ -500,8 +504,12 @@ fn a_steal_whose_holder_changed_since_the_prompt_asks_again() {
         typed: OTHER.to_owned(),
     };
     let result = steal(&before, BASE, Some(&typed));
-    assert_eq!(result, Ok(Outcome::Ask(steal_prompt(&before))));
-    assert!(steal_prompt(&before).starts_with("The lease: holder: pi, epoch 6"));
+    assert_eq!(result, Ok(Outcome::Ask(Ask::steal(&before))));
+    assert!(
+        Ask::steal(&before)
+            .prompt()
+            .starts_with("The lease: holder: pi, epoch 6")
+    );
 }
 
 #[test]
@@ -604,20 +612,20 @@ fn every_read_of_a_lost_lease_that_writes_nothing_fences_this_machine() {
         (
             "a steal's prompt",
             steal(&lost, BASE, None),
-            steal_prompt(&lost),
+            Ask::steal(&lost),
         ),
         (
             "an accept's prompt",
             accept_ledger_ask(&lost, BASE),
-            accept_ledger_prompt(&lost, BASE),
+            Ask::accept_ledger(&lost, BASE),
         ),
     ];
     for (read, result, asked) in prompts {
         match result {
-            Ok(Outcome::FenceAndAsk { fenced, prompt, .. }) => {
+            Ok(Outcome::FenceAndAsk { fenced, ask, .. }) => {
                 assert_eq!(fenced.epoch, Some(4), "{read}");
                 assert_eq!(fenced.holder.as_deref(), Some(OTHER), "{read}");
-                assert_eq!(prompt, asked, "{read} still shows its prompt");
+                assert_eq!(ask, asked, "{read} still asks");
             }
             other => panic!("{read} did not fence and ask: {other:?}"),
         }
@@ -702,7 +710,7 @@ fn accept_ledger_takes_the_lease_at_the_typed_count_and_refuses_a_wrong_one() {
     let before = seen(lease, None);
     let ledger = rewritten();
     assert_eq!(
-        accept_ledger_prompt(&before, &ledger),
+        Ask::accept_ledger(&before, &ledger).prompt(),
         format!(
             "The team home's ledger has 3 lines and does not extend the lease's anchor (line 2, head {}).\nType its line count to accept it as the team's record: ",
             &Anchor::of(BASE).head[..12]
@@ -710,7 +718,7 @@ fn accept_ledger_takes_the_lease_at_the_typed_count_and_refuses_a_wrong_one() {
     );
     assert_eq!(
         accept_ledger_ask(&before, &ledger),
-        Ok(Outcome::Ask(accept_ledger_prompt(&before, &ledger)))
+        Ok(Outcome::Ask(Ask::accept_ledger(&before, &ledger)))
     );
     let result = accept_ledger(&before, &ledger, "3");
     match &result {

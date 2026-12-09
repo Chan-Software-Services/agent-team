@@ -482,6 +482,7 @@ fn written(text: &str) -> LeaseAnswer {
         outcome: LeaseOutcome::Written,
         text: text.to_owned(),
         holder: None,
+        lines: None,
         warnings: Vec::new(),
     }
 }
@@ -698,7 +699,10 @@ fn a_take_with_accept_ledger_asks_for_the_count_then_takes_and_appends_ledger_ac
     teamd.ledger_on_disk(LEDGER_ONE);
     let client = teamd.client();
     let asked = client.lease_take(&accept(None)).expect("asked");
-    assert_eq!(asked.outcome, LeaseOutcome::Ask);
+    assert_eq!(
+        (asked.outcome, asked.holder.as_deref(), asked.lines),
+        (LeaseOutcome::Ask, None, Some(1))
+    );
     assert!(
         asked.text.starts_with("The team home's ledger has 1 lines"),
         "{}",

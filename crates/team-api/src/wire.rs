@@ -214,6 +214,8 @@ pub struct LeaseAnswer {
     #[serde(default)]
     pub holder: Option<String>,
     #[serde(default)]
+    pub lines: Option<u64>,
+    #[serde(default)]
     pub warnings: Vec<String>,
 }
 

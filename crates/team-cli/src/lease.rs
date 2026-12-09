@@ -243,7 +243,7 @@ fn take(
             return answered(&answer, out);
         }
         let asking = if accept_ledger {
-            Some(answer.text.clone())
+            answer.lines.map(|lines| lines.to_string())
         } else {
             answer.holder.clone()
         };
