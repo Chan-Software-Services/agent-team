@@ -466,7 +466,8 @@ pause() {
 
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait at
-# most 5 seconds for it to let the lock go. Nothing when none serves the home.
+# most 5 seconds for it to let the lock go and then for the process to be gone, which it is not the
+# moment the lock is free. Nothing when none serves the home.
 teamd_test_stop() {
   local instance pid tick
   instance=$(teamd_test_instance) || return 0
@@ -474,7 +475,7 @@ teamd_test_stop() {
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
   for ((tick = 0; tick < 100; tick++)); do
-    flock -n "$instance" true && return 0
+    flock -n "$instance" true && ! kill -0 "$pid" 2>/dev/null && return 0
     pause 0.05
   done
   echo "teamd_test_stop: the teamd serve of $TEAM_HOME (pid $pid) still serves 5 seconds after TERM" >&2
