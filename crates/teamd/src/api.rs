@@ -137,6 +137,7 @@ pub struct Shared {
     pub vcs: VcsFactory,
     pub harness: HarnessFactory,
     pub doors: Doors,
+    pub staging: PathBuf,
     pub keep_alive: Duration,
     pub rechecks: Rechecks,
 }
