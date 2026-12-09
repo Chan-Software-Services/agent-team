@@ -451,11 +451,17 @@ fn post_sends_only_an_image_teamd_staged_and_else_posts_nothing() {
             "not a PNG, JPEG, WebP or GIF",
         ),
     ];
-    for (path, why) in cases {
+    let named = |(path, why)| (path, "x.png", why);
+    let slashed = (
+        fixture.file("slashed.png", PNG),
+        "a/x.png",
+        "its name holds a slash",
+    );
+    for (path, name, why) in cases.map(named).into_iter().chain([slashed]) {
         let answer = fixture.post(json!({
             "place": "coordinator",
             "text": "look",
-            "attachments": [{"path": path, "name": "x.png"}],
+            "attachments": [{"path": path, "name": name}],
         }));
         let (class, reason) = failure(&answer);
         assert_eq!(class, "refused");

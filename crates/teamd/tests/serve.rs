@@ -2160,6 +2160,7 @@ const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"
 const IMAGE: &[u8] = b"\x89PNG\r\n\x1a\nnot really";
 const IMAGE_LIMIT: u64 = 20 * 1024 * 1024;
 const TEXT_LIMIT: usize = 256 * 1024;
+const IMAGES_LIMIT: u64 = 100 * 1024 * 1024;
 const INTERRUPTED: &str = "interrupted at teamd's start: the post may have gone";
 
 fn door_home() -> (Home, String) {
@@ -2421,6 +2422,11 @@ fn a_post_naming_anything_but_a_regular_file_is_refused_while_teamd_answers() {
         .expect("the large image");
     let long = home.root.join("long.txt");
     fs::write(&long, "a".repeat(TEXT_LIMIT + 1)).expect("the long text");
+    let full = home.root.join("full.png");
+    fs::write(&full, IMAGE)
+        .and_then(|()| fs::OpenOptions::new().write(true).open(&full))
+        .and_then(|file| file.set_len(IMAGE_LIMIT))
+        .expect("the full image");
     let words = home.root.join("words.png");
     fs::write(&words, "no image").expect("the words");
 
@@ -2467,6 +2473,10 @@ fn a_post_naming_anything_but_a_regular_file_is_refused_while_teamd_answers() {
                 "cannot attach {}: not a PNG, JPEG, WebP or GIF by its first bytes",
                 words.display()
             ),
+        ),
+        (
+            post_to_t1(&home, "the text", vec![full; 6]),
+            format!("cannot attach 6 images: together they take over {IMAGES_LIMIT} bytes"),
         ),
     ];
     for (request, why) in cases {

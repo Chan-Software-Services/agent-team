@@ -269,9 +269,9 @@ ui-pick.md"
   local name
   for name in ui-page.md ui-pick.md page-snapshot.txt note.md; do
     attach -1 "$UI/capture-1/$name"
-    assert_contains "$output" "cannot attach $UI/capture-1/$name: not a PNG, JPEG, WebP or GIF by its first bytes"
+    assert_equal "$output" "cannot attach $UI/capture-1/$name: not a PNG, JPEG, WebP or GIF by its first bytes"
   done
-  for name in ui-pick.md page-snapshot.txt note.md other.png; do
+  for name in ui-page.md ui-pick.md page-snapshot.txt note.md other.png; do
     png "$UI/capture-1/$name"
     attach -1 "$UI/capture-1/$name"
     assert_equal "$output" "cannot attach $UI/capture-1/$name: only page.png and element.png of a capture may be attached"

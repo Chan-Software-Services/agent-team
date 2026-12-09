@@ -617,13 +617,8 @@ fn staged_image(
     let shown = attachment.path.display();
     let refused = |reason: String| DoorFailure::new(DoorFailureClass::Refused, reason);
     let cannot = |why: &str| refused(format!("cannot attach {shown}: {why}"));
-    if attachment.name.is_empty()
-        || attachment.name.contains('/')
-        || attachment.name.chars().any(char::is_control)
-    {
-        return Err(cannot(
-            "its name is empty or holds a slash or a control character",
-        ));
+    if let Some(fault) = door::name_fault(&attachment.name) {
+        return Err(cannot(fault));
     }
     if attachment.path.parent() != Some(staging) {
         return Err(cannot("it is not a file teamd staged"));

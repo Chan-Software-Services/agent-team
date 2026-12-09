@@ -4,7 +4,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use team_api::door::{DoorAttachment, MAX_FILE, image_type};
+use team_api::door::{DoorAttachment, MAX_FILE, image_type, name_fault};
 use team_api::staging::{Opened, Unread, read_once};
 use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::unavailable;
@@ -13,6 +13,8 @@ use crate::api::Shared;
 use crate::posts::{random_hex, refused};
 
 pub const MAX_TEXT: u64 = 256 * 1024;
+const MAX_IMAGES: u64 = 100 * 1024 * 1024;
+const BLOCK: u64 = 4096;
 const DIRECTORY_MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 
@@ -124,23 +126,53 @@ pub(crate) async fn attachments(
 ) -> Result<Vec<StagedAttachment>, Error> {
     let paths = paths.to_vec();
     blocking(shared, move |directory| {
-        paths
-            .iter()
-            .map(|path| attachment(directory, path, links))
+        let mut room = MAX_IMAGES;
+        let mut images = Vec::with_capacity(paths.len());
+        for path in &paths {
+            let image = image(path, links)?;
+            room = room.checked_sub(space(&image.opened)).ok_or_else(|| {
+                refused(&format!(
+                    "cannot attach {} images: together they take over {MAX_IMAGES} bytes",
+                    paths.len()
+                ))
+            })?;
+            images.push(image);
+        }
+        images
+            .into_iter()
+            .map(|Image { name, opened }| {
+                Ok(StagedAttachment {
+                    copy: Staged::within(directory, &opened.bytes)?,
+                    real: opened.path,
+                    name,
+                })
+            })
             .collect()
     })
     .await
 }
 
-fn attachment(directory: &Path, path: &Path, links: HardLinks) -> Result<StagedAttachment, Error> {
+struct Image {
+    name: String,
+    opened: Opened,
+}
+
+fn space(opened: &Opened) -> u64 {
+    u64::try_from(opened.bytes.len())
+        .unwrap_or(u64::MAX)
+        .div_ceil(BLOCK)
+        .saturating_mul(BLOCK)
+}
+
+fn image(path: &Path, links: HardLinks) -> Result<Image, Error> {
     let shown = path.display();
     let cannot = |why: &str| refused(&format!("cannot attach {shown}: {why}"));
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if name.chars().any(char::is_control) {
-        return Err(cannot("its name holds a control character"));
+    if let Some(fault) = name_fault(&name) {
+        return Err(cannot(fault));
     }
     let opened = read_once(path, MAX_FILE).map_err(|unread| match unread {
         Unread::Missing => refused(&format!("no image to attach: {shown}")),
@@ -158,11 +190,7 @@ fn attachment(directory: &Path, path: &Path, links: HardLinks) -> Result<StagedA
     if image_type(&opened.bytes).is_none() {
         return Err(cannot("not a PNG, JPEG, WebP or GIF by its first bytes"));
     }
-    Ok(StagedAttachment {
-        copy: Staged::within(directory, &opened.bytes)?,
-        real: opened.path,
-        name,
-    })
+    Ok(Image { name, opened })
 }
 
 fn is_shared(opened: &Opened, links: HardLinks) -> bool {
@@ -171,7 +199,7 @@ fn is_shared(opened: &Opened, links: HardLinks) -> bool {
 
 fn not_staged(path: &Path, error: &io::Error) -> Error {
     Error::unavailable(Reason::RuntimeFailed(format!(
-        "cannot stage a post's file at {}: {error}",
+        "cannot stage a file at {}: {error}",
         path.display()
     )))
 }

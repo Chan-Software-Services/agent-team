@@ -15,6 +15,11 @@ pub fn directory(runtime_dir: &Path, home: &Path) -> Result<PathBuf, Error> {
     Ok(runtime_dir.join(format!("teamd-{}.staged", home_digest(home)?)))
 }
 
+#[cfg(target_os = "linux")]
+const SEARCH: OFlags = OFlags::PATH;
+#[cfg(not(target_os = "linux"))]
+const SEARCH: OFlags = OFlags::from_bits_retain(0x4000_0000);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opened {
     pub path: PathBuf,
@@ -61,7 +66,7 @@ pub fn read_once(path: &Path, limit: u64) -> Result<Opened, Unread> {
 }
 
 fn open_directory(canonical: &Path) -> io::Result<OwnedFd> {
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let flags = SEARCH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let mut directory = openat(CWD, "/", flags, Mode::empty())?;
     for component in canonical.components() {
         if let Component::Normal(name) = component {
