@@ -239,10 +239,10 @@ describe("a size switch", () => {
 describe("a switch between two mobile sizes", () => {
   for (const engine of engines) {
     // A headed WebKit left its layout viewport at the size before, so the toolbar, fixed to it,
-    // stood outside the window's frame; only a page loaded anew takes the new one. A headless run
-    // does not show the stale size, so what fails before the fix is that WebKit's page is not
-    // loaded again; the layout size is the check that a headed run, which the machine may not
-    // have, fails on.
+    // stood outside the window's frame; only a page loaded anew takes the new one. A headless run,
+    // which is all this suite makes (protoSession sets PROTO_HEADLESS=1), does not show the stale
+    // size, so what fails before the fix is that WebKit's page is not loaded again; the layout
+    // size would fail only in a headed window.
     test(`${engine}: the layout viewport is the window's size after each of repeated switches, ${engine === "webkit" ? "the page loaded anew" : "the page kept"}`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
