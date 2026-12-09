@@ -199,7 +199,8 @@
 # launched. A planner, builder, reviewer or ops session's config holds the team's own server,
 # "team": <code>/bin/team mcp --task <task> --session <the session's name>, whose report tool,
 # mcp__team__report, its role's settings allow, and through which it reports to the coordinator
-# over teamd's socket, teamd taking each report as its sender's launch's; a topic session's holds
+# over teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task,
+# the tool is listed and every report refused); a topic session's holds
 # none. A planner's, builder's or reviewer's also holds "codegraph", CodeGraph's read-only server
 # (codegraph serve --mcp, always loaded, telemetry off), when its worktree holds
 # .codegraph/codegraph.db and PATH finds codegraph, so codegraph_explore, which worker.json

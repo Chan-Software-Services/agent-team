@@ -2451,6 +2451,19 @@ SH
   [[ ! -e $TEAM_HOME/drills.jsonl ]]
 }
 
+@test "the team server a load-check session is given starts for T0, lists report, and refuses a report" {
+  context_setup
+  run_bin -0 team-load-check --context --role builder
+  local config server=()
+  config=$(grep -x -A1 -- --mcp-config "$BATS_TEST_TMPDIR/argv-builder" | tail -n 1)
+  mapfile -t server < <(jq -r '.mcpServers.team | .command, .args[]' "$config")
+  run -0 --separate-stderr "${server[@]}" < <(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"report","arguments":{"kind":"blocked","fields":{"what":"a","why":"b"}}}}')
+  assert_equal "$(jq -r 'select(.id == 1) | .result.tools[].name' <<<"$output")" report
+  assert_equal "$(jq -r 'select(.id == 2) | .result | "\(.isError) \(.content[0].text)"' <<<"$output")" \
+    "true refused: T0 is the load check, which has no task to report to: nothing was sent"
+}
+
 @test "in the context form, a role whose built-in server brought no tools fails, and a CodeGraph tool without --codegraph is a stray" {
   context_setup
   local fixtures=$BATS_TEST_TMPDIR/context-fixtures

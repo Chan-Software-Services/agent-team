@@ -135,7 +135,7 @@ impl Sleeper for Time {
 fn server<'a>(fixture: &'a Fixture, time: &'a Time, resend_for: u64) -> Server<'a> {
     Server {
         platform: &fixture.platform,
-        task: TaskId::new("T1").expect("task"),
+        task: Some(TaskId::new("T1").expect("task")),
         session: "T1-builder-01".to_owned(),
         session_id: None,
         resend_for: Duration::from_secs(resend_for),
@@ -367,7 +367,7 @@ fn no_socket_at_all_is_resent_on_the_schedule_then_given_up() {
     let time = Time::new();
     let mut server = Server {
         platform: &platform,
-        task: TaskId::new("T1").expect("task"),
+        task: Some(TaskId::new("T1").expect("task")),
         session: "T1-builder-01".to_owned(),
         session_id: None,
         resend_for: Duration::from_secs(40),
