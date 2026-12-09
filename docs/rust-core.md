@@ -118,7 +118,7 @@ Each side store becomes ledger events, a projection, a declared metric or text, 
 | `drills.jsonl` | Ledger events |
 | `waiting.json` | Gone: its numbers ledger events (`item-numbered`, `inbox-posted`), the list the `waiting.md` projection |
 | `waiting.md` | A projection |
-| `notices.json` | A projection |
+| `notices.json` | Ledger events (step 4) |
 | `level.jsonl` | A declared metric |
 | `usage/` | A declared metric |
 | `manual-steps.md` | Text |
@@ -623,6 +623,7 @@ No new feature goes into a bash file the next step replaces.
 The retro judges each step by the measures taken before step 1 (H1 rules).
 
 From step 3 `teamd` is the one scheduler: it runs `team-timers run` at each five-minute mark while the machine's `heartbeat-enabled` flag exists, so each step of today's heartbeat that is still bash runs from it until the step that ports it.
+From step 4 the lease holder's `teamd` runs each project's production checks itself at the same marks, its outages notices of source `uptime`.
 Its marks are wall-clock five-minute boundaries waited for on a monotonic clock, a next mark more than a period away means the clock went back and is due at once, and each mark it handles is the alive notice the watchdog waits for, T734.
 `team-merge` installs and restarts `teamd`'s service after each build of it, and moves the heartbeat from its systemd timer, or on macOS its launchd job, into `teamd` once, on the first merge after step 3's plan was approved (T703 Q3).
 It also restarts the service when its process does not run the built file, told by the file's device and inode, never by start times, T734.
@@ -785,7 +786,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-clean-messages` | `team-core` | `vcs` | 5 | |
 | `bin/team-close` | `team-core` | `vcs`, `harness`, `stacks`, `platform` | 5 | |
 | `bin/team-config` | `team-cli` | `harness`, `platform` | 8 | The machine's harness config, through the adapter's render-config |
-| `bin/team-current` | `team-core` | `none` | 4 | Retires: its asks and owes become requests |
+| `bin/team-current` | `team-core` | `none` | 4, 5 | Its asks and owes are requests from step 4; its `next` and `watch` retire with step 5's attention items |
 | `bin/team-digest` | `teamd` | `clock`, `api` | 6 | The posted digest: a timer of the clock port fires once per slot of `assistant/digest.json`'s schedule; its sections are read model queries a door renders |
 | `bin/team-doctor` | `team-cli` | `platform`, `vcs` | 8 | Its checks become probes `teamd` runs |
 | `bin/team-drill` | `team-core` | `none` | 7 | A drill's run becomes a ledger event |
@@ -827,7 +828,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-tokens` | `team-cli` | `harness` | 5 | Reads each session's transcript into the usage record |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
-| `bin/team-uptime` | `teamd` | `clock`, `api` | 4 | An outage is a notice |
 | `bin/team-worker` | `team-core` | `harness`, `platform`, `vcs` | 5 | The launch: a session in its task's confinement and limit |
 
 <!-- /data: port-map-commands -->
@@ -867,7 +867,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | Path | Crate | Seam | Step | Note |
 | - | - | - | - | - |
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5 | Config: the checks no merge waits on |
-| `bin/lib/alert-scan.sh` | `team-guard` | `none` | 5 | The heartbeat's and the uptime rounds' scan, a fixed line in place of a text it does not pass |
+| `bin/lib/alert-scan.sh` | `team-guard` | `none` | 5 | A fixed line in place of a text the scan does not pass; nothing sources it since `teamd` scans its own notices (step 4) |
 | `bin/lib/architecture` | `team-core` | `vcs` | 5 | The architecture review's status, digest and render |
 | `bin/lib/architecture.jq` | `team-model` | `none` | 5 | The architecture review's due rule and numbers |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
@@ -909,6 +909,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/harness.sh` | `harness-claude-code` | `harness` | 3, 5 | Not built: T656's verbs are the Harness port's operations from step 3; bash's callers move to the port at step 5 |
 | `bin/lib/health.jq` | `team-model` | `none` | 5 | Health problems, their own machine |
 | `bin/lib/hook-paths` | `team-guard` | `vcs` | 8 | Holds a merge to leaving each script that running sessions' hooks run, or a shim in its place, and names the settings whose hooks a move changed |
+| `bin/lib/inbox-rules` | `team-model` | `none` | 5 | The inbox's derived items, the jq oracle's reading until step 5 ports the fold |
 | `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
@@ -916,8 +917,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 3 | Replaced by the API's claims |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5 |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
-| `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
-| `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
 | `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
 | `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
@@ -954,7 +953,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/tools.lock` | `team-cli` | `platform` | 8 | Config: the pinned tools |
 | `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |
 | `bin/lib/upcast.jq` | `team-model` | `none` | 5 | Generated from team-model's rename table (`teamd generate upcast-jq`), held by a drift test; goes when the last jq reader does |
-| `bin/lib/uptime.jq` | `team-model` | `none` | 4 | |
 | `bin/lib/vendor/` | `stays` | `none` | - | Vendored: git filter-repo |
 | `bin/lib/verdict-facts` | `team-core` | `none` | 5 | What a reviewer's verdict needs of the registry, which `teamd` runs until the registry reader and `own_bar` are ported |
 | `bin/lib/worker-login` | `vcs-github` | `vcs` | 3 | Config: the worker login, absent while it is off |
@@ -1094,7 +1092,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/owner-details.json` | the machine | `team-guard` | `platform` | 5 | A secret file: the owner's details the content scan looks for, which `SecretStore` restores |
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots, write set and wrappers |
-| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
+| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota readings, locks |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `crates/team-api/api-v1.schema.json` | the code | `team-api` | `api` | - | Generated, held by a drift test and a no-breaking-change test |

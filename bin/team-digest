@@ -44,7 +44,7 @@
 #     priority <p>, <size>): <summary>" or "- Queue: nothing ready".
 #   **Stuck**: team-sweep --json's findings standing now, "- <its text>", then each open task
 #     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
-#   team-uptime status --json's Production line, as it words it.
+#   team uptime --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
 #     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
 #     quota reading yet"; then each notice of a digest source (quota, github and tmp, which teamd
@@ -397,7 +397,7 @@ compose() {
   pids+=("$!")
   view sweep team-sweep --json &
   pids+=("$!")
-  view uptime team-uptime status --json &
+  view uptime team uptime --json &
   pids+=("$!")
   view quota team-quota status --json &
   pids+=("$!")
@@ -420,7 +420,7 @@ compose() {
   fi
   # team-sweep exits 1 when it has findings, which it prints all the same.
   sweep=$(view_json sweep team-sweep "0 1" 'select(type == "array")' "team-sweep --json printed no list")
-  uptime=$(view_json uptime team-uptime 0 'select(.schema == "team-uptime/1")' "team-uptime status printed no team-uptime/1 object")
+  uptime=$(view_json uptime "team uptime" 0 'select(.schema == "team-uptime/1")' "team uptime --json printed no team-uptime/1 object")
   quota=$(view_json quota team-quota 0 'select(.schema == "team-quota/1")' "team-quota status printed no team-quota/1 object")
   [[ ! -e $scratch/queue.rc ]] ||
     queue=$(view_json queue team-queue 0 'select(type == "object" and .schema == "team-queue/1")' "team-queue list printed no team-queue/1 object")

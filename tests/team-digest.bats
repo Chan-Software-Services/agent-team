@@ -189,8 +189,9 @@ write_schedule() {
 }
 
 # The draft's sources, each a stub: team-digest runs from a code checkout of the test's own whose
-# team (for team inbox), team-sweep, team-uptime, team-quota and team-queue are the logging stub, answering
-# with nothing waiting, no finding, production up, the week 62% used and no queue; the live session
+# team (for team inbox, team notice and team uptime), team-sweep, team-quota and team-queue are the
+# logging stub, answering with nothing waiting, no finding, production up (production_reply), the
+# week 62% used and no queue; the live session
 # list is empty and Discord answers GET channels/<id> from $STUB_FIXTURES/threads/<id>.json, any
 # other call failing as a 404 does.
 draft_views() {
@@ -202,12 +203,16 @@ draft_views() {
   copy_bin "$CODE_CHECKOUT/bin"
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   local view
-  for view in team team-sweep team-uptime team-quota team-queue; do
+  for view in team team-sweep team-quota team-queue; do
     ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/$view"
   done
   # team answers team notice list --digest --json from team-notices.json, no notices without one,
-  # and team inbox --lines from its reply.
+  # team uptime --json from production.json and team inbox --lines from its reply.
   stub_script team <<'SH'
+if [[ $1 == uptime ]]; then
+  print_file "$STUB_FIXTURES/production.json"
+  exit 0
+fi
 if [[ $1 == notice ]]; then
   if [[ -f $STUB_FIXTURES/team-notices.json ]]; then print_file "$STUB_FIXTURES/team-notices.json"; else echo '{"notices": []}'; fi
   exit 0
@@ -216,7 +221,7 @@ print_file "$STUB_FIXTURES/team.out"
 SH
   stub_reply team $'**Waiting on you**\nNothing waits on you.'
   stub_reply team-sweep '[]'
-  stub_reply team-uptime '{"schema": "team-uptime/1", "line": "Production: all 2 checks up, last checked 05:55"}'
+  production_reply "Production: all 2 checks up, last checked 05:55"
   stub_reply team-quota '{"schema": "team-quota/1", "reading": {"at": "2026-11-24T21:50:00Z"}, "age_minutes": 12, "fresh": true,
     "windows": [{"name": "five_hour", "used": 10, "resets_at": "2026-11-25T01:00:00Z", "reset": false},
       {"name": "seven_day", "used": 62.4, "resets_at": "2026-11-30T01:00:00Z", "reset": false}]}'
@@ -229,6 +234,12 @@ fi
 echo "curl: (22) The requested URL returned error: 404" >&2
 exit 22
 SH
+}
+
+# team uptime --json's answer, its line <line>, or null with none: production_reply [<line>]
+production_reply() {
+  jq -n --arg line "${1-}" '{schema: "team-uptime/1", line: (if $line == "" then null else $line end)}' \
+    >"$STUB_FIXTURES/production.json"
 }
 
 # Append an event of <task> at <ts> to the ledger: event <ts> <task> <kind> [<jq object of its fields>]
@@ -314,9 +325,9 @@ Production: all 2 checks up, last checked 05:55
 - T21 Toolkits <#2121>: session live, last message unknown"
   # Each source was asked as the spec says, and each topic's thread once.
   assert_equal "$(stub_calls team | sort)" '["inbox","--lines"]
-["notice","list","--digest","--json"]'
+["notice","list","--digest","--json"]
+["uptime","--json"]'
   assert_equal "$(stub_calls team-sweep)" '["--json"]'
-  assert_equal "$(stub_calls team-uptime)" '["status","--json"]'
   assert_equal "$(stub_calls team-quota)" '["status","--json"]'
   assert_equal "$(stub_calls team-queue)" '["list","--json"]'
   assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/2020
@@ -352,7 +363,7 @@ $RANKED"
 
   # With nothing waiting it says so, with no foot, and every empty section is left out.
   stub_reply team $'**Waiting on you**\nNothing waits on you.'
-  stub_reply team-uptime '{"schema": "team-uptime/1", "line": null}'
+  production_reply
   run_bin -0 team-digest draft
   assert_equal "$output" "**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei
 
@@ -449,7 +460,10 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
   event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
   mkdir -p "$TEAM_HOME/tasks/queued"
   stub_script team <<'SH'
-if [[ $1 == notice ]]; then
+if [[ $1 == uptime ]]; then
+  echo "something first" >&2
+  echo "the production checks cannot be read: bin/team-project failed" >&2
+elif [[ $1 == notice ]]; then
   echo "team notice list: teamd does not answer" >&2
 else
   echo "team inbox: a planner session edits nothing in Discord" >&2
@@ -457,11 +471,6 @@ fi
 exit 1
 SH
   stub_script team-sweep <<<'echo "team-sweep: cannot read the live session list" >&2; exit 1'
-  stub_script team-uptime <<SH
-echo "team-uptime: something first" >&2
-echo "team-uptime: $HOME/.local/state/agent-team/uptime.json is not a team-uptime/1 state" >&2
-exit 1
-SH
   stub_reply team-quota 'not json'
   stub_script team-queue <<<'echo "team-queue: cannot read the queue" >&2; exit 1'
   stub_reply claude 'not json' 1
@@ -478,7 +487,7 @@ SH
 **Stuck**
 -# Stuck unread: cannot read the live session list
 
--# Production unread: ~/.local/state/agent-team/uptime.json is not a team-uptime/1 state
+-# Production unread: the production checks cannot be read: bin/team-project failed
 
 **Usage and warnings**
 -# Usage and warnings unread: team-quota status printed no team-quota/1 object
@@ -541,7 +550,9 @@ SH
 run_views() {
   draft_views
   rm "$CODE_CHECKOUT/bin/team"
-  printf '#!/usr/bin/env bash\nexec "$TEAM_CLI" "$@"\n' >"$CODE_CHECKOUT/bin/team"
+  # team uptime answers from production.json, as draft_views' stub does; the rest is the real team.
+  printf '#!/usr/bin/env bash\nif [[ $1 == uptime ]]; then cat "$STUB_FIXTURES/production.json"; exit 0; fi\nexec "$TEAM_CLI" "$@"\n' \
+    >"$CODE_CHECKOUT/bin/team"
   chmod +x "$CODE_CHECKOUT/bin/team"
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
@@ -825,7 +836,7 @@ posted the overnight progress digest due 2026-11-25 06:00 Asia/Taipei, late: htt
   tuesday_posted
   jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
     >"$HOME/.config/agent-team/owner-details.json"
-  stub_reply team-uptime '{"schema": "team-uptime/1", "line": "Production: Zed Quill paused 1 check, last checked 05:55"}'
+  production_reply "Production: Zed Quill paused 1 check, last checked 05:55"
   TEAM_DIGEST_NOW=$AT_0600 run_bin -1 --separate-stderr team-digest run
   assert_equal "$output" ""
   assert_equal "$stderr" "team-digest: the overnight progress digest due 2026-11-25 06:00 Asia/Taipei is not posted: content-scan checks: arguments, input, secrets, owner; refused at owner:name."

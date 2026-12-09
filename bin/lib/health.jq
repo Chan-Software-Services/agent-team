@@ -42,12 +42,12 @@ def health_limits($seams):
 # The heartbeat's steps in their order, for the view's problems; a step not named here comes after
 # them, by name.
 def health_steps:
-  ["run", "probe", "lease", "checkpoint", "ledger", "usage", "current", "queue", "coordinator", "uptime", "quota",
+  ["run", "probe", "lease", "checkpoint", "ledger", "usage", "current", "queue", "coordinator", "quota",
    "github", "finished", "capacity", "level", "stacks", "pack", "janitor"];
 
 # The steps the heartbeat no longer runs, whose entries the fold drops: the inbox step, since
-# teamd writes waiting.md itself.
-def health_retired_steps: ["inbox"];
+# teamd writes waiting.md itself, and the uptime step, since teamd runs the production checks.
+def health_retired_steps: ["inbox", "uptime"];
 
 # The ledger read in one pass, over its raw lines (jq -nR): the lines that are not JSON objects,
 # counted, the first 100 of them by line number, and the ts of the last event that is not a

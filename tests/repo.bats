@@ -440,9 +440,8 @@ unknown"
 # on a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment,
 # create, edit or review, a gh api call with --method or -X POST, PATCH or PUT, a gh api graphql
 # mutation, a review_app_api call of any method but GET and DELETE) and runs no outbound content
-# scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>, or alert_scan <kind> <its
-# name>), a line each with its first such line, but for the calls that carry no text: the merge
-# queue's enqueue in team-land and dequeue in lib/team.sh, whose mutations take ids alone. A post
+# scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>), a line each with its first
+# such line, but for the calls that carry no text: the merge queue's enqueue in team-land and dequeue in lib/team.sh, whose mutations take ids alone. A post
 # through team post or team conversation is teamd's, which scans it there: unscanned_posts <root>
 unscanned_posts() {
   local file name writes n line
@@ -454,7 +453,7 @@ unscanned_posts() {
     [[ $file == *.sh ]] || head -n 1 "$file" | grep -q '^#!.*bash' || continue
     writes=$(grep -nE "$re" "$file" | grep -vE '^[0-9]+:[[:space:]]*#') || continue
     name=${file##*/}
-    ! grep -qE "^[^#]*(\"\\\$TEAM_LIB/content-scan\" --what $name|alert_scan [A-Z][a-z]+ $name) " "$file" || continue
+    ! grep -qE "^[^#]*\"\\\$TEAM_LIB/content-scan\" --what $name " "$file" || continue
     case ${file#"$1"/} in
       bin/team-land | bin/lib/team.sh)
         while IFS=: read -r n line; do
@@ -477,15 +476,15 @@ unscanned_posts() {
   # Each posting script the test knows is found: with its scan line gone, each is named.
   local root=$BATS_TEST_TMPDIR/copy script
   mkdir -p "$root/bin/lib"
-  for script in team-review-comment team-review-check team-review-status team-uptime; do
-    grep -vE '^[^#]*("\$TEAM_LIB/content-scan" --what|alert_scan [A-Z][a-z]+ team-)' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
+  for script in team-review-comment team-review-check team-review-status; do
+    grep -vE '^[^#]*"\$TEAM_LIB/content-scan" --what' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
   done
   # A queue mutation that takes text is named too.
   sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
-    "bin/lib/team.sh bin/team-land bin/team-review-check bin/team-review-comment bin/team-review-status bin/team-uptime"
+    "bin/lib/team.sh bin/team-land bin/team-review-check bin/team-review-comment bin/team-review-status"
 }
 
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {
@@ -960,8 +959,8 @@ bin/team-x:2"
     for command in 'grep -rn owner-details.json bin sops' 'content-scan --help'; do
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
-    # The log of the heartbeat's and the uptime rounds' withheld posts holds the texts the content
-    # scan refused, so it gets the same rules; bin/lib/alert-scan.sh writes it from bash.
+    # The log of the withheld posts of teamd's notices, the production checks' among them, holds the
+    # texts the content scan refused, so it gets the same rules.
     for rule in 'Read(~/.local/state/agent-team/withheld-alerts*)' 'Edit(~/.local/state/agent-team/withheld-alerts*)'; do
       jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
         { echo "$file does not deny $rule" >&2; return 1; }

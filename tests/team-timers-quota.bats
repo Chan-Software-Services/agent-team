@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# team-timers' quota step: on the holder after the uptime step, team-quota status --json, each
+# team-timers' quota step: on the holder after the alert step, team-quota status --json, each
 # window past a threshold a notice of the quota source, judged by the test's teamd (team notice
 # judge) and kept for the posted digest, never posted, and closed once its window resets. The heartbeat suite's setup:
 # home-pc holds the lease on a bare origin, the stub claude lists the coordinator and the assistant,

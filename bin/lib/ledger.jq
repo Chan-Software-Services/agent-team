@@ -2709,7 +2709,7 @@ def snapshot_denials:
 # resource level ($level, team-level status --json's object or {error}), the withdrawals of the
 # default merge word that stand ($withdrawn, default_withdrawals' list), the session list, each
 # registered project's open PRs ($prs), the current items ($items) and the production checks' last
-# results ($production, team-uptime status --json's object or {error}). A topic's state carries
+# results ($production, team uptime --json's object or {error}). A topic's state carries
 # "topic" in place of its phase, since no event moves a topic's. It carries $level as level,
 # the open tasks stowed, waiting to resume, as awaiting_resume, the resources_line as resources
 # (null when $level is {error}), $production as production, the open tasks' denials of the last
@@ -2758,7 +2758,7 @@ def checks_waits_to_arm:
 # last on its line). After the open tasks, one line per checks wait to arm (checks_waits_to_arm):
 # "Checks waits to arm unless running: team-next T<n> --ci (<url> at <short>, since <ts>)", none
 # when there is none. After the resources line, one line per withdrawal of the default merge word
-# that stands. The Production line, after them, is team-uptime's status line, or "Production
+# that stands. The Production line, after them, is teamd's status line (team uptime), or "Production
 # unreadable: <error>", and there is none when no project has a check. The denials line follows it,
 # "Denials gone past in the last day: <n>: T<n> <role> <what>: <why>; ...", cut at 200 columns, and
 # there is none with no denial; each newline in it is a space. The queue's line ends it, cut at

@@ -1,12 +1,11 @@
-# Production checks for the tests of team-uptime and the heartbeat's uptime step: `load
-# helpers/inbox` and `load helpers/uptime`, then in setup, after the sandbox:
-#   inbox_discord alerts            the fake Discord (tests/helpers/inbox.bash)
-#   uptime_curl                     curl as the fake Discord, else the machine's own curl
+# Production checks for the tests of teamd's uptime round (team uptime run): `load helpers/inbox`
+# and `load helpers/uptime`, then in setup, after the sandbox:
+#   discord_stub                    the stub Discord the door posts to (tests/helpers/common.bash)
+#   uptime_curl                     curl answering the known-good fetch, else the machine's own curl
 #   base=$(uptime_server)           the stub production, http://127.0.0.1:<port>
 #   uptime_check conventioner api "$base/api" '"status":"ok"'
 #   uptime_answer api 200 '{"status":"ok"}'
-# and kill the servers in teardown with uptime_teardown (or a teardown that kills every pid in
-# $BATS_TEST_TMPDIR/http.pids, as tests/team-timers.bats' does).
+# and kill the servers in teardown with uptime_teardown.
 #
 # uptime_server            starts tests/helpers/http-check.py on a free port of 127.0.0.1, serving
 #                          $UPTIME_DIR ($BATS_TEST_TMPDIR/uptime), its pid a line of
@@ -17,18 +16,20 @@
 # uptime_requests          each request the stub served, one JSON line {path, method, headers}
 # uptime_check <project> <name> <url> <expect>
 #                          appends an [[<project>.uptime]] table to the sandbox's registry
-# uptime_curl [answers]    installs a curl stub that answers the fake Discord's calls
-#                          ($STUB_FIXTURES/inbox.sh), refuses any other call to discord.com (with
-#                          answers, answers it with a message id, as tests/team-timers.bats'
-#                          discord_answers does), and runs the machine's own curl for the rest, its
-#                          argv still logged as every stub's (stub_calls curl)
-# uptime_posts             the content of each post that reached the fake Discord, in order (a
-#                          post of several checks is a line each)
-# uptime_bodies            each post's whole body, one compact JSON line per post, in order
+# uptime_curl              installs a curl stub that answers teamd's fetch of https://github.com/
+#                          with the status in $STUB_FIXTURES/known-good (200 when there is none),
+#                          or as an unreachable host when it says unreachable, and runs the
+#                          machine's own curl for the rest with its --max-time and
+#                          --connect-timeout cut to 1 s, its argv still logged as every stub's
+#                          (stub_calls curl)
+# uptime_known_good <status | unreachable>
+#                          what the stub curl's https://github.com/ answers from the next fetch on
+# uptime_posts             the text of each post teamd made in #coordinator, in order (a post of
+#                          several checks is a line each)
 # uptime_holder [<machine>]
 #                          names this machine <machine> (default home-pc) and writes the lease
 #                          record team lease leaves on its holder, with no origin
-# uptime_state <filter>    jq <filter> on the state file, ~/.local/state/agent-team/uptime.json
+# uptime_status <filter>   jq -r <filter> on team uptime --json
 # shellcheck shell=bash
 
 UPTIME_DIR=$BATS_TEST_TMPDIR/uptime
@@ -41,7 +42,7 @@ uptime_server() {
   echo $! >>"$BATS_TEST_TMPDIR/http.pids"
   for _ in $(seq 1 200); do
     [[ ! -s $port ]] || break
-    sleep 0.05
+    pause 0.05
   done
   if [[ ! -s $port ]]; then
     echo "uptime_server: the server wrote no port in 10 s: $(cat "$port.err")" >&2
@@ -77,37 +78,31 @@ uptime_curl() {
   local real
   real=$(PATH=${PATH//"$BATS_TEST_TMPDIR/stubs:"/} command -v curl)
   {
-    echo '[[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"'
-    echo 'if [[ ${*: -1} == https://discord.com/* ]]; then'
-    if [[ ${1:-} == answers ]]; then
-      echo "  echo '{\"id\":\"1563000000000000001\"}'"
-      echo '  exit 0'
-    else
-      echo '  echo "curl: (22) The requested URL returned error: 404" >&2'
-      echo '  exit 22'
-    fi
+    echo 'if [[ ${*: -1} == https://github.com/ ]]; then'
+    echo '  known=$(cat "$STUB_FIXTURES/known-good" 2>/dev/null || echo 200)'
+    echo '  if [[ $known == unreachable ]]; then'
+    echo '    echo "curl: (7) Failed to connect to github.com port 443: Connection refused" >&2'
+    echo '    printf 000'
+    echo '    exit 7'
+    echo '  fi'
+    echo '  printf %s "$known"'
+    echo '  exit 0'
     echo 'fi'
-    printf 'exec %q "$@"\n' "$real"
+    echo 'cut=() before='
+    echo 'for arg in "$@"; do'
+    echo '  [[ $before != --max-time && $before != --connect-timeout ]] || arg=1'
+    echo '  cut+=("$arg") before=$arg'
+    echo 'done'
+    printf 'exec %q "${cut[@]}"\n' "$real"
   } | stub_script curl
 }
 
-# The posts' ids, in order: the fake Discord numbers them from 1569000000000000001.
-uptime_post_ids() {
-  local n count
-  count=$(cat "$STUB_FIXTURES/inbox/count" 2>/dev/null || echo 0)
-  for ((n = 1; n <= count; n++)); do echo $((1569000000000000000 + n)); done
+uptime_known_good() {
+  echo "$1" >"$STUB_FIXTURES/known-good"
 }
 
 uptime_posts() {
-  local id
-  for id in $(uptime_post_ids); do
-    jq -r .content "$STUB_FIXTURES/inbox/$id.json"
-  done
-}
-
-uptime_bodies() {
-  local id
-  for id in $(uptime_post_ids); do jq -c . "$STUB_FIXTURES/inbox/$id.json"; done
+  door_alerts
 }
 
 uptime_holder() {
@@ -118,6 +113,6 @@ uptime_holder() {
     >"$HOME/.local/state/agent-team/lease.json"
 }
 
-uptime_state() {
-  jq -r "$1" "$HOME/.local/state/agent-team/uptime.json"
+uptime_status() {
+  "$REPO_ROOT/bin/team" uptime --json | jq -r "$1"
 }

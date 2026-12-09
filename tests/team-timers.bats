@@ -8,7 +8,6 @@
 load helpers/common
 load helpers/docker
 load helpers/inbox
-load helpers/uptime
 load helpers/github-api
 
 # The live session list with only the coordinator and the assistant in it, which the coordinator
@@ -1332,182 +1331,6 @@ failed: timed out after 1 s"
   [[ ! -e $BATS_TEST_TMPDIR/digest-calls ]]
 }
 
-# Conventioner's API as a production check on the stub production, answering <status> with <body>,
-# the known-good site on the stub too, and curl as the fake Discord or the machine's own:
-# production <status> <body>
-production() {
-  uptime_curl
-  base=$(uptime_server)
-  export TEAM_UPTIME_SECONDS=1 TEAM_UPTIME_KNOWN_GOOD=$base/known-good
-  uptime_answer known-good 200 ''
-  uptime_check conventioner api "$base/api" '"status":"ok"'
-  uptime_answer api "$1" "$2"
-}
-
-# The production posts that reached the fake Discord, in order.
-production_posts() {
-  uptime_posts | grep '^Production' || true
-}
-
-# The uptime step's lines of <output>, each without its time.
-uptime_lines() {
-  sed -n 's/^[^ ]* uptime: //p' <<<"$1"
-}
-
-@test "the uptime step makes no fetch and logs nothing with no production check in the registry" {
-  uptime_curl
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(stub_calls curl | jq -r '.[-1]' | grep -v '^https://discord\.com/' || true)" ""
-  [[ ! -e $HOME/.local/state/agent-team/uptime.json ]]
-}
-
-@test "the uptime step posts one Production down on the second failing run, none on the third, and one Production back once it answers" {
-  production 503 'Service Unavailable'
-  local since at url
-  run_bin -0 team-timers run
-  since=$(jq -r '.checks["conventioner/api"].since' "$HOME/.local/state/agent-team/uptime.json")
-  at=$(date -d "$since" +%H:%M) url=$base/api
-  assert_equal "$(uptime_lines "$output")" "conventioner/api: failed: HTTP 503 (1 in a row, since $since)"
-  assert_equal "$(production_posts)" ""
-
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" "conventioner/api: failed: HTTP 503 (2 in a row, since $since)
-posted to #coordinator (message 1569000000000000001): down: conventioner/api"
-  assert_equal "$(production_posts)" "Production down: conventioner api (<$url>) since $at, 2 checks in a row from home-pc: HTTP 503."
-  # Production down is not a failure of the step.
-  jq -e '(.steps | has("uptime") | not) and .last_run.ended == "ok"' "$HOME/.local/state/agent-team/health.json"
-
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" "conventioner/api: failed: HTTP 503 (3 in a row, since $since)"
-  assert_equal "$(production_posts | wc -l)" 1
-
-  uptime_answer api 200 '{"status":"ok"}'
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" "posted to #coordinator (message 1569000000000000002): back: conventioner/api"
-  assert_equal "$(production_posts | wc -l)" 2
-  [[ $(production_posts | tail -n 1) =~ ^"Production back: conventioner api (<$url>) answers again at "[0-9]{2}:[0-9]{2}", down since $at (" ]]
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(production_posts | wc -l)" 2
-}
-
-@test "with the known-good site unreachable the uptime step fails the run and counts nothing, posting no production post" {
-  production 503 'Service Unavailable'
-  export TEAM_UPTIME_KNOWN_GOOD=http://127.0.0.1:9/
-  run_bin -1 team-timers run
-  run_bin -1 team-timers run
-  [[ $(uptime_lines "$output") =~ ^"cannot reach the internet: http://127.0.0.1:9/: "[^$'\n']+"; 1 failing check(s) not counted"$'\n'"failed: this machine cannot reach the internet (http://127.0.0.1:9/: "[^$'\n']+"), so 1 failing check(s) were not counted"$ ]]
-  # Both runs' failures, curl's reason aside, which may name how many ms its connect took.
-  assert_equal "$(problems | grep -c -xE '^uptime: failed: this machine cannot reach the internet \(http://127\.0\.0\.1:9/: .+\), so 1 failing check\(s\) were not counted$')" 2
-  assert_equal "$(production_posts)" ""
-  jq -e '.steps.uptime.runs == 2 and (.steps.uptime.reason | startswith("this machine cannot reach the internet (http://127.0.0.1:9/: "))' \
-    "$HOME/.local/state/agent-team/health.json"
-  jq -e '.checks["conventioner/api"] == null' "$HOME/.local/state/agent-team/uptime.json"
-}
-
-@test "two unreachable runs whose curl names another connect time each are both counted in the failures log" {
-  production 503 'Service Unavailable'
-  # The known-good fetch refused as curl 8 says it, after 0 ms and then after 1 ms.
-  { cat <<'EOF'
-if [[ ${*: -1} == http://127.0.0.1:9/ ]]; then
-  ms=$(cat "$STUB_FIXTURES/connect-ms" 2>/dev/null || echo 0)
-  echo $((ms + 1)) >"$STUB_FIXTURES/connect-ms"
-  printf 000
-  echo "curl: (7) Failed to connect to 127.0.0.1 port 9 after $ms ms: Couldn't connect to server" >&2
-  exit 7
-fi
-EOF
-    cat "$STUB_FIXTURES/curl.sh"; } >"$STUB_FIXTURES/curl.sh.new"
-  mv "$STUB_FIXTURES/curl.sh.new" "$STUB_FIXTURES/curl.sh"
-  TEAM_UPTIME_KNOWN_GOOD=http://127.0.0.1:9/ run_bin -1 team-timers run
-  TEAM_UPTIME_KNOWN_GOOD=http://127.0.0.1:9/ run_bin -1 team-timers run
-  local fixed='uptime: failed: this machine cannot reach the internet (http://127.0.0.1:9/: Failed to connect to 127.0.0.1 port 9 after'
-  assert_equal "$(problems | grep -F "$fixed")" "$fixed 0 ms: Couldn't connect to server), so 1 failing check(s) were not counted
-$fixed 1 ms: Couldn't connect to server), so 1 failing check(s) were not counted"
-  # So the second run's whole line is in the log once, and the line's fixed part twice.
-  assert_equal "$(problems | grep -c -xF "$(grep ' uptime: failed: ' <<<"$output" | cut -d' ' -f2-)")" 1
-  assert_equal "$(problems | grep -c -xE '^uptime: failed: this machine cannot reach the internet \(http://127\.0\.0\.1:9/: .+\), so 1 failing check\(s\) were not counted$')" 2
-}
-
-@test "the uptime step logs after the alert step's lines and before the tmp step's" {
-  production 503 'Service Unavailable'
-  discord_answers
-  # ledger: a line no reader can parse, alerted at once; tmp: a stale no-mistakes leftover under
-  # the sandbox's /tmp root, on a tmpfs 10% full.
-  echo 'not json' >>"$TEAM_HOME/ledger.jsonl"
-  mkdir -p "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
-  touch -d '125 minutes ago' "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
-  echo "tmpfs 17179869184 1717986919 rw,usrquota" >"$BATS_TEST_TMPDIR/df"
-  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
-  export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
-  run_bin -1 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint ledger alert uptime tmp"
-}
-
-@test "the uptime step never runs off the lease, offline or on a fenced machine, and runs after the back step" {
-  production 503 'Service Unavailable'
-  make_machine laptop
-  TEAM_HOME=$BATS_TEST_TMPDIR/machines/laptop/team uptime_check conventioner api "$base/api" '"status":"ok"'
-  on_machine laptop run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" ""
-
-  stub_sleep </dev/null
-  discord_answers
-  cut_origin
-  run_bin -75 team-timers run
-  run_bin -75 team-timers run
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(uptime_requests)" ""
-  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "back checkpoint uptime"
-  assert_equal "$(uptime_requests | jq -r .path | paste -sd ' ')" "/api /known-good"
-
-  laptop_pulls
-  steal_lease laptop home-pc
-  run_bin -0 team-timers run
-  assert_contains "$output" "fenced home-pc"
-  run_bin -0 team-timers run
-  assert_contains "$output" "home-pc is fenced since "
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(uptime_requests | wc -l)" 2
-}
-
-@test "TEAM_TIMERS_UPTIME_SECONDS replaces the uptime step's 180 s, after which it is stopped and fails the run" {
-  production 503 'Service Unavailable'
-  uptime_hang api
-  export TEAM_TIMERS_UPTIME_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 TEAM_UPTIME_SECONDS=30
-  local start=$SECONDS
-  run_bin -1 team-timers run
-  ((SECONDS - start < 20))
-  assert_equal "$(uptime_lines "$output")" "failed: timed out after 1 s"
-  assert_contains "$(problems)" "uptime: failed: timed out after 1 s"
-  grep -q '^UPTIME_TIMEOUT=${TEAM_TIMERS_UPTIME_SECONDS:-180}$' "$REPO_ROOT/bin/team-timers"
-}
-
-@test "at the registry's 10 checks, every one hanging, the uptime step's limit fits the fetches, the probe and the down post" {
-  # The defaults' ratio, read from the scripts: the step's seconds over a fetch's, with a fetch of 1 s.
-  local step fetch i
-  step=$(sed -n 's/^UPTIME_TIMEOUT=${TEAM_TIMERS_UPTIME_SECONDS:-\([0-9]*\)}$/\1/p' "$REPO_ROOT/bin/team-timers")
-  fetch=$(sed -n 's/^FETCH_SECONDS=${TEAM_UPTIME_SECONDS:-\([0-9]*\)}$/\1/p' "$REPO_ROOT/bin/team-uptime")
-  production 200 ''
-  uptime_hang api
-  for i in 1 2 3 4 5 6 7 8 9; do
-    uptime_check conventioner "check-$i" "$base/check-$i" '"status":"ok"'
-    uptime_hang "check-$i"
-  done
-  local limit=$((step / fetch))
-  TEAM_TIMERS_UPTIME_SECONDS=$limit TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  assert_equal "$(production_posts)" ""
-  TEAM_TIMERS_UPTIME_SECONDS=$limit TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output" | grep -c "^failed: timed out" || true)" 0
-  assert_equal "$(grep -c " uptime: posted to #coordinator (message [0-9]*): down: " <<<"$output")" 1
-  assert_equal "$(uptime_posts | grep -c '^Production down: conventioner .*: no answer in 1 s\.$')" 10
-  assert_equal "$(production_posts | wc -l)" 10
-}
-
 # One ledger line per line on stdin, in order: "launch <task> <role> <session> <worktree>" or
 # "<task> <jq object of the event's other fields>".
 log_events() {
@@ -2278,9 +2101,6 @@ janitor_files() {
 
 @test "every step that logs on the holder logs in one run, in the heartbeat's order" {
   docker_machine
-  # uptime: a production check failing once.
-  production 503 'Service Unavailable'
-  uptime_curl answers
   stack_json '{"heartbeat_sweep": true, "heartbeat_janitor": true}'
   # coordinator: no session named coordinator is listed; finished: T7's idle reviewer, handed on
   # by its done, stopped; capacity: the same session, still listed by the stub and outside its
@@ -2312,7 +2132,7 @@ LINES
   add_loose 200
   run_bin -0 team-timers run
   assert_equal "$output" "$(cat "$log")"
-  assert_equal "$(steps "$output")" "lease checkpoint coordinator uptime tmp finished capacity level stacks pack janitor"
+  assert_equal "$(steps "$output")" "lease checkpoint coordinator tmp finished capacity level stacks pack janitor"
 }
 
 @test "the stacks and janitor steps are off without stack.json, without their keys and while they are false: no line, no call" {

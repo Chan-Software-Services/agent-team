@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes and notices, MCP server, its guard hooks, the hook that only informs, a launch's rendered config and CodeGraph's uptake
+# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, MCP server, its guard hooks, the hook that only informs, a launch's rendered config and CodeGraph's uptake
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -18,6 +18,7 @@
 #   team owe import --list coordinator|assistant <line>, team-current reconcile --migrate-requests's move of one line
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
+#   team uptime [--json] | run
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>

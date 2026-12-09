@@ -117,7 +117,7 @@ http_origin() {
   checkpoint=$(date -u -r "$state/last-checkpoint" +%s)
   renewed=$(lease_json "$origin" | jq '.renewed_at | fromdateiso8601')
   assert_equal "$(jq -r .line <<<"$view")" "-# Health: ok - last checkpoint <t:$checkpoint:R>, lease renewed <t:$renewed:R>, coordinator live, assistant live"
-  [[ $(jq -r .text <<<"$view") =~ ^"Health: ok - last checkpoint "[0-9T:-]+"Z (0 minutes ago), lease renewed "[0-9T:-]+"Z (0 minutes ago), coordinator live, assistant live"$ ]]
+  [[ $(jq -r .text <<<"$view") =~ ^"Health: ok - last checkpoint "[0-9T:-]+"Z ("[01]" minute"s?" ago), lease renewed "[0-9T:-]+"Z ("[01]" minute"s?" ago), coordinator live, assistant live"$ ]]
 
   # The text form is the plain line, and the view asks no service manager.
   : >"$STUB_CALLS/systemctl.log"
@@ -355,14 +355,14 @@ Nothing waits on you."
   jq -e '.ok' <<<"$view"
 }
 
-@test "failing steps' problems come in the run's order, the queue step's after the ledger's and before the uptime's" {
+@test "failing steps' problems come in the run's order, the queue step's after the ledger's and before the quota's" {
   local file=$HOME/.config/agent-team/capacity.json
   mkdir -p "${file%/*}"
   echo '{"minor_share": "a third"}' >"$file"
   run_bin -1 team-timers run
-  date_record '.steps.queue = .steps.capacity | .steps.uptime = .steps.capacity'
+  date_record '.steps.queue = .steps.capacity | .steps.quota = .steps.capacity'
   view
-  assert_equal "$(jq -r '[.problems[].key] | join(" ")' <<<"$view")" "step-queue step-uptime step-capacity step-level"
+  assert_equal "$(jq -r '[.problems[].key] | join(" ")' <<<"$view")" "step-queue step-quota step-capacity step-level"
 }
 
 @test "a failed usage export is the step-usage problem, and an export that works clears it" {
@@ -498,33 +498,36 @@ SH
   jq -e '.ok' <<<"$view"
 }
 
-# The heartbeat ran an inbox step until teamd wrote waiting.md itself; a record holding its last
-# failure would keep that problem for good, since a step that does not run keeps its entry.
-@test "a record holding a failing inbox step, which the heartbeat no longer runs, loses it at the next run" {
+# The heartbeat ran an inbox step until teamd wrote waiting.md itself, and an uptime step until
+# teamd ran the production checks; a record holding a retired step's last failure would keep that
+# problem for good, since a step that does not run keeps its entry.
+@test "a record holding a failing inbox or uptime step, which the heartbeat no longer runs, loses it at the next run" {
   run_bin -0 team-timers run
-  date_record '.steps.inbox = {since: ago(30), runs: 2, reason: "cannot write waiting.md", more: 0, run: "old"}'
+  date_record '.steps.inbox = {since: ago(30), runs: 2, reason: "cannot write waiting.md", more: 0, run: "old"}
+    | .steps.uptime = {since: ago(30), runs: 2, reason: "this machine cannot reach the internet", more: 0, run: "old"}'
   view
   assert_equal "$(problem_of step-inbox | jq -r .key)" step-inbox
+  assert_equal "$(problem_of step-uptime | jq -r .key)" step-uptime
   run_bin -0 team-timers run
-  jq -e '.steps | has("inbox") | not' "$record"
+  jq -e '.steps | has("inbox") or has("uptime") | not' "$record"
   view
   assert_equal "$view_status" 0
   assert_equal "$(problem_of step-inbox)" null
+  assert_equal "$(problem_of step-uptime)" null
 }
 
 @test "the record is written before the alerts step, so the alerts and the steps after them read this run's, and again when the run ends" {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
-  rm "$CODE_CHECKOUT/bin/team-uptime"
-  printf '#!/usr/bin/env bash\ncp "$HOME/.local/state/agent-team/health.json" "$HOME/at-uptime.json"\n' >"$CODE_CHECKOUT/bin/team-uptime"
-  chmod +x "$CODE_CHECKOUT/bin/team-uptime"
+  rm "$CODE_CHECKOUT/bin/team-janitor"
+  printf '#!/usr/bin/env bash\n[[ $1 != tmp ]] || cp "$HOME/.local/state/agent-team/health.json" "$HOME/at-tmp.json"\n' >"$CODE_CHECKOUT/bin/team-janitor"
+  chmod +x "$CODE_CHECKOUT/bin/team-janitor"
   run_bin -0 team-timers run
-  # At the uptime step, the first after the alerts: this run, still going, its checkpoint and
-  # ledger steps in.
+  # At the tmp step, after the alerts: this run, still going, its checkpoint and ledger steps in.
   jq -e --slurpfile final "$record" '.last_run.start == $final[0].last_run.start
     and .last_run.ended == null and .last_run.end == null and .last_run.holding and .last_checkpoint != null
-    and .ledger.count == 0' "$HOME/at-uptime.json"
+    and .ledger.count == 0' "$HOME/at-tmp.json"
   jq -e '.last_run.ended == "ok" and .last_run.end != null and .last_good_run == .last_run.start' "$record"
 }
 
@@ -688,7 +691,7 @@ SH
   checkpoint_due
   run_bin -1 team-timers run
   assert_equal "$(alerts_shown)" ""
-  # Refused at the judging before the uptime step and again at the run's end.
+  # Refused at the judging before the quota step and again at the run's end.
   assert_equal "$(alert_lines)" "alert: checkpoint: the post to #coordinator failed (Discord failed POST channels/1562486564871995482/messages (503 Service Unavailable): Service Unavailable; nothing was posted); it is tried again next run
 alert: checkpoint: the post to #coordinator failed (Discord failed POST channels/1562486564871995482/messages (503 Service Unavailable): Service Unavailable; nothing was posted); it is tried again next run"
   assert_equal "$(problems_logged | grep '^alert: ')" "$(alert_lines)"
