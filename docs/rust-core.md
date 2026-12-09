@@ -405,6 +405,7 @@ The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-tra
 Messaging is a team MCP server every session has, `team mcp`, written in Rust (T703 Q2): a session reports to the engine or to a session by name, and lists the team's sessions; its `report` tool is step 3's, and its `sessions` tool and `send_to_session` step 6's.
 Its delivery is the adapter's send, so the model's habit of reporting to the coordinator holds on every harness.
 Step 3 built its one tool, `report`: `team mcp` sends the report over `teamd`'s socket, and `teamd` takes the socket's peer pid, walks its parents through Platform's ancestry to the nearest that is a launch's Claude process in the session list, and takes the report as that launch's.
+For the load check's `T0`, which is no task, `team mcp` lists `report` and refuses every report, sending `teamd` nothing.
 `teamd` refuses a report whose sender runs under no launch's Claude process, and one whose `session`, `session_id` or `task` is not that launch's, so a session cannot report through the socket as another launch.
 Every process a session starts runs under its Claude process and counts as that session, so code a session runs, such as a PR's local checks a reviewer runs under `team-checks`, can report as it.
 It refuses a report whose id is not the shape `team mcp` makes, `<YYYYMMDD>T<HHMMSS>Z-` and six lowercase hex digits, and one from a launch that has ended, naming the live launch that replaced it when there is one.
@@ -698,6 +699,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
+| 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |
 | After 3 | Workers' launch config gives them CodeGraph's read-only server, and their use of it is counted | Built: T737, the built-in servers, the reminder hook and `team uptake codegraph` |
 | After 3 | A reviewer runs on another harness beside Claude Code, as the measurement this section names | Paused: the queued OpenCode reviewer pilot |
 

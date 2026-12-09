@@ -14,6 +14,11 @@ const PROTOCOL: &str = "2025-06-18";
 
 const TOOL: &str = "report";
 
+const LOAD_CHECK_TASK: &str = "T0";
+
+const LOAD_CHECK_REFUSAL: &str =
+    "refused: T0 is the load check, which has no task to report to: nothing was sent";
+
 const RESEND_WAITS: [u64; 5] = [1, 2, 4, 8, 15];
 
 const LAST_RESEND_WAIT: u64 = 15;
@@ -46,13 +51,20 @@ impl Sleeper for ThreadSleeper {
 
 pub struct Server<'a> {
     pub platform: &'a dyn Platform,
-    pub task: TaskId,
+    pub task: Option<TaskId>,
     pub session: String,
     pub session_id: Option<String>,
     pub resend_for: Duration,
     pub clock: &'a dyn Clock,
     pub sleeper: &'a dyn Sleeper,
     pub unanswered: Vec<Report>,
+}
+
+pub fn task_of(text: String) -> Result<Option<TaskId>, Error> {
+    if text == LOAD_CHECK_TASK {
+        return Ok(None);
+    }
+    TaskId::new(text).map(Some)
 }
 
 impl Server<'_> {
@@ -136,7 +148,10 @@ impl Server<'_> {
             Ok(body) => body,
             Err(cause) => return text(&format!("refused: {cause}"), true),
         };
-        let report = self.unanswered_or_new(body);
+        let Some(task) = self.task.clone() else {
+            return text(LOAD_CHECK_REFUSAL, true);
+        };
+        let report = self.unanswered_or_new(&task, body);
         let began = self.clock.now();
         let mut waits = RESEND_WAITS
             .into_iter()
@@ -172,11 +187,11 @@ impl Server<'_> {
         }
     }
 
-    fn unanswered_or_new(&mut self, body: Body) -> Report {
+    fn unanswered_or_new(&mut self, task: &TaskId, body: Body) -> Report {
         if let Some(kept) = self.unanswered.iter().find(|kept| kept.body == body) {
             return kept.clone();
         }
-        let report = self.report(body);
+        let report = self.report(task, body);
         self.unanswered.push(report.clone());
         report
     }
@@ -185,12 +200,12 @@ impl Server<'_> {
         self.unanswered.retain(|kept| kept.id != report.id);
     }
 
-    fn report(&self, body: Body) -> Report {
+    fn report(&self, task: &TaskId, body: Body) -> Report {
         let now = SystemTime::now();
         let at = Ts::at(now);
         Report {
             id: report_id(&at, random(now)),
-            task: self.task.to_string(),
+            task: task.to_string(),
             session: self.session.clone(),
             session_id: self.session_id.clone(),
             body,
@@ -249,7 +264,7 @@ mod tests {
     fn exchange(platform: &FakePlatform, lines: &[Value]) -> Vec<Value> {
         let mut server = Server {
             platform,
-            task: TaskId::new("T4").expect("task"),
+            task: Some(TaskId::new("T4").expect("task")),
             session: "T4-builder-02".to_owned(),
             session_id: None,
             resend_for: Duration::from_secs(1),
