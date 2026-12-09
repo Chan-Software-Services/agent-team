@@ -629,6 +629,7 @@ The retro judges each step by the measures taken before step 1 (H1 rules).
 
 From step 3 `teamd` is the one scheduler: it runs `team-timers run` at each five-minute mark while the machine's `heartbeat-enabled` flag exists, so each step of today's heartbeat that is still bash runs from it until the step that ports it.
 A start of `teamd` runs a mark at once when the health record holds no last run or the last run began over five minutes before.
+A mark that falls while the run before it is still going is skipped, with a line in `teamd`'s log saying so.
 Its marks are wall-clock five-minute boundaries waited for on a monotonic clock, a next mark more than a period away means the clock went back and is due at once, and each mark it handles is the alive notice the watchdog waits for, T734.
 `team-merge` installs and restarts `teamd`'s service after each build of it, and moves the heartbeat from its systemd timer, or on macOS its launchd job, into `teamd`, on the first merge after step 3's plan was approved that finds the old job, and each merge after it checks again (T703 Q3).
 It also restarts the service when its process does not run the built file, told by the file's device and inode, never by start times, T734.
