@@ -69,14 +69,15 @@
 #   actions/runs?status=in_progress&per_page=1    how many workflow runs of the repository are in
 #                                                 progress, its total_count, for the queued clock:
 #                                                 the same read for every wait on the repository
-# Once, when the wait ends on a failure, it reads the Actions job of each failed or cancelled check
-# with an Actions job link that is not a roll-up (actions/jobs/<job id>), for its runner and
-# steps, and never a check's output. Of each failure that is still the PR's at a step of the
-# job's own, it then reads the job's log once (actions/jobs/<job id>/logs, through gh_call with
-# gh api's --allow-escape-sequences, since a log holds the runner's colours); and only when one
-# of those logs shows apt's fetch failure (below), the change's paths once: the PR's
-# (pulls/<n>/files, every page), or with --run the branch's from the project's base
-# (compare/<base>...<head>).
+# When the wait ends on a failure (with --run, also at each look that lists a job of the run's
+# latest attempt failed while the run is open, below), it reads the Actions job of each failed or
+# cancelled check with an Actions job link that is not a roll-up (actions/jobs/<job id>), for its
+# runner and steps, and never a check's output, once for the wait, a read that fails made again
+# at the next. Of each failure that is still the PR's at a step of the job's own, it then reads the
+# job's log once (actions/jobs/<job id>/logs, through gh_call with gh api's
+# --allow-escape-sequences, since a log holds the runner's colours); and only when one of those
+# logs shows apt's fetch failure (below), the change's paths once: the PR's (pulls/<n>/files,
+# every page), or with --run the branch's from the project's base (compare/<base>...<head>).
 # A workflow run of the head that is not completed holds the wait whatever the checks show, since
 # in a re-run's or a push's first seconds the head's checks may list only another workflow's, and
 # an earlier attempt's failure may yet be replaced.
@@ -271,7 +272,8 @@
 # job's page, and a pending job's run the run itself. The head is the run's head_sha, which never
 # changes, and there is no PR to be merged, closed or moved: a run whose head is not <sha> ends the
 # wait at the first readable look, exit 1 (other-head), with no grace. The run holds the wait while
-# it is not completed, with no job listed too; once it is completed, a reading with nothing pending
+# it is not completed, with no job listed too, but for a job failed as the branch's own (below);
+# once it is completed, a reading with nothing pending
 # counts at once, with no 2 minutes, since a completed run's jobs are final until a rerun, which
 # needs a wait of its own. A completed run with a job still pending is held, and that job is stuck
 # after 5 minutes. The required checks are the project's required_checks alone, with no rules read,
@@ -290,6 +292,15 @@
 #   the run completed or its only pending jobs queued  exit 1, naming each failed, cancelled, stuck
 #   or stuck, and at least one failed, cancelled,      or queued job in its class
 #   stuck or queued
+#   the run not completed, and a job of its latest     exit 1 (failed), naming each as above, then
+#   attempt (its run_attempt the run's) failed, not    "  still running, not waited on: <name>
+#   cancelled, as the branch's own: its job read and   (<link>), ..." for each job still pending
+#   classed as above at the first look that lists it   (with none listed, the run itself), so a
+#   failed, a job read that fails ending nothing       background team-ci-run wakes its builder
+#   until a later look reads it                        within a look of the failure; a failure in
+#                                                      setup or that never started, a cancelled
+#                                                      job, a roll-up and an earlier attempt's
+#                                                      job end nothing while the run is open
 #   a gh call failing at every look for 5 minutes,     exit 75, as for a PR
 #   the deadline, or the team holding offline
 # --look and --json are as for a PR, a look's outcome pending while the run is not completed.
@@ -470,8 +481,9 @@ read_look() {
 
 # With --run, the reading of the run and its jobs, the latest attempt's, into $dir/reading: each job
 # a check, its state the conclusion once completed else its status (pending when GitHub gives it
-# none), its link the job's page, and a pending one's run the run itself; state always OPEN, since a
-# run is never merged or closed. A run that completed with a conclusion that is no pass, and no job
+# none), its link the job's page, its attempt its run_attempt, and a pending one's run the run
+# itself; the reading's attempt the run's run_attempt, and run_name and run_link the run's name and
+# page; state always OPEN, since a run is never merged or closed. A run that completed with a conclusion that is no pass, and no job
 # failed, cancelled or pending to say why (a workflow that never started, a cancel before any job),
 # is itself a failed or cancelled check, by the workflow's name with the run's link.
 read_run() {
@@ -485,9 +497,10 @@ read_run() {
            bucket: (if .status != "completed" then "pending" elif .conclusion == "success" then "pass"
              elif .conclusion == "skipped" or .conclusion == "neutral" then "skipping"
              elif .conclusion == "cancelled" then "cancel" else "fail" end),
-           link: (.html_url // "")}
+           link: (.html_url // ""), attempt: (.run_attempt // 1)}
         | .run = (if .bucket == "pending" then $r | {id, status, conclusion, updated_at} else null end)] as $checks
-    | {state: "OPEN", head: $r.head_sha,
+    | {state: "OPEN", head: $r.head_sha, attempt: ($r.run_attempt // 1),
+       run_name: ($r.name // "the run"), run_link: ($r.html_url // ""),
        checks: ($checks + if $r.status == "completed" and ($r.conclusion | IN("success", "skipped", "neutral") | not)
            and all($checks[]; .bucket == "pass" or .bucket == "skipping") then
          [{name: ($r.name // "the run"), state: ($r.conclusion // "completed"),
@@ -694,18 +707,24 @@ step_paths() {
 # and / (a file of a directory the step names, as a local action's action.yml under the
 # ./ci/actions/install-deps it runs), or paths that cannot be read or may be cut short (GitHub
 # lists at most 3000 of a PR's, and 300 of a compare's). The change is the PR's (with --merge-group
-# too), or with --run the branch's from the project's base (compare <base>...<head>).
+# too), or with --run the branch's from the project's base (compare <base>...<head>), its paths read
+# once for the wait: a read that fails counts as touching them, and is made again at the next call.
 change_touches_ci() {
   local most
   if [[ -n $run_id ]]; then
-    gh_read "$dir" compare "repos/$repo/compare/$base...$head" || return 0
-    [[ $(jq -r '.files | type' "$dir/compare" 2>/dev/null) == array ]] || return 0
-    jq -r '.files[].filename' "$dir/compare" >"$dir/changed" || return 0
     most=300
+    if [[ ! -e $dir/changed ]]; then
+      gh_read "$dir" compare "repos/$repo/compare/$base...$head" || return 0
+      [[ $(jq -r '.files | type' "$dir/compare" 2>/dev/null) == array ]] || return 0
+      jq -r '.files[].filename' "$dir/compare" >"$dir/changed.new" || return 0
+      mv "$dir/changed.new" "$dir/changed"
+    fi
   else
-    gh_call "$dir" files api "repos/$repo/pulls/$number/files?per_page=100" --paginate --jq '.[].filename' || return 0
-    cp "$dir/files" "$dir/changed"
     most=3000
+    if [[ ! -e $dir/changed ]]; then
+      gh_call "$dir" files api "repos/$repo/pulls/$number/files?per_page=100" --paginate --jq '.[].filename' || return 0
+      cp "$dir/files" "$dir/changed"
+    fi
   fi
   (($(wc -l <"$dir/changed") < most)) || return 0
   awk 'FILENAME == ARGV[1] { if ($0 != "") named[$0]; next }
@@ -715,30 +734,30 @@ change_touches_ci() {
     END { exit !hit }' "$dir/named" "$dir/changed"
 }
 
-# report <missing>: sets text to the text of a wait that ends on a failure: today's first line, then
-# a line for each check the last readable look did not pass, classed, and each required check in
-# the JSON array <missing> (with --merge-group, each of class infrastructure while a workflow run of
-# the look is open, else rules), the PR's (with --run, the
-# branch's) first, then rules, then infrastructure, then roll-ups; and writes those
-# failures, in that order, to $dir/failures as --json gives them. It reads the Actions job of each
-# failed or cancelled check that is not a roll-up, once; one it cannot read stays the PR's.
-report() {
-  local id
-  : >"$dir/jobs"
+# hold_jobs: reads, once each for the wait, the Actions job of each failed or cancelled check of the
+# last readable look that is not a roll-up, into $dir/jobs, one {<job id>: <job>} a line; a read
+# that fails is made again at the next call. Then, once each, the log of each failure still the
+# PR's at a step of the job's own, noting in $dir/apt each job whose step failed on apt's fetch and
+# in $dir/named the paths that step names (step_paths). So a job read at an early look is kept for
+# the end.
+hold_jobs() {
+  local id from to
+  touch "$dir/jobs" "$dir/apt" "$dir/named"
+  mkdir -p "$dir/held"
   while IFS= read -r id; do
+    [[ ! -e $dir/held/job-$id ]] || continue
     if gh_read "$dir" "job-$id" "repos/$repo/actions/jobs/$id"; then
       jq -c --arg id "$id" '{($id): .}' "$dir/job-$id" >>"$dir/jobs"
+      : >"$dir/held/job-$id"
     fi
   done < <(jq -r --argjson stuck "$stuck_json" --argjson queued "$queued_json" --arg repo "$repo" \
     --arg queued_span "" --arg whose "" --arg again "" --argjson jobs '{}' --argjson fetched '[]' "$CLASSES"'
     unpassed | select(.shards == [] and (.bucket == "fail" or .bucket == "cancel") and .job_id != null) | .job_id' "$dir/look")
-  # Each failure still the PR's at a step of its own, whose log is read once: those whose step
-  # failed on apt's fetch are infrastructure, unless the change may have caused it.
-  : >"$dir/fetched"
-  : >"$dir/named"
   while IFS=$'\t' read -r id from to; do
+    [[ ! -e $dir/held/log-$id ]] || continue
+    : >"$dir/held/log-$id"
     if gh_call "$dir" "log-$id" api --allow-escape-sequences "repos/$repo/actions/jobs/$id/logs" && apt_fetch_failed "$dir/log-$id" "$from" "$to"; then
-      echo "\"$id\"" >>"$dir/fetched"
+      echo "\"$id\"" >>"$dir/apt"
       step_paths "$dir/log-$id" "$from" "$to" >>"$dir/named"
     fi
   done < <(jq -r --argjson stuck "$stuck_json" --argjson queued "$queued_json" --arg repo "$repo" \
@@ -748,12 +767,23 @@ report() {
     | ([$jobs[.job | tostring].steps[] | select(.conclusion == "failure")] | sort_by(.number) | .[0]) as $s
     | select(($s.started_at // "") != "" and ($s.completed_at // "") != "")
     | [.job, $s.started_at, $s.completed_at] | @tsv' "$dir/look")
-  if [[ -s $dir/fetched ]] && change_touches_ci; then : >"$dir/fetched"; fi
+}
+
+# classify <missing>: $dir/classed, each check the last readable look did not pass, classed from the
+# jobs hold_jobs read, and each required check in the JSON array <missing> (with --merge-group, each
+# of class infrastructure while a workflow run of the look is open, else rules), the PR's (with
+# --run, the branch's) first, then rules, then infrastructure, then roll-ups, as
+# {name, class, kind, state, link, run, job, step, rerun, line}. A failure whose step failed on
+# apt's fetch is infrastructure, unless the change may have caused it (change_touches_ci).
+classify() {
+  local fetched
+  fetched=$(jq -cs . "$dir/apt")
+  if [[ $fetched != '[]' ]] && change_touches_ci; then fetched='[]'; fi
   jq -c --argjson stuck "$stuck_json" --argjson queued "$queued_json" --argjson missing "$1" --arg repo "$repo" \
     --arg queued_span "$(span "$QUEUED_SECONDS")" --arg whose "$whose" --arg again "$again" \
     --arg unreported "$([[ -n $run_id ]] || echo " for $(span "$SETTLE_SECONDS")")" \
     --arg base "$base" --argjson group "$([[ -n $group ]] && echo true || echo false)" --argjson rules "$rules_required" \
-    --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" --argjson fetched "$(jq -s . "$dir/fetched")" "$CLASSES"'
+    --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" --argjson fetched "$fetched" "$CLASSES"'
     (.open_runs != []) as $open_runs
     | (.open_runs | if length == 1 then "its workflow run \(.[0].id) (\(.[0].name)) is still \(.[0].status)"
       else "its workflow runs " + (map("\(.id) (\(.name), \(.status))") | (.[:-1] | join(", ")) + " and " + .[-1])
@@ -771,8 +801,40 @@ report() {
          elif $source == "rules" then {source: $source, line: "\($whose): \(.name) was not reported\($unreported), though \($base)\u0027s rules require it"}
          else {source: $source, line: "\($whose): \(.name) was not reported\($unreported), and the project requires it"} end)]
     | sort_by({pr: 0, rules: 1, infrastructure: 2, rollup: 3}[.class])' "$dir/look" >"$dir/classed"
+}
+
+# report <missing>: sets text to the text of a wait that ends on a failure: today's first line, then
+# a line for each failure classify gives, in its order; and writes those failures to $dir/failures
+# as --json gives them. One whose job could not be read stays the PR's.
+report() {
+  hold_jobs
+  classify "$1"
   jq 'map(del(.line))' "$dir/classed" >"$dir/failures"
   text="team-ci-wait: the checks on ${head:0:7} did not pass:"$'\n'$(jq -r '.[] | "  " + .line' "$dir/classed")
+}
+
+# failed_own: with --run, while the run is not completed, whether a job of the last readable look,
+# of the run's latest attempt, failed (not cancelled) as the branch's own, its job read and classed
+# as report classes it. A job whose read fails reads no class, and so ends nothing.
+failed_own() {
+  [[ -n $run_id ]] || return 1
+  jq -e '. as $look | .open_runs != [] and any(.checks[]; .bucket == "fail" and .attempt == $look.attempt)' \
+    "$dir/look" >/dev/null || return 1
+  hold_jobs
+  classify '[]'
+  jq -e --slurpfile look "$dir/look" --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" '
+    [$look[0] | .attempt as $attempt | .checks[] | select(.bucket == "fail" and .attempt == $attempt)
+      | .link | capture("/actions/runs/[0-9]+/job/(?<job>[0-9]+)").job | tonumber] as $own
+    | any(.[]; .class == "pr" and .kind == "failed" and .job != null and (.job | IN($own[]))
+      and $jobs[.job | tostring] != null)' "$dir/classed" >/dev/null
+}
+
+# With --run, the jobs of the last readable look still pending, each "<name> (<link>)", or, with
+# none listed, the run itself.
+running_text() {
+  jq -r '(.run_name + (if .run_link == "" then "" else " (\(.run_link))" end)) as $run
+    | [.checks[] | select(.bucket == "pending") | .name + (if .link == "" then "" else " (\(.link))" end)]
+    | if . == [] then $run else join(", ") end' "$dir/look"
 }
 
 # The clause of a passing or pending end for the last readable look's checks that no merge waits
@@ -1011,6 +1073,12 @@ while :; do
       "$(jq -r --argjson slept "$slept" 'if .busy then 0 else $slept end' "$dir/look")"
     stuck_json=$(jq -cn '$ARGS.positional' --args "${stuck[@]}")
     queued_json=$(jq -cn '$ARGS.positional' --args "${queued[@]}")
+    # With --run, a job of the latest attempt failed as the branch's own ends the wait while the
+    # run goes on, naming what still runs, which it no longer waits on.
+    if failed_own; then
+      report '[]'
+      finish failed 1 "$text"$'\n'"  still running, not waited on: $(running_text)"
+    fi
     # What this look says with nothing left to wait on: "failed" now, or "settled" for a reading
     # that must stand. Nothing at all while a check is pending or a run open, but a stuck or a
     # queued check and a queued one's run.
