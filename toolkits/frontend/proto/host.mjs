@@ -30,8 +30,10 @@
 //                        origins alone, is read, the new engine opened at the URL with it, and
 //                        once its page has loaded the old browser is closed;
 //                      - the same engine at another scale, mobile or touch flag or user agent,
-//                        or at another URL: a fresh context in the same browser, carrying the
-//                        storage state the same way, and then the old context is closed;
+//                        or at another URL, or in WebKit at another width and height at a mobile
+//                        size (whose headed layout viewport stays at the size before a resize):
+//                        a fresh context in the same browser, carrying the storage state the
+//                        same way, and then the old context is closed;
 //                      - the same engine and URL at another width and height alone: the
 //                        viewport resized in place, the page not loaded again.
 //                      When the new window fails (an engine unavailable, a launch or a load
@@ -70,9 +72,10 @@
 //   POST /v1/stop      { stopped: true }, then it closes its windows, removes the socket and the
 //                      token, and exits 0; SIGTERM, SIGINT and SIGHUP do the same
 //   POST /v1/test/page { action, url? } (PROTO_TEST_SEAM=1 only; 404 without it):
-//                      "metrics" -> the window page's innerWidth, innerHeight, devicePixelRatio,
-//                      maxTouchPoints, userAgent, cookie and url; "navigate" with `url` -> follows a link there
-//                      as a user would (launched.mjs's follow), then the metrics and `status`,
+//                      "metrics" -> the window page's innerWidth, innerHeight, layoutWidth,
+//                      layoutHeight, devicePixelRatio, maxTouchPoints, userAgent, cookie and
+//                      url; "navigate" with `url` -> follows a link there as a user would
+//                      (launched.mjs's follow), then the metrics and `status`,
 //                      the host's status line ("Blocked <url>: off localhost", which the next
 //                      main-frame navigation clears) or null; "close-browser" -> closes the
 //                      window's browser as Daniel quits it, then { closed: true }; "popup" with
@@ -453,6 +456,10 @@ async function overlayMessage(message, record) {
 }
 
 const sameContext = (a, b) => a.scale === b.scale && a.mobile === b.mobile && a.touch === b.touch && (a.userAgent ?? null) === (b.userAgent ?? null);
+const sameViewport = (a, b) => a.width === b.width && a.height === b.height;
+// A headed WebKit keeps a mobile page's layout viewport at the size before a resize, so what is
+// fixed to it, the toolbar, stands outside the window's frame; a page loaded anew takes the size.
+const resizesInPlace = (a, b) => sameViewport(a, b) || !(b.engine === "webkit" && b.mobile);
 
 // Opens the window, or moves the one open to `url` and `target` (the header's "A switch"); in the
 // queue, so `current` holds still.
@@ -460,8 +467,8 @@ async function place(url, target, project) {
   const old = current;
   const driver = drivers.get(target.engine);
   const sameEngine = old !== null && old.target.engine === target.engine;
-  if (sameEngine && sameContext(old.target, target) && url === old.handle.url()) {
-    if (old.target.width !== target.width || old.target.height !== target.height) await old.handle.resize(target);
+  if (sameEngine && sameContext(old.target, target) && url === old.handle.url() && resizesInPlace(old.target, target)) {
+    if (!sameViewport(old.target, target)) await old.handle.resize(target);
     old.target = target;
     old.project = project;
     return windowAnswer(old);

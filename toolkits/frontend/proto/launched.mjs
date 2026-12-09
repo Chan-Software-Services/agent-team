@@ -30,10 +30,13 @@
 //                              since it last loaded (history.mjs), watched from before its first
 //                              load: what a selection is collected from (collector.mjs)
 //   window.url()               the page's URL now
-//   window.metrics()           what the page reports: innerWidth, innerHeight, devicePixelRatio,
-//                              maxTouchPoints, userAgent, cookie and url
+//   window.metrics()           what the page reports: innerWidth, innerHeight, layoutWidth,
+//                              layoutHeight, devicePixelRatio, maxTouchPoints, userAgent, cookie
+//                              and url
 //   window.resize(target)      the viewport set to the target's width and height, in place: the
-//                              page is not loaded again
+//                              page is not loaded again; the host never resizes a mobile target in
+//                              WebKit, whose headed layout viewport stays at the size before until
+//                              a page loads anew (host.mjs's place)
 //   await window.reload()      the page reloaded, resolving once it has loaded
 //   window.push(state)         the overlay's state pushed to the page (overlay-page.mjs)
 //   await window.toolbar(body), await window.pointer(body), await window.popup(url),
