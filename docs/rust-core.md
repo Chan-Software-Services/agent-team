@@ -96,7 +96,7 @@ Every entity has a team id, and an id from outside (a harness's session, a door'
 The team ids are a task's, a ticket's, an ask's, a park's, a hand-off's, an item's and a word's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`, and from step 4 `ItemId` and `WordId`).
 A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which `ledger-accepted` always carries, and which the effect kinds and an item's or a word's kinds carry for an effect, an item or a word of the team's own: the ledger contract refuses it on any other kind and `T<n>` on `ledger-accepted`, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
 An outside id is typed as an `ExternalRef`, its adapter (`DoorDiscord`, `HarnessClaudeCode` or `VcsGithub`) and its id, and a door's message, conversation or channel is a `DoorRef`, an `ExternalRef` whose adapter is a door; at step 2 only the door references in the event enum are typed so, a session and a PR staying strings.
-A session's team id comes with the session machine at step 3, a word's with the word's machine at step 4, and an effect's id is its effect key.
+The session machine is keyed by the task and the harness's own session id, a string, and a session's team id, with the type that maps it to an `ExternalRef` of its harness, comes at step 5, as the ask's, the park's, the hand-off's and the ticket's ids are typed and built but constructed nowhere yet; a word's with the word's machine at step 4, and an effect's id is its effect key.
 
 Each line appended from step 2's switch carries `prev`, the sha256 in lowercase hex of the line before it without its newline when that line carries `v`, and otherwise of every byte of the ledger before it (for an empty ledger, the hash of nothing).
 A chained line holds its own `prev`, so the hash of the last line commits to the whole ledger and is the chain head.
@@ -147,10 +147,10 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
 | Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5 |
 | Word | Logged, voided, deferred | Stored | `team_model::word`, built | 4 |
-| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission) derived | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5 |
+| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission, gone) derived | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5 |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 7 |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5 |
-| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `team-core`'s lease module, `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
+| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
 
 <!-- /data: machines -->
 
@@ -210,7 +210,7 @@ Each word has its own validity rule:
 | A schedule word | Bound to its kind |
 | A proposal approval | The proposal's body hash |
 
-The reference to a word's source, opaque to the core, lives in its `Attestation`.
+The reference to a word's source, opaque to the core, lives in its `Attestation`, which the verifier builds and which no code reads again until step 5 builds the one evaluator, keyed on the rule, that `give_merge_word` and a proposal approval's body hash need; the rules that clean merges and single use state stay in `bin/team-merge` and `bin/lib/team.sh` until then.
 The door of its kind re-reads the source when the word is first logged, at every merge until step 5 (T738 Q5), and after a lease take, not before every action.
 An edited or deleted source voids the word, every word, since an edit means the text is not the one Daniel sent (T738 Q4), and a door that cannot be reached at a re-check of a logged word defers it with a `word-deferred` line, never voided and never passed unchecked, until a later re-check confirms or voids it (H259 r3); a word whose door cannot be reached at its first read is refused, not logged.
 A withdrawal and a hold only narrow, so they are no words: they are logged at once, read back by no door, and a door that is down never delays stopping work.
@@ -260,12 +260,12 @@ A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
 An effect is retried only through its claim, under its idempotency key, so a retry is the same effect.
-A ledger append is exactly once by its key: an append carries a key, and `teamd` answers a key it has already appended with `already`, appending nothing.
+A ledger append that carries a key is exactly once by it: `teamd` answers a key it has already appended with `already`, appending nothing, but the key index is rebuilt at a start from `report_id` alone, so only a report's key holds across a restart, any other key lasting one run of `teamd`; bash's appends send no key, and a door post's key is a fresh id for each call, so each action step 5 moves into the engine carries a key its ledger line records.
 A worker's report is appended under its report's id as the key, and each event it gives carries that id in its own optional field, `report_id`, which `teamd` alone writes and its key index reads, so a report is logged once whatever restart comes between; a `done` line's `report` stays its text.
 Each event of a report also carries `report_kind` and `report_session`, and a verdict's `done` its `review` and `target`, all `teamd`'s alone, so the ledger is the report's whole record: a report sent again under an id the ledger holds is answered from those lines and appends nothing.
 A report's events are appended together, in one write under the one lock and the one key, or none of them is: one event the contract or the lifecycle refuses refuses the report, and a retry of a report already logged appends none of its events again.
 An append whose caller hangs up before `teamd` takes the ledger's lock is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
-The event stream to a door is at least once, and a door drops what it has seen by sequence number.
+The event stream to a door is at least once, and `door-discord` drops a job it has answered by the job's id, from the last 256 it holds in memory and with no cursor into the stream, so a restart of the door may do a job twice, which its effect's settle records; step 6 gives the stream a cursor.
 A notice is posted at least once, and a door may post it twice after a crash, which its claim's settle records.
 
 ## The engine and its processes
@@ -280,15 +280,15 @@ Five kinds of process make up the running team:
 | A session | A model's run, started by `teamd` through a harness's adapter | Inside its confinement and limit |
 | A guard | A check of one tool call | A short process a harness's hook starts for that call |
 
-`teamd` is a service and not a broker: it holds no queue of its own, everything it knows is in the records, and stopping it loses nothing.
+`teamd` is a service and not a broker: its one queue is the door's jobs in memory (`team_core::door::Jobs`), and everything else it knows is in the records; a stop loses a job not yet answered, whose effect's claim then has no settle, and the next start settles it failed as interrupted.
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary, T734, H325.
-Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, T734.
+Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM`, T734.
 A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3).
 A service whose binary is not built is told from one that is down: the ensure neither installs, starts nor restarts it, stops an installed one that is not active, so its manager retries a missing file no more, and refuses naming `cargo build --release --locked --bin <binary>`, and `teamd service status` names that build too, as `team-doctor`'s `teamd` line does.
 A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when it wrote a token.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
-An append is one write and one `fsync`, and a torn last line is cut at the start.
+An append is one write and one `fsync`, and a torn last line is refused at the start with exit 70, since the ledger is mended by hand and never rewritten.
 A start replays the ledger, checks the chain and runs the reconciler before it serves.
 One `teamd` serves a team home, held by a lock per team home under the platform's state path, apart from the lease between machines.
 Nothing else writes when it is down, so a command then exits 75.
@@ -313,12 +313,12 @@ The digest is posted three times a day from the records, and a ping is kept for 
 The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
 
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
-The lease, the epoch and the fence are one module of `team-core`, one closed state type every command reads.
+The lease's machine and decision table are `team_model::lease`, and `team-core`'s lease module, the writer and the fence run them; only tests read the machine's closed state type today, and each command reads the lease record's own fields.
 The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
 `teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)); a fenced machine's `teamd` refuses to append.
 A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal, which is the client's check as `--accept-ledger`'s is (T716 Q3).
 
-Diagnostics go to `teamd`'s log under the platform's state path, never into the ledger (T648 gap7).
+Diagnostics go to `teamd`'s log under the platform's state path, and a failed effect's settle line carries the reason's text in its `detail`, which a door's failed job fills with its adapter's error (T648 gap7).
 A proposal, which step 5 confirms ([The order of work](#the-order-of-work)):
 A health problem is derived from probes and events, `team-doctor`'s checks become probes `teamd` runs, and a problem Daniel must know of becomes a notice.
 
@@ -339,10 +339,11 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 
 - **Purpose**: everything the operating system does for the team, so no command asks which system it runs on.
 - **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status, with the identity (device and inode) of the file the service's process runs, read from `/proc/<pid>/exe` on Linux and lsof on macOS, and its notices to the service manager (ready, alive at each heartbeat mark, stopping)); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
+  Built beyond that list: appending several lines at once (`append_lines`), the service reads `service_matches` and `service_environment`, `unset_environment` on a spawn and the `Hangup` signal.
   Step 2 built paths, locks and files (append a line and sync it, read, read the tail, replace atomically); step 3 built the service lifecycle (install, uninstall, start, stop, restart and status of a systemd user unit), the local socket with the peer's credentials, the process primitive without confinement or resource limits, and a process's ancestry (the process, then each parent); each other operation is built at its step.
   T734 built the notices: `NOTIFY_SOCKET` datagrams on Linux, nothing on macOS.
   T737 built finding a program on `PATH` (`find_program`), in both adapters and the fake.
-  Step 3's process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` as soon as the child has ended or 2 seconds have passed, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user`, bounded at 10 seconds, all run through it.
+  Step 3's process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` as soon as the child has ended or 2 seconds have passed, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user` all run through it, each bounded by its adapter's limit: 10 seconds for `systemctl`, 20 seconds for `vcs-github`'s calls and 60 seconds for its record calls.
 - **Adapters**: Linux from step 2 (systemd user units and scopes, cgroups, Landlock, `/proc`), the only one until step 7, before which `teamd ledger` refused on macOS (T674 Q2); macOS from step 7 (LaunchAgents under `~/Library/LaunchAgents`, run by `launchctl` in the user's `gui/<uid>` domain, and `F_FULLFSYNC` after each append and replace, since `fsync` alone leaves the bytes in the drive's cache); on any other OS `teamd` and `team` refuse, "no platform adapter for <os>"; Windows later, the trait naming its terms now.
 - **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
   Step 2's is the file tree, its paths set by the test, which records each operation and refuses any path outside its root.
@@ -360,10 +361,10 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 
 - **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login.
 - **Operations**: worktrees and branches; a head's ancestry and lineage; fetch and push; a PR with its checks, its reviews and the merge queue; the reviewer App's check; the checkpoint of the records; GitHub's rate limit and its cache.
-  Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); each other operation is built by the step that first uses it.
+  Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); the lease built the record operations `read_record`, `write_record` and `file_at`; each other operation is built by the step that first uses it.
 - **Adapters**: `vcs-github` now; none other planned.
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
-- **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; a check's state on an exact head is read; an unreachable host is unavailable, never a pass; a git operation in a linked worktree uses the git directory the repository's worktrees record names, whatever the worktree's `.git` file names, and a worktree whose `.git` file names another is refused before a session works there.
+- **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; an unreachable host is unavailable, never a pass; and, not yet built, with no operation or test behind them, a check's state on an exact head is read, and a git operation in a linked worktree uses the git directory the repository's worktrees record names, whatever the worktree's `.git` file names, with a worktree whose `.git` file names another refused before a session works there.
 - **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named, and for which repositories beside the team's own it posts.
 - **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
 
@@ -481,7 +482,7 @@ Daniel talks to sessions, by any door that reaches them, and no one has to addre
 The door is the one human-facing concept: a separate process on the API that renders asks and notices, collects attested words and carries conversation to a session through `send_to_session`, which `teamd` delivers through the harness port's send (H272 Q6).
 Discord stays the door, behind the API, one door among possible others: `door-discord` now, `door-web` later (H267 Q1).
 Today's door is the Discord channel plugin inside the coordinator's and the assistant's sessions; `door-discord` retires it, its first half at step 4 and its second at step 6.
-The first half is built, a service of its own beside `teamd` ([The engine and its processes](#the-engine-and-its-processes)): it does the posts of `team post`, `team ask` and the conversation verbs and every read of a word's source, so no bash script reads a word back with the bot token.
+The first half is built, a service of its own beside `teamd` ([The engine and its processes](#the-engine-and-its-processes)): it does the posts of `team post`, `team ask` and the conversation verbs and every read of a word's source, so no bash script reads a word back with the bot token; bash still reads a channel with the bot token to decide whether a word was said under #assistant or the topic channel (`bin/lib/team.sh`'s channel checks), which step 6 moves into the door.
 
 The API has a command side and an event side.
 The command side is typed requests with typed refusals.
@@ -578,7 +579,7 @@ The core is checked in layers, each with the steps it runs at:
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
 | The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
-| The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, `crates/team-core/spec/lease.qnt`, checked with Apalache by `tests/lease-spec`, which CI's `rust` job runs on a PR that changes a lease path, and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
+| The lease's spec | A Quint spec of the epoch fence, the steal, offline and a draining successor, `crates/team-core/spec/lease.qnt`, checked with Apalache by `tests/lease-spec` to 6 steps, which CI's `rust` job runs on a PR that changes a lease path (`crates/team-core/src/lease*`, `crates/team-model/src/lease*`, the spec or the driver, and not `writer.rs` or `fence.rs`), and driven against `team-core`'s lease code through `quint-connect`, so the spec cannot drift | Step 7 |
 | The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
 | Port contract suites | Every adapter and the fake of a port pass the port's one suite | With each port |
 | The drills | A handoff and a steal on the two machines, on the Rust lease and fence under the bash handoff and resume, then again after phase 3 | Step 7 |
@@ -597,7 +598,7 @@ The registry is TOML files in `team-model`, read at build time so the crate stay
 The core's tables of rules keep their own design and gain only a rule id on each row:
 
 - the API's verbs per principal, a proposal step 3 confirms ([Authority](#authority));
-- the words' validity rules, typed at step 2 and verified at step 4;
+- the words' validity rules, typed at step 2, with the source's facts verified at step 4 and each rule's evaluation, which bash holds today, built once at step 5;
 - the tier table, which `team-guard` enforces for `teamd`'s actions at step 5 and for sessions at step 8;
 - step 5's engine checks, one for each mechanical rule of the coordinator's manual, listed in a table of `team-model` that `team-core`'s engine reads;
 - `team-guard`'s guard checks, listed in a table of `team-model` that `team-guard` reads.
@@ -625,6 +626,7 @@ No new feature goes into a bash file the next step replaces.
 The retro judges each step by the measures taken before step 1 (H1 rules).
 
 From step 3 `teamd` is the one scheduler: it runs `team-timers run` at each five-minute mark while the machine's `heartbeat-enabled` flag exists, so each step of today's heartbeat that is still bash runs from it until the step that ports it.
+A start of `teamd` runs a mark at once when the health record holds no last run or the last run began over five minutes before.
 Its marks are wall-clock five-minute boundaries waited for on a monotonic clock, a next mark more than a period away means the clock went back and is due at once, and each mark it handles is the alive notice the watchdog waits for, T734.
 `team-merge` installs and restarts `teamd`'s service after each build of it, and moves the heartbeat from its systemd timer, or on macOS its launchd job, into `teamd` once, on the first merge after step 3's plan was approved (T703 Q3).
 It also restarts the service when its process does not run the built file, told by the file's device and inode, never by start times, T734.
@@ -862,7 +864,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/git/pre-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/git/pre-merge-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/git/pre-push` | `team-guard` | `vcs` | 8 | |
-| `bin/hooks/ledger-relay` | `teamd` | `api` | 3 | Replaced by the API's claims |
+| `bin/hooks/ledger-relay` | `teamd` | `api` | 6 | Live today: it takes a write-confined session's spooled `walk-message` into `teamd`'s one append path, and the API's socket replaces it for a session once it reaches the socket |
 | `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/reply-scan` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open; its checks are the content scan's |
@@ -926,7 +928,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5 | `ledger_push` for the `team` commands, until the records' push moves into the engine |
-| `bin/lib/ledger-relay.sh` | `teamd` | `api` | 3 | Replaced by the API's claims |
+| `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5 |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
