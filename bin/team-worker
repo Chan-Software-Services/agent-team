@@ -203,11 +203,13 @@
 # the tool is listed and every report refused); a topic session's holds
 # none. A planner's, builder's or reviewer's also holds "codegraph", CodeGraph's read-only server
 # (codegraph serve --mcp, always loaded, telemetry off), when its worktree holds
-# .codegraph/codegraph.db and PATH finds codegraph, so codegraph_explore, which worker.json
-# allows, is in its tools. Before the render the launch builds or syncs that index by the session's
-# own SessionStart step, bin/hooks/codegraph-sync --before-launch, so a worktree's first session has
-# the server too; the launch waits for it, at most 55 seconds, and one that leaves no index to serve
-# is said on stderr, "T<n>-<role> starts without CodeGraph's server: <its line>", and gives none.
+# .codegraph/codegraph.db, PATH finds codegraph and the index step below did not fail, so
+# codegraph_explore, which worker.json allows, is in its tools. Before the render, in a worktree with
+# a .codegraph/ directory and with codegraph on PATH, the launch builds or syncs that index by the
+# session's own SessionStart step, bin/hooks/codegraph-sync --before-launch, so the worktree's first
+# session has the server too; the launch waits for it, at most 55 seconds, and a step that fails or
+# leaves no index to serve is said on stderr, "T<n>-<role> starts without CodeGraph's server: <its
+# line>", and gives none.
 # Every topic, planner and reviewer session, T0's included, runs write-confined whatever its
 # project's confine key says: every shell command runs where the kernel refuses any write outside
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the

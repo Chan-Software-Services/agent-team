@@ -36,8 +36,9 @@
 # Its codegraph calls run with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1, so CodeGraph keeps no
 # usage counts in ~/.codegraph/ and sends none, whatever the machine's telemetry setting; in the
 # directory it writes only its own files in .codegraph/, and it starts no daemon.
-# Exit 0, so a session always starts; 1, with --before-launch alone, when a command failed or the
-# worktree still has no index of its own; or 2 on any other argument but --help or -h.
+# Exit 0, so a session always starts, and with --before-launch also when steps 2 and 3 find nothing
+# to do; 1, with --before-launch alone, when a command failed, or when after the step the worktree
+# has no index of its own or its status cannot be read; or 2 on any other argument but --help or -h.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still starts its sessions.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
@@ -64,7 +65,8 @@ fi
 export CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1
 step_seconds=${TEAM_CODEGRAPH_STEP_SECONDS:-35}
 
-# unserved: the end when there is no index to serve: exit 1 to a launch, 0 to a session's hook.
+# unserved: the end when a command failed or status read no index of the directory's own: exit 1 to
+# a launch, 0 to a session's hook.
 unserved() {
   [[ -z $launch ]] || exit 1
   exit 0

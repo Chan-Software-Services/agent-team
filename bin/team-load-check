@@ -1079,7 +1079,8 @@ keep_servers() {
 }
 
 # render_servers <role>: the built-in MCP servers team render-config mcp gives <role> in the run's
-# worktree, as team-worker gives them to its launch there, one per line (the team's own for every
+# worktree, as team-worker gives them to its launch there unless its index step fails, when it drops
+# CodeGraph's, one per line (the team's own for every
 # role but topic, CodeGraph's for a planner, builder or reviewer in an indexed worktree); on a
 # render that fails, its last error line, and a failure.
 render_servers() {

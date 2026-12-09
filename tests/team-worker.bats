@@ -340,7 +340,7 @@ run_fake() {
 
 # codegraph_stub: a codegraph on PATH whose status answers for the directory it is given, indexed
 # when its .codegraph/codegraph.db is there, and whose init makes that file; with
-# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it never ends.
+# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it sleeps 30 s.
 codegraph_stub() {
   stub_command codegraph
   stub_script codegraph <<'SH'
