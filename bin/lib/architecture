@@ -66,10 +66,10 @@
 #   merged     each merged in the window: its time, task, title and PR url
 #   ADRs       each docs/adr/NNNN-*.md of this code checkout: its number, status, first # heading
 #              and describes
-#   guard      while step 8's Done by names no task, the commits touching the guard family, the
-#              paths ADR 0014 describes, in the window and in the history to the window's end, each
-#              count with how many have a subject starting fix; none once it names one, and not
-#              read when the history cannot be
+#   guard      while step 8's Done by (its first part's, 8a, when the row is split) names no task,
+#              the commits touching the guard family, the paths ADR 0014 describes, in the window
+#              and in the history to the window's end, each count with how many have a subject
+#              starting fix; none once it names one, and not read when the history cannot be
 #   previous   the window's previous review: its report, tasks/T<m>/scratch/report.md in the team
 #              home when there, and whether Daniel answered its architecture ask
 # then the steps_error line when the steps table cannot be read. With --json (schema

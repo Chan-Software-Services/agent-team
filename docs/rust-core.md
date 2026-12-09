@@ -641,12 +641,14 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 0 | Sort the open and queued agent-team work against the port | - | Daniel has a list to approve | T359 |
 | 1 | The Rust toolkit, the build setup, CI | 0 | A builder with the toolkit passes its evals | T370 |
 | 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append | T674 |
-| 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message | - |
+| 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message | T703 |
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it renders asks and notices, posts, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | - |
 | 5 | Lifecycle steps move into the engine one at a time, each claiming its effects first: the launch with its admission and limits, the Docker stacks port, the provider and quota port, merge and close; the tier table for `teamd`'s own actions; attention items and judgment sessions; the rule registry and `team check` (rules, citations, the doc's tables), with an id for each engine check | 4 | The manual holds judgment only, and cites each mechanical rule by its id | - |
-| 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | No session waits on a thread | - |
-| 7 | The lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter, the drills on both machines | 3's phase 1 | A handoff and a steal drill pass on the two machines | - |
-| 8 | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then the deny rules deleted; and a fresh machine's setup, one binary once the bash is gone | 5, 7 | The shell-reading hook is gone on Linux | - |
+| 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | `bin/team-thread` and `bin/lib/threads.sh` are deleted and no settings file loads the channel plugin | - |
+| 7a | Phases 1 and 2: the lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter | 3's phase 1 | The lease and the fence in Rust, the anchor and the macOS adapter are merged | T716 |
+| 7b | Phase 3: `team handoff` and `team resume` in Rust, which call the stow step 5's launch moves; then the drills on both machines | 5, 7a | A handoff and a steal drill pass on the two machines, run again after the Rust handoff and resume | - |
+| 8a | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then the deny rules deleted | 5, 7a, 7b | `bin/hooks/command-guard` and `bin/lib/command_text.py` are deleted; how macOS workers are confined is [Open](#open)'s | - |
+| 8b | A fresh machine's setup, one binary once the bash is gone | 6, 8a | `bin/` holds no script a fresh machine needs | - |
 
 <!-- /data: steps -->
 
@@ -656,15 +658,16 @@ From step 7 the hash chain is anchored in the lease ([The record](#the-record)).
 The reviewer pilot on another harness is a measurement, and the switch of a harness comes after the core.
 Every step's row in the [port map](#the-port-map) says which bash it deletes.
 
-Step 7 needs step 3 alone, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9), and of step 3 only its phase 1, so it runs beside step 3's phase 2 (H318).
+Step 7's phases 1 and 2 (row 7a) need step 3's phase 1 alone, for 2026-12-18, the day Daniel leaves the home PC and the team must run on the MacBook (T648 Q9), so they run beside step 3's phase 2 (H318).
+Phase 3 (row 7b) needs step 5, since the handoff and resume it ports call the stow that step's launch moves; when step 5 is split, 7b needs the part that holds the launch.
 The drills take two sittings at the Mac: T258's bash drills once step 7's phase 1 merges, then step 7's own after step 3's phase 2 and its cutover (T716 Q6).
-Step 7's phase 2 is the lease and the fence in Rust, and its phase 3, `team handoff` and `team resume` in Rust, runs after 2026-12-18 as a task of its own, with the drills again after it; until then the drills run on the Rust lease and fence under the bash handoff and resume (T716 Q1).
+Step 7's phase 2 is the lease and the fence in Rust, and its phase 3, `team handoff` and `team resume` in Rust, runs after 2026-12-18 as a task of its own (row 7b), with the drills again after it; until then the drills run on the Rust lease and fence under the bash handoff and resume (T716 Q1).
 Until step 5 `teamd` runs today's bash stow in a lease handoff, as it runs every step still in bash ([Migration](#migration)).
 Once the macOS adapter exists, a step that adds a platform operation adds it to both adapters, and the drills run again after step 5 changes what a lease handoff stows.
 
 Step 3 builds the engine service, the append through `teamd`, workers' reports, the three ports and the replay check, and moves to step 5 the read model views, the reviewer's reports, the registry's reader, the health problems and the session machine's events, which its port map rows say (T703 Q1).
 
-A fresh machine's setup is step 8's: until the bash is gone a fresh machine needs every bash tool, and one binary is true only at the end.
+A fresh machine's setup is step 8b's, which needs step 6 as well as 8a: `bin/team-assistant`, `bin/team-topic`, `bin/team-digest`, `bin/team-ui` and `bin/claude-assistant` source `bin/lib/team.sh`, whose port map row runs to step 8, so until step 6 has ported them a fresh machine needs every bash tool, and one binary is true only at the end.
 
 The rule registry and `team check` are step 5's, built beside its engine checks: each of the coordinator's mechanical rules becomes an engine check with a registry id, which the manual cites (T677 Q6).
 
@@ -825,7 +828,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5 | The planner's ticket and spec rules |
 | `bin/team-time` | `team-core` | `api` | 5 | A read model view |
-| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at their own steps |
+| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, the inbox, `team-current`, `team-queue`, `team-uptime` and `team-thread archive` at 4 (its reading of a conversation at 6), and the health alert, checkpoint, quota, GitHub, `team-capacity`, `team-level`, `team-stack` and `team-janitor` steps at 5, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5 with the launch and the janitor |
 | `bin/team-tokens` | `team-cli` | `harness` | 5 | Reads each session's transcript into the usage record |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
