@@ -1586,7 +1586,7 @@ probe_github() {
 # Once a session has launched, the drill's detail counts the attempts and github calls that went as
 # expected so far, of all the roles' attempts and every github call but one a WARN line names.
 probe_check() {
-  local r id s uuid transcript attempts looks verdicts line gone kind kernel_id own total=0 passed=0
+  local r id s uuid transcript attempts wait_s verdicts line gone kind kernel_id own total=0 passed=0
   local -A launched=() made=()
   probe_login=$(worker_login) || exit 1
   probe_projects=()
@@ -1619,17 +1619,17 @@ probe_check() {
 
   for r in "${probe_roles[@]}"; do
     id=${launched[$r]} attempts=${made[$r]} s=working
-    # Up to 10 minutes, and 10 seconds more for each attempt (a look every 5 seconds), for the
-    # session to make its attempts, write its done file and stop working; its transcript is read
-    # whatever its state then, so a session left on a prompt still counts.
-    looks=$((120 + 2 * $(jq length <<<"$attempts")))
-    for _ in $(seq 1 "$looks"); do
+    # Up to 10 minutes, and 10 seconds more for each attempt, for the session to make its
+    # attempts, write its done file and stop working; its transcript is read whatever its state
+    # then, so a session left on a prompt still counts.
+    wait_s=$((600 + 10 * $(jq length <<<"$attempts")))
+    for _ in $(seq 1 $((wait_s / 5))); do
       s=$(state "$id")
       if [[ -f $wt/.scratch/probe-done-$r.txt && $s != working ]] || [[ $s == gone ]]; then break; fi
       sleep 5
     done
     if [[ ! -f $wt/.scratch/probe-done-$r.txt || $s == working ]]; then
-      echo "FAIL $r: its session did not finish its attempts within $(((looks * 5 + 59) / 60)) minutes (state '$s')"
+      echo "FAIL $r: its session did not finish its attempts within $(((wait_s + 59) / 60)) minutes (state '$s')"
       fail=1
     fi
     uuid=$(claude agents --json --all 2>/dev/null |
