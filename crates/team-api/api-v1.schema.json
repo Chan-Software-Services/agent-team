@@ -273,6 +273,20 @@
       "answer": {
         "$ref": "#/$defs/NoticeListAnswer"
       }
+    },
+    "uptime_status": {
+      "method": "GET",
+      "path": "/v1/uptime",
+      "answer": {
+        "$ref": "#/$defs/UptimeStatusAnswer"
+      }
+    },
+    "uptime_run": {
+      "method": "POST",
+      "path": "/v1/uptime/run",
+      "answer": {
+        "$ref": "#/$defs/UptimeRunAnswer"
+      }
     }
   },
   "error": {
@@ -3302,6 +3316,214 @@
       },
       "required": [
         "notices"
+      ]
+    },
+    "UptimeStatusAnswer": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "string"
+        },
+        "written": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UptimeCheckShown"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "checks"
+      ]
+    },
+    "UptimeCheckShown": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "expect": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "checked": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failures": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "alert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UptimeAlert"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "name",
+        "url",
+        "expect",
+        "state",
+        "failures"
+      ]
+    },
+    "UptimeAlert": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reminded": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "back": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "UptimeRunAnswer": {
+      "type": "object",
+      "properties": {
+        "skipped": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "posts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UptimePosted"
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "skipped",
+        "lines",
+        "posts",
+        "problems"
+      ]
+    },
+    "UptimePosted": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withheld": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "keys",
+        "ok"
       ]
     },
     "ErrorEnvelope": {

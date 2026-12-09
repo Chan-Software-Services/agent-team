@@ -584,8 +584,7 @@ fn a_notice_opened_again_after_its_close_takes_a_new_id_the_ledger_accepts() {
 }
 
 #[test]
-fn a_left_notices_json_opens_its_standing_notices_once_keeping_uptimes_and_skipping_an_earlier_holdings()
- {
+fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_earlier_holdings() {
     let record = json!({"schema": "team-notices/1", "written": "2026-12-09T07:00:00Z",
         "upgraded": ["health", "uptime"], "notices": {
         "health/checkpoint": {"source": "health", "key": "checkpoint", "state": "posted",
@@ -602,7 +601,8 @@ fn a_left_notices_json_opens_its_standing_notices_once_keeping_uptimes_and_skipp
             "text": "week past 70%", "holding": null, "opened": "2026-12-08T00:00:00Z",
             "detail": {"window": "week"}},
         "uptime/proj/site": {"source": "uptime", "key": "proj/site", "state": "posted",
-            "opened": "2026-12-09T09:00:00Z"}}});
+            "since": "2026-12-09T08:50:00Z", "holding": TAKEN, "opened": "2026-12-09T09:00:00Z",
+            "posted": "2026-12-09T09:00:00Z", "message": "1561000000000001002"}}});
     let mut effects = team_model::effect::Effects::new();
     let moved = notices::moved(
         &record,
@@ -621,7 +621,8 @@ fn a_left_notices_json_opens_its_standing_notices_once_keeping_uptimes_and_skipp
         vec![
             id("notice/health/checkpoint"),
             id("notice/offline"),
-            id("notice/quota/week/70/x")
+            id("notice/quota/week/70/x"),
+            id("notice/uptime/proj/site")
         ]
     );
     let lines: Vec<Value> = moved
@@ -657,21 +658,21 @@ fn a_left_notices_json_opens_its_standing_notices_once_keeping_uptimes_and_skipp
                 Some(NOW.to_owned())
             ),
             ("notice/quota/week/70/x".to_owned(), State::Open, None, None),
+            (
+                "notice/uptime/proj/site".to_owned(),
+                State::Posted,
+                Some("1561000000000001002".to_owned()),
+                None
+            ),
         ]
     );
     assert_eq!(
         read.get(2).and_then(|kept| kept.detail.clone()),
         Some(json!({"window": "week"}))
     );
-    let kept: Vec<&String> = moved.kept["notices"]
-        .as_object()
-        .expect("notices")
-        .keys()
-        .collect();
-    assert_eq!(kept, vec!["uptime/proj/site"]);
     assert_eq!(
-        moved.kept["upgraded"],
-        json!(["health", "uptime", "offline", "login-refused"])
+        read.get(3).and_then(|kept| kept.since.clone()),
+        Some("2026-12-09T08:50:00Z".to_owned())
     );
     let mut again = notices::Notices::new();
     for line in &lines {

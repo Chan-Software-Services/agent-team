@@ -52,6 +52,7 @@ use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
 use crate::uptake;
+use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
 use crate::{inbox, inbox_post, notices, owes};
 
@@ -479,6 +480,13 @@ async fn answer(
             json(&detached(shared, |shared| notices::judge(shared, request)).await?)
         }
         Target::NoticeList => json(&detached(shared, notices::list).await?),
+        Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
+        Target::UptimeRun => {
+            let sender = post_sender::sender(shared, caller.pid).await?;
+            asks::worker_refusal(&sender, "checks no production")?;
+            authorize(&sender, Verb::UptimeRun)?;
+            json(&detached(shared, uptime::run).await?)
+        }
     }
 }
 

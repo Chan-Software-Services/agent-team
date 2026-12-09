@@ -36,6 +36,7 @@ const READERS: &[Verb] = &[
     Verb::ListInbox,
     Verb::NoticeList,
     Verb::Uptake,
+    Verb::UptimeStatus,
 ];
 
 #[test]
@@ -118,6 +119,8 @@ fn the_verbs_are_steps_three_to_five_and_phase_two_and_threes_by_their_wire_name
             "owe_renew",
             "notice_judge",
             "notice_list",
+            "uptime_status",
+            "uptime_run",
         ]
     );
 }

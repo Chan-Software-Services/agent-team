@@ -45,6 +45,8 @@ fn every_target() -> Vec<Target> {
         Target::OweRenew,
         Target::NoticeJudge,
         Target::NoticeList,
+        Target::UptimeStatus,
+        Target::UptimeRun,
     ]
 }
 
@@ -99,6 +101,8 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::OweRenew, Method::Post, "/v1/owes/renew"),
             (Verb::NoticeJudge, Method::Post, "/v1/notices/judge"),
             (Verb::NoticeList, Method::Get, "/v1/notices"),
+            (Verb::UptimeStatus, Method::Get, "/v1/uptime"),
+            (Verb::UptimeRun, Method::Post, "/v1/uptime/run"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );

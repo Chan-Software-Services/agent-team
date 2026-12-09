@@ -534,11 +534,7 @@ pub struct Moved {
     pub lines: Vec<String>,
     pub opened: Vec<ItemId>,
     pub skipped: Vec<(String, &'static str)>,
-    pub kept: Value,
 }
-
-pub const TEAMD_UPGRADED: [&str; 3] = ["health", "offline", "login-refused"];
-pub const KEPT_SOURCE: &str = "uptime";
 
 fn text_of(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str).map(str::to_owned)
@@ -565,7 +561,6 @@ pub fn moved(
     now: &str,
 ) -> Result<Moved, Error> {
     let mut moved = Moved::default();
-    let mut kept = Map::new();
     let empty = Map::new();
     let olds = record
         .get("notices")
@@ -579,11 +574,7 @@ pub fn moved(
             moved.skipped.push((old_id.clone(), "no source or key"));
             continue;
         };
-        if source == KEPT_SOURCE {
-            kept.insert(old_id.clone(), old.clone());
-            continue;
-        }
-        let Some(row) = notice_source(source).filter(|row| !row.judged_by_teamd) else {
+        let Some(row) = notice_source(source) else {
             moved.skipped.push((old_id.clone(), "no such source"));
             continue;
         };
@@ -660,20 +651,5 @@ pub fn moved(
         }
         moved.opened.push(id);
     }
-    let mut record = record.as_object().cloned().unwrap_or_default();
-    let mut upgraded: Vec<Value> = record
-        .get("upgraded")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    for source in TEAMD_UPGRADED {
-        if !upgraded.iter().any(|known| known.as_str() == Some(source)) {
-            upgraded.push(json!(source));
-        }
-    }
-    record.insert("upgraded".to_owned(), Value::Array(upgraded));
-    record.insert("notices".to_owned(), Value::Object(kept));
-    record.insert("written".to_owned(), json!(now));
-    moved.kept = Value::Object(record);
     Ok(moved)
 }

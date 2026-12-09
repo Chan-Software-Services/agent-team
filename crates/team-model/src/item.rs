@@ -303,13 +303,13 @@ pub static NOTICE_SOURCES: &[NoticeSource] = &[
         None,
         (false, false, true),
     ),
-    source(
+    teamds(source(
         "uptime",
         NoticePost::Coordinator,
         true,
         Some(NoticeEnd::Post),
         (false, true, true),
-    ),
+    )),
     source(
         "quota",
         NoticePost::Digest,

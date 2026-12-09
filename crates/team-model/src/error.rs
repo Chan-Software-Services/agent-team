@@ -296,7 +296,6 @@ pub enum Reason {
         cause: String,
         blocked: bool,
     },
-    NotBuiltYet(String),
     UnknownLaunchRole(String),
     PathNotAbsolute {
         option: String,
@@ -318,6 +317,7 @@ pub enum Reason {
     ItemClosedAlready(String),
     NoticeSourceUnknown(String),
     NoticeRefused(String),
+    UptimeUnread(String),
     WordNeverLogged(String),
     WordLoggedAlready(String),
     WordDeferredAlready(String),
@@ -528,7 +528,6 @@ impl Reason {
             Reason::OfflineHold { .. } => "offline_hold",
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
-            Reason::NotBuiltYet(..) => "not_built_yet",
             Reason::UnknownLaunchRole(..) => "unknown_launch_role",
             Reason::PathNotAbsolute { .. } => "path_not_absolute",
             Reason::WorktreeNotADirectory(..) => "worktree_not_a_directory",
@@ -543,6 +542,7 @@ impl Reason {
             Reason::ItemClosedAlready(..) => "item_closed_already",
             Reason::NoticeSourceUnknown(..) => "notice_source_unknown",
             Reason::NoticeRefused(..) => "notice_refused",
+            Reason::UptimeUnread(..) => "uptime_unread",
             Reason::WordNeverLogged(..) => "word_never_logged",
             Reason::WordLoggedAlready(..) => "word_logged_already",
             Reason::WordDeferredAlready(..) => "word_deferred_already",
@@ -1077,7 +1077,6 @@ impl fmt::Display for Reason {
                     "wait for GitHub to answer and do not reach it another way."
                 }
             ),
-            Reason::NotBuiltYet(command) => write!(formatter, "{command} is not built yet"),
             Reason::UnknownLaunchRole(text) => write!(
                 formatter,
                 "'{text}' is not a launch's role: planner, builder, reviewer, ops or topic"
@@ -1121,9 +1120,12 @@ impl fmt::Display for Reason {
             Reason::ItemExpiredAlready(id) => write!(formatter, "item {id} has expired"),
             Reason::ItemClosedAlready(id) => write!(formatter, "item {id} is closed"),
             Reason::NoticeRefused(why) => write!(formatter, "team notice judge refused: {why}"),
+            Reason::UptimeUnread(why) => {
+                write!(formatter, "the production checks cannot be read: {why}")
+            }
             Reason::NoticeSourceUnknown(source) => write!(
                 formatter,
-                "'{source}' is no notice source: a source is one of health, offline, login-refused, uptime, quota, github or tmp, which team notice judge takes, or teamd's own door and word"
+                "'{source}' is no notice source: a source is one of health, offline, login-refused, quota, github or tmp, which team notice judge takes, or teamd's own uptime, door and word"
             ),
             Reason::WordNeverLogged(id) => write!(formatter, "word {id} was never logged"),
             Reason::WordLoggedAlready(id) => write!(formatter, "word {id} was logged already"),
@@ -1971,10 +1973,6 @@ mod tests {
                 "team guard fence cannot read the lease (origin did not answer), so it cannot tell whether arch still holds it; a guard that cannot decide refuses, so wait for GitHub to answer and do not reach it another way.",
             ),
             (
-                Reason::NotBuiltYet("team owe add".to_owned()),
-                "team owe add is not built yet",
-            ),
-            (
                 Reason::UnknownLaunchRole("coordinator".to_owned()),
                 "'coordinator' is not a launch's role: planner, builder, reviewer, ops or topic",
             ),
@@ -2042,8 +2040,12 @@ mod tests {
                 "team notice judge refused: no text",
             ),
             (
+                Reason::UptimeUnread("bin/team-project exited 1".to_owned()),
+                "the production checks cannot be read: bin/team-project exited 1",
+            ),
+            (
                 Reason::NoticeSourceUnknown("disk".to_owned()),
-                "'disk' is no notice source: a source is one of health, offline, login-refused, uptime, quota, github or tmp, which team notice judge takes, or teamd's own door and word",
+                "'disk' is no notice source: a source is one of health, offline, login-refused, quota, github or tmp, which team notice judge takes, or teamd's own uptime, door and word",
             ),
             (
                 Reason::WordNeverLogged("resumed/T1/2".to_owned()),

@@ -62,7 +62,7 @@ fn the_notice_table_holds_notice_jqs_rows_and_teamds_own_sources() {
                 false,
                 true,
                 true,
-                false
+                true
             ),
             ("quota", digest, true, None, false, false, false, false),
             ("github", digest, true, None, false, false, false, false),

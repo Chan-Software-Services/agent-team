@@ -1104,3 +1104,57 @@ pub struct NoticeJudgeAnswer {
 pub struct NoticeListAnswer {
     pub notices: Vec<NoticeShown>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeAlert {
+    pub since: Option<String>,
+    pub posted: Option<String>,
+    pub reminded: Option<String>,
+    pub message: Option<String>,
+    pub back: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeCheckShown {
+    pub project: String,
+    pub name: String,
+    pub url: String,
+    pub expect: String,
+    pub state: String,
+    pub checked: Option<String>,
+    pub since: Option<String>,
+    pub failures: u32,
+    pub reason: Option<String>,
+    pub alert: Option<UptimeAlert>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeStatusAnswer {
+    pub schema: String,
+    pub written: Option<String>,
+    pub line: Option<String>,
+    pub checks: Vec<UptimeCheckShown>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimePosted {
+    pub kind: String,
+    pub keys: Vec<String>,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withheld: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeRunAnswer {
+    pub skipped: bool,
+    pub lines: Vec<String>,
+    pub posts: Vec<UptimePosted>,
+    pub problems: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
+}

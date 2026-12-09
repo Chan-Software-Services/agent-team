@@ -37,6 +37,8 @@ const OWE_DONE: &str = "/v1/owes/done";
 const OWE_RENEW: &str = "/v1/owes/renew";
 const NOTICE_JUDGE: &str = "/v1/notices/judge";
 const NOTICE_LIST: &str = "/v1/notices";
+const UPTIME_STATUS: &str = "/v1/uptime";
+const UPTIME_RUN: &str = "/v1/uptime/run";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -71,6 +73,8 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::OweRenew => (Method::Post, OWE_RENEW),
         Verb::NoticeJudge => (Method::Post, NOTICE_JUDGE),
         Verb::NoticeList => (Method::Get, NOTICE_LIST),
+        Verb::UptimeStatus => (Method::Get, UPTIME_STATUS),
+        Verb::UptimeRun => (Method::Post, UPTIME_RUN),
     }
 }
 
@@ -135,6 +139,8 @@ pub enum Target {
     OweRenew,
     NoticeJudge,
     NoticeList,
+    UptimeStatus,
+    UptimeRun,
 }
 
 impl Target {
@@ -171,6 +177,8 @@ impl Target {
             Target::OweRenew => Verb::OweRenew,
             Target::NoticeJudge => Verb::NoticeJudge,
             Target::NoticeList => Verb::NoticeList,
+            Target::UptimeStatus => Verb::UptimeStatus,
+            Target::UptimeRun => Verb::UptimeRun,
         }
     }
 
@@ -211,7 +219,9 @@ impl Target {
             | Target::OweDone
             | Target::OweRenew
             | Target::NoticeJudge
-            | Target::NoticeList => route(self.verb()).1.to_owned(),
+            | Target::NoticeList
+            | Target::UptimeStatus
+            | Target::UptimeRun => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -246,6 +256,8 @@ impl Target {
             OWE_RENEW => Target::OweRenew,
             NOTICE_JUDGE => Target::NoticeJudge,
             NOTICE_LIST => Target::NoticeList,
+            UPTIME_STATUS => Target::UptimeStatus,
+            UPTIME_RUN => Target::UptimeRun,
             other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)

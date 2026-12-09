@@ -44,7 +44,7 @@ const SCAN_LIMIT: Duration = Duration::from_secs(30);
 const SCANNER: &str = "bin/lib/content-scan";
 const SCAN_CHECKS: &[&str] = &["arguments", "input", "secrets", "owner", "real-data"];
 
-static JUDGING: Mutex<()> = Mutex::const_new(());
+pub(crate) static JUDGING: Mutex<()> = Mutex::const_new(());
 
 pub async fn judge(
     shared: Arc<Shared>,
@@ -53,7 +53,7 @@ pub async fn judge(
     let row = notices::row(&request.source)?;
     if row.judged_by_teamd {
         return Err(refused(format!(
-            "teamd judges the {} notices itself; team notice judge takes health, offline, login-refused, uptime, quota, github or tmp",
+            "teamd judges the {} notices itself; team notice judge takes health, offline, login-refused, quota, github or tmp",
             row.name
         )));
     }
@@ -253,9 +253,9 @@ fn local_clock(at: &str) -> String {
     )
 }
 
-struct Outcome {
-    messages: Vec<DoorRef>,
-    failure: Option<String>,
+pub(crate) struct Outcome {
+    pub(crate) messages: Vec<DoorRef>,
+    pub(crate) failure: Option<String>,
 }
 
 async fn act(
@@ -379,12 +379,16 @@ async fn act(
 }
 
 async fn post(shared: &Arc<Shared>, text: &str) -> Outcome {
+    post_flagged(shared, text, 0).await
+}
+
+pub(crate) async fn post_flagged(shared: &Arc<Shared>, text: &str, flags: u64) -> Outcome {
     let job = PostJob {
         place: DoorPlace::Channel(DoorChannel::Coordinator),
         text: text.to_owned(),
         attachments: Vec::new(),
         mentions: DoorMentions::None,
-        flags: 0,
+        flags,
     };
     let answered =
         posts::run::<_, wire_door::PostAnswer>(shared, JobKind::Post, "a notice's post", &job)
@@ -427,7 +431,11 @@ async fn edited(shared: &Arc<Shared>, message: &DoorRef, text: &str) -> Outcome 
     }
 }
 
-async fn scanned(shared: &Arc<Shared>, kind: &str, text: &str) -> (String, Option<String>) {
+pub(crate) async fn scanned(
+    shared: &Arc<Shared>,
+    kind: &str,
+    text: &str,
+) -> (String, Option<String>) {
     let staged = match Staged::write(shared, text.as_bytes()) {
         Ok(staged) => staged,
         Err(error) => {
@@ -678,7 +686,6 @@ pub fn word_wanted(words: &[team_core::words::Word]) -> Vec<Wanted> {
 
 struct Left {
     lines: Vec<String>,
-    kept: Value,
     opened: usize,
 }
 
@@ -719,7 +726,6 @@ fn plan_left(shared: &Shared) -> Option<Left> {
     }
     Some(Left {
         lines: planned.lines,
-        kept: planned.kept,
         opened: planned.opened.len(),
     })
 }
@@ -740,14 +746,6 @@ fn finish_left(shared: &Shared, left: &Left) {
     if let Err(error) = std::fs::rename(&path, directory.join(MOVED)) {
         tracing::warn!("{} was not renamed {MOVED}: {error}", path.display());
         return;
-    }
-    let mut kept = left.kept.to_string();
-    kept.push('\n');
-    if let Err(error) = shared.platform.replace_atomically(&path, kept.as_bytes()) {
-        tracing::warn!(
-            "{} was not written back with team-uptime's notices: {error}",
-            path.display()
-        );
     }
     tracing::info!(
         "{} moved into the ledger as {} notices and renamed {MOVED}",

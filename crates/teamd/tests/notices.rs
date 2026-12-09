@@ -356,7 +356,7 @@ fn a_takeover_reads_the_last_holders_notices_from_the_ledger_and_closes_them_as_
 }
 
 #[test]
-fn the_first_start_opens_a_left_notices_json_once_and_keeps_team_uptimes_notices_in_it() {
+fn the_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_leaves_no_record() {
     let home = Home::new();
     home.hold(FIRST, "2026-12-01T00:00:00Z");
     let record = json!({"schema": "team-notices/1", "written": "2026-12-02T00:00:00Z",
@@ -394,30 +394,16 @@ fn the_first_start_opens_a_left_notices_json_once_and_keeps_team_uptimes_notices
                 false
             ),
             (format!("notice/quota/{WEEK}"), "open".to_owned(), true),
+            ("notice/uptime/site".to_owned(), "posted".to_owned(), false),
         ]
     );
-    let kept: Value = serde_json::from_slice(
-        &fs::read(home.state().join("notices.json")).expect("team-uptime's record"),
-    )
-    .expect("JSON");
-    assert_eq!(
-        (
-            kept["notices"]
-                .as_object()
-                .map(|notices| notices.keys().cloned().collect::<Vec<_>>()),
-            kept["upgraded"].clone()
-        ),
-        (
-            Some(vec!["uptime/site".to_owned()]),
-            json!(["uptime", "health", "offline", "login-refused"])
-        )
-    );
+    assert!(!home.state().join("notices.json").exists());
     stop(&mut service);
 
     let opened = notice_events(&home).len();
     let mut service = home.serve();
     let client = home.connect(&mut service);
-    assert_eq!(listed(&client).len(), 2);
+    assert_eq!(listed(&client).len(), 3);
     assert_eq!(notice_events(&home).len(), opened);
     stop(&mut service);
 }

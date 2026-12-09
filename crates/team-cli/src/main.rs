@@ -14,6 +14,7 @@ mod report;
 mod sessions;
 mod status;
 mod uptake;
+mod uptime;
 mod word;
 
 use std::ffi::OsString;
@@ -289,6 +290,26 @@ enum Group {
         about = "Judge a source's standing problems and list the notices teamd keeps"
     )]
     Notice(NoticeCommand),
+    #[command(
+        about = "Print the production checks as teamd counts them, or run a round of them now",
+        after_long_help = "Reads teamd's uptime_status answer: each project's checks from bin/team-project <project> uptime, with what teamd last counted for each and its outage notice. Prints a line for each check, \"<project>/<name> <state>[ since <HH:MM>: <reason>], checked <HH:MM> (<url>)\" or \"<project>/<name> not checked yet (<url>)\", a state being up, failing (one failed run), down (two in a row, or an outage notice open) or unchecked; --json prints the answer as one JSON object of schema team-uptime/1: written, line (the one-line summary the snapshot and digest show, null with no checks) and checks, each {project, name, url, expect, state, checked, since, failures, reason, alert}, alert being its notice's {since, posted, reminded, message, back} or null.\nThe counts live in teamd's memory, so a teamd that restarts has counted nothing yet.\nExits 1 refused or when the registry cannot be read, 2 a malformed command line, 75 when teamd does not answer.",
+        args_conflicts_with_subcommands = true
+    )]
+    Uptime {
+        #[arg(long, help = "Print the answer as one JSON object")]
+        json: bool,
+        #[command(subcommand)]
+        command: Option<UptimeCommand>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum UptimeCommand {
+    #[command(
+        about = "Run a round of the production checks now, as the heartbeat does on the lease holder",
+        after_long_help = "Sends the uptime_run verb to teamd, which runs each check through curl (10 s, at most 1 MiB, bounded at 20 s), good being a 2xx answer holding its expect text; only when one fails does it fetch https://github.com/, and when that has no answer nothing is counted or posted. A failure counts toward a streak unless the last counted run is over 15 minutes old; two in a row open an outage notice of source uptime, posted in #coordinator as \"Production down\", reminded as \"Production still down\" after 240 minutes and ended as \"Production back\", at most three posts a round, one per kind with a line per check, each scanned by bin/lib/content-scan and posted with flags 4 and no mention.\nPrints a line per failing check, per closed notice and per post (\"posted to #coordinator (message <id>): <down|still down|back>: <keys>\"), or \"another uptime round is checking; skipped\"; a problem (no internet, a failed post, which is tried again next round) says \"team uptime: <problem>\" on stderr and exits 1.\nRefuses a work session and a machine that does not hold the lease. Exits 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Run,
 }
 
 #[derive(Debug, Subcommand)]
@@ -497,7 +518,7 @@ enum OweCommand {
 enum NoticeCommand {
     #[command(
         about = "Judge a source's standing problems: open, post, remind, edit and close its notices",
-        after_long_help = "Sends the notice_judge verb to teamd, which takes the source's standing problems from the file and opens, posts, reminds, edits and closes its notices by the source table.\nThe file is a JSON array of problems, each {key, since, text, detail}, or an object {problems, ends, close}: ends maps a key to the text its end post says, and close names the keys whose notices close with no end action first.\nA source is health, offline, login-refused, uptime, quota, github or tmp; teamd judges door and word itself.\nPrints teamd's answer as one JSON object: opened, closed, actions and the source's notices."
+        after_long_help = "Sends the notice_judge verb to teamd, which takes the source's standing problems from the file and opens, posts, reminds, edits and closes its notices by the source table.\nThe file is a JSON array of problems, each {key, since, text, detail}, or an object {problems, ends, close}: ends maps a key to the text its end post says, and close names the keys whose notices close with no end action first.\nA source is health, offline, login-refused, quota, github or tmp; teamd judges uptime, door and word itself.\nPrints teamd's answer as one JSON object: opened, closed, actions and the source's notices."
     )]
     Judge {
         #[arg(long, value_name = "SOURCE", help = "The notices' source")]
@@ -1076,6 +1097,19 @@ fn run(
             let text = notice::judge(platform.as_ref(), (&source, &problems, remind), out.stderr)?;
             write_out(out, &text)
         }
+        Group::Uptime { json, command } => {
+            let platform = platform(os)?;
+            match command {
+                None => {
+                    let text = uptime::status(platform.as_ref(), json)?;
+                    write_out(out, &text)
+                }
+                Some(UptimeCommand::Run) => {
+                    let (text, code) = uptime::run(platform.as_ref(), out.stderr)?;
+                    write_out(out, &text).map(|written| written.max(code))
+                }
+            }
+        }
         Group::Notice(NoticeCommand::List { digest, json }) => {
             let platform = platform(os)?;
             let text = notice::list(platform.as_ref(), digest, json)?;
@@ -1261,6 +1295,8 @@ mod tests {
                 &["team", "notice"],
                 &["team", "notice", "judge"],
                 &["team", "notice", "list"],
+                &["team", "uptime"],
+                &["team", "uptime", "run"],
             ]
             .map(|path| path
                 .iter()

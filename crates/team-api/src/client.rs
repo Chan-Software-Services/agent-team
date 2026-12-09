@@ -24,7 +24,7 @@ use crate::wire::{
     NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
     OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
     ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery, canonical_home, socket_path,
+    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -36,6 +36,7 @@ const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
+const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 11 * 20 + 3 * (30 + 30 + 30));
 const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
@@ -217,6 +218,14 @@ impl Client {
 
     pub fn notice_list(&self) -> Result<NoticeListAnswer, Error> {
         self.call(&Target::NoticeList, None, INBOX_WAIT)
+    }
+
+    pub fn uptime_status(&self) -> Result<UptimeStatusAnswer, Error> {
+        self.call(&Target::UptimeStatus, None, INBOX_WAIT)
+    }
+
+    pub fn uptime_run(&self) -> Result<UptimeRunAnswer, Error> {
+        self.call(&Target::UptimeRun, Some(Vec::new()), UPTIME_RUN_WAIT)
     }
 
     pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, Error> {

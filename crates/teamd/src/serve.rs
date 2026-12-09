@@ -238,6 +238,7 @@ async fn listen(
                         shared.rechecks.want(Recheck::Deferred);
                         shared.inbox.beat();
                         tokio::spawn(teamd::notices::own(Arc::clone(&shared), Vec::new()));
+                        tokio::spawn(teamd::uptime::beat(Arc::clone(&shared)));
                     }
                 }
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));

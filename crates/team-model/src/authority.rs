@@ -187,6 +187,8 @@ pub enum Verb {
     OweRenew,
     NoticeJudge,
     NoticeList,
+    UptimeStatus,
+    UptimeRun,
 }
 
 impl Verb {
@@ -221,6 +223,8 @@ impl Verb {
         Verb::OweRenew,
         Verb::NoticeJudge,
         Verb::NoticeList,
+        Verb::UptimeStatus,
+        Verb::UptimeRun,
     ];
 
     #[must_use]
@@ -256,6 +260,8 @@ impl Verb {
             Verb::OweRenew => "owe_renew",
             Verb::NoticeJudge => "notice_judge",
             Verb::NoticeList => "notice_list",
+            Verb::UptimeStatus => "uptime_status",
+            Verb::UptimeRun => "uptime_run",
         }
     }
 }
@@ -274,6 +280,7 @@ const READERS: &[Verb] = &[
     Verb::ListInbox,
     Verb::NoticeList,
     Verb::Uptake,
+    Verb::UptimeStatus,
 ];
 
 const WORK: &[Verb] = &[Verb::Post];
