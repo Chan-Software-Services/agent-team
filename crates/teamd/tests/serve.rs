@@ -912,36 +912,6 @@ fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envel
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
-#[test]
-fn each_route_of_phase_three_not_yet_built_answers_that_it_is_not_built_yet() {
-    let home = Home::new();
-    let mut service = home.serve(SAFETY_IDLE);
-    home.connect(&mut service);
-    for (method, path, verb) in [
-        ("POST", "/v1/owes", "owe_add"),
-        ("POST", "/v1/owes/done", "owe_done"),
-        ("POST", "/v1/owes/renew", "owe_renew"),
-    ] {
-        let (status, body) = home.raw(&format!(
-            "{method} {path} HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-        ));
-        assert_eq!(
-            (status, body),
-            (
-                500,
-                json!({"error": {
-                    "class": "bug",
-                    "reason": "not_built_yet",
-                    "message": format!("teamd's {verb} is not built yet")
-                }})
-            ),
-            "{method} {path}"
-        );
-    }
-    assert_eq!(home.text(), "");
-    assert_eq!(said(&terminate(&mut service)).0, Some(0));
-}
-
 fn stream_ids(client: &Client, events: &mut Events, count: usize) -> Vec<u64> {
     (0..count)
         .map(|_| {
@@ -2596,6 +2566,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
             question: vec![QUESTION.to_owned()],
             ping: PING.to_owned(),
             push: None,
+            item: None,
         }
     );
 
@@ -2634,6 +2605,125 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
             }),
             json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
         ]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coordinator() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    let asking = |id: &str, tickets: Vec<String>, text: &str| {
+        fs::write(&file, text).expect("the question");
+        AskRequest {
+            task: "team".to_owned(),
+            id: id.to_owned(),
+            file: file.clone(),
+            from: None,
+            script: None,
+            tickets,
+            attach: Vec::new(),
+        }
+    };
+    let client = Client::connect(&home.agent_runtime(), &home.records()).expect("a client");
+    let ticketed = client
+        .ask(&asking("q1", vec!["03".to_owned()], "Which name?\n"))
+        .expect_err("a team ask holds no ticket");
+    assert_eq!(
+        ticketed.to_string(),
+        "an ask of the team's takes only --file: --from, --script, --tickets and --attach are a task's"
+    );
+    let piped = client
+        .ask(&asking("q1", Vec::new(), "This | that?\n"))
+        .expect_err("a first line the request cannot hold");
+    assert!(piped.to_string().contains("holds ' | '"), "{piped}");
+
+    let request = asking(
+        "q1",
+        Vec::new(),
+        "Which name?\n\nThe old one or the new one.\n",
+    );
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+    let post = door_job(&door, &mut jobs);
+    assert_eq!(
+        Value::Object(post.fields.clone()),
+        json!({
+            "place": "coordinator",
+            "text": "<@111> <@222> Which name?\n\nThe old one or the new one.",
+            "attachments": [],
+            "mentions": "users",
+            "flags": 0,
+        })
+    );
+    door.door_result(
+        &post.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": QUESTION}]})),
+    )
+    .expect("the post's result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the ask");
+    let hex = answer.item.clone().expect("the request's id");
+    assert_eq!(
+        (
+            answer.task.as_str(),
+            answer.question.clone(),
+            answer.ping.as_str()
+        ),
+        ("team", vec![QUESTION.to_owned()], QUESTION)
+    );
+    let item = format!("request/team/{hex}");
+    let lines = effect_lines(&home)[1..].to_vec();
+    let key = lines[0]["key"].clone();
+    let mut opened = lines[1].clone();
+    assert!(opened["since"].is_string(), "{opened}");
+    opened.as_object_mut().expect("an object").remove("since");
+    assert_eq!(
+        lines[..1],
+        [
+            json!({"task": "team", "event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": key})
+        ]
+    );
+    assert_eq!(
+        opened,
+        json!({"task": "team", "event": "item-opened", "item": item, "kind": "request",
+            "owes": "daniel", "waits": "coordinator", "text": "Which name?",
+            "where": format!("Discord {QUESTION}")})
+    );
+    assert!(
+        ledger_lines(&home)
+            .iter()
+            .any(|line| line["event"] == "item-opened" && line["key"] == "ask q1")
+    );
+    assert_eq!(
+        lines[2..],
+        [
+            json!({"task": "team", "event": "item-surfaced", "item": item, "place": "coordinator",
+                "messages": [{"door": "discord", "id": QUESTION}]}),
+            json!({"task": "team", "event": "effect-settled", "effect": "door-post", "target": "coordinator", "outcome": "done"}),
+        ]
+    );
+    let inbox = client.list_inbox().expect("the inbox");
+    assert_eq!(
+        inbox
+            .items
+            .iter()
+            .map(|listed| (listed.item.as_str(), listed.name.clone()))
+            .collect::<Vec<_>>(),
+        [(item.as_str(), format!("note team {hex}"))]
+    );
+
+    let again = client
+        .ask(&asking("q1", Vec::new(), "Which name again?\n"))
+        .expect_err("the team's ask q1 is open");
+    assert_eq!(
+        again.to_string(),
+        "the team's ask q1 is open still: team owe done its id first, or ask with another id"
     );
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }

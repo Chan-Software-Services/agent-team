@@ -16,13 +16,14 @@ use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
 use team_model::effect::{EffectKey, Effects};
 use team_model::error::{Error, Reason};
-use team_model::ids::{DoorRef, ItemId, TaskId, Ts};
+use team_model::ids::{DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
 
 use crate::api::Shared;
 use crate::inbox;
+use crate::owes;
 use crate::posts::{
     self, Failure, Staged, WRITER, append_all, append_one, attachment, door_failed, lease_refusal,
     now, random_hex, run, scan_files, went,
@@ -51,6 +52,9 @@ pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
 }
 
 pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, Error> {
+    if request.task == TEAM_TASK {
+        return team_ask(shared, request).await;
+    }
     let task = task_of(&request.task, ask_refused)?;
     let id = ask_id(&request.id, ask_refused)?;
     if let Some(role) = &request.from
@@ -319,7 +323,121 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         id,
         question: question_ids,
         ping: ping_ref.id().to_owned(),
+        item: None,
         push: push_due(&batched),
+    })
+}
+
+async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, Error> {
+    let id = ask_id(&request.id, ask_refused)?;
+    if request.from.is_some()
+        || request.script.is_some()
+        || !request.tickets.is_empty()
+        || !request.attach.is_empty()
+    {
+        return Err(ask_refused(
+            "an ask of the team's takes only --file: --from, --script, --tickets and --attach are a task's",
+        ));
+    }
+    let file = &request.file;
+    let raw = std::fs::read(file)
+        .ok()
+        .filter(|_| file.is_file())
+        .ok_or_else(|| ask_refused(&format!("no file to ask: {}", file.display())))?;
+    let question = items::question_text(&String::from_utf8_lossy(&raw));
+    if question.is_empty() {
+        return Err(ask_refused(&format!(
+            "nothing to ask: {} is blank",
+            file.display()
+        )));
+    }
+    let line = items::first_line(&question);
+    if line.contains(" | ") {
+        return Err(ask_refused(
+            "the question's first line holds ' | ', which the request's text cannot: reword it",
+        ));
+    }
+    let key = format!("ask {id}");
+    owes::unasked(&shared, &key).await?;
+    let mentions = mentions()?;
+    let text = format!("{} {question}", mentions.join(" "));
+    lease_refusal(&shared, POSTS).await?;
+    let staged = Staged::write(&shared, format!("{text}\n").as_bytes())?;
+    scan_files(&shared, "team-ask", None, &[staged.path.as_path()]).await?;
+    drop(staged);
+
+    let effect = EffectKey {
+        effect: door_post::EFFECT.to_owned(),
+        target: DoorChannel::Coordinator.name().to_owned(),
+        key: format!("ask-{}", random_hex()?),
+    };
+    let team = TaskId::team();
+    let mut effects = shared.snapshot.borrow().effects.clone();
+    let claimed = effects::claim(&mut effects, TEAM_TASK, &effect, &now())?;
+    append_one(&shared, claimed).await?;
+    let coordinator = "the post to #coordinator";
+    let posted = post(
+        &shared,
+        coordinator,
+        PostJob {
+            place: DoorPlace::Channel(DoorChannel::Coordinator),
+            text,
+            attachments: Vec::new(),
+            mentions: DoorMentions::Users,
+            flags: 0,
+        },
+    )
+    .await;
+    let ids = posted.messages();
+    if let Some(failure) = &posted.failure {
+        let error = failure.error(coordinator, &ids);
+        settle(
+            &shared,
+            &team,
+            &effect,
+            &mut effects,
+            Some(failure),
+            &ids,
+            Vec::new(),
+        )
+        .await?;
+        return Err(error);
+    }
+    let messages: Vec<DoorRef> = posted
+        .answer
+        .as_ref()
+        .map(|answer| answer.messages.clone())
+        .unwrap_or_default();
+    let first = messages.first().cloned().ok_or_else(|| {
+        Error::bug(Reason::RuntimeFailed(format!(
+            "door-discord's answer to {coordinator} names no message"
+        )))
+    })?;
+    let settled = effects::settle(
+        &mut effects,
+        TEAM_TASK,
+        &effect,
+        &effects::Settle::Done,
+        &now(),
+    )?;
+    let owe = owes::ask(
+        &shared,
+        owes::Asking {
+            key,
+            text: line,
+            place: format!("Discord {}", first.id()),
+            messages,
+            after: vec![settled],
+        },
+    )
+    .await?;
+    Ok(AskAnswer {
+        task: TEAM_TASK.to_owned(),
+        id,
+        question: ids,
+        ping: first.id().to_owned(),
+        item: Some(owe.hex().to_owned()),
+        push: None,
     })
 }
 
@@ -635,6 +753,14 @@ async fn numbered(
                 "item {number} is {task}'s walk, whose notes Daniel posts in {place}; nothing is logged"
             )
         }
+        "note" => match id.split_once(' ') {
+            Some((hex, "assistant")) => format!(
+                "item {number} is the assistant's ask {hex}, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
+            ),
+            _ => format!(
+                "item {number} is the coordinator's ask {id}, a request with no asked, which no answer is logged for: act on the answer, then team owe done {id}"
+            ),
+        },
         _ => format!("item {number} is {named}, which no answer is logged for"),
     };
     Err(answer_refused(&refusal))

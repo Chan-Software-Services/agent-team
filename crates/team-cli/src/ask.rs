@@ -108,10 +108,11 @@ pub fn ask(platform: &dyn Platform, asked: Asked, stderr: &mut dyn Write) -> Res
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.ask(&request)?;
     after("team ask", answer.push.as_ref(), stderr);
-    Ok(format!(
-        "{}\n",
-        json!({"task": answer.task, "id": answer.id, "question": answer.question, "ping": answer.ping})
-    ))
+    let mut printed = json!({"task": answer.task, "id": answer.id, "question": answer.question, "ping": answer.ping});
+    if let Some(item) = answer.item {
+        printed["item"] = json!(item);
+    }
+    Ok(format!("{printed}\n"))
 }
 
 pub struct Answered {

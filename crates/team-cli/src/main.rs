@@ -88,10 +88,10 @@ enum Group {
     Guard(GuardCommand),
     #[command(
         about = "Ask Daniel a question in the task's conversation and ping #coordinator",
-        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped), checks each image, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch under the post's key, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\nThe ping's <@id> mentions are each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under teamd's HOME, the list the Discord plugin takes Daniel's messages from.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a script that is missing or out of place, no Daniel id to ping, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped), checks each image, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch under the post's key, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\nThe ping's <@id> mentions are each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under teamd's HOME, the list the Discord plugin takes Daniel's messages from.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a script that is missing or out of place, no Daniel id to ping, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open.\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
     )]
     Ask {
-        #[arg(value_name = "TASK", value_parser = ask::task, help = "The task, as T<n>")]
+        #[arg(value_name = "TASK", value_parser = ask::task, help = "The task, as T<n>, or team for a question of the team's own")]
         task: String,
         #[arg(value_name = "ID", value_parser = ask::id, help = "The ask's id")]
         id: String,
@@ -351,14 +351,14 @@ enum ConversationCommand {
 enum OweCommand {
     #[command(
         about = "Open an owe: a request the coordinator or the assistant owes Daniel",
-        after_long_help = "Sends the owe_add verb to teamd, which checks the close condition, review date and where as team-current does and logs the owe as an item-opened owed to Daniel; its id is the item's 6 hex digits.\nNot built yet: it exits 70 until a later release builds it.",
+        after_long_help = "Sends the owe_add verb to teamd, which checks the close condition, review date and where with team-current's grammar and logs the owe as an item-opened owed to Daniel, on the list of the session that runs it (the assistant's when AGENT_TEAM_ROLE is assistant, else the coordinator's) unless --list names it, refusing the other's list; it prints the owe's id, the item's 6 hex digits.\nThe close conditions: handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind> (at or after the owe was added), pr <GitHub PR URL> merged, or file <path> (in the team home); teamd closes an owe done when its condition holds, a PR's at its heartbeat runs, the rest each time it lists the inbox. --review is 3 days out, and --review-by a date from today to 7 days out.\nThe where is an http(s) URL, a Discord id (optionally \"Discord <id>\"), \"ledger <UTC time>\", or a file in the team home, never a temp path.",
         group(clap::ArgGroup::new("end").required(true).args(["until", "review", "review_by"]))
     )]
     Add {
         #[arg(value_name = "TASK", help = "The task, as T<n>, or - for none")]
         task: String,
-        #[arg(value_name = "TEXT", help = "What is owed")]
-        text: String,
+        #[arg(value_name = "TEXT", required = true, num_args = 1.., help = "What is owed, its words joined by spaces")]
+        text: Vec<String>,
         #[arg(long = "where", value_name = "DETAIL", help = "Where it is owed")]
         place: String,
         #[arg(long, value_name = "CONDITION", help = "The condition that closes it")]
@@ -381,15 +381,35 @@ enum OweCommand {
     },
     #[command(
         about = "Close an owe as done",
-        after_long_help = "Sends the owe_done verb to teamd, which closes the owe done.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the owe_done verb to teamd, which closes done the one open owe, or ask of a list, whose id is ID or starts with it (4 to 6 hex digits), and prints \"removed <id> <its line>\"; only the list's own session dones it."
     )]
     Done {
         #[arg(value_name = "ID", help = "The owe's id")]
         id: String,
     },
     #[command(
+        hide = true,
+        about = "Move a line of a current list into a request",
+        after_long_help = "Sends the owe_add verb to teamd with an ask or owe line of tasks/current.md or assistant/current.md, which logs it as a request keeping its id, its end and its added (an old-form line, with no end, takes a review 3 days out); it prints \"moved <id> <line>\", or \"kept: it is a request already\" when its id is one already. team-current reconcile --migrate-requests runs it."
+    )]
+    Import {
+        #[arg(
+            long,
+            value_name = "LIST",
+            value_parser = ["coordinator", "assistant"],
+            help = "The list the line is on"
+        )]
+        list: String,
+        #[arg(
+            value_name = "LINE",
+            allow_hyphen_values = true,
+            help = "The line, as team-current writes it"
+        )]
+        line: String,
+    },
+    #[command(
         about = "Give an owe a new review date",
-        after_long_help = "Sends the owe_renew verb to teamd, which replaces the owe's review date as team-current renew does.\nNot built yet: it exits 70 until a later release builds it.",
+        after_long_help = "Sends the owe_renew verb to teamd, which supersedes a review owe with one of the new date, its added now, and prints \"renewed <id> as <new id>: <its line>\"; it refuses an owe that closes on its condition, and a reason that is empty or holds a newline.",
         group(clap::ArgGroup::new("date").required(true).args(["review", "review_by"]))
     )]
     Renew {
@@ -899,9 +919,44 @@ fn run(
             let text = inbox::run(platform.as_ref(), shape, out.stderr)?;
             write_out(out, &text)
         }
-        Group::Owe(OweCommand::Add { .. }) => owe::add(),
-        Group::Owe(OweCommand::Done { .. }) => owe::done(),
-        Group::Owe(OweCommand::Renew { .. }) => owe::renew(),
+        Group::Owe(command) => {
+            let platform = platform(os)?;
+            let by = owe::by(env.lease.assistant);
+            let text = match command {
+                OweCommand::Add {
+                    task,
+                    text,
+                    place,
+                    until,
+                    review,
+                    review_by,
+                    list,
+                } => owe::add(
+                    platform.as_ref(),
+                    by,
+                    owe::Adding {
+                        task,
+                        text: text.join(" "),
+                        place,
+                        until,
+                        review,
+                        review_by,
+                        list,
+                    },
+                )?,
+                OweCommand::Done { id } => owe::done(platform.as_ref(), by, id)?,
+                OweCommand::Import { list, line } => {
+                    owe::import(platform.as_ref(), by, list, line)?
+                }
+                OweCommand::Renew {
+                    id,
+                    review: _,
+                    review_by,
+                    reason,
+                } => owe::renew(platform.as_ref(), by, id, review_by, reason)?,
+            };
+            write_out(out, &text)
+        }
         Group::Notice(NoticeCommand::Judge {
             source,
             problems,
@@ -924,10 +979,6 @@ fn run(
             out.stderr,
         )),
     }
-}
-
-pub(crate) fn not_built(command: &str) -> Error {
-    Error::bug(Reason::NotBuiltYet(command.to_owned()))
 }
 
 fn write_out(out: &mut Out<'_>, text: &str) -> Result<u8, Error> {
@@ -1381,71 +1432,66 @@ mod tests {
     }
 
     #[test]
-    fn each_command_of_phase_three_not_yet_built_exits_70_saying_it_is_not_built_yet() {
-        for (line, command) in [
-            (
-                &[
-                    "team",
-                    "owe",
-                    "add",
-                    "T1",
-                    "the plan",
-                    "--where",
-                    "#coordinator",
-                    "--review",
-                ][..],
-                "team owe add",
-            ),
-            (
-                &[
-                    "team",
-                    "owe",
-                    "add",
-                    "-",
-                    "x",
-                    "--where",
-                    "w",
-                    "--until",
-                    "merged T1",
-                    "--list",
-                    "assistant",
-                ],
-                "team owe add",
-            ),
-            (
-                &[
-                    "team",
-                    "owe",
-                    "add",
-                    "-",
-                    "x",
-                    "--where",
-                    "w",
-                    "--review-by",
-                    "2026-12-09",
-                ],
-                "team owe add",
-            ),
-            (&["team", "owe", "done", "a0f3c9"], "team owe done"),
-            (
-                &[
-                    "team", "owe", "renew", "a0f3c9", "--review", "--reason", "later",
-                ],
-                "team owe renew",
-            ),
+    fn each_owe_command_parses_with_teams_current_grammar() {
+        for line in [
+            &[
+                "team",
+                "owe",
+                "add",
+                "T1",
+                "the",
+                "plan",
+                "--where",
+                "#coordinator",
+                "--review",
+            ][..],
+            &[
+                "team",
+                "owe",
+                "add",
+                "-",
+                "x",
+                "--where",
+                "w",
+                "--until",
+                "task T1 merged",
+                "--list",
+                "assistant",
+            ],
+            &[
+                "team",
+                "owe",
+                "add",
+                "-",
+                "x",
+                "--where",
+                "w",
+                "--review-by",
+                "2026-12-09",
+            ],
+            &["team", "owe", "done", "a0f3c9"],
+            &[
+                "team", "owe", "renew", "a0f3c9", "--review", "--reason", "later",
+            ],
+            &[
+                "team",
+                "owe",
+                "import",
+                "--list",
+                "coordinator",
+                "- owe T1 x | w | review 2026-12-09 | added 2026-12-08T10:00:00Z",
+            ],
         ] {
-            let (result, stdout) = outcome(line, "linux");
-            let error = result.expect_err("not built yet");
-            assert_eq!(
-                (error.class, error.to_string(), stdout),
-                (
-                    Class::Bug,
-                    format!("{command} is not built yet"),
-                    String::new()
+            let parsed = parse(&words(line), &mut Vec::new());
+            assert!(
+                matches!(
+                    parsed,
+                    Ok(Command {
+                        group: Group::Owe(_)
+                    })
                 ),
                 "{line:?}"
             );
-            assert_eq!(exit_code(&error), 70);
         }
     }
 
@@ -1478,6 +1524,16 @@ mod tests {
             ],
             &["team", "owe", "renew", "a0f3c9", "--reason", "later"],
             &["team", "owe", "renew", "a0f3c9", "--review"],
+            &["team", "owe", "add", "T1", "--where", "w", "--review"],
+            &["team", "owe", "import", "- owe T1 x | w"],
+            &[
+                "team",
+                "owe",
+                "import",
+                "--list",
+                "daniel",
+                "- owe T1 x | w",
+            ],
             &["team", "notice", "judge", "--source", "health"],
             &[
                 "team",

@@ -219,15 +219,33 @@
     },
     "owe_add": {
       "method": "POST",
-      "path": "/v1/owes"
+      "path": "/v1/owes",
+      "request": {
+        "$ref": "#/$defs/OweAddRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/OweAddAnswer"
+      }
     },
     "owe_done": {
       "method": "POST",
-      "path": "/v1/owes/done"
+      "path": "/v1/owes/done",
+      "request": {
+        "$ref": "#/$defs/OweDoneRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/OweDoneAnswer"
+      }
     },
     "owe_renew": {
       "method": "POST",
-      "path": "/v1/owes/renew"
+      "path": "/v1/owes/renew",
+      "request": {
+        "$ref": "#/$defs/OweRenewRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/OweRenewAnswer"
+      }
     },
     "notice_judge": {
       "method": "POST",
@@ -1971,6 +1989,12 @@
         "ping": {
           "type": "string"
         },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "push": {
           "anyOf": [
             {
@@ -2332,6 +2356,30 @@
         },
         "line": {
           "type": "string"
+        },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "review": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "listed": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2504,6 +2552,220 @@
         "items",
         "messages",
         "links"
+      ]
+    },
+    "OweAddRequest": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "list": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "adding": {
+          "$ref": "#/$defs/OweAdding"
+        }
+      },
+      "required": [
+        "by",
+        "adding"
+      ]
+    },
+    "OweAdding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "new": {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string"
+                },
+                "end": {
+                  "$ref": "#/$defs/OweEnd"
+                }
+              },
+              "required": [
+                "task",
+                "text",
+                "where",
+                "end"
+              ]
+            }
+          },
+          "required": [
+            "new"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "import": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line"
+              ]
+            }
+          },
+          "required": [
+            "import"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "OweEnd": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "review"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "until": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "until"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "review_by": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_by"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "OweAddAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        },
+        "moved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "item",
+        "line",
+        "moved"
+      ]
+    },
+    "OweDoneRequest": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "id"
+      ]
+    },
+    "OweDoneAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "item",
+        "line"
+      ]
+    },
+    "OweRenewRequest": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "end": {
+          "$ref": "#/$defs/OweEnd"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "id",
+        "end",
+        "reason"
+      ]
+    },
+    "OweRenewAnswer": {
+      "type": "object",
+      "properties": {
+        "old": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "old",
+        "id",
+        "item",
+        "line"
       ]
     },
     "NoticeJudgeRequest": {

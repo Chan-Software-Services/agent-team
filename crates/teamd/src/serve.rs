@@ -34,6 +34,7 @@ use teamd::api::{self, Activity, Found, Identity, Job, Shared, SharedPlatform, S
 use teamd::doors::Doors;
 use teamd::inbox::{self, Keeper};
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
+use teamd::owes;
 use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
 use teamd::stream;
@@ -434,6 +435,15 @@ fn write(
                 published.send_replace(Arc::new(Snapshot::of(&writer)));
                 if reply.send(answer).is_err() {
                     tracing::info!("a run of the inbox answered no one");
+                }
+            }
+            Job::Owes(change, reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|_| ())
+                    .and_then(|()| owes::changed(platform.as_ref(), &mut writer, change));
+                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the owes answered no one");
                 }
             }
             Job::Stop => break,

@@ -64,14 +64,13 @@ code_spans() {
 @test "the steps hold the commands and fields the spec gives them, and the Order step's fallback" {
   local span spans missing=()
   spans=$(code_spans)
-  for span in 'team-snapshot --json' 'team-state T<n> --json' 'team-current reconcile' 'team-current list' \
-    'team-current list --list coordinator' \
+  for span in 'team-snapshot --json' 'team-state T<n> --json' 'team-current reconcile' \
     "team-assistant thread \"Walk: <n> items waiting on you\" --from <Daniel's message id>" \
     'team-assistant send decision' '--daniel <their message id>' \
     "--channel <the walk's thread id>" 'team-assistant show H<n>' \
-    "team-current add ask - \"Daniel: walk of <n> waiting items (<their short names>)\" --where <the walk's thread id> --review" \
-    "team-current add owe T<n> \"Tell Daniel what H<n> (<item>) became\" --where <the walk's thread id> --until \"handoff H<n> answered\"" \
-    'team-current done' 'team-assistant thread --close' 'ASSISTANT H<n> decision' \
+    "team owe add - \"the summary of a walk of <n> waiting items (<their short names>)\" --where <the walk's thread id> --review" \
+    "team owe add T<n> \"Tell Daniel what H<n> (<item>) became\" --where <the walk's thread id> --until \"handoff H<n> answered\"" \
+    'team owe done' 'team-assistant thread --close' 'ASSISTANT H<n> decision' \
     'team inbox --json' merge-ready pending_asks pr.state pr.merge_authority.words[0].facts.approval.ts unblocks interview walk fetch_messages; do
     grep -qF -- "$span" <<<"$spans" || missing+=("$span")
   done

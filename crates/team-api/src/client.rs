@@ -21,7 +21,8 @@ use crate::wire::{
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello, InboxAnswer,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
     LeaseTakeRequest, LogWordAnswer, LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
+    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
+    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
     ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, canonical_home,
     socket_path,
 };
@@ -35,6 +36,7 @@ const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
+const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 
 pub struct Client {
@@ -214,6 +216,30 @@ impl Client {
 
     pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {
         self.call(&Target::Ask, Some(body(request, &self.socket)?), ASK_WAIT)
+    }
+
+    pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, Error> {
+        self.call(
+            &Target::OweAdd,
+            Some(body(request, &self.socket)?),
+            OWE_WAIT,
+        )
+    }
+
+    pub fn owe_done(&self, request: &OweDoneRequest) -> Result<OweDoneAnswer, Error> {
+        self.call(
+            &Target::OweDone,
+            Some(body(request, &self.socket)?),
+            OWE_WAIT,
+        )
+    }
+
+    pub fn owe_renew(&self, request: &OweRenewRequest) -> Result<OweRenewAnswer, Error> {
+        self.call(
+            &Target::OweRenew,
+            Some(body(request, &self.socket)?),
+            OWE_WAIT,
+        )
     }
 
     pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, Error> {

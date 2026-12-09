@@ -9,7 +9,7 @@
 #        team-current renew <id> (--review | --review-by <YYYY-MM-DD>) --reason <text>
 #        team-current list
 #        team-current due [--json]
-#        team-current reconcile
+#        team-current reconcile [--migrate-requests]
 #        team-current check [--json]
 # Each takes --list coordinator|assistant, anywhere on its line: the list it reads or edits,
 # tasks/current.md ("# Current items") for the coordinator, assistant/current.md ("# Assistant
@@ -40,10 +40,14 @@
 # prints it. renew replaces a review item's date, its added becoming now, and prints "renewed <id>
 # as <new id>: <the line without "- ">"; it refuses an until item, which closes on its condition,
 # an old-form line, which reconcile moves over first, and a reason that is empty or holds a
-# newline. list prints each item as "<id> <its line without "- ">". due prints, as list does, the
-# items whose review date has come (on or before today, UTC); with --json, {schema:
-# "team-current-due/1", list, file, today, items: [{line, id, item, review}]}, line the line's
-# number; it exits 0 whatever it finds.
+# newline. list prints each item as "<id> <its line without "- ">", then each open owe of the
+# list's that teamd keeps (team owe add, by the list's session), in the same form, its id the
+# owe's. due prints, as list does, the items and owes whose review date has come (on or before
+# today, UTC); with --json, {schema: "team-current-due/1", list, file, today, items: [{line, id,
+# item, review}]}, line the line's number, null for an owe; it exits 0 whatever it finds. Both read
+# the owes from team inbox --json, and refuse when teamd does not answer. done and renew of an id
+# that no line of the list holds go to team owe done or renew when an open owe of the list's has
+# it, and exit as team owe does.
 # reconcile, for each list in turn: removes each until item whose condition holds, one commit
 # each, printing "closed <id>: <condition>"; and rewrites each old-form line with "| review <the
 # date 3 days out> | added <now>", one commit for the list, printing "migrated <id> as <new id>:
@@ -68,7 +72,19 @@
 # the line's number, id its item id (null for a line that is not an item), item the line without
 # "- ", reasons each reason as a string, closed_at the task's last closed's ts, and unmet true on
 # an until item's entry, whose task is T<m>, and absent on a closed task's item's.
-# add refuses: a kind other than ask, owe, next or watch (queued work is a file in tasks/queued/,
+# The lists keep only next and watch items: an ask or owe of Daniel's is a request teamd keeps, an
+# ask with team ask (team ask team <id> for one no task holds) and an owe with team owe add.
+# add of an ask or an owe refuses "an ask is team ask, and an owe team owe add (T738 Q1)", and
+# check names each ask or owe line left with those words.
+# reconcile --migrate-requests moves each ask and owe line of each list (only --list's, when it
+# names one) into a request, through team owe import --list <list> <line>, which keeps its id, end
+# and added (an old-form line takes a review 3 days out), then removes the lines it moved, one
+# commit for the list, "chore: current moved <n> item(s) to requests", printing "moved <id>" each;
+# a line already a request is removed too, so a rerun after a commit that failed finishes, and a
+# rerun once they are gone moves nothing. A line teamd refuses keeps its place, named on stderr as
+# "team-current: kept <id>: <why>"; it exits 0 then, and 1 only when a commit fails. team-merge
+# runs it once, while a list holds an ask or owe line.
+# add refuses: a kind other than next or watch (queued work is a file in tasks/queued/,
 # with front matter, which team-queue index lists, and a queued line is refused saying so); a task
 # that is not T<n> or -; text holding " | " or a newline; a line over 300 characters, counted up to
 # its where; an item already in the list (the same line up to its where); and a where that is none
@@ -87,13 +103,14 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
-usage="usage: team-current add <kind> <task or -> <text> --where <detail> (--until <condition> | --review | --review-by <YYYY-MM-DD>) | done <id> | renew <id> (--review | --review-by <YYYY-MM-DD>) --reason <text> | list | due [--json] | reconcile | check [--json], each with [--list coordinator|assistant]"
+usage="usage: team-current add <kind> <task or -> <text> --where <detail> (--until <condition> | --review | --review-by <YYYY-MM-DD>) | done <id> | renew <id> (--review | --review-by <YYYY-MM-DD>) --reason <text> | list | due [--json] | reconcile [--migrate-requests] | check [--json], each with [--list coordinator|assistant]"
 max_length=300
 # A review date's days out: --review's, and the most --review-by and check allow.
 review_days=3
 max_review_days=7
 utc_time='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 end_needed="an item needs a close condition (--until) or a review date (--review, 3 days out, or --review-by, at most 7)"
+not_listed="an ask is team ask, and an owe team owe add (T738 Q1)"
 grammar="handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind>, pr <GitHub PR URL> merged, or file <path>"
 
 now=${TEAM_CURRENT_NOW:-$(date -u +%FT%TZ)}
@@ -282,8 +299,10 @@ item_problems() {
   local -n others=$6
   if [[ $kind == queued ]]; then
     echo "queued work is a file in tasks/queued/ with front matter, which team-queue index lists, never a current item"
-  elif [[ ! $kind =~ ^(ask|owe|next|watch)$ ]]; then
-    echo "kind '$kind' is not ask, owe, next or watch"
+  elif [[ $kind =~ ^(ask|owe)$ ]]; then
+    echo "$not_listed: team-current reconcile --migrate-requests moves it"
+  elif [[ ! $kind =~ ^(next|watch)$ ]]; then
+    echo "kind '$kind' is not next or watch"
   fi
   [[ $task =~ ^(T[0-9]+|-)$ ]] || echo "task '$task' is not T<n> or -"
   [[ -n $text ]] || echo "the line has no text"
@@ -407,6 +426,45 @@ edit_migrate() {
   done
   write_lines || die "cannot write $current"
   keep after
+}
+
+# The open owes of the list, which teamd keeps, read from team inbox --json: owes, each "<id>
+# <the owe's line as a list would hold it, without "- ">", and owe_reviews, each its review date or
+# empty; refuses when teamd does not answer: read_owes
+read_owes() {
+  local listed row
+  owes=() owe_reviews=()
+  make_scratch
+  if ! listed=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>"$scratch/inbox" </dev/null); then
+    die "the open owes, which teamd keeps, are unknown: team inbox --json said: $(grep . "$scratch/inbox" | tail -n 1 || echo nothing)"
+  fi
+  while IFS= read -r row; do
+    owes+=("${row%%$'\x1f'*}")
+    owe_reviews+=("${row##*$'\x1f'}")
+  done < <(jq -r --arg list "$list_name" '.owes[] | select(.by == $list and .listed != null)
+    | "\(.item | split("/") | last) \(.listed)\u001f\(.review // "")"' <<<"$listed")
+}
+
+# Whether an item line of the array lines has an id starting with $prefix: has_match
+has_match() {
+  local item
+  for item in "${lines[@]}"; do
+    [[ $item == '- '* && $(item_id "$item") == "$prefix"* ]] && return 0
+  done
+  return 1
+}
+
+# Hand done or renew of $prefix, which no line of the list holds, to team owe when an open owe of
+# the list's has an id starting with it, exiting with its status; else return: owe_verb <verb>
+# [<options>]
+owe_verb() {
+  local owe status=0
+  read_owes
+  for owe in ${owes[@]+"${owes[@]}"}; do
+    [[ $owe == "$prefix"* ]] || continue
+    TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" owe "$@" "$prefix" </dev/null || status=$?
+    exit "$status"
+  done
 }
 
 # The index in the array lines of the one item whose id starts with $prefix, as match; refuses an
@@ -566,6 +624,49 @@ reconcile_records() {
   done
 }
 
+# Remove each line of the array moving that is still there.
+edit_moved() {
+  local i
+  read_lines
+  keep before
+  for i in "${!lines[@]}"; do
+    [[ -z ${moving[${lines[i]}]+set} ]] || unset 'lines[i]'
+  done
+  lines=("${lines[@]}")
+  write_lines || die "cannot write $current"
+  keep after
+}
+
+# Move each ask and owe line of the list into a request through team owe import, then remove the
+# lines teamd took (or holds already) in one commit, printing each; a line it refuses keeps its
+# place, named on stderr: migrate_requests <name>
+migrate_requests() {
+  local line id said moved
+  local -a taken=()
+  local -A moving=()
+  use_list "$1"
+  [[ -e $current ]] || return 0
+  read_lines
+  for line in "${lines[@]}"; do
+    [[ $line =~ ^-\ (ask|owe)\  ]] || continue
+    id=$(item_id "$line")
+    # The request's id is the line's but for a line of the old form, which takes a review date.
+    if moved=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" owe import --list "$list_name" "$line" 2>"$scratch/import" </dev/null); then
+      [[ ! $moved =~ ^moved\ ([0-9a-f]{6})\  ]] || id=${BASH_REMATCH[1]}
+      moving[$line]=1
+      taken+=("$id")
+    else
+      said=$(grep . "$scratch/import" | tail -n 1) || said='team owe import failed'
+      echo "team-current: kept $id: ${said#team: }" >&2
+    fi
+  done
+  ((${#moving[@]})) || return 0
+  # shellcheck disable=SC2034 # read by commit_records
+  records_edit=edit_moved
+  commit_change "chore: current moved ${#moving[@]} item$( ((${#moving[@]} == 1)) || echo s) to requests"
+  printf 'moved %s\n' "${taken[@]}"
+}
+
 # Ask GitHub about each pr item of the list, in turn, and close each whose PR is merged as soon as
 # GitHub says so, so a later item GitHub hangs on takes no close back; one GitHub does not answer
 # for keeps its item, named on stderr: reconcile_prs <name>
@@ -650,6 +751,7 @@ case $command in
       esac
     done
     [[ -n $has_where && -n $where && ${#words[@]} -ge 3 ]] || usage_error "$usage"
+    [[ ! ${words[0]} =~ ^(ask|owe)$ ]] || die "$not_listed"
     own_list
     ((ends == 1)) || die "$end_needed"
     case $end in
@@ -672,6 +774,7 @@ case $command in
     own_list
     prefix=$1 removed=''
     read_lines
+    has_match || owe_verb "done"
     find_match
     id=$(item_id "${lines[match]}")
     make_scratch
@@ -711,6 +814,10 @@ case $command in
     [[ $reason != *$'\n'* ]] || die "the reason holds a newline"
     review_date "$option" "$review"
     read_lines
+    if ! has_match; then
+      if [[ $option == --review ]]; then owe_verb renew --review --reason "$reason"; fi
+      owe_verb renew --review-by "$review" --reason "$reason"
+    fi
     find_match
     id=$(item_id "${lines[match]}")
     parse_item "${lines[match]}"
@@ -730,10 +837,11 @@ case $command in
   list)
     (($# == 0)) || usage_error "$usage"
     read_lines
+    read_owes
     for item in "${lines[@]}"; do
       [[ $item == '- '* ]] && printf '%s %s\n' "$(item_id "$item")" "${item#- }"
     done
-    true
+    printf '%s\n' ${owes[@]+"${owes[@]}"}
     ;;
   due)
     json=''
@@ -757,6 +865,16 @@ case $command in
         printf '%s %s\n' "$(item_id "$item")" "${item#- }"
       fi
     done
+    read_owes
+    for i in "${!owes[@]}"; do
+      [[ -n ${owe_reviews[i]} && ! ${owe_reviews[i]} > $today ]] || continue
+      if [[ -n $json ]]; then
+        rows+=$(jq -cn --arg id "${owes[i]%% *}" --arg item "${owes[i]#* }" --arg review "${owe_reviews[i]}" \
+          '{line: null, id: $id, item: $item, review: $review}')$'\n'
+      else
+        printf '%s\n' "${owes[i]}"
+      fi
+    done
     if [[ -n $json ]]; then
       jq -cn --arg rows "$rows" --arg list "$list_name" --arg file "$rel" --arg today "$today" \
         '{schema: "team-current-due/1", list: $list, file: $file, today: $today,
@@ -764,6 +882,15 @@ case $command in
     fi
     ;;
   reconcile)
+    if (($# == 1)) && [[ $1 == --migrate-requests ]]; then
+      make_scratch
+      reconciled=(coordinator assistant)
+      [[ -z $named_list ]] || reconciled=("$named_list")
+      for name in "${reconciled[@]}"; do
+        migrate_requests "$name"
+      done
+      exit 0
+    fi
     (($# == 0)) || usage_error "$usage"
     make_scratch
     reconciled=(coordinator assistant)

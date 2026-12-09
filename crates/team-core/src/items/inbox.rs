@@ -6,7 +6,7 @@ use team_model::event::{Event, EventKind, InboxShown};
 use team_model::ids::{ItemId, Ts};
 use team_model::item::ItemState;
 
-use crate::items::Items;
+use crate::items::{Items, owes};
 
 pub const TITLE: &str = "**Waiting on you**";
 pub const NOTHING: &str = "Nothing waits on you.";
@@ -76,7 +76,7 @@ impl Candidate {
 
     #[must_use]
     pub fn is_derived(&self) -> bool {
-        self.rule != ASK && !self.is_withdrawal()
+        self.rule != ASK && self.rule != owes::NOTE && !self.is_withdrawal()
     }
 }
 
@@ -407,6 +407,11 @@ pub fn withdrawal_line(candidate: &Candidate) -> String {
 }
 
 #[must_use]
+pub fn owed_line(owe: &str) -> String {
+    format!("-# Owed you: {owe}")
+}
+
+#[must_use]
 pub fn text(listed: &[Listed], owes: &[String], withdrawals: &[Candidate]) -> String {
     let mut lines = vec![TITLE.to_owned()];
     if listed.is_empty() {
@@ -415,7 +420,7 @@ pub fn text(listed: &[Listed], owes: &[String], withdrawals: &[Candidate]) -> St
         lines.extend(listed.iter().map(line));
         lines.push(RANKING.to_owned());
     }
-    lines.extend(owes.iter().map(|owe| format!("-# Owed you: {owe}")));
+    lines.extend(owes.iter().map(|owe| owed_line(owe)));
     lines.extend(withdrawals.iter().map(withdrawal_line));
     lines.join("\n") + "\n"
 }

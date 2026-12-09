@@ -19,6 +19,7 @@ use crate::conversations::Conversations;
 use crate::items::Items;
 use crate::items::inbox::Inbox;
 use crate::items::notices::Notices;
+use crate::items::owes::Owes;
 use crate::ledger::{Appended, not_newer, read_ledger, torn};
 use crate::reports::recorded::{self, Recorded};
 use crate::words::Words;
@@ -77,6 +78,7 @@ pub struct Replay {
     pub items: Items,
     pub notices: Notices,
     pub inbox: Inbox,
+    pub owes: Owes,
     pub words: Words,
     pub conversations: Conversations,
 }
@@ -103,6 +105,7 @@ impl Replay {
             items: Items::new(),
             notices: Notices::new(),
             inbox: Inbox::new(),
+            owes: Owes::new(),
             words: Words::new(),
             conversations: Conversations::new(),
         }
@@ -192,6 +195,7 @@ impl Replay {
                 }
                 self.notices.apply(&event);
                 self.inbox.apply(number, &event);
+                self.owes.apply(&event);
                 if let Some(Err(error)) = self.words.apply(number, &event) {
                     refusal(Machine::Word, vec![error.to_string()]);
                 }

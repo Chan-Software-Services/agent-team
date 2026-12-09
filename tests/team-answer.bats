@@ -493,13 +493,29 @@ TABLE
   assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names no item by number); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
 }
 
-@test "a PR's or an interview's number is refused, naming what to do instead, with nothing read or logged" {
+@test "a PR's, an interview's or a list's ask's number is refused, naming what to do instead, with nothing read or logged" {
   listed
-  message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes"
+  # The coordinator's ask a request with no asked, and the assistant's, moved from the lists.
+  local end=" | review 2026-10-04 | added 2026-10-01T10:00:00Z"
+  local ours="- ask - Open it? | 1563000000000000045$end" theirs="- ask - Which login? | 1563000000000000046$end"
+  run_bin -0 team owe import --list coordinator "$ours"
+  run_bin -0 team owe import --list assistant "$theirs"
+  run_bin -0 team inbox --json
+  local ours_n theirs_n ours_id theirs_id
+  ours_id=$(printf '%s' "${ours#- }" | sha256sum | cut -c1-6)
+  theirs_id=$(printf '%s' "${theirs#- }" | sha256sum | cut -c1-6)
+  ours_n=$(jq -r --arg name "note team $ours_id" '.items[] | select(.name == $name) | .number' <<<"$output")
+  theirs_n=$(jq -r --arg name "note team $theirs_id assistant" '.items[] | select(.name == $name) | .number' <<<"$output")
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger"
+  message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes, $ours_n yes, $theirs_n yes"
   run_bin -1 --separate-stderr team answer --item 2 1564000000000000010
   assert_equal "$stderr" "item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=<the full sha you asked on>, then run team-merge T9"
   run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
   assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
+  run_bin -1 --separate-stderr team answer --item "$ours_n" 1564000000000000010
+  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for: act on the answer, then team owe done $ours_id"
+  run_bin -1 --separate-stderr team answer --item "$theirs_n" 1564000000000000010
+  assert_equal "$stderr" "item $theirs_n is the assistant's ask $theirs_id, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
   assert_equal "$(reads)" ""
   assert_equal "$(logged_since)" ""
 }

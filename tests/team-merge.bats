@@ -916,6 +916,28 @@ team-merge: the inbox adopted waiting.json's numbers"
   [[ -e $TEAM_HOME/waiting.json ]]
 }
 
+@test "a merge with ask and owe lines in the current lists moves them into requests once, keeping next and watch" {
+  merging_the_code
+  mkdir -p "$TEAM_HOME/tasks"
+  printf '%s\n' "# Current items" \
+    "- ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z" \
+    "- next T3 the plan | Discord 1569000000000000002 | review 2026-12-11 | added 2026-12-08T10:00:00Z" \
+    "- owe - the weekly digest | Discord 1569000000000000003 | until task T4 closed | added 2026-12-08T10:00:00Z" \
+    >"$TEAM_HOME/tasks/current.md"
+  printf 'ledger.jsonl.lock\n' >>"$TEAM_HOME/.gitignore"
+  make_team_home >/dev/null
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: the current lists' asks and owes moved into requests"
+  assert_equal "$(cat "$TEAM_HOME/tasks/current.md")" "# Current items
+- next T3 the plan | Discord 1569000000000000002 | review 2026-12-11 | added 2026-12-08T10:00:00Z"
+  assert_equal "$(jq -r 'select(.event == "item-opened") | .item' "$TEAM_HOME/ledger.jsonl" | sort | cut -d/ -f1,2)" "request/T3
+request/team"
+  # Once: no ask or owe line is left, so the next merge moves nothing.
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  [[ $stderr != *requests* ]]
+}
+
 @test "a cutover that fails is said with its reason and the command to run, and the merge exits 0" {
   merging_the_code
   local units=$HOME/.config/systemd/user
