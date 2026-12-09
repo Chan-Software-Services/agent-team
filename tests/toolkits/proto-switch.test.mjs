@@ -60,9 +60,11 @@ async function fixture(t) {
   const requests = [];
   let streams = 0;
   let site;
+  const flags = { failing: false };
   const handler = (request, response) => {
     const url = new URL(request.url, `http://${request.headers.host}`);
     requests.push({ origin: url.origin, path: url.pathname, query: Object.fromEntries(url.searchParams), cookie: request.headers.cookie ?? "" });
+    if (flags.failing && url.pathname === "/home") return request.socket.destroy();
     const html = (body, headers = {}) => {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers });
       response.end(`<!doctype html><meta name="viewport" content="width=device-width">${body}`);
@@ -114,6 +116,8 @@ async function fixture(t) {
   return {
     ...site,
     requests,
+    // While set, a request for /home is cut off, as a dev server that is down does.
+    fail: (failing) => { flags.failing = failing; },
     streams: () => streams,
     mark: () => requests.length,
     since: (mark, origin, path) => requests.slice(mark).filter((each) => each.origin === new URL(origin).origin && each.path === path),
@@ -300,6 +304,26 @@ describe("a switch that fails", () => {
     const offLocal = await set(proto, "phone", "http://example.com/");
     assert.deepEqual(offLocal, { status: 400, body: { error: "http://example.com/ is off localhost; proto opens only http or https on localhost or 127.0.0.1" } });
     await unchanged("after a URL off localhost");
+  });
+
+  test("a switch between two mobile sizes of the same page, which cannot load it, answers 503 and leaves the window at its size on its page", async (t) => {
+    const proto = protoSession(t);
+    const site = await fixture(t);
+    if (!(await proto.engine(t, "webkit"))) return;
+    assert.equal((await proto.run(["open", `${site.url}home`, "--target", "webkit/phone"])).status, 0);
+    const host = await proto.hostPid();
+    const [browser] = children(host);
+    await streamsSettle(site, 1);
+    const before = await proto.page("metrics");
+    site.fail(true);
+    const failed = await proto.run(["set", "phone-small"]);
+    site.fail(false);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, new RegExp(`^proto: webkit could not open ${site.url}home: `));
+    const seen = await proto.page("metrics");
+    assert.deepEqual([seen.url, seen.innerWidth, seen.innerHeight, seen.layoutWidth, seen.layoutHeight], [before.url, 390, 844, 390, 844]);
+    assert.deepEqual(children(host), [browser]);
+    assert.equal((await proto.run(["status"])).stdout, `proto: host ${host}; window webkit/phone on ${site.url}home\n`);
   });
 
   test("two switches at once: one is answered 409", async (t) => {
