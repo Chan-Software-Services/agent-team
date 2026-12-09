@@ -708,6 +708,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5 | `teamd` alone follows the code checkout, and "a merge is due" is derived from the ledger's `merged` events, so no script follows the checkout it runs from | Kept: T729's behaviour in `team-merge`, whose lock protocol this replaces |
 | 5 | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
+| 6 | A session can post only to #coordinator, #assistant or a thread under them, never a DM channel: the door refuses any other target, with no hook on the plugin | Paused: the queued chat-id guard item, a requirement of this step's door, with no bash fix |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
 | 8 | A write-confined session's git read that makes objects keeps them in a fresh directory of its own tmp, never in the shared git directory | Kept: T745's `bin/lib/git-tmp-objects` |
@@ -745,7 +746,6 @@ Each choice still open, with the step that needs it and who decides:
 | Whether a ticket's identity includes its text | 5 | Daniel |
 | Whether the engine bounds a builder's relaunches | 5 | Daniel |
 | Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
-| Where a guard of one door's tools lives | 6 | Step 6's planner |
 | How macOS workers are confined; the write sets are platform-neutral data, so its backend enforces the same sets | 8 | Daniel, after research |
 | How the sessions with no task (the coordinator and the assistant) are confined | 8 | Daniel |
 | Whether a harness can run on the Claude subscription | 5, once its launch is in the engine | The reviewer pilot's result |
@@ -854,7 +854,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | Script | Crate | Seam | Step | Note |
 | - | - | - | - | - |
 | `bin/hooks/assistant-digest` | `harness-claude-code` | `harness` | 6 | inject-context, a read model view |
-| `bin/hooks/assistant-discord-guard` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open |
+| `bin/hooks/assistant-discord-guard` | `retires` | `harness` | 6 | Step 6 retires the channel plugin, so a session has no door tool to guard; a session's post is a typed command, and the door's channel allow-list is its own config (`bin/lib/discord-channels`) |
 | `bin/hooks/assistant-stop` | `retires` | `harness` | 6 | The assistant wakes on its items instead |
 | `bin/hooks/axi-banner` | `harness-claude-code` | `harness` | 5 | inject-context |
 | `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date at its start and says when it is stale, through inject-context |
@@ -867,7 +867,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/ledger-relay` | `teamd` | `api` | 6 | Live today: it takes a write-confined session's spooled `walk-message` into `teamd`'s one append path, and the API's socket replaces it for a session once it reaches the socket |
 | `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
-| `bin/hooks/reply-scan` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open; its checks are the content scan's |
+| `bin/hooks/reply-scan` | `retires` | `harness` | 6 | Step 6 retires the channel plugin; the content scan is `teamd`'s check on its post verbs, run before the door's job is queued, since a door depends on `team-api` only and cannot link `team-guard` |
 | `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Confinement's roots take its place |
 | `bin/hooks/session-digest` | `harness-claude-code` | `harness` | 5 | inject-context, a read model view |
 | `bin/hooks/session-records-guard` | `team-guard` | `harness` | 8 | |
@@ -913,7 +913,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/drills.jq` | `team-model` | `none` | 7 | |
 | `bin/lib/drills.json` | `team-model` | `none` | 7 | Config: the drill registry |
 | `bin/lib/error-view.sh` | `team-cli` | `api` | 5 | |
-| `bin/lib/fence_rules.py` | `team-guard` | `none` | 8 | The command classes `team guard fence` reads ([ADR 0017](adr/0017-the-fence-reads-commands-through-fence-rules-until-step-8.md)) |
+| `bin/lib/fence_rules.py` | `team-guard` | `none` | 8 | The command classes `team guard fence` reads ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md), which superseded ADR 0017) |
 | `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
 | `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
@@ -1035,7 +1035,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `resumed` | `team-log` (no `message`), `teamd` (`team answer`, and with a `message`, `team word log`, which `team-log` runs) | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
 | `retro-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
-| `review` | `team-log` | a reviewer's report (step 3) | `none` |
+| `review` | `team-log` | a reviewer's report (step 5) | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
@@ -1275,7 +1275,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T716 Q4 | A take refuses a ledger that does not extend the lease's anchor, and only `team lease take --accept-ledger`, typed on Daniel's terminal, passes it, as a `ledger-accepted` line | - | [The record](#the-record) |
 | T716 Q5 | macOS workers run on the text guards alone until step 8 researches and decides their confinement | - | [Ports and adapters](#ports-and-adapters) |
 | T716 Q6 | Two sittings at the Mac: T258's drills once step 7's phase 1 merges, then step 7's after step 3's phase 2 and its cutover | - | [The order of work](#the-order-of-work) |
-| T716 q11 | `ledger-accepted` lines carry the reserved task id `team`, a `TaskId` of its own that the ledger contract allows on that kind alone and every task reader skips | - | [The record](#the-record) |
+| T716 q11 | `ledger-accepted` lines carry the reserved task id `team`, a `TaskId` of its own that the ledger contract allows on `ledger-accepted` and the effect, item and word kinds alone and every task reader skips | - | [The record](#the-record) |
 | T716 q3-fence | Every read that finds the lease lost fences the machine at once, not only a renew or the probe | - | [ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md) |
 | T716 team-guard | `team-guard` is a library crate, run as `team guard`, a subcommand of the `team` binary, and not a binary of its own | - | [ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md) |
 | T734 | `teamd` runs the heartbeat at wall-clock five-minute marks waited for on a monotonic clock, each mark an alive notice to the service manager; its service is restarted by `SIGTERM` when marks stop for 15 minutes (macOS: `teamd`'s own stall guard) and when its process does not run the built file, told by device and inode | - | [The engine and its processes](#the-engine-and-its-processes) |
