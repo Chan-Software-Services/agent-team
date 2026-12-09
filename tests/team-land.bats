@@ -307,6 +307,22 @@ team-land: $url merged as 0e0e0e0
   assert_equal "$(posted_on)" "--merge-group $url $t1"
 }
 
+@test "a PR the queue merges although its own trial commit's checks failed ends merged, exit 0, naming the failed jobs and their links as merged-over-failure" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test in_progress)" "$(check_run data in_progress)"
+  trial_checks 2 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data completed success 7001 97002)"
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 4 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(ended_at)" 4
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",\"merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test\",[{\"name\":\"test\",\"class\":\"pr\",\"kind\":\"failed\",\"link\":\"https://github.com/owner/proj/actions/runs/7001/job/97001\",\"step\":\"Run tests\"}]]"
+  assert_contains "$output" "team-land: $url merged as 0e0e0e0"
+  assert_contains "$output" "team-land: merged-over-failure: the checks of its own trial commit 5e5e5e5 failed, yet the queue merged it
+  test failed (Run tests): https://github.com/owner/proj/actions/runs/7001/job/97001"
+}
+
 @test "a PR dropped with only infrastructure failures is enqueued at the same head once more, and lands" {
   pr_at 0 OPEN
   pr_at 1 OPEN "$t1"

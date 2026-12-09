@@ -89,13 +89,16 @@
 #   url      the PR's, its repo at the end of its moves
 #   head     <head>
 #   merge    the PR's merge commit when merged, else null
-#   reason   null when merged; when dequeued, GitHub's reason for the removal (or that the PR
-#            was closed), then a rules drop's reason, an enqueue once more that failed and an
-#            agent-review that could not be posted on the last trial commit, or why this run took
-#            the PR out of the queue; when waiting or refused, why
+#   reason   null when merged, but when the queue merged it although the checks of its own trial
+#            commit failed, "merged-over-failure: ..." naming the trial commit and the failed
+#            jobs, which the failed field lists with their links; when dequeued, GitHub's reason
+#            for the removal (or that the PR was closed), then a rules drop's reason, an enqueue
+#            once more that failed and an agent-review that could not be posted on the last trial
+#            commit, or why this run took the PR out of the queue; when waiting or refused, why
 #   failed   the failures team-ci-wait classed on the dropped trial commit, each {name, class,
 #            kind, link, step, and source on a rules failure}, as the ledger's ci event carries
-#            them; [] on any other end
+#            them, and on merged those of the trial commit the PR merged over; [] on any other
+#            end
 # Exit 0 merged; 1 dequeued or refused; 2 a malformed command line; 75 waiting: the deadline, 4
 # hours from its start (TEAM_LAND_DEADLINE_SECONDS replaces its seconds), came with the PR left in
 # the queue (or, as its reason then says, not shown in it, or GitHub unread at the last look), or
@@ -159,8 +162,19 @@ finish() {
   jq -cn --arg outcome "$1" --arg url "$url" --arg head "$land_head" --arg reason "$3" --arg merge "${4:-}" \
     --slurpfile failed "$dir/failed" '{schema: "team-land/1", outcome: $outcome, url: $url, head: $head,
       merge: (if $merge == "" then null else $merge end), reason: (if $reason == "" then null else $reason end),
-      failed: (if $outcome == "dequeued" then $failed[0] else [] end)}'
+      failed: (if $outcome == "dequeued" or ($outcome == "merged" and $reason != "") then $failed[0] else [] end)}'
   exit "$2"
+}
+
+# over_failure: the PR merged, and the checks of its own trial commit failed (the failures kept in
+# $dir/failed): the merge-over-failure note, one line for each failure, and the end as merged with
+# that reason, so a red check that reached the base is never read as a plain merge.
+over_failure() {
+  local names
+  names=$(jq -r 'map(.name) | unique | join(", ")' "$dir/failed")
+  note "merged-over-failure: the checks of its own trial commit ${on_trial:0:7} failed, yet the queue merged it"
+  ledger_jq merged_over_lines -r "$dir/failed"
+  finish merged 0 "merged-over-failure: the checks of its own trial commit ${on_trial:0:7} failed: $names" "$merge"
 }
 
 # Read the PR into pr_id, state, head, merge, entry (its queue entry's state, "" with none), trial
@@ -420,6 +434,7 @@ while :; do
       finish refused 1 "$url was merged at ${head:0:7}, not at the head ${land_head:0:7} this run lands: check it on GitHub"
     elif [[ $state == MERGED ]]; then
       note "$url merged as ${merge:0:7}"
+      if [[ $(jq length "$dir/failed") != 0 ]]; then over_failure; fi
       finish merged 0 "" "$merge"
     elif [[ $state != OPEN ]]; then
       dropped "$url is ${state,,}"
