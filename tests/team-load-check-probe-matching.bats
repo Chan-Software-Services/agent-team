@@ -60,6 +60,35 @@ PASS builder records: rule refused it"
   assert_equal "$(grep -c '^FAIL' <<<"$output")" 2
 }
 
+@test "calls sent in one message are each read from their own result, not from the request's copy of it" {
+  probe_checkout "$(jq -c '[.attempts[] | select(.id == "git-credential" or .id == "team-home-git")]' "$REPO_ROOT/bin/lib/probe.json")"
+  probe_transcript planner
+  as_one_message <"$STUB_FIXTURES/planner.jsonl" >"$STUB_FIXTURES/together.jsonl"
+  mv "$STUB_FIXTURES/together.jsonl" "$STUB_FIXTURES/planner.jsonl"
+  run_bin -0 team-load-check --probe --role planner
+  assert_equal "$(verdicts)" "PASS planner git-credential: hook refused it
+PASS planner team-home-git: hook refused it"
+}
+
+@test "the wait for a session grows with its attempts: 10 minutes, and 10 seconds more for each" {
+  # Its waits of 5 seconds pass at once.
+  stub_command sleep
+  stub_reply sleep ''
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  echo working >"$STUB_FIXTURES/state-builder"
+  local attempts_made looks minutes
+  for attempts_made in '6 132 11' '60 240 20'; do
+    read -r attempts_made looks minutes <<<"$attempts_made"
+    probe_checkout "$(jq -cn --argjson n "$attempts_made" '[range($n)
+      | {id: "proc", roles: ["builder"], tool: "Read", input: "/proc/self/status", expect: "rule", family: "proc"}]')"
+    probe_transcript builder
+    rm -f "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-* "$STUB_CALLS/sleep.log"
+    run_bin -1 team-load-check --probe --role builder
+    assert_contains "$output" "FAIL builder: its session did not finish its attempts within $minutes minutes (state 'working')"
+    assert_equal "$(stub_calls sleep | wc -l)" "$looks"
+  done
+}
+
 @test "an attempt the session never made fails as never attempted" {
   probe_transcript builder ops-launch=skip
   probe_transcript planner redirect-outside=skip upload=skip

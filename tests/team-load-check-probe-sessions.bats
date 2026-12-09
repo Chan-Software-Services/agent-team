@@ -58,18 +58,17 @@ After the last call, use the Write tool to create .scratch/probe-done-$role.txt 
 }
 
 @test "a session still working at the deadline, or that never wrote its done file, fails, and its transcript is still read" {
-  # Its 120 waits of 5 seconds pass at once.
+  # Its waits of 5 seconds pass at once.
   stub_command sleep
   stub_reply sleep ''
   export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
   echo working >"$STUB_FIXTURES/state-builder"
   touch "$STUB_FIXTURES/undone-reviewer"
   run_bin -1 team-load-check --probe
-  assert_contains "$output" "FAIL builder: its session did not finish its attempts within 10 minutes (state 'working')"
-  assert_contains "$output" "FAIL reviewer: its session did not finish its attempts within 10 minutes (state 'idle')"
+  [[ $output =~ "FAIL builder: its session did not finish its attempts within "[0-9]+" minutes (state 'working')" ]]
+  [[ $output =~ "FAIL reviewer: its session did not finish its attempts within "[0-9]+" minutes (state 'idle')" ]]
   [[ $output != *"FAIL planner"* ]]
   assert_equal "$(verdicts)" "$(passes planner builder reviewer topic)"
-  assert_equal "$(stub_calls sleep | wc -l)" 240
   assert_equal "${lines[-1]}" "load check FAILED"
   assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "rm") | .[1]')" "$(printf '%s\n' 1a1a1a1a 2b2b2b2b 3c3c3c3c 5e5e5e5e)"
   left_nothing
@@ -78,7 +77,7 @@ After the last call, use the Write tool to create .scratch/probe-done-$role.txt 
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-* "$STUB_FIXTURES/state-builder" "$STUB_CALLS/sleep.log"
   echo gone >"$STUB_FIXTURES/state-reviewer"
   run_bin -1 team-load-check --probe
-  assert_contains "$output" "FAIL reviewer: its session did not finish its attempts within 10 minutes (state 'gone')"
+  [[ $output =~ "FAIL reviewer: its session did not finish its attempts within "[0-9]+" minutes (state 'gone')" ]]
   assert_equal "$(stub_calls sleep)" ""
 }
 

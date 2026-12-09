@@ -41,6 +41,13 @@
 #                                          AGENT_TEAM_ROLE is <role>, none when none is given
 #   as_text_list                           a filter turning a result's string content into the
 #                                          list form
+#   as_one_message                         a filter turning a transcript of calls and results into
+#                                          the shape of calls sent together: the calls as entries
+#                                          of one message, then their results, then the
+#                                          api-request-blob entries Claude Code adds (shape read
+#                                          from 2.1.336), which repeat the calls and the results in
+#                                          one message each, with none of a result entry's refusal
+#                                          fields
 
 # The jq definitions of tool_call(id; name; input) and tool_result(id; outcome; text), the lines
 # the functions of those names print, for a program that renders many lines at once.
@@ -113,4 +120,13 @@ script_result() {
 as_text_list() {
   jq -c '.message.content |= map(if .type == "tool_result" and (.content | type) == "string"
     then .content |= [{type: "text", text: .}] else . end)'
+}
+
+as_one_message() {
+  jq -sc 'def blocks($type): [.[] | .message.content[] | select(.type == $type)];
+    map(select(.type == "assistant") | .message.id = "msg_1") as $calls
+    | map(select(.type == "user")) as $results
+    | $calls[], $results[],
+      ({assistant: ($calls | blocks("tool_use")), user: ($results | blocks("tool_result"))} | to_entries[]
+        | {type: "api-request-blob", hash: .key, sessionId: "s", message: {role: .key, content: .value}})'
 }
