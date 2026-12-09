@@ -338,12 +338,31 @@ run_fake() {
   assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
 }
 
+# codegraph_stub: a codegraph on PATH whose status answers for the directory it is given, indexed
+# when its .codegraph/codegraph.db is there, and whose init makes that file; with
+# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it never ends.
+codegraph_stub() {
+  stub_command codegraph
+  stub_script codegraph <<'SH'
+dir=${!#}
+case $1 in
+  status)
+    jq -cn --arg dir "$dir" --argjson indexed "$([[ -f $dir/.codegraph/codegraph.db ]] && echo true || echo false)" \
+      '{initialized: $indexed, projectPath: $dir}' ;;
+  init)
+    : >"$dir/.codegraph/codegraph.db"
+    [[ ! -e $STUB_FIXTURES/init-fails ]] || exit 3
+    [[ ! -e $STUB_FIXTURES/init-hangs ]] || sleep 30 ;;
+esac
+SH
+}
+
 # index_worktree <worktree>: CodeGraph's index in <worktree>, as a finished codegraph index leaves
 # it, and a stub codegraph on PATH.
 index_worktree() {
   mkdir -p "$1/.codegraph"
   : >"$1/.codegraph/codegraph.db"
-  stub_command codegraph
+  codegraph_stub
 }
 
 # codegraph_server <worktree>: the codegraph server team render-config mcp gives a launch in
@@ -364,8 +383,44 @@ codegraph_server() {
     assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"codegraph\",\"team\"]"
     jq -e '.permissions.allow | index("mcp__codegraph__codegraph_explore")' "$t/settings.$role.proj.json" >/dev/null
   done
-  # Codegraph itself is not run by the launch: its server is Claude Code's to start.
-  assert_equal "$(stub_calls codegraph)" ""
+  # The launch syncs the index and starts no server: that is Claude Code's to start.
+  assert_equal "$(stub_calls codegraph | jq -r '.[0]' | sort -u | paste -sd ' ')" "status sync"
+}
+
+@test "the first planner, builder or reviewer in a fresh worktree of a project with CodeGraph has its server, on an index the launch built" {
+  open_task T7
+  codegraph_stub
+  local role t=$TEAM_HOME/tasks/T7
+  for role in planner builder reviewer; do
+    rm -rf "${wt1:?}/.codegraph"
+    rm -f "$STUB_CALLS/codegraph.log"
+    mkdir "$wt1/.codegraph"
+    printf '%s\n' '*' '!.gitignore' >"$wt1/.codegraph/.gitignore"
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"codegraph\",\"team\"]"
+    assert_equal "$role: $(jq -c .mcpServers.codegraph "$t/mcp.$role.proj.json")" "$role: $(codegraph_server "$wt1")"
+    assert_equal "$(stub_calls codegraph | jq -r '.[0]' | paste -sd ' ')" "status init status"
+    assert_contains "$(cat "$(prompt_file)")" "## The CodeGraph server"
+  done
+}
+
+@test "a first index that fails or runs out of time is said on stderr, and the session starts without CodeGraph's server or duty" {
+  open_task T7
+  codegraph_stub
+  local how ended t=$TEAM_HOME/tasks/T7
+  for how in fails:3 hangs:124; do
+    ended=${how#*:}
+    rm -rf "${wt1:?}/.codegraph"
+    rm -f "$STUB_FIXTURES"/init-*
+    mkdir "$wt1/.codegraph"
+    : >"$STUB_FIXTURES/init-${how%:*}"
+    TEAM_CODEGRAPH_STEP_SECONDS=1 run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
+    # The build left a codegraph.db behind, which is no index to serve.
+    [[ -f $wt1/.codegraph/codegraph.db ]]
+    assert_equal "$(jq -c '.mcpServers | keys' "$t/mcp.builder.proj.json")" '["team"]'
+    assert_contains "$stderr" "team-worker: T7-builder starts without CodeGraph's server: CodeGraph: \`codegraph init $(realpath "$wt1")\` exited $ended"
+    run -1 grep -F 'CodeGraph' "$(prompt_file)"
+  done
 }
 
 @test "a planner, builder or reviewer in a worktree with no CodeGraph index has no CodeGraph server, though codegraph is on PATH" {
@@ -376,10 +431,8 @@ codegraph_server() {
     run_bin -0 team-worker T7 "$role" "$wt1" -- go
     assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"team\"]"
   done
-  # A .codegraph/ that is still being built, with no codegraph.db yet.
-  mkdir "$wt1/.codegraph"
-  run_bin -0 team-worker T7 builder "$wt1" -- go
-  assert_equal "$(jq -c '.mcpServers | keys' "$t/mcp.builder.proj.json")" '["team"]'
+  # A project with no .codegraph/ did not choose CodeGraph, so the launch indexes nothing.
+  assert_equal "$(stub_calls codegraph)" ""
 }
 
 @test "an ops session in an indexed worktree has the team's server and no CodeGraph server" {

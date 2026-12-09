@@ -843,7 +843,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/assistant-discord-guard` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open |
 | `bin/hooks/assistant-stop` | `retires` | `harness` | 6 | The assistant wakes on its items instead |
 | `bin/hooks/axi-banner` | `harness-claude-code` | `harness` | 5 | inject-context |
-| `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date at its start and says when it is stale, through inject-context |
+| `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date before its launch, for `team-worker`, and at its start, and says when it is stale, through inject-context |
 | `bin/hooks/command-guard` | `team-guard` | `harness` | 8 | The rule table confinement does not hold |
 | `bin/hooks/compact-hold` | `harness-claude-code` | `harness` | 5 | The compaction operation |
 | `bin/hooks/denial-log` | `harness-claude-code` | `harness` | 5 | Reports each denial, which `teamd` logs as `denied` |

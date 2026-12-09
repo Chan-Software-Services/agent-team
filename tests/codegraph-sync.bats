@@ -3,7 +3,9 @@
 # worktree's CodeGraph index up to date (init, a full rebuild or a sync), printing nothing on a
 # fresh index and one line when it is stale or a command failed, on a stub codegraph that answers
 # status --json from files in the project's .codegraph/.
-# A last case runs the machine's own codegraph, when one is installed, on a small project.
+# Two last cases run the machine's own codegraph, when one is installed: on a small project, and on
+# a linked worktree inside an indexed git checkout.
+# team-worker runs the same step before a launch, as codegraph-sync --before-launch <worktree>.
 
 load helpers/common
 
@@ -128,15 +130,16 @@ status --json <dir>"
   project
   # As CodeGraph 1.6.5 does: status and sync of a directory with no index of its own read the
   # nearest indexed ancestor's, here the project's parent, while init indexes the directory named.
+  # A codegraph.db without CodeGraph's schema, as an interrupted init leaves, is no index to it.
   stub_script codegraph <<'EOF'
 dir=${!#}
 case $1 in
   status)
     root=$dir
-    [[ -f $dir/.codegraph/codegraph.db ]] || root=${dir%/*}
+    [[ -s $dir/.codegraph/codegraph.db ]] || root=${dir%/*}
     jq -cn --arg root "$root" '{initialized: true, projectPath: $root, pendingChanges: {added: 0, modified: 0, removed: 0},
       rebuildInProgress: false, index: {reindexRecommended: false, state: "complete"}}' ;;
-  init) [[ -f $STUB_FIXTURES/no-build ]] || : >"$dir/.codegraph/codegraph.db" ;;
+  init) [[ -f $STUB_FIXTURES/no-build ]] || echo schema >"$dir/.codegraph/codegraph.db" ;;
 esac
 EOF
   sync_hook
@@ -144,14 +147,28 @@ EOF
   assert_equal "$(calls)" "status --json <dir>
 init <dir>
 status --json <dir>"
-  [[ -f $PROJECT/.codegraph/codegraph.db ]]
+  [[ -s $PROJECT/.codegraph/codegraph.db ]]
+  # The empty database of an interrupted init is built over, never taken for the worktree's index.
+  : >"$PROJECT/.codegraph/codegraph.db"
+  rm "$STUB_CALLS/codegraph.log"
+  sync_hook
+  assert_equal "$output$stderr" ""
+  assert_equal "$(calls)" "status --json <dir>
+init <dir>
+status --json <dir>"
+  [[ -s $PROJECT/.codegraph/codegraph.db ]]
   # An init that leaves the worktree with no index of its own leaves it stale, whatever the
   # ancestor's index says of itself.
-  rm "$PROJECT/.codegraph/codegraph.db" "$STUB_CALLS/codegraph.log"
   : >"$STUB_FIXTURES/no-build"
-  sync_hook
-  assert_equal "$stderr" ""
-  assert_equal "$output" "CodeGraph: this worktree's index is stale (it is not built), so its answers may miss or misplace code; check them against the files, or locate code as usual."
+  local db
+  for db in none empty; do
+    rm "$PROJECT/.codegraph/codegraph.db"
+    [[ $db == none ]] || : >"$PROJECT/.codegraph/codegraph.db"
+    sync_hook
+    assert_equal "$stderr" ""
+    assert_equal "$output" "CodeGraph: this worktree's index is stale (it is not built), so its answers may miss or misplace code; check them against the files, or locate code as usual."
+    : >"$PROJECT/.codegraph/codegraph.db"
+  done
 }
 
 @test "while another process rebuilds the index it runs no step, and says the index is stale because of that rebuild" {
@@ -159,7 +176,7 @@ status --json <dir>"
   # As 1.6.5 does: status reports the running rebuild, and a second index is refused at its lock.
   stub_script codegraph <<'EOF'
 if [[ $1 == status ]]; then
-  jq -cn '{initialized: true, pendingChanges: {added: 0, modified: 0, removed: 0}, rebuildInProgress: true,
+  jq -cn --arg dir "${!#}" '{initialized: true, projectPath: $dir, pendingChanges: {added: 0, modified: 0, removed: 0}, rebuildInProgress: true,
     index: {reindexRecommended: false, state: "indexing"}}'
 elif [[ $1 == index ]]; then
   echo "Another index rebuild is already in progress." >&2
@@ -198,7 +215,7 @@ status --json <dir>"
   echo 2 >"$PROJECT/.codegraph/pending"
   # A sync that leaves files behind: the stub's sync takes them all in, so a sync here fails to.
   stub_script codegraph <<'EOF'
-[[ $1 != status ]] || jq -cn '{initialized: true, pendingChanges: {added: 1, modified: 1, removed: 0}, index: {reindexRecommended: false, state: "complete"}}'
+[[ $1 != status ]] || jq -cn --arg dir "${!#}" '{initialized: true, projectPath: $dir, pendingChanges: {added: 1, modified: 1, removed: 0}, index: {reindexRecommended: false, state: "complete"}}'
 EOF
   sync_hook
   assert_equal "$output" "CodeGraph: this worktree's index is stale (2 files changed since it was synced), so its answers may miss or misplace code; check them against the files, or locate code as usual."
@@ -207,7 +224,7 @@ EOF
 @test "a status it cannot read after its step is a stale index" {
   project indexed
   stub_script codegraph <<'EOF'
-[[ $1 != status ]] || { [[ -f $STUB_FIXTURES/read ]] && echo 'not json' || { : >"$STUB_FIXTURES/read"; echo '{"initialized": true}'; }; }
+[[ $1 != status ]] || { [[ -f $STUB_FIXTURES/read ]] && echo 'not json' || { : >"$STUB_FIXTURES/read"; jq -cn --arg dir "${!#}" '{initialized: true, projectPath: $dir}'; }; }
 EOF
   sync_hook
   assert_equal "$output" "CodeGraph: this worktree's index is stale (its status could not be read), so its answers may miss or misplace code; check them against the files, or locate code as usual."
@@ -243,7 +260,7 @@ sync <dir>" ;;
 if [[ $1 == status ]]; then
   [[ ! -f $STUB_FIXTURES/read ]] || exit 7
   : >"$STUB_FIXTURES/read"
-  echo '{"initialized": true}'
+  jq -cn --arg dir "${!#}" '{initialized: true, projectPath: $dir}'
 fi
 EOF
   sync_hook
@@ -300,9 +317,39 @@ status --json <dir>"
   assert_equal "$(stub_calls codegraph)" ""
 }
 
-@test "any argument is a usage error" {
+@test "any argument but --before-launch <worktree> is a usage error" {
   project indexed
   run_bin -2 hooks/codegraph-sync extra </dev/null
+  run_bin -2 hooks/codegraph-sync --before-launch </dev/null
+  run_bin -2 hooks/codegraph-sync --before-launch "$PROJECT" extra </dev/null
+  assert_equal "$(stub_calls codegraph)" ""
+}
+
+@test "--before-launch runs the same step on the worktree it names, for any role, and exits 1 only when that leaves no index to serve" {
+  project
+  AGENT_TEAM_ROLE='' run_bin -0 --separate-stderr hooks/codegraph-sync --before-launch "$PROJECT" </dev/null
+  assert_equal "$output$stderr" ""
+  assert_equal "$(calls)" "status --json <dir>
+init <dir>
+status --json <dir>"
+  # A stale index is still one to serve, so it is said and passes.
+  project indexed stale 1 sticky 1
+  run_bin -0 hooks/codegraph-sync --before-launch "$PROJECT" </dev/null
+  assert_contains "$output" "this worktree's index is stale (an older CodeGraph built it)"
+  # A build that fails or runs out of time is not, though it may leave a codegraph.db behind.
+  rm -rf "${PROJECT:?}"
+  project
+  echo "init 3" >"$STUB_FIXTURES/fail"
+  run_bin -1 hooks/codegraph-sync --before-launch "$PROJECT" </dev/null
+  assert_contains "$output" "\`codegraph init $PROJECT\` exited 3"
+  echo "init hang" >"$STUB_FIXTURES/fail"
+  TEAM_CODEGRAPH_STEP_SECONDS=1 run_bin -1 hooks/codegraph-sync --before-launch "$PROJECT" </dev/null
+  assert_contains "$output" "\`codegraph init $PROJECT\` exited 124"
+  # A project that did not choose CodeGraph has nothing to build.
+  rm -rf "${PROJECT:?}/.codegraph"
+  rm "$STUB_CALLS/codegraph.log"
+  run_bin -0 hooks/codegraph-sync --before-launch "$PROJECT" </dev/null
+  assert_equal "$output" ""
   assert_equal "$(stub_calls codegraph)" ""
 }
 
@@ -358,6 +405,12 @@ status --json <dir>"
   sync_hook
   assert_equal "$output$stderr" ""
   [[ -s $PROJECT/.codegraph/codegraph.db ]]
+  assert_equal "$(CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph status --json "$PROJECT" | jq -c '[.projectPath, .fileCount]')" "[\"$PROJECT\",2]"
+  # The empty database an interrupted init leaves is built over, in the worktree alone.
+  rm "$PROJECT"/.codegraph/codegraph.db*
+  : >"$PROJECT/.codegraph/codegraph.db"
+  sync_hook
+  assert_equal "$output$stderr" ""
   assert_equal "$(CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph status --json "$PROJECT" | jq -c '[.projectPath, .fileCount]')" "[\"$PROJECT\",2]"
   assert_equal "$(stat -c %Y "$checkout/.codegraph/codegraph.db")" "$before"
 }

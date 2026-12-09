@@ -3,6 +3,7 @@
 # index up to date, and say when it is stale or a command failed.
 #
 # Usage: codegraph-sync, with Claude Code's SessionStart event on stdin
+#        codegraph-sync --before-launch <worktree>
 #
 # settings/worker.json runs it for every worker session, whatever its toolkits, so an indexed slot's
 # index is fresh for each session the user CLAUDE.md's CodeGraph section points at it. The
@@ -11,19 +12,22 @@
 #   2. nothing unless codegraph is on PATH;
 #   3. nothing unless the directory has a .codegraph/ directory at its root, the project's own sign
 #      that Daniel chose CodeGraph for it, so a project that did not is never indexed;
-#   4. `codegraph status --json <dir>`, then at most one step: `codegraph init <dir>` when the
-#      directory has no .codegraph/codegraph.db of its own, which the launch's CodeGraph server
-#      and the reminder hook need, or status reports it uninitialised, without --yes, whose default
-#      would install git sync hooks where file watching is off (CodeGraph's status and sync read
-#      the nearest indexed ancestor's index, so a worktree inside an indexed checkout, as
-#      agent-team's pool slots are, would otherwise sync the checkout's and never get its own);
-#      none while status reports another process rebuilding the index, which holds CodeGraph's
-#      rebuild lock; `codegraph index <dir>`, a full rebuild, when it recommends a re-index (an
-#      older CodeGraph built the index, which a sync does not mend, since it re-reads changed
-#      files only) or the last index run did not complete; else `codegraph sync <dir>`;
-#   5. `codegraph status --json <dir>` again: the index is stale when the directory still has no
-#      index of its own or it is uninitialised, a rebuild is running or recommended, its last
-#      index run did not complete, files changed since it was synced, or the status cannot be read.
+#   4. `codegraph status --json <dir>`, then at most one step: `codegraph init <dir>` when status
+#      read no index of the directory's own, without --yes, whose default would install git sync
+#      hooks where file watching is off (CodeGraph's status and sync walk up to the nearest indexed
+#      ancestor when the directory's .codegraph/codegraph.db is missing or lacks its schema, so a
+#      worktree inside an indexed checkout, as agent-team's pool slots are, would otherwise sync the
+#      checkout's and never get its own); none while status reports another process rebuilding the
+#      index, which holds CodeGraph's rebuild lock; `codegraph index <dir>`, a full rebuild, when it
+#      recommends a re-index (an older CodeGraph built the index, which a sync does not mend, since
+#      it re-reads changed files only) or the last index run did not complete; else
+#      `codegraph sync <dir>`;
+#   5. `codegraph status --json <dir>` again: the index is stale when the directory still has none
+#      of its own, a rebuild is running or recommended, its last index run did not complete, files
+#      changed since it was synced, or the status cannot be read.
+# --before-launch runs steps 2 to 5 on <worktree>, reading no event and no role: team-worker calls it
+# before it renders a planner's, builder's or reviewer's servers, since CodeGraph's is given only in
+# a worktree that is indexed by then.
 # Prints nothing on a fresh index, one line saying why on a stale one, and one line naming the
 # command and its exit status when one fails, after which it runs nothing more. The commands'
 # own output is kept out of the session's context. Each status call has 10 seconds and the step
@@ -32,30 +36,44 @@
 # Its codegraph calls run with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1, so CodeGraph keeps no
 # usage counts in ~/.codegraph/ and sends none, whatever the machine's telemetry setting; in the
 # directory it writes only its own files in .codegraph/, and it starts no daemon.
-# Exit 0, so a session always starts, or 2 on any argument but --help or -h.
+# Exit 0, so a session always starts; 1, with --before-launch alone, when a command failed or the
+# worktree still has no index of its own; or 2 on any other argument but --help or -h.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still starts its sessions.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
 team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
 
-[[ $# -eq 0 ]] || usage_error "usage: codegraph-sync, with the SessionStart event on stdin"
-
-case ${AGENT_TEAM_ROLE:-} in planner | builder | reviewer) ;; *) exit 0 ;; esac
+launch=''
+if [[ $# -eq 2 && $1 == --before-launch && -n $2 ]]; then
+  launch=1 dir=$2
+elif [[ $# -eq 0 ]]; then
+  case ${AGENT_TEAM_ROLE:-} in planner | builder | reviewer) ;; *) exit 0 ;; esac
+else
+  usage_error "usage: codegraph-sync, with the SessionStart event on stdin | codegraph-sync --before-launch <worktree>"
+fi
 command -v codegraph >/dev/null || exit 0
 
-event=''
-IFS= read -r -d '' event || true
-dir=$(jq -r '.cwd // empty' <<<"$event" 2>/dev/null) || dir=
-[[ -n $dir ]] || dir=$PWD
+if [[ -z $launch ]]; then
+  event=''
+  IFS= read -r -d '' event || true
+  dir=$(jq -r '.cwd // empty' <<<"$event" 2>/dev/null) || dir=
+  [[ -n $dir ]] || dir=$PWD
+fi
 [[ -d $dir/.codegraph ]] || exit 0
 export CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1
 step_seconds=${TEAM_CODEGRAPH_STEP_SECONDS:-35}
 
+# unserved: the end when there is no index to serve: exit 1 to a launch, 0 to a session's hook.
+unserved() {
+  [[ -z $launch ]] || exit 1
+  exit 0
+}
+
 # failed <command> <status>: the one line for a command that failed, and the hook's end.
 failed() {
   echo "CodeGraph: \`$1\` exited $2, so this worktree's index may be stale or missing; locate code as usual."
-  exit 0
+  unserved
 }
 
 # read_status: codegraph status --json of the directory into status, or the failed line.
@@ -64,16 +82,21 @@ read_status() {
     failed "codegraph status --json $dir" "$?"
 }
 
-# own: true when the directory holds an index of its own, else false, whichever index status reads.
+# own: whether status read an index of the directory's own: its .codegraph/codegraph.db, which
+# CodeGraph took for an index, not an ancestor's it walked up to.
 own() {
-  [[ -f $dir/.codegraph/codegraph.db ]] && echo true || echo false
+  local read
+  read=$(jq -r 'select(.initialized == true) | .projectPath // empty' <<<"$status" 2>/dev/null) || return 1
+  [[ -n $read && $read -ef $dir && -f $dir/.codegraph/codegraph.db ]]
 }
 
 read_status
-step=$(jq -r --argjson own "$(own)" 'if ($own | not) or .initialized == false then "init"
-  elif .rebuildInProgress == true then "none"
-  elif .index.reindexRecommended == true or (.index.state | IN("indexing", "partial", "failed")) then "index"
-  else "sync" end' <<<"$status" 2>/dev/null) || step=$([[ $(own) == true ]] && echo sync || echo init)
+step=init
+if own; then
+  step=$(jq -r 'if .rebuildInProgress == true then "none"
+    elif .index.reindexRecommended == true or (.index.state | IN("indexing", "partial", "failed")) then "index"
+    else "sync" end' <<<"$status" 2>/dev/null) || step=sync
+fi
 if [[ $step != none ]]; then
   code=0
   timeout "$step_seconds" codegraph "$step" "$dir" >/dev/null 2>&1 </dev/null || code=$?
@@ -81,14 +104,17 @@ if [[ $step != none ]]; then
 fi
 
 read_status
-why=$(jq -r --argjson own "$(own)" '[
-    if ($own | not) or .initialized != true then "it is not built" else empty end,
+built=true
+own || built=false
+why=$(jq -r --argjson built "$built" 'if $built then [
     if .rebuildInProgress == true then "another rebuild is running" else empty end,
     if .index.reindexRecommended == true then "an older CodeGraph built it" else empty end,
     (.index.state | select(IN("indexing", "partial", "failed")) | "its last index run is \(.)"),
     ((.pendingChanges // {}) | [.added, .modified, .removed] | add // 0
       | select(. > 0) | "\(.) file\(if . == 1 then "" else "s" end) changed since it was synced")
-  ] | join("; ")' <<<"$status" 2>/dev/null) || why="its status could not be read"
+  ] | join("; ") else "it is not built" end' <<<"$status" 2>/dev/null) || why="its status could not be read"
+[[ $built == true || -n $why ]] || why="its status could not be read"
 [[ -z $why ]] ||
   echo "CodeGraph: this worktree's index is stale ($why), so its answers may miss or misplace code; check them against the files, or locate code as usual."
+[[ $built == true ]] || unserved
 exit 0
