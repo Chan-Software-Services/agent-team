@@ -13,6 +13,7 @@ const SESSIONS: &str = "/v1/sessions";
 const REPORT: &str = "/v1/reports";
 const REPORTS: &str = "/v1/reports/";
 const REPORT_SHOW: &str = "/v1/reports/{task}/{id}";
+const UPTAKE: &str = "/v1/uptake";
 const LEASE_STATUS: &str = "/v1/lease/status";
 const LEASE_CHECK: &str = "/v1/lease/check";
 const LEASE_TAKE: &str = "/v1/lease/take";
@@ -37,6 +38,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::Status => (Method::Get, STATUS),
         Verb::Sessions => (Method::Get, SESSIONS),
         Verb::ReportShow => (Method::Get, REPORT_SHOW),
+        Verb::Uptake => (Method::Post, UPTAKE),
         Verb::Report => (Method::Post, REPORT),
         Verb::LeaseStatus => (Method::Get, LEASE_STATUS),
         Verb::LeaseCheck => (Method::Get, LEASE_CHECK),
@@ -92,6 +94,7 @@ pub enum Target {
     Status,
     Sessions,
     ReportShow { task: TaskId, id: String },
+    Uptake,
     Report,
     LeaseStatus,
     LeaseCheck,
@@ -119,6 +122,7 @@ impl Target {
             Target::Status => Verb::Status,
             Target::Sessions => Verb::Sessions,
             Target::ReportShow { .. } => Verb::ReportShow,
+            Target::Uptake => Verb::Uptake,
             Target::Report => Verb::Report,
             Target::LeaseStatus => Verb::LeaseStatus,
             Target::LeaseCheck => Verb::LeaseCheck,
@@ -152,6 +156,7 @@ impl Target {
             | Target::Append
             | Target::Status
             | Target::Sessions
+            | Target::Uptake
             | Target::Report
             | Target::LeaseStatus
             | Target::LeaseCheck
@@ -177,6 +182,7 @@ impl Target {
             APPEND => Target::Append,
             STATUS => Target::Status,
             SESSIONS => Target::Sessions,
+            UPTAKE => Target::Uptake,
             REPORT => Target::Report,
             LEASE_STATUS => Target::LeaseStatus,
             LEASE_CHECK => Target::LeaseCheck,

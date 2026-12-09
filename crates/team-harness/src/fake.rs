@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use team_model::error::{Error, Reason};
 
-use crate::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched};
+use crate::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, ToolCall};
 use crate::listing::{Activity, RunningCall, SessionListing, StallLimit, shown_command};
 
 const FIRST_ID: u32 = 0x4d5e_6f70;
@@ -39,6 +39,7 @@ struct Tables {
     sessions: Vec<SessionListing>,
     logs: BTreeMap<String, String>,
     transcripts: BTreeMap<String, ScriptedTranscript>,
+    calls: BTreeMap<String, SessionCalls>,
     launches: Vec<LaunchSpec>,
     sent: Vec<Sent>,
     failing_sends: u32,
@@ -74,6 +75,10 @@ impl FakeHarness {
         self.tables()
             .transcripts
             .insert(session_id.to_owned(), transcript);
+    }
+
+    pub fn script_calls(&self, harness_id: &str, calls: SessionCalls) {
+        self.tables().calls.insert(harness_id.to_owned(), calls);
     }
 
     #[must_use]
@@ -277,6 +282,28 @@ impl Harness for FakeHarness {
         Ok(Some(Activity {
             quiet,
             running: Some(running),
+        }))
+    }
+
+    fn tool_calls(
+        &self,
+        harness_id: &str,
+        _limit: Option<Duration>,
+    ) -> Result<Option<SessionCalls>, Error> {
+        let Some(scripted) = self.tables().calls.get(harness_id).cloned() else {
+            return Ok(None);
+        };
+        let (main, subagents): (Vec<ToolCall>, Vec<ToolCall>) = scripted
+            .calls
+            .into_iter()
+            .map(|call| ToolCall {
+                command: call.command.filter(|_| call.tool == "Bash"),
+                ..call
+            })
+            .partition(|call| !call.subagent);
+        Ok(Some(SessionCalls {
+            calls: main.into_iter().chain(subagents).collect(),
+            end_context: scripted.end_context,
         }))
     }
 

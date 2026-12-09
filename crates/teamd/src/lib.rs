@@ -10,6 +10,7 @@ pub mod reports;
 pub mod schedule;
 pub mod service;
 pub mod stream;
+pub mod uptake;
 pub mod watch;
 pub mod watchdog;
 pub mod words;

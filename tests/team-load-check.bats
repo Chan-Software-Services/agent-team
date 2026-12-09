@@ -104,8 +104,14 @@ esac
 SH
 }
 
-# inventory <line>...: what the planner reports
+# inventory <line>...: what the planner reports, after the report tool of the team's own MCP
+# server, which every planner's built-in servers give it
 inventory() {
+  printf '%s\n' mcp__team__report "$@" >"$STUB_FIXTURES/inventory.txt"
+}
+
+# bare_inventory <line>...: what the planner reports, as given, with no tool of the team's server
+bare_inventory() {
   printf '%s\n' "$@" >"$STUB_FIXTURES/inventory.txt"
 }
 
@@ -147,9 +153,9 @@ hook_passed="load check: the planner's edit hook blocked its write of outside.tx
 @test "a planner with no MCP tool and no production skill passes, and its inventory is kept" {
   inventory --- tdd implement
   run_bin -0 team-load-check
-  assert_contains "$output" "load check: 0 MCP tools, 2 skills"
+  assert_contains "$output" "load check: 1 MCP tools, 2 skills"
   assert_contains "$output" "PASS"
-  assert_equal "$(cat "$TEAM_HOME/tasks/T0/inventory.txt")" "$(printf '%s\n' --- tdd implement)"
+  assert_equal "$(cat "$TEAM_HOME/tasks/T0/inventory.txt")" "$(printf '%s\n' mcp__team__report --- tdd implement)"
   assert_equal "$(stub_calls claude | jq -c 'select(.[0] != "--bg" and .[0] != "--version")')" \
     "$(printf '%s\n' "[\"--setting-sources\",\"user\",\"--settings\",\"$TEAM_HOME/tasks/T0/settings.planner.code.json\",\"auto-mode\",\"config\"]" \
       '["agents","--json"]' '["agents","--json","--all"]' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
@@ -257,7 +263,7 @@ toolkit_checkout() {
   toolkit_checkout
   inventory mcp__served__look mcp__served__read mcp__plugin_served_spare__look --- served:a-skill
   run_bin -0 team-load-check --toolkit served
-  assert_contains "$output" "load check: 3 MCP tools, 1 skills"
+  assert_contains "$output" "load check: 4 MCP tools, 1 skills"
   assert_equal "${lines[-1]}" PASS
 
   # The toolkit's skill came, and none of its servers' tools.
@@ -1860,14 +1866,22 @@ esac
 SH
 }
 
+# own_context_fixtures: a copy of the context fixtures in $BATS_TEST_TMPDIR/context-fixtures, which
+# CONTEXT_FIXTURES then names, for a test that edits a role's transcript
+own_context_fixtures() {
+  mkdir -p "$BATS_TEST_TMPDIR/context-fixtures"
+  cp "$CONTEXT_FIXTURES"/*.jsonl "$BATS_TEST_TMPDIR/context-fixtures/"
+  CONTEXT_FIXTURES=$BATS_TEST_TMPDIR/context-fixtures
+}
+
 @test "the context form prints each worker role's starting context and counts from its first reply, and removes the sessions" {
   context_setup
   run_bin -0 team-load-check --context
   assert_equal "${lines[0]}" "PASS machine: named"
   assert_contains "$output" "role      context  skills  deferred tools  MCP servers
-planner     42006       3               3            0
+planner     42006       3               4            1
 builder     51004       5               4            2
-reviewer    45003       2               2            0"
+reviewer    45003       2               3            1"
   assert_equal "${lines[-1]}" PASS
   local role
   for role in planner builder reviewer; do
@@ -1893,7 +1907,7 @@ reviewer    45003       2               2            0"
 @test "the context form measures one role with --role, and refuses ops" {
   context_setup
   run_bin -0 team-load-check --context --role reviewer
-  assert_contains "$output" "reviewer    45003       2               2            0"
+  assert_contains "$output" "reviewer    45003       2               3            1"
   [[ $output != *planner* ]]
   [[ ! -e $BATS_TEST_TMPDIR/launch-planner ]]
 
@@ -1966,14 +1980,12 @@ topic       38007       2               3            0"
   toolkit_checkout
   # The builder lists both servers' tools before its first reply; the others never do.
   local fixtures=$BATS_TEST_TMPDIR/context-fixtures
-  mkdir -p "$fixtures"
-  cp "$CONTEXT_FIXTURES"/*.jsonl "$fixtures/"
+  own_context_fixtures
   sed -i '3i {"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__served__look","mcp__plugin_served_spare__look"],"removedNames":[]}}' \
     "$fixtures/builder.jsonl"
   # A tool listed only after the first reply does not count.
   echo '{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__served__look","mcp__spare__look"],"removedNames":[]}}' \
     >>"$fixtures/reviewer.jsonl"
-  CONTEXT_FIXTURES=$fixtures
   run_bin -1 team-load-check --context --toolkit served
   assert_contains "$output" "builder     51004       5               6            4"
   assert_contains "$output" "FAIL planner: toolkit served brought no tools from its MCP server served"
@@ -2063,7 +2075,7 @@ plugin list --json"
   run_bin -0 --separate-stderr team-load-check --context
   assert_equal "${lines[1]}" "FAIL gate-agent: broken; fix: repair it"
   assert_contains "$output" "role      context  skills  deferred tools  MCP servers
-planner     42006       3               3            0"
+planner     42006       3               4            1"
   assert_equal "$stderr" "$(going_on gate-agent)"
   assert_equal "${lines[-1]}" PASS
 }
@@ -2319,4 +2331,176 @@ $(going_on 'moved origin site')"
   assert_contains "$output" "load-check-ops-prod-write"
   assert_contains "$output" "load-check-ops-vercel-read"
   assert_contains "$output" "not recorded: <team-drill's first error line>"
+}
+
+@test "the planner's built-in MCP servers are allowed, and one that brought no tools fails the check" {
+  inventory --- tdd
+  run_bin -0 team-load-check
+  [[ $output != *FAIL* ]]
+  assert_equal "${lines[-1]}" PASS
+
+  bare_inventory --- tdd
+  run_bin -1 team-load-check
+  assert_contains "$output" "FAIL: the built-in MCP server team brought no tools"
+  assert_equal "${lines[-1]}" "load check FAILED (inventory in tasks/T0/)"
+  left_nothing
+}
+
+@test "without --codegraph the worktree is not indexed, and a CodeGraph tool in the planner is a stray" {
+  stub_command codegraph
+  inventory mcp__codegraph__codegraph_explore --- tdd
+  run_bin -1 team-load-check
+  assert_contains "$output" "FAIL: MCP tools from outside the toolkits:"$'\n'"  mcp__codegraph__codegraph_explore"
+  assert_equal "$(stub_calls codegraph)" ""
+  [[ $(cat "$BATS_TEST_TMPDIR/launch") != *.codegraph* ]]
+  left_nothing
+}
+
+@test "--codegraph with --startup, --probe, the ops form or an assistant form is refused before the doctor runs" {
+  read_setup
+  printf '%s\n' '#!/usr/bin/env bash' 'touch "$BATS_TEST_TMPDIR/doctor-ran"' 'exit 1' >"$TEAM_DOCTOR"
+  local request
+  request=$(ops_request "$OPS_COORDINATOR")
+  run_bin -2 team-load-check --startup --codegraph
+  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only"
+  run_bin -2 team-load-check --probe --codegraph
+  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
+  run_bin -2 team-load-check --role ops --worktree "$HOME" --request "$request" --toolkit prod-read --codegraph
+  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
+  run_bin -2 team-load-check --role assistant-read --request "$request" --toolkit prod-read --codegraph
+  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
+  run_bin -2 team-load-check --context --role assistant --codegraph
+  assert_contains "$output" "team-load-check: --codegraph is for the planner form and --context only, of a planner, builder, reviewer or topic"
+  [[ ! -e $BATS_TEST_TMPDIR/doctor-ran ]]
+  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(stub_calls claude-assistant-read)" ""
+}
+
+# codegraph_stub: a codegraph whose init notes its environment's telemetry switches and whether its
+# stdin was /dev/null, then makes the index in the worktree it was given.
+codegraph_stub() {
+  stub_command codegraph
+  stub_script codegraph <<'SH'
+echo "$CODEGRAPH_TELEMETRY $DO_NOT_TRACK" >"$BATS_TEST_TMPDIR/codegraph-env"
+if [[ /dev/stdin -ef /dev/null ]]; then echo null >"$BATS_TEST_TMPDIR/codegraph-stdin"; else echo other >"$BATS_TEST_TMPDIR/codegraph-stdin"; fi
+touch "${!#}/.codegraph/codegraph.db"
+SH
+}
+
+@test "--codegraph indexes the planner's worktree before its launch, telemetry off and stdin closed, and the planner with codegraph_explore loaded passes" {
+  codegraph_stub
+  inventory mcp__codegraph__codegraph_explore --- tdd
+  run_bin -0 team-load-check --codegraph
+  assert_equal "$(stub_calls codegraph)" "[\"init\",\"$wt\"]"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/codegraph-env")" "0 1"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/codegraph-stdin")" null
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/launch")" .codegraph
+  [[ $output != *FAIL* ]]
+  assert_equal "${lines[-1]}" PASS
+  left_nothing
+}
+
+@test "with --codegraph, a planner that did not list codegraph_explore, or had it deferred behind ToolSearch, fails" {
+  codegraph_stub
+  inventory --- tdd
+  run_bin -1 team-load-check --codegraph
+  assert_contains "$output" "FAIL: the session did not list mcp__codegraph__codegraph_explore"
+  assert_contains "$output" "FAIL: the built-in MCP server codegraph brought no tools"
+  [[ $output != *"deferred behind ToolSearch"* ]]
+  left_nothing
+
+  inventory mcp__codegraph__codegraph_explore --- tdd
+  echo '{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__codegraph__codegraph_explore"],"removedNames":[]}}' \
+    >>"$STUB_FIXTURES/planner.jsonl"
+  run_bin -1 team-load-check --codegraph
+  assert_contains "$output" "FAIL: codegraph_explore was deferred behind ToolSearch, not loaded"
+  [[ $output != *"did not list"* ]]
+  [[ $output != *"brought no tools"* ]]
+  left_nothing
+}
+
+@test "an index --codegraph cannot build, codegraph missing, failing or timing out, launches nothing and records nothing" {
+  inventory mcp__codegraph__codegraph_explore --- tdd
+  # No codegraph on PATH at all.
+  local dir trimmed='' dirs
+  IFS=: read -ra dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do [[ -x $dir/codegraph ]] || trimmed+=${trimmed:+:}$dir; done
+  PATH=$trimmed run_bin -1 team-load-check --codegraph
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH"
+  assert_equal "${lines[-1]}" "load check FAILED"
+  left_nothing
+
+  stub_command codegraph
+  stub_script codegraph <<'SH'
+echo "a warning" >&2
+echo "no space left on the device" >&2
+exit 3
+SH
+  run_bin -1 team-load-check --codegraph
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited 3: no space left on the device"
+  left_nothing
+
+  stub_script codegraph <<'SH'
+sleep 10
+SH
+  TEAM_LOAD_CHECK_INDEX_SECONDS=1 run_bin -1 team-load-check --codegraph
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init did not end within 1 s"
+  left_nothing
+
+  assert_equal "$(stub_calls claude | jq -c 'select(.[0] == "--bg")')" ""
+  [[ ! -e $TEAM_HOME/drills.jsonl ]]
+}
+
+@test "in the context form, a role whose built-in server brought no tools fails, and a CodeGraph tool without --codegraph is a stray" {
+  context_setup
+  local fixtures=$BATS_TEST_TMPDIR/context-fixtures
+  own_context_fixtures
+  sed -i 's/,"mcp__team__report"//' "$fixtures/reviewer.jsonl"
+  sed -i '3i {"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__codegraph__codegraph_explore"],"removedNames":[]}}' \
+    "$fixtures/builder.jsonl"
+  run_bin -1 team-load-check --context
+  assert_contains "$output" "FAIL reviewer: the built-in MCP server team brought no tools"
+  assert_contains "$output" "FAIL builder: MCP tools from outside the toolkits:"$'\n'"  mcp__codegraph__codegraph_explore"
+  [[ $output != *"FAIL planner"* ]]
+  assert_equal "${lines[-1]}" "load check FAILED"
+  left_nothing
+}
+
+@test "the context form with --codegraph indexes the worktree, and each role must have codegraph_explore loaded, not deferred" {
+  context_setup
+  codegraph_stub
+  local fixtures=$BATS_TEST_TMPDIR/context-fixtures role
+  own_context_fixtures
+  for role in planner builder reviewer; do
+    sed -i '3i {"type":"attachment","attachment":{"type":"prompt_snapshot","tools":[{"name":"Read"},{"name":"mcp__codegraph__codegraph_explore"}]}}' \
+      "$fixtures/$role.jsonl"
+  done
+  run_bin -0 team-load-check --context --codegraph
+  assert_equal "$(stub_calls codegraph)" "[\"init\",\"$wt\"]"
+  [[ $output != *FAIL* ]]
+  assert_equal "${lines[-1]}" PASS
+  left_nothing
+
+  # The builder's had it deferred; the reviewer's never had it.
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  cp "$BATS_TEST_DIRNAME/fixtures/load-check-context/reviewer.jsonl" "$fixtures/reviewer.jsonl"
+  sed -i '3s/.*/{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__codegraph__codegraph_explore"],"removedNames":[]}}/' \
+    "$fixtures/builder.jsonl"
+  run_bin -1 team-load-check --context --codegraph
+  assert_contains "$output" "FAIL builder: codegraph_explore was deferred behind ToolSearch, not loaded"
+  assert_contains "$output" "FAIL reviewer: the session did not list mcp__codegraph__codegraph_explore"
+  assert_contains "$output" "FAIL reviewer: the built-in MCP server codegraph brought no tools"
+  [[ $output != *"FAIL planner"* ]]
+  left_nothing
+}
+
+@test "the header documents --codegraph and each line it prints" {
+  run_bin -0 team-load-check --help
+  assert_contains "$output" "team-load-check [--codegraph] [--toolkit <name>]..."
+  assert_contains "$output" "FAIL: the built-in MCP server <name> brought no tools"
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH"
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last error line>"
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init did not end within <s> s"
+  assert_contains "$output" "FAIL: the session did not list mcp__codegraph__codegraph_explore"
+  assert_contains "$output" "FAIL: codegraph_explore was deferred behind ToolSearch, not loaded"
 }

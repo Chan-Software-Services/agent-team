@@ -29,6 +29,8 @@ const CHILD_FILE: &str = "TEAM_PLATFORM_CONTRACT_FILE";
 const CHILD_MARK: &str = "TEAM_PLATFORM_CONTRACT_MARK";
 const CASE_APPEND_FOREVER: &str = "append-forever";
 const CASE_APPEND_MANY: &str = "append-many";
+const CASE_FIND_FROM_HERE: &str = "find-from-here";
+const PROGRAM: &str = "team-contract-program";
 const KILL_ROUNDS: usize = 4;
 const KILLED_LINE_PADDING: usize = 2000;
 const INTERLEAVE_LINES: usize = 300;
@@ -122,6 +124,16 @@ macro_rules! contract_suite {
         #[test]
         fn paths_follow_the_environment() {
             $crate::contract::paths_follow_the_environment::<$subject>();
+        }
+
+        #[test]
+        fn a_program_is_found_on_the_first_path_entry_holding_it() {
+            $crate::contract::a_program_is_found_on_the_first_path_entry_holding_it::<$subject>(
+                &$crate::contract::test_name(
+                    module_path!(),
+                    "a_program_is_found_on_the_first_path_entry_holding_it",
+                ),
+            );
         }
 
         #[test]
@@ -650,6 +662,144 @@ pub fn paths_follow_the_environment<S: Subject>() {
     assert_eq!(subject.state_dir(), home.join(".local/state/agent-team"));
     assert_eq!(subject.runtime_dir(), root.path().join("run/agent-team"));
     assert_eq!(subject.temp_dir(), root.path().join("tmp"));
+}
+
+fn make_program(path: &Path, mode: u32) {
+    fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
+    fs::write(path, "#!/bin/sh\nexit 0\n").expect("the program");
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("its mode");
+}
+
+fn search_path(entries: &[&Path]) -> OsString {
+    let mut joined = OsString::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if index > 0 {
+            joined.push(":");
+        }
+        joined.push(entry.as_os_str());
+    }
+    joined
+}
+
+fn found<S: Subject>(root: &Path, search_path: Option<OsString>, name: &str) -> Option<PathBuf> {
+    platform_with::<S>(
+        root,
+        Environment {
+            search_path,
+            ..Environment::inside(root)
+        },
+    )
+    .find_program(name)
+}
+
+pub fn a_program_is_found_on_the_first_path_entry_holding_it<S: Subject>(test_name: &str) {
+    if let Some((case, root, here, _mark)) = child_case() {
+        assert_eq!(case, CASE_FIND_FROM_HERE);
+        assert_eq!(
+            env::current_dir().expect("the child's directory"),
+            here.canonicalize().expect("the program's directory"),
+            "the child runs where the program is"
+        );
+        let second = root.join("second");
+        let unset = found::<S>(&root, None, PROGRAM);
+        assert_eq!(unset, None, "an unset PATH finds nothing");
+        let empty = found::<S>(&root, Some(OsString::new()), PROGRAM);
+        assert_eq!(empty, None, "an empty PATH is not the current directory");
+        let colon = found::<S>(&root, Some(OsString::from(":")), PROGRAM);
+        assert_eq!(colon, None, "empty entries are not the current directory");
+        let dot = found::<S>(&root, Some(OsString::from(".")), PROGRAM);
+        assert_eq!(dot, None, "a relative entry is skipped");
+        let after = found::<S>(&root, Some(search_path(&[Path::new(""), &second])), PROGRAM);
+        assert_eq!(after, Some(second.join(PROGRAM)), "past an empty entry");
+        return;
+    }
+    let root = root();
+    let first = root.path().join("first");
+    let second = root.path().join("second");
+    let third = root.path().join("third");
+    let gone = root.path().join("gone");
+    fs::create_dir_all(&first).expect("the first entry");
+    fs::create_dir_all(&third).expect("the third entry");
+    make_program(&second.join(PROGRAM), 0o755);
+    let both = Some(search_path(&[&gone, &first, &second]));
+
+    assert_eq!(
+        found::<S>(root.path(), both.clone(), PROGRAM),
+        Some(second.join(PROGRAM)),
+        "a program in the second entry is found there"
+    );
+    assert_eq!(
+        found::<S>(root.path(), both.clone(), "team-contract-absent"),
+        None,
+        "an absent program"
+    );
+    assert_eq!(
+        found::<S>(root.path(), Some(search_path(&[&first, &third])), PROGRAM),
+        None,
+        "no entry holds it"
+    );
+    assert_eq!(
+        found::<S>(
+            root.path(),
+            Some(search_path(&[root.path()])),
+            "second/team-contract-program"
+        ),
+        None,
+        "a name holding a slash is no program name"
+    );
+    assert_eq!(
+        found::<S>(root.path(), Some(search_path(&[&first, &second])), ""),
+        None,
+        "an empty name"
+    );
+
+    make_program(&first.join(PROGRAM), 0o644);
+    assert_eq!(
+        found::<S>(root.path(), both.clone(), PROGRAM),
+        Some(second.join(PROGRAM)),
+        "a file that is not executable is skipped"
+    );
+    fs::remove_file(first.join(PROGRAM)).expect("the plain file goes");
+
+    fs::create_dir_all(first.join(PROGRAM)).expect("a directory of that name");
+    fs::set_permissions(first.join(PROGRAM), fs::Permissions::from_mode(0o755))
+        .expect("a searchable directory");
+    assert_eq!(
+        found::<S>(root.path(), both.clone(), PROGRAM),
+        Some(second.join(PROGRAM)),
+        "a directory of that name is skipped"
+    );
+    fs::remove_dir(first.join(PROGRAM)).expect("the directory goes");
+
+    std::os::unix::fs::symlink(second.join(PROGRAM), third.join(PROGRAM)).expect("a link");
+    assert_eq!(
+        found::<S>(root.path(), Some(search_path(&[&third, &second])), PROGRAM),
+        Some(third.join(PROGRAM)),
+        "a link to an executable file is found where the link is"
+    );
+
+    make_program(&first.join(PROGRAM), 0o755);
+    assert_eq!(
+        found::<S>(root.path(), both, PROGRAM),
+        Some(first.join(PROGRAM)),
+        "the first entry wins when both hold it"
+    );
+
+    let here = root.path().join("here");
+    make_program(&here.join(PROGRAM), 0o755);
+    let status = Command::new(env::current_exe().expect("the test binary"))
+        .args([test_name, "--exact", "--nocapture", "--test-threads=1"])
+        .current_dir(&here)
+        .env(CHILD_CASE, CASE_FIND_FROM_HERE)
+        .env(CHILD_ROOT, root.path())
+        .env(CHILD_FILE, &here)
+        .env(CHILD_MARK, "f")
+        .status()
+        .expect("the child test process");
+    assert!(
+        status.success(),
+        "the child skipped the program in its own directory: {status}"
+    );
 }
 
 pub fn capabilities_report_every_group<S: Subject>() {

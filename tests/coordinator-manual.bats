@@ -35,7 +35,9 @@ section() {
 # reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is denied"
 # section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
-# only for a session that loads that toolkit and which no cap here holds.
+# only for a session that loads that toolkit, and a built-in MCP server's in
+# roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
+# server; no cap here holds either.
 ROLE_CAPS="assistant 8190
 assistant-read 4476
 builder 3882

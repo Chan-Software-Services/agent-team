@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::io::{self, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
@@ -26,6 +27,9 @@ pub enum Operation {
     StateDir,
     RuntimeDir,
     TempDir,
+    FindProgram {
+        name: String,
+    },
     LockExclusive {
         path: PathBuf,
         wait: Option<Duration>,
@@ -153,6 +157,11 @@ impl FakePlatform {
             .filter(|team_home| !team_home.is_empty())
         {
             fake.inside(Path::new(team_home))?;
+        }
+        if let Some(search_path) = &fake.environment.search_path {
+            for entry in env::split_paths(search_path).filter(|entry| entry.is_absolute()) {
+                fake.inside(&entry)?;
+            }
         }
         Ok(fake)
     }
@@ -307,6 +316,13 @@ impl Platform for FakePlatform {
     fn temp_dir(&self) -> PathBuf {
         self.record(Operation::TempDir);
         self.environment.temp_dir()
+    }
+
+    fn find_program(&self, name: &str) -> Option<PathBuf> {
+        self.record(Operation::FindProgram {
+            name: name.to_owned(),
+        });
+        self.environment.find_program(name)
     }
 
     fn lock_exclusive(&self, path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error> {

@@ -21,8 +21,8 @@ use crate::wire::{
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
     LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, canonical_home,
-    socket_path,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
+    UptakeQuery, canonical_home, socket_path,
 };
 
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -32,6 +32,7 @@ const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
+pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
 pub struct Client {
     runtime: Runtime,
@@ -130,6 +131,14 @@ impl Client {
     pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, Error> {
         let wait = ANSWER_WAIT + Duration::from_secs(request.wait_seconds.unwrap_or(0));
         self.call(&Target::Append, Some(body(request, &self.socket)?), wait)
+    }
+
+    pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, Error> {
+        self.call(
+            &Target::Uptake,
+            Some(body(query, &self.socket)?),
+            UPTAKE_WAIT,
+        )
     }
 
     pub fn report(&self, report: &Report) -> Result<Verdict, Error> {

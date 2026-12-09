@@ -21,6 +21,7 @@ fn both(home: &Path, team_home: Option<&str>, runtime: Option<PathBuf>) -> (Path
             team_home,
             runtime,
             temp: None,
+            search_path: None,
         },
     )
 }

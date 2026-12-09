@@ -378,6 +378,28 @@ fn sessions_carries_the_specs_shape() {
     );
 }
 
+#[test]
+fn an_uptake_query_names_its_tool_and_takes_optional_bounds() {
+    let read: team_api::wire::UptakeQuery =
+        serde_json::from_value(serde_json::json!({"tool": "codegraph"})).expect("parses");
+    assert_eq!(
+        read,
+        team_api::wire::UptakeQuery {
+            tool: team_api::wire::UptakeTool::Codegraph,
+            project: None,
+            since: None,
+            until: None,
+            split: None,
+        }
+    );
+    assert!(
+        serde_json::from_value::<team_api::wire::UptakeQuery>(
+            serde_json::json!({"tool": "serena"})
+        )
+        .is_err()
+    );
+}
+
 fn door_job() -> DoorJob {
     let mut fields = serde_json::Map::new();
     fields.insert(
@@ -406,6 +428,59 @@ fn a_job_frame_is_the_specs_object_with_its_fields_between_kind_and_deadline() {
     assert_eq!(
         StreamFrame::from_sse(&frame),
         Some(Ok(StreamFrame::Job { data: door_job() }))
+    );
+}
+
+#[test]
+fn an_uptake_answer_carries_the_specs_keys() {
+    let answer = team_api::wire::UptakeAnswer {
+        groups: vec![team_api::wire::UptakeGroup {
+            role: "builder".to_owned(),
+            period: team_api::wire::UptakePeriod::After,
+            arm: team_api::wire::UptakeArm::Without,
+            sessions: 3,
+            read: 2,
+            missing: 1,
+            using: 1,
+            share: Some("50.0".to_owned()),
+            calls: 4,
+            mcp: 3,
+            cli: 1,
+            calls_per_session: Some("2.00".to_owned()),
+            calls_per_using: Some("4.00".to_owned()),
+            first: Some(team_api::wire::UptakeSpread {
+                median: 2,
+                min: 2,
+                max: 2,
+            }),
+            after_search: 1,
+            searches_per_session: Some("0.50".to_owned()),
+            reads_per_session: None,
+            end_context: Some(1200),
+            subagent_calls: 0,
+        }],
+        stop_rule: team_api::wire::UptakeStopRule {
+            read: 2,
+            using: 1,
+            share: Some("50.0".to_owned()),
+            under_a_third: false,
+        },
+    };
+    let value = serde_json::to_value(&answer).expect("serializes");
+    assert_eq!(value["groups"][0]["period"], "after");
+    assert_eq!(value["groups"][0]["arm"], "-");
+    assert_eq!(value["groups"][0]["first"]["median"], 2);
+    assert_eq!(
+        value["groups"][0]["reads_per_session"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        value["stop_rule"],
+        serde_json::json!({"read": 2, "using": 1, "share": "50.0", "under_a_third": false})
+    );
+    assert_eq!(
+        serde_json::from_value::<team_api::wire::UptakeAnswer>(value).expect("reads back"),
+        answer
     );
 }
 

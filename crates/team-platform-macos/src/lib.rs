@@ -63,6 +63,7 @@ impl MacPlatform {
             temp: env::var_os("TMPDIR")
                 .filter(|temp| !temp.is_empty())
                 .map(PathBuf::from),
+            search_path: env::var_os("PATH"),
         }))
     }
 
@@ -230,6 +231,10 @@ impl Platform for MacPlatform {
 
     fn temp_dir(&self) -> PathBuf {
         self.environment.temp_dir()
+    }
+
+    fn find_program(&self, name: &str) -> Option<PathBuf> {
+        self.environment.find_program(name)
     }
 
     fn lock_exclusive(&self, path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error> {

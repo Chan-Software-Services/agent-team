@@ -337,6 +337,85 @@ pub struct ReportShowAnswer {
     pub next: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum UptakeTool {
+    Codegraph,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptakeQuery {
+    pub tool: UptakeTool,
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub split: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum UptakePeriod {
+    Before,
+    After,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum UptakeArm {
+    #[serde(rename = "-")]
+    Without,
+    #[serde(rename = "codegraph")]
+    Codegraph,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptakeSpread {
+    pub median: u64,
+    pub min: u64,
+    pub max: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptakeGroup {
+    pub role: String,
+    pub period: UptakePeriod,
+    pub arm: UptakeArm,
+    pub sessions: u64,
+    pub read: u64,
+    pub missing: u64,
+    pub using: u64,
+    pub share: Option<String>,
+    pub calls: u64,
+    pub mcp: u64,
+    pub cli: u64,
+    pub calls_per_session: Option<String>,
+    pub calls_per_using: Option<String>,
+    pub first: Option<UptakeSpread>,
+    pub after_search: u64,
+    pub searches_per_session: Option<String>,
+    pub reads_per_session: Option<String>,
+    pub end_context: Option<u64>,
+    pub subagent_calls: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptakeStopRule {
+    pub read: u64,
+    pub using: u64,
+    pub share: Option<String>,
+    pub under_a_third: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptakeAnswer {
+    pub groups: Vec<UptakeGroup>,
+    pub stop_rule: UptakeStopRule,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionRow {
     pub task: String,

@@ -296,6 +296,17 @@ pub enum Reason {
         cause: String,
         blocked: bool,
     },
+    UnknownLaunchRole(String),
+    PathNotAbsolute {
+        option: String,
+        path: PathBuf,
+    },
+    WorktreeNotADirectory(PathBuf),
+    SplitOutsideWindow {
+        split: String,
+        since: Option<String>,
+        until: String,
+    },
     InvalidItemId(String),
     InvalidWordId(String),
     ItemNeverOpened(String),
@@ -512,6 +523,10 @@ impl Reason {
             Reason::OfflineHold { .. } => "offline_hold",
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
+            Reason::UnknownLaunchRole(..) => "unknown_launch_role",
+            Reason::PathNotAbsolute { .. } => "path_not_absolute",
+            Reason::WorktreeNotADirectory(..) => "worktree_not_a_directory",
+            Reason::SplitOutsideWindow { .. } => "split_outside_window",
             Reason::InvalidItemId(..) => "invalid_item_id",
             Reason::InvalidWordId(..) => "invalid_word_id",
             Reason::ItemNeverOpened(..) => "item_never_opened",
@@ -1052,6 +1067,31 @@ impl fmt::Display for Reason {
                     "wait for GitHub to answer and do not reach it another way."
                 }
             ),
+            Reason::UnknownLaunchRole(text) => write!(
+                formatter,
+                "'{text}' is not a launch's role: planner, builder, reviewer, ops or topic"
+            ),
+            Reason::PathNotAbsolute { option, path } => write!(
+                formatter,
+                "{option} names {}, which is not an absolute path",
+                path.display()
+            ),
+            Reason::WorktreeNotADirectory(path) => write!(
+                formatter,
+                "the worktree {} is not a directory",
+                path.display()
+            ),
+            Reason::SplitOutsideWindow {
+                split,
+                since,
+                until,
+            } => match since {
+                Some(since) => write!(
+                    formatter,
+                    "the split {split} is not strictly between --since {since} and --until {until}"
+                ),
+                None => write!(formatter, "the split {split} is not before --until {until}"),
+            },
             Reason::InvalidItemId(id) => write!(
                 formatter,
                 "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, notice/<source> or notice/<source>/<key>"
@@ -1911,6 +1951,37 @@ mod tests {
                     blocked: false,
                 },
                 "team guard fence cannot read the lease (origin did not answer), so it cannot tell whether arch still holds it; a guard that cannot decide refuses, so wait for GitHub to answer and do not reach it another way.",
+            ),
+            (
+                Reason::UnknownLaunchRole("coordinator".to_owned()),
+                "'coordinator' is not a launch's role: planner, builder, reviewer, ops or topic",
+            ),
+            (
+                Reason::PathNotAbsolute {
+                    option: "--worktree".to_owned(),
+                    path: PathBuf::from("work/tree"),
+                },
+                "--worktree names work/tree, which is not an absolute path",
+            ),
+            (
+                Reason::WorktreeNotADirectory(PathBuf::from("/work/tree")),
+                "the worktree /work/tree is not a directory",
+            ),
+            (
+                Reason::SplitOutsideWindow {
+                    split: "2026-12-01T00:00:00Z".to_owned(),
+                    since: Some("2026-12-02T00:00:00Z".to_owned()),
+                    until: "2026-12-03T00:00:00Z".to_owned(),
+                },
+                "the split 2026-12-01T00:00:00Z is not strictly between --since 2026-12-02T00:00:00Z and --until 2026-12-03T00:00:00Z",
+            ),
+            (
+                Reason::SplitOutsideWindow {
+                    split: "2026-12-04T00:00:00Z".to_owned(),
+                    since: None,
+                    until: "2026-12-03T00:00:00Z".to_owned(),
+                },
+                "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
             ),
             (
                 Reason::InvalidItemId("request/T1".to_owned()),

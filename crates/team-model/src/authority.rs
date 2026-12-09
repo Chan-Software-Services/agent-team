@@ -162,6 +162,7 @@ pub enum Verb {
     Status,
     Sessions,
     ReportShow,
+    Uptake,
     Report,
     LeaseStatus,
     LeaseCheck,
@@ -187,6 +188,7 @@ impl Verb {
         Verb::Status,
         Verb::Sessions,
         Verb::ReportShow,
+        Verb::Uptake,
         Verb::Report,
         Verb::LeaseStatus,
         Verb::LeaseCheck,
@@ -213,6 +215,7 @@ impl Verb {
             Verb::Status => "status",
             Verb::Sessions => "sessions",
             Verb::ReportShow => "report_show",
+            Verb::Uptake => "uptake",
             Verb::Report => "report",
             Verb::LeaseStatus => "lease_status",
             Verb::LeaseCheck => "lease_check",
@@ -239,7 +242,13 @@ impl fmt::Display for Verb {
     }
 }
 
-const READERS: &[Verb] = &[Verb::Hello, Verb::Status, Verb::Sessions, Verb::ReportShow];
+const READERS: &[Verb] = &[
+    Verb::Hello,
+    Verb::Status,
+    Verb::Sessions,
+    Verb::ReportShow,
+    Verb::Uptake,
+];
 
 const WORK: &[Verb] = &[Verb::Post];
 

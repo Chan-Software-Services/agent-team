@@ -1160,6 +1160,10 @@
     {
       "hook": "team guard fence",
       "unprobed": "it blocks only on a machine that is fenced, offline, reads the lease lost or has no fresh probe; the steal drill is its live proof"
+    },
+    {
+      "hook": "team hook codegraph-reminder",
+      "unprobed": "it only adds context and never refuses, so there is no refusal to probe; tests/team-cli.bats and crates/team-cli/tests/hook.rs drive it"
     }
   ],
   "github": [

@@ -1511,14 +1511,18 @@ skill_shell_files() {
 }
 
 # Each PreToolUse hook object of each settings or hooks file <file> that lacks onFailure "block"
-# or a whole-number timeout from 1 to 120, one "<file>: <command>: <what>" line each, the file
-# as given: pretooluse_problems <file>...
+# (or, for bin/team's team hook, which only informs, that has any onFailure) or a whole-number
+# timeout from 1 to 120, one "<file>: <command>: <what>" line each, the file as given:
+# pretooluse_problems <file>...
 pretooluse_problems() {
   local file
   for file; do
     jq -r --arg file "$file" '.hooks.PreToolUse // [] | .[].hooks[]
       | (.command + ([.args // [] | .[]] | map(" " + .) | join(""))) as $hook
-      | (if .onFailure != "block" then "\($file): \($hook): onFailure is \(.onFailure // "unset"), not \"block\"" else empty end),
+      | ((.command | test("bin/team\"?$")) and (.args // [])[0] == "hook") as $informs
+      | (if $informs then
+           (if has("onFailure") then "\($file): \($hook): onFailure is \(.onFailure), but a hook that only informs has none" else empty end)
+         elif .onFailure != "block" then "\($file): \($hook): onFailure is \(.onFailure // "unset"), not \"block\"" else empty end),
         (if (.timeout | type) != "number" or .timeout != (.timeout | floor) or .timeout < 1 or .timeout > 120
          then "\($file): \($hook): timeout is \(.timeout // "unset"), not a whole number of seconds from 1 to 120" else empty end)' "$file"
   done
@@ -1535,8 +1539,9 @@ pretooluse_problems() {
 }
 
 # A guard hook blocks the call on any failure only when its entry says so, and Claude Code waits
-# 600 seconds on one that hangs by default (T248, R1): every PreToolUse entry fails closed, soon.
-@test "every PreToolUse hook blocks on its failure and has a timeout, in every settings and toolkit hooks file" {
+# 600 seconds on one that hangs by default (T248, R1): every PreToolUse guard entry fails closed,
+# soon, and the hook that only informs (team hook) fails open, soon.
+@test "every PreToolUse guard hook blocks on its failure, team hook never does, and each has a timeout, in every settings and toolkit hooks file" {
   local files=() bad=$BATS_TEST_TMPDIR/bad.json
   mapfile -t files < <(guard_settings_files "$REPO_ROOT")
   assert_equal "$(cd "$REPO_ROOT" && pretooluse_problems "${files[@]}")" ""
@@ -1553,17 +1558,21 @@ scratch-only-edits 30
 session-records-guard 10
 team guard fence --assistant 60
 team guard fence --coordinator 60
-team guard fence 60"
-  # The check names the file and the hook of each entry left open.
+team guard fence 60
+team hook codegraph-reminder 10"
+  # The check names the file and the hook of each entry left open, or of team hook's set to block.
   jq -n '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [
       {type: "command", command: "a-guard", timeout: 10},
       {type: "command", command: "b-guard", args: ["x"], onFailure: "block", timeout: 1.5},
       {type: "command", command: "c-guard", onFailure: "block", timeout: 121},
-      {type: "command", command: "d-guard", onFailure: "block", timeout: 120}]}],
+      {type: "command", command: "d-guard", onFailure: "block", timeout: 120},
+      {type: "command", command: "@TEAM_CODE@/bin/team", args: ["hook", "codegraph-reminder"], timeout: 10},
+      {type: "command", command: "@TEAM_CODE@/bin/team", args: ["hook", "codegraph-reminder"], onFailure: "block", timeout: 10}]}],
     PostToolUse: [{hooks: [{type: "command", command: "e-hook"}]}]}}' >"$bad"
   assert_equal "$(pretooluse_problems "$bad")" "$bad: a-guard: onFailure is unset, not \"block\"
 $bad: b-guard x: timeout is 1.5, not a whole number of seconds from 1 to 120
-$bad: c-guard: timeout is 121, not a whole number of seconds from 1 to 120"
+$bad: c-guard: timeout is 121, not a whole number of seconds from 1 to 120
+$bad: @TEAM_CODE@/bin/team hook codegraph-reminder: onFailure is block, but a hook that only informs has none"
 }
 
 # The assistant's guards (T328): on each of the Discord plugin's five tools, its own lease fence

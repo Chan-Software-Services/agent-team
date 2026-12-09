@@ -20,6 +20,7 @@ fn platform(home: &Path) -> LinuxPlatform {
         team_home: Some(home.join("records").into_os_string()),
         runtime: None,
         temp: Some(home.join("tmp")),
+        search_path: None,
     })
 }
 

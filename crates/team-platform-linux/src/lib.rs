@@ -63,6 +63,7 @@ impl LinuxPlatform {
             temp: env::var_os("TMPDIR")
                 .filter(|temp| !temp.is_empty())
                 .map(PathBuf::from),
+            search_path: env::var_os("PATH"),
         });
         Ok(match env::var_os("NOTIFY_SOCKET") {
             Some(socket) if !socket.is_empty() => platform.with_notify_socket(socket),
@@ -150,6 +151,10 @@ impl Platform for LinuxPlatform {
 
     fn temp_dir(&self) -> PathBuf {
         self.environment.temp_dir()
+    }
+
+    fn find_program(&self, name: &str) -> Option<PathBuf> {
+        self.environment.find_program(name)
     }
 
     fn lock_exclusive(&self, path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error> {

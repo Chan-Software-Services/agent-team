@@ -5,9 +5,8 @@
 # Usage: codegraph-sync, with Claude Code's SessionStart event on stdin
 #
 # settings/worker.json runs it for every worker session, whatever its toolkits, so an indexed slot's
-# index is fresh for each session the user CLAUDE.md's CodeGraph section points at it; the codegraph
-# toolkit's own hook only prints its banner, how to use the index. The directory is the event's
-# cwd, else the hook's working directory. In order:
+# index is fresh for each session the user CLAUDE.md's CodeGraph section points at it. The
+# directory is the event's cwd, else the hook's working directory. In order:
 #   1. nothing unless AGENT_TEAM_ROLE is planner, builder or reviewer (an ops session has no shell);
 #   2. nothing unless codegraph is on PATH;
 #   3. nothing unless the directory has a .codegraph/ directory at its root, the project's own sign

@@ -12,6 +12,7 @@ pub mod notice;
 pub mod replay;
 pub mod reports;
 pub mod sessions;
+pub mod uptake;
 pub mod words;
 pub mod writer;
 

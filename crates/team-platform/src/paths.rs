@@ -1,6 +1,8 @@
-use std::ffi::OsString;
+use std::env;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use team_model::error::{Error, FileAction, Reason};
@@ -13,6 +15,7 @@ pub struct Environment {
     pub team_home: Option<OsString>,
     pub runtime: Option<PathBuf>,
     pub temp: Option<PathBuf>,
+    pub search_path: Option<OsString>,
 }
 
 impl Environment {
@@ -23,6 +26,7 @@ impl Environment {
             team_home: None,
             runtime: Some(root.join("run")),
             temp: Some(root.join("tmp")),
+            search_path: None,
         }
     }
 
@@ -88,6 +92,27 @@ impl Environment {
             Err(Error::refused(Reason::InvalidMachineName(name)))
         }
     }
+
+    #[must_use]
+    pub fn find_program(&self, name: &str) -> Option<PathBuf> {
+        find_program(self.search_path.as_deref(), name)
+    }
+}
+
+#[must_use]
+pub fn find_program(search_path: Option<&OsStr>, name: &str) -> Option<PathBuf> {
+    if name.is_empty() || name.contains('/') {
+        return None;
+    }
+    env::split_paths(search_path?)
+        .filter(|entry| entry.is_absolute())
+        .map(|entry| entry.join(name))
+        .find(|candidate| is_executable_file(candidate))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    fs::metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
 fn first_line(path: &Path) -> Result<String, Error> {

@@ -79,6 +79,19 @@ pub struct HarnessCapabilities {
     pub text_to_idle_session: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    pub tool: String,
+    pub command: Option<String>,
+    pub subagent: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionCalls {
+    pub calls: Vec<ToolCall>,
+    pub end_context: Option<u64>,
+}
+
 pub trait Harness {
     fn launch(&self, spec: &LaunchSpec, limit: Option<Duration>) -> Result<Launched, Error>;
     fn list(&self, all: bool, limit: Option<Duration>) -> Result<Vec<SessionListing>, Error>;
@@ -92,6 +105,11 @@ pub trait Harness {
         parse_after: Duration,
         limit: Option<Duration>,
     ) -> Result<Option<Activity>, Error>;
+    fn tool_calls(
+        &self,
+        harness_id: &str,
+        limit: Option<Duration>,
+    ) -> Result<Option<SessionCalls>, Error>;
     fn capabilities(&self) -> HarnessCapabilities;
 }
 
