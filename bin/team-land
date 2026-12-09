@@ -90,7 +90,8 @@
 #   head     <head>
 #   merge    the PR's merge commit when merged, else null
 #   reason   null when merged, but when the queue merged it although the checks of its own trial
-#            commit failed, "merged-over-failure: ..." naming the trial commit and the failed
+#            commit had failed by the look that saw the merge (a check that fails later is not
+#            reported), "merged-over-failure: ..." naming the trial commit and the failed
 #            jobs, which the failed field lists with their links; when dequeued, GitHub's reason
 #            for the removal (or that the PR was closed), then a rules drop's reason, an enqueue
 #            once more that failed and an agent-review that could not be posted on the last trial
@@ -374,7 +375,8 @@ post() {
 }
 
 # Wait on the checks of the trial commit <sha> with team-ci-wait, for what is left of the
-# deadline; sets ci_outcome, and keeps a failed end's failures in $dir/failed.
+# deadline; sets ci_outcome, and keeps the failures of a failed end, or of a closed one that the queue
+# merged over a failed check, in $dir/failed.
 ci_wait() {
   local left=$((DEADLINE_SECONDS - SECONDS)) out
   ((left > 0)) || left=0
@@ -385,7 +387,8 @@ ci_wait() {
     note "team-ci-wait gave no result on the trial commit ${1:0:7}: $(grep . "$dir/ci.stderr" | tail -n 1 || echo "no output")"
     return 0
   fi
-  if [[ $ci_outcome == failed ]]; then
+  if [[ $ci_outcome == failed || $ci_outcome == closed ]]; then
+    # closed carries failures only when the queue merged the PR with a failed check on its trial commit.
     jq -c '.failures | map({name, class, kind, link, step} + if .source then {source} else {} end)' <<<"$out" >"$dir/failed"
   fi
   note "the checks of the trial commit ${1:0:7}: $ci_outcome"
@@ -393,7 +396,10 @@ ci_wait() {
   # What the wait said on stderr beside its result, as that the base's rules could not be read.
   grep . "$dir/ci.stderr" | sed 's/^/  /' || true
   # A required check no workflow makes on a trial commit: the PR comes out of the queue at once.
-  rules_drop=$(ledger_jq 'rules_reason($base; "the trial commit")' -r --arg base "$base" "$dir/failed") || rules_drop=''
+  rules_drop=''
+  if [[ $ci_outcome != closed ]]; then
+    rules_drop=$(ledger_jq 'rules_reason($base; "the trial commit")' -r --arg base "$base" "$dir/failed") || rules_drop=''
+  fi
 }
 
 # The end of a drop, with GitHub's reason and what this run adds to it.

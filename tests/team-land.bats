@@ -323,6 +323,34 @@ team-land: $url merged as 0e0e0e0
   test failed (Run tests): https://github.com/owner/proj/actions/runs/7001/job/97001"
 }
 
+@test "a PR the queue merges while a check of its own trial commit has failed and another still runs ends merged-over-failure, with that check failed" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test in_progress)" "$(check_run data in_progress)"
+  trial_checks 2 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data in_progress)"
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 3 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",\"merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test\",[{\"name\":\"test\",\"class\":\"pr\",\"kind\":\"failed\",\"link\":\"https://github.com/owner/proj/actions/runs/7001/job/97001\",\"step\":\"Run tests\"}]]"
+  assert_contains "$output" "  test failed (Run tests): https://github.com/owner/proj/actions/runs/7001/job/97001"
+}
+
+@test "a PR whose first trial commit failed for another PR's change, rebuilt onto a second that passes, merges plainly with no merged-over-failure" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test in_progress)" "$(check_run data in_progress)"
+  trial_checks 2 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data completed success 7001 97002)"
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 3 OPEN "$t2"
+  trial_checks 3 "$t2" "$(check_run test completed success)" "$(check_run data completed success)"
+  pr_at 5 MERGED
+  run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  [[ $output != *"merged-over-failure"* ]]
+}
+
 @test "a PR dropped with only infrastructure failures is enqueued at the same head once more, and lands" {
   pr_at 0 OPEN
   pr_at 1 OPEN "$t1"
