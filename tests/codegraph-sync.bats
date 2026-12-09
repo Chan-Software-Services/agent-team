@@ -346,13 +346,13 @@ status --json <dir>"
   printf '%s\n' '*' '!.gitignore' >"$checkout/.codegraph/.gitignore"
   echo '.claude/' >"$checkout/.gitignore"
   printf '%s\n' 'export function hello() {' '  return 1;' '}' >"$checkout/greet.ts"
-  git -C "$checkout" init -q -b dev
-  git -C "$checkout" add -A
-  git -C "$checkout" commit -q -m init
+  git -C "${checkout:?}" init -q -b dev
+  git -C "${checkout:?}" add -A
+  git -C "${checkout:?}" commit -q -m init
   CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph init "$checkout" >/dev/null 2>&1 </dev/null
   before=$(stat -c %Y "$checkout/.codegraph/codegraph.db")
   PROJECT=$checkout/.claude/worktrees/1
-  git -C "$checkout" worktree add -q --detach "$PROJECT"
+  git -C "${checkout:?}" worktree add -q --detach "$PROJECT"
   [[ -d $PROJECT/.codegraph && ! -e $PROJECT/.codegraph/codegraph.db ]]
   echo 'export const more = 2;' >"$PROJECT/more.ts"
   sync_hook
