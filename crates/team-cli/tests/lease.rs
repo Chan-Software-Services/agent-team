@@ -738,6 +738,33 @@ fn accept_ledger_asks_again_for_a_count_that_changed_and_never_twice_for_one_wha
 }
 
 #[test]
+fn an_ask_that_names_neither_a_holder_nor_a_count_is_not_called_a_second_ask() {
+    for (option, names) in [
+        ("--accept-ledger", "no line count"),
+        ("--steal", "no holder"),
+    ] {
+        let fixture = fixture();
+        std::fs::write(&fixture.tty, "12\n").expect("tty");
+        let requests = serve(
+            &fixture,
+            Box::new(|_, _| answer(LeaseOutcome::Ask, "How many lines? ", None)),
+        );
+        let output = team(&fixture, &["take", option]);
+        assert_eq!(output.status.code(), Some(70), "{option}");
+        let said = text(&output.stderr);
+        assert!(!said.contains("asked again"), "{said}");
+        assert!(said.contains(names), "{said}");
+        assert!(said.contains("another build"), "{said}");
+        assert_eq!(requests.lease().len(), 1, "{option}");
+        assert_eq!(
+            std::fs::read_to_string(&fixture.tty).expect("tty"),
+            "12\n",
+            "{option}"
+        );
+    }
+}
+
+#[test]
 fn the_assistant_is_refused_take_renew_and_release_but_status_check_and_help_answer() {
     let fixture = fixture();
     for (words, verb) in [
