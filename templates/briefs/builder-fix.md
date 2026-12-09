@@ -12,8 +12,9 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
 
 ## Do
 
-1. Write the spec and tickets yourself in `{{task_dir}}/` if the work needs more than one commit; a small fix needs one or two tickets at most, each a file `tickets/NN-<slug>.md` with one `Blocked by:` line, written `Blocked by: None` or `Blocked by: 01, 03` (the two-digit numbers of this task's tickets, nothing else on the line).
-2. Commit types for this task: {{commits}}.
+1. When the task fixes a bug (its path is `bug` or its branch starts `fix/`), start with `/diagnosing-bugs`: reproduce the bug end to end, as its user meets it, before you change any code, and keep that reproduction as the fix's first failing test.
+2. Write the spec and tickets yourself in `{{task_dir}}/` if the work needs more than one commit; a small fix needs one or two tickets at most, each a file `tickets/NN-<slug>.md` with one `Blocked by:` line, written `Blocked by: None` or `Blocked by: 01, 03` (the two-digit numbers of this task's tickets, nothing else on the line).
+3. Commit types for this task: {{commits}}.
 
 {{> delivery}}
 
