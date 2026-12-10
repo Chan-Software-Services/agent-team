@@ -17,8 +17,8 @@ use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
-    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
+    Capabilities, Child, Environment, FileState, Listener, LockGuard, Notice, Peer, Platform,
+    ProcessSpec, ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 const LINGER: &str = "/var/lib/systemd/linger";
@@ -128,6 +128,12 @@ fn sync_directory_of(path: &Path) -> Result<(), Error> {
         .map_err(|error| unavailable(FileAction::Replace, path, &error))
 }
 
+fn replace(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<(), Error> {
+    let temporary = files::write_temporary_beside(path, bytes, mode)?;
+    files::rename_over(&temporary, path)?;
+    sync_directory_of(path)
+}
+
 impl Platform for LinuxPlatform {
     fn team_home(&self) -> Result<PathBuf, Error> {
         self.environment.team_home()
@@ -185,9 +191,27 @@ impl Platform for LinuxPlatform {
     }
 
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
-        let temporary = files::write_temporary_beside(path, bytes)?;
-        files::rename_over(&temporary, path)?;
-        sync_directory_of(path)
+        replace(path, bytes, None)
+    }
+
+    fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error> {
+        files::state(path)
+    }
+
+    fn remove(&self, path: &Path) -> Result<(), Error> {
+        files::remove(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> Result<(), Error> {
+        files::create_dir_all(path)
+    }
+
+    fn make_private(&self, path: &Path) -> Result<(), Error> {
+        files::make_private(path)
+    }
+
+    fn replace_private(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        replace(path, bytes, Some(files::PRIVATE_FILE_MODE))
     }
 
     fn capabilities(&self) -> Capabilities {

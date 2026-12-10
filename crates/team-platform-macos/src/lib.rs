@@ -18,8 +18,8 @@ use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
-    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
+    Capabilities, Child, Environment, FileState, Listener, LockGuard, Notice, Peer, Platform,
+    ProcessSpec, ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 use crate::launchd::{Job, LIMIT};
@@ -222,6 +222,19 @@ fn sync_directory_of(path: &Path) -> Result<(), Error> {
     full_sync(&opened, FileAction::Replace, path)
 }
 
+fn replace(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<(), Error> {
+    let temporary = files::write_temporary_beside(path, bytes, mode)?;
+    let synced = File::open(&temporary)
+        .map_err(|error| unavailable(FileAction::Replace, path, &error))
+        .and_then(|file| full_sync(&file, FileAction::Replace, path));
+    if let Err(error) = synced {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    files::rename_over(&temporary, path)?;
+    sync_directory_of(path)
+}
+
 impl Platform for MacPlatform {
     fn team_home(&self) -> Result<PathBuf, Error> {
         self.environment.team_home()
@@ -279,16 +292,27 @@ impl Platform for MacPlatform {
     }
 
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
-        let temporary = files::write_temporary_beside(path, bytes)?;
-        let synced = File::open(&temporary)
-            .map_err(|error| unavailable(FileAction::Replace, path, &error))
-            .and_then(|file| full_sync(&file, FileAction::Replace, path));
-        if let Err(error) = synced {
-            let _ = fs::remove_file(&temporary);
-            return Err(error);
-        }
-        files::rename_over(&temporary, path)?;
-        sync_directory_of(path)
+        replace(path, bytes, None)
+    }
+
+    fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error> {
+        files::state(path)
+    }
+
+    fn remove(&self, path: &Path) -> Result<(), Error> {
+        files::remove(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> Result<(), Error> {
+        files::create_dir_all(path)
+    }
+
+    fn make_private(&self, path: &Path) -> Result<(), Error> {
+        files::make_private(path)
+    }
+
+    fn replace_private(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        replace(path, bytes, Some(files::PRIVATE_FILE_MODE))
     }
 
     fn capabilities(&self) -> Capabilities {
