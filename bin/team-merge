@@ -336,8 +336,9 @@ name_relaunches() {
 }
 
 # code_follow's move: the code checkout to origin's <base> when it is on it and clean, said on one
-# line, and the sessions whose hooks that changed, read at once, before any build, during which a
-# session could start on the merged hooks. <dir> holds its files: follow_due_base <base> <dir>
+# line, and the sessions whose hooks that changed, read at once after the move, before the build
+# that follows it, during which a session could start on the merged hooks. <dir> holds its files:
+# follow_due_base <base> <dir>
 follow_due_base() {
   local before after
   before=$(git -C "$code" rev-parse -q --verify HEAD) || before=''

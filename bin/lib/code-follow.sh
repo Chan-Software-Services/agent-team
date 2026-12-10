@@ -15,8 +15,9 @@
 #                       (follow_base, team-resume's level), and returns 1 when it fails. While it
 #                       runs, a move to a commit that changes a build source builds that commit's
 #                       binaries first (teamd_prebuild, bin/lib/teamd.sh), then moves the checkout
-#                       and puts them in place together (teamd_move), so no command hooked
-#                       meanwhile meets a binary older than its sources. Then, with <when> always,
+#                       and, when they built and the checkout has no local change to a source,
+#                       puts them in place with it (teamd_move), so no command hooked meanwhile
+#                       meets a binary older than its sources. Then, with <when> always,
 #                       or with moved when the checkout moved and a build source changed, it
 #                       builds what is not current with the followed checkout's own
 #                       bin/lib/teamd.sh, teamd_build run in a new Bash that sources the file as
