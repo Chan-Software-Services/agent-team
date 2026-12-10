@@ -191,19 +191,45 @@ fn install_writes_the_plist_and_bootstraps_it() {
 }
 
 #[test]
-fn install_over_a_loaded_job_boots_it_out_first() {
+fn install_over_a_loaded_job_makes_no_launchctl_call() {
     let launchd = Launchd::new();
     launchd.installed();
+    launchd.loaded(Some(4242));
+    launchd.forget_calls();
     launchd
         .platform
         .service_install(&spec())
         .expect("installed again");
+    assert!(
+        !launchd.path("calls").exists(),
+        "{:?}",
+        fs::read_to_string(launchd.path("calls"))
+    );
+}
+
+#[test]
+fn an_install_whose_write_fails_leaves_the_job_loaded() {
+    let launchd = Launchd::new();
+    launchd.installed();
+    launchd.loaded(Some(4242));
+    let agents = launchd.plist().parent().expect("a directory").to_path_buf();
+    fs::set_permissions(&agents, fs::Permissions::from_mode(0o555)).expect("no writes");
+    let outcome = launchd.platform.service_install(&spec());
+    fs::set_permissions(&agents, fs::Permissions::from_mode(0o755)).expect("writes again");
+    let error = outcome.expect_err("the plist cannot be written");
+    assert_eq!(error.class, Class::Unavailable);
+    assert!(
+        error.to_string().contains(&agents.display().to_string()),
+        "{error}"
+    );
     assert_eq!(
-        launchd.calls(),
-        [
-            format!("bootout {}", target()),
-            format!("bootstrap gui/{} {}", uid(), launchd.plist().display()),
-        ]
+        launchd
+            .platform
+            .service_status(NAME)
+            .expect("status")
+            .main_pid,
+        Some(4242),
+        "the job is still loaded"
     );
 }
 
