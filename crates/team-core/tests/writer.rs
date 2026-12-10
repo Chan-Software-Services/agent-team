@@ -16,7 +16,7 @@ use team_model::error::{Class, Error, Reason};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, State};
 use team_model::lifecycle::TABLE;
 use team_platform::Platform;
-use team_platform::fake::FakePlatform;
+use team_platform::fake::{FakePlatform, Operation};
 use tempfile::TempDir;
 
 const RAN: &str =
@@ -26,6 +26,7 @@ const REPORTED: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"thread","report_id":"r-1"}"#;
 const REPORT_TEXT: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"reviewer","report":"r-2"}"#;
+const MERGED: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"merged","pr":1,"merge":"abc","head":"def","by":"daniel","message":"22"}"#;
 
 struct Home {
     _root: TempDir,
@@ -151,6 +152,33 @@ fn each_append_is_written_once_and_folded_in_as_a_full_replay_would() {
         .expect("the second append");
     assert_eq!(home.text().lines().count(), 2);
     assert_eq!(writer.replay().report.total, 2);
+    assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn an_append_naming_a_message_by_its_bare_id_reads_no_whole_ledger_after_its_write() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-merge", MERGED, None))
+        .expect("the append");
+    assert!(
+        home.text()
+            .contains(r#""message":{"door":"discord","id":"22"}"#)
+    );
+    let operations = home.platform.operations();
+    let written = operations
+        .iter()
+        .position(|operation| matches!(operation, Operation::AppendLines { .. }))
+        .expect("the write");
+    assert_eq!(
+        operations[written..]
+            .iter()
+            .filter(|operation| matches!(operation, Operation::Read { .. }))
+            .collect::<Vec<_>>(),
+        Vec::<&Operation>::new()
+    );
     assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
     assert_folded_as_a_full_replay(&home, &writer);
 }
