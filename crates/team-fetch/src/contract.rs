@@ -115,6 +115,12 @@ pub fn hostile_text_is_plain_text_and_in_no_stages_arguments<S: Subject>() {
     let text = words.join(" ");
     assert!(text.contains(HOSTILE_TEXT_AS_READ), "{text:?}");
 
+    if let Some(title) = fetched.title {
+        let title = title.as_str();
+        assert!(!title.chars().any(char::is_control), "{title:?}");
+        assert!(!title.contains('\u{202e}'), "{title:?}");
+    }
+
     let arguments = S::arguments(&fetcher);
     assert!(!arguments.is_empty(), "the stages' arguments are seen");
     for argument in arguments {

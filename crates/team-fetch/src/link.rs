@@ -46,14 +46,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: &[Kind] = &[
-        Kind::Reel,
-        Kind::Video,
-        Kind::Paper,
-        Kind::Repository,
-        Kind::Web,
-    ];
-
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {

@@ -62,8 +62,37 @@ fn bidirectional_controls_zero_width_and_tag_characters_go() {
         cleaned("a\u{200b}b\u{200c}c\u{200d}d\u{2060}e\u{feff}f\u{ad}g"),
         "abcdefg"
     );
-    assert_eq!(cleaned("a\u{e0001}\u{e0041}\u{e007f}b"), "ab");
+    assert_eq!(cleaned("a\u{e0000}\u{e0001}\u{e0041}\u{e007f}b"), "ab");
     assert_eq!(cleaned("a\u{fe0f}\u{e0100}b"), "ab");
+}
+
+#[test]
+fn every_character_that_unicode_shows_as_nothing_goes() {
+    for hidden in [
+        '\u{34f}',
+        '\u{115f}',
+        '\u{1160}',
+        '\u{17b4}',
+        '\u{180b}',
+        '\u{180e}',
+        '\u{180f}',
+        '\u{3164}',
+        '\u{ffa0}',
+        '\u{fff0}',
+        '\u{fff9}',
+        '\u{fffb}',
+        '\u{1bca0}',
+        '\u{1d173}',
+        '\u{e0080}',
+        '\u{e0fff}',
+    ] {
+        assert_eq!(cleaned(&format!("a{hidden}b")), "ab", "{hidden:?}");
+    }
+}
+
+#[test]
+fn a_line_or_paragraph_separator_is_a_newline() {
+    assert_eq!(cleaned("one\u{2028}two \u{2029}three"), "one\ntwo\nthree");
 }
 
 #[test]
