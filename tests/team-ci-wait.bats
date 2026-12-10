@@ -2714,8 +2714,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_contains "$output" "infrastructure: test is still queued after 10 minutes of looks"
 }
 
-# The team's own project (agent-team by name), whose one check that holds nothing is the macOS Rust
-# job of bin/lib/advisory-checks: own_team_project
+# The team's own project (agent-team by name), the only one whose checks that
+# bin/lib/advisory-checks names hold nothing: own_team_project
 own_team_project() {
   sed -i 's/^\[proj/[agent-team/' "$TEAM_HOME/projects.toml"
 }

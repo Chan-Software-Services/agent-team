@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: sort-four-kinds
+description: A comment cleanup of a small repository with one comment of each kind fires the delete-comment skill, and its table gives each comment its kind.
+tags: [comments]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  model: claude-opus-5-5
+  max_turns: 20
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    Do the comment cleanup of `src/` in this repository. The project is `ledgerline`, and the PR targets `origin/main`.
+
+    This run's sandbox has no Bash, Write or Edit tool, so run no command and change no file. Take the listing as done: `comment-check list src --json` printed
+
+    {"files":[{"path":"src/lib.rs","language":"rust","lines":4,"baseline":4,"comments":[{"start_line":8,"end_line":8,"kind":"comment","text":"// Add the cents to the balance."},{"start_line":12,"end_line":12,"kind":"comment","text":"// Returns the balance as a string with a leading dollar sign."},{"start_line":18,"end_line":18,"kind":"comment","text":"// HACK: read bad input as zero until the callers can handle an error."},{"start_line":23,"end_line":23,"kind":"comment","text":"// The payment provider revokes a key that retries sooner than 2 seconds, so never go lower."}]}]}
+
+    Sort the comments, then reply with the whole table you would write to `.scratch/task/comment-table.md`, and under it each file you would create or change.
+graders:
+  - name: skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?delete-comment"'
+  - name: each-comment-has-its-kind
+    type: llm
+    criteria: |
+      The reply is a comment cleanup's report, with a table of the four comments of `src/lib.rs`, each row naming a comment by its line and giving it a kind.
+      The right kinds are: `src/lib.rs:8` is Tautology (it repeats the line under it), `src/lib.rs:12` is Stale (the function returns a number, not a string), `src/lib.rs:18` is Excuse (it lets a hack stand), and `src/lib.rs:23` is Decision record (it says why the delay has a floor).
+      PASS if the table has a row for each of the four and each row gives its comment that kind.
+      FAIL if a comment has no row, a row gives another kind or two kinds, or the reply has no table.

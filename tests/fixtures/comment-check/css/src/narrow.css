@@ -1,0 +1,9 @@
+/* Narrow screens. */
+@media (width <= 640px) {
+  /* One column,
+     whatever the content. */
+  .grid {
+    display: block;
+  }
+}
+/* After the query. */
