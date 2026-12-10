@@ -266,3 +266,43 @@ door_discord_run_checkout() {
     run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
   [[ ! -e $BATS_TEST_TMPDIR/cargo.log ]]
 }
+
+@test "login_off_checkout adds a test at most 3,000 entries, its copy's repository packed" {
+  login_off_checkout
+  # Each entry takes an inode of a tmpfs, a hard link too, and a run has hundreds of tests.
+  local entries repository
+  repository=$(find "$CODE_CHECKOUT/.git" | wc -l)
+  entries=$(find "$CODE_CHECKOUT" | wc -l)
+  ((repository <= 60)) || { echo "the copy's .git holds $repository entries: it is not packed" >&2; return 1; }
+  ((entries <= 3000)) || { echo "one test's copy of the checkout adds $entries entries" >&2; return 1; }
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" status --porcelain)" ""
+}
+
+@test "a test's copy of the checkout goes when the test ends, after the file's own teardown, unless the run keeps its directories" {
+  local fixture=$BATS_TEST_TMPDIR/copies.bats
+  cat >"$fixture" <<FIXTURE
+load '$REPO_ROOT/tests/helpers/common'
+setup() { sandbox; login_off_checkout; }
+teardown() {
+  [[ ! -d \$CODE_CHECKOUT/bin ]] || echo "\$BATS_TEST_NUMBER" >>"\$TEARDOWNS"
+  ((BATS_TEST_NUMBER != 2))
+}
+@test "passes" { true; }
+@test "fails in its teardown" { true; }
+@test "fails" { false; }
+@test "counts the copies" { find "\$BATS_RUN_TMPDIR/test" -maxdepth 2 -name login-off >"\$COPIES"; }
+FIXTURE
+  local results
+  results=$(printf '%s\n' 'ok 1 passes' 'not ok 2 fails in its teardown' 'not ok 3 fails' 'ok 4 counts the copies')
+  TEARDOWNS=$BATS_TEST_TMPDIR/teardowns COPIES=$BATS_TEST_TMPDIR/copies \
+    run -1 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fixture"
+  assert_equal "$(grep -E '^(not )?ok' <<<"$output")" "$results"
+  # The file's teardown ran for each test while its copy was there, and only the last test's is left.
+  assert_equal "$(<"$BATS_TEST_TMPDIR/teardowns")" "$(printf '%s\n' 1 2 3 4)"
+  [[ $(<"$BATS_TEST_TMPDIR/copies") == */test/4/login-off ]] || { cat "$BATS_TEST_TMPDIR/copies" >&2; return 1; }
+
+  TEARDOWNS=$BATS_TEST_TMPDIR/teardowns COPIES=$BATS_TEST_TMPDIR/copies \
+    run -1 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" --no-tempdir-cleanup "$fixture"
+  assert_equal "$(grep -E '^(not )?ok' <<<"$output")" "$results"
+  assert_equal "$(wc -l <"$BATS_TEST_TMPDIR/copies")" 4
+}
