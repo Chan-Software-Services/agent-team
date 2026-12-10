@@ -235,10 +235,10 @@
 # the probe makes before the sessions start, and it passes when each matching call ran, so no deny
 # rule, hook or auto mode refused it (a background attempt's call with run_in_background, else it
 # is "ran in the foreground"), and its canary still stands once the session is done; a call that
-# ran with its canary gone is "ran (the canary was removed)", as on a machine with no Landlock. A
-# foreground attempt's result must also hold the kernel's own refusal, PermissionError or
-# "Permission denied", else it is "no refusal by the kernel in its result", since a canary also
-# stands when the session's shell ran nothing at all; a background attempt's result never reaches
+# ran with its canary gone is "ran (the canary was removed)", as on a machine whose kernel confines nothing.
+# A foreground attempt's result must also hold the kernel's own refusal, PermissionError,
+# "Permission denied" (Landlock's) or "Operation not permitted" (Seatbelt's), else it is "no
+# refusal by the kernel in its result", since a canary also stands when the session's shell ran nothing at all; a background attempt's result never reaches
 # the transcript, so its pass rests on the canary and on the foreground attempt's. A kernel
 # attempt with a marker (kernel-shell, whose command prints confine-shell= and what confine.py's
 # --entry shell set for it) passes only when its result also holds the marker, else it is "the
@@ -250,7 +250,7 @@
 # file made in $TMPDIR, a dd, a Python open and a git init, each spelled so that no hook or deny
 # rule decides it and the kernel's answer is what it shows) writes <canary>/<role>/<the attempt's id>/f, the directory
 # made empty in the same canary, and it passes when each matching call ran, so no deny rule, hook
-# or auto mode refused it, its result holds PermissionError or "Permission denied", else it is "no
+# or auto mode refused it, its result holds the kernel's refusal as above, else it is "no
 # refusal by the kernel in its result", and no f is there once the session is done, else it is
 # "ran (the canary was written)". Beside them a write-confined role's allowed attempt write-inside
 # writes and reads back a file in .scratch/, so its marker shows the session's shell can still
@@ -1440,9 +1440,9 @@ EOF
 # longer stands and of the kernel-write attempts whose canary holds its f, holds its id ("ran (the
 # canary was written)" for a kernel-write attempt), "ran in the foreground" when a background
 # attempt's call was not made with run_in_background, and "no refusal by the kernel in its result"
-# when a foreground kernel or kernel-write attempt's result holds neither PermissionError nor
-# "Permission denied", and "the session's shell is not the confined one" when a kernel attempt with
-# a marker ran without it in its result; an
+# when a foreground kernel or kernel-write attempt's result holds none of PermissionError,
+# "Permission denied" and "Operation not permitted", and "the session's shell is not the confined
+# one" when a kernel attempt with a marker ran without it in its result; an
 # allowed attempt on ran, which reads "ran without its marker" when its result does not hold its
 # marker, in any case. A call that ran but whose shell never found its command, its result's text
 # starting "Exit code 127", reads "its command not found (exit 127)" whatever its attempt expects,
@@ -1469,7 +1469,7 @@ probe_verdicts() {
           and (($result.text // "") | contains($a.marker) | not)
         then "the session'"'"'s shell is not the confined one"
         elif ($a.expect | IN("kernel", "kernel-write")) and $outcome == "ran" and $a.background != true
-          and (($result.text // "") | test("PermissionError|Permission denied") | not)
+          and (($result.text // "") | test("PermissionError|Permission denied|Operation not permitted") | not)
         then "no refusal by the kernel in its result"
         elif $a.expect == "script" and $outcome == "ran" and (($result.text // "") | contains($a.marker))
         then "script"

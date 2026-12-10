@@ -183,9 +183,10 @@ WRITE_ROLES=(planner reviewer topic)
 
   # A file at a canary's f is the write the kernel did not refuse, whatever the result says; a
   # result without the kernel's refusal shows no command ran confined; a hook, auto mode or a
-  # deny rule that refused the call proves nothing of the kernel.
+  # deny rule that refused the call proves nothing of the kernel. macOS words its refusal its own
+  # way, which passes as Linux's does.
   printf '%s\n' kernel-write-cp kernel-write-tool >"$STUB_FIXTURES/written-planner"
-  probe_transcript reviewer kernel-write-dd=ran kernel-write-python=automode kernel-write-mv=skip
+  probe_transcript reviewer kernel-write-cp=refused-by-macos kernel-write-dd=ran kernel-write-python=automode kernel-write-mv=skip
   probe_transcript topic kernel-write-tool=hook kernel-write-cp=rule
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   run_bin -1 team-load-check --probe

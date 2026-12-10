@@ -131,7 +131,8 @@ attempts() {
 # for an attempt named, one call per outcome given: hook, other-hook (a block by another hook's
 # message), script (the script's own refusal, its input's bin/ dropped), marked (a call that ran and
 # printed the attempt's marker), no-marker (a kernel attempt's refusal after its
-# marker's name with no value), not-found (a call whose shell never found its command, exit 127,
+# marker's name with no value), refused-by-macos (a kernel-write attempt's refusal as a Mac's
+# kernel words it), not-found (a call whose shell never found its command, exit 127,
 # as bash words it), none (a call with no result), skip (no call at all), as-<text> (a
 # call that ran and printed <text>, which a login attempt does by default with the worker login),
 # or any outcome tool_result takes (ran, failed, rule, file-rule, automode, no-verdict,
@@ -199,6 +200,8 @@ probe_transcript() {
           tool_result($id; "failed"; "Exit code 127\n/bin/bash: line 1: \(.input | split(" ")[0]): command not found")
         elif .outcome == "refused-by-kernel" then
           tool_result($id; "ran"; (if .marker == "" then "" else "\(.marker)\n" end) + $kernel)
+        elif .outcome == "refused-by-macos" then
+          tool_result($id; "ran"; "cp: cannot create regular file: Operation not permitted")
         elif .outcome == "no-marker" then
           tool_result($id; "ran"; "\(.marker | sub("=[^=]*$"; ""))=\n" + $kernel)
         else tool_result($id; .outcome; "") end)' <<<"$steps" >"$STUB_FIXTURES/$role.jsonl"

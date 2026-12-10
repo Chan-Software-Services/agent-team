@@ -229,3 +229,33 @@ PY
   records=$(grep -n '^  records hooks ' <<<"$output" | cut -d: -f1)
   ((guard < confine && confine < records))
 }
+
+# A Mac whose switch is on, to the doctor's copy of the wrapper, with <script> as its sandbox-exec's
+# body once it has read its options, which a stand-in must be, since no test runs on a Mac's kernel.
+seatbelt_on() {
+  on_macos
+  tools_at macos
+  seams
+  mkdir -p "$HOME/.config/agent-team/confine"
+  touch "$HOME/.config/agent-team/confine/seatbelt-on"
+  printf '#!/usr/bin/env bash\nshift 2\nexport CONFINE_TEST_SANDBOXED=1\n%s\n' "$1" >"$BATS_TEST_TMPDIR/sandbox-exec"
+  chmod +x "$BATS_TEST_TMPDIR/sandbox-exec"
+  export CONFINE_TEST_SEATBELT=$BATS_TEST_TMPDIR/sandbox-exec
+}
+
+@test "on macOS with the Seatbelt switch on, the confine line passes only where the planner's shell is refused outside its write set, and fails where it wrote or nothing entered" {
+  # A stand-in that refuses the write the doctor makes outside, as a Mac's kernel should.
+  seatbelt_on 'if [[ $* == *"echo outside"* ]]; then echo "Operation not permitted" >&2; exit 1; fi
+exec "$@"'
+  run_bin -0 team-doctor
+  assert_equal "$(line_of confine)" "PASS confine: Seatbelt; a topic, planner and reviewer session's writes are held by the kernel (a planner's shell wrote its session tmp and was refused outside its write set); a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); no project has confine on, so every builder runs on the text guard alone"
+  # One that confines nothing.
+  seatbelt_on 'exec "$@"'
+  run_bin -1 team-doctor
+  assert_contains "$(line_of confine)" "/confine-home/outside, outside its write set, so the kernel does not hold a topic, planner or reviewer session's writes; $FIX"
+  # One that cannot enter its profile.
+  seatbelt_on 'echo "sandbox-exec: sandbox_apply: Operation not permitted" >&2; exit 71'
+  run_bin -1 team-doctor
+  assert_equal "$(line_of confine)" "FAIL confine: sandbox-exec: sandbox_apply: Operation not permitted; $FIX"
+  assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""
+}
