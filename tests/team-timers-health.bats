@@ -762,11 +762,12 @@ alert: checkpoint: the post to #coordinator failed (Discord failed POST channels
   assert_equal "$(open_alerts)" ""
 }
 
-@test "an alert a run could not judge, the session list unreadable, is posted by the first run whose list reads" {
+@test "an alert a run teamd did not start could not judge, the session list unreadable, is posted by the first run whose list reads" {
   local ledger=$TEAM_HOME/ledger.jsonl count
   printf '%s\n' "not json" >>"$ledger"
   count=$(wc -l <"$ledger")
-  # teamd names who calls team notice judge from the session list, which cannot be read.
+  # A run teamd did not start: teamd places who calls team notice judge by the session list, which
+  # cannot be read.
   stub_reply claude "claude: cannot reach the daemon" 1
   run_bin -1 team-timers run
   assert_equal "$(alerts_shown)" ""
@@ -782,6 +783,75 @@ alert: checkpoint: the post to #coordinator failed (Discord failed POST channels
   jq -e --arg text "ledger.jsonl on home-pc holds 1 line no reader can parse (line $count), so every reader skips it: team-log --check names it." \
     '.content == $text' <<<"$(alerts_shown)"
   assert_equal "$(alert_lines | tail -n 1)" "alert: ledger: posted to #coordinator (message $(alerts_shown | jq -r .id))"
+}
+
+# One heartbeat of teamd's own: a teamd that finds the record's last run over five minutes old starts
+# team-timers run at once, as its child. Returns when that run has ended.
+teamd_heartbeat() {
+  local tick ended
+  teamd_test_stop
+  [[ ! -e $record ]] || date_record '.last_run.start = ago(6)'
+  ended=$(heartbeats_ended)
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  for ((tick = 0; tick < 600; tick++)); do
+    (($(heartbeats_ended) == ended)) || return 0
+    pause 0.1
+  done
+  echo "teamd's heartbeat did not end in a minute" >&2
+  return 1
+}
+
+# How many heartbeats the test's teamds have logged the end of.
+heartbeats_ended() {
+  cat "$state"/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
+}
+
+@test "teamd's own heartbeat has its alert posted while the session list cannot be read, the alert about that list included" {
+  touch "$state/heartbeat-enabled"
+  stub_reply claude "cannot reach the daemon" 1
+  export TEAM_TIMERS_HEALTH_STEP_RUNS=2
+  teamd_heartbeat
+  assert_equal "$(alerts_shown)" ""
+  teamd_heartbeat
+  assert_equal "$(alert_lines | grep 'cannot judge' || true)" ""
+  assert_contains "$(alerts_shown | jq -r .content)" \
+    "The heartbeat's coordinator step has failed 2 runs in a row on home-pc"
+  assert_contains "$(open_alerts)" "step-coordinator "
+
+  # The same run started by anyone else is no heartbeat of teamd's: its caller has no name while the
+  # list cannot be read, so nothing is judged.
+  teamd_test_stop
+  run_bin team-timers run
+  assert_contains "$(alert_lines | tail -n 1)" "alert: cannot judge the alerts: claude agents --json failed"
+
+  stub_reply claude "$COORDINATOR"
+  teamd_heartbeat
+  assert_equal "$(open_alerts)" ""
+}
+
+@test "a process under teamd's heartbeat that has left its kernel session, as every Claude session does, is not taken for the heartbeat" {
+  touch "$state/heartbeat-enabled"
+  stub_reply claude "cannot reach the daemon" 1
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  export CODE_CHECKOUT JUDGED=$BATS_TEST_TMPDIR/judged
+  mkdir "$JUDGED"
+  echo '[]' >"$JUDGED/problems.json"
+  rm "$CODE_CHECKOUT/bin/team-timers"
+  cat >"$CODE_CHECKOUT/bin/team-timers" <<'SH'
+#!/usr/bin/env bash
+judge=("$(dirname "$0")/team" notice judge --source tmp --problems "$JUDGED/problems.json")
+"${judge[@]}" >"$JUDGED/inside" 2>&1
+echo "exit $?" >>"$JUDGED/inside"
+setsid -w "${judge[@]}" >"$JUDGED/left" 2>&1
+echo "exit $?" >>"$JUDGED/left"
+SH
+  chmod +x "$CODE_CHECKOUT/bin/team-timers"
+  teamd_heartbeat
+  assert_equal "$(tail -n 1 "$JUDGED/inside")" "exit 0"
+  assert_contains "$(<"$JUDGED/left")" "claude agents --json failed"
+  assert_equal "$(tail -n 1 "$JUDGED/left")" "exit 75"
 }
 
 @test "a step failing 12 runs in a row posts its alert once, 11 runs post nothing, and its first good run resolves it" {

@@ -151,6 +151,7 @@ pub struct Shared {
     pub jobs: mpsc::Sender<Job>,
     pub snapshot: watch::Receiver<Arc<Snapshot>>,
     pub schedule: watch::Receiver<ScheduleStatus>,
+    pub beating: watch::Receiver<Option<u32>>,
     pub activity: Activity,
     pub lease: LeaseService,
     pub observe: Observe,
@@ -474,7 +475,7 @@ async fn answer(
             json(&detached(shared, |shared| owes::renew(shared, request)).await?)
         }
         Target::NoticeJudge => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
+            let sender = post_sender::judge(shared, caller.pid).await?;
             asks::worker_refusal(&sender, "judges no notice")?;
             authorize(&sender, Verb::NoticeJudge)?;
             let request = read(request.into_body()).await?;

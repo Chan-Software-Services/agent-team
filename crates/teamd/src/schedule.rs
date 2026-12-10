@@ -159,6 +159,11 @@ impl Scheduler {
         }
     }
 
+    #[must_use]
+    pub fn beating(&self) -> Option<u32> {
+        self.running.as_ref().map(|running| running.child.id())
+    }
+
     fn to_mark(&self, now: Timestamp) -> Duration {
         Duration::try_from(now.duration_until(self.next_mark)).unwrap_or_default()
     }

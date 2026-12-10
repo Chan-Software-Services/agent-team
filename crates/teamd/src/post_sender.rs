@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use rustix::process::{Pid, getsid};
 use team_core::reports::intake::caller;
 use team_core::sessions::Listed;
 use team_harness::listing::SessionListing;
@@ -56,6 +57,34 @@ pub async fn sender(shared: &Shared, pid: Option<u32>) -> Result<Principal, Erro
         },
         None => Principal::DanielAtCommandLine,
     })
+}
+
+pub async fn judge(shared: &Shared, pid: Option<u32>) -> Result<Principal, Error> {
+    match pid {
+        Some(pid) if of_heartbeat(shared, pid).await => Ok(Principal::Engine),
+        _ => sender(shared, pid).await,
+    }
+}
+
+async fn of_heartbeat(shared: &Shared, pid: u32) -> bool {
+    let Some(run) = *shared.beating.borrow() else {
+        return false;
+    };
+    if !in_own_session(pid) {
+        return false;
+    }
+    let platform = Arc::clone(&shared.platform);
+    tokio::task::spawn_blocking(move || platform.ancestry(pid))
+        .await
+        .is_ok_and(|ancestry| ancestry.is_ok_and(|line| line.contains(&run)))
+}
+
+fn in_own_session(pid: u32) -> bool {
+    let session = i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .and_then(|pid| getsid(Some(pid)).ok());
+    session.is_some() && session == getsid(None).ok()
 }
 
 fn listings(listed: Vec<Listed>) -> Vec<SessionListing> {

@@ -23,7 +23,8 @@
 # answer and holds the home's instance lock is taken to be stopping, so the start waits at most 10
 # seconds for the lock (exit 75 when it is still held). It starts
 # setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
-# --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) --no-lease-watch (so the
+# --no-heartbeat unless TEAMD_TEST_HEARTBEAT is set (so a test's heartbeat-enabled runs no real
+# heartbeat the test did not ask for) --no-lease-watch (so the
 # service reads no origin and writes no probe.json the test did not ask for), --no-inbox unless
 # TEAMD_TEST_INBOX is set (so the inbox's rules run only when the test asks for the inbox, and
 # append nothing to a ledger the test did not ask for), and --code
@@ -91,8 +92,10 @@ teamd_test_start() {
       PATH=$teamd_test_path
       inbox=(--no-inbox)
       if [[ -n ${TEAMD_TEST_INBOX:-} ]]; then inbox=(); fi
-      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat --no-lease-watch \
-        "${inbox[@]}" ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
+      heartbeat=(--no-heartbeat)
+      if [[ -n ${TEAMD_TEST_HEARTBEAT:-} ]]; then heartbeat=(); fi
+      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-lease-watch \
+        "${heartbeat[@]}" "${inbox[@]}" ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
     ) </dev/null >>"$log" 2>&1 &
     service=$!
     for ((tick = 0; tick < 100; tick++)); do

@@ -153,6 +153,7 @@ async fn listen(
         Watchdog::unguarded(Arc::clone(&platform))
     };
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
+    let (beats, beating) = watch::channel(scheduler.as_ref().and_then(Scheduler::beating));
     let lease = LeaseService::new(
         real_ports(Arc::clone(&platform)),
         home.to_path_buf(),
@@ -168,6 +169,7 @@ async fn listen(
         jobs: jobs.clone(),
         snapshot,
         schedule,
+        beating,
         activity: Activity::new(Instant::now()),
         observe: session::observe_harness(),
         poll: tokio::sync::Mutex::new(Poll::new()),
@@ -246,6 +248,7 @@ async fn listen(
                         tokio::spawn(teamd::uptime::beat(Arc::clone(&shared)));
                     }
                 }
+                beats.send_replace(scheduler.as_ref().and_then(Scheduler::beating));
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
             }
             () = idle_until(idle_at) => {

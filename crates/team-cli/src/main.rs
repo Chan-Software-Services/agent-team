@@ -518,7 +518,7 @@ enum OweCommand {
 enum NoticeCommand {
     #[command(
         about = "Judge a source's standing problems: open, post, remind, edit and close its notices",
-        after_long_help = "Sends the notice_judge verb to teamd, which takes the source's standing problems from the file and opens, posts, reminds, edits and closes its notices by the source table.\nThe file is a JSON array of problems, each {key, since, text, detail}, or an object {problems, ends, close}: ends maps a key to the text its end post says, and close names the keys whose notices close with no end action first.\nA source is health, offline, login-refused, quota, github or tmp; teamd judges uptime, door and word itself.\nPrints teamd's answer as one JSON object: opened, closed, actions and the source's notices."
+        after_long_help = "Sends the notice_judge verb to teamd, which takes the source's standing problems from the file and opens, posts, reminds, edits and closes its notices by the source table.\nThe file is a JSON array of problems, each {key, since, text, detail}, or an object {problems, ends, close}: ends maps a key to the text its end post says, and close names the keys whose notices close with no end action first.\nA source is health, offline, login-refused, quota, github or tmp; teamd judges uptime, door and word itself.\nRefused to a worker's session: teamd knows the team-timers run it started itself by its process, with no session list read, and places any other caller by claude agents --json, refusing every one while that cannot be read.\nPrints teamd's answer as one JSON object: opened, closed, actions and the source's notices."
     )]
     Judge {
         #[arg(long, value_name = "SOURCE", help = "The notices' source")]

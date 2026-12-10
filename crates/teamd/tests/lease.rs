@@ -364,6 +364,7 @@ fn serve(
             jobs,
             snapshot,
             schedule,
+            beating: watch::channel(None).1,
             activity: Activity::new(tokio::time::Instant::now()),
             lease,
             observe: Arc::new(|| Ok(Vec::new())),

@@ -224,6 +224,7 @@ fn serve(
             jobs,
             snapshot,
             schedule,
+            beating: watch::channel(None).1,
             activity: Activity::new(tokio::time::Instant::now()),
             lease: LeaseService::new(ports, home.to_path_buf(), home.to_path_buf()),
             observe: Arc::new(|| Ok(Vec::new())),
