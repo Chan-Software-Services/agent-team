@@ -317,7 +317,7 @@ Each `teamd ledger` command exits by its error's class: 1 for a refused event, 7
 A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
-An effect is retried only through its claim, under its idempotency key, so a retry is the same effect.
+An effect that is no step of an action is retried only through its claim, under its idempotency key, so a retry is the same effect; an action's step is retried as [The engine's handlers](#the-engines-handlers) says.
 A ledger append that carries a key is exactly once by it: `teamd` answers a key it has already appended with `already`, appending nothing, but the key index is rebuilt at a start from `report_id` alone, so only a report's key holds across a restart, any other key lasting one run of `teamd`; bash's appends send no key, and a door post's key is a fresh id for each call, so each action step 5c moves into the engine carries a key its ledger line records.
 A worker's report is appended under its report's id as the key, and each event it gives carries that id in its own optional field, `report_id`, which `teamd` alone writes and its key index reads, so a report is logged once whatever restart comes between; a `done` line's `report` stays its text.
 Each event of a report also carries `report_kind` and `report_session`, and a verdict's `done` its `review` and `target`, all `teamd`'s alone, so the ledger is the report's whole record: a report sent again under an id the ledger holds is answered from those lines and appends nothing.
@@ -350,11 +350,17 @@ A step's retry is a new attempt under a new key, after a wait, up to the bound i
 An attempt whose effect may have happened is settled by its check first, so a retry never doubles it.
 
 **Waits.**
-A wait is recorded state: `action-waiting` names what it waits on, a condition of the read model or an outside reading through a port, when it is next checked and its deadline, and `action-waited` says whether it was met or timed out.
-The runtime arms one timer, for the earliest next check of every open wait, from the read model.
-A restart arms it again from the ledger, and a next check already past is due at once.
+A wait is recorded state: `action-waiting` names what it waits on, a condition of the read model or an outside reading through a port, when it is next checked and its deadline.
+One `action-waited` line ends every wait and says how it ended: met, timed out, refused or failed.
+No action ends from an open wait.
 An outside reading that changes what the action waits on is appended as its event (`ci`, `merged`) before anything acts on it.
 A check that finds nothing new appends nothing, and the next check is computed from the wait's period.
+
+**What wakes an open action.**
+Every open action has, in the read model alone, a next instant or an awaited line that wakes the dispatch, whether it is at a wait, a standing claim or a retry.
+A check that cannot answer, as when its port is down, is neither a pass nor a failure, and it is asked again at its next instant, with no restart.
+The runtime arms one timer, for the earliest next instant of every open action, from the read model.
+A restart arms it again from the ledger, and an instant already past is due at once.
 
 **Effects outlive the request.**
 A verb appends what it was asked (a word, a request) and answers.
@@ -367,28 +373,31 @@ A check is one of three:
 
 - `Verify`, a read through a port that says whether the effect happened, as for a push, a merge, a launch or a stack.
 - `Resend`, for an effect whose repeat is harmless, as a notice to a session is.
-- `Ask`, for an effect no port can verify, as a post in a door: it opens an attention item saying the effect was interrupted and may have happened, and holds the action until the item is answered.
+- `Ask`, for an effect no port can verify, as a post in a door: it opens an attention item saying the effect was interrupted and may have happened, and holds the action until the item is answered, which settles the claim.
 
 One function of `team-core`, `effects::run`, owns the order claim, act, settle for every effect, and answers "acted but not settled" in one way: the claim stands and the reconciler settles it.
 The writer checks a claim under its one lock and refuses one over a standing claim, so the reconciler settles an interrupted claim first, and a resend is then the next attempt.
-The reconciler runs at a start and when `teamd` serves a lease take.
+The reconciler runs at a start, when `teamd` serves a lease take, and at the next instant of a claim that stands with no act running.
 For each open action it settles a standing claim by its kind's check, arms a recorded wait again, and hands an action that is between steps to its handler for the next one.
 
 **Who acts.**
-A handler's row names its mode, `act` or `propose`.
-Three handlers propose, since their mistakes cannot be undone: the merge, the close's deletion of branches and worktrees, and a launch's admission.
+A handler's row names its mode, `act` or `confirm`.
+Three handlers are in `confirm`, since their mistakes cannot be undone: the merge, the close's deletion of branches and worktrees, and a launch's admission.
 Every other handler acts from its first day, held by its tests on the fakes and undone by reverting its PR (T767 Q1).
-A proposing handler's first step is a wait on an attention item that names the action, its target and its steps.
+In `confirm`, an action's first step is its confirmation, a wait on an attention item that names the action, its target and its steps.
 The coordinator confirms it or refuses it with a reason, and once it is confirmed the engine runs the whole action.
-The bash the handler replaces stays in the tree, run by nobody but as the way back, until 20 proposals in a row were confirmed unchanged and their actions ended `done`.
-A refusal, or an action that ended `failed` for a fault of the engine's, starts the count again.
+The bash the handler replaces stays in the tree, run by nobody but as the way back, until 20 actions in a row were confirmed and ended `done`.
+A refusal starts the count again, and so does a confirmed action that does not end `done`, whoever was at fault.
 The count is derived from the ledger, and at 20 the engine opens an attention item.
 A second PR then changes the handler's row to `act` and deletes the bash, so no handler changes its own mode.
 
 **Tests.**
 A handler's decisions are pure functions of a read model and a time, tested from event fixtures.
 The runtime is tested against the ports' fakes with a clock the test moves: a scenario appends lines, runs the dispatch until nothing is due, moves the clock, runs it again, and asserts the ledger's lines and each port's calls.
-Every effect step is also tested stopped at each of three points (after the claim, after the act, before the settle) and restarted through replay and the reconciler, which must end with the effect done exactly once or with an attention item.
+Every effect step is also tested stopped at each of three points (after its claim and before its act, after its act and before its settle, after its settle and before the next step's first line) and restarted through replay and the reconciler, which must end with the effect done exactly once or with an attention item.
+A wait step is tested stopped after its `action-waited` line and before the next step's first line, and restarted the same way, which must start the next step.
+Step 5c's tests also show that nothing open needs a restart: a merge is claimed, its act succeeds, the append of its settle is refused once and the test moves the clock, and the claim is checked and settled `done` and the next step starts.
+The same holds when the Vcs fake is unavailable at a start and then back.
 
 ## The engine and its processes
 
@@ -759,7 +768,7 @@ There is one append path during the port: from step 2 bash's `ledger_append` cal
 The jq lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b.
 
 Each step deletes the bash it replaces in the same step, so no part has two paths for good.
-Three engine handlers propose before they act ([The engine's handlers](#the-engines-handlers)); the rest act from the day they land.
+Three engine handlers wait for a confirmation before they act ([The engine's handlers](#the-engines-handlers)); the rest act from the day they land.
 No new feature goes into a bash file the next step replaces.
 The retro judges each step by the measures taken before step 1 (H1 rules).
 
@@ -1502,7 +1511,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T764 Q6 | A playbook is `playbook.toml` beside `playbook.md`, not one Markdown file with a front matter | - | [After the core](#after-the-core) |
 | T764 Q7 | A playbook's data file is a guarded path, and its prose merges on the default word | - | [After the core](#after-the-core) |
 | T764 Q8 | Conventioner's release is the first playbook, then a production backfill and a dependency update, then onboarding a project; the retro, the digest, a lease move and worker recovery stay as they are | - | [After the core](#after-the-core) |
-| T767 Q1 | Only the handlers whose mistakes cannot be undone propose before they act (the merge, the close's deletion of branches and worktrees, a launch's admission), until a count of clean runs; the rest act from the day they land | H1 rules' 'acts alone after a clean week' | [The engine's handlers](#the-engines-handlers) |
+| T767 Q1 | Only the handlers whose mistakes cannot be undone wait for a confirmation before they act (the merge, the close's deletion of branches and worktrees, a launch's admission), until a count of clean runs; the rest act from the day they land | H1 rules' 'acts alone after a clean week' | [The engine's handlers](#the-engines-handlers) |
 | T767 Q2 | A research task names where each rule of the shell-reading guards lives after step 8 (the kernel, a removed capability, a typed verb `teamd` checks or a broker on structured input), with T657's injection corpus as its test data; its verbs are 5c's and 5d's to build | - | [The order of work](#the-order-of-work) |
 | T767 Q3 | A judgment or a conversation session writes only named text roots of the team home, and reaches everything else through its role's verbs | - | [Authority](#authority) |
 | T767 Q4 | A ticket's identity includes its text: each ticket file is hashed at the plan's approval, and the engine opens an attention item for a done ticket whose file changed, never undoing it by itself | - | [The order of work](#the-order-of-work) |
