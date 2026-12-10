@@ -263,6 +263,10 @@ os.execvp(sys.argv[1], sys.argv[1:])' bash -c '"$1" run --detach >"$2" 2>&1; tou
   [[ $(record .outcome) == passed ]]
   [[ $(cat "$SEEN/int") == 130 && $(cat "$SEEN/pipe") == 141 ]]
   nothing_left
+  # The next step files it.
+  night_ends 2026-11-15
+  run_bin -0 lib/nightly-suite step
+  [[ $output == "nightly-suite: filed the night of 2026-11-15: passed" && $(record .filed) == true ]]
 }
 
 @test "the suite's TMPDIR is /tmp/n. and four characters, short enough for a test's teamd socket on macOS" {
@@ -298,4 +302,201 @@ os.execvp(sys.argv[1], sys.argv[1:])' bash -c '"$1" run --detach >"$2" 2>&1; tou
   mv "$RECORD.new" "$RECORD"
   run_bin -0 lib/nightly-suite status
   [[ ${lines[0]} == "2026-11-15: no end recorded, and no run holds the lock" ]]
+}
+
+# One step at <UTC time>.
+step_at() {
+  TEAM_NIGHTLY_SUITE_NOW=$1 run_bin -0 lib/nightly-suite step
+}
+
+# Wait up to 30 seconds for the run of <night> to record its end and let go of the lock.
+night_ends() {
+  local i
+  for ((i = 0; i < 300; i++)); do
+    if [[ -e $NIGHTS/$1.json && $(jq -r .outcome "$NIGHTS/$1.json") != null ]] &&
+      flock -n "$NIGHTS/lock" true; then
+      return 0
+    fi
+    pause 0.1
+  done
+  echo "no end of $1 within 30 s"
+  cat "$NIGHTS"/*.log 2>/dev/null
+  return 1
+}
+
+@test "step starts the night's run from 01:00 to 03:59 of the local time, once for that date" {
+  stand_in true
+  # Eight hours behind UTC, so the local date changes at 08:00 UTC.
+  local -x TZ=PST8
+  local at
+  # 23:59 on the 15th, then 00:00, 00:59, 04:00 and 12:00 on the 16th.
+  for at in 07:59:00 08:00:00 08:59:59 12:00:00 20:00:00; do
+    step_at "2026-11-16T${at}Z"
+    [[ -z $output ]]
+  done
+  [[ ! -e $NIGHTS/2026-11-15.json && ! -e $NIGHTS/2026-11-16.json ]]
+  step_at 2026-11-16T09:00:00Z
+  [[ $output == "nightly-suite: the run started; its output goes to $NIGHTS/2026-11-16.log" ]]
+  night_ends 2026-11-16
+  step_at 2026-11-16T09:05:00Z
+  [[ $output != *"the run started"* ]]
+  # 03:59 on the 17th.
+  step_at 2026-11-17T11:59:00Z
+  [[ $output == *"the run started; its output goes to $NIGHTS/2026-11-17.log"* ]]
+  night_ends 2026-11-17
+  [[ $(wc -l <"$SEEN/pids") == 2 ]]
+}
+
+# Kill the run start_run started, so that it writes no end, then end the suite it left behind.
+run_dies() {
+  local scratch
+  kill -KILL "$RUN"
+  wait "$RUN" || true
+  scratch=$(cat "$SEEN/tmpdir")
+  [[ $scratch == /tmp/n.???? ]]
+  kill -KILL -- "-$(tr -d ' ' <"$scratch/group")"
+  rm -rf "${scratch:?}"
+}
+
+@test "step starts none while a run goes, writes a dead run down as died, and gives that date no second run" {
+  stand_in "$HANGS"
+  export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T01:00:00Z
+  start_run
+  # In the next date's hours, while the run goes.
+  step_at 2026-11-16T01:00:00Z
+  [[ -z $output && ! -e $NIGHTS/2026-11-16.json && $(record .outcome) == null ]]
+  run_dies
+  step_at 2026-11-15T01:05:00Z
+  [[ ${lines[0]} == "nightly-suite: 2026-11-15: died" ]]
+  [[ $output != *"the run started"* ]]
+  [[ $(record '[.outcome, .ended_at, .reason] | join("; ")') == \
+    "died; 2026-11-15T01:05:00Z; the run ended without writing its end" ]]
+  [[ $(stat -c %a "$RECORD") == 600 ]]
+}
+
+# The checkout step runs from for the item tests, whose origin names a GitHub repository, at noon,
+# when no step starts a run.
+filing() {
+  code_checkout
+  git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/example/agent-team.git
+  HEAD_SHA=0123456789abcdef0123456789abcdef01234567
+  COMMIT=https://github.com/example/agent-team/commit/$HEAD_SHA
+  mkdir -p "$NIGHTS"
+}
+
+# A night's record, ended with <outcome> and not yet filed; an empty <outcome> is a run with no
+# end: night <date> <outcome> [<reason>] [<failed file>...]
+night() {
+  jq -n --arg night "$1" --arg head "$HEAD_SHA" --arg outcome "$2" --arg reason "${3:-}" \
+    --arg log "$NIGHTS/$1.log" '
+    def or_null: if . == "" then null else . end;
+    {schema: "nightly-suite/1", night: $night, head: $head, started_at: "\($night)T01:00:00Z",
+     ended_at: (if $outcome == "" then null else "\($night)T02:00:00Z" end),
+     outcome: ($outcome | or_null), reason: ($reason | or_null), failed_files: $ARGS.positional,
+     log: $log, filed: false}' --args "${@:4}" >"$NIGHTS/$1.json"
+}
+
+# The coordinator's items, each without its id and what follows its where.
+items() {
+  "$CODE_CHECKOUT/bin/team-current" list | sed -E 's/^[0-9a-f]+ //; s/ \| review .*//'
+}
+
+# The item of a night <date> that ended as <what>.
+item() {
+  # shellcheck disable=SC2088 # the item says ~/ as it stands
+  echo "next - The MacBook's nightly suite $2 on 0123456: read ~/.local/state/agent-team/nightly-suite/$1.log and open a task | $COMMIT"
+}
+
+@test "step files a bad night as one item, due that day; the next bad night replaces it, passed closes it, stopped leaves it" {
+  filing
+  "$CODE_CHECKOUT/bin/team-current" add next - another thing --where https://example.com/thing --review
+  local other="next - another thing | https://example.com/thing"
+
+  night 2026-11-10 failed "tests/run bats exited 1" tests/a.bats tests/b.bats
+  run_bin -0 lib/nightly-suite step
+  [[ $output == "nightly-suite: filed the night of 2026-11-10: failed" ]]
+  assert_equal "$(items)" "$other
+$(item 2026-11-10 'failed: 2 files (a.bats, b.bats)')"
+  run_bin -0 team-current due
+  [[ $output == *"nightly suite failed: 2 files"*"review 2026-11-15"* && $output != *"another thing"* ]]
+  [[ $(jq -r .filed "$NIGHTS/2026-11-10.json") == true ]]
+  # Filed once.
+  run_bin -0 lib/nightly-suite step
+  [[ -z $output ]]
+
+  night 2026-11-11 not-run 'error: linker `cc` | not found'
+  run_bin -0 lib/nightly-suite step
+  assert_equal "$(items)" "$other
+$(item 2026-11-11 'could not run: error: linker `cc` / not found')"
+
+  night 2026-11-12 timed-out "it ran past its limit of 18000 seconds"
+  run_bin -0 lib/nightly-suite step
+  assert_equal "$(items)" "$other
+$(item 2026-11-12 'timed out')"
+
+  # A run with no end and a free lock: this step writes it down as died, and files it.
+  night 2026-11-13 ""
+  run_bin -0 lib/nightly-suite step
+  assert_equal "$(items)" "$other
+$(item 2026-11-13 died)"
+
+  night 2026-11-14 stopped "team-heavy stop ended it"
+  run_bin -0 lib/nightly-suite step
+  assert_equal "$(items)" "$other
+$(item 2026-11-13 died)"
+  [[ $(jq -r .filed "$NIGHTS/2026-11-14.json") == true ]]
+
+  night 2026-11-15 passed
+  run_bin -0 lib/nightly-suite step
+  assert_equal "$(items)" "$other"
+  [[ $(jq -r .filed "$NIGHTS/2026-11-15.json") == true ]]
+}
+
+# The one item's list line up to and with its where, as team-current measures it.
+item_line() {
+  "$CODE_CHECKOUT/bin/team-current" list | sed -E 's/^[0-9a-f]+ /- /; s/ \| review .*//'
+}
+
+@test "the item names as many of 200 failed files as its 300 characters hold, and cuts a long reason" {
+  filing
+  local files=()
+  for i in {001..200}; do files+=("tests/a-rather-long-test-file-name-$i.bats"); done
+  night 2026-11-14 failed "tests/run bats exited 1" "${files[@]}"
+  run_bin -0 lib/nightly-suite step
+  [[ $(item_line) == *"nightly suite failed: 200 files (a-rather-long-test-file-name-001.bats and 199 more) on 0123456: read "* ]]
+  (($(item_line | jq -Rr length) <= 300))
+
+  night 2026-11-15 not-run "$(printf 'x%.0s' {1..400})"
+  run_bin -0 lib/nightly-suite step
+  [[ $(item_line) == *"nightly suite could not run: xxxxxxxxxx"*"... on 0123456: read "* ]]
+  (($(item_line | jq -Rr length) == 300))
+}
+
+@test "a step that stopped between the item and filed leaves one item after the next step" {
+  filing
+  night 2026-11-14 failed "tests/run bats exited 1" tests/a.bats
+  # A team-current that adds as the real one does and then fails, as a step killed right after it.
+  mv "$CODE_CHECKOUT/bin/team-current" "$CODE_CHECKOUT/bin/team-current.real"
+  # shellcheck disable=SC2016 # expanded by the stand-in
+  printf '#!/usr/bin/env bash\n"$(dirname "$0")/team-current.real" "$@" || exit\n[[ $1 != add ]]\n' \
+    >"$CODE_CHECKOUT/bin/team-current"
+  chmod +x "$CODE_CHECKOUT/bin/team-current"
+  run_bin -1 lib/nightly-suite step
+  mv "$CODE_CHECKOUT/bin/team-current.real" "$CODE_CHECKOUT/bin/team-current"
+  [[ $(items) == "$(item 2026-11-14 'failed: 1 file (a.bats)')" ]]
+  [[ $(jq -r .filed "$NIGHTS/2026-11-14.json") == false ]]
+
+  run_bin -0 lib/nightly-suite step
+  assert_equal "$(items)" "$(item 2026-11-14 'failed: 1 file (a.bats)')"
+  [[ $(jq -r .filed "$NIGHTS/2026-11-14.json") == true ]]
+}
+
+@test "only the newest ended night is filed, so an older one never replaces its item" {
+  filing
+  night 2026-11-13 failed "tests/run bats exited 1" tests/old.bats
+  night 2026-11-14 failed "tests/run bats exited 1" tests/new.bats
+  run_bin -0 lib/nightly-suite step
+  run_bin -0 lib/nightly-suite step
+  [[ -z $output ]]
+  assert_equal "$(items)" "$(item 2026-11-14 'failed: 1 file (new.bats)')"
 }

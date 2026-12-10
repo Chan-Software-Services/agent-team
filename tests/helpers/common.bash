@@ -308,7 +308,10 @@ sandbox() {
   # team-current's, team-sweep's, the nightly suite's, the compact hold's and team-digest's, the
   # last two in epoch seconds as compact-hold.sh and team-digest read them, and team-queue's day.
   # A test of the real clock unsets one; tests/repo.bats holds that every TEAM_*_NOW and
-  # TEAM_*_TODAY seam of bin/ is here.
+  # TEAM_*_TODAY seam of bin/ is here. The time zone is UTC, as CI's is, so that instant is
+  # noon on every machine: the heartbeat's suite step, which starts a run from 01:00 to 03:59
+  # local time, starts none from a test.
+  export TZ=UTC0
   export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
   export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T12:00:00Z
   export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15

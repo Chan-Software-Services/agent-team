@@ -3,6 +3,7 @@
 # record of how it went: CI runs the suite on Linux alone.
 #
 # Usage: nightly-suite run [--detach]
+#        nightly-suite step
 #        nightly-suite status [--json]
 #
 # run runs `tests/run bats` on the commit the code checkout is at, which is the code the machine
@@ -15,6 +16,16 @@
 # exits 0 for passed, 75 for not-run and 1 for the rest.
 # --detach starts the same run in a session of its own, which outlives its caller, its output in the
 # night's log, and returns at once.
+#
+# step is what the heartbeat calls every five minutes, and runs only where run does. In turn:
+#   - it writes down as died each night with no end while no run holds the lock;
+#   - from 01:00 to 03:59 of the local time it starts the night's run, as --detach does, unless
+#     that date has a record or a run holds the lock;
+#   - it files the newest night that has ended, if that one is not filed yet. It closes every item
+#     of the coordinator's list that starts "The MacBook's nightly suite", and after failed, not-run,
+#     timed-out or died adds one, so at most one stands: a `next` item, due that day, whose where is
+#     the commit's GitHub URL. A stopped night touches no item. A run files nothing itself: it may
+#     outlive the lease, and only the holder writes the records.
 #
 # status shows the latest night, or says that none is recorded; --json prints its record, or null.
 #
@@ -30,7 +41,7 @@
 #   reason        why, in a line; null until the run ends, and for passed
 #   failed_files  the files the suite named as failed, as tests/<file>.bats
 #   log           the log's path
-#   filed         false: the run files nothing to the queue
+#   filed         true once step has filed the night
 # The outcomes:
 #   passed     the suite exited 0
 #   failed     it exited with another status than 0 or 75
@@ -38,6 +49,7 @@
 #   timed-out  the run passed its limit
 #   stopped    this machine lost the lease or was fenced, heartbeat-enabled was removed (a hand-off
 #              removes it), `team-heavy stop` ended it, or the run got TERM, INT or HUP
+#   died       the run ended without writing its end; step writes this one
 #
 # Limits: 60 minutes' wait for room; 5 hours from its start, that wait included; every 30 seconds
 # it looks whether the team is still on this machine. To stop the suite it sends TERM to
@@ -45,13 +57,14 @@
 # of the suite's process group, and after a stop also every process that was under team-heavy; a
 # process that took a group of its own and whose parent had already exited is not found.
 #
-# Seams, for tests: TEAM_NIGHTLY_SUITE_NOW, a UTC time, stands for now in the record and the night
-# (the limit counts real time); TEAM_NIGHTLY_SUITE_LIMIT_SECONDS and
-# TEAM_NIGHTLY_SUITE_WATCH_SECONDS stand for the 5 hours and the 30 seconds.
+# Seams, for tests: TEAM_NIGHTLY_SUITE_NOW, a UTC time, stands for now in the record, the night,
+# step's hours and the day an item is due (the limit counts real time);
+# TEAM_NIGHTLY_SUITE_LIMIT_SECONDS and TEAM_NIGHTLY_SUITE_WATCH_SECONDS stand for the 5 hours and
+# the 30 seconds.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
 
-USAGE="usage: nightly-suite run [--detach] | nightly-suite status [--json]"
+USAGE="usage: nightly-suite run [--detach] | nightly-suite step | nightly-suite status [--json]"
 STATE=$HOME/.local/state/agent-team
 NIGHTS=$STATE/nightly-suite
 LOCK=$NIGHTS/lock
@@ -60,6 +73,8 @@ LIMIT_SECONDS=${TEAM_NIGHTLY_SUITE_LIMIT_SECONDS:-18000}
 WATCH_SECONDS=${TEAM_NIGHTLY_SUITE_WATCH_SECONDS:-30}
 KILL_SECONDS=60
 KEEP_NIGHTS=14
+# What the item of a bad night starts with, by which filing finds the one that stands.
+ITEM="The MacBook's nightly suite"
 
 # What team-heavy runs, in a process group of its own: note the group, build the clone's binaries
 # with the clone's own teamd_path, and become the suite. $1 is the scratch directory, $2 the log.
@@ -179,13 +194,18 @@ end_night() {
   esac
 }
 
+# The code checkout this script is in.
+code_dir() {
+  cd "$TEAM_LIB/../.." && pwd
+}
+
 run_night() {
   local checkout deadline look last outcome='' reason='' asked=0 rc=0
   deadline=$((EPOCHSECONDS + LIMIT_SECONDS))
   night=$(tonight)
   started=$(now)
   log=$NIGHTS/$night.log
-  checkout=$(cd "$TEAM_LIB/../.." && pwd)
+  checkout=$(code_dir)
   head=$(git -C "$checkout" rev-parse HEAD) || die "$checkout is no git checkout"
   : >"$log"
   remove_old_nights
@@ -253,6 +273,13 @@ run_night() {
   esac
 }
 
+# Only the Mac that holds the team runs a night or files one; makes the records' directory.
+holder_only() {
+  [[ $(team_os) == macos ]] || die "the nightly suite runs on macOS only"
+  lease_gate "the nightly suite"
+  mkdir -p "$NIGHTS"
+}
+
 run() {
   local detach=0
   case ${1:-} in
@@ -260,9 +287,7 @@ run() {
   --detach) detach=1 ;;
   *) usage_error "$USAGE" ;;
   esac
-  [[ $(team_os) == macos ]] || die "the nightly suite runs on macOS only"
-  lease_gate "the nightly suite"
-  mkdir -p "$NIGHTS"
+  holder_only
   if ((detach)); then
     ! lock_held || refuse_second
     log=$NIGHTS/$(tonight).log
@@ -274,6 +299,119 @@ run() {
   flock -n "$lock" || refuse_second
   # The run's children never get the lock: it is held for as long as this process lives.
   run_night {lock}>&-
+}
+
+# Change a night's record, replaced whole: edit_record <file> <jq filter> [<jq argument>...]
+edit_record() {
+  local tmp
+  tmp=$(team_mktemp "$NIGHTS/.record.XXXXXX")
+  jq "${@:3}" "$2" "$1" >"$tmp"
+  mv "$tmp" "$1"
+}
+
+# Write down as died each night with no end while no run holds the lock, which it holds while it
+# looks, so no run ends under it.
+mark_died() (
+  local file night
+  exec {lock}>>"$LOCK"
+  flock -n "$lock" || exit 0
+  for file in "$NIGHTS"/????-??-??.json; do
+    [[ -e $file ]] || continue
+    jq -e '.ended_at == null' "$file" >/dev/null || continue
+    edit_record "$file" '.ended_at = $now | .outcome = "died"
+      | .reason = "the run ended without writing its end"' --arg now "$(now)"
+    night=${file##*/}
+    echo "nightly-suite: ${night%.json}: died"
+  done
+)
+
+# Start tonight's run at a mark from 01:00 to 03:59 of the local time, unless that date has a
+# record or a run holds the lock.
+start_tonight() {
+  case $(date -d "$(now)" +%H) in
+  01 | 02 | 03) ;;
+  *) return 0 ;;
+  esac
+  [[ ! -e $NIGHTS/$(tonight).json ]] || return 0
+  ! lock_held || return 0
+  run --detach
+}
+
+# team-current, on the coordinator's list.
+coordinator_list() {
+  TEAM_HOME=$TEAM_HOME "$TEAM_LIB/../team-current" "$@" --list coordinator
+}
+
+close_items() {
+  local listed ids id
+  listed=$(coordinator_list list)
+  ids=$(sed -nE "s/^([0-9a-f]+) [a-z]+ [^ ]+ $ITEM.*/\1/p" <<<"$listed")
+  for id in $ids; do
+    coordinator_list 'done' "$id" >/dev/null
+  done
+}
+
+# The item's text for the night of <record>, whose line, up to and with its <where>, stays within
+# team-current's 300 characters: the failed files' names, or the reason, are cut to fit.
+item_text() {
+  local log
+  log=$(jq -r .log "$1")
+  [[ $log != "$HOME"/* ]] || log="~${log#"$HOME"}"
+  jq -r --arg item "$ITEM" --arg log "$log" --arg where "$2" '
+    " on \(.head[0:7]): read \($log) and open a task" as $end
+    | (300 - ("- next - \($item)  | \($where)\($end)" | length)) as $room
+    | def cut: if length <= $room then . else .[:$room - 3] + "..." end;
+      def why: (.reason // "") | gsub("[[:cntrl:]]"; " ") | gsub("[|]"; "/");
+      (.failed_files | map(ltrimstr("tests/"))) as $names
+    | ($names | length) as $n
+    | (if .outcome == "timed-out" then "timed out"
+       elif .outcome == "died" then "died"
+       elif .outcome == "not-run" then "could not run: \(why)" | cut
+       elif $n == 0 then "failed: \(why)" | cut
+       else "failed: \($n) file\(if $n == 1 then "" else "s" end)" as $count
+         | first(range($n; 0; -1) as $k
+             | (if $k < $n then " and \($n - $k) more" else "" end) as $more
+             | "\($count) (\($names[:$k] | join(", "))\($more))"
+             | select(length <= $room)) // $count
+       end) as $what
+    | "\($item) \($what)\($end)"' "$1"
+}
+
+# Add the item of a bad night, due today.
+add_item() {
+  local url where text
+  url=$(git -C "$(code_dir)" remote get-url origin)
+  url=${url%/} url=${url%.git}
+  [[ $url =~ [:/]([^/:]+/[^/:]+)$ ]] || die "cannot read a GitHub repository from the origin $url"
+  where=https://github.com/${BASH_REMATCH[1]}/commit/$(jq -r .head "$1")
+  text=$(item_text "$1" "$where")
+  coordinator_list add next - "$text" --where "$where" --review-by "$(date -u -d "$(now)" +%F)" >/dev/null
+}
+
+# File the newest night that has ended, once: close the item that stands, and after a bad night add
+# one. A stopped night touches no item. The record is marked last, so a filing that did not finish
+# is done again, and an older night never replaces a newer one's item.
+file_night() {
+  local file record='' night outcome
+  for file in "$NIGHTS"/????-??-??.json; do
+    if [[ -e $file ]] && jq -e '.ended_at != null' "$file" >/dev/null; then record=$file; fi
+  done
+  [[ -n $record ]] && jq -e '.filed == false' "$record" >/dev/null || return 0
+  night=$(jq -r .night "$record")
+  outcome=$(jq -r .outcome "$record")
+  if [[ $outcome != stopped ]]; then
+    close_items
+    [[ $outcome == passed ]] || add_item "$record"
+  fi
+  edit_record "$record" '.filed = true'
+  echo "nightly-suite: filed the night of $night: $outcome"
+}
+
+step() {
+  holder_only
+  mark_died
+  start_tonight
+  file_night
 }
 
 status() {
@@ -310,6 +448,10 @@ run)
   shift
   (($# <= 1)) || usage_error "$USAGE"
   run "$@"
+  ;;
+step)
+  (($# == 1)) || usage_error "$USAGE"
+  step
   ;;
 status)
   shift
