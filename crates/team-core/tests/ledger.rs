@@ -885,6 +885,7 @@ fn a_cut_that_failed_after_the_bytes_were_kept_is_made_once_by_the_next_run() {
     assert_eq!((cut.at, cut.lines), (14, 1));
     assert_eq!(home.text(), "{\"task\":\"T1\"}\n");
     assert_eq!(home.kept(), kept);
+    assert_eq!(home.cut().expect("the third run"), None);
 }
 
 #[test]

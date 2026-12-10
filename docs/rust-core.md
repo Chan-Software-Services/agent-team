@@ -302,7 +302,8 @@ One error type in `team-model` has four classes, each with its exit code (T648 g
 | Bug | The core broke its own rule | 70 | Stop, and a health problem is raised |
 
 A malformed command line stays exit 2, the command line's alone.
-Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line, which is a one-shot command's, or a running `teamd`'s whose ledger tore under it, until the next start cuts it.
+Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line.
+Only a one-shot command, or a running `teamd` whose ledger tore under it, meets that 70, since the next start of `teamd` cuts the line.
 A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 

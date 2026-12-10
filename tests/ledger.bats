@@ -1261,13 +1261,13 @@ sha256_of() {
   append_as team-thread '{"ts":"2026-10-22T01:00:00Z","task":"T7","event":"walk-message","message":"1562"}'
   assert_equal "$status" "0"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/whole.jsonl"
-  whole=$(wc -c <"$TEAM_HOME/ledger.jsonl")
+  whole=$(wc -c <"$TEAM_HOME/ledger.jsonl" | tr -d ' ')
   torn='{"ts":"2026-10-22T01:10:00Z","task":"T8","ev'
   printf %s "$torn" >>"$TEAM_HOME/ledger.jsonl"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/torn.jsonl"
   append_as team-thread "$event"
   assert_equal "$status" "1"
-  assert_equal "$output" "team-thread: the ledger's last line is torn at byte $((whole)): nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
+  assert_equal "$output" "team-thread: the ledger's last line is torn at byte $whole: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/torn.jsonl"
 
   teamd_test_stop
@@ -1275,7 +1275,7 @@ sha256_of() {
   assert_equal "$status" "0"
   head -n 1 "$TEAM_HOME/ledger.jsonl" | cmp - "$BATS_TEST_TMPDIR/whole.jsonl"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl" | tr -d ' ')" "2"
-  assert_equal "$(cat "$HOME/.local/state/agent-team/ledger-torn-$((whole))"-*)" "$torn"
+  assert_equal "$(cat "$HOME/.local/state/agent-team/ledger-torn-$whole-"*)" "$torn"
   run_bin -0 team-log --check
 }
 
