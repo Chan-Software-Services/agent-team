@@ -208,11 +208,22 @@ impl Home {
             serde_json::from_str(event).expect("an event");
         object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
         object.insert("prev".to_owned(), Value::from(chain::prev(text.as_bytes())));
+        self.write_line_outside(&Value::Object(object).to_string());
+    }
+
+    fn write_line_outside(&self, line: &str) {
         let mut file = fs::OpenOptions::new()
+            .create(true)
             .append(true)
             .open(self.ledger())
             .expect("the ledger opens");
-        writeln!(file, "{}", Value::Object(object)).expect("the outside line is written");
+        writeln!(file, "{line}").expect("the outside line is written");
+    }
+
+    fn rewrite_outside(&self, from: &str, to: &str) {
+        let text = self.text();
+        assert_eq!(text.matches(from).count(), 1, "{text}");
+        fs::write(self.ledger(), text.replace(from, to)).expect("the rewritten ledger");
     }
 
     fn log(&self) -> String {
@@ -547,6 +558,40 @@ fn an_outside_append_between_two_service_appends_is_replayed_first() {
         log.contains("the ledger changed outside teamd: replayed 2 lines"),
         "{log}"
     );
+}
+
+#[test]
+fn a_rewritten_line_and_one_that_is_not_json_are_counted_and_logged_and_hold_no_append() {
+    let home = Home::new();
+    for event in [RAN, QUEUED, RAN] {
+        home.append_outside(event);
+    }
+    home.write_line_outside("not json");
+    home.append_outside(RAN);
+    home.rewrite_outside(r#""head":"abc""#, r#""head":"abd""#);
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+
+    let (code, status) =
+        home.raw("GET /v1/status HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\n\r\n");
+    assert_eq!(code, 200, "{status}");
+    assert_eq!(status["replay"]["breaks"], json!(2), "{status}");
+    assert_eq!(status["replay"]["unreadable"], json!(1), "{status}");
+    client.append(&append(RAN, None)).expect("the append");
+    assert_eq!(home.text().lines().count(), 6);
+
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let log = home.log();
+    assert!(log.contains("2 break the chain, 1 are unreadable"), "{log}");
+    for named in [
+        "line 3 breaks the chain: prev is ",
+        "line 4 breaks the chain: carries no v after the chain began at line 1",
+        "line 4 is unreadable: not JSON",
+    ] {
+        let lines: Vec<&str> = log.lines().filter(|line| line.contains(named)).collect();
+        assert_eq!(lines.len(), 1, "{named}: {log}");
+        assert!(lines[0].contains(" WARN "), "{}", lines[0]);
+    }
 }
 
 #[test]
