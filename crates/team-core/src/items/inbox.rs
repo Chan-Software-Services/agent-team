@@ -190,6 +190,7 @@ pub fn plan(
     inbox: &Inbox,
     at: &Ts,
     adoption: Option<&Adoption>,
+    showing: &[u32],
 ) -> Plan {
     let mut plan = Plan::default();
     let mut opened = Vec::new();
@@ -211,7 +212,7 @@ pub fn plan(
         }
         chosen.push((item.id, candidate));
     }
-    let numbers = numbered(&chosen, inbox, adoption);
+    let numbers = numbered(&chosen, inbox, adoption, showing);
     let mut events: Vec<Value> = opened
         .iter()
         .map(|(id, candidate)| opening(at, id, candidate))
@@ -319,6 +320,7 @@ fn numbered(
     chosen: &[(ItemId, &Candidate)],
     inbox: &Inbox,
     adoption: Option<&Adoption>,
+    showing: &[u32],
 ) -> Vec<(u32, bool, bool)> {
     let claims: Vec<Option<(u32, u64, bool)>> = chosen
         .iter()
@@ -354,6 +356,7 @@ fn numbered(
             .collect(),
     };
     held.extend(shown);
+    held.extend(showing);
     claims
         .iter()
         .enumerate()

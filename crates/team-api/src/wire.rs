@@ -834,17 +834,25 @@ pub struct InboxAnswer {
 
 impl InboxAnswer {
     pub fn named(&self, number: u32) -> Result<&str, String> {
-        if let Some(item) = self.items.iter().find(|item| item.number == number) {
-            return Ok(&item.name);
-        }
         let shown = self.posted.as_ref().and_then(|posted| {
             posted
                 .items
                 .iter()
                 .find(|shown| shown.number == number)
-                .map(|shown| (posted.at.as_str(), shown.line.as_str()))
+                .map(|shown| (posted.at.as_str(), shown))
         });
-        if let Some((at, line)) = shown {
+        if let Some(item) = self.items.iter().find(|item| item.number == number) {
+            return match shown {
+                Some((at, shown)) if shown.item.as_ref().is_some_and(|was| *was != item.item) => {
+                    Err(format!(
+                        "item {number} is {} now, but the list posted {at} showed it as {}: post the list again before it is answered by number",
+                        item.name, shown.line
+                    ))
+                }
+                _ => Ok(&item.name),
+            };
+        }
+        if let Some((at, InboxShownItem { line, .. })) = shown {
             return Err(format!(
                 "item {number} no longer waits: the list posted {at} showed it as {line}"
             ));

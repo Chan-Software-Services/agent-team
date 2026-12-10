@@ -66,7 +66,14 @@ impl Ledger {
     fn run_adopting(&mut self, candidates: &[Candidate], adoption: Option<&Adoption>) -> Plan {
         let replayed = self.replay();
         let at = self.at();
-        let plan = inbox::plan(candidates, &replayed.items, &replayed.inbox, &at, adoption);
+        let plan = inbox::plan(
+            candidates,
+            &replayed.items,
+            &replayed.inbox,
+            &at,
+            adoption,
+            &[],
+        );
         self.lines.extend(plan.events.iter().map(Value::to_string));
         let bad = self.replay().report.bad;
         assert!(bad.is_empty(), "{bad:?}");

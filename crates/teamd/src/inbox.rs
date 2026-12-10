@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
@@ -39,6 +39,7 @@ pub struct Keeper {
     triggers: Option<Vec<String>>,
     kept: Mutex<Kept>,
     beat: Notify,
+    showing: std::sync::Mutex<BTreeMap<u64, Vec<u32>>>,
 }
 
 #[derive(Default)]
@@ -81,11 +82,16 @@ impl Keeper {
             triggers,
             kept: Mutex::new(Kept::default()),
             beat: Notify::new(),
+            showing: std::sync::Mutex::default(),
         }
     }
 
     pub fn beat(&self) {
         self.beat.notify_one();
+    }
+
+    fn showing(&self) -> MutexGuard<'_, BTreeMap<u64, Vec<u32>>> {
+        self.showing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn mark(&self, snapshot: &Snapshot) -> u64 {
@@ -115,12 +121,36 @@ pub fn triggers(header: &str) -> Option<Vec<String>> {
     (!kinds.is_empty()).then_some(kinds)
 }
 
+pub struct Showing {
+    shared: Arc<Shared>,
+    post: u64,
+}
+
+impl Showing {
+    fn new(shared: &Arc<Shared>, listed: &InboxAnswer) -> Showing {
+        let mut showing = shared.inbox.showing();
+        let post = showing.last_key_value().map_or(0, |(post, _)| post + 1);
+        showing.insert(post, listed.items.iter().map(|item| item.number).collect());
+        Showing {
+            shared: Arc::clone(shared),
+            post,
+        }
+    }
+}
+
+impl Drop for Showing {
+    fn drop(&mut self) {
+        self.shared.inbox.showing().remove(&self.post);
+    }
+}
+
 #[derive(Debug)]
 pub struct Planning {
     candidates: Option<Vec<Candidate>>,
     adoption: Option<Adoption>,
     first: Vec<Value>,
     asked: bool,
+    showing: Vec<u32>,
 }
 
 #[derive(Debug)]
@@ -165,6 +195,7 @@ pub fn planned(
         &replay.inbox,
         &at,
         planning.adoption.as_ref(),
+        &planning.showing,
     );
     let events: Vec<String> = planning
         .first
@@ -234,11 +265,27 @@ pub async fn list(shared: Arc<Shared>) -> Result<InboxAnswer, Error> {
     refreshed(&shared, false, true).await
 }
 
+pub async fn list_to_post(shared: &Arc<Shared>) -> Result<(InboxAnswer, Showing), Error> {
+    let mut kept = shared.inbox.kept.lock().await;
+    let listed = list_with(shared, &mut kept, false, true).await?;
+    let showing = Showing::new(shared, &listed);
+    Ok((listed, showing))
+}
+
 async fn refreshed(shared: &Arc<Shared>, force: bool, asked: bool) -> Result<InboxAnswer, Error> {
     let mut kept = shared.inbox.kept.lock().await;
-    run_rules(shared, &mut kept, force).await;
-    let planned = plan(shared, &kept, None, Vec::new(), asked).await?;
-    Ok(answer(shared, &mut kept, planned))
+    list_with(shared, &mut kept, force, asked).await
+}
+
+async fn list_with(
+    shared: &Arc<Shared>,
+    kept: &mut Kept,
+    force: bool,
+    asked: bool,
+) -> Result<InboxAnswer, Error> {
+    run_rules(shared, kept, force).await;
+    let planned = plan(shared, kept, None, Vec::new(), asked).await?;
+    Ok(answer(shared, kept, planned))
 }
 
 pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
@@ -360,6 +407,7 @@ async fn plan(
         adoption,
         first,
         asked,
+        showing: shared.inbox.showing().values().flatten().copied().collect(),
     };
     let (reply, answered) = oneshot::channel();
     let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));

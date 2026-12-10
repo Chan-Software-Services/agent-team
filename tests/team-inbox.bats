@@ -440,6 +440,42 @@ $RANKED"
   assert_equal "$output" "pr T4 https://github.com/Chan-Software-Services/Conventioner/pull/4"
 }
 
+@test "a number a post on its way out shows goes to no other item, before the post is logged and after" {
+  discord_stub
+  opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"
+  log_events '{"task":"T3","event":"asked","id":"a","text":"A?"}' \
+    '{"task":"T3","event":"asked","id":"b","text":"B?"}'
+  local hold="$DISCORD_STUB_DIR/hold-POST-channels_${COORDINATOR}_messages" posting tick
+  touch "$hold"
+  "$REPO_ROOT/bin/team" inbox --post >"$BATS_TEST_TMPDIR/posted" 2>&1 3>&- &
+  posting=$!
+  for ((tick = 0; tick < 200; tick++)); do
+    ! grep -qs '"method":"POST"' "$DISCORD_STUB_DIR/calls.jsonl" || break
+    pause 0.05
+  done
+  grep -q '"method":"POST"' "$DISCORD_STUB_DIR/calls.jsonl"
+  # b settles and c is asked while Discord holds the post that shows b as 2.
+  run_bin -0 team-log T3 answered id=b answer=no
+  run_bin -0 team-log T3 asked id=c text="C?"
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -r '.items[] | "\(.number) \(.name)"' <<<"$output")" "1 ask T3 a
+3 ask T3 c"
+  rm "$hold"
+  wait "$posting"
+  assert_equal "$(posted_numbers)" '[1,2]'
+  run_bin -1 --separate-stderr team inbox --item 2
+  assert_contains "$stderr" "item 2 no longer waits: the list posted "
+  # A post that failed shows nothing, so it keeps no number.
+  run_bin -0 team-log T3 answered id=a answer=no
+  discord_answers POST "$COORDINATOR" '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}'
+  run_bin -1 team inbox --post
+  run_bin -0 team inbox --post
+  assert_equal "$(posted_numbers)" '[3]'
+  run_bin -0 team-log T3 asked id=d text="D?"
+  run_bin -0 team inbox --item 1
+  assert_equal "$output" "ask T3 d"
+}
+
 @test "a number the latest post showed is not given to a new item until the next post frees it, and a re-asked id is a new item" {
   discord_stub
   opened T3 "Three" >>"$TEAM_HOME/ledger.jsonl"

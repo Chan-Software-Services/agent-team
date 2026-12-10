@@ -52,7 +52,7 @@ pub async fn post(
         POSTS
     };
     posts::lease_refusal(&shared, does).await?;
-    let listed = inbox::list(Arc::clone(&shared)).await?;
+    let (listed, showing) = inbox::list_to_post(&shared).await?;
     let mut warnings = Vec::new();
     match (&listed.as_of, &listed.failure) {
         (None, Some(why)) => {
@@ -177,6 +177,7 @@ pub async fn post(
         lines.push(posted_line(place, &ids, &shown(&listed, &sent)).to_string());
     }
     let batched = append_all(&shared, lines, &id).await?;
+    drop(showing);
     if let Some((named, failure)) = failure {
         return Err(match failure {
             Failure::Teamd(error) => error,
