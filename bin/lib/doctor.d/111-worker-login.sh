@@ -74,9 +74,10 @@ worker_login_check() {
   fi
 
   # Git's helpers for github.com in a project checkout, the global ones: an empty value, dropping
-  # every helper set before it, then gh's, which answers with the session's login.
+  # every helper set before it, then gh's, which answers with the session's login. Both forms of
+  # gh's path, bare and quoted, are spelled out, since macOS's regex library has no backreference.
   mapfile -t helpers < <(git config --global --get-all credential.https://github.com.helper || true)
-  gh_helper="^!('?)([^']*/)?gh\\1 auth git-credential$"
+  gh_helper="^!(([^']*/)?gh|'([^']*/)?gh') auth git-credential$"
   if ((${#helpers[@]} != 2)) || [[ -n ${helpers[0]} || ! ${helpers[1]} =~ $gh_helper ]]; then
     report "worker login" FAIL "git has another credential helper for github.com, which answers before the worker login" "gh auth setup-git"
     return
