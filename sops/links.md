@@ -12,7 +12,7 @@ The assistant's steps for a link Daniel sends: `team fetch` turns it into text, 
 ## Fetch it
 
 - `team fetch '<link>'`, the link in single quotes as Daniel sent it; its forms, its limits and its exit codes are in `team fetch --help=full`.
-- Run it in the background (`run_in_background`) for a reel or a video, whose sound is written down on this machine and can take minutes, and answer when it ends.
+- Run it in the background (`run_in_background`) for a reel, whose sound is written down on this machine and can take minutes, and answer when it ends.
 - It never logs in, and a link it refuses for a login is never read with one of Daniel's instead.
 - The output is the record's lines, then the text between two lines that carry the fetch's id.
   A long text stops there and names its file; read the rest from that file when the answer needs it.
@@ -35,7 +35,7 @@ Reply where Daniel sent the link, in this short form, each part a line or two:
 Then what could not be had, and how the reply treats the text:
 
 - Say each part on the record's `missing` line in the answer, in the line's own words, so Daniel knows whether the item rests on the whole of it or on a caption alone.
-- A refusal or a failure is answered with the command's own sentence, which says why and what Daniel can do.
+- A refusal or a failure is answered with the command's own sentence, which says why and, where there is something Daniel can do (a login wall, a rate limit, a tool the command can install), what that is.
   One that exits 75 may pass, so offer to try it again later.
 - `team fetch --install` changes the machine, so it waits for Daniel's yes as "Machine changes" in your role says.
 - Never post a transcript, and never save one to the records, your memory or a hand-off: each takes the short form and the link alone.

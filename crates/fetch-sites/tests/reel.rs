@@ -145,7 +145,7 @@ fn spoken(words: &str) -> Recorded {
 
 const NO_SOUND: &str = "no transcript: the site gave no sound, so this is the caption alone";
 const TOO_LONG: &str = "no transcript: it is longer than 60 minutes";
-const NO_AUDIO: &str = "no transcript: the audio could not be had";
+const NO_AUDIO: &str = "no whole transcript: some audio could not be had or written down";
 
 fn caption_alone(visit: &Visit, link: &str, why: &str, ran: &[&str]) {
     let fetched = visit.fetch(link).unwrap();

@@ -6,7 +6,8 @@
 # Who and when: the coordinator, on the home PC, from the checkout a phase of the fetcher is to
 # merge, before that merge and after team fetch --install there; its output goes in the PR's body.
 # It needs the network, bubblewrap and curl, the tools team fetch --install puts in place (team
-# fetch --capabilities names what is missing), and a team home named, as every bin/team call does.
+# fetch --capabilities names what is missing), and a team home named, as bin/team asks for every
+# command but guard, hook and help.
 #
 # Usage: tests/fetch-live [<reel link>]
 #   reel link  a public reel in which somebody speaks; without one no transcript is checked, which

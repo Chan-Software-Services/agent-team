@@ -105,7 +105,7 @@ fn each_missing_part_has_its_name_and_its_sentence() {
         (
             Missing::Transcript(NoTranscript::NoAudio),
             "transcript",
-            "no transcript: the audio could not be had",
+            "no whole transcript: some audio could not be had or written down",
         ),
         (
             Missing::Transcript(NoTranscript::NoSpeechTool),

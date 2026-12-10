@@ -47,7 +47,7 @@ impl Missing {
                 "no transcript: the site gave no sound, so this is the caption alone"
             }
             Missing::Transcript(NoTranscript::NoAudio) => {
-                "no transcript: the audio could not be had"
+                "no whole transcript: some audio could not be had or written down"
             }
             Missing::Transcript(NoTranscript::NoSpeechTool) => {
                 "no transcript: the speech tool is not installed"

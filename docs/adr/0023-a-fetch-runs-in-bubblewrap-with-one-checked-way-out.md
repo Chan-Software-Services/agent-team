@@ -9,11 +9,11 @@ status: accepted
 
 # A fetch runs in bubblewrap with one checked way out, not in the team's Landlock wrapper
 
-The link fetcher runs large parsers (a browser, ffmpeg, yt-dlp) over content strangers wrote, so a page that takes one over must find nothing: no file of Daniel's, no credential, no socket of the team's, no device at home.
+The link fetcher runs large parsers (ffmpeg and yt-dlp, and a browser once web pages are read) over content strangers wrote, so a page that takes one over must find nothing: no file of Daniel's, no credential, no socket of the team's, no device at home.
 The team already confines sessions with Landlock, through `bin/lib/confine.py`.
 
 Landlock at ABI 7, the home PC's, refuses no connect to a Unix socket by its path and no UDP, and the wrapper holds writes alone, so a parser inside it could read the home directory and ask Docker or systemd to act for it.
-Each program of a fetch therefore runs in a bubblewrap sandbox with its own empty file tree and no network, and the one that fetches reaches out only through a proxy the command runs outside, which resolves each name itself and refuses every address that is not public.
+Each program of a fetch therefore runs in a bubblewrap sandbox with no network and a file tree of its own, which holds the system's programs read-only and nothing of Daniel's home directory but what the stage is given, and the one that fetches reaches out only through a proxy the command runs outside, which resolves each name itself and refuses every address that is not public.
 Where bubblewrap does not start, nothing is fetched.
 
 ## Consequences
