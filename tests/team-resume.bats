@@ -539,6 +539,50 @@ team-doctor-trust-home"
   [[ -e $CODE_CHECKOUT/bin/team-new ]]
 }
 
+@test "a code checkout moved to a commit that changes a build source has its binaries built and teamd ensured" {
+  hand_off
+  moved=$(push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs)
+  stub_command cargo
+  stub_script cargo <<'SH'
+mkdir -p target/release
+for binary in teamd team door-discord; do
+  printf '#!/bin/sh\n' >"target/release/$binary"
+  chmod +x "target/release/$binary"
+done
+SH
+
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_contains "$output" "code: dev fast-forwarded to ${moved:0:7}"
+  assert_contains "$stderr" "team-resume: teamd built at ${moved:0:7}
+team-resume: teamd is running and current
+"
+  assert_equal "$(stub_calls cargo | wc -l)" 1
+}
+
+@test "the code checkout's lock held past the wait refuses the resume at the code step, moving nothing" {
+  hand_off
+  push_to_dev "$CODE_ORIGIN" README.md >/dev/null
+  before=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
+  lock=$laptop/home/.local/state/agent-team/merge/code-follow.lock
+  mkdir -p "${lock%/*}"
+  # Shared, as a running team-merge holds it.
+  exec {held}>>"$lock"
+  flock -s "$held"
+
+  TEAM_MERGE_CODE_WAIT=1 on_machine laptop run_bin -1 --separate-stderr team-resume
+  exec {held}>&-
+  assert_equal "$stderr" "team-resume: code: another run held $lock past a wait of 1 seconds; run team-resume again once it ends"
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
+  assert_equal "$(lease_json | jq -r .state)" released
+
+  # A lock that cannot be opened is said as that, not as held.
+  rm "$lock"
+  mkdir "$lock"
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: code: cannot open the lock $lock; fix it, then run team-resume again"
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
+}
+
 @test "a code checkout that has diverged refuses the resume before the config and the lease" {
   hand_off
   push_to_dev "$CODE_ORIGIN" README.md >/dev/null
@@ -546,9 +590,24 @@ team-doctor-trust-home"
   git -C "${CODE_CHECKOUT:?}" add mine.txt
   git -C "${CODE_CHECKOUT:?}" commit -q -m "chore: a commit of its own"
   before=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
+  # A process the fetch leaves behind, which has the code checkout's lock open.
+  cat >"$CODE_CHECKOUT/.git/hooks/reference-transaction" <<SH
+#!/usr/bin/env bash
+[[ -e "$BATS_TEST_TMPDIR/left" ]] && exit 0
+sleep 60 >/dev/null 2>&1 3>&- &
+echo \$! >"$BATS_TEST_TMPDIR/left"
+SH
+  chmod +x "$CODE_CHECKOUT/.git/hooks/reference-transaction"
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
   assert_contains "$output" "team home: dev fast-forwarded to"
+  # The refusal lets the lock go, though that process still runs.
+  kill -0 "$(<"$BATS_TEST_TMPDIR/left")"
+  run flock -n -x "$laptop/home/.local/state/agent-team/merge/code-follow.lock" true
+  kill "$(<"$BATS_TEST_TMPDIR/left")"
+  assert_equal "$status" 0
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$output" "team home: "
   assert_equal "$stderr" "team-resume: code: dev has diverged from origin's; bring $CODE_CHECKOUT level with origin's dev, then run team-resume again"
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
   [[ ! -e $laptop/home/.claude/CLAUDE.md ]]

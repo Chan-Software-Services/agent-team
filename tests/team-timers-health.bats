@@ -216,6 +216,82 @@ Nothing waits on you."
   jq -e '.problems[0].key == "checkpoint" and .problems[0].alerting' <<<"$output"
 }
 
+@test "a last good checkpoint stamped ahead of this machine's clock is an alerting checkpoint problem saying so, and one under a minute ahead is fresh" {
+  run_bin -0 team-timers run
+  date_record '.last_checkpoint = ago(-480)'
+  local since ahead="480 minutes ahead of this machine's clock"
+  since=$(jq -r .last_checkpoint "$record")
+  view
+  assert_equal "$view_status" 1
+  jq -e --arg since "$since" --arg ahead "$ahead" '. == {key: "checkpoint", since: $since,
+    text: "the last good checkpoint is stamped \($since) (\($ahead)): the checkpoint step did not run",
+    alerting: true, sweep: "checkpoint-stale"}' <<<"$(problem_of checkpoint)"
+  assert_equal "$(jq -r .line <<<"$view")" \
+    "**Health**: the last good checkpoint is stamped $ahead: the checkpoint step did not run"
+
+  date_record '.last_checkpoint = ago(-0.9)'
+  view
+  jq -e '.ok' <<<"$view"
+
+  # The alert says the same, with no negative age.
+  fake_checkpoint <<'SH'
+echo "not due: the last checkpoint is recent"
+SH
+  touch -d '+480 minutes' "$state/last-checkpoint"
+  run_bin -0 team-timers run
+  assert_equal "$(jq -r .content <<<"$(alerts_shown)")" \
+    "The last good checkpoint on home-pc is stamped $ahead: the checkpoint step did not run."
+}
+
+@test "a last run stamped ahead of the clock does not hide a heartbeat that stopped" {
+  run_bin -0 team-timers run
+  date_record '.last_run.start = ago(-480)'
+  date_lease_record 20
+  local seen ahead="480 minutes ahead of this machine's clock"
+  seen=$(jq -r .written_at "$state/lease.json")
+  view
+  assert_equal "$view_status" 1
+  jq -e --arg seen "$seen" '[.problems[].key] == ["heartbeat"] and .problems[0].since == $seen' <<<"$view"
+
+  # With the lease record's write ahead too, nothing says when the heartbeat last ran.
+  date_lease_record -480
+  seen=$(jq -r .written_at "$state/lease.json")
+  view
+  jq -e --arg seen "$seen" --arg ahead "$ahead" '[.problems[].key] == ["heartbeat"]
+    and .problems[0] == {key: "heartbeat", since: $seen, text: "the heartbeat last ran \($seen) (\($ahead))",
+      alerting: true, sweep: "checkpoint-stale"}' <<<"$view"
+  assert_equal "$(jq -r .line <<<"$view")" "**Health**: the heartbeat last ran $ahead"
+
+  # Under a minute ahead is a run just now.
+  date_record '.last_run.start = ago(-0.9)'
+  view
+  jq -e '.ok' <<<"$view"
+}
+
+@test "a lease taken ahead of the clock does not hide a failing checkpoint, nor a run that has not ended" {
+  run_bin -0 team-timers run
+  fail_checkpoint
+  run_bin -1 team-timers run
+  checkpoint_due
+  run_bin -1 team-timers run
+  date_lease_record --take -480
+  view
+  assert_equal "$view_status" 1
+  jq -e '.alerting and .sweep == "checkpoint-stale" and (.text | contains("(2 runs)"))' <<<"$(problem_of checkpoint)"
+
+  # A take under a minute ahead still hides what was written before it.
+  date_record '.written = ago(1)'
+  date_lease_record --take -0.9
+  view
+  assert_equal "$(problem_of checkpoint)" null
+
+  # A run begun 20 minutes ago with no end is still one of this holding.
+  date_record '.last_run.start = ago(20) | .last_run.end = null | .last_run.ended = null'
+  date_lease_record --take -480
+  view
+  jq -e '.text | startswith("a heartbeat run started ")' <<<"$(problem_of heartbeat)"
+}
+
 @test "a renewal stamped ahead reads as ahead of this machine's clock, never as a negative age" {
   run_bin -0 team-timers run
   date_record '.lease_renewed = ago(-8)'
@@ -1579,6 +1655,70 @@ SH
   view
   assert_equal "$(problem_of unattended)" null
   assert_equal "$(alerts_shown)" ""
+}
+
+@test "a finding first seen ahead of the clock is dated anew, and an event logged ahead of it is not one logged since" {
+  stub_reply claude "$STRAY"
+  log_event 0 note
+  run_bin -0 team-timers run
+  # The clock was put back 8 hours since: the finding's first sighting, the last look, the last run
+  # and the ledger's last event are all ahead of it.
+  date_ledger -480
+  date_record '.findings[].since = ago(-480) | .findings_at = ago(-480) | .last_run.start = ago(-480) | .last_run.end = ago(-480)'
+  local back
+  back=$(date -u +%FT%TZ)
+  run_bin -0 team-timers run
+  jq -e --arg back "$back" '[.findings[] | select(.kind == "stray")]
+    | length == 1 and .[0].since >= $back and .[0].since <= (now | todate)' "$record"
+
+  # An hour on, with nothing more logged, it is unattended.
+  date_record '.findings[].since = ago(61)'
+  run_bin -0 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+  local since
+  since=$(jq -r .since <<<"$(problem_of unattended)")
+  assert_contains "$(alerts_shown | jq -r .content)" "with nothing logged since $(clock "$since"): "
+}
+
+@test "a clock put back dates every finding anew, one first seen before the new time too, so nothing logged before the step reads as left unattended" {
+  stub_reply claude "$STRAY"
+  log_event 0 note
+  run_bin -0 team-timers run
+  # The finding was first seen 10 hours before the clock was put back 8 hours, so it is 2 hours old
+  # on the new clock, while the last look, the last run and the ledger's last event are ahead of it.
+  date_ledger -480
+  date_record '.findings[].since = ago(120) | .findings_at = ago(-480) | .last_run.start = ago(-480) | .last_run.end = ago(-480)'
+  local back
+  back=$(date -u +%FT%TZ)
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown)" ""
+  jq -e --arg back "$back" '[.findings[] | select(.kind == "stray")] | length == 1 and .[0].since >= $back' "$record"
+  view
+  assert_equal "$(problem_of unattended)" null
+}
+
+@test "a newly read event stamped ahead dates every finding anew, though the last look is not ahead, and they age again from there" {
+  stub_reply claude "$STRAY"
+  log_event 0 note
+  run_bin -0 team-timers run
+  # An event was logged after the last look, then the clock was put back by less than the time since
+  # that look: the look and the last run stay behind the new time, and the event is 3 minutes ahead.
+  date_ledger -3
+  date_record '.findings[].since = ago(120) | .findings_at = ago(2) | .last_run.start = ago(2) | .last_run.end = ago(2)'
+  local back
+  back=$(date -u +%FT%TZ)
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown)" ""
+  jq -e --arg back "$back" '[.findings[] | select(.kind == "stray")] | length == 1 and .[0].since >= $back' "$record"
+  view
+  assert_equal "$(problem_of unattended)" null
+
+  # The next run reads the same event, so the finding keeps its time: an hour on, it is unattended.
+  date_record '.findings[].since = ago(61)'
+  run_bin -0 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
 }
 
 @test "a finding seen by a long run and by the next is still aged: only a run that starts over the stale minutes after the last ended dates it anew" {

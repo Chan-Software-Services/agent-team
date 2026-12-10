@@ -266,10 +266,11 @@
 #                  review <T<n> or none>): run the architecture-review skill", the reasons weekly
 #                  and step <n> (T<m>), joined by ", "
 #   checkpoint-stale  after architecture-due, with task and session null: the health view's alerting
-#                  problems whose sweep kind it is (checkpoint: failing two runs in a row or no
-#                  good checkpoint for 15 minutes; heartbeat: no run for 15 minutes), in one
-#                  finding: "checkpoint: <the problem's plain text>; next: fix what it names
-#                  (heartbeat-failures.log has every line), then run team-checkpoint --force"
+#                  problems whose sweep kind it is (checkpoint: failing two runs in a row, no
+#                  good checkpoint for 15 minutes or the last one stamped ahead of this clock;
+#                  heartbeat: no run for 15 minutes), in one finding: "checkpoint: <the problem's
+#                  plain text>; next: fix what it names (heartbeat-failures.log has every line),
+#                  then run team-checkpoint --force"
 #   health         after it, with task and session null: the view's alerting problems whose sweep
 #                  kind is health (login-refused, ledger, a step failing 12 runs in a row), joined
 #                  by "; " in one finding: "health: <their plain texts>; next: fix what each names;
