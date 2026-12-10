@@ -765,15 +765,16 @@ team_home_login() {
 
 # records_over_https: the team home's origin as a clone names the records repository, its helpers
 # the records login's (team_home_login), git's global github.com helper another login's, a gh that
-# answers the owner login to whoever asks it, and the session on the worker login's directory. Each
-# later clone, ls-remote, fetch or push of that repository logs "<subcommand> <login> <branches>" to
-# $STUB_CALLS/records-logins, which records_logins prints once each, sorted: <login> is the one git
-# has for that URL, asked with the call's own -C, --git-dir and -c options (records-login,
-# owner-login, session-login, or none), and <branches> those of dev, lease and wip the call names,
-# joined by commas, or -. It is then answered by the origin the team home had, or, with no login,
-# fails as git does there, with what its helper and git say; once records_answer is called, a call on
-# a login fails with that answer. The git stub is one shared file, as fails_on_call's is, reading
-# this test's values from $STUB_FIXTURES/git.records-*.
+# answers the owner login to a call with no GH_CONFIG_DIR and the session's login to any other, and
+# the session on the worker login's directory. Each later clone, ls-remote, fetch or push of that
+# repository logs "<subcommand> <login> <branches>" to $STUB_CALLS/records-logins, which
+# records_logins prints once each, sorted: <login> is the one git has for that URL, asked with the
+# call's own -C, --git-dir and -c options (records-login, owner-login, session-login, or none), and
+# <branches> those of dev, lease and wip the call names, joined by commas, or -. It is then answered
+# by the origin the team home had, or, with no login, fails as git does there, with what its helper
+# and git say; once records_answer is called, a call on a login fails with that answer. The git stub
+# is one shared file, as fails_on_call's is, reading this test's values from
+# $STUB_FIXTURES/git.records-*.
 records_over_https() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
   origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)

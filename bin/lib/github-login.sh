@@ -115,8 +115,9 @@
 #                          --with-token refuses a classic token without read:org.
 #   WORKER_LOGIN_RESTORE   the doctor's worker login fix while the login's file is not usable
 #                          here, by which team-bootstrap puts that line in Daniel's secrets step.
-#   RECORDS_LOGIN_RESTORE  the doctor's team home login fix while the records login's file is not
-#                          usable here, by which team-bootstrap puts that line in the same step.
+#   RECORDS_LOGIN_RESTORE  the doctor's team home login fix while the records login's file is
+#                          missing, empty or off its mode here, by which team-bootstrap puts that
+#                          line in the same step.
 #   RECORDS_LOGIN_RENEW    the doctor's team home login fix once that file's token does not let the
 #                          team home's git push, or is about to expire.
 #   LOGIN_VARIABLES        an array of the names that choose a session's GitHub login, which
