@@ -83,6 +83,15 @@ pub fn replay_check(
 fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let home = platform.team_home()?;
     let lock = instance_lock(platform.as_ref(), &home)?;
+    if let Some(cut) = ledger::cut_torn(platform.as_ref(), &home)? {
+        tracing::warn!(
+            "the ledger's last line was torn at byte {}: cut its {} bytes, kept in {}; {} whole lines stand",
+            cut.at,
+            cut.bytes,
+            cut.kept.display(),
+            cut.lines
+        );
+    }
     let mut writer = Writer::open(
         platform.as_ref(),
         &home,

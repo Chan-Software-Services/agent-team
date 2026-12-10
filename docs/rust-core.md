@@ -302,7 +302,7 @@ One error type in `team-model` has four classes, each with its exit code (T648 g
 | Bug | The core broke its own rule | 70 | Stop, and a health problem is raised |
 
 A malformed command line stays exit 2, the command line's alone.
-Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line.
+Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line, which is a one-shot command's, or a running `teamd`'s whose ledger tore under it, until the next start cuts it.
 A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
@@ -336,7 +336,8 @@ A service whose binary is not built is told from one that is down: the ensure ne
 A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when it wrote a token.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
-An append is one write and one `fsync`, and a torn last line is refused at the start with exit 70, since the ledger is mended by hand and never rewritten.
+An append is one write and one `fsync`, and a torn last line, one with no newline at its end, is cut at the start, whose log names the file in the state directory that keeps the cut bytes, `ledger-torn-<byte>-<hash>`.
+A start that cannot keep the bytes or cut the line fails with the ledger as it was, and a broken line that ends in a newline is never cut.
 A start replays the ledger, checks the chain and runs the reconciler before it serves.
 One `teamd` serves a team home, held by a lock per team home under the platform's state path, apart from the lease between machines.
 Nothing else writes when it is down, so a command then exits 75.
@@ -1168,7 +1169,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/owner-details.json` | the machine | `team-guard` | `platform` | 5 | A secret file: the owner's details the content scan looks for, which `SecretStore` restores |
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots, write set and wrappers |
-| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
+| `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log, the torn ledger lines it cut (`ledger-torn-*`) and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |

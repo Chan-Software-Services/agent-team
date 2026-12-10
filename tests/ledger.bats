@@ -1256,14 +1256,27 @@ sha256_of() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
-@test "a torn last line refuses every append with exit 1, naming its byte, and appends nothing" {
-  printf '%s\n%s' '{"ts":"2026-10-22T01:00:00Z","task":"T7","event":"conversation","conversation":"1562"}' \
-    '{"ts":"2026-10-22T01:10:00Z","task":"T8","ev' >"$TEAM_HOME/ledger.jsonl"
-  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
+@test "a line torn under a running service refuses every append with exit 1, naming its byte, until a restart cuts it" {
+  local event='{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}' torn whole
+  append_as team-thread '{"ts":"2026-10-22T01:00:00Z","task":"T7","event":"walk-message","message":"1562"}'
+  assert_equal "$status" "0"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/whole.jsonl"
+  whole=$(wc -c <"$TEAM_HOME/ledger.jsonl")
+  torn='{"ts":"2026-10-22T01:10:00Z","task":"T8","ev'
+  printf %s "$torn" >>"$TEAM_HOME/ledger.jsonl"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/torn.jsonl"
+  append_as team-thread "$event"
   assert_equal "$status" "1"
-  assert_equal "$output" "team-thread: the ledger's last line is torn at byte 87: append nothing until it is mended by hand"
-  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+  assert_equal "$output" "team-thread: the ledger's last line is torn at byte $((whole)): nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/torn.jsonl"
+
+  teamd_test_stop
+  append_as team-thread "$event"
+  assert_equal "$status" "0"
+  head -n 1 "$TEAM_HOME/ledger.jsonl" | cmp - "$BATS_TEST_TMPDIR/whole.jsonl"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl" | tr -d ' ')" "2"
+  assert_equal "$(cat "$HOME/.local/state/agent-team/ledger-torn-$((whole))"-*)" "$torn"
+  run_bin -0 team-log --check
 }
 
 @test "team-log --check names a line written by >> after a chained one" {

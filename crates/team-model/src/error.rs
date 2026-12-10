@@ -714,7 +714,7 @@ impl fmt::Display for Reason {
             ),
             Reason::LedgerTorn(byte) => write!(
                 formatter,
-                "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
+                "the ledger's last line is torn at byte {byte}: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
             ),
             Reason::LedgerUnwritable {
                 action,
@@ -1523,7 +1523,7 @@ mod tests {
             ),
             (
                 Reason::LedgerTorn(812),
-                "the ledger's last line is torn at byte 812: append nothing until it is mended by hand",
+                "the ledger's last line is torn at byte 812: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes",
             ),
             (
                 Reason::LedgerUnwritable {

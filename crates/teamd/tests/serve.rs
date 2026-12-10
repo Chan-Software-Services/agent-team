@@ -35,6 +35,7 @@ const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"convers
 const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
+const CUTTING_THREADS: usize = 4;
 
 static HOMES: AtomicUsize = AtomicUsize::new(0);
 
@@ -680,15 +681,140 @@ fn a_replay_after_an_outside_change_logs_only_the_breaks_and_unreadable_lines_ne
     assert_eq!(log.matches(" breaks the chain: ").count(), 2, "{log}");
 }
 
-#[test]
-fn a_torn_last_line_at_start_exits_70_and_a_newer_version_exits_75() {
+fn two_lines_a_service_wrote() -> String {
     let home = Home::new();
-    fs::write(home.ledger(), format!("{RAN}\n{{\"ts\":")).expect("a torn ledger");
-    let mut torn = home.serve(SAFETY_IDLE);
-    let output = finish(&mut torn);
-    assert_eq!(said(&output).0, Some(70), "{}", said(&output).2);
-    assert!(!home.socket().exists());
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+    client.append(&append(RAN, None)).expect("the first append");
+    client
+        .append(&append(QUEUED, None))
+        .expect("the second append");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    home.text()
+}
 
+fn assert_served_after_a_cut(written: &str, start: usize, cut: usize) {
+    let home = Home::new();
+    fs::write(home.ledger(), &written[..cut]).expect("the torn ledger");
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+    assert_eq!(home.text(), &written[..start], "cut at byte {cut}");
+    client.append(&append(RAN, None)).expect("the next append");
+    let text = home.text();
+    assert!(text.starts_with(&written[..start]), "cut at byte {cut}");
+    assert_eq!(text.lines().count(), 2, "cut at byte {cut}");
+    assert!(
+        chain::verify(text.as_bytes()).is_empty(),
+        "cut at byte {cut}: {text}"
+    );
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+    let named = format!(
+        "the ledger's last line was torn at byte {start}: cut its {} bytes, kept in ",
+        cut - start
+    );
+    let log = home.log();
+    assert_warned_once(&log, &named);
+    assert!(stderr.contains(&named), "{stderr}");
+    let kept = log
+        .split_once(&named)
+        .and_then(|(_, rest)| rest.split_once("; 1 whole lines stand"))
+        .expect("the kept file and the whole lines")
+        .0;
+    assert_eq!(
+        fs::read_to_string(kept).expect("the kept bytes"),
+        &written[start..cut]
+    );
+}
+
+#[test]
+fn a_ledger_cut_at_any_byte_of_its_last_line_is_mended_at_the_start_and_served() {
+    let written = two_lines_a_service_wrote();
+    let start = written.find('\n').expect("the first line's end") + 1;
+    let cuts: Vec<usize> = (start + 1..written.len()).collect();
+    assert!(cuts.len() > 100, "{written}");
+    thread::scope(|scope| {
+        for share in cuts.chunks(cuts.len().div_ceil(CUTTING_THREADS)) {
+            let written = &written;
+            scope.spawn(move || {
+                for cut in share {
+                    assert_served_after_a_cut(written, start, *cut);
+                }
+            });
+        }
+    });
+}
+
+fn torn_lines_kept(home: &Home) -> Vec<PathBuf> {
+    fs::read_dir(home.state())
+        .expect("the state directory")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| path.to_string_lossy().contains("ledger-torn"))
+        .collect()
+}
+
+fn assert_served_uncut(ledger: Option<&str>) {
+    let home = Home::new();
+    if let Some(ledger) = ledger {
+        fs::write(home.ledger(), ledger).expect("the ledger");
+    }
+    let mut service = home.serve(SAFETY_IDLE);
+    home.connect(&mut service);
+    let (code, _, stderr) = said(&terminate(&mut service));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(fs::read_to_string(home.ledger()).ok().as_deref(), ledger);
+    assert_eq!(torn_lines_kept(&home), Vec::<PathBuf>::new());
+    assert!(!home.log().contains("torn"), "{}", home.log());
+}
+
+#[test]
+fn a_ledger_that_ends_a_line_an_empty_one_and_an_absent_one_are_served_uncut() {
+    let written = two_lines_a_service_wrote();
+    let first = written.find('\n').expect("the first line's end") + 1;
+    for ledger in [
+        Some(written.as_str()),
+        Some(&written[..first]),
+        Some(""),
+        None,
+    ] {
+        assert_served_uncut(ledger);
+    }
+}
+
+#[test]
+fn a_broken_line_before_the_last_and_two_lines_fused_into_one_are_served_uncut() {
+    let written = two_lines_a_service_wrote();
+    let (first, second) = written.split_once('\n').expect("two lines");
+    let broken = format!("{first}\n{}\n{second}", &second[..40]);
+    let fused = format!("{first}\n{}{second}", &second[..40]);
+    for ledger in [broken, fused] {
+        assert_served_uncut(Some(&ledger));
+    }
+}
+
+#[test]
+fn a_one_shot_command_on_a_torn_ledger_exits_70_and_cuts_nothing() {
+    let home = Home::new();
+    let torn = format!("{RAN}\n{{\"ts\":");
+    fs::write(home.ledger(), &torn).expect("a torn ledger");
+    let path = home.ledger();
+    let output = home.one_shot(&["ledger", "replay-check", &path.to_string_lossy()], "");
+    let (code, stdout, stderr) = said(&output);
+    assert_eq!((code, stdout.as_str()), (Some(70), ""), "{stderr}");
+    assert_eq!(
+        stderr,
+        format!(
+            "the ledger's last line is torn at byte {}: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes\n",
+            RAN.len() + 1
+        )
+    );
+    assert_eq!(home.text(), torn);
+    assert!(!home.state().exists());
+}
+
+#[test]
+fn a_newer_version_at_start_exits_75() {
+    let home = Home::new();
     fs::write(home.ledger(), format!("{RAN}\n{NEWER}\n")).expect("a newer ledger");
     let mut newer = home.serve(SAFETY_IDLE);
     let output = finish(&mut newer);

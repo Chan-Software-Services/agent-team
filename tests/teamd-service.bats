@@ -165,12 +165,12 @@ fake_slow_service() {
 }
 
 @test "a service that cannot start is said with its log's last line and its exit, nothing appended" {
-  printf '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"conversation"' >"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"conversation","v":3}' >"$TEAM_HOME/ledger.jsonl"
   run --separate-stderr "$TEAM_TEAMD" ledger append --writer team-thread \
     <<<'{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
-  assert_equal "$status" 70
+  assert_equal "$status" 75
   assert_equal "$output" ""
-  assert_equal "$stderr" "the ledger's last line is torn at byte 0: append nothing until it is mended by hand"
+  assert_equal "$stderr" "line 1 is schema version 3, newer than this team-model's 2: build the current teamd"
   run service_pid
   assert_equal "$status" 1
 }

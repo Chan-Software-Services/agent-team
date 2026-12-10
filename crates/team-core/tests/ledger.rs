@@ -3,17 +3,19 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_core::ledger::{
-    self, Appended, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact, fold,
-    lifecycle_from, task_events, written,
+    self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact,
+    cut_torn, fold, lifecycle_from, task_events, written,
 };
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
 use team_model::contract::CONTRACT;
 use team_model::error::{Class, Reason};
+use team_model::lease::Anchor;
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
 use team_model::rename::wire_upcast;
@@ -28,6 +30,7 @@ const RAN: &str =
 const QUEUED: &str = r#"{"task":"T2","event":"queued","ts":"2026-12-01T00:00:01Z","url":"https://github.com/o/r/pull/1","head":"abc"}"#;
 const DONE: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
+const TORN: &str = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"ev";
 const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
 
 struct Home {
@@ -733,21 +736,20 @@ fn a_ledger_that_cannot_be_appended_to_names_the_ledger_and_the_cause() {
 #[test]
 fn a_torn_last_line_refuses_as_a_bug_and_appends_nothing() {
     let home = Home::new();
-    let torn = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"ev";
     let mut merging = home.open(TABLE.lifecycle_from);
     let mut logging = home.open(None);
-    home.write(torn);
+    home.write(TORN);
     assert_eq!(
         refusal(home.append_with(&mut merging, "team-merge", QUEUED)),
         (
             Class::Bug,
-            "the ledger's last line is torn at byte 14: append nothing until it is mended by hand"
+            "the ledger's last line is torn at byte 14: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
                 .to_owned()
         )
     );
     let refusing = home.append_with(&mut logging, "team-log", DONE);
     assert_eq!(refusal(refusing).0, Class::Bug);
-    assert_eq!(home.text(), torn);
+    assert_eq!(home.text(), TORN);
 }
 
 #[test]
@@ -762,10 +764,229 @@ fn a_torn_line_after_a_long_ledger_names_its_byte() {
     assert_eq!(
         refusal(home.append_with(&mut writer, "team-merge", QUEUED)).1,
         format!(
-            "the ledger's last line is torn at byte {}: append nothing until it is mended by hand",
+            "the ledger's last line is torn at byte {}: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes",
             filler.len()
         )
     );
+}
+
+fn torn_home(ledger: &[u8]) -> Home {
+    let home = Home::new();
+    fs::create_dir_all(home.platform.state_dir()).expect("the state directory");
+    fs::write(home.ledger(), ledger).expect("the ledger is written");
+    home
+}
+
+impl Home {
+    fn bytes(&self) -> Vec<u8> {
+        fs::read(self.ledger()).expect("the ledger reads")
+    }
+
+    fn kept(&self) -> Vec<(String, Vec<u8>)> {
+        fs::read_dir(self.platform.state_dir())
+            .expect("the state directory")
+            .map(|entry| {
+                let entry = entry.expect("an entry");
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    fs::read(entry.path()).expect("a kept file"),
+                )
+            })
+            .collect()
+    }
+
+    fn cut(&self) -> Result<Option<Cut>, team_model::error::Error> {
+        cut_torn(&self.platform, &self.home)
+    }
+
+    fn replaces_nothing(&self) -> bool {
+        !self
+            .platform
+            .operations()
+            .iter()
+            .any(|operation| matches!(operation, Operation::ReplaceAtomically { .. }))
+    }
+}
+
+fn assert_cut(whole: &[u8], torn: &[u8], lines: u64, name: &str) {
+    let home = torn_home(&[whole, torn].concat());
+    assert_eq!(
+        home.cut().expect("the cut"),
+        Some(Cut {
+            at: whole.len() as u64,
+            bytes: torn.len() as u64,
+            lines,
+            kept: home.platform.state_dir().join(name),
+        })
+    );
+    assert_eq!(home.bytes(), whole);
+    assert_eq!(home.kept(), [(name.to_owned(), torn.to_vec())]);
+    assert_eq!(home.cut().expect("the second run"), None);
+    assert_eq!(home.kept().len(), 1);
+}
+
+#[test]
+fn a_torn_last_line_is_cut_and_its_bytes_are_kept_whatever_they_are() {
+    assert_cut(
+        b"{\"task\":\"T1\"}\n",
+        b"{\"task\":\"T1\",\"ev",
+        1,
+        "ledger-torn-14-4295d6665676",
+    );
+    assert_cut(
+        b"{\"task\":\"T1\"}\n{\"task\":\"T2\"}\n",
+        b"{\"t\xff\xfe\x80\0\0\0",
+        2,
+        "ledger-torn-28-ac357a8a1da8",
+    );
+    assert_cut(b"", b"{\"task\":\"T1\"}", 0, "ledger-torn-0-413afdaa1567");
+}
+
+#[test]
+fn a_ledger_with_no_torn_line_is_left_alone_and_its_lock_untaken() {
+    for ledger in [
+        "",
+        "{\"task\":\"T1\"}\n",
+        "{\"task\":\"T1\n{\"task\":\"T2\"}\n",
+    ] {
+        let home = torn_home(ledger.as_bytes());
+        assert_eq!(home.cut().expect("no cut"), None);
+        assert_eq!(home.text(), ledger);
+        assert!(!home.home.join(LOCK).exists());
+    }
+    let home = Home::new();
+    assert_eq!(home.cut().expect("no ledger"), None);
+    assert!(!home.ledger().exists());
+}
+
+#[test]
+fn a_cut_that_failed_after_the_bytes_were_kept_is_made_once_by_the_next_run() {
+    let home = torn_home(TORN.as_bytes());
+    fs::write(home.home.join(LOCK), "").expect("the lock's file");
+    fs::set_permissions(&home.home, Permissions::from_mode(0o555)).expect("a read-only home");
+    let error = home.cut().expect_err("the ledger cannot be replaced");
+    fs::set_permissions(&home.home, Permissions::from_mode(0o755)).expect("a writable home");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (
+            Class::Unavailable,
+            format!(
+                "could not replace {}: Permission denied (os error 13)",
+                home.ledger().display()
+            )
+        )
+    );
+    assert_eq!(home.text(), TORN);
+    let kept = home.kept();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].1, b"{\"task\":\"T1\",\"ev");
+
+    let cut = home.cut().expect("the second run").expect("a cut");
+    assert_eq!((cut.at, cut.lines), (14, 1));
+    assert_eq!(home.text(), "{\"task\":\"T1\"}\n");
+    assert_eq!(home.kept(), kept);
+}
+
+#[test]
+fn a_torn_line_that_cannot_be_kept_is_not_cut() {
+    let home = torn_home(TORN.as_bytes());
+    let state = home.platform.state_dir();
+    fs::set_permissions(&state, Permissions::from_mode(0o555)).expect("a read-only directory");
+    let error = home.cut().expect_err("the bytes cannot be kept");
+    fs::set_permissions(&state, Permissions::from_mode(0o755)).expect("a writable directory");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (
+            Class::Unavailable,
+            format!(
+                "could not replace {}: Permission denied (os error 13)",
+                state.join("ledger-torn-14-4295d6665676").display()
+            )
+        )
+    );
+    assert_eq!(home.text(), TORN);
+    assert_eq!(home.kept(), []);
+}
+
+#[test]
+fn a_torn_line_is_not_cut_while_another_holds_the_ledgers_lock() {
+    let home = torn_home(TORN.as_bytes());
+    let held = home
+        .platform
+        .lock_exclusive(&home.home.join(LOCK), None)
+        .expect("the lock");
+    let asked = Instant::now();
+    let error = home.cut().expect_err("the lock is held");
+    assert!(asked.elapsed() >= Duration::from_secs(10));
+    assert_eq!(
+        (error.class, error.exit_code(), error.to_string()),
+        (
+            Class::Conflict,
+            75,
+            "could not take the ledger's lock within 10s".to_owned()
+        )
+    );
+    assert_eq!(home.text(), TORN);
+    assert_eq!(home.kept(), []);
+    drop(held);
+}
+
+#[test]
+fn a_ledger_mended_before_the_lock_was_taken_is_left_as_it_was_mended() {
+    let home = torn_home(TORN.as_bytes());
+    let lock = home.home.join(LOCK);
+    let held = home.platform.lock_exclusive(&lock, None).expect("the lock");
+    let seen = home.platform.operations().len();
+    let mended = "{\"task\":\"T1\"}\n{\"task\":\"T2\"}\n";
+    thread::scope(|scope| {
+        let cutting = scope.spawn(|| home.cut());
+        while !home.platform.operations().iter().skip(seen).any(
+            |operation| matches!(operation, Operation::LockExclusive { path, .. } if *path == lock),
+        ) {
+            assert!(!cutting.is_finished(), "the cut never asked for the lock");
+            thread::sleep(Duration::from_millis(1));
+        }
+        home.write(mended);
+        drop(held);
+        assert_eq!(
+            cutting.join().expect("the cut ends").expect("no failure"),
+            None
+        );
+    });
+    assert_eq!(home.text(), mended);
+    assert_eq!(home.kept(), []);
+    assert!(home.replaces_nothing());
+}
+
+#[test]
+fn a_batch_torn_midway_keeps_its_whole_lines_and_the_next_append_chains_on_them() {
+    let home = torn_home(b"");
+    home.batch(None, "team-log", &[DONE, DONE, DONE])
+        .expect("the batch");
+    let written = home.text();
+    let lines: Vec<&str> = written.split_inclusive('\n').collect();
+    assert_eq!(lines.len(), 3);
+    let whole = lines[..2].concat();
+    home.write(&written[..whole.len() + 30]);
+
+    let cut = home.cut().expect("the cut").expect("a torn line");
+    assert_eq!((cut.bytes, cut.lines), (30, 2));
+    assert_eq!(home.text(), whole);
+    home.append("team-merge", QUEUED).expect("the next append");
+    let text = home.text();
+    assert!(text.starts_with(&whole));
+    assert_eq!(text.lines().count(), 3);
+    assert_eq!(chain::verify(text.as_bytes()), []);
+}
+
+#[test]
+fn a_lease_anchored_on_the_torn_bytes_is_extended_by_the_cut_ledger() {
+    let home = torn_home(TORN.as_bytes());
+    let anchored = Anchor::of(&home.bytes());
+    assert_eq!(anchored.lines, 1);
+    home.cut().expect("the cut").expect("a torn line");
+    assert!(anchored.extends(&home.bytes()));
+    assert_eq!(Anchor::of(&home.bytes()), anchored);
 }
 
 #[test]
