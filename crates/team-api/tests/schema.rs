@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -310,41 +311,150 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-#[test]
-fn no_committed_version_of_the_schema_loses_or_retypes_what_the_generator_now_gives() {
-    let dir = crate_dir();
-    let generated = api_schema();
-    let mut versions = vec![("the working tree".to_owned(), committed())];
-    let published = if git(&dir, &["rev-parse", "--verify", "--quiet", "origin/dev"]).is_some() {
+fn published_versions(repo: &Path) -> Vec<(String, String)> {
+    let published = if git(repo, &["rev-parse", "--verify", "--quiet", "origin/dev"]).is_some() {
         "origin/dev"
     } else {
         "HEAD"
     };
-    if let Some(log) = git(
-        &dir,
+    let schema_from_the_root = format!(":/{SCHEMA_FILE}");
+    let Some(log) = git(
+        repo,
         &[
             "log",
             "--first-parent",
             "--format=%H",
             published,
             "--",
-            "api-v1.schema.json",
+            &schema_from_the_root,
         ],
-    ) {
-        for sha in log.lines() {
-            let text = git(&dir, &["show", &format!("{sha}:{SCHEMA_FILE}")])
-                .unwrap_or_else(|| panic!("git show {sha}:{SCHEMA_FILE} failed"));
-            versions.push((sha.to_owned(), text));
-        }
-    } else {
+    ) else {
         eprintln!("not a git checkout: only the working tree's schema is compared");
-    }
+        return Vec::new();
+    };
+    let built_on = git(repo, &["merge-base", "HEAD", published]).map(|_| {
+        git(repo, &["rev-list", "HEAD"]).unwrap_or_else(|| panic!("git rev-list HEAD failed"))
+    });
+    let built_on: Option<HashSet<&str>> = built_on.as_deref().map(|shas| shas.lines().collect());
+    log.lines()
+        .filter(|sha| built_on.as_ref().is_none_or(|shas| shas.contains(sha)))
+        .map(|sha| {
+            let text = git(repo, &["show", &format!("{sha}:{SCHEMA_FILE}")])
+                .unwrap_or_else(|| panic!("git show {sha}:{SCHEMA_FILE} failed"));
+            (sha.to_owned(), text)
+        })
+        .collect()
+}
+
+#[test]
+fn no_committed_version_of_the_schema_loses_or_retypes_what_the_generator_now_gives() {
+    let generated = api_schema();
+    let mut versions = vec![("the working tree".to_owned(), committed())];
+    versions.extend(published_versions(&crate_dir()));
     for (version, text) in versions {
         let problems = breaking_changes(&parse(&text), &generated);
         assert!(
             problems.is_empty(),
-            "{SCHEMA_FILE} as of {version} is broken by the generator's output, and only a version dev published binds a client, the working tree's being the next one: {}",
+            "{SCHEMA_FILE} as of {version} is broken by the generator's output, and only a version dev published that this checkout is built on binds it, the working tree's being the next one: {}",
             problems.join("; ")
         );
     }
+}
+
+fn git_in_scratch(repo: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+        .output()
+        .unwrap_or_else(|error| panic!("cannot run git: {error}"));
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn commit_schema(repo: &Path, schema: &Value) {
+    let path = repo.join(SCHEMA_FILE);
+    std::fs::create_dir_all(path.parent().unwrap_or(repo))
+        .and_then(|()| std::fs::write(&path, format!("{schema:#}\n")))
+        .unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
+    git_in_scratch(repo, &["add", "--all"]);
+    git_in_scratch(repo, &["commit", "--quiet", "--message", "schema"]);
+}
+
+fn with_user() -> Value {
+    changed(|schema| {
+        schema["$defs"]["Hello"]["properties"]["user"] = json!({"type": "string"});
+    })
+}
+
+fn branch_behind_a_dev_that_added_a_field() -> tempfile::TempDir {
+    let scratch = tempfile::tempdir().unwrap_or_else(|error| panic!("no temp dir: {error}"));
+    let repo = scratch.path();
+    git_in_scratch(repo, &["init", "--quiet", "--initial-branch=dev"]);
+    commit_schema(repo, &small());
+    git_in_scratch(repo, &["switch", "--quiet", "--create", "work"]);
+    git_in_scratch(
+        repo,
+        &["commit", "--quiet", "--allow-empty", "--message", "work"],
+    );
+    git_in_scratch(repo, &["switch", "--quiet", "dev"]);
+    commit_schema(repo, &with_user());
+    git_in_scratch(repo, &["update-ref", "refs/remotes/origin/dev", "dev"]);
+    git_in_scratch(repo, &["switch", "--quiet", "work"]);
+    scratch
+}
+
+fn broken_in(repo: &Path, generated: &Value) -> Vec<String> {
+    published_versions(repo)
+        .iter()
+        .flat_map(|(_, text)| breaking_changes(&parse(text), generated))
+        .collect()
+}
+
+#[test]
+fn a_branch_behind_a_dev_that_added_a_field_breaks_nothing() {
+    let scratch = branch_behind_a_dev_that_added_a_field();
+    assert_eq!(broken_in(scratch.path(), &small()), Vec::<String>::new());
+}
+
+#[test]
+fn a_field_published_at_the_branchs_base_may_not_be_removed_or_retyped() {
+    let scratch = branch_behind_a_dev_that_added_a_field();
+    let removed = changed(|schema| {
+        if let Some(properties) = schema["$defs"]["Hello"]["properties"].as_object_mut() {
+            properties.remove("machine");
+        }
+    });
+    assert_eq!(
+        broken_in(scratch.path(), &removed),
+        ["Hello.machine was removed"]
+    );
+    git_in_scratch(
+        scratch.path(),
+        &["merge", "--quiet", "--no-edit", "origin/dev"],
+    );
+    assert_eq!(
+        broken_in(scratch.path(), &small()),
+        ["Hello.user was removed"]
+    );
+}
+
+#[test]
+fn with_no_history_shared_with_dev_every_version_dev_published_is_compared() {
+    let scratch = branch_behind_a_dev_that_added_a_field();
+    let repo = scratch.path();
+    git_in_scratch(repo, &["switch", "--quiet", "--orphan", "unrelated"]);
+    std::fs::write(repo.join("unrelated"), "")
+        .unwrap_or_else(|error| panic!("cannot write unrelated: {error}"));
+    commit_schema(repo, &small());
+    assert_eq!(broken_in(repo, &small()), ["Hello.user was removed"]);
 }
