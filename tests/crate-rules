@@ -3,19 +3,28 @@
 # reading its dependency graph from cargo metadata --format-version 1 --offline --locked --no-deps,
 # run in the checkout's root, or from <metadata.json>, a file of that command's output (the tests'
 # fixtures). It reads each workspace member's normal and build dependencies (never its dev ones) on
-# another member, by name, against seven rules:
-#   - team-model depends on no member;
-#   - comment-check depends on no member;
-#   - a port (team-platform, team-vcs, team-harness, team-clock, team-stacks, team-provider,
-#     team-fetch) depends on no adapter;
-#   - an adapter (team-platform-*, vcs-*, harness-*, stacks-*, provider-*) depends on no other
-#     adapter and not on team-core;
-#   - team-core depends on no adapter;
-#   - a door (door-*) depends on team-api alone among members;
-#   - no member but teamd depends on both team-core and an adapter.
-# Each broken rule is one line, "<crate> depends on <dep>: <rule>", by member in the metadata's
-# order, then rule, then dependency, the last rule naming each adapter the crate depends on; exit 1
-# on any, 0 with no output when every rule holds. tests/run rust runs it as its seventh step.
+# another member, by name, against the member's row: the first of these, in this order, that names
+# it. The ports are team-platform, team-vcs, team-harness, team-clock, team-stacks, team-provider
+# and team-fetch.
+#   member                               may depend on
+#   team-model, comment-check            no member
+#   team-api, team-guard                 team-model
+#   team-harness                         team-model, team-platform
+#   a port                               team-model
+#   team-core                            team-model, the ports
+#   an adapter (team-platform-*, vcs-*,  team-model, the ports
+#     harness-*, stacks-*, provider-*,
+#     fetch-*)
+#   a door (door-*)                      team-api
+#   team-cli                             team-api, team-guard, team-model, team-platform,
+#                                        harness-claude-code, team-platform-linux,
+#                                        team-platform-macos
+#   teamd                                any member
+# Each dependency outside its row is one line, "<crate> depends on <dep>: <who> depends on
+# <allowed>", and a member that no row names is one line, "<crate>: no row of the crate rules names
+# it (docs/rust-core.md, Crates and their rules)", by member in the metadata's order, then
+# dependency; exit 1 on any, 0 with no output when every row holds. tests/run rust runs it as its
+# seventh step.
 #
 # Usage: tests/crate-rules [<metadata.json>]
 set -euo pipefail
@@ -39,10 +48,26 @@ else
     die "cargo metadata failed in $root"
 fi
 
+# The header's rows, in its order: "member" matches a whole name, "who" replaces the name in a line,
+# and a row without "may" takes any member.
 broken=$(jq -r '
   def ports: ["team-platform", "team-vcs", "team-harness", "team-clock", "team-stacks", "team-provider", "team-fetch"];
-  def adapter: test("^(team-platform-|vcs-|harness-|stacks-|provider-)");
-  def door: startswith("door-");
+  def model_and_ports: ["team-model"] + ports;
+  def rows: [
+    {member: "team-model|comment-check", may: [], allowed: "no member"},
+    {member: "team-api|team-guard", may: ["team-model"], allowed: "team-model alone"},
+    {member: "team-harness", may: ["team-model", "team-platform"], allowed: "team-model and team-platform alone"},
+    {member: (ports | join("|")), who: "a port", may: ["team-model"], allowed: "team-model alone"},
+    {member: "team-core", may: model_and_ports, allowed: "team-model and the ports alone"},
+    {member: "(team-platform|vcs|harness|stacks|provider|fetch)-.*", who: "an adapter",
+      may: model_and_ports, allowed: "team-model and the ports alone"},
+    {member: "door-.*", who: "a door", may: ["team-api"], allowed: "team-api alone"},
+    {member: "team-cli",
+      may: ["team-api", "team-guard", "team-model", "team-platform", "harness-claude-code",
+        "team-platform-linux", "team-platform-macos"],
+      allowed: "team-api, team-guard, team-model, team-platform, harness-claude-code and the OS\u0027s adapters alone"},
+    {member: "teamd"}
+  ];
   .workspace_members as $ids
   | [.packages[] | select(.id as $id | $ids | index($id))] as $members
   | ($members | map(.name)) as $names
@@ -50,20 +75,11 @@ broken=$(jq -r '
   | .name as $crate
   | [.dependencies[] | select((.kind == null or .kind == "build") and (.name as $n | $names | index($n))) | .name]
   | unique as $deps
-  | ($deps | map(select(adapter))) as $adapters
-  | [
-      (select($crate == "team-model") | $deps[] | [., "team-model depends on no member"]),
-      (select($crate == "comment-check") | $deps[] | [., "comment-check depends on no member"]),
-      (select(ports | index($crate)) | $adapters[] | [., "a port depends on no adapter"]),
-      (select($crate | adapter)
-        | $deps[] | select(adapter or . == "team-core")
-        | [., "an adapter depends on no other adapter and not on team-core"]),
-      (select($crate == "team-core") | $adapters[] | [., "team-core depends on no adapter"]),
-      (select($crate | door) | $deps[] | select(. != "team-api") | [., "a door depends on team-api alone among members"]),
-      (select($crate != "teamd" and ($deps | index("team-core")) and ($adapters | length > 0))
-        | $adapters[] | [., "only teamd depends on both team-core and an adapter"])
-    ][]
-  | "\($crate) depends on \(.[0]): \(.[1])"
+  | first(rows[] | select(.member as $member | $crate | test("^(\($member))$"))) // null
+  | if . == null then "\($crate): no row of the crate rules names it (docs/rust-core.md, Crates and their rules)"
+    elif has("may") then . as $row | ($deps - $row.may)[] | "\($crate) depends on \(.): \($row.who // $crate) depends on \($row.allowed)"
+    else empty
+    end
 ' <<<"$metadata") || die "could not read the workspace's metadata"
 
 [[ -z $broken ]] || {

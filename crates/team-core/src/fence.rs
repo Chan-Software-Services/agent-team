@@ -6,7 +6,7 @@ use team_model::error::Reason;
 use team_model::lease::{
     FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
 };
-use team_platform::Platform;
+use team_platform::{FileKind, Platform};
 
 #[must_use]
 pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
@@ -16,8 +16,8 @@ pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
         let path = directory.join(name);
         match platform.read(&path) {
             Ok(None) => None,
-            Ok(Some(bytes)) => Some((bytes, modified(&path).unwrap_or(now))),
-            Err(_) => Some((Vec::new(), modified(&path).unwrap_or(now))),
+            Ok(Some(bytes)) => Some((bytes, modified(platform, &path).unwrap_or(now))),
+            Err(_) => Some((Vec::new(), modified(platform, &path).unwrap_or(now))),
         }
     };
     let machine = platform.machine().ok();
@@ -64,11 +64,18 @@ fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading
 fn homeless(platform: &dyn Platform) -> Option<String> {
     match platform.team_home() {
         Err(error) => Some(error.to_string()),
-        Ok(home) if !home.is_dir() => Some(format!(
-            "the team home {} is not a directory",
-            home.display()
-        )),
-        Ok(_) => None,
+        Ok(home) => match platform
+            .file_state(&home)
+            .ok()
+            .flatten()
+            .map(|state| state.kind)
+        {
+            Some(FileKind::Directory) => None,
+            Some(FileKind::File | FileKind::Other) | None => Some(format!(
+                "the team home {} is not a directory",
+                home.display()
+            )),
+        },
     }
 }
 
@@ -84,8 +91,8 @@ fn now() -> Time {
     seconds(SystemTime::now()).map_or_else(|| Time::from_seconds(0), Time::from_seconds)
 }
 
-fn modified(path: &Path) -> Option<Time> {
-    seconds(std::fs::metadata(path).ok()?.modified().ok()?).map(Time::from_seconds)
+fn modified(platform: &dyn Platform, path: &Path) -> Option<Time> {
+    seconds(platform.file_state(path).ok()??.modified).map(Time::from_seconds)
 }
 
 fn seconds(at: SystemTime) -> Option<i64> {

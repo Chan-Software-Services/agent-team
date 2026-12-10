@@ -63,9 +63,11 @@ def download_source($os; $machine):
 def download_sources($os; $machine):
   .tools[] | select(.from == "download" and .dir[$os]) | download_source($os; $machine);
 
+# The clone's core.abbrev is the 7 digits the lock's version ends in: git's own default grows with
+# the repository, and the build's git describe with it.
 def fork_source($os):
   .name as $name | .fork as $f | .dir[$os] as $dir
-  | "d=$(mktemp -d) && git clone -q https://github.com/\($f.repo) \"$d\" && git -C \"$d\" checkout -q \($f.commit)"
+  | "d=$(mktemp -d) && git clone -q -c core.abbrev=7 https://github.com/\($f.repo) \"$d\" && git -C \"$d\" checkout -q \($f.commit)"
     + " && make -C \"$d\" build && \(sudo_for($dir))mkdir -p \($dir)"
     + " && \(sudo_for($dir))install -m 755 \"$d/bin/\($name)\" \($dir)/\($name) && rm -rf \"$d\"";
 

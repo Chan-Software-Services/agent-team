@@ -1,4 +1,3 @@
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
@@ -281,8 +280,7 @@ impl<'a> Leases<'a> {
 
     fn lock(&self) -> Result<team_platform::LockGuard, Error> {
         let directory = self.ports.platform.state_dir();
-        fs::create_dir_all(&directory)
-            .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
+        self.ports.platform.create_dir_all(&directory)?;
         let path = directory.join(LOCK);
         self.ports
             .platform
@@ -376,18 +374,17 @@ impl<'a> Leases<'a> {
             tip: Some(commit.to_owned()),
             lease: Some(lease.clone()),
         })?;
-        remove(&self.state(FENCE))
+        self.ports.platform.remove(&self.state(FENCE))
     }
 
     fn records(&self) -> Result<LocalRecords, Error> {
         let now = self.now();
         let stamped = |name: &str| -> Result<Option<(Vec<u8>, Time)>, Error> {
             let path = self.state(name);
-            Ok(self
-                .ports
-                .platform
+            let platform = self.ports.platform;
+            Ok(platform
                 .read(&path)?
-                .map(|bytes| (bytes, modified(&path).unwrap_or(now))))
+                .map(|bytes| (bytes, modified(platform, &path).unwrap_or(now))))
         };
         Ok(LocalRecords {
             record: self.ports.platform.read(&self.state(RECORD))?,
@@ -576,16 +573,8 @@ fn line(value: &impl Serialize, pretty: bool, path: &Path) -> Result<Vec<u8>, Er
     Ok(bytes)
 }
 
-fn modified(path: &Path) -> Option<Time> {
-    let at = fs::metadata(path).ok()?.modified().ok()?;
+fn modified(platform: &dyn Platform, path: &Path) -> Option<Time> {
+    let at = platform.file_state(path).ok()??.modified;
     let seconds = at.duration_since(UNIX_EPOCH).ok()?.as_secs();
     i64::try_from(seconds).ok().map(Time::from_seconds)
-}
-
-fn remove(path: &Path) -> Result<(), Error> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(unavailable(FileAction::Remove, path, &error)),
-    }
 }

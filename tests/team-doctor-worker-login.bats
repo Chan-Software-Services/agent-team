@@ -191,14 +191,63 @@ fails_with() {
   fails_with "$reason" "gh auth setup-git"
   git config --global --add "$key" '!gh auth git-credential'
   fails_with "$reason" "gh auth setup-git"
-  assert_equal "$(stub_calls gh)" ""
-  # gh's own path, as gh auth setup-git writes it, quoted or not, is gh's.
   git config --global --unset-all "$key"
   git config --global --add "$key" ''
-  git config --global --add "$key" "!$TOOL_STUBS/gh auth git-credential"
+  git config --global --add "$key" '!gh auth git-credential'
+  # gh, alone or by its path, quoted on one side only is not gh's.
+  local helper
+  for helper in "'gh" "gh'" "'$TOOL_STUBS/gh" "$TOOL_STUBS/gh'"; do
+    git config --global --replace-all "$key" "!$helper auth git-credential" '^!'
+    fails_with "$reason" "gh auth setup-git"
+  done
+  assert_equal "$(stub_calls gh)" ""
+  # Bare or quoted on both sides, as gh auth setup-git writes it, it is.
+  for helper in gh "'gh'" "$TOOL_STUBS/gh" "'$TOOL_STUBS/gh'"; do
+    git config --global --replace-all "$key" "!$helper auth git-credential" '^!'
+    run_bin -0 team-doctor
+    assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
+  done
+}
+
+# A regcomp loaded over the C library's that reads \1 to \9 in an extended regex as the plain digit,
+# as macOS's does, which has no backreference there; every other escape is left as it is.
+no_backreferences() {
+  cat >"$BATS_TEST_TMPDIR/no-backref.c" <<'EOF'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <regex.h>
+#include <stdlib.h>
+#include <string.h>
+
+int regcomp(regex_t *preg, const char *pattern, int cflags) {
+  int (*real)(regex_t *, const char *, int) = dlsym(RTLD_NEXT, "regcomp");
+  char *read = strdup(pattern), *out = read;
+  for (const char *in = pattern; *in; in++) {
+    if ((cflags & REG_EXTENDED) && in[0] == '\\' && in[1]) {
+      if (in[1] < '1' || in[1] > '9') *out++ = '\\';
+      in++;
+    }
+    *out++ = *in;
+  }
+  *out = '\0';
+  int answer = real(preg, read, cflags);
+  free(read);
+  return answer;
+}
+EOF
+  cc -shared -fPIC -o "$BATS_TEST_TMPDIR/no-backref.so" "$BATS_TEST_TMPDIR/no-backref.c" -ldl
+  export LD_PRELOAD="$BATS_TEST_TMPDIR/no-backref.so${LD_PRELOAD:+ $LD_PRELOAD}"
+}
+
+@test "the worker login line passes gh's helper on a regex library with no backreference, as macOS's is" {
+  [[ $(command -p uname -s) == Linux ]] || skip "macOS's own regex library has no backreference, so the test above covers it"
+  command -v cc >/dev/null || skip "no cc on PATH"
+  no_backreferences
+  # The library is the one bash reads its patterns with: \1 is now the digit.
+  run -0 bash -c 're="^(a)\\1\$"; [[ a1 =~ $re && ! aa =~ $re ]]'
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
-  git config --global --replace-all "$key" "!'$TOOL_STUBS/gh' auth git-credential" '^!'
+  git config --global --replace-all credential.https://github.com.helper "!'$TOOL_STUBS/gh' auth git-credential" '^!'
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
 }
