@@ -1353,8 +1353,7 @@ chore: ledger T1 plan-approved"
   run -0 "$REPO_ROOT/bin/team" lease take
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-checkpoint --force
-  assert_contains "$stderr" "team-checkpoint: GitHub is unreachable ("
-  assert_contains "$stderr" "; no checkpoint while the lease is unconfirmed"
+  grep -q '^team-checkpoint: GitHub is unreachable (.*; no checkpoint while the lease is unconfirmed$' <<<"$stderr"
 
   [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
   run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1

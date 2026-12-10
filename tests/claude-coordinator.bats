@@ -589,8 +589,7 @@ JSON
 @test "with GitHub unreachable it refuses: a coordinator never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "claude-coordinator: GitHub is unreachable ("
-  assert_contains "$stderr" "; a coordinator never starts while the lease is unconfirmed"
+  grep -q '^claude-coordinator: GitHub is unreachable (.*; a coordinator never starts while the lease is unconfirmed$' <<<"$stderr"
   assert_equal "$(grep -c 'GitHub is unreachable' <<<"$stderr")" 1
   assert_not_launched
 }

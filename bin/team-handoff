@@ -7,12 +7,12 @@
 # One line per step; each step is idempotent, so a run interrupted anywhere, run again, finishes
 # the handoff. In order:
 #   1. lease       This machine holds the lease, confirmed against origin (team lease check), or
-#                  exit 1 (75 when the lease is unconfirmed) with nothing changed. A handoff whose
-#                  release is recorded (step 7) goes on to steps 8 and 9, reading that release from
-#                  this machine's own lease record (~/.local/state/agent-team/lease.json, which
-#                  teamd writes) and asking no teamd, which it has stopped or is about to; one
-#                  interrupted before that record was made reads it through teamd. --check is this
-#                  step alone.
+#                  exit 1 (75 when the lease is unconfirmed: GitHub unreachable, no teamd serving)
+#                  with nothing changed. A handoff whose release is recorded (step 7) goes on to
+#                  steps 8 and 9, reading that release from this machine's own lease record
+#                  (~/.local/state/agent-team/lease.json, which teamd writes) and asking no teamd,
+#                  which it has stopped or is about to; one interrupted before that record was made
+#                  reads it through teamd. --check is this step alone.
 #   2. stow        team-stow --all --cause handoff --down, its lines passed through: each open
 #                  task's branches checked against origin's before any of its sessions stops (a
 #                  diverged one refuses that task, its workers left running), its sessions

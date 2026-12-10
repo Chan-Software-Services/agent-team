@@ -667,14 +667,6 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
 @test "interrupted after step 7, a run again finishes the handoff once" { interrupt_after 7; }
 @test "interrupted after step 8, a run again finishes the handoff once" { interrupt_after 8; }
 
-# A team command, $BATS_TEST_TMPDIR/team-silent, that answers 75 to `team lease <verb>` and says
-# nothing, and runs every other command as the test's own does.
-silent_lease() { # <verb>
-  printf '%s\n' '#!/usr/bin/env bash' "[[ \"\${1-} \${2-}\" != 'lease $1' ]] || exit 75" \
-    "exec '$REPO_ROOT/tests/helpers/team-for-tests' \"\$@\"" >"$BATS_TEST_TMPDIR/team-silent"
-  chmod +x "$BATS_TEST_TMPDIR/team-silent"
-}
-
 @test "a machine that does not hold the lease, or cannot reach GitHub, refuses and changes nothing" {
   local before
   before=$(untouched_state)
@@ -701,11 +693,9 @@ silent_lease() { # <verb>
   before=$(untouched_state)
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-handoff --check
-  assert_contains "$stderr" "team-handoff: GitHub is unreachable ("
-  assert_contains "$stderr" "; no handoff while the lease is unconfirmed"
+  grep -q '^team-handoff: GitHub is unreachable (.*; no handoff while the lease is unconfirmed$' <<<"$stderr"
   run_bin -75 --separate-stderr team-handoff
-  assert_contains "$stderr" "team-handoff: GitHub is unreachable ("
-  assert_contains "$stderr" "; no handoff while the lease is unconfirmed"
+  grep -q '^team-handoff: GitHub is unreachable (.*; no handoff while the lease is unconfirmed$' <<<"$stderr"
   git -C "${TEAM_HOME:?}" remote set-url origin "$team_origin"
   assert_equal "$(untouched_state)" "$before"
   assert_equal "$(stops_and_removes)" ""
@@ -727,15 +717,20 @@ silent_lease() { # <verb>
 }
 
 @test "a lease command that exits 75 and says nothing is named by its verb" {
-  local verb
+  local verb stand_in=$REPO_ROOT/tests/helpers/team-lease-75
   for verb in check status; do
-    silent_lease "$verb"
-    TEAM_CLI=$BATS_TEST_TMPDIR/team-silent run_bin -75 --separate-stderr team-handoff --check
+    TEAM_CLI=$stand_in TEAM_TEST_LEASE_75=$verb run_bin -75 --separate-stderr team-handoff --check
     assert_equal "$stderr" "team-handoff: team lease $verb exited 75 and said nothing; no handoff while the lease is unconfirmed"
   done
-  silent_lease release
-  TEAM_CLI=$BATS_TEST_TMPDIR/team-silent run_bin -75 --separate-stderr team-handoff
+  TEAM_CLI=$stand_in TEAM_TEST_LEASE_75=release run_bin -75 --separate-stderr team-handoff
   assert_contains "$stderr" "team-handoff: release: team lease release exited 75 and said nothing; run team-handoff again"
+}
+
+@test "only the first line a lease command says is its reason" {
+  TEAM_CLI=$REPO_ROOT/tests/helpers/team-lease-75 TEAM_TEST_LEASE_75=check \
+    TEAM_TEST_LEASE_75_SAYS=$'team-lease: the first line\nteam-lease: the second line' \
+    run_bin -75 --separate-stderr team-handoff --check
+  assert_equal "$stderr" "team-handoff: the first line; no handoff while the lease is unconfirmed"
 }
 
 @test "--retire returns at once, then stops and removes the coordinator's session" {

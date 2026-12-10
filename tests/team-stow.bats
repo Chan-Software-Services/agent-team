@@ -507,8 +507,7 @@ $wt2 axi"
 
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-stow T1
-  assert_contains "$stderr" "team-stow: GitHub is unreachable ("
-  assert_contains "$stderr" "; no stow while the lease is unconfirmed"
+  grep -q '^team-stow: GitHub is unreachable (.*; no stow while the lease is unconfirmed$' <<<"$stderr"
   git -C "${TEAM_HOME:?}" remote set-url origin "$team_origin"
   assert_equal "$(untouched_state)" "$before"
   assert_equal "$(stops_and_removes)" ""

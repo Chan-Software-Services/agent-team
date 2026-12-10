@@ -553,8 +553,7 @@ team-doctor-trust-home"
   before=$(laptop_state)
 
   on_machine laptop run_bin -75 --separate-stderr team-resume
-  assert_contains "$stderr" "team-resume: GitHub is unreachable ("
-  assert_contains "$stderr" "; no resume while the lease is unconfirmed"
+  grep -q '^team-resume: GitHub is unreachable (.*; no resume while the lease is unconfirmed$' <<<"$stderr"
   [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
   assert_equal "$(laptop_state)" "$before"
   assert_equal "$(coordinator_launches)" ""
@@ -577,11 +576,9 @@ team-doctor-trust-home"
 
 @test "a take that exits 75 stops the resume with the command's own words" {
   hand_off
-  printf '%s\n' '#!/usr/bin/env bash' '[[ "${1-} ${2-}" != "lease take" ]] || exit 75' \
-    "exec '$REPO_ROOT/tests/helpers/team-for-tests' \"\$@\"" >"$BATS_TEST_TMPDIR/team-silent"
-  chmod +x "$BATS_TEST_TMPDIR/team-silent"
 
-  TEAM_CLI=$BATS_TEST_TMPDIR/team-silent on_machine laptop run_bin -75 --separate-stderr team-resume
+  TEAM_CLI=$REPO_ROOT/tests/helpers/team-lease-75 TEAM_TEST_LEASE_75=take \
+    on_machine laptop run_bin -75 --separate-stderr team-resume
   assert_contains "$stderr" "team-resume: team lease take exited 75 and said nothing; no resume while the lease is unconfirmed"
   assert_equal "$(lease_json | jq -r .state)" released
   assert_equal "$(coordinator_launches)" ""
