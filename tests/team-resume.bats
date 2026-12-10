@@ -562,6 +562,7 @@ SH
   chmod +x "$CODE_CHECKOUT/.git/hooks/reference-transaction"
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$output" "team home: dev fast-forwarded to"
   # The refusal lets the lock go, though that process still runs.
   kill -0 "$(<"$BATS_TEST_TMPDIR/left")"
   run flock -n -x "$laptop/home/.local/state/agent-team/merge/code-follow.lock" true
