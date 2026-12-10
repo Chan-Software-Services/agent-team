@@ -62,7 +62,7 @@ Two repositories hold the team, each checked out on every machine:
 - `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team lease check` confirms against origin that this machine holds it; offline, they refuse too.
 - `teamd` refuses `team lease take`, `renew`, `release` and `anchor`, with `--steal`, `--accept-ledger` or both too, from a caller it finds under a launch the ledger holds, as a worker's process is: it looks the calling process up in `claude agents --json`.
   A caller that the list or the ledger does not name passes as Daniel's, the load check's sessions included, whose launches the ledger never holds.
-  While the list cannot be read, it refuses every one of the four (exit 75), whoever calls.
+  While the list cannot be read, it refuses every one of the four, whoever calls: with exit 75, or with exit 1 a caller that its reading of the last 10 seconds already places under a launch.
   The heartbeat's renewal, the one that ends a GitHub outage too, then fails its `lease` step and tries again in 5 minutes, and while `team lease check` still finds this machine the holder, the run goes on to the checkpoint, the later steps and the alerts.
   `team lease status` and `team lease check` look nobody up and answer any session.
 - Team sessions run with `isolatePeerMachines`, so a message to a session on another machine asks first.

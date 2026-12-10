@@ -4,8 +4,8 @@
 # tests/helpers/common.bash writes $BATS_TEST_TMPDIR/teamd-sessions.json for the while), agents
 # --json prints the sessions it lists, and every other call, the lease fence's included, runs the
 # test's claude stub, $BATS_TEST_TMPDIR/stubs/claude. With no stub, or a stub given no fixture,
-# agents --json prints [] (every post and every write of the lease asks it who calls), and with no
-# stub any other call fails, so the service never reaches the machine's claude.
+# agents --json prints [] (it is read to tell who calls for a post or a team lease write), and with
+# no stub any other call fails, so the service never reaches the machine's claude.
 set -euo pipefail
 tmp=${BATS_TEST_TMPDIR:?claude: BATS_TEST_TMPDIR is not set}
 list=$tmp/teamd-sessions.json

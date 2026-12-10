@@ -2339,6 +2339,26 @@ checkpoint_due() {
   jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
 }
 
+# assert_goes_on_past <answer> <what>: a due renewal, refused since claude agents --json answered
+# <answer>, which is not <what>, leaves the run to go on to the checkpoint. One answer a test:
+# teamd gives a list it read in the last 10 seconds again, a failed reading too.
+assert_goes_on_past() {
+  age_lease 20
+  checkpoint_due
+  stub_script claude <<<"echo '$1'"
+  run_bin -1 team-timers run
+  assert_contains "$(head -n 1 <<<"$output")" " lease: not renewed: the session list from claude agents --json is not $2"
+  assert_contains "$(sed -n 2p <<<"$output")" " checkpoint: "
+}
+
+@test "a renewal refused for a session list that is not JSON leaves the holder's later steps running" {
+  assert_goes_on_past 'the list is down' 'JSON: '
+}
+
+@test "a renewal refused for a session list that is not a JSON array leaves the holder's later steps running" {
+  assert_goes_on_past '{}' 'a JSON array'
+}
+
 @test "a renewal refused for an unreadable session list ends the run when origin cannot say who holds the lease" {
   age_lease 20
   checkpoint_due

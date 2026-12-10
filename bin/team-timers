@@ -130,8 +130,9 @@
 #                     lease from meanwhile is fenced by the renew instead, and a renew that fails
 #                     otherwise clears the flag too, both closing the notice and posting nothing.
 #                     A renew that exits 75 keeps the flag and ends the run, unless it was refused
-#                     for the session list alone, as the lease step says: then the flag goes and
-#                     #coordinator is told, as after a renewal, and the lease step and the run fail.
+#                     for the session list alone while this machine still holds the lease, as the
+#                     lease step says: then the flag goes and #coordinator is told, as after a
+#                     renewal, and the lease step and the run fail.
 #              lease  team lease status; on the holder, team lease renew once the last renewal is
 #                     15 minutes old (less a minute for the timer's slack), or is stamped more
 #                     than a minute ahead of this clock; on a machine that lost the lease, the
@@ -2016,7 +2017,8 @@ sweep_findings() {
 # origin still names this machine as the lease's holder: teamd reads claude agents --json to tell
 # who renews, and refuses every caller while it cannot.
 unlisted_holder() {
-  [[ $(first_error) == "claude agents --json "* ]] && team team lease check >/dev/null 2>"$err"
+  [[ $(first_error) == @("claude agents --json "|"the session list from claude agents --json ")* ]] &&
+    team team lease check >/dev/null 2>"$err"
 }
 
 # team lease renew, logged; a renew that fenced this machine did its job, and one refused for an
