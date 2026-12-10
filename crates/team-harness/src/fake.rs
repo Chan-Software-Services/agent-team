@@ -314,6 +314,7 @@ impl Harness for FakeHarness {
             pre_tool_hook_covers_every_tool: true,
             session_is_its_own_process: true,
             text_to_idle_session: true,
+            toolkit_lazy_load: false,
         }
     }
 }

@@ -1612,6 +1612,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rustix",
  "schemars 1.2.3",
  "serde",
  "serde_json",

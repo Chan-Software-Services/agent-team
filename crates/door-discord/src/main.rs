@@ -14,6 +14,7 @@ use door_discord::jobs::Door;
 use door_discord::serve::{self, Stream};
 use team_api::help;
 use team_api::paths::Paths;
+use team_api::staging;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -72,7 +73,9 @@ fn serve(idle_exit: Option<u64>) -> Result<(), String> {
     config::door_token(&token_file)?;
     let api = Api::new(base)?;
     serve::log_to_files(&paths.state_dir())?;
-    let door = Door::new(api, channels, Discord::under_home(&paths.home));
+    let staging =
+        staging::directory(&paths.runtime_dir(), &team_home).map_err(|error| error.to_string())?;
+    let door = Door::new(api, channels, Discord::under_home(&paths.home), staging);
     let stream = Stream {
         runtime_dir: paths.runtime_dir(),
         team_home,

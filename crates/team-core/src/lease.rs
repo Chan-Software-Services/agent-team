@@ -9,8 +9,8 @@ use team_harness::harness::Harness;
 use team_harness::listing::SessionListing;
 use team_model::error::{Error, FileAction, Reason};
 use team_model::lease::{
-    self as model, Accepted, Fenced, Lease, LeaseView, LocalLease, LocalRecords, Offline, Outcome,
-    Probe, Reading, Seen, Time, Typed,
+    self as model, Accepted, Ask, Fenced, Lease, LeaseView, LocalLease, LocalRecords, Offline,
+    Outcome, Probe, Reading, Seen, Time, Typed,
 };
 use team_platform::files::unavailable;
 use team_platform::{Platform, ProcessSpec, Stdio};
@@ -56,6 +56,7 @@ pub enum Done {
     },
     Nothing(String),
     Ask {
+        ask: Ask,
         prompt: String,
         fenced_now: Option<String>,
     },
@@ -193,7 +194,7 @@ impl<'a> Leases<'a> {
                 "fenced since {}, so the watch fences nothing more",
                 fenced.since
             ))),
-            None => model::observe(seen),
+            None => model::watch(seen),
         })
     }
 
@@ -223,16 +224,17 @@ impl<'a> Leases<'a> {
                     }
                 },
                 Outcome::Nothing(text) => return Ok(Done::Nothing(text)),
-                Outcome::Ask(prompt) => {
+                Outcome::Ask(ask) => {
                     return Ok(Done::Ask {
-                        prompt,
+                        prompt: ask.prompt(),
+                        ask,
                         fenced_now: None,
                     });
                 }
                 Outcome::FenceAndAsk {
                     fenced,
                     seen: held,
-                    prompt,
+                    ask,
                 } => {
                     let fence = Error::refused(Reason::LeaseLostFenced {
                         machine: self.place.machine.clone(),
@@ -241,7 +243,8 @@ impl<'a> Leases<'a> {
                     });
                     let fence = fence.to_string();
                     return Ok(Done::Ask {
-                        prompt: format!("{fence}\n{prompt}"),
+                        prompt: format!("{fence}\n{}", ask.prompt()),
+                        ask,
                         fenced_now: Some(fence),
                     });
                 }

@@ -219,3 +219,50 @@ SH
   run -1 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$dir/fixture.bats"
   assert_contains "$output" "Failed to create BATS_RUN_TMPDIR ($TMPDIR/bats-run-XXXXXX) with mktemp"
 }
+
+# A fake checkout the run starts from: the helpers and bin/ of this one, a teamd and a team that
+# are built, no door-discord, and a cargo that logs where and with what HOME it ran and builds it.
+door_discord_run_checkout() {
+  local fake=$1 cargo_dir=$1-cargo
+  mkdir -p "$fake/target/release" "$fake/crates" "$cargo_dir"
+  cp -R "$REPO_ROOT/bin" "$REPO_ROOT/tests" "$fake/"
+  rm -rf "${fake:?}/tests/vendor"
+  printf '%s\n' target/ >"$fake/.gitignore"
+  git -C "${fake:?}" init -q -b dev
+  git -C "${fake:?}" add -A
+  git -C "${fake:?}" -c user.name=t -c user.email=t@t commit -q -m "test: fake checkout"
+  printf '%s\n' '#!/bin/sh' 'exit 0' >"$fake/target/release/teamd"
+  cp "$fake/target/release/teamd" "$fake/target/release/team"
+  chmod +x "$fake/target/release/teamd" "$fake/target/release/team"
+  printf '%s\n' '#!/bin/sh' 'echo "$HOME $PWD" >>"$CARGO_LOG"' \
+    'printf "#!/bin/sh\nexit 0\n" >target/release/door-discord' 'chmod +x target/release/door-discord' >"$cargo_dir/cargo"
+  chmod +x "$cargo_dir/cargo"
+  printf '%s\n' "load '$fake/tests/helpers/common'" \
+    'setup() { sandbox; login_off_checkout; }' \
+    '@test "resolves" {' \
+    '  [[ ! -e $CARGO_LOG ]]' \
+    '  assert_equal "$(prebuilt_for_tests door-discord TEAM_DOOR_DISCORD door_discord_path)" "'"$fake"'/target/release/door-discord"' \
+    '  assert_equal "$(prebuilt_for_tests door-discord TEAM_DOOR_DISCORD door_discord_path)" "'"$fake"'/target/release/door-discord"' \
+    '  [[ ! -e $CODE_CHECKOUT/target ]]' \
+    '}' >"$fake.bats"
+}
+
+@test "door-discord is the starting checkout's, built there once with the home the run started with, though a test moved REPO_ROOT and HOME" {
+  local fake=$BATS_TEST_TMPDIR/fake home=$BATS_TEST_TMPDIR/run-home
+  mkdir -p "$home"
+  door_discord_run_checkout "$fake"
+  CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log HOME=$home PATH=$fake-cargo:$PATH TEAM_DOOR_DISCORD='' \
+    run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/cargo.log")" "$home $fake"
+}
+
+@test "door-discord is TEAM_DOOR_DISCORD's when the run was started with it, and nothing is built" {
+  local fake=$BATS_TEST_TMPDIR/fake prebuilt=$BATS_TEST_TMPDIR/door-discord
+  printf '#!/bin/sh\nexit 0\n' >"$prebuilt"
+  chmod +x "$prebuilt"
+  door_discord_run_checkout "$fake"
+  sed -i "s|\"$fake/target/release/door-discord\"|\"$prebuilt\"|" "$fake.bats"
+  CARGO_LOG=$BATS_TEST_TMPDIR/cargo.log PATH=$fake-cargo:$PATH TEAM_DOOR_DISCORD=$prebuilt \
+    run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fake.bats"
+  [[ ! -e $BATS_TEST_TMPDIR/cargo.log ]]
+}

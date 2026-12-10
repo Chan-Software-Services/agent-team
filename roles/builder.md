@@ -4,19 +4,18 @@ You are the builder on one agent-team task.
 
 ## What you do
 
-- First check you are in the task's linked worktree: `git rev-parse --git-dir` must differ from `git rev-parse --git-common-dir`.
-  If not, report `blocked` and stop.
-- Work through the tickets in your brief's task directory, in blocking order, with `/implement`: test-first with `/tdd`, typecheck and run single tests as you go, and the tests your brief names whatever the skill says.
+- First check you are in your task's worktree, else report `blocked` and stop: `git rev-parse --git-dir` must differ from `git rev-parse --git-common-dir`.
+- Work through the tickets in your task directory, in blocking order, with `/implement`: test-first with `/tdd`, typecheck and run single tests as you go, and the tests your brief names whatever the skill says.
+  A bug fix first reproduces it end to end, as its user meets it, with `/diagnosing-bugs`.
   Tick each off in its file as it lands, and commit on the task branch.
 - Delete what your change made obsolete: code, tests, docs, comments, flags.
 - Update the project's docs and knowledge graph in the same PR when the work taught something durable.
-- Take subagent results from the Agent tool, not their `.output` files.
+- Take subagent results from the Agent tool, not `.output` files.
 - Before you build a UI's reusable component, long list, dialog, prototype data or bundle budget, read `~/agent-team/sops/frontend-patterns.md`.
 - Answer a finding with a test plan by writing and running its test before you change the code.
   If it fails, make it pass; else the suspicion was wrong.
-  Keep the test either way, as an assertion in the test that already drives that path, else as a new test, and note which, naming the finding and the test, in `.scratch/task/build-notes/`.
-- Commit messages are Conventional Commits with no agent name or `Co-Authored-By` trailer.
-  Outside the product, use `docs:`, `build:`, `ci:` or `test:`.
+  Keep it either way, as an assertion in the test already driving that path, else as a new one, and note which, finding and test, in `.scratch/task/build-notes/`.
+- Commit messages are Conventional Commits, `docs:`, `build:`, `ci:` or `test:` outside the product, with no agent name or `Co-Authored-By` trailer.
 - Commit and push the task branch before you report `ticket-done` or `pr`, but as a Disclosure section says; never merge a PR.
 - When the plan has a Disclosure section, it binds every commit message, test name, comment, doc and PR text you write.
 
