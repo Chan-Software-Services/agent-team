@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/helpers/leftovers.bash: once a bats file's tests have ended, every process they left
 # running is ended before bats removes the run directory, and a test that left one no helper
-# starts is named.
+# starts, still running after the grace time, is named.
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
