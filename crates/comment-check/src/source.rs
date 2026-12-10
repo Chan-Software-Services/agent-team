@@ -44,7 +44,7 @@ pub(crate) enum Source {
     Written { counted: Vec<Comment> },
 }
 
-struct Found {
+struct LocatedComment {
     starts_at: usize,
     allowlist: &'static [Entry],
     comment: Comment,
@@ -53,35 +53,46 @@ struct Found {
 pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
     let mut parser = Parser::new();
     let file = parse(&mut parser, language, text)?;
-    let mut found = found_in(&file, language, text);
-    for block in (language.blocks)(file.root_node(), text)? {
+    let mut comments = comments_in(&file, language, text);
+    let mut unreadable = None;
+    for block in (language.blocks)(file.root_node(), text) {
+        let block = match block {
+            Ok(block) => block,
+            Err(why) => {
+                unreadable.get_or_insert(why);
+                continue;
+            }
+        };
         parser
             .set_included_ranges(&[block.range])
             .map_err(|why| format!("cannot parse a block of it: {why}"))?;
         let tree = parse(&mut parser, block.language, text)?;
-        found.extend(found_in(&tree, block.language, text));
+        comments.extend(comments_in(&tree, block.language, text));
     }
-    found.sort_by_key(|found| found.starts_at);
-    if let Some(first) = found.first_mut() {
+    comments.sort_by_key(|located| located.starts_at);
+    if let Some(first) = comments.first_mut() {
         let code_from = end_of_shebang(file.root_node());
         first.comment.opens_file = text.get(code_from..first.starts_at).is_some_and(is_blank);
     }
-    if found
+    if comments
         .iter()
-        .any(|found| allowlist::marks_a_generated_file(&found.comment))
+        .any(|located| allowlist::marks_a_generated_file(&located.comment))
     {
         return Ok(Source::Generated);
     }
+    if let Some(why) = unreadable {
+        return Err(why);
+    }
     Ok(Source::Written {
-        counted: found
+        counted: comments
             .into_iter()
-            .filter(|found| {
-                !found
+            .filter(|located| {
+                !located
                     .allowlist
                     .iter()
-                    .any(|entry| entry.exempts(&found.comment))
+                    .any(|entry| entry.exempts(&located.comment))
             })
-            .map(|found| found.comment)
+            .map(|located| located.comment)
             .collect(),
     })
 }
@@ -103,10 +114,10 @@ fn parse(parser: &mut Parser, language: &Language, text: &str) -> Result<Tree, S
         .ok_or_else(|| "the parser gave no tree".to_owned())
 }
 
-fn found_in(tree: &Tree, language: &Language, text: &str) -> Vec<Found> {
+fn comments_in(tree: &Tree, language: &Language, text: &str) -> Vec<LocatedComment> {
     comments_and_docstrings(tree.root_node(), language)
         .into_iter()
-        .map(|(node, kind)| Found {
+        .map(|(node, kind)| LocatedComment {
             starts_at: node.start_byte(),
             allowlist: language.allowlist,
             comment: comment(node, kind, text),
@@ -242,6 +253,20 @@ mod tests {
             ),
         ] {
             assert_eq!(lines_of("a.vue", text), lines, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_generated_vue_file_is_skipped_even_with_a_block_the_checker_cannot_read() {
+        let language = Language::for_path("a.vue").expect("a language");
+        for text in [
+            "<!-- @generated -->\n<style lang=\"scss\">\n</style>\n",
+            "<style lang=\"scss\">\n</style>\n<script>\n// DO NOT EDIT.\n</script>\n",
+        ] {
+            assert!(
+                matches!(read(language, text), Ok(Source::Generated)),
+                "{text:?}"
+            );
         }
     }
 

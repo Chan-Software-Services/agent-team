@@ -13,7 +13,7 @@ pub(crate) struct Language {
     comment_nodes: &'static [&'static str],
     is_docstring: fn(Node<'_>) -> bool,
     pub(crate) allowlist: &'static [Entry],
-    pub(crate) blocks: fn(Node<'_>, &str) -> Result<Vec<Block>, String>,
+    pub(crate) blocks: fn(Node<'_>, &str) -> Vec<Result<Block, String>>,
 }
 
 pub(crate) struct Block {
@@ -119,12 +119,8 @@ fn no_docstrings(_: Node<'_>) -> bool {
     false
 }
 
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "a row's blocks may be ones the checker cannot read"
-)]
-fn no_blocks(_: Node<'_>, _: &str) -> Result<Vec<Block>, String> {
-    Ok(Vec::new())
+fn no_blocks(_: Node<'_>, _: &str) -> Vec<Result<Block, String>> {
+    Vec::new()
 }
 
 fn is_python_docstring(statement: Node<'_>) -> bool {

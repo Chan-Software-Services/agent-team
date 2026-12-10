@@ -1,60 +1,74 @@
 use tree_sitter::Node;
 
-use crate::language::{Block, CSS, JAVASCRIPT, Language, TSX, TYPESCRIPT};
+use crate::language::{Block, CSS, JAVASCRIPT, TSX, TYPESCRIPT};
 
-pub(crate) fn blocks(document: Node<'_>, source: &str) -> Result<Vec<Block>, String> {
-    let mut found = Vec::new();
-    for element in top_level(document) {
-        let tag = match element.kind() {
-            "script_element" => "script",
-            "style_element" => "style",
-            _ => continue,
-        };
-        let language = language_of(tag, lang_of(element, source))?;
-        if let Some(content) = child(element, "raw_text") {
-            found.push(Block {
-                language,
-                range: content.range(),
-            });
-        }
-    }
-    Ok(found)
-}
-
-fn top_level(node: Node<'_>) -> Vec<Node<'_>> {
-    node.children(&mut node.walk())
-        .flat_map(|child| {
-            if child.is_error() {
-                top_level(child)
-            } else {
-                vec![child]
-            }
+pub(crate) fn blocks(document: Node<'_>, source: &str) -> Vec<Result<Block, String>> {
+    document
+        .children(&mut document.walk())
+        .filter_map(|node| match node.kind() {
+            "script_element" => block("script", node, source).transpose(),
+            "style_element" => block("style", node, source).transpose(),
+            _ => check_markup(node, source).err().map(Err),
         })
         .collect()
 }
 
-fn language_of(tag: &str, lang: Option<&str>) -> Result<&'static Language, String> {
-    match (tag, lang) {
-        ("script", None | Some("js")) => Ok(&JAVASCRIPT),
-        ("script", Some("ts")) => Ok(&TYPESCRIPT),
-        ("script", Some("tsx")) => Ok(&TSX),
-        ("style", None | Some("css")) => Ok(&CSS),
-        (_, lang) => Err(format!(
-            "no grammar for its <{tag} lang=\"{}\">",
-            lang.unwrap_or_default()
-        )),
+fn block(tag: &str, element: Node<'_>, source: &str) -> Result<Option<Block>, String> {
+    let language = match (tag, lang_of(element, source)) {
+        ("script", None | Some("js")) => &JAVASCRIPT,
+        ("script", Some("ts")) => &TYPESCRIPT,
+        ("script", Some("tsx")) => &TSX,
+        ("style", None | Some("css")) => &CSS,
+        (_, lang) => return Err(no_grammar(tag, lang.unwrap_or_default())),
+    };
+    Ok(child(element, "raw_text").map(|content| Block {
+        language,
+        range: content.range(),
+    }))
+}
+
+fn check_markup(node: Node<'_>, source: &str) -> Result<(), String> {
+    if node.has_error()
+        && let Some(content) = raw_text_within(node)
+    {
+        return Err(format!(
+            "the <script> or <style> on line {} is inside another tag or never closed",
+            content.start_position().row + 1
+        ));
     }
+    match lang_of(node, source) {
+        Some(lang) if lang != "html" && tag_of(node, source) == Some("template") => {
+            Err(no_grammar("template", lang))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn no_grammar(tag: &str, lang: &str) -> String {
+    format!("no grammar for its <{tag} lang=\"{lang}\">")
+}
+
+fn raw_text_within(node: Node<'_>) -> Option<Node<'_>> {
+    if node.kind() == "raw_text" {
+        return Some(node);
+    }
+    node.children(&mut node.walk()).find_map(raw_text_within)
+}
+
+fn tag_of<'source>(element: Node<'_>, source: &'source str) -> Option<&'source str> {
+    let name = child(child(element, "start_tag")?, "tag_name")?;
+    source.get(name.byte_range())
 }
 
 fn lang_of<'source>(element: Node<'_>, source: &'source str) -> Option<&'source str> {
     let text = |node: Node<'_>| source.get(node.byte_range()).unwrap_or_default();
     let start_tag = child(element, "start_tag")?;
-    let lang = start_tag
+    let attribute = start_tag
         .children(&mut start_tag.walk())
         .find(|attribute| child(*attribute, "attribute_name").map(text) == Some("lang"))?;
-    let holder = child(lang, "quoted_attribute_value").unwrap_or(lang);
+    let value_parent = child(attribute, "quoted_attribute_value").unwrap_or(attribute);
     Some(
-        child(holder, "attribute_value")
+        child(value_parent, "attribute_value")
             .map(text)
             .unwrap_or_default(),
     )
@@ -78,7 +92,9 @@ mod tests {
             .expect("the HTML grammar");
         let tree = parser.parse(source, None).expect("a tree");
         blocks(tree.root_node(), source)
-            .map(|blocks| blocks.iter().map(|block| block.language.name).collect())
+            .into_iter()
+            .map(|block| block.map(|block| block.language.name))
+            .collect()
     }
 
     #[test]
@@ -109,6 +125,8 @@ mod tests {
             ("script", "css"),
             ("script", "jsx"),
             ("script", ""),
+            ("template", "pug"),
+            ("template", "md"),
         ] {
             for content in ["a", ""] {
                 let source = format!("<{tag} lang=\"{lang}\">{content}</{tag}>");
@@ -127,7 +145,7 @@ mod tests {
         for template in [
             "<template>\n  <p>{{ a<b ? 'x' : 'y' }}</p>\n</template>\n",
             "<template>\n  </span>\n</template>\n",
-            "<template>\n  <div>\n",
+            "<template>\n  <div>\n</template>\n",
         ] {
             let source = format!("{template}<script lang=\"ts\">\n// A.\n</script>\n");
 
@@ -136,9 +154,39 @@ mod tests {
     }
 
     #[test]
+    fn a_script_or_style_inside_another_tag_or_never_closed_is_refused_by_its_line() {
+        for (source, line) in [
+            (
+                "<template>\n  <p>{{ \"<style>\" }}</p>\n</template>\n<script>a</script>\n",
+                2,
+            ),
+            (
+                "<docs>\nA `<style>` block.\n</docs>\n<style>a {}</style>\n",
+                2,
+            ),
+            (
+                "<template>\n  <template v-if=\"a\">\n</template>\n<script>a</script>\n",
+                4,
+            ),
+            ("<template>\n  <div>\n<script>a</script>\n", 3),
+            ("<template></template>\n<style>\na {}\n", 2),
+        ] {
+            assert_eq!(
+                languages_of(source),
+                Err(format!(
+                    "the <script> or <style> on line {line} is inside another tag or never closed"
+                )),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_tag_that_is_no_top_level_script_or_style_holds_no_block() {
         for source in [
             "<template><p>a</p></template>",
+            "<template lang=\"html\"><p>a</p></template>",
+            "<docs>\n<script>a</script>\n</docs>\n",
             "<i18n lang=\"yaml\">a: b</i18n>",
             "<docs lang=\"md\">a</docs>",
         ] {

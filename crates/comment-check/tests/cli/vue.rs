@@ -11,7 +11,23 @@ fn a_block_is_read_in_the_language_its_lang_names_or_the_file_cannot_be_read() {
         broken(&[
             "src/Coffee.vue: cannot read it: no grammar for its <script lang=\"coffee\">",
             "src/Markup.vue: 1 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/Markup.vue)",
+            "src/Pug.vue: cannot read it: no grammar for its <template lang=\"pug\">",
             "src/Sass.vue: cannot read it: no grammar for its <style lang=\"scss\">",
+        ])
+    );
+}
+
+#[test]
+fn a_block_that_cannot_be_told_apart_from_the_markup_around_it_fails_the_file() {
+    let repository = Repository::from_fixture("vue-misplaced");
+
+    let run = repository.run(&["check"]);
+
+    assert_eq!(
+        run,
+        broken(&[
+            "src/Documented.vue: cannot read it: the <script> or <style> on line 2 is inside another tag or never closed",
+            "src/Quoted.vue: cannot read it: the <script> or <style> on line 2 is inside another tag or never closed",
         ])
     );
 }
