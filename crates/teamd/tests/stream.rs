@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -58,6 +58,7 @@ fn snapshot(lines: u64) -> Arc<Snapshot> {
         kinds: HashMap::new(),
         notices: team_core::items::notices::Notices::default(),
         deferred: Vec::new(),
+        over: HashSet::new(),
     })
 }
 

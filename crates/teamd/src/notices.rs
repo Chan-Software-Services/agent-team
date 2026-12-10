@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Arc;
@@ -553,7 +553,12 @@ pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
     let (door, word, standing) = {
         let snapshot = shared.snapshot.borrow();
         (
-            door_wanted(&snapshot.notices, &snapshot.effects, &interrupted),
+            door_wanted(
+                &snapshot.notices,
+                &snapshot.effects,
+                &snapshot.over,
+                &interrupted,
+            ),
             word_wanted(&snapshot.deferred),
             snapshot
                 .notices
@@ -606,9 +611,14 @@ pub fn door_key(key: &EffectKey) -> String {
         .collect()
 }
 
-fn door_text(key: &EffectKey) -> String {
+fn door_text(Claim { task, key }: &Claim) -> String {
+    let ends = if task == TaskId::team().as_str() {
+        ""
+    } else {
+        ", or once its task closes"
+    };
     format!(
-        "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and this notice closes once that post is made again.",
+        "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later post of its kind goes out there{ends}.",
         key.target, key.key
     )
 }
@@ -617,18 +627,23 @@ fn door_text(key: &EffectKey) -> String {
 pub fn door_wanted(
     standing: &notices::Notices,
     effects: &team_model::effect::Effects,
+    over: &HashSet<String>,
     interrupted: &[Claim],
 ) -> Vec<Wanted> {
     let mut wanted: Vec<Wanted> = Vec::new();
-    let still = |key: &EffectKey| effects.state(key) == Some(EffectState::Failed);
+    let still = |Claim { task, key }: &Claim| {
+        effects.state(key) == Some(EffectState::Failed)
+            && !over.contains(task)
+            && !effects.done_since(key, |later| made_again(key, later))
+    };
     for notice in standing.standing() {
         if notice.source != DOOR_SOURCE {
             continue;
         }
-        let Some(key) = notice.detail.as_ref().and_then(effect_of) else {
+        let Some(claim) = notice.detail.as_ref().and_then(claim_of) else {
             continue;
         };
-        if still(&key) {
+        if still(&claim) {
             wanted.push(Wanted {
                 key: notice.key.clone(),
                 since: notice.since.clone(),
@@ -638,7 +653,7 @@ pub fn door_wanted(
         }
     }
     for claim in interrupted {
-        if claim.key.effect != door_post::EFFECT || !still(&claim.key) {
+        if claim.key.effect != door_post::EFFECT || !still(claim) {
             continue;
         }
         let key = door_key(&claim.key);
@@ -648,7 +663,7 @@ pub fn door_wanted(
         wanted.push(Wanted {
             key,
             since: None,
-            text: door_text(&claim.key),
+            text: door_text(claim),
             detail: Some(json!({"task": claim.task, "effect": claim.key.effect,
                 "target": claim.key.target, "key": claim.key.key})),
         });
@@ -656,11 +671,26 @@ pub fn door_wanted(
     wanted
 }
 
-fn effect_of(detail: &Value) -> Option<EffectKey> {
-    Some(EffectKey {
-        effect: detail.get("effect")?.as_str()?.to_owned(),
-        target: detail.get("target")?.as_str()?.to_owned(),
-        key: detail.get("key")?.as_str()?.to_owned(),
+fn made_again(interrupted: &EffectKey, later: &EffectKey) -> bool {
+    interrupted.effect == later.effect
+        && interrupted.target == later.target
+        && post_kind(&interrupted.key) == post_kind(&later.key)
+}
+
+fn post_kind(key: &str) -> &str {
+    key.rsplit_once('/')
+        .or_else(|| key.rsplit_once('-'))
+        .map_or(key, |(kind, _)| kind)
+}
+
+fn claim_of(detail: &Value) -> Option<Claim> {
+    Some(Claim {
+        task: detail.get("task")?.as_str()?.to_owned(),
+        key: EffectKey {
+            effect: detail.get("effect")?.as_str()?.to_owned(),
+            target: detail.get("target")?.as_str()?.to_owned(),
+            key: detail.get("key")?.as_str()?.to_owned(),
+        },
     })
 }
 

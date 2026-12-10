@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -347,6 +347,7 @@ fn serve(
             kinds: HashMap::new(),
             notices: team_core::items::notices::Notices::default(),
             deferred: Vec::new(),
+            over: HashSet::new(),
         }));
         let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
             last_run: None,

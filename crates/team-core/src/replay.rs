@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde::Serialize;
@@ -8,7 +8,7 @@ use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
 use team_model::effect::{EffectInput, EffectKey, Effects};
 use team_model::error::Error;
-use team_model::lifecycle::{LifecycleState, TABLE};
+use team_model::lifecycle::{LifecycleState, Status, TABLE};
 use team_model::plan::{Plan, PlanEvent};
 use team_model::rename::wire_upcast;
 use team_model::session::Sessions;
@@ -84,6 +84,15 @@ pub struct Replay {
 }
 
 impl Replay {
+    #[must_use]
+    pub fn over(&self) -> HashSet<String> {
+        self.lifecycles
+            .iter()
+            .filter(|(_, state)| state.status == Status::Closed)
+            .map(|(task, _)| task.clone())
+            .collect()
+    }
+
     #[must_use]
     pub fn empty() -> Replay {
         Replay {

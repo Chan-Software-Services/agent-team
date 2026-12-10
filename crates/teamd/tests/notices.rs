@@ -464,63 +464,37 @@ fn replayed(lines: &[Value]) -> team_core::replay::Replay {
     replay
 }
 
-fn door_post(at: &str, event: &str, outcome: Option<&str>) -> Value {
+fn door_post(at: &str, (target, key): (&str, &str), outcome: Option<&str>) -> Value {
+    let event = if outcome.is_some() {
+        "effect-settled"
+    } else {
+        "effect-claimed"
+    };
     let mut line = json!({"ts": at, "task": "T5", "event": event, "effect": "door-post",
-        "target": "coordinator", "key": "ask/T5/a1"});
+        "target": target, "key": key});
     if let (Some(fields), Some(outcome)) = (line.as_object_mut(), outcome) {
         fields.insert("outcome".to_owned(), json!(outcome));
     }
     line
 }
 
-#[test]
-fn an_interrupted_door_post_wants_a_door_notice_until_the_post_is_made_again() {
-    use team_core::effects::Claim;
-    use team_model::effect::EffectKey;
-    let key = EffectKey {
-        effect: "door-post".to_owned(),
-        target: "coordinator".to_owned(),
-        key: "ask/T5/a1".to_owned(),
-    };
-    let claim = Claim {
-        task: "T5".to_owned(),
-        key: key.clone(),
-    };
-    let mut lines = vec![
-        json!({"ts": "2026-12-09T09:00:00Z", "task": "T5", "event": "opened", "path": "small",
-            "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev",
-            "base_sha": "s", "worktree": "w"}),
-        door_post("2026-12-09T10:00:00Z", "effect-claimed", None),
-        door_post("2026-12-09T10:05:00Z", "effect-settled", Some("failed")),
-    ];
-    let replay = replayed(&lines);
-    let wanted = teamd::notices::door_wanted(
-        &replay.notices,
-        &replay.effects,
-        std::slice::from_ref(&claim),
-    );
-    assert_eq!(wanted.len(), 1);
-    assert_eq!(wanted[0].key, format!("{}/{}", key.target, key.key));
-    assert!(
-        wanted[0]
-            .text
-            .starts_with("teamd stopped during a post to coordinator (ask/T5/a1)")
-    );
-    assert_eq!(
-        wanted[0].detail,
-        Some(
-            json!({"task": "T5", "effect": "door-post", "target": "coordinator", "key": "ask/T5/a1"})
-        )
-    );
+fn went(at: &str, post: (&str, &str), outcome: &str) -> [Value; 2] {
+    [
+        door_post(at, post, None),
+        door_post(at, post, Some(outcome)),
+    ]
+}
 
-    let notice = team_core::items::notices::Notice {
-        id: team_model::ids::ItemId::new("notice/door/coordinator/ask/T5/a1").expect("an item id"),
+fn door_notice(wanted: &team_core::items::notices::Wanted) -> Value {
+    team_core::items::notices::opened_line(&team_core::items::notices::Notice {
+        id: team_model::ids::ItemId::new(format!("notice/door/{}", wanted.key))
+            .expect("an item id"),
         source: "door".to_owned(),
-        key: wanted[0].key.clone(),
+        key: wanted.key.clone(),
         state: team_core::items::notices::State::Posted,
         since: None,
-        text: wanted[0].text.clone(),
-        detail: wanted[0].detail.clone(),
+        text: wanted.text.clone(),
+        detail: wanted.detail.clone(),
         opened: "2026-12-09T10:06:00Z".to_owned(),
         tried: None,
         posted: Some("2026-12-09T10:06:00Z".to_owned()),
@@ -528,26 +502,119 @@ fn an_interrupted_door_post_wants_a_door_notice_until_the_post_is_made_again() {
         reminded: None,
         ended: None,
         holding: None,
-    };
-    lines.push(team_core::items::notices::opened_line(&notice));
-    let replay = replayed(&lines);
-    assert_eq!(
-        teamd::notices::door_wanted(&replay.notices, &replay.effects, &[]).len(),
-        1,
-        "a standing door notice stays wanted while its post stays failed"
-    );
-    lines.push(door_post("2026-12-09T11:00:00Z", "effect-claimed", None));
-    lines.push(door_post(
-        "2026-12-09T11:00:01Z",
-        "effect-settled",
-        Some("done"),
-    ));
-    let replay = replayed(&lines);
-    assert_eq!(
-        teamd::notices::door_wanted(&replay.notices, &replay.effects, &[claim]).len(),
-        0,
-        "the post made again ends the door notice's cause"
-    );
+    })
+}
+
+#[test]
+fn an_interrupted_door_post_wants_a_door_notice_until_a_later_one_of_its_kind_goes_out_there() {
+    use team_core::effects::Claim;
+    use team_model::effect::EffectKey;
+    let opened = json!({"ts": "2026-12-09T09:00:00Z", "task": "T5", "event": "opened", "path": "small",
+        "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev",
+        "base_sha": "s", "worktree": "w"});
+    for (interrupted, others, again) in [
+        (
+            ("coordinator", "inbox-0a1b"),
+            vec![
+                ("assistant", "inbox-1c2d"),
+                ("coordinator", "post-1c2d"),
+                ("coordinator", "ask-1c2d"),
+            ],
+            ("coordinator", "inbox-3e4f"),
+        ),
+        (
+            ("1563", "ask-0a1b"),
+            vec![("1563", "post-1c2d"), ("1564", "ask-1c2d")],
+            ("1563", "ask-3e4f"),
+        ),
+        (
+            ("1563", "post-0a1b"),
+            vec![("1564", "post-1c2d")],
+            ("1563", "post-3e4f"),
+        ),
+        (
+            ("coordinator", "notice/health/push/post"),
+            vec![("coordinator", "notice/health/level/post")],
+            ("coordinator", "notice/health/push/post"),
+        ),
+        (
+            (
+                "coordinator",
+                "notice/health/push/remind@2026-12-09T10:00:00Z",
+            ),
+            vec![("coordinator", "notice/health/level/end")],
+            ("coordinator", "notice/health/push/end"),
+        ),
+    ] {
+        let claim = Claim {
+            task: "T5".to_owned(),
+            key: EffectKey {
+                effect: "door-post".to_owned(),
+                target: interrupted.0.to_owned(),
+                key: interrupted.1.to_owned(),
+            },
+        };
+        let mut lines = vec![opened.clone()];
+        if again != interrupted {
+            lines.extend(went(
+                "2026-12-09T09:30:00Z",
+                (again.0, &format!("{}00", again.1)),
+                "done",
+            ));
+        }
+        lines.extend(went("2026-12-09T10:00:00Z", interrupted, "failed"));
+        let replay = replayed(&lines);
+        let wanted = teamd::notices::door_wanted(
+            &replay.notices,
+            &replay.effects,
+            &replay.over(),
+            std::slice::from_ref(&claim),
+        );
+        assert_eq!(wanted.len(), 1, "{interrupted:?}");
+        assert_eq!(
+            wanted[0].key,
+            format!("{}/{}", interrupted.0, interrupted.1)
+        );
+        assert_eq!(
+            wanted[0].text,
+            format!(
+                "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later post of its kind goes out there, or once its task closes.",
+                interrupted.0, interrupted.1
+            )
+        );
+        assert_eq!(
+            wanted[0].detail,
+            Some(
+                json!({"task": "T5", "effect": "door-post", "target": interrupted.0,
+                "key": interrupted.1})
+            )
+        );
+
+        lines.push(door_notice(&wanted[0]));
+        for other in others {
+            lines.extend(went("2026-12-09T10:10:00Z", other, "done"));
+        }
+        if again != interrupted {
+            lines.extend(went(
+                "2026-12-09T10:20:00Z",
+                (again.0, &format!("{}11", again.1)),
+                "failed",
+            ));
+        }
+        let stands = |lines: &[Value]| {
+            let replay = replayed(lines);
+            teamd::notices::door_wanted(&replay.notices, &replay.effects, &replay.over(), &[]).len()
+        };
+        assert_eq!(stands(&lines), 1, "{interrupted:?} has no later post yet");
+        let mut closed = lines.clone();
+        closed.push(
+            json!({"ts": "2026-12-09T11:00:00Z", "task": "T5", "event": "closed",
+            "archive": [], "returned": [], "kept": []}),
+        );
+        lines.extend(went("2026-12-09T11:00:00Z", again, "done"));
+        assert_eq!(stands(&lines), 0, "{interrupted:?} ends with {again:?}");
+        assert_eq!(stands(&closed), 0, "{interrupted:?} ends with its task");
+    }
 }
 
 #[test]

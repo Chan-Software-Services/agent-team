@@ -6,7 +6,7 @@
 )]
 mod fake;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -179,6 +179,7 @@ fn serve_teamd(
             kinds: HashMap::new(),
             notices: team_core::items::notices::Notices::default(),
             deferred: Vec::new(),
+            over: HashSet::new(),
         }));
         let (stopping_sender, stopping) = watch::channel(false);
         let ports: PortsFactory = Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")));

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -106,6 +106,7 @@ pub struct Snapshot {
     pub kinds: HashMap<String, u64>,
     pub notices: Notices,
     pub deferred: Vec<Word>,
+    pub over: HashSet<String>,
 }
 
 impl Snapshot {
@@ -134,6 +135,7 @@ impl Snapshot {
                 .filter(|word| word.state == WordState::Deferred)
                 .cloned()
                 .collect(),
+            over: replay.over(),
         }
     }
 }

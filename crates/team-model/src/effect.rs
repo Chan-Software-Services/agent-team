@@ -225,6 +225,15 @@ impl Effects {
     }
 
     #[must_use]
+    pub fn done_since(&self, key: &EffectKey, again: impl Fn(&EffectKey) -> bool) -> bool {
+        self.keys
+            .iter()
+            .skip_while(|(known, _)| known != key)
+            .skip(1)
+            .any(|(later, state)| *state == EffectState::Done && again(later))
+    }
+
+    #[must_use]
     pub fn interrupted(&self) -> Vec<&EffectKey> {
         self.keys
             .iter()
