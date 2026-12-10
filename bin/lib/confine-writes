@@ -74,7 +74,7 @@ planner,reviewer env RUSTC_WRAPPER
 planner,reviewer env CODEGRAPH_TELEMETRY 0
 planner,reviewer env DO_NOT_TRACK 1
 # The installed browsers are still read from the real cache, and the toolchain from the real
-# ~/.rustup once CARGO_HOME has moved. On macOS confine.py gives Playwright's own cache there,
-# ~/Library/Caches/ms-playwright, in this value's place.
+# ~/.rustup once CARGO_HOME has moved. On macOS, once its Seatbelt switch is on, confine.py
+# gives Playwright's own cache there, ~/Library/Caches/ms-playwright, in this value's place.
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
 planner,reviewer env RUSTUP_HOME ~/.rustup
