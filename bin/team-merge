@@ -240,13 +240,13 @@
 # when the last team-merge landing ends (still landing: <tasks>)", the exit staying 0. Every run
 # holds ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker
 # check, starting again under it so its own text and its library are read with it held, and the
-# follow, the teamd build and the ensure below run under it exclusive, taken with flock -w 300 once
+# follow runs under it exclusive (follow_code, bin/lib/code-follow.sh), taken with flock -w 300 once
 # the run lets its own hold go: so a run waits while another follows, and two runs that end together
-# follow one after the other, the second finding the checkout up to date. A run whose wait at its
-# start runs out is exit 75, changing nothing; one whose wait to follow runs out says "the code
-# checkout <path> follows the base when the last team-merge running ends (another team-merge held
-# <lock> past a wait of 300 seconds)", leaving the follow to the run that held it, the exit staying
-# 0. On the base branch and clean (untracked files aside), it is fast-forwarded to origin's, said on
+# follow one after the other, the second finding the checkout up to date. team-open and team-resume
+# follow the checkout under the same lock. A run whose wait at its start runs out is exit 75,
+# changing nothing; one whose wait to follow runs out says "the code checkout <path> follows the
+# base when the last team-merge running ends (another team-merge held <lock> past a wait of 300
+# seconds)", leaving the follow to the run that held it, the exit staying 0. On the base branch and clean (untracked files aside), it is fast-forwarded to origin's, said on
 # one line; on another branch or a detached HEAD, with local changes, ahead or diverged, with
 # untracked files in the way, or with origin out of reach, it is left as it is, with the reason and
 # the command to run, and the exit stays 0. Once fast-forwarded, when settings files' hooks differ
@@ -256,23 +256,9 @@
 # (hooks_changed_sessions in bin/lib/ledger.jq, over claude agents --json --all): the workers to
 # relaunch on a resume brief where they have work left, and the coordinator and the assistant to
 # tell Daniel of. It names none when no such session's hooks changed; a session list that cannot be
-# read is said, naming the settings files, the exit staying 0. Then it builds teamd and the other
-# binaries there with the followed checkout's own bin/lib/teamd.sh, teamd_build run in a new Bash
-# that sources the file as it now is, so a binary the merge adds to the build is built, saying
-# "teamd built at <short sha>", or teamd_build's own line ("cannot build teamd: <reason>; ...")
-# followed by "; the next append builds it", the exit staying 0.
-# Once built, on Linux and macOS, it runs teamd service ensure, so the services agent-team-teamd
-# and agent-team-door-discord (systemd user units, or LaunchAgents on macOS) run the new teamd and
-# door-discord, each installed when missing, saying ensure's two lines, teamd's then door-discord's
-# ("teamd restarted: its process did not run the unit's binary as it is now" and the like), and when
-# it fails the lines it said, then "teamd service ensure failed: <reason>; once that is fixed, run
-# teamd service ensure", the exit staying 0; a fenced machine runs none, saying "teamd service
-# ensure skipped: this machine is <fence>". After an ensure that
-# worked, while the old heartbeat is still installed (the agent-team-heartbeat timer unit on Linux,
-# the agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat into teamd once
-# with team-timers enable, which writes heartbeat-enabled and removes the old timer or job, saying
-# "the heartbeat moved into teamd", or "the heartbeat did not move into teamd: <reason>; run
-# team-timers enable", the exit staying 0.
+# read is said, naming the settings files, the exit staying 0. Then it says what follow_code says of
+# the build and of teamd service ensure (bin/lib/code-follow.sh's header gives each line, the
+# heartbeat's move into teamd among them), the exit staying 0 whatever fails there.
 # Last, team-inbox takes the PR out of the team home's waiting.md; when that fails, a line on
 # stderr says so, and the exit stays 0.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
@@ -300,7 +286,9 @@ why=$(worker_refusal "" "merges no PR") && die "$why"
 # the code under a run. Taken, the run starts again under it, so its own text and its library are
 # read with it held; one that already holds it (a --holds run under team-land) goes on. Test seam:
 # TEAM_MERGE_CODE_WAIT, the seconds a wait for it lasts.
-code_lock=$HOME/.local/state/agent-team/merge/code-follow.lock code_wait=${TEAM_MERGE_CODE_WAIT:-300}
+# shellcheck source=bin/lib/code-follow.sh
+source "$TEAM_LIB/code-follow.sh"
+code_lock=$CODE_FOLLOW_LOCK code_wait=$CODE_FOLLOW_WAIT
 if [[ ! ${TEAM_MERGE_CODE_FD:-} =~ ^[0-9]+$ || ! -e /dev/fd/$TEAM_MERGE_CODE_FD ]]; then
   mkdir -p "${code_lock%/*}" || die "cannot make ${code_lock%/*}"
   exec {code_fd}>>"$code_lock" || die "cannot open $code_lock"
@@ -314,49 +302,10 @@ if [[ ! ${TEAM_MERGE_CODE_FD:-} =~ ^[0-9]+$ || ! -e /dev/fd/$TEAM_MERGE_CODE_FD 
   exec "$BASH" "$(dirname "$TEAM_LIB")/team-merge" "$@"
 fi
 
-# A function of the code checkout's bin/lib/teamd.sh, run in a new Bash that sources it: this run
-# read the file before the follow, so its own functions build and name what the old code did:
-# followed_teamd <function> [<args>]
-followed_teamd() {
-  "$BASH" -c 'source "$1" && shift && "$@"' _ "$code/bin/lib/teamd.sh" "$@"
-}
-
-# After teamd's build on Linux and macOS: teamd service ensure, then the heartbeat's once-only
-# move from the systemd timer or the launchd job into teamd, each said on stderr and never
-# failing the merge (the header says how), its files in <dir>: ensure_teamd <dir>
-ensure_teamd() {
-  local dir=$1 fenced said old teamd failed=''
-  case $(uname -s) in
-    Linux) old=$HOME/.config/systemd/user/agent-team-heartbeat.timer ;;
-    Darwin) old=$HOME/Library/LaunchAgents/agent-team.heartbeat.plist ;;
-    *) return 0 ;;
-  esac
-  if fenced=$(fence_reason); then
-    echo "team-merge: teamd service ensure skipped: this machine is $fenced" >&2
-    return 0
-  fi
-  : >"$dir/ensure"
-  { teamd=$(followed_teamd teamd_path) && TEAM_HOME=$TEAM_HOME "$teamd" service ensure >"$dir/ensure"; } \
-    2>"$dir/ensure-error" || failed=1
-  sed 's/^/team-merge: /' "$dir/ensure" >&2
-  if [[ -n $failed ]]; then
-    said=$(grep . "$dir/ensure-error" | tail -n 1) || said='teamd said nothing'
-    echo "team-merge: teamd service ensure failed: $said; once that is fixed, run teamd service ensure" >&2
-    return 0
-  fi
-  [[ -e $old ]] || return 0
-  if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-timers" enable >/dev/null 2>"$dir/cutover-error"; then
-    echo "team-merge: the heartbeat moved into teamd" >&2
-  else
-    said=$(grep . "$dir/cutover-error" | tail -n 1) || said='team-timers enable failed'
-    echo "team-merge: the heartbeat did not move into teamd: ${said#team-timers: }; run team-timers enable" >&2
-  fi
-}
-
 # The code checkout this runs from, the base its project's merge left to follow, and whether this
 # run followed it yet.
-code=$(cd "$(dirname "$TEAM_LIB")/.." && pwd -P)
-code_due=${code_lock%/*}/code-follow-due code_merged_base='' code_followed=''
+code=$CODE_FOLLOW_CHECKOUT
+code_merged_base='' code_followed=''
 
 # The live team sessions whose hooks the follow of the code checkout from <old> to <new> changed,
 # said with who relaunches each: a session keeps the hooks it started with, whose scripts the
@@ -386,19 +335,31 @@ name_relaunches() {
   [[ -z $others ]] || echo "team-merge: tell Daniel to relaunch: $others" >&2
 }
 
+# code_follow's move: the code checkout to origin's <base> when it is on it and clean, said on one
+# line, and the sessions whose hooks that changed, read at once, before any build, during which a
+# session could start on the merged hooks. <dir> holds its files: follow_due_base <base> <dir>
+follow_due_base() {
+  local before after
+  before=$(git -C "$code" rev-parse -q --verify HEAD) || before=''
+  follow_base "$code" "$1" || return 1
+  echo "team-merge: the code checkout $code: $FF_RESULT" >&2
+  after=$(git -C "$code" rev-parse -q --verify HEAD) || after=''
+  [[ -z $before || -z $after || $before == "$after" ]] || name_relaunches "$before" "$after" "$2"
+}
+
 # The code checkout follows the base, once, as the run that took the code checkout's lock ends
 # (never a --holds run): when this run merged the project whose primary checkout it is
-# (code_merged_base), or an earlier run left the follow to the last one to end (code_due names the
-# base). It lets its shared hold go, a merge's base first written to code_due, so no other run ends
+# (code_merged_base), or an earlier run left the follow to the last one to end (CODE_FOLLOW_DUE
+# names the base). It lets its shared hold go, a merge's base first written there, so no other run ends
 # between seeing nothing due and this one's hold going. While another task's merge lock is held
 # (merge_locks_held), it leaves the follow to that run, which follows as it ends; else it takes the
 # lock exclusive, waiting for every other run to let its hold go, and fast-forwards the checkout to
 # origin's base when it is on the base and clean, otherwise leaving it as it is, saying why and how,
-# then builds teamd and ensures its service, all under the lock, so two runs that end together
-# follow one after the other, the second finding it up to date. A wait that runs out leaves the
-# follow due to the run that held the lock. It never fails the run: code_follow
+# its binaries built and teamd's service ensured (follow_code), all under the lock, so two runs that
+# end together follow one after the other, the second finding it up to date. A wait that runs out
+# leaves the follow due to the run that held the lock. It never fails the run: code_follow
 code_follow() {
-  local due_base='' still dir before='' after=''
+  local due_base='' still dir
   [[ ${TEAM_MERGE_CODE_PID:-} == "$$" && -z ${holds:-} && -z $code_followed ]] || return 0
   code_followed=1
   # The task's lock goes first, if this run still holds it, so it does not count itself landing.
@@ -407,11 +368,11 @@ code_follow() {
     lock_fd=''
   fi
   if [[ -n $code_merged_base ]]; then
-    { printf '%s\n' "$code_merged_base" >"$code_due.$$" && mv -f "$code_due.$$" "$code_due"; } ||
-      echo "team-merge: cannot write $code_due, so a team-merge still landing will not follow the code checkout" >&2
+    code_follow_due "$code_merged_base" ||
+      echo "team-merge: cannot write $CODE_FOLLOW_DUE, so a team-merge still landing will not follow the code checkout" >&2
   fi
   flock -u "$TEAM_MERGE_CODE_FD" || return 0
-  [[ -n $code_merged_base || -f $code_due ]] || return 0
+  [[ -n $code_merged_base || -f $CODE_FOLLOW_DUE ]] || return 0
   still=$(merge_locks_held | jq -r 'join(", ")') || still=''
   if [[ -n $still ]]; then
     echo "team-merge: the code checkout $code follows the base when the last team-merge landing ends (still landing: $still)" >&2
@@ -421,29 +382,15 @@ code_follow() {
     echo "team-merge: the code checkout $code follows the base when the last team-merge running ends (another team-merge held $code_lock past a wait of $code_wait seconds)" >&2
     return 0
   fi
-  if [[ -f $code_due ]]; then
-    due_base=$(head -n 1 "$code_due") || due_base=''
-    rm -f "$code_due" || true
+  if [[ -f $CODE_FOLLOW_DUE ]]; then
+    due_base=$(head -n 1 "$CODE_FOLLOW_DUE") || due_base=''
+    rm -f "$CODE_FOLLOW_DUE" || true
   fi
   due_base=${code_merged_base:-$due_base}
   if [[ -n $due_base ]] && dir=$(team_mktemp -d); then
     NET_ERR=$dir/net-err
-    before=$(git -C "$code" rev-parse -q --verify HEAD) || before=''
-    if follow_base "$code" "$due_base"; then
-      echo "team-merge: the code checkout $code: $FF_RESULT" >&2
-      after=$(git -C "$code" rev-parse -q --verify HEAD) || after=''
-      # Read now, before the build, during which a session could start on the merged hooks.
-      [[ -z $before || -z $after || $before == "$after" ]] || name_relaunches "$before" "$after" "$dir"
-      # The merged sources' teamd, built now so no script waits on its build later.
-      if followed_teamd teamd_build 2>"$dir/teamd-error"; then
-        echo "team-merge: teamd built at $(git -C "$code" rev-parse --short=7 HEAD)" >&2
-        ensure_teamd "$dir"
-      else
-        echo "team-merge: $(grep -m 1 . "$dir/teamd-error" || echo "teamd did not build"); the next append builds it" >&2
-      fi
-    else
+    follow_code always follow_due_base "$due_base" "$dir" ||
       echo "team-merge: the code checkout $code is left as it is: $FOLLOW_REASON; to bring in the merged code: git -C $code switch $due_base && git -C $code pull --ff-only origin $due_base" >&2
-    fi
   fi
   # Let go by its descriptor, so a process a step above left behind with it (git's maintenance
   # after the fetch) holds nothing once this run ends.

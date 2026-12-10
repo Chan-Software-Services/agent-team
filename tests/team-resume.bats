@@ -501,6 +501,42 @@ team-doctor-trust-home"
   [[ -e $CODE_CHECKOUT/bin/team-new ]]
 }
 
+@test "a code checkout moved to a commit that changes a build source has its binaries built and teamd ensured" {
+  hand_off
+  moved=$(push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs)
+  stub_command cargo
+  stub_script cargo <<'SH'
+mkdir -p target/release
+for binary in teamd team door-discord; do
+  printf '#!/bin/sh\n' >"target/release/$binary"
+  chmod +x "target/release/$binary"
+done
+SH
+
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_contains "$output" "code: dev fast-forwarded to ${moved:0:7}"
+  assert_contains "$stderr" "team-resume: teamd built at ${moved:0:7}
+team-resume: teamd "
+  assert_equal "$(stub_calls cargo | wc -l)" 1
+}
+
+@test "the code checkout's lock held past the wait refuses the resume at the code step, moving nothing" {
+  hand_off
+  push_to_dev "$CODE_ORIGIN" README.md >/dev/null
+  before=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
+  lock=$laptop/home/.local/state/agent-team/merge/code-follow.lock
+  mkdir -p "${lock%/*}"
+  # Shared, as a running team-merge holds it.
+  exec {held}>>"$lock"
+  flock -s "$held"
+
+  TEAM_MERGE_CODE_WAIT=1 on_machine laptop run_bin -1 --separate-stderr team-resume
+  exec {held}>&-
+  assert_equal "$stderr" "team-resume: code: another run held $lock past a wait of 1 seconds; run team-resume again once it ends"
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
+  assert_equal "$(lease_json | jq -r .state)" released
+}
+
 @test "a code checkout that has diverged refuses the resume before the config and the lease" {
   hand_off
   push_to_dev "$CODE_ORIGIN" README.md >/dev/null

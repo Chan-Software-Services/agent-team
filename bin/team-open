@@ -24,8 +24,12 @@
 # lease and return commands run from it are current: on the base, with no local changes to tracked
 # files and no commits origin's lacks, it is fast-forwarded to origin's (untracked files aside,
 # unless in the way), said on one line (nothing is said when it is level already); else it is left
-# as it is, with the reason on one line. A primary checkout that is the team home is left to the
-# next records push, said on one line. A git pool adds its first registered slot that is free,
+# as it is, with the reason on one line. A primary checkout that is the code checkout this runs from
+# follows with its binaries built and teamd's service ensured when the commits change a build source
+# (follow_code, whose lines bin/lib/code-follow.sh's header gives), under the code checkout's lock;
+# while another run holds that lock it is left as it is, said on one line, the follow due to the
+# next team-merge to end. A primary checkout that is the team home is left to the next records
+# push, said on one line. A git pool adds its first registered slot that is free,
 # else the lowest free <primary>/.claude/worktrees/<n> from 1, made on demand, so it is never full;
 # free is no worktree of the primary checkout and missing or empty, and a folder in the way that
 # holds files is skipped, said on one line. A git pool trusts each such numbered worktree as it
@@ -192,6 +196,8 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 why=$(worker_refusal "" "opens no task") && die "$why"
+# shellcheck source=bin/lib/code-follow.sh
+source "$TEAM_LIB/code-follow.sh"
 
 bin=$(dirname "$TEAM_LIB")
 templates=$(dirname "$bin")/templates
@@ -954,6 +960,29 @@ apply_snapshot() {
       applied: ($reason == ""), reason: (if $reason == "" then null else $reason end)}')
 }
 
+# The primary checkout's move to origin's base when it is on the base and clean, said on one line
+# unless it was level already: follow_primary
+follow_primary() {
+  follow_base "$primary" "$base" || return 1
+  [[ $FF_RESULT == *" is up to date at "* ]] || echo "team-open: the primary checkout $primary: $FF_RESULT" >&2
+}
+
+# The primary checkout that is the code checkout, followed under its lock with its binaries
+# (follow_code), so no hooked command meets a binary older than its sources. The follow is written
+# as due first, so a team-merge that holds the lock now finds it as it ends: follow_own_code
+follow_own_code() {
+  code_follow_due "$base" || true
+  if ! code_follow_lock 0; then
+    code_follow_unlock
+    echo "team-open: the primary checkout $primary is left as it is: another run holds $CODE_FOLLOW_LOCK, and the follow is due as a team-merge ends" >&2
+    return 0
+  fi
+  rm -f "$CODE_FOLLOW_DUE"
+  follow_code moved follow_primary ||
+    echo "team-open: the primary checkout $primary is left as it is: $FOLLOW_REASON" >&2
+  code_follow_unlock
+}
+
 # The primary checkout follows the base, so the pool's lease and return commands it holds, run from
 # it, are the merged ones: brought level with origin's when it can be, else left as it is.
 # A new ticket worktree needs no network, so it leaves the primary checkout as it is.
@@ -963,10 +992,10 @@ elif same_path "$primary" "$TEAM_HOME"; then
   echo "team-open: the primary checkout $primary is the team home, so the next records push (team-checkpoint, team-handoff) brings it level with origin's $base" >&2
 else
   NET_ERR=$(team_mktemp)
-  if follow_base "$primary" "$base"; then
-    [[ $FF_RESULT == *" is up to date at "* ]] || echo "team-open: the primary checkout $primary: $FF_RESULT" >&2
+  if same_path "$primary" "$CODE_FOLLOW_CHECKOUT"; then
+    follow_own_code
   else
-    echo "team-open: the primary checkout $primary is left as it is: $FOLLOW_REASON" >&2
+    follow_primary || echo "team-open: the primary checkout $primary is left as it is: $FOLLOW_REASON" >&2
   fi
   team_tmp_rm "$NET_ERR"
 fi
