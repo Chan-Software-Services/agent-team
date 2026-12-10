@@ -26,7 +26,7 @@ The level recorded in `level.jsonl` holds across the restart; `team-resume` then
    Its doctor and its check of the two checkouts run before its wait, so it is the other machine's preflight: what it refuses is fixed there while the team still runs here.
    On a no, tell Daniel to start it there first and stop until they say it is ready.
    Then run `team-handoff --check`.
-   Exit 1 means this machine does not hold the lease, 75 that GitHub is unreachable: tell Daniel the reason it printed and stop.
+   Exit 1 means this machine does not hold the lease, 75 that the lease is unconfirmed (GitHub unreachable, no `teamd` serving): tell Daniel the reason it printed and stop.
 2. **Stow yourself.** Follow the `stow` skill's walk through the conversation, so nothing you know lives only here.
 3. **Post.** In `#coordinator`: the handoff has started, and what is in flight (each open task, its phase and live workers, from `team-snapshot`).
 4. **STOW the workers.** First run `team-stow --all --begin --cause handoff`, which logs each open task's `stowing`; then send `T<n> STOW` to each live worker, each ticket builder `T<n>-builder-NN` among them, and run nothing on each `paused` `stowed` report, which `teamd` has logged, never `team-next`, which would launch a fix round's builder here.
@@ -40,7 +40,7 @@ The level recorded in `level.jsonl` holds across the restart; `team-resume` then
    It stops and removes the workers' sessions (an ops session ended by `team-ops-end`), checkpoints, pushes the task branches, logs `stowed` per open task, stops and removes the assistant, captures the Claude config, commits and pushes the team home, disables the heartbeat, releases the lease, stops `teamd` and checks that it stopped, and prints the final message: the release line, the line on `teamd`, then what config it captured and any it refused (a `settings.json` with an `env` key, a skill holding a dotenv-like file), which stay for Daniel to review.
    A `teamd did not stop` line comes with exit 0, the lease released: post it with the rest, for Daniel to run the command it names before the machine shuts down.
    A failure stops it before the release with the reason: fix what it names (a diverged branch goes back to its builder's word, or Daniel's), then run `team-handoff` again, which picks up where it stopped.
-   Exit 75: GitHub went away; wait, then run it again.
+   Exit 75: the lease is unconfirmed, another `team-handoff` runs or `team-stow` could not finish; clear what it names, then run it again.
 6. **Post the final message.** What `team-handoff` printed from `Released at` to its end goes in `#coordinator` word for word, with any worker that did not answer STOW.
 7. **Retire.** Run `team-handoff --retire` right after the post, with nothing between, and end your turn: a few seconds later it stops and removes this session, and its Remote Control row with it.
    The other machine's wait starts its coordinator once it has taken the lease, and until this session stops, every worker there meets two sessions named `coordinator`.

@@ -513,7 +513,8 @@
 # TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12
 # runs and 60 minutes, and TEAM_NOTICES_LOCK_SECONDS the 10 s a write of the notice record waits for
 # its lock (the tests' seams).
-# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable.
+# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or the lease
+# unconfirmed.
 # An assistant session is refused disable, enable and run, the coordinator's acts (assistant_refusal
 # in bin/lib/team.sh, beside command-guard's assistant-acts row); its other subcommands and --help
 # still answer.
