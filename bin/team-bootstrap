@@ -102,13 +102,13 @@
 #              there, the team home's re-clone while its history line fails, logins, Docker
 #              access, the Docker veth sysctl, the 1Password app and team-secrets restore (each
 #              failing secret with its reason, the worker login's file while the worker login
-#              line names that step, and the gate's config.yaml while it is missing),
-#              #coordinator's group in the Discord plugin's access.json letting in only Daniel,
-#              the gate's config.yaml running the gate on its opencode wrapper, trust in the team
-#              home, where the coordinator starts, and in each project root, Chrome, then the
-#              rest), the doctor's WARN and FAIL lines, and a summary: set up, or ready as a
-#              standby. Two or more roots claude does not trust are one step, the trust stage
-#              below.
+#              line names that step, the records login's while the team home login line does, and
+#              the gate's config.yaml while it is missing), #coordinator's group in the Discord
+#              plugin's access.json letting in only Daniel, the gate's config.yaml running the
+#              gate on its opencode wrapper, trust in the team home, where the coordinator
+#              starts, and in each project root, Chrome, then the rest), the doctor's WARN and
+#              FAIL lines, and a summary: set up, or ready as a standby. Two or more roots claude
+#              does not trust are one step, the trust stage below.
 # And one stage a run never reaches, only --stage trust, in Daniel's own terminal (it refuses
 # unless stdin and stdout are a terminal, but for a dry run):
 #   trust      For each root the doctor's trust lines find untrusted ("Workspace not trusted": the
