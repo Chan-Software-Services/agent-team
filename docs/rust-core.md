@@ -39,6 +39,7 @@ Sources, each a path in the team home, which this doc summarises and never repla
 - The interface notes, `assistant/research/2026-11-23-agent-team-interfaces.md` and `assistant/research/2026-11-23-interfaces-requirements.md`.
 - The consolidation review, `assistant/research/2026-11-29-rust-core-consolidation-review.md`.
 - The synthesis of the crate reviews, `tasks/T767/scratch/report.md`.
+- The toolkits and playbooks design, `tasks/T764/scratch/report.md`.
 - The guard census, `tasks/T779/scratch/report.md`.
 
 ## What the core is
@@ -154,6 +155,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 5b |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5b |
 | Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
+| Playbook step | Pending, waiting (a gate), running, done, failed, skipped, rolled back | Derived, from the run's step events | The release playbook's checklists, by hand | after |
 
 <!-- /data: machines -->
 
@@ -820,6 +822,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5a | A registry or model config key a reader does not know is ignored by every reader but `team project --check` and `team models --check`, which refuse it, so a key a merge adds never breaks an older checkout | New: the queued item that a new registry key breaks older code |
 | 5a | Only a builder's session reports a PR or a gate run | New |
 | 5a | A client's answered error is a type of its own, and the API's schema lists every reason id (T767 Q29) | New |
+| 5a | `team check` refuses two toolkits shipping one skill, agent or server name | T764 ticket 03 |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
 | 5b | A plan's approval records the sha256 of each ticket file beside `plan.md`'s, `spec.md`'s and `scope.txt`'s, and a done ticket whose file changed since opens an attention item naming it and the tickets it blocks; the engine never undoes a done ticket (T767 Q4) | New |
@@ -842,6 +845,9 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | `stack` is a session's only way to a container: `teamd` checks the config Docker would run, rendered into its own directory, so that each bind, build context, env file and secret file resolves inside the worktree and no service is privileged, takes a device, joins a namespace of the host or mounts a socket; `once` starts a one-off server the project declares | Ported with a check: T779 |
 | 5c | `ops_record` records a production toolkit's typed call before and after it runs, and a call that cannot be recorded is refused | Ported from `bin/hooks/ops-log`: T779 |
 | 5c | Each report copies the task directory's files into the records, so a session that empties its directory loses only what it never reported | New: T779 |
+| 5c | The launch takes its toolkits from their manifests and its grants from the grant table, both data, and records them apart | T764 ticket 02 |
+| 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
+| 5c | `need-toolkit` opens an attention item, of the kind 5b builds, that the engine checks first; a built-in server never replaces a toolkit's in silence | T764 ticket 03 |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, and the code checkout follows the base only when no merge is landing | Kept: T729 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
@@ -855,16 +861,20 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | `teamd` never runs git with a login in a repository a session can configure: it fetches the commit by its id into a repository of its own and works there, so no hook or config a session wrote runs with the login | New: T779 |
 | 5d | `gate_run` starts the task's own gate run or answers its park, approving alone only the park kinds its brief lists | Ported: T779 |
 | 5d | `merge`, `task_open`, `task_close`, `catch_up`, `checks`, `records_push` and `run_approved` are verbs of the coordinator and the engine, each reading the lease inside `teamd` | Ported: T779 |
+| 5d | `opened` carries a workspace and a deliverable ([The machines](#the-machines)) | T764 ticket 04 |
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5e | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
+| 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
 | after 5c | A reviewer runs on another harness beside Claude Code, as the measurement this section names, built as a second Harness adapter once the launch is in the engine, never in the bash launchers | Paused: the queued OpenCode reviewer pilot, held for the launch |
 | after 5c | The LSP plugins' trial: its arms are rows of the launch's config | Paused: the queued LSP plugins trial |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 6 | A session can post only to #coordinator, #assistant or a thread under them, never a DM channel: the door refuses any other target, with no hook on the plugin | Paused: the queued chat-id guard item, a requirement of this step's door, with no bash fix |
+| 6 | A grant request and a proposed step's draft are answered by the door's buttons, and the assistant's read session takes its production access as grants | T764 ticket 05 |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
 | 8 | A write-confined session's git read that makes objects keeps them in a fresh directory of its own tmp, never in the shared git directory | Kept: T745's `bin/lib/git-tmp-objects` |
 | 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |
+| 8a | A grant's secret reach is part of the launch's confinement, and render-config writes toolkits from their manifests | T764 ticket 06 |
 
 A proposal (H280):
 A dependent task's planner starts once its prerequisite enters the merge queue, a condition named "prerequisite queued", instead of once the prerequisite merges.
@@ -872,13 +882,26 @@ An option to weigh with it is a stacked build on the prerequisite's reviewed hea
 
 ## After the core
 
-The core is done when each row of the order of work has its `Done by` task closed, 8b the last, and its "Ends when" holds; what follows starts then, but for the toolkit design and the reviewer pilot's adapter below, which start sooner.
+The core is done when each row of the order of work has its `Done by` task closed, 8b the last, and its "Ends when" holds; what follows starts then, but for the room the core's steps build for toolkits and the reviewer pilot's adapter below, which start sooner.
 
 Daniel's interface requirements and the web door wait until after the core ([Ports and adapters](#ports-and-adapters)).
 
-Toolkits and playbooks become domain objects, data in `team-model`.
-Their design is made now, design only, so the core is built with room for toolkit grants and requests, and its build waits for the core.
-Access is a grant apart from toolkits, which never carry authority; a playbook's run is a task on a `playbook` path with its steps as checkpoints; and a toolkit's OS-specific parts go through the platform port.
+Toolkits and playbooks become domain objects, data in `team-model` (T764 design).
+The core's steps build the room they need, as the requirement rows of [The order of work](#the-order-of-work) say, and the rest is built after the core.
+A toolkit is a directory with a manifest of its roles, its `requires`, its machine needs and the grant its servers start under; `team check` refuses two toolkits shipping the same skill, agent or server name, and a launch resolves `requires` and checks again.
+A toolkit's OS-specific parts go through the platform port.
+A project's `toolkits` in the registry is its default set, which a launch takes without asking, and any other toolkit of agent-team is loaded on the coordinator's recorded approval (T764 Q1).
+Access is a grant apart from toolkits, which never carry authority: a row of the grant table, given by Daniel's word, and made real by confinement at step 8a.
+Every production grant is for one launch, on a message of Daniel's at most an hour old (T764 Q2).
+A work session asks for a toolkit with `need-toolkit`, an attention item the coordinator answers alone, and for a grant with `need-grant`, a request Daniel answers.
+When a planner or a builder asks for a production grant, Daniel's yes gives an ops session for its task, whose answer comes back to the asker as a file, so the asker never holds the access itself (T764 Q3).
+A toolkit asked for mid-task is loaded by relaunching the session, since Claude Code loads none into a running one ([Harness](#harness)).
+A playbook is two files, its data in `playbook.toml`, which the engine reads, and its SOP in `playbook.md`, which the session running it reads (T764 Q6).
+Its run is a task on the `playbook` path, each step a checkpoint and each outside step an effect, gated auto, propose or Daniel's, with a step's gate no weaker than the tier table's minimum for what it touches, and a step needing a grant run as its own ops launch.
+The run's session has a role of its own, `runner`, which stops at every gate, reports every step and writes no code (T764 Q4).
+A run starts on a word, Daniel's or the coordinator's, or on a schedule; triggers on an event come later, once a playbook needs one (T764 Q5).
+A playbook's data file, which holds its gates, grants and what each step touches, is a guarded path, so an edit of it needs Daniel's per-head word, while its prose merges on the default word (T764 Q7).
+The first playbook is Conventioner's release, then a production backfill and a dependency update, and onboarding a project after; the retro stays its own path and the digest `teamd`'s code, and a lease move and worker recovery stay the coordinator's skills (T764 Q8).
 
 A link inbox: Daniel shares a link into its own channel, and each link starts a research task, whose fetchers are a port (H180).
 
@@ -1214,6 +1237,9 @@ The effect kinds, which step 2 added, and the item and word kinds, which step 4 
 | A decision's links set or changed | Linked decisions | 6 |
 | A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
 | A drill's run | What `drills.jsonl` holds today | 5b |
+| `toolkit-approved`, `toolkit-refused` | A toolkit request's answer | after |
+| `grant-given`, `grant-used`, `grant-withdrawn` | A grant, its use by one launch, its withdrawal | after |
+| `playbook-step-started`, `-proposed`, `-confirmed`, `-done`, `-failed`, `-skipped`, `-rolled-back` | A playbook run's steps | after |
 
 <!-- /data: port-map-new-kinds -->
 
@@ -1428,6 +1454,15 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
+| T764 design | Toolkits and playbooks are data: a toolkit's manifest, access as grants apart from toolkits, a request for either, and a playbook whose run is a task with its steps as checkpoints and effects | - | [After the core](#after-the-core) |
+| T764 Q1 | A project's `toolkits` is its default set, not an allow list that needs Daniel's yes, and any other toolkit is loaded on the coordinator's recorded approval | - | [After the core](#after-the-core) |
+| T764 Q2 | Every production grant stays per launch, on one of Daniel's messages at most an hour old | - | [After the core](#after-the-core) |
+| T764 Q3 | A planner or a builder that asks for a production grant gets an ops session for its task, never the access itself | - | [After the core](#after-the-core) |
+| T764 Q4 | A playbook's run has a new role, `runner`, not a builder with a playbook brief | - | [After the core](#after-the-core) |
+| T764 Q5 | A playbook's triggers are a word and a schedule; event triggers come later | - | [After the core](#after-the-core) |
+| T764 Q6 | A playbook is `playbook.toml` beside `playbook.md`, not one Markdown file with a front matter | - | [After the core](#after-the-core) |
+| T764 Q7 | A playbook's data file is a guarded path, and its prose merges on the default word | - | [After the core](#after-the-core) |
+| T764 Q8 | Conventioner's release is the first playbook, then a production backfill and a dependency update, then onboarding a project; the retro, the digest, a lease move and worker recovery stay as they are | - | [After the core](#after-the-core) |
 | T767 Q1 | Only the handlers whose mistakes cannot be undone propose before they act (the merge, the close's deletion of branches and worktrees, a launch's admission), until a count of clean runs; the rest act from the day they land | H1 rules' 'acts alone after a clean week' | [The engine's handlers](#the-engines-handlers) |
 | T767 Q2 | A research task names where each rule of the shell-reading guards lives after step 8 (the kernel, a removed capability, a typed verb `teamd` checks or a broker on structured input), with T657's injection corpus as its test data; its verbs are 5c's and 5d's to build | - | [The order of work](#the-order-of-work) |
 | T767 Q3 | A judgment or a conversation session writes only named text roots of the team home, and reaches everything else through its role's verbs | - | [Authority](#authority) |

@@ -32,6 +32,16 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Toolkit**:
+A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
+
+**Playbook**:
+An SOP for a complex recurring task, as data and prose, whose steps are each gated auto, propose or Daniel's.
+
+**Run**:
+One task carrying out a playbook, its steps checkpoints in the ledger.
+_Avoid_: playbook task
+
 ### Sessions
 
 **Brief**:
@@ -81,6 +91,9 @@ A message of Daniel's, as written, with its source; it answers a request or gran
 
 **Attestation**:
 What a word carries so the core can verify it: its target, its validity rule and a reference to its source.
+
+**Grant**:
+Access a session is given for one launch by Daniel's word, apart from any toolkit.
 
 **Tier**:
 How freely an action may be taken: free, approve each time, or banned even when approved.
