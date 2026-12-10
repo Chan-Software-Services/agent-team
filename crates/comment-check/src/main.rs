@@ -1,9 +1,10 @@
+use std::error::Error;
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use comment_check::{Error, Listing, Violation};
+use comment_check::{Listing, Violation};
 
 #[derive(Parser)]
 #[command(
@@ -37,36 +38,24 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    let here = Path::new(".");
-    let outcome = match Cli::parse().command {
-        Command::Check => comment_check::check(here).map(|violations| report(&violations)),
-        Command::Baseline { init: false } => {
-            comment_check::lower_baseline(here).map(|violations| report(&violations))
-        }
-        Command::Baseline { init: true } => {
-            comment_check::first_baseline(here).map(|violations| report(&violations))
-        }
-        Command::List { paths, json } => {
-            comment_check::list(here, &paths).and_then(|listing| print(&listing, json))
-        }
-    };
-    outcome.unwrap_or_else(|error| {
+    run(Cli::parse().command).unwrap_or_else(|error| {
         let _ = writeln!(std::io::stderr(), "comment-check: {error}");
         ExitCode::from(2)
     })
 }
 
-fn report(violations: &[Violation]) -> ExitCode {
-    let mut stdout = std::io::stdout().lock();
-    for violation in violations {
-        if writeln!(stdout, "{violation}").is_err() {
-            break;
-        }
-    }
-    exit_code(violations)
+fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
+    let here = Path::new(".");
+    let violations = match command {
+        Command::Check => comment_check::check(here)?,
+        Command::Baseline { init: false } => comment_check::lower_baseline(here)?,
+        Command::Baseline { init: true } => comment_check::first_baseline(here)?,
+        Command::List { paths, json } => return print(&comment_check::list(here, &paths)?, json),
+    };
+    Ok(report(std::io::stdout().lock(), &violations))
 }
 
-fn print(listing: &Listing, json: bool) -> Result<ExitCode, Error> {
+fn print(listing: &Listing, json: bool) -> Result<ExitCode, Box<dyn Error>> {
     let text = if json {
         listing.to_json()?
     } else {
@@ -75,18 +64,17 @@ fn print(listing: &Listing, json: bool) -> Result<ExitCode, Error> {
     if let Err(why) = std::io::stdout().lock().write_all(text.as_bytes())
         && why.kind() != ErrorKind::BrokenPipe
     {
-        return Err(Error::from(why));
+        return Err(format!("cannot print: {why}").into());
     }
-    let mut stderr = std::io::stderr().lock();
-    for violation in listing.unreadable() {
-        if writeln!(stderr, "{violation}").is_err() {
+    Ok(report(std::io::stderr().lock(), listing.unreadable()))
+}
+
+fn report(mut to: impl Write, violations: &[Violation]) -> ExitCode {
+    for violation in violations {
+        if writeln!(to, "{violation}").is_err() {
             break;
         }
     }
-    Ok(exit_code(listing.unreadable()))
-}
-
-fn exit_code(violations: &[Violation]) -> ExitCode {
     if violations.is_empty() {
         ExitCode::SUCCESS
     } else {

@@ -1,4 +1,4 @@
-use crate::support::{Repository, Run, checker, passed};
+use crate::support::{Repository, Run, checker, checker_command, finished, passed};
 
 fn assert_cannot_run(run: &Run, why: &str) {
     assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{run:?}");
@@ -92,6 +92,18 @@ fn a_directory_outside_any_git_repository_cannot_be_checked() {
     let run = checker(directory.path(), &["check"]);
 
     assert_cannot_run(&run, "git rev-parse --show-toplevel failed: ");
+}
+
+#[test]
+fn a_repository_cannot_be_checked_without_git() {
+    let repository = Repository::from_fixture("selection");
+    let no_programs = tempfile::tempdir().expect("tempdir");
+    let mut command = checker_command(&repository.path(""), &["check"]);
+    command.env("PATH", no_programs.path());
+
+    let run = finished(command);
+
+    assert_cannot_run(&run, "cannot run git: ");
 }
 
 #[test]

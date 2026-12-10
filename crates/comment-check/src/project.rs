@@ -1,6 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{ErrorKind, Write};
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -86,26 +88,19 @@ impl Project {
         wanted: impl Fn(&str) -> bool,
     ) -> Result<Vec<CheckedFile>, Error> {
         let mut checked = Vec::new();
-        for (path, name_is_utf8) in self.listed_files()? {
+        for name in self.listed_files()? {
+            let path = name.to_string_lossy().into_owned();
             let Some(language) = Language::for_path(&path) else {
                 continue;
             };
             if !self.config.covers(&path) || !wanted(&path) {
                 continue;
             }
-            let counted = if name_is_utf8 {
-                let file = self.root.join(&path);
-                if !file.symlink_metadata().is_ok_and(|found| found.is_file()) {
-                    continue;
-                }
-                match std::fs::read_to_string(file)
-                    .map_err(|why| why.to_string())
-                    .and_then(|text| source::read(language, &text))
-                {
-                    Ok(Source::Generated) => continue,
-                    Ok(Source::Written { counted }) => Ok(counted),
-                    Err(why) => Err(why),
-                }
+            let Some(read) = counted_comments(&self.root.join(&name), language).transpose() else {
+                continue;
+            };
+            let counted = if name.to_str().is_some() {
+                read
             } else {
                 Err("its name is not UTF-8".to_owned())
             };
@@ -134,7 +129,7 @@ impl Project {
         }
     }
 
-    fn listed_files(&self) -> Result<BTreeMap<String, bool>, Error> {
+    fn listed_files(&self) -> Result<BTreeSet<OsString>, Error> {
         let listed = git(
             &self.root,
             &[
@@ -148,12 +143,25 @@ impl Project {
         Ok(listed
             .split(|byte| *byte == 0)
             .filter(|path| !path.is_empty())
-            .map(|path| {
-                let name = String::from_utf8_lossy(path).into_owned();
-                (name, std::str::from_utf8(path).is_ok())
-            })
+            .map(|path| OsString::from_vec(path.to_vec()))
             .collect())
     }
+}
+
+fn counted_comments(file: &Path, language: &Language) -> Result<Option<Vec<Comment>>, String> {
+    match file.symlink_metadata() {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(why) if matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(None);
+        }
+        Err(why) => return Err(why.to_string()),
+    }
+    let text = std::fs::read_to_string(file).map_err(|why| why.to_string())?;
+    Ok(match source::read(language, &text)? {
+        Source::Generated => None,
+        Source::Written { counted } => Some(counted),
+    })
 }
 
 fn git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, Error> {

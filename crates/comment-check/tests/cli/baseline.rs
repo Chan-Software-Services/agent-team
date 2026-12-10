@@ -200,6 +200,33 @@ fn a_file_that_cannot_be_read_fails_the_check_and_stops_either_write() {
     assert!(!repository.path(BASELINE).exists());
 }
 
+#[test]
+fn a_file_that_cannot_be_reached_fails_the_check_rather_than_going_uncounted() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repository = Repository::from_fixture("baseline");
+    let set_mode = |mode| {
+        std::fs::set_permissions(
+            repository.path("src"),
+            std::fs::Permissions::from_mode(mode),
+        )
+        .expect("change a directory's mode");
+    };
+
+    set_mode(0o600);
+    let run = repository.run(&["check"]);
+    set_mode(0o700);
+
+    assert_eq!(
+        run,
+        broken(&[
+            "src/clean.rs: cannot read it: Permission denied (os error 13)",
+            "src/lib.rs: cannot read it: Permission denied (os error 13)",
+            "src/other.rs: cannot read it: Permission denied (os error 13)",
+        ])
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_checked_file_whose_name_is_not_utf8_cannot_be_read() {
@@ -213,6 +240,20 @@ fn a_checked_file_whose_name_is_not_utf8_cannot_be_read() {
         repository.run(&["check"]),
         broken(&["src/odd\u{fffd}.rs: cannot read it: its name is not UTF-8"])
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_or_a_generated_file_is_skipped_whatever_its_name() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let repository = Repository::from_fixture("baseline");
+    let source = repository.path("src");
+    let named = |name: &'static [u8]| source.join(std::ffi::OsStr::from_bytes(name));
+    std::os::unix::fs::symlink("lib.rs", named(b"link\xff.rs")).expect("make a link");
+    std::fs::write(named(b"made\xff.rs"), "// @generated\n").expect("write a file");
+
+    assert_eq!(repository.run(&["check"]), passed());
 }
 
 fn root_entries(repository: &Repository) -> Vec<std::ffi::OsString> {

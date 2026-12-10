@@ -65,11 +65,17 @@ impl Repository {
 }
 
 pub fn checker(directory: &Path, arguments: &[&str]) -> Run {
-    let output = isolated(Command::new(env!("CARGO_BIN_EXE_comment-check")))
-        .args(arguments)
-        .current_dir(directory)
-        .output()
-        .expect("run comment-check");
+    finished(checker_command(directory, arguments))
+}
+
+pub fn checker_command(directory: &Path, arguments: &[&str]) -> Command {
+    let mut command = isolated(Command::new(env!("CARGO_BIN_EXE_comment-check")));
+    command.args(arguments).current_dir(directory);
+    command
+}
+
+pub fn finished(mut command: Command) -> Run {
+    let output = command.output().expect("run comment-check");
     Run {
         code: output.status.code().expect("an exit code"),
         stdout: String::from_utf8(output.stdout).expect("UTF-8 on stdout"),

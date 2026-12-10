@@ -22,9 +22,12 @@ impl Entry {
 }
 
 pub(crate) fn marks_a_generated_file(comment: &Comment) -> bool {
-    (comment.first_line..=GENERATED_WITHIN_LINES)
-        .zip(comment.text.lines())
-        .any(|(_, line)| GENERATED_MARKERS.iter().any(|marker| line.contains(marker)))
+    let lines_in_reach = (GENERATED_WITHIN_LINES + 1).saturating_sub(comment.first_line);
+    comment
+        .text
+        .lines()
+        .take(lines_in_reach)
+        .any(|line| GENERATED_MARKERS.iter().any(|marker| line.contains(marker)))
 }
 
 fn body(text: &str) -> &str {

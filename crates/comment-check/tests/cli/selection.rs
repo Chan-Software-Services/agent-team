@@ -37,6 +37,8 @@ fn an_untracked_file_is_checked_and_an_ignored_one_a_deleted_one_and_a_link_are_
     repository.write("src/ignored.rs", "// One comment line.\n");
     repository.write("src/untracked.rs", "// One comment line.\n");
     std::fs::remove_file(repository.path("src/deep/nested.rs")).expect("delete a tracked file");
+    std::fs::remove_dir(repository.path("src/deep")).expect("remove its directory");
+    repository.write("src/deep", "A file where the directory was.\n");
     std::os::unix::fs::symlink("kept.rs", repository.path("src/link.rs")).expect("make a link");
 
     let run = repository.run(&["check"]);

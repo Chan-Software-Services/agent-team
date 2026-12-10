@@ -42,7 +42,7 @@ pub fn lower_baseline(directory: &Path) -> Result<Vec<Violation>, Error> {
     if !refusals.is_empty() {
         return Ok(refusals);
     }
-    write(&project, Baseline::of(&counts))
+    write_unless_refused(&project, Baseline::of(&counts))
 }
 
 pub fn first_baseline(directory: &Path) -> Result<Vec<Violation>, Error> {
@@ -50,7 +50,7 @@ pub fn first_baseline(directory: &Path) -> Result<Vec<Violation>, Error> {
     if project.has_baseline() {
         return Ok(vec![Violation::BaselineExists]);
     }
-    write(&project, Baseline::of(&project.counts()?))
+    write_unless_refused(&project, Baseline::of(&project.counts()?))
 }
 
 pub fn list(directory: &Path, paths: &[String]) -> Result<Listing, Error> {
@@ -90,7 +90,7 @@ fn is_within(path: &str, above: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-fn write(
+fn write_unless_refused(
     project: &Project,
     baseline: Result<Baseline, Vec<Violation>>,
 ) -> Result<Vec<Violation>, Error> {
