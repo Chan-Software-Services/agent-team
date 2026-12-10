@@ -11,7 +11,7 @@ use team_model::ids::Ts;
 use team_model::lease::{Anchor, PROBE, Probe, Reading, State};
 use team_platform::Platform;
 
-use crate::ledger::{self, Appended, chained_line, one_object};
+use crate::ledger::{self, Appended, Locked};
 use crate::replay::{self, Replay};
 
 pub use team_model::lease::FENCE;
@@ -172,64 +172,66 @@ impl Writer {
                 since: fence.since,
             }));
         }
+        let mut events = Vec::with_capacity(batch.events.len());
+        for event in &batch.events {
+            events.push(ledger::contracted(event, &batch.writer)?);
+        }
+        if events.is_empty() {
+            return Ok(Batched {
+                appended: Vec::new(),
+                already: false,
+            });
+        }
+        let locked = Locked::take(platform, &self.home, batch.wait, gone)?;
+        self.catch_up(platform, &locked)?;
         self.hold_unextended(platform)?;
-        self.refresh(platform)?;
         if let Some(held) = batch.key.as_ref().and_then(|key| self.replay.keys.get(key)) {
             return Ok(Batched {
                 appended: vec![held.clone()],
                 already: true,
             });
         }
-        let mut prev = self.replay.prev.clone();
-        let mut lines = Vec::with_capacity(batch.events.len());
-        for event in &batch.events {
-            let line = chained_line(one_object(event)?, prev);
-            prev = chain::sha256_hex(line.as_bytes());
-            lines.push(line);
-        }
-        let before = self.state;
-        let events: Vec<&str> = batch.events.iter().map(String::as_str).collect();
-        let appended = ledger::append_all_unless_gone(
+        let written = locked.write(
             platform,
-            &self.home,
             &batch.writer,
-            &events,
-            batch.wait,
+            events,
+            self.replay.prev.clone(),
             self.lifecycle_from.as_deref(),
-            gone,
         )?;
-        if let Err(error) = self.fold_in(platform, before, &lines) {
-            tracing::warn!("the ledger lines were written but not folded in: {error}");
-            self.stale = true;
-        }
-        if let (Some(key), Some(first)) = (&batch.key, appended.first()) {
+        self.settle(file_state(&self.ledger()), &written.lines);
+        if let (Some(key), Some(first)) = (&batch.key, written.appended.first()) {
             self.replay
                 .keys
                 .entry(key.clone())
                 .or_insert_with(|| first.clone());
         }
         Ok(Batched {
-            appended,
+            appended: written.appended,
             already: false,
         })
     }
 
-    fn fold_in(
-        &mut self,
-        platform: &dyn Platform,
-        before: Option<FileState>,
-        lines: &[String],
-    ) -> Result<(), Error> {
-        let after = file_state(&self.ledger())?;
-        if self.wrote_only(platform, before, after, lines)? {
-            for line in lines {
-                self.replay.fold_line(line.as_bytes())?;
-                self.replay.prev = chain::sha256_hex(line.as_bytes());
-            }
-            self.state = after;
-        } else {
+    fn catch_up(&mut self, platform: &dyn Platform, locked: &Locked) -> Result<(), Error> {
+        if self.refresh(platform)?.is_none() && locked.tail_head(platform)? != self.replay.prev {
+            self.stale = true;
             self.refresh(platform)?;
         }
+        Ok(())
+    }
+
+    fn settle(&mut self, state: Result<Option<FileState>, Error>, lines: &[String]) {
+        if let Err(error) = state.and_then(|state| self.fold_written(state, lines)) {
+            tracing::warn!("the ledger lines were written but not folded in: {error}");
+            self.stale = true;
+        }
+    }
+
+    fn fold_written(&mut self, state: Option<FileState>, lines: &[String]) -> Result<(), Error> {
+        for line in lines {
+            self.replay.fold_line(line.as_bytes())?;
+            self.replay.prev = chain::sha256_hex(line.as_bytes());
+        }
+        self.state = state;
         Ok(())
     }
 
@@ -263,32 +265,6 @@ impl Writer {
                 Err(refusal)
             }
         }
-    }
-
-    fn wrote_only(
-        &self,
-        platform: &dyn Platform,
-        before: Option<FileState>,
-        after: Option<FileState>,
-        lines: &[String],
-    ) -> Result<bool, Error> {
-        let Some(after) = after else {
-            return Ok(false);
-        };
-        let mut joined = Vec::with_capacity(lines.iter().map(|line| line.len() + 1).sum());
-        for line in lines {
-            joined.extend_from_slice(line.as_bytes());
-            joined.push(b'\n');
-        }
-        let written = joined.len() as u64;
-        let same_file = before
-            .is_none_or(|before| before.device == after.device && before.inode == after.inode);
-        let length = before.map_or(0, |before| before.length) + written;
-        if !same_file || after.length != length {
-            return Ok(false);
-        }
-        let tail = platform.read_tail(&self.ledger(), written)?;
-        Ok(tail.is_some_and(|tail| tail == joined))
     }
 
     fn replay_whole(&mut self, platform: &dyn Platform) -> Result<(), Error> {
@@ -384,4 +360,29 @@ pub fn fenced(platform: &dyn Platform) -> Result<Option<Fenced>, Error> {
         })
         .unwrap_or_else(|| Ts::at(modified).to_string());
     Ok(Some(Fenced { since }))
+}
+
+#[cfg(test)]
+mod tests {
+    use team_model::lifecycle::TABLE;
+    use team_platform::fake::FakePlatform;
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn a_state_that_cannot_be_read_after_the_write_leaves_the_writer_stale() {
+        let root = TempDir::new().expect("a temporary directory");
+        let platform = FakePlatform::new(root.path()).expect("the fake platform");
+        let from = TABLE.lifecycle_from.map(str::to_owned);
+        let mut writer = Writer::open(&platform, root.path(), from).expect("the writer");
+        let line = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":1,"v":2,"prev":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}"#;
+        fs::write(writer.ledger(), format!("{line}\n")).expect("the written line");
+        let failed = unreadable(&writer.ledger(), &io::Error::other("no state"));
+        writer.settle(Err(failed), &[line.to_owned()]);
+        assert!(writer.stale);
+        assert_eq!(writer.replay().report.total, 0);
+        assert_eq!(writer.refresh(&platform).expect("the refresh"), Some(1));
+        assert!(!writer.stale);
+    }
 }

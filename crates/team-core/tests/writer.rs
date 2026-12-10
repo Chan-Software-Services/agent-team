@@ -184,33 +184,6 @@ fn an_append_naming_a_message_by_its_bare_id_reads_no_whole_ledger_after_its_wri
 }
 
 #[test]
-fn a_read_model_failure_after_the_write_answers_ok_and_the_next_request_replays() {
-    let home = Home::new();
-    let mut writer = home.open().expect("the writer");
-    home.platform.fail_next_read_tail_after_append();
-    let first = writer
-        .append(
-            &home.platform,
-            &request("team-run-approved", RAN, Some("k-1")),
-        )
-        .expect("the append the read model failed after");
-    assert!(!first.already);
-    assert_eq!(home.text().lines().count(), 1);
-    assert_eq!(writer.replay().report.total, 0);
-    assert_eq!(
-        writer.refresh(&home.platform).expect("the refresh"),
-        Some(1)
-    );
-    assert_folded_as_a_full_replay(&home, &writer);
-    let again = writer
-        .append(&home.platform, &request("team-merge", QUEUED, Some("k-1")))
-        .expect("the keyed append");
-    assert!(again.already);
-    assert_eq!(again.appended, first.appended);
-    assert_eq!(home.text().lines().count(), 1);
-}
-
-#[test]
 fn a_key_already_held_answers_already_and_writes_nothing() {
     let home = Home::new();
     let mut writer = home.open().expect("the writer");
@@ -404,38 +377,91 @@ fn a_done_line_s_report_text_is_no_key() {
 fn an_append_from_outside_between_two_of_the_writers_is_replayed_first() {
     let home = Home::new();
     let mut writer = home.open().expect("the writer");
+    let mut outside = home.open().expect("the outside writer");
     writer
         .append(&home.platform, &request("team-run-approved", RAN, None))
         .expect("the writer's first append");
-    ledger::append(
-        &home.platform,
-        &home.home,
-        "team-merge",
-        QUEUED,
-        None,
-        TABLE.lifecycle_from,
-    )
-    .expect("the outside append");
+    outside
+        .append(&home.platform, &request("team-merge", QUEUED, None))
+        .expect("the outside append");
     assert_eq!(
         writer.refresh(&home.platform).expect("the refresh"),
         Some(2)
     );
     assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
-    ledger::append(
-        &home.platform,
-        &home.home,
-        "team-merge",
-        QUEUED,
-        None,
-        TABLE.lifecycle_from,
-    )
-    .expect("a second outside append");
+    outside
+        .append(&home.platform, &request("team-merge", QUEUED, None))
+        .expect("a second outside append");
     writer
         .append(&home.platform, &request("team-run-approved", RAN, None))
         .expect("the writer's second append");
     assert_eq!(home.text().lines().count(), 4);
     assert_eq!(writer.replay().report.total, 4);
     assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_last_line_rewritten_at_the_same_length_and_time_is_replayed_before_the_append() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the first append");
+    let modified = fs::metadata(home.ledger())
+        .and_then(|metadata| metadata.modified())
+        .expect("the ledger's time");
+    let rewritten = home.text().replace("\"a1\"", "\"b1\"");
+    fs::write(home.ledger(), &rewritten).expect("the rewritten ledger");
+    File::options()
+        .write(true)
+        .open(home.ledger())
+        .and_then(|file| file.set_modified(modified))
+        .expect("the time put back");
+    assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
+    writer
+        .append(&home.platform, &request("team-merge", QUEUED, None))
+        .expect("the append after the rewrite");
+    assert!(home.text().starts_with(&rewritten));
+    assert_eq!(home.text().lines().count(), 2);
+    assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn two_writers_appending_at_once_lose_nothing_and_keep_one_chain() {
+    let home = Home::new();
+    let mut first = home.open().expect("the first writer");
+    let mut second = home.open().expect("the second writer");
+    let ids = |task: &'static str| (0..25).map(move |turn| format!("{task}-{turn}"));
+    thread::scope(|scope| {
+        for (task, writer) in [("T1", &mut first), ("T2", &mut second)] {
+            let platform = &home.platform;
+            scope.spawn(move || {
+                for id in ids(task) {
+                    let event = format!(
+                        r#"{{"ts":"2026-12-01T00:00:00Z","task":"{task}","event":"ran","id":"{id}","exit":0}}"#
+                    );
+                    writer
+                        .append(platform, &request("team-run-approved", &event, None))
+                        .expect("an append");
+                }
+            });
+        }
+    });
+    let text = home.text();
+    assert_eq!(text.lines().count(), 50);
+    for id in ids("T1").chain(ids("T2")) {
+        let field = format!(r#""id":"{id}""#);
+        assert_eq!(
+            text.lines().filter(|line| line.contains(&field)).count(),
+            1,
+            "{id}"
+        );
+    }
+    assert!(chain::verify(text.as_bytes()).is_empty());
+    for writer in [&mut first, &mut second] {
+        writer.refresh(&home.platform).expect("the refresh");
+        assert_folded_as_a_full_replay(&home, writer);
+    }
 }
 
 #[test]
