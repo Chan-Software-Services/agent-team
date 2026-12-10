@@ -17,7 +17,7 @@ use team_model::error::{Class, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
 use team_model::rename::wire_upcast;
-use team_model::upcast::upcast;
+use team_model::upcast::{CURRENT_VERSION, upcast};
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use tempfile::TempDir;
@@ -611,7 +611,7 @@ fn a_bare_message_id_in_messages_is_stored_as_a_door_reference() {
 
 fn reader_problem(event: &Value) -> String {
     let mut stored = event.clone();
-    stored["v"] = json!(2);
+    stored["v"] = json!(CURRENT_VERSION);
     let reason = upcast(1, &stored)
         .expect_err("the reader cannot read it")
         .reason;
@@ -625,7 +625,6 @@ fn taking_writer(event: &Value) -> Option<&'static str> {
     let spec = CONTRACT.kind(event.get("event")?.as_str()?)?;
     spec.writers()
         .iter()
-        .chain(spec.field_writers.iter().map(|(_, only)| only))
         .copied()
         .find(|writer| CONTRACT.append_problems(event, writer).is_empty())
 }

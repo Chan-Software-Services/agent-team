@@ -692,7 +692,7 @@ fn sample(want: FieldType) -> Value {
     }
 }
 
-fn narrower(name: &str, want: FieldType) -> Option<Value> {
+fn narrow_sample(name: &str, want: FieldType) -> Option<Value> {
     match (name, want) {
         ("item", FieldType::String) => Some(json!("notice/ci/run-7")),
         ("word", FieldType::String) => Some(json!("merge-approved/T1/1234567890123456789")),
@@ -704,7 +704,7 @@ fn narrower(name: &str, want: FieldType) -> Option<Value> {
 }
 
 fn ordinary(name: &str, want: FieldType) -> Value {
-    narrower(name, want).unwrap_or_else(|| sample(want))
+    narrow_sample(name, want).unwrap_or_else(|| sample(want))
 }
 
 const EDGE_VALUES: &str = r#"[
@@ -722,7 +722,6 @@ fn taken(spec: &KindSpec, line: &Map<String, Value>) -> Option<Value> {
     let line = wire_upcast(&Value::Object(line.clone()));
     spec.writers()
         .iter()
-        .chain(spec.field_writers.iter().map(|(_, only)| only))
         .any(|writer| CONTRACT.append_problems(&line, writer).is_empty())
         .then_some(line)
 }
@@ -779,7 +778,7 @@ fn every_line_the_contract_takes_reads_at_the_current_version() {
                 spec.name
             );
             let values = match want {
-                Some(want) if narrower(name, want).is_some() => vec![ordinary(name, want)],
+                Some(want) if narrow_sample(name, want).is_some() => vec![ordinary(name, want)],
                 Some(FieldType::OneOf(choices)) => edges
                     .iter()
                     .cloned()
