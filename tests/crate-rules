@@ -3,8 +3,9 @@
 # reading its dependency graph from cargo metadata --format-version 1 --offline --locked --no-deps,
 # run in the checkout's root, or from <metadata.json>, a file of that command's output (the tests'
 # fixtures). It reads each workspace member's normal and build dependencies (never its dev ones) on
-# another member, by name, against six rules:
+# another member, by name, against seven rules:
 #   - team-model depends on no member;
+#   - comment-check depends on no member;
 #   - a port (team-platform, team-vcs, team-harness, team-clock, team-stacks, team-provider,
 #     team-fetch) depends on no adapter;
 #   - an adapter (team-platform-*, vcs-*, harness-*, stacks-*, provider-*, fetch-*) depends on no
@@ -52,6 +53,7 @@ broken=$(jq -r '
   | ($deps | map(select(adapter))) as $adapters
   | [
       (select($crate == "team-model") | $deps[] | [., "team-model depends on no member"]),
+      (select($crate == "comment-check") | $deps[] | [., "comment-check depends on no member"]),
       (select(ports | index($crate)) | $adapters[] | [., "a port depends on no adapter"]),
       (select($crate | adapter)
         | $deps[] | select(adapter or . == "team-core")

@@ -165,6 +165,12 @@ A task held on Daniel's answer at a PR's 3rd, 6th or later third review with fin
 **ADR**:
 One recorded decision under `docs/adr/`, cited by its number.
 
+**Comment checker**:
+`comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.
+
+**Comment baseline**:
+The committed count of each file's comment lines, which only goes down.
+
 ## Retired senses
 
 Each of these words keeps its other meaning (T648 Q7 in `docs/rust-core.md`):

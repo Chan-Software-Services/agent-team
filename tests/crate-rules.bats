@@ -62,6 +62,11 @@ door-discord depends on team-model: a door depends on team-api alone among membe
   assert_equal "$output" "team-api depends on team-platform-linux: only teamd depends on both team-core and an adapter"
 }
 
+@test "comment-check depending on a member is named" {
+  run -1 --separate-stderr "$REPO_ROOT/tests/crate-rules" "$fixtures/comment-check.json"
+  assert_equal "$output" "comment-check depends on team-model: comment-check depends on no member"
+}
+
 @test "with no file it reads cargo metadata, offline, locked and without dependencies, in the checkout's root" {
   stub_command cargo
   stub_script cargo <<SH
