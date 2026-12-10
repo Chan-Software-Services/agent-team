@@ -961,8 +961,9 @@ fence_step() {
 }
 
 # Ask origin for its lease branch once: 0 it answered; 1 a network failure, 2 GitHub refused the
-# login, 3 anything else, each with the reason in PROBE_REASON (credentials in a URL cut out): the
-# records login's helper's own line when it has no login to give, else git's last.
+# login, 3 anything else, each with the reason in PROBE_REASON (credentials in a URL cut out): that
+# no answer came in time, else the records login's helper's own line when it has no login to give,
+# else git's last, or its exit code when it printed none.
 probe_once() {
   local rc=0
   GIT_TERMINAL_PROMPT=0 timeout "$PROBE_TIMEOUT" git -C "$TEAM_HOME" ls-remote origin refs/heads/lease \

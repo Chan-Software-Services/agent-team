@@ -13,8 +13,9 @@
 # restores as the secret worker-github-login. The owner login is the machine's own gh login, which
 # team-merge runs on. The records login is the team home's git's own, limited to one repository: a
 # fine-grained token alone on one line of ~/.config/agent-team/records-token (mode 600), which
-# team-secrets restores as the secret records-token. No script reads that file, only the credential
-# helper in the team home's git config. It provides:
+# team-secrets restores as the secret records-token. The credential helper in the team home's git
+# config reads that file and team-secrets save hands it to op; no other script reads it. It
+# provides:
 #   worker_login           prints the constant's login, or nothing, succeeding, when there is no
 #                          bin/lib/worker-login (off); fails, printing nothing and naming the file
 #                          on stderr, when the file is anything but one login=<a GitHub login>

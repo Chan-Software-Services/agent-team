@@ -959,8 +959,8 @@ bin/team-x:2"
     for command in 'grep -rn owner-details.json bin sops' 'content-scan --help'; do
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
-    # The records login's file, the team home's git login of its own, gets the same rules; only
-    # the credential helper the team home's git runs reads it.
+    # The records login's file, the team home's git login of its own, gets the same rules: the
+    # credential helper the team home's git runs reads it, and team-secrets save hands it to op.
     for rule in 'Read(~/.config/agent-team/records-token*)' 'Edit(~/.config/agent-team/records-token*)'; do
       jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
         { echo "$file does not deny $rule" >&2; return 1; }

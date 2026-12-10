@@ -251,7 +251,7 @@ A file that is anything but that one line makes `team-worker` (but for an ops se
 
 On a machine the worker login is `gh`'s own login file, `~/.config/agent-team/gh-worker/hosts.yml`, mode 600 in a directory of mode 700, the secret `worker-github-login`, which `team-secrets restore` brings, as it brings every secret.
 The records login is the token alone on the one line of `~/.config/agent-team/records-token`, mode 600, the secret `records-token`, which `team-secrets restore` brings too.
-`bin/lib/github-login.sh` is the one place that knows where each of the three logins lives.
+`bin/lib/github-login.sh` is the one script in `bin/` that knows where each of the three logins lives.
 With the worker login on:
 
 - `team-worker` (but for an ops session), `claude-coordinator` and `claude-assistant` give their session `GH_CONFIG_DIR` naming that directory and `GH_TOKEN` and `GITHUB_TOKEN` empty, so `gh`, `gh-axi` and git all answer with the worker login; each refuses to start a session, naming `team-secrets restore`, while the file is missing, empty or off its mode.
