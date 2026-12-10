@@ -265,7 +265,7 @@ The kernel cannot hold these, and step 8 needs the home of each:
   It is still to run its other git operations in a task's worktree, with the git directory the repository's own record names.
   A git command there, `git status` included, can run a program that the repository's config or hooks name, so from step 8 no session's write set is to hold the config or hooks git reads there.
 - **A protected branch**: a git hook on the session's side is no boundary, since `git push --no-verify` skips it, so GitHub's rulesets are to hold `dev`, `main` and the team home's `lease` branch.
-- **Who is asking**: today `teamd` walks a caller's parents to find its session, for some verbs only, and reads a caller under no session that presents no token as Daniel at the command line ([Authority](#authority)).
+- **Who is asking**: today `teamd` walks a caller's parents to find its session, for some verbs only, and reads a caller under no session that presents no token as Daniel at the command line, but for what `notice_judge` takes as `Engine` ([Authority](#authority)).
   On Linux, from step 5, it is to take a caller's session from the cgroup its process is in, the scope its launch placed it in, never from its parents or its environment, and a caller it cannot place is to have no verbs.
   Before that is turned on, every caller that has verbs is to be placed by name: a session by its scope, the coordinator's and the assistant's included, a service and a timer by its unit, and Daniel's own shell in a way that step 5's plan is to choose and show Daniel.
   A session's token still only scopes its verbs against its own mistakes; the placement is what names the caller.
