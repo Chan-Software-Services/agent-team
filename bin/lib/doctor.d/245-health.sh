@@ -1,9 +1,9 @@
 # health        `team-timers health --json`, the heartbeat's health view: on the lease holder,
 #               passes with the plain healthy line ("ok - last checkpoint <time> (2 minutes ago),
 #               lease renewed <time> (2 minutes ago)"), fails on a heartbeat or checkpoint problem
-#               (the heartbeat last ran long ago, a checkpoint failing or none good for 15
-#               minutes), naming every problem, with the failures log and team-checkpoint --force
-#               in its fix, and warns on any other problem (an unknown health, GitHub unreachable or
+#               (the heartbeat last ran long ago, a checkpoint failing, none good for 15 minutes
+#               or the last good one stamped ahead of this clock), naming every problem, with the
+#               failures log and team-checkpoint --force in its fix, and warns on any other problem (an unknown health, GitHub unreachable or
 #               refusing the login, a ledger line no reader can parse, a step failing); passes on a
 #               machine that does not hold the lease, saying it keeps no health, and fails when
 #               team-timers prints no view.

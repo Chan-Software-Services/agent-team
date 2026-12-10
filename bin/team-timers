@@ -68,21 +68,23 @@
 #            that does not hold the lease (its lease record names another, or none, or it is
 #            fenced) has holding false, no problems and a null line (exit 0); on the holder, no
 #            record or one that cannot be read is "**Health**: unknown - <why>" (exit 1). The
-#            problems, in order (bin/lib/health.jq defines each rule and threshold once):
-#              heartbeat  the later of the last run's start and the lease record's write (unless
-#                     that write is stamped more than a minute ahead of this clock) is over
-#                     15 minutes old ("a heartbeat run started <t> has not ended" while the
-#                     record's last run, one begun since the lease's taken_at, has no end, else
-#                     "the heartbeat last ran <t>"); alerting; sweep checkpoint-stale.
+#            problems, in order (bin/lib/health.jq defines each rule and threshold once; a time
+#            more than a minute ahead of this machine's clock, put back since, is never a recent
+#            one, and a taken_at that far ahead holds back no problem):
+#              heartbeat  the later of the last run's start and the lease record's write, those
+#                     ahead left out, is over 15 minutes old, or both are ahead ("a heartbeat run
+#                     started <t> has not ended" while the record's last run, one begun since the
+#                     lease's taken_at, has no end, else "the heartbeat last ran <t>"); alerting;
+#                     sweep checkpoint-stale. With both ahead, <t> says by how many minutes.
 #              offline, login-refused  the offline flag and the login-refused notice, as the run
 #                     left them; login-refused alerting, sweep health; offline neither, since the
 #                     coordinator's offline watch tells it.
 #              checkpoint  the checkpoint step failing, or the last good checkpoint over 15
-#                     minutes old, with the reason (an earlier step's failing one, or "the
-#                     checkpoint step did not run"); alerting after 2 runs in a row or once
-#                     stale; sweep checkpoint-stale; not raised beside the three above, nor
-#                     while the record was written before this holding began (the lease
-#                     record's taken_at: a take or a steal whose first run is not due yet; a
+#                     minutes old or stamped ahead, with the reason (an earlier step's failing
+#                     one, or "the checkpoint step did not run"); alerting after 2 runs in a row or
+#                     once stale or ahead; sweep checkpoint-stale; not raised beside the three
+#                     above, nor while the record was written before this holding began (the
+#                     lease record's taken_at: a take or a steal whose first run is not due yet; a
 #                     renewal keeps it).
 #              coordinator  no session named coordinator, as the coordinator step last saw the
 #                     session list ("no coordinator session since <t>"); alerting on the second
@@ -93,11 +95,11 @@
 #                     while the record was written before this holding began, as for the
 #                     coordinator.
 #              unattended  sweep findings the coordinator step has seen at every look for 60
-#                     minutes, with no ledger event but a denied logged since it first saw each
-#                     ("the coordinator has left <n> findings unattended since <t>"); alerting by
-#                     definition; no sweep kind; not raised beside the coordinator or heartbeat
-#                     problem, when the last run made no look, nor while the record was written
-#                     before this holding began.
+#                     minutes, with no ledger event but a denied logged since it first saw each, one
+#                     stamped ahead not counted ("the coordinator has left <n> findings unattended
+#                     since <t>"); alerting by definition; no sweep kind; not raised beside the
+#                     coordinator or heartbeat problem, when the last run made no look, nor while
+#                     the record was written before this holding began.
 #              ledger  lines of ledger.jsonl no reader can parse, with their count and line
 #                     numbers; alerting; sweep health.
 #              step-<name>  any other step failing (the usage export as step-usage, a session
@@ -136,8 +138,9 @@
 #                     heartbeat) and its fence line is logged; otherwise nothing.
 #              checkpoint  On the holder, right after the lease or back step, so no slower step
 #                     widens the window of records not yet on origin: team-checkpoint, which
-#                     makes one once the last is 5 minutes old (less the same minute), so each run
-#                     makes one. Each of its stderr lines, problems only, is logged: a warning as
+#                     makes one once the last is 5 minutes old (less the same minute) or is stamped
+#                     more than a minute ahead of this clock, so each run makes one. Each of its
+#                     stderr lines, problems only, is logged: a warning as
 #                     "checkpoint: warning: <part>: <reason>", any other line as "checkpoint:
 #                     failed: <line>", at most 20 and a count of the rest. It is stopped after
 #                     300 s with the commands it runs, killed 10 s later ("checkpoint: failed:
@@ -191,7 +194,8 @@
 #                     --json (60 s, killed 10 s later): each finding, keyed by its task, kind and
 #                     session as the sweep watch keys it, is kept in the health record with the time
 #                     of the first look that saw it and dropped once a look does not hold it, so one
-#                     that clears and comes back is dated from its return; one seen at every look
+#                     that clears and comes back is dated from its return, and one whose time is
+#                     more than a minute ahead of this clock is dated again; one seen at every look
 #                     for 60 minutes with nothing but denied events logged since is the unattended
 #                     problem. A sweep that cannot run (no JSON list on stdout, or timed out) is the
 #                     step failing ("coordinator: failed: cannot run the sweep (team-sweep --json):
@@ -230,10 +234,12 @@
 #                     text cut to 1978 characters, so with its resolved line it fits Discord's
 #                     2000:
 #                       checkpoint  failing 2 runs in a row, or the last good checkpoint over 15
-#                         minutes old: "Checkpoints are failing on <machine> since <HH:MM> (<n>
-#                         runs): <first failure line>[, and <n> more]. Work since the last good
-#                         one (<HH:MM>) is on this machine only."; with no failure, "No good
-#                         checkpoint on <machine> since <HH:MM> (<n> minutes): <why>."
+#                         minutes old or stamped ahead: "Checkpoints are failing on <machine>
+#                         since <HH:MM> (<n> runs): <first failure line>[, and <n> more]. Work since
+#                         the last good one (<HH:MM>) is on this machine only."; with no failure,
+#                         "No good checkpoint on <machine> since <HH:MM> (<n> minutes): <why>.", or for one
+#                         stamped ahead "The last good checkpoint on <machine> is stamped <n>
+#                         minutes ahead of this machine's clock: <why>."
 #                       coordinator  no coordinator session on the second run in a row: "No
 #                         coordinator session is live on <machine> since <HH:MM>: workers' reports
 #                         and your messages go unread until one runs. Start it with
