@@ -1,0 +1,8 @@
+{
+  "name": "comments",
+  "version": "0.1.0",
+  "description": "For a comment cleanup task: the delete-comment skill, which removes the comments under a path and keeps what matters as a queue item, an ADR or a name. No MCP server, hook or script.",
+  "author": {
+    "name": "Daniel Chan"
+  }
+}
