@@ -508,13 +508,13 @@ A proposal, which each step confirms for its own crates:
 | - | - | - |
 | `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types, the rule registry, the tables of the engine's checks and the guard's checks; no I/O | nothing |
 | `team-core` | The engine over ports: append, derive, the verifier, the reconciler, the item family, the session machine, the lease and the fence, the config readers | `team-model`, port crates |
-| `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model` |
-| `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`, and `team-platform` for the adapter |
-| `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform` |
-| `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`stacks-docker`, `provider-anthropic`) | `team-model` |
+| `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model`; an adapter also the ports |
+| `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`; the adapter also the ports |
+| `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform`; an adapter also the other ports |
+| `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`stacks-docker`, `provider-anthropic`) | `team-model`; an adapter also the ports |
 | `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)) | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
-| `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | all of the above |
+| `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
 | `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config` and `team uptake` | `team-api`, `team-guard`, `team-model`, `team-platform`, `harness-claude-code` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 
@@ -532,8 +532,8 @@ An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
 A door depends on `team-api` only.
 `teamd` alone wires adapters to the core.
-The table above is what `tests/crate-rules`, a step of `tests/run rust`, holds to the workspace's dependency graph: each member's normal and build dependencies on other members stay within its row.
-An adapter (`team-platform-*`, `vcs-*`, `harness-*`, `stacks-*`, `provider-*`, `fetch-*`) may depend on `team-model` and any port, and on no other adapter and not on `team-core`.
+The table above is what `tests/crate-rules`, a step of `tests/run rust`, holds the workspace to: each member's normal and build dependencies on other members stay within its row.
+There, the ports are `team-platform`, `team-vcs`, `team-harness`, `team-clock`, `team-stacks`, `team-provider` and `team-fetch`, and an adapter is a `team-platform-*`, `vcs-*`, `harness-*`, `stacks-*`, `provider-*` or `fetch-*` crate.
 A member with no row fails, so a new crate's row is written with the crate.
 
 A dev-dependency is outside the rules, since no build of the crate links it: `team-core`'s builder report tests take `team-platform-linux`, whose process primitive runs `team-tickets` for them.
