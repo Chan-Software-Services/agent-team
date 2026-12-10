@@ -238,6 +238,18 @@ rust: cargo fmt --all --check"
   [[ ! -e $STUB_CALLS/team-heavy ]]
 }
 
+# team-core's and teamd's tests embed the fold fixture, so a change to it alone can break them.
+@test "tests/run rust --changed runs the steps on a change to the fold fixture alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  mkdir -p "$copy/tests/fixtures/fold"
+  echo '{}' >"$copy/tests/fixtures/fold/ledger.jsonl"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  tests/fixtures/fold/ledger.jsonl
+rust: cargo fmt --all --check"
+  assert_contains "$(cat "$STUB_CALLS/cargo.log")" '["nextest","run","--workspace","--locked","--no-tests=pass"]'
+}
+
 @test "tests/run rust --changed takes each Rust path of the list, and refuses a base that is no commit and any other word" {
   local copy=$BATS_TEST_TMPDIR/copy path
   rust_checkout "$copy"
@@ -245,7 +257,7 @@ rust: cargo fmt --all --check"
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
-    bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules; do
+    bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules tests/fixtures/fold/ledger.jsonl; do
     mkdir -p "$copy/$(dirname "$path")"
     rm -f "${copy:?}/$path"
     echo x >"$copy/$path"
@@ -274,6 +286,7 @@ crates/new/Cargo.toml
 deny.toml
 rust-toolchain.toml
 tests/crate-rules
+tests/fixtures/fold/ledger.jsonl
 tests/fixtures/rust-deny/Cargo.toml
 tests/rust-tree-rules
 tests/toolkits/fixtures/rust-crate/src/lib.rs
