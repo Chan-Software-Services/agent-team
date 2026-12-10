@@ -5,7 +5,8 @@
 # This file: the team home login line, which holds the records login's file to one this machine can
 # use, the team home's own helpers for the records repository's URL to the records login's two
 # values, its credential.useHttpPath to true and its helpers for github.com as a whole to none, and
-# its origin to that URL; and the effect of that on real git.
+# its origin to that URL; the push a dry run asks whether that login may make; the days it has left
+# by machine/secrets.json; and the effect of those values on real git.
 
 load helpers/common
 load helpers/doctor
@@ -16,7 +17,8 @@ HOST_KEY=credential.https://github.com.helper
 TOKEN_FILE=.config/agent-team/records-token
 RESTORE="Daniel's own terminal: team-secrets restore, then team-bootstrap --stage machine"
 FAIL_LINE="FAIL team home login: the team home's git does not take the records login for the records repository's URL alone; fix: team-bootstrap --stage machine"
-PASS_LINE="PASS team home login: its git takes the records login for the records repository's URL alone"
+RENEW="Daniel writes a token again, as the team home's machine/secrets.md says"
+PASS_LINE="PASS team home login: its git takes the records login for the records repository's URL alone, which may push until 2099-01-01"
 
 setup() {
   sandbox
@@ -35,6 +37,36 @@ set_helpers() {
   git -C "${TEAM_HOME:?}" config --local --unset-all "$KEY" || true
   local value
   for value in "$@"; do git -C "${TEAM_HOME:?}" config --local --add "$KEY" "$value"; done
+}
+
+# The records-token entry's expires is <date>, or is gone with none: expires_on [<date>]
+expires_on() {
+  local manifest=$TEAM_HOME/machine/secrets.json
+  jq --arg date "${1-}" '(.secrets[] | select(.id == "records-token"))
+    |= if $date == "" then del(.expires) else .expires = $date end' "$manifest" >"$BATS_TEST_TMPDIR/manifest"
+  cp "$BATS_TEST_TMPDIR/manifest" "$manifest"
+}
+
+# The clock every script reads with date stands at <time>: clock_at <time>
+clock_at() {
+  PATH=$REAL_PATH command -v date >"$STUB_FIXTURES/date.real"
+  echo "$1" >"$STUB_FIXTURES/date.at"
+  # So the stub wins over Homebrew's date too (fails_on_call).
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command date
+  stub_script date <<'EOF'
+real=$(<"$STUB_FIXTURES/date.real")
+case " $* " in
+  *' -d '*) exec "$real" "$@" ;;
+  *) exec "$real" -d "$(<"$STUB_FIXTURES/date.at")" "$@" ;;
+esac
+EOF
+}
+
+# The text <token> is in neither the doctor's output nor any stub's log: not_shown <token>
+not_shown() {
+  [[ $output != *"$1"* ]]
+  run -1 grep -rF -- "$1" "$STUB_CALLS"
 }
 
 # The doctor fails with exactly <line> as its team home login line, the worker login off and on:
@@ -123,6 +155,8 @@ fails_with() {
   local url=https://github.com/$RECORDS other
   # Built here, so the file holds no address the data check reads as an email.
   local scp="git""@github.com:"
+  # The pushes of an origin that passes are answered here.
+  records_over_https
   local not="is not the records repository's URL, which alone its helpers answer for"
   for other in "${url%.git}" "${url//Chan-Software/chan-software}" ${scp}$RECORDS; do
     git -C "${TEAM_HOME:?}" remote set-url origin "$other"
@@ -160,6 +194,125 @@ fails_with() {
   (cd "$HOME" && bash -c "$fix")
   run_bin -0 team-doctor
   assert_equal "$(line_of 'team home login')" "$PASS_LINE"
+}
+
+@test "the team home login line's push runs no hook of the team home and leaves no branch, at the origin or here" {
+  local origin hook refs here
+  origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  mkdir "$BATS_TEST_TMPDIR/hooks"
+  for hook in pre-push reference-transaction; do
+    printf '#!/usr/bin/env bash\necho %s >>"$STUB_CALLS/home-hooks"\n' "$hook" >"$BATS_TEST_TMPDIR/hooks/$hook"
+    chmod +x "$BATS_TEST_TMPDIR/hooks/$hook"
+  done
+  git -C "${TEAM_HOME:?}" config --local core.hooksPath "$BATS_TEST_TMPDIR/hooks"
+  records_over_https
+  refs=$(git -C "${origin:?}" for-each-ref)
+  here=$(git -C "${TEAM_HOME:?}" for-each-ref)
+  [[ -n $refs && -n $here ]]
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$PASS_LINE"
+  assert_equal "$(records_logins)" "push records-login -"
+  assert_equal "$(git -C "${origin:?}" for-each-ref)" "$refs"
+  assert_equal "$(git -C "${TEAM_HOME:?}" for-each-ref)" "$here"
+  [[ ! -e $STUB_CALLS/home-hooks ]]
+}
+
+@test "the team home login line fails when the records login's file holds no fine-grained token, and names that file" {
+  # A token of another kind, put together here as records_token is.
+  local other
+  other=$(printf 'ghp%s' _fixture0Other)
+  records_over_https
+  echo "$other" >"$HOME/$TOKEN_FILE"
+  fails_with "FAIL team home login: ~/$TOKEN_FILE holds no fine-grained token; fix: $RENEW"
+  not_shown "$other"
+}
+
+@test "the team home login line fails when GitHub refuses the records login, or lets it read alone, with git's reason, and says when the login's expiry is past" {
+  local start="FAIL team home login: GitHub refuses a push of the records on the records login:"
+  local url=https://github.com/$RECORDS
+  records_over_https
+  records_answer 401
+  fails_with "$start Authentication failed for '$url/'; fix: $RENEW"
+  not_shown "$(records_token)"
+  records_answer 403
+  fails_with "$start unable to access '$url/': The requested URL returned error: 403; fix: $RENEW"
+  not_shown "$(records_token)"
+  expires_on 2020-02-29
+  fails_with "$start unable to access '$url/': The requested URL returned error: 403 (it expired on 2020-02-29); fix: $RENEW"
+  not_shown "$(records_token)"
+}
+
+@test "the team home login line fails when GitHub does not answer the push, or not in 30 s, and asks for no new token" {
+  local start="FAIL team home login: GitHub did not answer whether the records login may push:"
+  local again="fix: run team-doctor again once GitHub answers"
+  records_over_https
+  records_answer unreachable
+  # Whatever the expiry says, no answer is no refusal.
+  expires_on 2020-02-29
+  fails_with "$start unable to access 'https://github.com/$RECORDS/': Could not resolve host: github.com; $again"
+  not_shown "$(records_token)"
+  # A timeout that gives up at once, its arguments logged, so the test waits for no 30 s.
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command timeout
+  stub_script timeout <<'EOF'
+exit 124
+EOF
+  fails_with "$start no answer in 30s; $again"
+  assert_equal "$(stub_calls timeout | jq -r '.[0]' | sort -u)" 30
+  not_shown "$(records_token)"
+}
+
+@test "the team home login line warns from 30 days before the login's expiry, counted in UTC, and on an entry that names none" {
+  local start="WARN team home login: the records login expires on"
+  # The next day already where this clock's owner is.
+  export TZ=Asia/Tokyo
+  clock_at '2026-02-27 23:30 UTC'
+  records_over_https
+  expires_on 2026-03-30
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "PASS team home login: its git takes the records login for the records repository's URL alone, which may push until 2026-03-30"
+  not_shown "$(records_token)"
+  expires_on 2026-03-29
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$start 2026-03-29, in 30 days; fix: $RENEW"
+  not_shown "$(records_token)"
+  expires_on 2026-02-28
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$start 2026-02-28, in 1 day; fix: $RENEW"
+  not_shown "$(records_token)"
+  expires_on 2026-02-27
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$start 2026-02-27, today; fix: $RENEW"
+  not_shown "$(records_token)"
+  # Refused on its last day, it has not expired yet; the day after, it has.
+  records_answer 401
+  fails_with "FAIL team home login: GitHub refuses a push of the records on the records login: Authentication failed for 'https://github.com/$RECORDS/'; fix: $RENEW"
+  not_shown "$(records_token)"
+  expires_on 2026-02-26
+  fails_with "FAIL team home login: GitHub refuses a push of the records on the records login: Authentication failed for 'https://github.com/$RECORDS/' (it expired on 2026-02-26); fix: $RENEW"
+  not_shown "$(records_token)"
+  rm "$STUB_FIXTURES/git.records-answer"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "WARN team home login: the records login expired on 2026-02-26, as machine/secrets.json has it, though GitHub still takes it; fix: $RENEW"
+  not_shown "$(records_token)"
+  # With no expires, or one that is no date, which the secrets line names.
+  local none="WARN team home login: its git takes the records login alone, but machine/secrets.json names no expiry for records-token; fix: add expires to its entry"
+  expires_on
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$none"
+  not_shown "$(records_token)"
+  expires_on 2026-02-30
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$none"
+  not_shown "$(records_token)"
+  echo '{' >"$TEAM_HOME/machine/secrets.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$none"
+  not_shown "$(records_token)"
+  rm "$TEAM_HOME/machine/secrets.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'team home login')" "$none"
+  not_shown "$(records_token)"
 }
 
 @test "the team home login line is left out while the team home line fails" {

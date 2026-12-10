@@ -205,6 +205,27 @@ FAIL records-token: missing"
   assert_equal "$stderr" "team-secrets: machine/secrets.json: entry 0: id is not lower-case kebab case; entry 0: target is not a path under HOME; entry 0: mode is not three octal digits; entry 0: ref is not an op:// reference; entry 0: about is not a string; entry 0: enabled is not true or false; ok: target is not a path under HOME; entry 3 is not an object; ok: listed twice"
 }
 
+@test "check takes an entry with no expires or a real date, past or to come, and refuses any other value by the entry's id" {
+  # entries <expires>...: a manifest of one entry per value, "id<n>", with it as its expires.
+  entries() {
+    local value n=0
+    for value in "$@"; do
+      n=$((n + 1))
+      jq -n --arg id "id$n" --argjson expires "$value" \
+        '{$id, target: "a/b", mode: "600", ref: "op://agent-team/x/b", about: "", $expires}'
+    done | jq -s '{secrets: .}' >"$TEAM_HOME/machine/secrets.json"
+  }
+  entries '"2099-01-01"' '"2020-02-29"'
+  run_bin -1 --separate-stderr team-secrets check
+  assert_equal "$stderr" ""
+  assert_equal "$output" "FAIL id1: missing
+FAIL id2: missing"
+  entries '"2027-02-29"' '"2027-13-01"' '"2027-1-2"' '"01/02/2027"' '"2027-01-02T00:00:00Z"' '"2027-01-02\n"' '""' 20270102 null
+  run_bin -1 --separate-stderr team-secrets check
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-secrets: machine/secrets.json: id1: expires is not a date (YYYY-MM-DD); id2: expires is not a date (YYYY-MM-DD); id3: expires is not a date (YYYY-MM-DD); id4: expires is not a date (YYYY-MM-DD); id5: expires is not a date (YYYY-MM-DD); id6: expires is not a date (YYYY-MM-DD); id7: expires is not a date (YYYY-MM-DD); id8: expires is not a date (YYYY-MM-DD); id9: expires is not a date (YYYY-MM-DD)"
+}
+
 @test "restore and save refuse unless stdin and stdout are a terminal, before any op call" {
   manifest bot-env:.config/bot/.env
   local_secret .config/bot/.env 600

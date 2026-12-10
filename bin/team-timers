@@ -973,9 +973,7 @@ probe_once() {
     return 1
   fi
   [[ -n $PROBE_REASON ]] || PROBE_REASON="git ls-remote exited $rc"
-  if grep -qiE 'authentication failed|could not read (username|password)|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$err"; then
-    return 2
-  fi
+  if login_refused_by "$err"; then return 2; fi
   if grep -qiE 'could not resolve|name resolution|name or service not known|failed to connect|connect(ion)? (refused|timed out)|connection (reset|closed)|timed out|network is unreachable|no route to host|ssl|tls|gnutls|certificate|handshake|returned error: 5[0-9][0-9]|kex_exchange_identification|hung up unexpectedly|early eof|rpc failed' "$err"; then
     return 1
   fi

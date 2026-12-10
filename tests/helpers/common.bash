@@ -770,12 +770,14 @@ team_home_login() {
 # has for that URL, asked with the call's own -C, --git-dir and -c options (records-login,
 # owner-login, session-login, or none), and <branches> those of dev, lease and wip the call names,
 # joined by commas, or -. It is then answered by the origin the team home had, or, with no login,
-# fails as git does there, with what its helper and git say. The git stub is one shared file, as
-# fails_on_call's is, reading this test's values from $STUB_FIXTURES/git.records-*.
+# fails as git does there, with what its helper and git say; once records_answer is called, a call on
+# a login fails with that answer. The git stub is one shared file, as fails_on_call's is, reading
+# this test's values from $STUB_FIXTURES/git.records-*.
 records_over_https() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
   origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
-  real=$(command -v git)
+  # A version stub of git (tests/helpers/doctor.bash) hands its calls back to this one.
+  real=$(PATH=${REAL_PATH:-$PATH} command -v git)
   git -C "${TEAM_HOME:?}" remote set-url origin "$url"
   stub_script gh <<'EOF'
 [[ $* == 'auth git-credential get' ]] || return 0
@@ -825,6 +827,10 @@ case ${!i:-} in
         printf '%s\n' "$said" >&2
         exit 128
       fi
+      if [[ -e $STUB_FIXTURES/git.records-answer ]]; then
+        cat "$STUB_FIXTURES/git.records-answer" >&2
+        exit 128
+      fi
     fi
     exec "$real" -c "url.$origin.insteadOf=$url" "$@"
     ;;
@@ -832,6 +838,22 @@ esac
 exec "$real" "$@"
 STUB
   ln -f "$BATS_RUN_TMPDIR/shared/records-over-https-git" "$BATS_TEST_TMPDIR/stubs/git"
+}
+
+# What a call on a login gets from GitHub after records_over_https, on stderr with git's exit 128:
+# 401, the token is refused; 403, it may not write; or unreachable: records_answer <answer>
+records_answer() {
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git
+  case $1 in
+    401)
+      printf '%s\n' 'remote: Invalid username or token. Password authentication is not supported for Git operations.' \
+        "fatal: Authentication failed for '$url/'" ;;
+    403)
+      printf '%s\n' 'remote: Write access to repository not granted.' \
+        "fatal: unable to access '$url/': The requested URL returned error: 403" ;;
+    unreachable) echo "fatal: unable to access '$url/': Could not resolve host: github.com" ;;
+    *) echo "records_answer: no answer is called $1" >&2; return 1 ;;
+  esac >"$STUB_FIXTURES/git.records-answer"
 }
 
 records_logins() {

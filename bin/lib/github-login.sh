@@ -65,6 +65,10 @@
 #                          session and from any checkout of the code; it gives nothing, with a line
 #                          naming the file on stderr, when the file is missing or holds anything
 #                          but one fine-grained token, and leaves the file alone on store and erase.
+#   login_refused_by <file>
+#                          succeeds exactly when git's stderr, in <file>, says that the login it
+#                          ran on was refused, or that it had none to give, and not that the
+#                          repository's host did not answer; it prints nothing.
 #   team_home_helper_key   prints the key the team home's own config gives those values,
 #                          credential.<team_home_url, bin/lib/team.sh's>.helper, so the records
 #                          login answers for the records repository's URL; team-bootstrap sets
@@ -113,6 +117,8 @@
 #                          here, by which team-bootstrap puts that line in Daniel's secrets step.
 #   RECORDS_LOGIN_RESTORE  the doctor's team home login fix while the records login's file is not
 #                          usable here, by which team-bootstrap puts that line in the same step.
+#   RECORDS_LOGIN_RENEW    the doctor's team home login fix once that file's token does not let the
+#                          team home's git push, or is about to expire.
 #   LOGIN_VARIABLES        an array of the names that choose a session's GitHub login, which
 #                          command-guard's login rows list too.
 # shellcheck shell=bash
@@ -121,6 +127,7 @@
 WORKER_TOKEN_SCOPES=(repo workflow read:org)
 WORKER_LOGIN_RESTORE="Daniel's own terminal: team-secrets restore"
 RECORDS_LOGIN_RESTORE="Daniel's own terminal: team-secrets restore, then team-bootstrap --stage machine"
+RECORDS_LOGIN_RENEW="Daniel writes a token again, as the team home's machine/secrets.md says"
 LOGIN_VARIABLES=(GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN)
 
 # The worker login's account, from this checkout's bin/lib/worker-login: worker_login
@@ -337,6 +344,11 @@ records_login_problem() {
 records_git_helpers() {
   # shellcheck disable=SC2016 # the helper's own expansions, left to the sh git runs it with
   printf '%s\n' '' '!f() { [ "$1" = get ] || return 0; t=$(cat "$HOME/.config/agent-team/records-token" 2>/dev/null); case $t in *[!A-Za-z0-9_]*) ;; github_pat_?*) printf "username=x-access-token\npassword=%s\n" "$t"; return 0 ;; esac; echo "records login: ~/.config/agent-team/records-token holds no fine-grained token" >&2; }; f'
+}
+
+# Whether git's stderr in <file> says the login was refused: login_refused_by <file>
+login_refused_by() {
+  grep -qiE 'authentication failed|could not read (username|password)|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$1"
 }
 
 # The team home's key for those helpers, the records repository's own URL: team_home_helper_key

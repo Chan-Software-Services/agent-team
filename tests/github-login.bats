@@ -3,8 +3,9 @@
 # has it: the worker login's constant, read from a copy of bin/ (worker_login_on, worker_login_off),
 # the login's file judged by its type, size and mode alone, the environment a session on it gets,
 # and gh run on the worker login and on the owner login, shown by a stub gh that logs the three
-# login variables beside each call; and the records login: its file judged the same way, and what
-# its credential helper, run under sh as git runs it, answers for each state of that file.
+# login variables beside each call; the records login: its file judged the same way, and what its
+# credential helper, run under sh as git runs it, answers for each state of that file; and whether
+# what git says is a refused login.
 
 load helpers/common
 
@@ -227,6 +228,33 @@ records_helper() {
   assert_equal "$output" "$(printf '%s\n' username=x-access-token "password=$(records_token)")"
   assert_equal "$stderr" ""
   assert_equal "$(cat "$BATS_TEST_TMPDIR/cat.args")" "$HOME/.config/agent-team/records-token"
+}
+
+@test "login_refused_by reads git's own words for a refused login as one, and any other failure, or no words, as none" {
+  local said=$BATS_TEST_TMPDIR/git.err line url=https://github.com/Chan-Software-Services/agent-team-records.git/
+  worker_login_off
+  # What git prints when GitHub refuses a login, over HTTPS and over SSH.
+  for line in "fatal: Authentication failed for '$url'" \
+    "fatal: could not read Username for 'https://github.com': terminal prompts disabled" \
+    "fatal: could not read Password for 'https://github.com': terminal prompts disabled" \
+    "remote: Invalid username or password." \
+    "github.com: Permission denied (publickey)." \
+    "fatal: unable to access '$url': The requested URL returned error: 403" \
+    "fatal: unable to access '$url': The requested URL returned error: 401" \
+    "remote: Repository not found."; do
+    printf '%s\n' 'a line before it' "$line" >"$said"
+    library "login_refused_by $said"
+    [[ $status == 0 && -z $output && -z $stderr ]] ||
+      { printf '%s: exit %s, stdout %s, stderr %s\n' "$line" "$status" "$output" "$stderr" >&2; return 1; }
+  done
+  for line in "fatal: unable to access '$url': Could not resolve host: github.com" \
+    "fatal: unable to access '$url': The requested URL returned error: 503" \
+    "fatal: 'origin' does not appear to be a git repository" ''; do
+    printf '%s\n' "$line" >"$said"
+    library "login_refused_by $said"
+    [[ $status == 1 && -z $output && -z $stderr ]] ||
+      { printf '%s: exit %s, stdout %s, stderr %s\n' "$line" "$status" "$output" "$stderr" >&2; return 1; }
+  done
 }
 
 @test "a session on the worker login gets its gh directory and both token variables empty" {

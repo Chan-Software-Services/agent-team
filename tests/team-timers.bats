@@ -2039,6 +2039,19 @@ SH
   assert_equal "$(lease_tip)" "$tip"
 }
 
+@test "a records login whose file is missing is a refused login, not offline: no flag, no second try, and one post" {
+  records_over_https
+  rm "$HOME/.config/agent-team/records-token"
+  stub_sleep </dev/null
+  discord_answers
+  run_bin -1 team-timers run
+  [[ $output =~ ^[0-9T:Z-]+" probe: GitHub refuses home-pc's login (could not read Username for 'https://github.com/Chan-Software-Services/agent-team-records.git': terminal prompts disabled); not offline; #coordinator is told"$ ]]
+  [[ ! -e $HOME/.local/state/agent-team/offline ]]
+  assert_equal "$(stub_calls sleep)" ""
+  assert_equal "$(records_logins)" "ls-remote none lease"
+  assert_equal "$(posts | jq -r .)" "GitHub refuses home-pc's login (could not read Username for 'https://github.com/Chan-Software-Services/agent-team-records.git': terminal prompts disabled); the heartbeat cannot renew the lease until it is fixed there (team-doctor)"
+}
+
 @test "a login refusal whose post Discord refused is posted at the next refused run, once" {
   git -C "${TEAM_HOME:?}" remote set-url origin "$(http_origin 403)"
   stub_sleep </dev/null
