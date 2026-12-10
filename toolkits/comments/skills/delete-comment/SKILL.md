@@ -81,6 +81,7 @@ comment-check check --base <base>
 
 The first lowers each file's count to what it holds now, and the second must pass.
 Each line a refusal or a failing check prints names a file and what is wrong with it: take new comment lines out of a file that holds more comment lines than it may, and point an ADR's `describes` at a path or symbol that exists.
+A line that says your branch is behind `<base>` asks for no deletion: merge `<base>` into your branch.
 Fix every line, then run both again.
 Then run the project's tests for each file you touched, as your brief says.
 

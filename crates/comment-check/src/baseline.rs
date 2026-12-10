@@ -57,35 +57,61 @@ impl Baseline {
 
 pub(crate) struct Base {
     pub(crate) rev: String,
+    pub(crate) tip: Committed,
+    pub(crate) forked_from: Option<Committed>,
+}
+
+pub(crate) struct Committed {
     pub(crate) baseline: Baseline,
-    pub(crate) base_paths: BTreeSet<String>,
+    pub(crate) paths: BTreeSet<String>,
     pub(crate) renamed_from: BTreeMap<String, String>,
+}
+
+impl Committed {
+    fn bound(&self, path: &str) -> Option<usize> {
+        let committed_path = match self.renamed_from.get(path) {
+            Some(old) => old.as_str(),
+            None => self.paths.get(path)?.as_str(),
+        };
+        Some(self.baseline.allowed(committed_path))
+    }
 }
 
 impl Base {
     pub(crate) fn bounds<'a>(&self, paths: impl Iterator<Item = &'a String>) -> Baseline {
         Baseline {
             files: paths
-                .filter_map(|path| Some((path.clone(), self.bound(path)?)))
+                .filter_map(|path| Some((path.clone(), self.tip.bound(path)?)))
                 .collect(),
         }
     }
 
-    fn bound(&self, path: &str) -> Option<usize> {
-        let base_path = match self.renamed_from.get(path) {
-            Some(old) => old.as_str(),
-            None => self.base_paths.get(path)?.as_str(),
-        };
-        Some(self.baseline.allowed(base_path))
+    fn raised(&self, path: &str, entry: usize) -> Option<Violation> {
+        let bound = self.tip.bound(path);
+        (entry > bound.unwrap_or(0)).then(|| {
+            self.behind(path, entry)
+                .unwrap_or_else(|| Violation::Raised {
+                    path: path.to_owned(),
+                    entry,
+                    rev: self.rev.clone(),
+                    bound,
+                })
+        })
     }
 
-    fn raised(&self, path: &str, entry: usize) -> Option<Violation> {
-        let bound = self.bound(path);
-        (entry > bound.unwrap_or(0)).then(|| Violation::Raised {
+    pub(crate) fn blame_lag(&self, refusal: Violation) -> Violation {
+        match &refusal {
+            Violation::Above { path, lines, .. } => self.behind(path, *lines).unwrap_or(refusal),
+            _ => refusal,
+        }
+    }
+
+    fn behind(&self, path: &str, lines: usize) -> Option<Violation> {
+        let forked_from = self.forked_from.as_ref()?;
+        (lines <= forked_from.bound(path)?).then(|| Violation::Behind {
             path: path.to_owned(),
-            entry,
             rev: self.rev.clone(),
-            bound,
+            bound: self.tip.bound(path),
         })
     }
 }
@@ -110,6 +136,11 @@ pub enum Violation {
         rev: String,
         bound: Option<usize>,
     },
+    Behind {
+        path: String,
+        rev: String,
+        bound: Option<usize>,
+    },
     Unreadable {
         path: String,
         why: String,
@@ -131,6 +162,7 @@ impl Violation {
         match self {
             Self::Above { .. }
             | Self::Raised { .. }
+            | Self::Behind { .. }
             | Self::Unreadable { .. }
             | Self::BaselineExists => true,
             Self::Below { .. }
@@ -146,6 +178,7 @@ impl Violation {
             | Self::Below { path, .. }
             | Self::NotChecked { path }
             | Self::Raised { path, .. }
+            | Self::Behind { path, .. }
             | Self::Unreadable { path, .. }
             | Self::UnresolvedDescribes { path, .. }
             | Self::UnreadableDescribes { path, .. } => path,
@@ -192,6 +225,14 @@ impl fmt::Display for Violation {
                     None => formatter.write_str("held no such file")?,
                 }
                 formatter.write_str("; the baseline only goes down")
+            }
+            Self::Behind { path, rev, bound } => {
+                write!(formatter, "{path}: this branch is behind {rev}, which ")?;
+                match bound {
+                    Some(bound) => write!(formatter, "allows it {bound} comment lines")?,
+                    None => formatter.write_str("holds no such file")?,
+                }
+                write!(formatter, "; merge {rev}")
             }
             Self::Unreadable { path, why } => write!(formatter, "{path}: cannot read it: {why}"),
             Self::BaselineExists => write!(

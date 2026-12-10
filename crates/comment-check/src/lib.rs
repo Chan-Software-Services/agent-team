@@ -38,13 +38,17 @@ pub fn lower_baseline(directory: &Path, base: Option<&str>) -> Result<Vec<Violat
     let baseline = project.baseline()?;
     let base = base_at(&project, base)?;
     let counts = project.counts()?;
-    let allowed = match base {
+    let allowed = match &base {
         Some(base) => base.bounds(counts.keys()),
         None => baseline,
     };
     let refusals: Vec<Violation> = baseline::compare(&counts, &allowed, None)
         .into_iter()
         .filter(Violation::forbids_lowering)
+        .map(|refusal| match &base {
+            Some(base) => base.blame_lag(refusal),
+            None => refusal,
+        })
         .collect();
     if !refusals.is_empty() {
         return Ok(refusals);

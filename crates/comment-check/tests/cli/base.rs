@@ -179,3 +179,61 @@ fn a_renamed_file_is_allowed_no_more_than_its_old_path_was() {
         ])
     );
 }
+
+fn repository_behind_its_base() -> Repository {
+    let repository = Repository::from_fixture("baseline");
+    repository.git(&["checkout", "--quiet", "-b", "work"]);
+    repository.git(&["checkout", "--quiet", "-b", "ahead"]);
+    repository.write("src/lib.rs", "// First.\nfn run() {}\n");
+    repository.git(&["rm", "--quiet", "src/other.rs"]);
+    repository.write(BASELINE, &baseline_of(&[("src/lib.rs", 1)]));
+    repository.commit();
+    repository.git(&["tag", "base"]);
+    repository.git(&["checkout", "--quiet", "work"]);
+    repository
+}
+
+#[test]
+fn a_branch_that_only_lacks_the_bases_newer_commits_is_told_to_merge_the_base() {
+    let repository = repository_behind_its_base();
+    let committed = repository.read(BASELINE);
+    let behind = broken(&[
+        "src/lib.rs: this branch is behind base, which allows it 1 comment lines; merge base",
+        "src/other.rs: this branch is behind base, which holds no such file; merge base",
+    ]);
+
+    assert_eq!(repository.run(&["check", "--base", "base"]), behind);
+    assert_eq!(repository.run(&["baseline", "--base", "base"]), behind);
+    assert_eq!(repository.read(BASELINE), committed);
+
+    repository.git(&["merge", "--quiet", "--no-edit", "base"]);
+
+    assert_eq!(repository.run(&["check", "--base", "base"]), passed());
+}
+
+#[test]
+fn a_branch_behind_its_base_is_still_told_of_the_comments_it_added() {
+    let repository = repository_behind_its_base();
+    repository.write("src/lib.rs", THREE_LINES);
+    repository.write(
+        BASELINE,
+        &baseline_of(&[("src/lib.rs", 3), ("src/other.rs", 1)]),
+    );
+    repository.commit();
+    let other = "src/other.rs: this branch is behind base, which holds no such file; merge base";
+
+    assert_eq!(
+        repository.run(&["check", "--base", "base"]),
+        broken(&[
+            "comment-check-baseline.json: src/lib.rs allows 3 where base allowed 1; the baseline only goes down",
+            other,
+        ])
+    );
+    assert_eq!(
+        repository.run(&["baseline", "--base", "base"]),
+        broken(&[
+            "src/lib.rs: 3 comment lines, above the 1 the baseline allows; delete the new ones (/delete-comment src/lib.rs)",
+            other,
+        ])
+    );
+}

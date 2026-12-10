@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::baseline::{BASELINE_FILE, Base, Baseline, Counts};
+use crate::baseline::{BASELINE_FILE, Base, Baseline, Committed, Counts};
 use crate::config::Config;
 use crate::error::Error;
 use crate::language::Language;
@@ -92,24 +92,43 @@ impl Project {
         })?;
         let commit = text(resolved)?;
         let commit = commit.trim_end();
-        let base_paths: BTreeSet<String> = nul_separated(&git(
+        let Some(tip) = self.committed(commit, rev)? else {
+            return Ok(None);
+        };
+        let forked_from = match self.merge_base(commit) {
+            Some(forked) if forked != commit => self.committed(&forked, rev)?,
+            _ => None,
+        };
+        Ok(Some(Base {
+            rev: rev.to_owned(),
+            tip,
+            forked_from,
+        }))
+    }
+
+    fn merge_base(&self, commit: &str) -> Option<String> {
+        let found = git(&self.root, &["merge-base", "HEAD", commit]).ok()?;
+        Some(text(found).ok()?.trim_end().to_owned())
+    }
+
+    fn committed(&self, commit: &str, rev: &str) -> Result<Option<Committed>, Error> {
+        let paths: BTreeSet<String> = nul_separated(&git(
             &self.root,
             &["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit],
         )?)
         .map(lossy)
         .collect();
-        if !base_paths.contains(BASELINE_FILE) {
+        if !paths.contains(BASELINE_FILE) {
             return Ok(None);
         }
         let committed = text(git(
             &self.root,
             &["show", &format!("{commit}:{BASELINE_FILE}")],
         )?)?;
-        Ok(Some(Base {
-            rev: rev.to_owned(),
+        Ok(Some(Committed {
             baseline: Baseline::parse(&committed)
                 .map_err(|why| Error::new(format!("at {rev}, {why}")))?,
-            base_paths,
+            paths,
             renamed_from: self.renamed_since(commit)?,
         }))
     }
