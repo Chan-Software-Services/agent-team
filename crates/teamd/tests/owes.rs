@@ -293,18 +293,6 @@ fn an_owe_is_added_owed_in_the_inbox_renewed_and_doned_by_its_lists_session_alon
         .expect_err("a condition outside the grammar is refused");
     assert_eq!(ungrammatical.class, Class::Refused);
 
-    let soon = client
-        .owe_renew(&OweRenewRequest {
-            by: "coordinator".to_owned(),
-            id: added.id.clone(),
-            end: OweEnd::Review,
-            reason: "later".to_owned(),
-        })
-        .expect_err("a renew in the second it was added makes the same line");
-    assert_eq!(
-        soon.to_string(),
-        format!("{} is already open: run it again in a second", added.id)
-    );
     thread::sleep(Duration::from_millis(1100));
     let renewed = client
         .owe_renew(&OweRenewRequest {
@@ -333,6 +321,40 @@ fn an_owe_is_added_owed_in_the_inbox_renewed_and_doned_by_its_lists_session_alon
             (json!(added.item), json!("superseded")),
             (json!(renewed.item), json!("done")),
         ]
+    );
+    stop(&mut service);
+}
+
+#[test]
+fn a_renew_in_the_second_its_owe_was_added_is_refused() {
+    let home = Home::new();
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let same_second = (0..20).find_map(|attempt| {
+        let added = client
+            .owe_add(&adding(
+                "coordinator",
+                None,
+                "T5",
+                &format!("the plan {attempt}"),
+                OweEnd::Review,
+            ))
+            .expect("the owe is added");
+        client
+            .owe_renew(&OweRenewRequest {
+                by: "coordinator".to_owned(),
+                id: added.id.clone(),
+                end: OweEnd::Review,
+                reason: "later".to_owned(),
+            })
+            .err()
+            .map(|refused| (added.id, refused))
+    });
+    let (id, refused) = same_second.expect("one of 20 renews falls in its add's second");
+    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(
+        refused.to_string(),
+        format!("{id} is already open: run it again in a second")
     );
     stop(&mut service);
 }
