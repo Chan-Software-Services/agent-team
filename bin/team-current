@@ -66,12 +66,14 @@
 # item whose condition is task T<m> merged while T<m> is closed with no merged, as "<file>:<n>:
 # T<m> closed at <ts> with no merge, so 'task T<m> merged' never holds; done it (team-current done
 # <id>), or add it again on what carried its change (pr <url> merged)", in place of the closed
-# task's line when the item's own task is T<m>. It exits 1 when it names any line, and never
-# writes. With --json it prints instead {schema: "team-current-check/1", problems: [{line, id,
-# item, reasons}], closed: [{line, id, item, task, closed_at, unmet}]}, exiting the same: line is
-# the line's number, id its item id (null for a line that is not an item), item the line without
-# "- ", reasons each reason as a string, closed_at the task's last closed's ts, and unmet true on
-# an until item's entry, whose task is T<m>, and absent on a closed task's item's.
+# task's line when the item's own task is T<m>. It names the list's open owes that teamd keeps the
+# same two ways, after the lines, as "owe <id>: ...", and so refuses, as list does, when teamd does
+# not answer. It exits 1 when it names any line or owe, and never changes a list. With --json it
+# prints instead {schema: "team-current-check/1", problems: [{line, id, item, reasons}], closed:
+# [{line, id, item, task, closed_at, unmet}]}, exiting the same: line is the line's number (null for
+# an owe), id its item id (null for a line that is not an item), item the line without "- ", reasons
+# each reason as a string, closed_at the task's last closed's ts, and unmet true on an until item's
+# entry, whose task is T<m>, and absent on a closed task's item's.
 # The lists keep only next and watch items: an ask or owe of Daniel's is a request teamd keeps, an
 # ask with team ask (team ask team <id> for one no task holds) and an owe with team owe add.
 # add of an ask or an owe refuses "an ask is team ask, and an owe team owe add (T738 Q1)", and
@@ -434,9 +436,8 @@ edit_migrate() {
 read_owes() {
   local listed row
   owes=() owe_reviews=()
-  make_scratch
-  if ! listed=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>"$scratch/inbox" </dev/null); then
-    die "the open owes, which teamd keeps, are unknown: team inbox --json said: $(grep . "$scratch/inbox" | tail -n 1 || echo nothing)"
+  if ! listed=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>&1 </dev/null); then
+    die "the open owes, which teamd keeps, are unknown: team inbox --json said: $(grep . <<<"$listed" | tail -n 1 || echo nothing)"
   fi
   while IFS= read -r row; do
     owes+=("${row%%$'\x1f'*}")
@@ -949,6 +950,17 @@ case $command in
           merged_task: $merged_task, reasons: $ARGS.positional}' \
         --args ${reasons[@]+"${reasons[@]}"})$'\n'
     done
+    # The open owes' rows, which have no line and no reasons: teamd holds them well formed.
+    read_owes
+    for item in ${owes[@]+"${owes[@]}"}; do
+      merged_task=''
+      parse_item "- ${item#* }"
+      [[ ! $end =~ ^until\ task\ (T[1-9][0-9]*)\ merged$ ]] || merged_task=${BASH_REMATCH[1]}
+      [[ $task != - ]] || task=''
+      [[ -n $task || -n $merged_task ]] || continue
+      rows+=$(jq -cn --arg id "${item%% *}" --arg item "${item#* }" --arg task "$task" --arg merged_task "$merged_task" \
+        '{line: null, id: $id, item: $item, task: $task, merged_task: $merged_task, reasons: []}')$'\n'
+    done
     # The rows, with each closed task's last closed from the ledger (none when there is no ledger):
     # an item's own task closed, and an until task T<m> merged whose T<m> closed with no merged
     # (unmet), one entry when they are the same task and it closed unmerged, the unmet one.
@@ -971,10 +983,12 @@ case $command in
     else
       jq -r --arg rel "$rel" '
         [(.problems[] | {line, text: (.reasons | join("; "))}),
-         (.closed[] | {line, text: (if .unmet then
-            "\(.task) closed at \(.closed_at) with no merge, so '\''task \(.task) merged'\'' never holds; done it (team-current done \(.id)), or add it again on what carried its change (pr <url> merged)"
-            else "\(.task) closed at \(.closed_at); done it (team-current done \(.id)) or add it again under an open task" end)})]
-        | sort_by(.line)[] | "\($rel):\(.line): \(.text)"' <<<"$report"
+         (.closed[] | (if .line == null then " (team owe add)" else "" end) as $add
+          | {line, owe: .id, text: (if .unmet then
+            "\(.task) closed at \(.closed_at) with no merge, so '\''task \(.task) merged'\'' never holds; done it (team-current done \(.id)), or add it again\($add) on what carried its change (pr <url> merged)"
+            else "\(.task) closed at \(.closed_at); done it (team-current done \(.id)) or add it again\($add) under an open task" end)})]
+        | sort_by(.line // infinite)[]
+        | (if .line == null then "owe \(.owe)" else "\($rel):\(.line)" end) + ": \(.text)"' <<<"$report"
     fi
     jq -e '.problems == [] and .closed == []' <<<"$report" >/dev/null || exit 1
     ;;

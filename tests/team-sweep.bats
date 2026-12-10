@@ -3314,6 +3314,18 @@ handoff_sent() {
   assert_equal "$output" "current: 1 item names a closed task: $id (T9, closed 2026-11-04), $id (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
 }
 
+@test "current-stale: an open owe of the coordinator's whose task closed is named as its items are" {
+  opened T8
+  ledger_line '{ts: "2026-11-03T04:00:00Z", task: "T8", event: "closed", archive: [], returned: [], kept: []}'
+  local owe='owe T8 the report on it | ledger 2026-11-01T07:08:11Z | review 2026-11-18 | added 2026-11-15T09:00:00Z'
+  mkdir -p "$TEAM_HOME/tasks"
+  printf '# Current items\n' >"$TEAM_HOME/tasks/current.md"
+  run_bin -0 team owe import --list coordinator "- $owe"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" "current: 1 item names a closed task: $(printf '%s' "$owe" | sha256sum | cut -c1-6) (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
+}
+
 @test "current-due and assistant-handoff: each due item of the coordinator's list and each hand-off to it waiting past 30 minutes, after current-stale" {
   local today past later legacy assistants
   # The sandbox's one now for the sweep's count of a hand-off's wait and for team-current's due

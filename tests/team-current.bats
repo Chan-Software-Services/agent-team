@@ -225,6 +225,7 @@ b" --where tasks/queued/node-pin.md
 }
 
 @test "check names each bad line with its reason and exits 1, never writing; a clean file passes" {
+  # check reads the owes, whose read has teamd write waiting.md; nothing else changes.
   cat >"$current" <<EOF
 # Current items
 
@@ -266,15 +267,18 @@ tasks/current.md:16: the end 'soon' is not until <condition> or review <YYYY-MM-
 tasks/current.md:17: the added 'added yesterday' is not added <UTC time>
 tasks/current.md:18: the review date 2026-11-23 is more than 7 days after the item was added (2026-11-15)
 tasks/current.md:21: an ask is team ask, and an owe team owe add (T738 Q1): team-current reconcile --migrate-requests moves it"
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" ""
   printf '%s\n' "# Current items" "" "- next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL" >"$current"
   run_bin -0 team-current check
   assert_equal "$output" ""
   printf '%s\n' "# Current items" "- next - the hosts | /etc/hosts$TAIL" >"$current"
   run_bin -1 team-current check
   assert_equal "$output" "tasks/current.md:2: the where '/etc/hosts' is not a file in the team home"
-  # A path under TMPDIR is a temp path, wherever TMPDIR is.
-  TMPDIR=/etc run_bin -1 team-current check
+  # A path under TMPDIR is a temp path, wherever TMPDIR is. team, which check reads the owes
+  # through, needs one it can write, so it alone keeps the sandbox's.
+  # shellcheck disable=SC2016 # team's own shell expands $0
+  printf '[[ $0 != */bin/team ]] || TMPDIR=%q\n' "$TMPDIR" >"$BATS_TEST_TMPDIR/team-env"
+  BASH_ENV=$BATS_TEST_TMPDIR/team-env TMPDIR=/etc run_bin -1 team-current check
   assert_equal "$output" "tasks/current.md:2: the where '/etc/hosts' is a temp path"
   rm "$current"
   run_bin -0 team-current check
@@ -303,7 +307,7 @@ closed_task() {
   assert_equal "$output" "tasks/current.md:3: T181 closed at 2026-11-02T01:31:49Z; done it (team-current done $(id_of "$a")) or add it again under an open task
 tasks/current.md:6: the where '/tmp/watch.log' is a temp path
 tasks/current.md:6: T9 closed at 2026-11-05T10:00:00Z; done it (team-current done $(id_of "$d")) or add it again under an open task"
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" ""
   # With no closed task named, the file passes.
   printf '%s\n' "# Current items" "$b" "$c" "$e" >"$current"
   run_bin -0 team-current check
@@ -343,7 +347,7 @@ tasks/current.md:6: T9 closed at 2026-11-05T10:00:00Z; done it (team-current don
   rm "$current"
   run_bin -0 team-current check --json
   assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-current-check/1","problems":[],"closed":[]}'
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" " D tasks/current.md"
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" " D tasks/current.md"
 }
 
 @test "check names an until item 'task T<m> merged' whose task closed with no merge; merged or open, nothing" {
@@ -364,7 +368,7 @@ tasks/current.md:4: T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5
     --arg c "${c#- }" --arg idc "$(id_of "$c")" '
     [{line: 2, id: $ida, item: $a, task: "T5", closed_at: "2026-11-14T08:00:00Z", unmet: true},
      {line: 4, id: $idc, item: $c, task: "T5", closed_at: "2026-11-14T08:00:00Z", unmet: true}]')"
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" ""
 
   # With T5 merged before its close, check names no until item as unmet, only the item whose own
   # task closed, as before, and reconcile closes both.
@@ -388,6 +392,34 @@ tasks/current.md:4: T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5
   opened_task T4
   opened_task T5
   printf '%s\n' "# Current items" "$a" >"$current"
+  run_bin -0 team-current check
+  assert_equal "$output" ""
+}
+
+@test "check names each open owe of the list's whose task closed, or whose 'task T<m> merged' never holds, as it names an item" {
+  closed_task T5 2026-11-14T08:00:00Z
+  opened_task T4
+  local own="- owe T5 the report on it | tasks/T4/plan.md | review 2026-11-18 | added 2026-11-12T09:00:00Z"
+  local unmet="- owe T4 the merge news | tasks/T4/plan.md | until task T5 merged | added 2026-11-12T09:01:00Z"
+  local open="- owe T4 the plan's news | tasks/T4/plan.md | review 2026-11-18 | added 2026-11-12T09:02:00Z"
+  local theirs="- owe T5 the walkthrough | tasks/T4/plan.md | review 2026-11-18 | added 2026-11-12T09:03:00Z"
+  local line
+  for line in "$own" "$unmet" "$open"; do run_bin -0 team owe import --list coordinator "$line"; done
+  run_bin -0 team owe import --list assistant "$theirs"
+  run_bin -1 team-current check
+  assert_equal "$output" "owe $(id_of "$own"): T5 closed at 2026-11-14T08:00:00Z; done it (team-current done $(id_of "$own")) or add it again (team owe add) under an open task
+owe $(id_of "$unmet"): T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5 merged' never holds; done it (team-current done $(id_of "$unmet")), or add it again (team owe add) on what carried its change (pr <url> merged)"
+  run_bin -1 --separate-stderr team-current check --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.problems, .closed]' <<<"$output")" "$(jq -cn --arg a "${own#- }" --arg ida "$(id_of "$own")" \
+    --arg b "${unmet#- }" --arg idb "$(id_of "$unmet")" '
+    [[], [{line: null, id: $ida, item: $a, task: "T5", closed_at: "2026-11-14T08:00:00Z"},
+     {line: null, id: $idb, item: $b, task: "T5", closed_at: "2026-11-14T08:00:00Z", unmet: true}]]')"
+  AGENT_TEAM_ROLE=assistant run_bin -1 team-current check
+  assert_contains "$output" "owe $(id_of "$theirs"): T5 closed"
+  # Once each is done, nothing.
+  run_bin -0 team-current "done" "$(id_of "$own")"
+  run_bin -0 team-current "done" "$(id_of "$unmet")"
   run_bin -0 team-current check
   assert_equal "$output" ""
 }
