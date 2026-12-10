@@ -77,6 +77,7 @@ pub struct HarnessCapabilities {
     pub pre_tool_hook_covers_every_tool: bool,
     pub session_is_its_own_process: bool,
     pub text_to_idle_session: bool,
+    pub toolkit_lazy_load: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
