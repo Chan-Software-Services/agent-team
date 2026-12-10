@@ -31,6 +31,10 @@ The classes:
   archive: team-thread with archive as its first word, or team with conversation and archive as its
     first two.
   ci_wait: team-ci-wait or team-ci-run.
+A class added here is added to team-guard's CLASSES (crates/team-guard/src/lib.rs) in the same PR,
+and its commands' words to team-guard's triggers there when no trigger matches them, since the
+fence passes a call with no trigger before it runs this file. A team without the class refuses a
+call this file names it for.
 Where eval is given a substitution, whose output it runs (eval "$(cat <<EOF ... EOF)"), each line
 of that word is read as a command too, a heredoc's body lines among them, once: an eval in such a
 line is not read again, since the walk yields an eval nested in a substitution as a command of
