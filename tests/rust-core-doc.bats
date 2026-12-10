@@ -218,29 +218,38 @@ port_lines() {
     }' "$1" | sort -t: -k1,1n -s
 }
 
-# The problems of the doc <doc>'s steps table: each Step cell a whole number, rising; each Needs
-# cell "-" or steps joined by ", ", each a step number or a step's phase ("3's phase 1"), each
-# step a step of the table and lower than its row's own; each Done by cell "-" or the task id T<n>
-# whose close lands the step (bin/lib/architecture): step_lines <doc>
+# The problems of the doc <doc>'s steps table: each Step cell a whole number, or one with a lower-case
+# letter after it for a step split in parts ("8a"), rising, and a number's rows all lettered or none;
+# each Needs cell "-" or steps joined by ", ", each a step number or a step's phase ("3's phase 1"),
+# each step a step of the table, a whole number naming a split step as all its parts, and lower than
+# its row's own; each Done by cell "-" or the task id T<n> whose close lands the step
+# (bin/lib/architecture): step_lines <doc>
 step_lines() {
   data_rows "$1" steps | awk -v want='Step|Needs|Done by' "$TABLE_AWK"'
-    read_row($0) { n++; line[n] = row_line; step[n] = cell[col["Step"]]; needs[n] = cell[col["Needs"]]; done_by[n] = cell[col["Done by"]]; if (step[n] ~ /^[0-9]+$/) known[step[n] + 0] = 1 }
+    function key(id) { return (id + 0) * 100 + (id ~ /[a-z]$/ ? index("abcdefghijklmnopqrstuvwxyz", substr(id, length(id))) : 0) }
+    read_row($0) {
+      n++; line[n] = row_line; step[n] = cell[col["Step"]]; needs[n] = cell[col["Needs"]]; done_by[n] = cell[col["Done by"]]
+      if (step[n] ~ /^[0-9]+[a-z]?$/) { known[step[n]] = 1; if (!((step[n] + 0) in top) || key(step[n]) > top[step[n] + 0]) top[step[n] + 0] = key(step[n]) }
+    }
     END {
       prev = ""
       for (i = 1; i <= n; i++) {
         if (done_by[i] != "-" && done_by[i] !~ /^T[1-9][0-9]*$/) print line[i] ": step " step[i] " is done by " done_by[i] ", which is neither - nor a task id T<n>"
-        if (step[i] !~ /^[0-9]+$/) { print line[i] ": step " step[i] " is not a whole number"; continue }
-        s = step[i] + 0
-        if (prev != "" && s <= prev) print line[i] ": step " s " comes after step " prev
-        prev = s
+        if (step[i] !~ /^[0-9]+[a-z]?$/) { print line[i] ": step " step[i] " is not a whole number or a whole number with a lower-case letter"; continue }
+        s = step[i]; own = key(s); num = s + 0
+        if (s ~ /[a-z]$/) { if (num in bare) print line[i] ": step " num " has rows with and without a letter"; lettered[num] = 1 }
+        else { if (num in lettered) print line[i] ": step " num " has rows with and without a letter"; bare[num] = 1 }
+        if (prev != "" && own <= prevkey) print line[i] ": step " s " comes after step " prev
+        prev = s; prevkey = own
         if (needs[i] == "-") continue
-        if (needs[i] !~ /^[0-9]+(\047s phase [0-9]+)?(, [0-9]+(\047s phase [0-9]+)?)*$/) { print line[i] ": step " s " needs " needs[i] ", which is neither - nor steps joined by a comma"; continue }
+        if (needs[i] !~ /^[0-9]+[a-z]?(\047s phase [0-9]+)?(, [0-9]+[a-z]?(\047s phase [0-9]+)?)*$/) { print line[i] ": step " s " needs " needs[i] ", which is neither - nor steps joined by a comma"; continue }
         k = split(needs[i], need, ", ")
         for (j = 1; j <= k; j++) {
-          m = need[j] + 0
-          if (m == s) print line[i] ": step " s " needs itself"
-          else if (!(m in known)) print line[i] ": step " s " needs step " m ", which is no step of the table"
-          else if (m > s) print line[i] ": step " s " needs step " m ", a later step"
+          m = need[j]; sub(/\047s phase [0-9]+$/, "", m)
+          if (m ~ /^[0-9]+$/) { if (m + 0 == num) { print line[i] ": step " s " needs itself"; continue } nk = ((m + 0) in top) ? top[m + 0] : -1 }
+          else { if (m == s) { print line[i] ": step " s " needs itself"; continue } nk = (m in known) ? key(m) : -1 }
+          if (nk < 0) print line[i] ": step " s " needs step " m ", which is no step of the table"
+          else if (nk > own) print line[i] ": step " s " needs step " m ", a later step"
         }
       }
     }' | sort -t: -k1,1n -s
@@ -357,7 +366,22 @@ step_lines() {
   assert_equal "$(step_lines "$BATS_TEST_TMPDIR/doc.md")" "$(
     printf '%s\n' '8: step 1 needs itself' '9: step 3 needs step 4, a later step' '10: step 2 comes after step 3' \
       '10: step 2 needs step 9, which is no step of the table' \
-      '11: step 4 needs 0 and 1, which is neither - nor steps joined by a comma' '12: step x is not a whole number'
+      '11: step 4 needs 0 and 1, which is neither - nor steps joined by a comma' '12: step x is not a whole number or a whole number with a lower-case letter'
+  )"
+}
+
+@test "a step split in lettered parts rises by letter, and a part needs the earlier parts only" {
+  printf '%s\n' '<!-- data: steps -->' '| Step | What | Needs | Done by |' '| - | - | - | - |' '| 5 | a | - | - |' \
+    '| 6 | a2 | 5 | - |' '| 7a | b | 5 | T9 |' "| 7b | c | 5, 7a | - |" '| 8a | d | 5, 7 | - |' '| 8b | e | 6, 8a | - |' \
+    '<!-- /data: steps -->' >"$BATS_TEST_TMPDIR/ok.md"
+  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/ok.md")" ""
+  printf '%s\n' '<!-- data: steps -->' '| Step | What | Needs | Done by |' '| - | - | - | - |' '| 5 | a | - | - |' \
+    '| 7a | b | 7b | - |' '| 7b | c | 7b | - |' '| 8b | d | 8 | - |' '| 8a | e | 9a | - |' '| 8 | f | - | - |' \
+    '<!-- /data: steps -->' >"$BATS_TEST_TMPDIR/bad.md"
+  assert_equal "$(step_lines "$BATS_TEST_TMPDIR/bad.md")" "$(
+    printf '%s\n' '5: step 7a needs step 7b, a later step' '6: step 7b needs itself' '7: step 8b needs itself' \
+      '8: step 8a comes after step 8b' '8: step 8a needs step 9a, which is no step of the table' \
+      '9: step 8 has rows with and without a letter' '9: step 8 comes after step 8a'
   )"
 }
 
