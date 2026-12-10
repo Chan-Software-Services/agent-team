@@ -347,6 +347,11 @@ night_ends() {
   [[ $(wc -l <"$SEEN/pids") == 2 ]]
 }
 
+# The code checkout's origin names a GitHub repository, whose commit a bad night's item links.
+github_origin() {
+  git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/example/agent-team.git
+}
+
 # Kill the run start_run started, so that it writes no end, then end the suite it left behind.
 run_dies() {
   local scratch
@@ -360,6 +365,7 @@ run_dies() {
 
 @test "step starts none while a run goes, writes a dead run down as died, and gives that date no second run" {
   stand_in "$HANGS"
+  github_origin
   export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T01:00:00Z
   start_run
   # In the next date's hours, while the run goes.
@@ -374,11 +380,10 @@ run_dies() {
   [[ $(stat -c %a "$RECORD") == 600 ]]
 }
 
-# The checkout step runs from for the item tests, whose origin names a GitHub repository, at noon,
-# when no step starts a run.
+# The checkout step runs from for the item tests, at noon, when no step starts a run.
 filing() {
   code_checkout
-  git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/example/agent-team.git
+  github_origin
   HEAD_SHA=0123456789abcdef0123456789abcdef01234567
   COMMIT=https://github.com/example/agent-team/commit/$HEAD_SHA
   mkdir -p "$NIGHTS"
@@ -491,7 +496,7 @@ item_line() {
   [[ $(jq -r .filed "$NIGHTS/2026-11-14.json") == true ]]
 }
 
-@test "only the newest ended night is filed, so an older one never replaces its item" {
+@test "only the newest night is filed, so an older one never replaces its item, and a stopped one hides none" {
   filing
   night 2026-11-13 failed "tests/run bats exited 1" tests/old.bats
   night 2026-11-14 failed "tests/run bats exited 1" tests/new.bats
@@ -499,4 +504,21 @@ item_line() {
   run_bin -0 lib/nightly-suite step
   [[ -z $output ]]
   assert_equal "$(items)" "$(item 2026-11-14 'failed: 1 file (new.bats)')"
+
+  # A stopped night after one that is not filed yet leaves that one to be filed.
+  night 2026-11-15 failed "tests/run bats exited 1" tests/later.bats
+  night 2026-11-16 stopped "team-heavy stop ended it"
+  run_bin -0 lib/nightly-suite step
+  assert_equal "$(items)" "$(item 2026-11-15 'failed: 1 file (later.bats)')"
+  [[ $(jq -r .filed "$NIGHTS/2026-11-15.json") == true ]]
+  [[ $(jq -r .filed "$NIGHTS/2026-11-16.json") == true ]]
+}
+
+@test "a night's file that is no record fails the step, after the other nights are filed" {
+  filing
+  : >"$NIGHTS/2026-11-13.json"
+  night 2026-11-14 failed "tests/run bats exited 1" tests/a.bats
+  run_bin -1 lib/nightly-suite step
+  [[ $output == *"$NIGHTS/2026-11-13.json is not a night's record: remove it"* ]]
+  assert_equal "$(items)" "$(item 2026-11-14 'failed: 1 file (a.bats)')"
 }

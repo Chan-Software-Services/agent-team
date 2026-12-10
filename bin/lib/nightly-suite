@@ -21,11 +21,12 @@
 #   - it writes down as died each night with no end while no run holds the lock;
 #   - from 01:00 to 03:59 of the local time it starts the night's run, as --detach does, unless
 #     that date has a record or a run holds the lock;
-#   - it files the newest night that has ended, if that one is not filed yet. It closes every item
-#     of the coordinator's list that starts "The MacBook's nightly suite", and after failed, not-run,
-#     timed-out or died adds one, so at most one stands: a `next` item, due that day, whose where is
-#     the commit's GitHub URL. A stopped night touches no item. A run files nothing itself: it may
-#     outlive the lease, and only the holder writes the records.
+#   - it files the newest night that ended other than stopped, if that one is not filed yet. It
+#     closes every item of the coordinator's list that starts "The MacBook's nightly suite", and
+#     after failed, not-run, timed-out or died adds one, so at most one stands: a `next` item, due
+#     that day, whose where is the commit's GitHub URL. A stopped night touches no item. A run files
+#     nothing itself: it may outlive the lease, and only the holder writes the records.
+# It then fails if a night's file holds no record, naming it, so the heartbeat alerts on it.
 #
 # status shows the latest night, or says that none is recorded; --json prints its record, or null.
 #
@@ -379,32 +380,48 @@ item_text() {
 
 # Add the item of a bad night, due today.
 add_item() {
-  local url where text
+  local url repo where text
   url=$(git -C "$(code_dir)" remote get-url origin)
-  url=${url%/} url=${url%.git}
-  [[ $url =~ [:/]([^/:]+/[^/:]+)$ ]] || die "cannot read a GitHub repository from the origin $url"
-  where=https://github.com/${BASH_REMATCH[1]}/commit/$(jq -r .head "$1")
+  repo=$(origin_repo "$url")
+  [[ -n $repo ]] || die "cannot read a GitHub repository from the origin $url"
+  where=https://github.com/$repo/commit/$(jq -r .head "$1")
   text=$(item_text "$1" "$where")
   coordinator_list add next - "$text" --where "$where" --review-by "$(date -u -d "$(now)" +%F)" >/dev/null
 }
 
-# File the newest night that has ended, once: close the item that stands, and after a bad night add
-# one. A stopped night touches no item. The record is marked last, so a filing that did not finish
-# is done again, and an older night never replaces a newer one's item.
+mark_filed() {
+  edit_record "$1" '.filed = true'
+  jq -r '"nightly-suite: filed the night of \(.night): \(.outcome)"' "$1"
+}
+
+# File the newest night that says how the suite went, once: close the item that stands, and after a
+# bad night add one. A stopped night says nothing of the suite, so it is only marked as filed. A
+# record is marked last, so a filing that did not finish is done again, and an older night never
+# replaces a newer one's item.
 file_night() {
-  local file record='' night outcome
+  local file record=''
   for file in "$NIGHTS"/????-??-??.json; do
-    if [[ -e $file ]] && jq -e '.ended_at != null' "$file" >/dev/null; then record=$file; fi
+    [[ -e $file ]] || continue
+    jq -e '.ended_at != null' "$file" >/dev/null || continue
+    if jq -e '.outcome != "stopped"' "$file" >/dev/null; then
+      record=$file
+    elif jq -e '.filed == false' "$file" >/dev/null; then
+      mark_filed "$file"
+    fi
   done
   [[ -n $record ]] && jq -e '.filed == false' "$record" >/dev/null || return 0
-  night=$(jq -r .night "$record")
-  outcome=$(jq -r .outcome "$record")
-  if [[ $outcome != stopped ]]; then
-    close_items
-    [[ $outcome == passed ]] || add_item "$record"
-  fi
-  edit_record "$record" '.filed = true'
-  echo "nightly-suite: filed the night of $night: $outcome"
+  close_items
+  jq -e '.outcome == "passed"' "$record" >/dev/null || add_item "$record"
+  mark_filed "$record"
+}
+
+# A night's file that holds no record, as a crash may leave, is passed over by the rest of the step.
+check_records() {
+  local file
+  for file in "$NIGHTS"/????-??-??.json; do
+    [[ -e $file ]] || continue
+    jq -e 'type == "object"' "$file" >/dev/null 2>&1 || die "$file is not a night's record: remove it"
+  done
 }
 
 step() {
@@ -412,6 +429,7 @@ step() {
   mark_died
   start_tonight
   file_night
+  check_records
 }
 
 status() {
