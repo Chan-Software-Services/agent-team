@@ -696,8 +696,9 @@ worker_login_on() {
 # run with the worker login off although this checkout commits it: CODE_CHECKOUT, and REPO_ROOT with
 # it, become a copy of this checkout's files without that constant, one commit of its own on dev, so
 # run_bin runs from it and every path a test reads or expects is the copy's. The files are hard
-# links to the run's shared copy: replace a file, never write into it. Call it after sandbox;
-# worker_login_on then turns the login on in the copy.
+# links to the run's shared copy: replace a file, never write into it. On a tmpfs a hard link takes
+# an inode as a file does, so the copy's repository is packed and the copy goes when the test ends.
+# Call it after sandbox; worker_login_on then turns the login on in the copy.
 login_off_checkout() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
   local shared=$BATS_RUN_TMPDIR/shared/login-off new
@@ -711,6 +712,7 @@ login_off_checkout() {
     git -C "${new:?}/it" init -q -b dev
     git -C "${new:?}/it" add -A
     git -C "${new:?}/it" commit -q -m "test: this checkout with the worker login off"
+    git -C "${new:?}/it" repack -adq
     # A copy another test made meanwhile stays: either is the same.
     mv -T "$new/it" "$shared" 2>/dev/null || true
     rm -rf "${new:?}"
@@ -718,6 +720,24 @@ login_off_checkout() {
   export CODE_CHECKOUT=$BATS_TEST_TMPDIR/login-off
   cp -Rl "$shared" "$CODE_CHECKOUT"
   REPO_ROOT=$CODE_CHECKOUT
+  remove_checkout_at_teardown
+}
+
+# remove_checkout_at_teardown: makes the file's teardown, or bats' empty one, remove the test's
+# login_off_checkout copy after its own work, since bats keeps a test's directory until the whole
+# run ends. A run with --no-tempdir-cleanup keeps the copy.
+remove_checkout_at_teardown() {
+  ! declare -F teardown_before_removal >/dev/null || return 0
+  local own
+  own=$(declare -f teardown)
+  eval "${own/#teardown/teardown_before_removal}"
+  # shellcheck disable=SC2329 # bats calls it when the test ends
+  teardown() {
+    local status=0
+    teardown_before_removal || status=$?
+    [[ -z $BATS_TEMPDIR_CLEANUP ]] || rm -rf "${BATS_TEST_TMPDIR:?}/login-off"
+    return "$status"
+  }
 }
 
 # worker_login_off: the worker login off for the scripts run_bin runs, whatever this checkout's
