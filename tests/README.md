@@ -60,6 +60,7 @@ A run of it whose job no macOS runner took, which GitHub ends cancelled with no 
 The Bootstrap workflow (`.github/workflows/bootstrap.yml`) runs only by hand: `team-bootstrap` on a fresh macOS runner and in an Arch container, which installs real tools.
 `.github/workflows/comment-check-release.yml` publishes the comment checker (`crates/comment-check`), on a push to `dev` that changes the crate or `Cargo.lock` and by hand on `dev`: when the crate's version has no published release, it builds the checker for `x86_64-unknown-linux-musl` on `ubuntu-24.04` and for `aarch64-apple-darwin` and `x86_64-apple-darwin` on `macos-15`, and publishes `comment-check-v<version>` with the archives `comment-check-v<version>-<os>-<arch>.tar.gz` (`linux-amd64`, `darwin-arm64`, `darwin-amd64`), each holding `comment-check` at its root, and `SHA256SUMS`.
 A merge that does not raise the version therefore publishes nothing.
+No merge waits on any of its checks, which `bin/lib/advisory-checks` names.
 Its publishing job, `release-publish`, alone has `contents: write`; it deletes a draft an earlier failed run left, creates the release as a draft and publishes it last, and never edits or deletes a published one.
 `tests/repo.bats` holds its trigger, matrix and rights and runs its steps' scripts on stub commands; no test runs the workflow itself, so a build that fails there is first seen on `dev`.
 

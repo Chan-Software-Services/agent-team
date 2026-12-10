@@ -3157,32 +3157,62 @@ ci_needed() {
   assert_equal "$(sort -u <<<"$runners")" ubuntu-24.04
 }
 
-# The checks no merge waits on (bin/lib/advisory-checks) are every job of a workflow that no merge
-# queue's trial commit runs, each job's check named by its id, which no other workflow's job takes,
-# and none a required check of agent-team, so they hold no PR and no queue; and the macOS Rust job
-# is the one macOS job a pull request or a trial commit runs.
+# The checks <workflow file>'s jobs show, one a line, as GitHub names them: each job's id, which a
+# job with a matrix shows alone when its run ends before the matrix expands, and after it, for each
+# entry of the matrix's include, the id with the entry's values in parentheses.
+workflow_checks() {
+  awk '
+    function entry() { if (values != "") print id " (" values ")"; values = "" }
+    /^jobs:$/ { jobs = 1; next }
+    !jobs { next }
+    /^  [A-Za-z0-9_-]+:$/ { entry(); id = substr($1, 1, length($1) - 1); print id; next }
+    /^          - [a-z_]+: / { entry(); values = $3; next }
+    /^            [a-z_]+: / && values != "" { values = values ", " $2; next }
+    /^    [a-z]/ { entry() }
+    END { entry() }
+  ' "$1"
+}
+
+# The checks no merge waits on (bin/lib/advisory-checks) are every check of the jobs of workflows
+# that no merge queue's trial commit runs, each named by its job's id, with its matrix values for a
+# matrix job, an id no other workflow's job takes, and none a required check of agent-team, so they
+# hold no PR and no queue; and the macOS Rust job is the one macOS job a pull request or a trial
+# commit runs.
 @test "bin/lib/advisory-checks names every job of workflows no queue runs, none required, and the macOS Rust job is the one macOS job a PR runs" {
-  local workflow check jobs listed required macos='' file
+  local workflow check id listed required macos='' file expected json
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   run_bin -0 team-project agent-team required_checks
   required=$output
   listed=$(grep -v -E '^[[:space:]]*(#|$)' "$REPO_ROOT/bin/lib/advisory-checks")
-  assert_equal "$listed" $'rust-macos.yml rust-macos\nrust-macos-rerun.yml rust-macos-rerun'
+  expected='rust-macos.yml rust-macos
+rust-macos-rerun.yml rust-macos-rerun
+comment-check-release.yml release-version
+comment-check-release.yml release-build
+comment-check-release.yml release-build (x86_64-unknown-linux-musl, linux-amd64, ubuntu-24.04)
+comment-check-release.yml release-build (aarch64-apple-darwin, darwin-arm64, macos-15)
+comment-check-release.yml release-build (x86_64-apple-darwin, darwin-amd64, macos-15)
+comment-check-release.yml release-publish'
+  assert_equal "$listed" "$expected"
+  json=$(jq -Rnc '[inputs | capture("^(?<workflow>[^ ]+) (?<check>.*)$")]' <<<"$expected")
   run -0 bash -c 'source "$1/bin/lib/team.sh" && advisory_checks agent-team' _ "$REPO_ROOT"
-  assert_equal "$output" '[{"workflow":"rust-macos.yml","check":"rust-macos"},{"workflow":"rust-macos-rerun.yml","check":"rust-macos-rerun"}]'
+  assert_equal "$output" "$json"
   while read -r workflow check; do
     file=$REPO_ROOT/.github/workflows/$workflow
     [[ -f $file ]] || { echo "$workflow is no workflow" >&2; return 1; }
-    # The workflow's jobs are the listed checks, each named by its id.
-    jobs=$(sed -n '/^jobs:$/,$s/^  \([A-Za-z0-9_-]*\):$/\1/p' "$file")
-    assert_equal "$jobs" "$(awk -v w="$workflow" '$1 == w { print $2 }' <<<"$listed")"
+    # The workflow's jobs show the listed checks and no others, each named by its job's id.
+    assert_equal "$(workflow_checks "$file")" "$(sed -n "s/^${workflow//./\\.} //p" <<<"$listed")"
+    # workflow_checks reads a matrix of include entries alone.
+    if grep -A1 -x '      matrix:' "$file" | grep -vxE ' *(matrix|include):|--'; then
+      echo "$workflow has a matrix that is no include list" >&2; return 1
+    fi
+    id=${check%% *}
     if grep -nE '^    name:' "$file"; then echo "$workflow names a job, so its check is not named by its id" >&2; return 1; fi
     if grep -nE '^\s*merge_group:' "$file"; then echo "$workflow runs on a merge queue's trial commit" >&2; return 1; fi
     jq -e --arg check "$check" 'index($check) | not' <<<"$required" >/dev/null || { echo "$check is a required check" >&2; return 1; }
     for file in "$REPO_ROOT"/.github/workflows/*.yml; do
       [[ ${file##*/} != "$workflow" ]] || continue
       # By its id or by a name of its own.
-      if grep -nxF -e "  $check:" -e "    name: $check" "$file"; then echo "${file##*/} has a job $check too" >&2; return 1; fi
+      if grep -nxF -e "  $id:" -e "    name: $id" "$file"; then echo "${file##*/} has a job $id too" >&2; return 1; fi
     done
   done <<<"$listed"
   for file in "$REPO_ROOT"/.github/workflows/*.yml; do

@@ -662,6 +662,7 @@ A `lands_in` of `nowhere` with a reason is never reported.
 CI checks the workspace on Linux, and that check is required.
 No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
 One macOS job, `rust-macos`, runs for the workspace on GitHub's runners and is required by nothing, and a red run of it is fixed without blocking a merge (H194).
+The comment checker's release workflow also builds on macOS, on `dev`; no merge waits on any of its checks, which `bin/lib/advisory-checks` names beside `rust-macos`'s.
 
 ## Migration
 

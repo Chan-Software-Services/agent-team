@@ -3,7 +3,7 @@
 # a push to dev that changes the crate or Cargo.lock, and by hand on dev; the version is the
 # crate's own, as cargo metadata reads it, so a merge that does not raise it publishes nothing: the
 # run finds the release published and ends without building. One run at a time, and none is
-# cancelled while it runs.
+# cancelled while it runs. No merge waits on any of its checks: bin/lib/advisory-checks names each.
 # The release holds comment-check-v<version>-<os>-<arch>.tar.gz, each with the binary comment-check
 # at its root, for linux-amd64 (built for musl, static, so it runs on any Linux), darwin-arm64 and
 # darwin-amd64, and SHA256SUMS; its notes list each archive's SHA-256. Each build checks the
