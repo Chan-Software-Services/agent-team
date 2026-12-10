@@ -666,7 +666,7 @@ A line that also names the decision superseding it is history, and is never repo
 A `lands_in` of `nowhere` with a reason is never reported.
 
 CI checks the workspace on Linux, and that check is required.
-No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
+The bash suite runs each night on the MacBook while it holds the team, its failures an item for the coordinator (T767 Q18), and no macOS CI is required until Daniel says (T370 d1).
 One macOS job, `rust-macos`, reports on every PR and trial commit and does its work on a Mac, one of GitHub's runners, unless `rust-paths` answers that no Rust path changed; it is required by nothing yet, and a red run of it is fixed without blocking a merge (H194).
 The comment checker's release workflow also builds on macOS, on `dev`; no merge waits on any of its checks, which `bin/lib/advisory-checks` names beside `rust-macos`'s.
 
@@ -990,6 +990,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5 | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5 |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
+| `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5 | The MacBook's nightly bats run and its item |
 | `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
 | `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
@@ -1176,6 +1177,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
+| `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5 | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which keeps 14 nights |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |
@@ -1345,6 +1347,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
 | T763 spec | The comment checker's crate, `comment-check`, and its dependencies | - | [Crates and their rules](#crates-and-their-rules) |
+| T767 Q18 | The bash suite runs each night on the MacBook while it holds the team, and its failures are an item for the coordinator | T370 d1's "No macOS test run on a Mac" | [Verification](#verification) |
 | T779 Q1, T779 Q2, T779 Q3 | No session holds a GitHub login, step 8 needs Linux 7.1 or later, and what a session sends out over the network is a known gap at step 8 | T648 Q1's "eighteen sections"; H322's walk of the peer's parents, on Linux from step 5 | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 
 <!-- /data: decisions -->

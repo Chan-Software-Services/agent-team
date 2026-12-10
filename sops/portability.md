@@ -140,12 +140,30 @@ The team stops while the Mac sleeps:
   What is left is a gap in the lease's history (`git log origin/lease`), which gets a renewal about every 15 minutes while the Mac is awake, online and running its heartbeat.
 - Just after a wake the `team guard fence` hook may refuse every call the lease decides, until `teamd`'s lease watch has read origin's lease again ("Fencing").
 
-These steps need Daniel's hands; the first three are on the MacBook before the drills (`sops/drills.md`, "The second machine"), and a coordinator can do none of them from the home PC:
+CI runs the bats suite on Linux alone, so the Mac runs it each night while it holds the team (`bin/lib/nightly-suite`, whose header says what a run does):
+
+- The heartbeat starts a run from 01:00 to 03:59 of the local time, on the commit the code checkout is at, unless that date already has one, so a Mac asleep through those hours has none.
+  A run waits up to 60 minutes for room behind other heavy runs, and ends within 5 hours of its start.
+- An item on the coordinator's list that starts "The MacBook's nightly suite" says the last night's run did not pass: test files failed, it could not run, it timed out, or it died before writing how it ended.
+  The coordinator reads the log the item names and opens a task for what failed.
+  The heartbeat closes the item after the next night that ends, and adds a new one if that night did not pass either; a night that was stopped leaves it.
+- To start a run by hand: `bin/lib/nightly-suite run --detach`, in the code checkout.
+- To read the latest night: `bin/lib/nightly-suite status`.
+  Each night's record and log are in `~/.local/state/agent-team/nightly-suite/`.
+- To stop a run: `bin/team-heavy stop`, only while `bin/team-heavy status` names `the nightly suite`, since it stops whichever run holds the heavy-run lock.
+  A run still waiting for the lock or for room is stopped by TERM to its process, which `pgrep -f 'lib/nightly-suite run'` finds.
+  A hand-off stops a run too.
+
+These steps need Daniel's hands, and a coordinator can do none of them from the home PC.
+The first three are on the MacBook before the drills (`sops/drills.md`, "The second machine"), and the next two once it holds the team:
 
 1. Daniel brings the MacBook up to date as `sops/machine-setup.md`, "A host that held the team before", says, on a `dev` that has the changes made for these weeks.
 2. With the team still on the home PC, Daniel runs `target/release/teamd service ensure` twice in the MacBook's code checkout: the first may restart `teamd`, and the second must say it is running and current.
 3. Daniel stops `teamd` there (`target/release/teamd service stop`), then runs `team-resume`: it must start `teamd` again and not say "GitHub unreachable".
-4. On the day of the move, if Daniel wants a red `rust-macos` to block a merge, they add it to `dev`'s required checks, a GitHub setting that needs no Mac.
+4. Once the MacBook holds the team, the coordinator there starts `bin/lib/nightly-suite run --detach`, then runs `target/release/teamd service restart`: the run must go on.
+   Daniel leaves the Mac on power with its lid open for up to 5 hours.
+5. Daniel reads its result with the coordinator, and lets it open tasks for what failed.
+6. On the day of the move, if Daniel wants a red `rust-macos` to block a merge, they add it to `dev`'s required checks, a GitHub setting that needs no Mac.
 
 ## Moving the team: handoff, then resume
 
