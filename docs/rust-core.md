@@ -390,6 +390,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
   Step 2 built paths, locks and files (append a line and sync it, read, read the tail, replace atomically); step 3 built the service lifecycle (install, uninstall, start, stop, restart and status of a systemd user unit), the local socket with the peer's credentials, the process primitive without confinement or resource limits, and a process's ancestry (the process, then each parent); each other operation is built at its step.
   T734 built the notices: `NOTIFY_SOCKET` datagrams on Linux, nothing on macOS.
   Finding a program on `PATH` (`find_program`) is built in both adapters and the fake (T737).
+  The paths operation's data directory (`data_dir`) is built in both adapters and the fake, by T782.
   Step 3's process primitive also captures a child's output and runs it bounded: past its limit the child's process group gets `SIGTERM`, then `SIGKILL` as soon as the child has ended or 2 seconds have passed, and is reaped, so a helper that outlives its parent goes with it; `vcs-github`'s `gh` and `git`, `harness-claude-code`'s `claude` verbs and `systemctl --user` all run through it: `systemctl` bounded at 10 seconds, `vcs-github`'s calls at 20 seconds and its record calls at 60, and `harness-claude-code`'s verbs at whatever limit their caller passes, none for the session list `team-core`'s sessions read (`sessions.rs`) and `teamd`'s own session list and logs (`session.rs`), and the lease's limit for the fence's read of the live sessions.
 - **Adapters**: Linux from step 2 (systemd user units and `/proc` built; scopes, cgroups and Landlock are not in the adapter yet, `bin/lib/confine.py`'s port map row being step 5), the only one until step 7, before which `teamd ledger` refused on macOS (T674 Q2); macOS from step 7 (LaunchAgents under `~/Library/LaunchAgents`, run by `launchctl` in the user's `gui/<uid>` domain, and `F_FULLFSYNC` after each append and replace, since `fsync` alone leaves the bytes in the drive's cache); on any other OS `teamd` and `team` refuse, "no platform adapter for <os>"; Windows later, the trait naming its terms now.
 - **The fake**: a process table and a file tree in a temporary directory, which records each spawn and enforces the roots it is given.
@@ -515,12 +516,13 @@ At each start the reconciler takes each claim a crash left standing by its kind'
 ### Fetchers
 
 - **Purpose**: the content behind a link Daniel shares, by its kind, so the link inbox names no site or tool.
-- **Operations**: fetch one link into text and a short record, sandboxed, with no login anywhere.
-- **Adapters**: none yet; they are built with the link inbox, after the core, one per kind, and differ by OS where the tools do.
-- **The fake**: canned pages.
-- **The contract tests**: fetched content is data and never runs; a fetch that needs a login is refused.
-- **The capabilities report**: which kinds this machine can fetch.
-- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text.
+- **Operations**: `kind`, the kind of link the adapter reads; `capability`, what this machine can do for that kind and what it lacks; `fetch`, one link into text and a short record, sandboxed, with no login anywhere.
+- **Adapters**: `fetch-sites`, one adapter per kind, built ahead of the core (H335), reels first, by T782; Linux alone.
+  `team fetch` runs them with no `teamd`, and refuses every role but the assistant and the coordinator ([ADR 0023](adr/0023-a-fetch-runs-in-bubblewrap-with-one-checked-way-out.md) holds the sandbox).
+- **The fake**: `FakeFetcher`, canned answers: a text, hostile text or a login wall; a tool can be taken from it, and it keeps the arguments its stages would have had.
+- **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments.
+- **The capabilities report**: each kind as whole, caption alone or none, with each tool it lacks and whether `team fetch --install` brings it.
+- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text; macOS has no sandbox for a fetch, so it fetches nothing; text shown only as a picture is not read.
 
 ### The API and its doors
 
@@ -560,11 +562,11 @@ A proposal, which each step confirms for its own crates:
 | `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model` |
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`, and `team-platform` for the adapter |
 | `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform` |
-| `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`stacks-docker`, `provider-anthropic`) | `team-model` |
+| `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`fetch-sites`, `stacks-docker`, `provider-anthropic`) | `team-model`, and `team-clock` and `team-platform` for `fetch-sites` |
 | `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path and the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | all of the above |
-| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config` and `team uptake` | `team-api`, `team-guard`, `team-model`, `team-platform`, `harness-claude-code` and the OS's adapter |
+| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `fetch-sites`, `harness-claude-code` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
@@ -574,6 +576,7 @@ T737 makes `team-cli` depend on `harness-claude-code`, which the crate rules all
 Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` and `rustls-native-certs` for the door's HTTPS to Discord, and `getrandom` for the door's token (T738 spec).
 Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
 Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect` as a dev dependency of `team-core` alone, for the lease's spec, with one `deny.toml` exception for the crate `colored` (MPL-2.0) it pulls in (T716 Q2).
+T782 confirms `team-fetch` and its adapter crate `fetch-sites`, built ahead of the core, and the dependency `url`, with which `team-fetch` reads a link (T782 spec).
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
@@ -585,7 +588,7 @@ A door depends on `team-api` only.
 
 - `team-model` depends on no member.
 - A port (`team-platform`, `team-vcs`, `team-harness`, `team-clock`, `team-stacks`, `team-provider`, `team-fetch`) depends on no adapter.
-- An adapter (`team-platform-*`, `vcs-*`, `harness-*`, `stacks-*`, `provider-*`) depends on no other adapter and not on `team-core`.
+- An adapter (`team-platform-*`, `vcs-*`, `harness-*`, `stacks-*`, `provider-*`, `fetch-*`) depends on no other adapter and not on `team-core`.
 - `team-core` depends on no adapter.
 - A door (`door-*`) depends on `team-api` alone among members.
 - No member but `teamd` depends on both `team-core` and an adapter.
@@ -779,6 +782,7 @@ Their design is made now, design only, so the core is built with room for toolki
 Access is a grant apart from toolkits, which never carry authority; a playbook's run is a task on a `playbook` path with its steps as checkpoints; and a toolkit's OS-specific parts go through the platform port.
 
 A link inbox: Daniel shares a link into its own channel, and each link starts a research task, whose fetchers are a port (H180).
+Its fetchers are built ahead of it ([Fetchers](#fetchers)); its channel and its tasks wait for the core.
 
 The team is mixed: Claude Code and OpenCode run side by side for a long time, workers moving first and the coordinator and the assistant last, once the door carries conversation (H267 Q5).
 It starts with the reviewer pilot once step 5's launch is in the engine, before step 8a, so 8a is planned with two harnesses in view, since guard coverage differs per harness.
@@ -1167,6 +1171,8 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5 | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
+| `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, kept 90 days; its `log.jsonl` is a declared metric, with no title and no text |
+| `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |
@@ -1225,7 +1231,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H178 | This doc: the crates, the seams, the port map, a `## Rust core` section in every agent-team spec, the reviewer's check that they agree, and each port step reading it first | - | [How it is kept](#how-it-is-kept) |
 | H178 req | Daniel's interface requirements (any session, a dashboard, a secure shell, files both ways) are built after the core, and the API carries what they need from the start | - | [Ports and adapters](#ports-and-adapters) |
 | H179 | Toolkits and playbooks become domain objects, access a grant apart from toolkits, a playbook run a task on its own path; designed after the core | - | superseded |
-| H180 | A link inbox: each shared link starts a research task, its fetchers sandboxed with no login; built after the core | - | [After the core](#after-the-core) |
+| H180 | A link inbox: each shared link starts a research task, its fetchers sandboxed with no login; its channel and its tasks are built after the core | - | [After the core](#after-the-core) |
 | H194 | One macOS job in CI for the Rust workspace, required by nothing, its findings fixed without blocking a merge | T370 d1, for that one job | [Verification](#verification) |
 | H254, H255 | The discussion between the assistant and the coordinator that H259's agreed shape came from | - | [Decisions index](#decisions-index) |
 | H256 | An outbound content scanner in bash before the core, which becomes a `team-guard` check on `teamd`'s outbound commands | - | [Authority](#authority) |
@@ -1293,6 +1299,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H322 | A work session's `team mcp` sends its reports over `teamd`'s socket, and `teamd` takes the sender from the peer's pid, walking its parents to the Claude process of a live launch and refusing a process under none, so a session can report only as itself | T648 Q3's "has no socket" and "into an outbox" | [Authority](#authority) |
 | H325 | A handoff stops `teamd` once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary | - | [The engine and its processes](#the-engine-and-its-processes) |
 | H329 | A task starts now only if the code it changes survives the core and it touches nothing the step being built is changing; bash work a step replaces becomes that step's requirement with no bash fix; the OpenCode reviewer pilot waits for step 5's launch and is then a second Harness adapter; the toolkits and playbooks design is pulled forward, design only | H179, H279 | [The order of work](#the-order-of-work) |
+| H335 | The link inbox's fetchers are built now, ahead of the core | - | [Ports and adapters](#ports-and-adapters) |
 | T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
 | T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
 | T648 gap4 | `teamd`'s own life: one writer task, an append of one write and one `fsync`, replay and reconcile before serving, one per machine, and no other writer when it is down | - | [The engine and its processes](#the-engine-and-its-processes) |
@@ -1336,5 +1343,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
 | T779 Q1, T779 Q2, T779 Q3 | No session holds a GitHub login, step 8 needs Linux 7.1 or later, and what a session sends out over the network is a known gap at step 8 | T648 Q1's "eighteen sections"; H322's walk of the peer's parents, on Linux from step 5 | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
+| T782 spec | The fetchers' crates, `team-fetch` and `fetch-sites`, and the dependency `url` | - | [Crates and their rules](#crates-and-their-rules) |
 
 <!-- /data: decisions -->

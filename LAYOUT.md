@@ -188,6 +188,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `fan-out.md`: a planner's read-only sweep fanned out to forks: the manifest and its selector, the shards, the fixed block per item, the forks' mechanics, the reduce script that refuses a missing or doubled item and its overrides, and the planner's own check.
   - `frontend-patterns.md`: rules that hold beyond one project for a UI's dev-only component library, combobox, large list, dialog, realistic fixture and bundle growth, each with its why.
   - `knowledge-graph.md`: a project's knowledge graph.
+  - `links.md`: the assistant's steps for a link Daniel wants read, which `roles/assistant.md` points at: when and how it runs `team fetch`, the short form of the answer, what it says of a missing part or a refusal, and what it never posts or saves.
   - `machine-setup.md`: a new machine, driven by `SETUP.md`.
   - `merging.md`: merging on the per-head word and the default word, the approved plan: their events, the order `team-merge` tries them, what each holds a PR to, the plan approval, the short list, the withdrawals, what never merges, the coordinator's steps and the retired words.
   - `model-trials.md`: trialling a cheaper model on one role of one project, or a setup change that claims to save tokens: a `models.toml` arm, a task's builder model, the effort check, the paired reviews, a toolkit's arm, the measures, their sources, the PR-size baseline and the note to Daniel.
@@ -266,7 +267,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/team-cli.bats`: `bin/team` on a stub `team`, a stale build and the real one: its arguments, `TEAM_CLI`'s refusal, `team status` with no service, `team sessions` against the test's own service with a stub `claude`, and each help level.
-  - `tests/team-fetch.bats`: `team fetch` through `bin/team` with no `teamd`: the team home unchanged, the roles it refuses, the assistant's call past `command-guard`, and the forms in `bin/team`'s header.
+  - `tests/team-fetch.bats`: `team fetch` through `bin/team` with no `teamd`: the team home unchanged, the roles it refuses, the assistant's call past `command-guard`, the forms in `bin/team`'s header, and what `roles/assistant.md` and `sops/links.md` say of a link.
   - `tests/team-post-worker.bats`: `team post` from a worker session: a planner or a topic session posts only to its own task's interview conversation, `bin/lib/post-checks` running before the content scan, against the stub Discord and the test's door.
   - `tests/team-reports-resend.bats`: a report `team mcp` sends while no `teamd` serves, sent again under its id until the test's `teamd serve` starts and records it once.
   - `tests/team-reports-reviewer.bats`: the reviewer's verdict, the gate, the plain done and an ops session's done end to end, each kind's events and refusals against its fixture's, a verdict's review held in its verdict's `pending`.
