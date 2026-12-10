@@ -90,7 +90,7 @@ A copy of `bin/` has the worker login off, whatever this checkout commits: a tes
 The sandbox exports `TEAMD_FOR_TESTS`, the one `teamd` every test runs, so no test builds it and no copy of `bin/` looks for a `target/`: `tests/helpers/common.bash` resolves it once per bats run, at its first load, as the `TEAM_TEAMD` the suite was started with when it names an executable (CI's `teamd` job's), else `teamd_path` (`bin/lib/teamd.sh`) in this checkout with the real home, which builds `target/release/teamd` under its lock when it is missing or stale; a build that fails leaves a stand-in that fails naming why, so only the tests that run `teamd` fail.
 `discord_stub` gives a test the one `door-discord` the same way, `DOOR_DISCORD_FOR_TESTS`, resolved at the run's first `discord_stub` (so a run that starts no stub Discord builds none) from the `TEAM_DOOR_DISCORD` the suite was started with, else `door_discord_path` in the checkout bats was started from with the home it was started with, whatever `login_off_checkout` made of `REPO_ROOT` and `sandbox` of `HOME` since, so a copy of the checkout never builds one.
 The sandbox exports `TEAM_TEAMD` as `tests/helpers/teamd-for-tests`, which runs `TEAMD_FOR_TESTS`, and `XDG_RUNTIME_DIR` as `$root/run`, so no test reaches the real runtime directory.
-Every append goes through the running `teamd serve` of its home, so the launcher starts the test's own service on the first `teamd ledger append` for a home, logging to `$BATS_TEST_TMPDIR/teamd-<key>.log`, and the service ends by itself 10 seconds after its last request, so no test needs a teardown.
+Every append goes through the running `teamd serve` of its home, so the launcher starts the test's own service on the first `teamd ledger append` for a home, logging to `$BATS_TEST_TMPDIR/teamd-<key>.log`, and the service ends by itself 10 seconds after its last request, or once its file's tests have ended (below), so no test needs a teardown for it.
 A test that changes what the service read at its start, as `with_lifecycle_from` does, calls `teamd_test_stop`, which ends the home's service at once and returns once its lock is free and its process gone; a test that needs the service down sets `TEAM_TEAMD=$TEAMD_FOR_TESTS`, which starts none.
 The launcher runs its own commands and its client with `$BATS_TEST_TMPDIR/stubs` taken off `PATH`, so a test's stub (the stub `sleep` that counts `team-land`'s looks, a `flock` that fails on cue) sees none of their calls.
 It starts the service with the test's `PATH`, stubs kept, behind `tests/helpers/teamd-bin`, since the programs the lease runs (`git`, `gh`, `claude`, `systemctl`) are the test's.
@@ -110,6 +110,17 @@ A test that writes fixture lines into the ledger by hand after appended ones che
 A test that needs an address uses `example.com`, `example.invalid` or another fixture domain `bin/lib/data-check`'s header lists, and builds one at a real provider from a variable, so the file never holds one written out.
 No test reaches 1Password or production.
 No test reads the records of the checkout it runs in, so the suite passes on the code alone: a test that needs a real-shaped registry or secrets manifest copies it from `tests/fixtures/`, and `team-doctor`'s `records` line checks the team home's real ledger, registry and secrets description.
+
+## What a test leaves running
+
+Once a bats file's tests have ended, the `teardown_file` in `tests/helpers/leftovers.bash`, which `common.bash` sources, ends every process they left running and waits for it, before bats removes the run directory.
+A process still writing there fails a file whose every test passed with `rm: cannot remove '.../test': Directory not empty`, as `teamd` and `door-discord` can by their first log line of a new UTC day, which opens that day's file and makes its directories again.
+The helpers' own services (`teamd serve`, `door-discord serve` and the stub Discord) are ended at once.
+So is the `sleep` of bats' per-test time limit, which a test that ends very soon after it starts can leave behind.
+Any other process is given 10 seconds (`TESTS_LEFTOVER_SECONDS`) to end by itself; then it is killed and the file fails, naming it and its test, so a test ends what it starts.
+A process is found by the environment bats gave it, so one started with an emptied environment is missed.
+So is a background shell of the test itself, a `( ... ) &` or a `{ ...; } &`, which `ps` shows without that environment: it is seen only through the programs it runs.
+No bats file or helper defines a `teardown_file` of its own, which would replace that one, as `tests/repo.bats` holds.
 
 ## macOS
 
