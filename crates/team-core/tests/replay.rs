@@ -10,6 +10,7 @@ use team_core::replay::{self, Machine, Replay};
 use team_model::chain;
 use team_model::error::{Class, Reason};
 use team_model::lifecycle::TABLE;
+use team_model::rename::wire_upcast;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -70,19 +71,66 @@ fn the_lifecycle_part_of_the_fixture_is_check_lifecycles_line_for_line() {
         .collect();
     assert_eq!(lifecycle, expected);
     assert!(!expected.is_empty());
-    let objects = FIXTURE
-        .lines()
-        .filter(|line| serde_json::from_str::<Value>(line).is_ok_and(|value| value.is_object()))
-        .count() as u64;
-    assert!(objects < replay.report.total);
-    assert_eq!(
-        replay.report.versions,
-        BTreeMap::from([("0".to_owned(), objects)])
-    );
     assert_eq!(
         replay.chain_head(),
         Some(chain::prev(FIXTURE.as_bytes()).as_str())
     );
+}
+
+#[test]
+fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
+    let replay = replayed(FIXTURE);
+    let objects: Vec<(u64, Value)> = (1..)
+        .zip(FIXTURE.lines())
+        .filter_map(|(number, line)| Some((number, serde_json::from_str::<Value>(line).ok()?)))
+        .filter(|(_, value)| value.is_object())
+        .collect();
+    assert!((objects.len() as u64) < replay.report.total);
+    assert_eq!(
+        replay.report.versions.keys().collect::<Vec<_>>(),
+        ["0", "1", "2"]
+    );
+    assert_eq!(
+        replay.report.versions.values().sum::<u64>(),
+        objects.len() as u64
+    );
+    let first_chained = objects
+        .iter()
+        .find(|(_, value)| value.get("v").is_some())
+        .map(|(number, _)| *number)
+        .expect("a chained line");
+    assert_eq!(replay.breaks, []);
+    assert!(
+        replay
+            .unreadable
+            .iter()
+            .all(|(number, _)| *number < first_chained),
+        "{:?}",
+        replay.unreadable
+    );
+}
+
+#[test]
+fn every_task_of_the_fixture_has_the_lifecycle_state_its_events_fold_to() {
+    let replay = replayed(FIXTURE);
+    let mut tasks: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for line in FIXTURE.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let event = wire_upcast(&value);
+        if let (Some(task), Some(_)) = (event["task"].as_str(), event["event"].as_str()) {
+            tasks.entry(task.to_owned()).or_default().push(event);
+        }
+    }
+    assert_eq!(replay.lifecycles.len(), tasks.len());
+    for (task, events) in &tasks {
+        assert_eq!(
+            replay.lifecycles.get(task),
+            Some(&TABLE.fold(events)),
+            "{task}"
+        );
+    }
 }
 
 #[test]
