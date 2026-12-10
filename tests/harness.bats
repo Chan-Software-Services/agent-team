@@ -275,7 +275,7 @@ door_discord_run_checkout() {
   entries=$(find "$CODE_CHECKOUT" | wc -l)
   ((repository <= 60)) || { echo "the copy's .git holds $repository entries: it is not packed" >&2; return 1; }
   ((entries <= 3000)) || { echo "one test's copy of the checkout adds $entries entries" >&2; return 1; }
-  assert_equal "$(git -C "$CODE_CHECKOUT" status --porcelain)" ""
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" status --porcelain)" ""
 }
 
 @test "a test's copy of the checkout goes when the test ends, after the file's own teardown, unless the run keeps its directories" {
