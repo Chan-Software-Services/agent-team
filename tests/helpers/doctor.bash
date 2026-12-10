@@ -481,7 +481,7 @@ release_fix() {
   repo=$(lock_of "$name" .release.repo)
   tag=$(lock_of "$name" .release.tag)
   sha=$(lock_of "$name" ".release.sha256[\"$platform\"]")
-  echo "f=\$(mktemp) && curl -fsSLo \"\$f\" https://github.com/$repo/releases/download/$tag/$name-${tag#"$name-"}-$platform.tar.gz && echo \"$sha  \$f\" | $check && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin $name && rm -f \"\$f\""
+  echo "f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/$repo/releases/download/$tag/$name-${tag#"$name-"}-$platform.tar.gz && echo \"$sha  \$f\" | $check && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin $name && rm -f \"\$f\""
 }
 
 # The fix of download tool <name> on <platform> (the lock's <os>-<arch> name): its archive of the

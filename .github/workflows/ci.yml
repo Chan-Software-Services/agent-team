@@ -29,8 +29,9 @@
 # A newer run cancels an older one of the same event and ref, a pull request's (its
 # refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
 # team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
-# itself retries a transient failure (curl --retry); the downloads by tools.lock's own commands, in
-# the toolkits job and the rust job, do not.
+# itself retries a transient failure (curl --retry), as does the command the rust job installs
+# comment-check by, tools.lock's for a release tool; the toolkits job's downloads, by tools.lock's
+# commands for download tools, do not.
 # Each job has a time limit (timeout-minutes), about twice its longest recent run, so a hang ends
 # long before GitHub's 6-hour default; each that runs tests/run bats has one above its file limit
 # (TESTS_FILE_MINUTES), so tests/run names a hung file before the job is stopped.

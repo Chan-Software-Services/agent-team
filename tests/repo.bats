@@ -3047,6 +3047,13 @@ ci_needed() {
     $'actions/cache/restore\ntests/playwright-deps\nactions/cache/save\nrun: tests/run toolkits'
 }
 
+# A narrower include, or an exclude, turns the comment checker off for the files left out with every
+# other check green, check --base never reading a config. Held to its exact text, so loosening it
+# shows as a changed test.
+@test "comment-check.toml has the comment checker read all of crates/ and leave nothing out" {
+  assert_equal "$(cat "$REPO_ROOT/comment-check.toml")" 'include = ["crates/"]'
+}
+
 # Hold that a Rust job, <block> of <workflow>, installs comment-check before tests/run rust by
 # tools.lock's own command for its runner, into the directory the lock names, which the step puts on
 # PATH, so the workflow holds no second copy of the pin:
@@ -3063,7 +3070,7 @@ installs_comment_check() {
   local install
   install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
     'include "tools"; release_install("comment-check"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
-  [[ $install == 'f=$(mktemp) && curl -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
+  [[ $install == 'f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
   if grep -nE 'comment-check-v[0-9]|comment-check.*[0-9a-f]{64}' "$file"; then echo "$file holds a second copy of the pin" >&2; return 1; fi
 }
 

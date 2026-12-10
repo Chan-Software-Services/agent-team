@@ -298,6 +298,9 @@ rust: cargo fmt --all --check"
   echo x >"$copy/bin/lib/lifecycle.json.bak"
   echo x >"$copy/tests/crate-rules.bats"
   echo x >"$copy/tests/rust-tree-rules.bats"
+  # The lock pins the comment checker. It stays valid JSON, since the library reads it.
+  rm -f "${copy:?}/bin/lib/tools.lock"
+  { cat "$REPO_ROOT/bin/lib/tools.lock" && echo; } >"$copy/bin/lib/tools.lock"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
   assert_equal "$output" ".github/workflows/ci.yml
 .github/workflows/rust-macos.yml
@@ -307,6 +310,7 @@ bin/lib/fence_rules.py
 bin/lib/ledger-contract.json
 bin/lib/lifecycle.json
 bin/lib/repo-moves.json
+bin/lib/tools.lock
 clippy.toml
 comment-check-baseline.json
 comment-check.toml

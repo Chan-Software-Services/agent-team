@@ -11,7 +11,8 @@
 # `from` picks "release", "fork" or "download", and the pin and the command come from that object.
 #   release  {repo, tag, sha256: {<os>-<arch>: hash}}: the archive
 #            <name>-<version>-<os>-<arch>.tar.gz of the GitHub release, its binary <name> at the
-#            archive's root, checked against the recorded SHA-256 before it is unpacked.
+#            archive's root, downloaded with a failure retried (curl --retry), and checked against
+#            the recorded SHA-256 before it is unpacked.
 #            <version> is the tag (v3.1.5) without any <name>- before it, as a repository that
 #            releases more than one thing tags (comment-check-v0.1.0); the pin is it without the v.
 #   fork     {repo, commit, version}: a build of that commit (make build, then bin/<name>); version
@@ -42,7 +43,7 @@ def release_source($os; $machine):
       "bin/lib/tools.lock records no \($p) archive of \($name) \($r.tag); see https://github.com/\($r.repo)/releases/tag/\($r.tag)"
     else
       (if $os == "macos" then "shasum -a 256 -c" else "sha256sum -c -" end) as $check
-      | "f=$(mktemp) && curl -fsSLo \"$f\" https://github.com/\($r.repo)/releases/download/\($r.tag)/\($archive)"
+      | "f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"$f\" https://github.com/\($r.repo)/releases/download/\($r.tag)/\($archive)"
         + " && echo \"\($r.sha256[$p])  $f\" | \($check)"
         + " && \(sudo_for($dir))mkdir -p \($dir) && \(sudo_for($dir))tar -xzf \"$f\" -C \($dir) \($name) && rm -f \"$f\""
     end;
