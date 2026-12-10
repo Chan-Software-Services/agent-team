@@ -80,6 +80,16 @@ SH
   head=$(git -C "${wt:?}" rev-parse HEAD)
 }
 
+# What --retire detaches ends with its test, a failed one too: `go` ends the sleep a test holds it
+# in, and the test waits for the rest.
+teardown() {
+  : >"$BATS_TEST_TMPDIR/go"
+  local pid
+  for pid in $(own_pids); do
+    [[ $(ps -o args= -p "$pid" || true) != *team-handoff-retire* ]] || gone_or_zombie "$pid" || return 1
+  done
+}
+
 # Log T1's launch of <role> in session <id> on home-pc, as team-worker does.
 launch() {
   jq -cn --arg role "$1" --arg session "$2" --arg wt "$HOME/slots/home/1" '{ts: (now | todate), task: "T1",
@@ -709,15 +719,13 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
 
   # The detached process's 3 s now lasts until the test makes `go` (2 minutes at most), so a
   # --retire that waited for that process would return only after its stop and rm.
-  local sleep_bin
-  sleep_bin=$(command -v sleep)
   cat >"$BATS_TEST_TMPDIR/stubs/sleep" <<EOF
 #!/usr/bin/env bash
-[[ \$* == 3 ]] || exec "$sleep_bin" "\$@"
+[[ \$* == 3 ]] || exec "$PAUSE_SLEEP" "\$@"
 : >"$BATS_TEST_TMPDIR/held"
 for ((i = 0; i < 1200; i++)); do
   [[ ! -e "$BATS_TEST_TMPDIR/go" ]] || exit 0
-  "$sleep_bin" 0.1
+  "$PAUSE_SLEEP" 0.1
 done
 EOF
   chmod +x "$BATS_TEST_TMPDIR/stubs/sleep"
