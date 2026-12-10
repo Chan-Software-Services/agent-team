@@ -214,7 +214,7 @@ pub fn parse_status(text: &str) -> ServiceStatus {
     ServiceStatus {
         active: true,
         main_pid: field("MainPID").parse().ok().filter(|pid| *pid != 0),
-        since: field("ActiveEnterTimestamp")
+        since: field("ExecMainStartTimestamp")
             .strip_prefix('@')
             .and_then(|seconds| seconds.parse().ok())
             .map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds)),
@@ -274,7 +274,7 @@ pub fn status(platform: &dyn Platform, unit: &str) -> Result<ServiceStatus, Erro
             "show",
             unit,
             "-p",
-            "LoadState,ActiveState,MainPID,ActiveEnterTimestamp,WatchdogUSec",
+            "LoadState,ActiveState,MainPID,ExecMainStartTimestamp,WatchdogUSec",
             "--timestamp=unix",
         ],
     )?;

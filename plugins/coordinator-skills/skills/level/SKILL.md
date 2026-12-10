@@ -38,7 +38,7 @@ You stay up at every level, outside the share.
 4. **Run.** `team-stow <tasks>`: it stops the tasks' sessions and stacks, checkpoints, pushes their branches and logs one `stowed` per task, with cause level.
    A worker that had not answered is stopped as it stands; the checkpoint keeps its uncommitted work.
    Exit 1 names each task it refused (a diverged branch, a session that would not stop), each logged `stow-failed`: fix what it names, then run it again, which stows only what is left.
-   Exit 75: GitHub is unreachable or another `team-stow` runs; run it again once that clears.
+   Exit 75: the lease is unconfirmed (GitHub unreachable, no `teamd` serving) or another `team-stow` runs; run it again once that clears.
 5. **Post.** In each task's thread: stowed for the level, and who did not answer STOW.
 
 ## Relaunching a task

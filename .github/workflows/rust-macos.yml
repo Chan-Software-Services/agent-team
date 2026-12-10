@@ -1,17 +1,22 @@
-# The Rust check on macOS: one GitHub-hosted macos-15 job that no merge waits on, so a failure only
-# macOS shows is seen on the pull request without ever holding it or the merge queue. It is required
-# by nothing, bin/lib/advisory-checks names it, which team-ci-wait, team-merge and team-catch-up
-# pass over, and it never runs on a merge queue's trial commit. It runs on every pull request to dev
-# and to main, where it checks only a change that reaches a Rust path since the base (tests/run rust
-# --changed) and passes at once on any other, and by hand (workflow_dispatch) on the whole
-# workspace. A red one is a finding fixed in a task of its own: team-ci-wait's passing or pending
-# end and team-next's merge line name it, and gh run list --workflow rust-macos.yml lists its runs.
-# A run whose job no macOS runner takes reads red too, which rust-macos-rerun.yml's header
-# explains, and which it reruns once.
-# It installs what the check needs: Homebrew's Bash 5 and GNU tools, which every team script runs
-# on there (bin/lib/platform.sh), cargo-nextest and cargo-deny at tools.lock's macOS pins and the
-# comment checker by the lock's own command, each archive checked by its SHA-256, and the toolchain
-# rust-toolchain.toml pins.
+# The Rust check on macOS, which no merge waits on, so a failure only macOS shows is seen on the
+# pull request without ever holding it or the merge queue. It is required by nothing, and
+# bin/lib/advisory-checks names its two jobs, which team-ci-wait, team-merge and team-catch-up pass
+# over.
+# It always reports, so that rust-macos can be made required by a settings change alone: it runs on
+# every pull request to dev and to main and on every merge queue's trial commit, where it checks only
+# a change that reaches a Rust path since the base (tests/run rust --changed), and by hand
+# (workflow_dispatch), where it checks the whole workspace.
+# rust-paths, on Linux, asks whether the change reaches one. rust-macos then does the check on a
+# GitHub-hosted macos-15 runner, and for a change that reaches none says so from an ubuntu-24.04 one
+# and passes. Only rust-macos is ever to be required, never rust-paths.
+# A red one is a finding fixed in a task of its own: team-ci-wait's passing or pending end and
+# team-next's merge line name it, and gh run list --workflow rust-macos.yml lists its runs.
+# A run whose rust-macos no runner takes ends with that job cancelled, which
+# rust-macos-rerun.yml's header explains, and which it reruns once.
+# On a Mac it installs what the check needs: Homebrew's Bash 5 and GNU tools, which every team
+# script runs on there (bin/lib/platform.sh), cargo-nextest and cargo-deny at tools.lock's macOS
+# pins and the comment checker by the lock's own command, each archive checked by its SHA-256, and
+# the toolchain rust-toolchain.toml pins.
 # It sets AGENT_TEAM_LIVE_LAUNCHD=1, so team-platform-macos runs its live cases, the contract
 # suite's and one that kills its job's process and waits for launchd to start it again, each of which
 # installs a job of a name unique to the run in the runner's launchd GUI domain and removes it.
@@ -20,6 +25,8 @@ name: Rust on macOS
 on:
   pull_request:
     branches: [dev, main]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -31,10 +38,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
+  rust-paths:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      reached: ${{ steps.paths.outputs.reached }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The base as ci.yml's rust job takes it: the pull request's, else the trial commit's.
+      - name: Ask whether the change reaches a Rust path
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          reached=yes
+          if [[ $EVENT != workflow_dispatch ]]; then
+            paths=$(tests/run rust --changed "${BASE_SHA:-$QUEUE_BASE_SHA}" --list)
+            [[ -n $paths ]] || reached=no
+          fi
+          echo "reached=$reached" >>"$GITHUB_OUTPUT"
+
+  # Skipped only by a cancel, since GitHub counts a skipped required check as a pass. Linux takes it
+  # only on an answer of exactly no, so a rust-paths that failed or answered nothing sends the work to
+  # a Mac, where tests/run rust --changed asks the same question again.
   rust-macos:
-    runs-on: macos-15
+    needs: rust-paths
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.rust-paths.outputs.reached == 'no' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 15
     env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
@@ -44,15 +83,22 @@ jobs:
       CARGO_DENY_VERSION: 0.20.2
       CARGO_DENY_SHA256: fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3
     steps:
+      - name: Say there is nothing to check
+        if: needs.rust-paths.outputs.reached == 'no'
+        run: |
+          echo "no Rust path changed since ${BASE_SHA:-$QUEUE_BASE_SHA}: nothing to check on macOS"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.rust-paths.outputs.reached != 'no'
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Install the tools the team's scripts run on
+        if: needs.rust-paths.outputs.reached != 'no'
         run: brew install bash coreutils findutils gnu-sed grep flock jq
       # Each archive and tool outside the checkout, so tests/run rust --changed sees none of them
       # among the working tree's changes.
       - name: Install cargo-nextest ${{ env.CARGO_NEXTEST_VERSION }}
+        if: needs.rust-paths.outputs.reached != 'no'
         run: |
           mkdir -p "$RUNNER_TEMP/rust-bin"
           archive=$RUNNER_TEMP/cargo-nextest-$CARGO_NEXTEST_VERSION-universal-apple-darwin.tar.gz
@@ -60,6 +106,7 @@ jobs:
           echo "$CARGO_NEXTEST_SHA256  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP/rust-bin" cargo-nextest
       - name: Install cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        if: needs.rust-paths.outputs.reached != 'no'
         run: |
           mkdir -p "$RUNNER_TEMP/rust-bin"
           archive=$RUNNER_TEMP/cargo-deny-$CARGO_DENY_VERSION-aarch64-apple-darwin.tar.gz
@@ -68,20 +115,20 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/rust-bin" --strip-components=1 "cargo-deny-$CARGO_DENY_VERSION-aarch64-apple-darwin/cargo-deny"
           echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"
       - name: Install the pinned comment checker
+        if: needs.rust-paths.outputs.reached != 'no'
         run: |
           fix=$(jq -L bin/lib -r --arg os macos --arg machine arm64 'include "tools"; release_install("comment-check"; $os; $machine)' bin/lib/tools.lock)
           [[ -n $fix ]]
           bash -c "$fix"
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
       - name: Install the pinned Rust toolchain
+        if: needs.rust-paths.outputs.reached != 'no'
         run: |
           rustup toolchain install
           cargo --version
       - name: Check what the change reaches
-        if: github.event_name != 'workflow_dispatch'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: tests/run rust --changed "$BASE_SHA"
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
+        run: tests/run rust --changed "${BASE_SHA:-$QUEUE_BASE_SHA}"
       - name: Check the whole workspace
-        if: github.event_name == 'workflow_dispatch'
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name == 'workflow_dispatch'
         run: tests/run rust

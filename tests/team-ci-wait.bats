@@ -2715,7 +2715,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
 }
 
 # The team's own project (agent-team by name), the only one whose checks that
-# bin/lib/advisory-checks names hold nothing: own_team_project
+# bin/lib/advisory-checks names, rust-macos among them, hold nothing: own_team_project
 own_team_project() {
   sed -i 's/^\[proj/[agent-team/' "$TEAM_HOME/projects.toml"
 }
