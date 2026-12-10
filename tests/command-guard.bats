@@ -1245,7 +1245,8 @@ decode_unplain() {
   local lib="$BATS_TEST_TMPDIR/lib"
   mkdir "$lib"
   cp "$REPO_ROOT/bin/lib/command_rules.py" "$REPO_ROOT/bin/lib/command_text.py" "$REPO_ROOT/bin/lib/outbound.py" \
-    "$REPO_ROOT/bin/lib/kill_rules.py" "$REPO_ROOT/bin/lib/delete_rules.py" "$REPO_ROOT/bin/lib/broker_rules.py" "$lib/"
+    "$REPO_ROOT/bin/lib/kill_rules.py" "$REPO_ROOT/bin/lib/delete_rules.py" "$REPO_ROOT/bin/lib/broker_rules.py" \
+    "$REPO_ROOT/bin/lib/fence_rules.py" "$lib/"
   table() {
     run --separate-stderr python3 -I "$lib/command_rules.py" <<<"$(jq -cn --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')"
   }

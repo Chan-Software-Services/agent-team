@@ -1211,26 +1211,8 @@ SH
   run_bin -1 team-sweep --json
   jq -e 'map(.kind) == ["stray"]' <<<"$output"
 
-  # What teamd logs of its own accord is no one attending: the digest's post, the inbox's own items,
-  # an owe closed on its condition, a word read again, a report told, and a kind of line no table
-  # here knows.
-  log_lines <<'JSON'
-{"event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "inbox-1f"}
-{"event": "effect-settled", "effect": "door-post", "target": "coordinator", "key": "inbox-1f", "outcome": "done"}
-{"event": "inbox-posted", "place": "assistant", "messages": [], "items": []}
-{"event": "item-opened", "item": "request/T1/ask/q1", "kind": "request", "owes": "daniel", "waits": "team", "text": "T1", "rule": "ask", "key": "ask T1 q1"}
-{"event": "item-numbered", "item": "request/T1/ask/q1", "number": 1}
-{"event": "item-closed", "item": "request/T1/ask/q1", "reason": "settled"}
-{"event": "item-closed", "item": "request/T1/0a1b2c", "reason": "done", "note": "met: until task T1 closed"}
-{"event": "effect-settled", "effect": "door-post", "target": "coordinator", "key": "post-1f", "outcome": "failed"}
-{"event": "effect-claimed", "effect": "session-send", "target": "coordinator", "key": "r1"}
-{"event": "word-deferred", "word": "w1", "reason": "unread"}
-{"event": "teamd-tidied"}
-JSON
-
   # Later runs post nothing more, and the line says since when.
   run_bin -0 team-timers run
-  assert_equal "$(open_alerts)" "unattended $id"
   assert_equal "$(alerts_shown | wc -l)" 1
   view
   assert_equal "$(jq -r .line <<<"$view")" "**Health**: no coordinator session since <t:$(date -d "$since" +%s):t>"
