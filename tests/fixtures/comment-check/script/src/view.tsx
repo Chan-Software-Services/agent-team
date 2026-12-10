@@ -1,4 +1,7 @@
 // The view.
+/**
+ * Shows each item.
+ */
 export function View({ items }: { items: string[] }) {
   return (
     <ul>

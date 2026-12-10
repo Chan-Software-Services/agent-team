@@ -14,16 +14,13 @@ pub(crate) struct Language {
     pub(crate) allowlist: &'static [Entry],
 }
 
-const SCRIPT_COMMENTS: &[&str] = &["comment"];
-const SCRIPT_ALLOWLIST: &[Entry] = &[Entry::LicenseHeader, Entry::ScriptDirective];
-
 const LANGUAGES: &[Language] = &[
     Language {
         name: "rust",
         extensions: &["rs"],
         grammar: || tree_sitter_rust::LANGUAGE.into(),
         comment_nodes: &["line_comment", "block_comment"],
-        is_docstring: |_| false,
+        is_docstring: no_docstrings,
         allowlist: &[Entry::LicenseHeader],
     },
     Language {
@@ -39,31 +36,31 @@ const LANGUAGES: &[Language] = &[
             Entry::PythonDirective,
         ],
     },
-    Language {
-        name: "typescript",
-        extensions: &["ts", "mts", "cts"],
-        grammar: || tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-        comment_nodes: SCRIPT_COMMENTS,
-        is_docstring: |_| false,
-        allowlist: SCRIPT_ALLOWLIST,
-    },
-    Language {
-        name: "tsx",
-        extensions: &["tsx"],
-        grammar: || tree_sitter_typescript::LANGUAGE_TSX.into(),
-        comment_nodes: SCRIPT_COMMENTS,
-        is_docstring: |_| false,
-        allowlist: SCRIPT_ALLOWLIST,
-    },
-    Language {
-        name: "javascript",
-        extensions: &["js", "mjs", "cjs", "jsx"],
-        grammar: || tree_sitter_javascript::LANGUAGE.into(),
-        comment_nodes: SCRIPT_COMMENTS,
-        is_docstring: |_| false,
-        allowlist: SCRIPT_ALLOWLIST,
-    },
+    script("typescript", &["ts", "mts", "cts"], || {
+        tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
+    }),
+    script("tsx", &["tsx"], || {
+        tree_sitter_typescript::LANGUAGE_TSX.into()
+    }),
+    script("javascript", &["js", "mjs", "cjs", "jsx"], || {
+        tree_sitter_javascript::LANGUAGE.into()
+    }),
 ];
+
+const fn script(
+    name: &'static str,
+    extensions: &'static [&'static str],
+    grammar: fn() -> tree_sitter::Language,
+) -> Language {
+    Language {
+        name,
+        extensions,
+        grammar,
+        comment_nodes: &["comment"],
+        is_docstring: no_docstrings,
+        allowlist: &[Entry::LicenseHeader, Entry::ScriptDirective],
+    }
+}
 
 impl Language {
     pub(crate) fn for_path(path: &str) -> Option<&'static Language> {
@@ -80,6 +77,10 @@ impl Language {
             (self.is_docstring)(node).then_some(Kind::Docstring)
         }
     }
+}
+
+fn no_docstrings(_: Node<'_>) -> bool {
+    false
 }
 
 fn is_python_docstring(statement: Node<'_>) -> bool {

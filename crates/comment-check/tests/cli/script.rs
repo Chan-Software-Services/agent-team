@@ -18,7 +18,7 @@ fn script_line_block_and_jsdoc_comments_are_counted_by_the_lines_they_span() {
             "src/module.mts: 1 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/module.mts)",
             "src/plain.js: 5 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/plain.js)",
             "src/view.jsx: 1 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/view.jsx)",
-            "src/view.tsx: 3 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/view.tsx)",
+            "src/view.tsx: 6 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/view.tsx)",
         ])
     );
 }
