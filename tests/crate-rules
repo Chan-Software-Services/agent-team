@@ -7,7 +7,7 @@
 # it. The ports are team-platform, team-vcs, team-harness, team-clock, team-stacks, team-provider
 # and team-fetch.
 #   member                               may depend on
-#   team-model                           no member
+#   team-model, comment-check            no member
 #   team-api, team-guard                 team-model
 #   team-harness                         team-model, team-platform
 #   a port                               team-model
@@ -54,7 +54,7 @@ broken=$(jq -r '
   def ports: ["team-platform", "team-vcs", "team-harness", "team-clock", "team-stacks", "team-provider", "team-fetch"];
   def model_and_ports: ["team-model"] + ports;
   def rows: [
-    {member: "team-model", may: [], allowed: "no member"},
+    {member: "team-model|comment-check", may: [], allowed: "no member"},
     {member: "team-api|team-guard", may: ["team-model"], allowed: "team-model alone"},
     {member: "team-harness", may: ["team-model", "team-platform"], allowed: "team-model and team-platform alone"},
     {member: (ports | join("|")), who: "a port", may: ["team-model"], allowed: "team-model alone"},

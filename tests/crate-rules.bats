@@ -78,6 +78,11 @@ named() {
   named no-row.json "team-extra: no row of the crate rules names it (docs/rust-core.md, Crates and their rules)"
 }
 
+@test "comment-check depending on a member is named" {
+  run -1 --separate-stderr "$REPO_ROOT/tests/crate-rules" "$fixtures/comment-check.json"
+  assert_equal "$output" "comment-check depends on team-model: comment-check depends on no member"
+}
+
 @test "with no file it reads cargo metadata, offline, locked and without dependencies, in the checkout's root" {
   stub_command cargo
   stub_script cargo <<SH
