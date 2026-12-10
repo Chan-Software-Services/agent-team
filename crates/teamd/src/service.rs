@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 use team_clock::Timestamp;
@@ -35,12 +35,6 @@ impl Unit {
             Unit::DoorDiscord => "door-discord",
         }
     }
-}
-
-#[must_use]
-pub fn code_dir() -> PathBuf {
-    let built = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    built.canonicalize().unwrap_or_else(|_| built.to_path_buf())
 }
 
 fn text(path: &Path) -> Result<String, Error> {

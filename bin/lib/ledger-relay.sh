@@ -83,6 +83,10 @@ LEDGER_RELAY_REFUSED=0
 # header says: ledger_relay_run <dir> <task>
 ledger_relay_run() {
   local dir=$1 task=$2 spool=$1/ledger-relay.jsonl taken file fd
+  # Each line asks for teamd with a wait of its own, so the run's waits on a build of it end
+  # together, 20 s from here, inside the hook's 30 (_teamd_await_lock).
+  # shellcheck disable=SC2034 # read by bin/lib/teamd.sh
+  local teamd_wait_ends=$((SECONDS + ${TEAM_RELAY_BUILD_WAIT:-20}))
   LEDGER_RELAY_REFUSED=0
   # Only a directory of this user's, never through a link, holds a spool the hook reads.
   [[ -d $dir && ! -L $dir && -O $dir ]] || return 0
