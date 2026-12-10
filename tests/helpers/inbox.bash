@@ -73,7 +73,7 @@ alerts_shown() {
 }
 
 # #coordinator's guild kept in inbox.json, which team inbox --post and bin/lib/inbox-rules read for
-# their links, so they call Discord for nothing.
+# their links.
 inbox_guild_kept() {
   mkdir -p "$HOME/.local/state/agent-team"
   jq -n --arg guild "$INBOX_GUILD" '{channel: "1562486564871995482", guild: $guild}' \

@@ -26,8 +26,8 @@ The classes:
   team_write: team-merge, team-land, team-catch-up, team-open or team-close.
   assistant_write: team-assistant or team-current.
   post: team with post or ask as its first word, or with inbox as its first word in any spelling
-    but the plain reads (inbox_reads): no other word, --json, --lines, --item and a number, or
-    --help or -h, each written out, and not run by xargs or parallel, which may add words.
+    but --help or -h, or the plain reads (inbox_reads): no other word, --json, --lines, or --item
+    and a number, each written out, and not run by xargs or parallel, which may add words.
   answer: team with answer as its first word.
   wait: team-thread with wait as its first word.
   archive: team-thread with archive as its first word, or team with conversation and archive as its

@@ -26,8 +26,7 @@ LEDGER
   echo 0 >"$DISCORD_DIR/poll"
   stub_discord
   declare -f say >"$DISCORD_DIR/say.bash"
-  # #coordinator's guild, as inbox.json keeps it, so the inbox's rules, which teamd runs on the
-  # interview's appends, call Discord for nothing.
+  # #coordinator's guild, as inbox.json keeps it, which the inbox's rules read for an ask's link.
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"channel":"1562486564871995482","guild":"1560000000000000000"}' >"$HOME/.local/state/agent-team/inbox.json"
   stub_command sleep uname

@@ -9,8 +9,8 @@
 # judge and team uptime run in a test that called discord_stub, it starts the test's door too
 # (tests/helpers/door-for-tests). team ask, team answer, team word, team inbox --post, team notice
 # judge and team uptime run run with the test's PATH, stubs and all, as the scripts they replaced
-# did, since the client runs bin/lib/ledger-push after an append, which a test stubs as it stubbed
-# it then. A help request starts nothing. A test of one with no service runs TEAM_CLI_FOR_TESTS
+# did, since the client runs bin/lib/ledger-push after an append teamd answers with push, which a
+# test stubs as it stubbed it then. A help request starts nothing. A test of one with no service runs TEAM_CLI_FOR_TESTS
 # itself.
 # team-for-tests <team arguments>
 set -euo pipefail

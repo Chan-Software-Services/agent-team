@@ -53,8 +53,8 @@ def health_retired_steps: ["inbox", "uptime"];
 # worker, by a command of theirs or a report. Named here one by one, so a kind teamd or the
 # heartbeat logs of its own accord, one added later included, counts for nothing until it is put
 # here. Left out: denied, the hooks'; the retired kinds, which nothing logs; item-numbered,
-# item-surfaced, item-reminded, item-expired, inbox-posted and the words' re-checks, teamd's; and
-# the kinds health_attending_mixed takes apart.
+# item-surfaced, item-reminded, item-expired, inbox-posted, effect-settled and the words'
+# re-checks, teamd's; and the kinds health_attending_mixed takes apart.
 def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
   "closed", "merged", "queued", "dequeued", "trial-unmarked", "trial-marked", "history-rewritten",

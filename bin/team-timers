@@ -150,8 +150,8 @@
 #                     failed step.
 #              ledger  On the holder, after the checkpoint step: one pass over ledger.jsonl that
 #                     counts its lines that are not JSON objects, by line number, and reads the
-#                     time of its last event that is not a denied or a notice's own line (teamd's
-#                     lines of a notice/ item), for the health record; a line no reader can
+#                     time of the last line someone attending logged (bin/lib/health.jq's
+#                     health_attending), for the health record; a line no reader can
 #                     parse fails the step ("ledger: failed: 2 lines are not JSON objects: line
 #                     3, 7").
 #              current  On the holder, after the ledger step: team-current reconcile, which closes
@@ -195,8 +195,7 @@
 #                     session as the sweep watch keys it, is kept in the health record with the time
 #                     of the first look that saw it and dropped once a look does not hold it, so one
 #                     that clears and comes back is dated from its return; one seen at every look
-#                     for 60 minutes with nothing but denied events and notices' own lines logged
-#                     since is the unattended
+#                     for 60 minutes with no line of someone attending logged since is the unattended
 #                     problem. A sweep that cannot run (no JSON list on stdout, or timed out) is the
 #                     step failing ("coordinator: failed: cannot run the sweep (team-sweep --json):
 #                     <its last line on stderr>"), the findings kept but no longer aged: after a run
@@ -453,7 +452,7 @@
 # the last good run; the lease's last renewal; the last good checkpoint; each step failing now,
 # since when, for how many runs in a row and its latest reason, counted once a run, a step that did
 # not run keeping its entry; the ledger step's count of lines that are not JSON objects, by line
-# number, with the time of its last event that is not a denied or a notice's own line; whether
+# number, with the time of the last line someone attending logged; whether
 # the coordinator step last saw a session named coordinator, and one named assistant, and since
 # which run each has not; the sweep findings it last saw, each with the time of the first look
 # that saw it, and the time of the run's look, none when the run made none), heartbeat.log
