@@ -126,6 +126,27 @@ Its `salvage records` line does the same for the team home itself, as "A crash" 
 - The first probe that answers renews the lease, clears the flag and posts "GitHub back"; the coordinator sends `T<n> RESUME`.
   If another machine took the lease meanwhile, the renew fences this one instead.
 
+## The weeks on the MacBook
+
+From 2026-12-18 Daniel is away from the home PC, and the MacBook, `laptop` in the lease and the ledger, holds the team for weeks.
+
+The team stops while the Mac sleeps:
+
+- A closed lid or a flat battery sleeps it, and so does sitting idle while the heartbeat is off, since the heartbeat's `caffeinate -i` stops idle sleep and nothing else.
+  So it stays on power with its lid open while it holds the team, and the doctor's `power` line there warns while it runs on battery.
+- Nothing runs until it wakes: no session works, and there is no heartbeat, checkpoint, lease renewal or post.
+- From elsewhere it shows as silence: the coordinator answers nothing on Discord, and the lease is not renewed, so after 60 minutes it reads as stale ("The lease").
+- Nothing says on wake that it slept.
+  What is left is a gap in the lease's history (`git log origin/lease`), which gets a renewal about every 15 minutes while the Mac is awake, online and running its heartbeat.
+- Just after a wake the `team guard fence` hook may refuse every call the lease decides, until `teamd`'s lease watch has read origin's lease again ("Fencing").
+
+These steps need Daniel's hands; the first three are on the MacBook before the drills (`sops/drills.md`, "The second machine"), and a coordinator can do none of them from the home PC:
+
+1. Daniel brings the MacBook up to date as `sops/machine-setup.md`, "A host that held the team before", says, on a `dev` that has the changes made for these weeks.
+2. With the team still on the home PC, Daniel runs `target/release/teamd service ensure` twice in the MacBook's code checkout: the first may restart `teamd`, and the second must say it is running and current.
+3. Daniel stops `teamd` there (`target/release/teamd service stop`), then runs `team-resume`: it must start `teamd` again and not say "GitHub unreachable".
+4. On the day of the move, if Daniel wants a red `rust-macos` to block a merge, they add it to `dev`'s required checks, a GitHub setting that needs no Mac.
+
 ## Moving the team: handoff, then resume
 
 1. At the machine taking the team, Daniel starts `team-resume --wait` (or tells the setup session to run it) before anything else.

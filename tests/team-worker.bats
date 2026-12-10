@@ -1918,8 +1918,7 @@ logged_choices() {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr team-worker T7 planner "$wt1" -- go
   assert_equal "$output" ""
-  assert_contains "$stderr" "GitHub is unreachable"
-  assert_contains "$stderr" "team-worker: GitHub unreachable; a worker never starts offline"
+  grep -q '^team-worker: GitHub is unreachable (.*; a worker never starts while the lease is unconfirmed$' <<<"$stderr"
   assert_equal "$(stub_calls claude)" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
 }

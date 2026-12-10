@@ -15,7 +15,8 @@
 # One line per step and task; each step is idempotent, so a run interrupted anywhere, run again,
 # finishes the stow. In order:
 #   lease       This machine holds the lease, confirmed against origin (team lease check), or
-#               exit 1 (75 when GitHub is unreachable) with nothing changed.
+#               exit 1 (75 when the lease is unconfirmed: GitHub unreachable, no teamd serving)
+#               with nothing changed.
 #   branches    Each task's branches checked against origin's, as step 4 does, before any of its
 #               sessions stops: a branch that has diverged from origin's, or is neither here nor
 #               there, refuses its task, naming it. A ticket worktree's branch is never read on
@@ -39,8 +40,9 @@
 #               committed and pushed. None when every task left was stowed already and no
 #               session was stopped, so a run again changes nothing.
 #               One that fails stops the run, exit 1, with each of its failure lines on stderr
-#               as "team-stow: checkpoint: <line>"; one that answers 75 (GitHub unreachable, or
-#               another checkpoint still running) stops it with that line, exit 75.
+#               as "team-stow: checkpoint: <line>"; one that answers 75, as the lease is
+#               unconfirmed (GitHub unreachable, no teamd serving) or another checkpoint is still
+#               running, stops it with that line, exit 75.
 #   branches    Each task's branches pushed to their project's origin when strictly ahead of
 #               origin's (a plain push), checked again first; one that cannot be pushed refuses
 #               its task. Each ticket worktree, whose branch the stow neither pushes nor
@@ -82,7 +84,8 @@
 # In ~/.local/state/agent-team/: stow.lock, one team-stow at a time; stow.json, the sessions a run
 # stopped for each task it has not stowed yet, kept for its stowed while the lease's epoch holds.
 # Exit 0 done, 1 a task refused or a stack would not stop (the others still stowed), or a step
-# failed, 2 usage error, 75 GitHub unreachable or another team-stow running.
+# failed, 2 usage error, 75 the lease is unconfirmed (GitHub unreachable, no teamd serving) or
+# another team-stow running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail
@@ -235,7 +238,7 @@ if [[ -n $json ]]; then exec {json_fd}>&1 1>&2; fi
 rc=0
 team team lease check >/dev/null 2>"$err" || rc=$?
 if ((rc == 75)); then
-  echo "team-stow: GitHub unreachable; no stow while offline ($(first_error))" >&2
+  echo "team-stow: $(lease_reason check "$(<"$err")"); no stow while the lease is unconfirmed" >&2
   exit 75
 elif ((rc)); then
   die "$(first_error); nothing was stowed"

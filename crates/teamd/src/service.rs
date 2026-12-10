@@ -329,7 +329,7 @@ impl UnitReport {
             None if self.current => "current: yes".to_owned(),
             None if !self.installed => "current: no".to_owned(),
             None if !self.unit_current => {
-                "current: no, its unit is not this checkout's (teamd service ensure rewrites it)"
+                "current: no, its unit is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
                     .to_owned()
             }
             None => "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"
