@@ -59,6 +59,8 @@ Two repositories hold the team, each checked out on every machine:
   Stale (not renewed for 60 minutes, or renewed more than 60 seconds ahead of this machine's clock) changes that message and makes the refusal final (exit 1) where a fresh one is to retry (exit 75): taking it still needs `take --steal` and the holder's name typed on a terminal, which the coordinator's deny rules and the workers' `command-guard` keep every team session from doing.
   `team-resume --wait` stops on a lease not renewed for 60 minutes, naming that steal; on one renewed ahead it says by how many minutes, asks that both clocks be checked, names no steal and goes on waiting.
 - `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team lease check` confirms against origin that this machine holds it; offline, they refuse too.
+- `teamd` refuses a worker's `team lease take`, `renew`, `release` and `anchor`, with `--steal` or `--accept-ledger` too: it looks up which launch the calling process runs under in `claude agents --json`, so while that list cannot be read it refuses every one of them (exit 75) and the heartbeat's renewal tries again in 5 minutes.
+  `team lease status` and `team lease check` look nobody up and answer any session.
 - Team sessions run with `isolatePeerMachines`, so a message to a session on another machine asks first.
 
 ## The heartbeat

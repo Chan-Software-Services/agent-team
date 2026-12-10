@@ -739,9 +739,7 @@ TOML
   assert_equal "$stderr" "team-resume: home-pc holds the lease, but has not renewed it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
   assert_equal "$(lease_json | jq -r .holder)" home-pc
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .stolen_from]')" '["laptop",2,"home-pc"]'
   assert_equal "$(jq -r .stolen_from "$report")" home-pc
@@ -772,9 +770,8 @@ TOML
   git -C "${wt:?}" commit -q -m "feat: c"
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty lt=$laptop/home/slots/home/1
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  local lt=$laptop/home/slots/home/1
+  resume_by_stealing
   report=$(reported)
   assert_equal "$stderr" ""
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .stolen_from]')" '["laptop",2,"home-pc"]'
@@ -819,9 +816,8 @@ TOML
   run -1 git -C "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse -q --verify refs/heads/feat/T1-work
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty lt=$laptop/home/slots/home/1
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  local lt=$laptop/home/slots/home/1
+  resume_by_stealing
   report=$(reported)
   assert_equal "$stderr" ""
   assert_contains "$output" "T1 home: feat/T1-work is not on origin; it is taken from wip/home/T1, at ${head:0:7}"
@@ -857,9 +853,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" push -q origin dev
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_contains "$output" "T1 home: wip/home/T1 not applied: the team home's origin has no wip/home/T1: no checkpoint saved this task's work"
   assert_contains "$output" "T1: crashed on home-pc, with no handoff since its last launch; no checkpoint of it was found, to relaunch: builder, reviewer"
@@ -899,9 +893,7 @@ as_topic() {
   git -C "${TEAM_HOME:?}" push -q origin dev
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_contains "$output" "T1: crashed on home-pc, with no handoff since its last launch; no checkpoint of it was found, to relaunch: topic"
   assert_equal "$(jq -c '.tasks[0].crashed.roles' "$report")" '["topic"]'
@@ -926,9 +918,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" push -q origin dev
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_contains "$output" "T1: crashed on home-pc, with no handoff since its last launch; no checkpoint of it was found, to relaunch: no role"
   assert_equal "$(jq -c '.tasks[0].crashed.roles' "$report")" '[]'

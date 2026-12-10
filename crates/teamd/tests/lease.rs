@@ -49,6 +49,7 @@ fn unserved(what: &str) -> Error {
 const MACHINE: &str = "home-pc";
 const NOW: &str = "2026-12-01T00:00:00Z";
 const FRESH: &str = "2026-11-30T23:50:00Z";
+const CALLER: u32 = 4_100_001;
 const UID: u32 = 4242;
 const LEDGER_ONE: &str = "{\"n\":1}\n";
 const LEDGER_TWO: &str = "{\"n\":1}\n{\"n\":2}\n";
@@ -128,8 +129,9 @@ impl Teamd {
         platform.set_peer(Some(Peer {
             uid: UID,
             gid: UID,
-            pid: None,
+            pid: Some(CALLER),
         }));
+        platform.set_parent(CALLER, 1);
         let config = platform.config_dir();
         fs::create_dir_all(&config).expect("the config directory");
         fs::write(config.join("machine"), format!("{MACHINE}\n")).expect("the machine is named");
@@ -833,6 +835,28 @@ fn a_release_releases_the_lease_and_one_with_a_commit_anchors_it_there() {
         anchoring.on_origin().anchor,
         Some(Anchor::of(LEDGER_THREE.as_bytes()))
     );
+}
+
+#[test]
+fn a_lease_write_by_a_caller_the_socket_names_no_process_of_is_refused_and_moves_nothing() {
+    let teamd = Teamd::start();
+    let tip = teamd.mine(&held(MACHINE, 4, FRESH));
+    teamd.platform.set_peer(Some(Peer {
+        uid: UID,
+        gid: UID,
+        pid: None,
+    }));
+    let client = teamd.client();
+    let error = client.lease_renew().expect_err("a renew by who knows whom");
+    assert_eq!(refused(&error), (Class::Refused, "post_refused"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("teamd cannot tell who calls: the socket names no process"),
+        "{error}"
+    );
+    client.lease_status().expect("a status resolves nobody");
+    assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
 }
 
 #[test]

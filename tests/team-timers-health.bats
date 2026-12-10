@@ -1314,11 +1314,13 @@ SH
   run_bin -0 team-timers run
   local seen
   seen=$(jq -c .coordinator "$record")
-  : >"$STUB_CALLS/claude.log"
   run -0 "$REPO_ROOT/bin/team" lease release
+  : >"$STUB_CALLS/claude.log"
   run_bin -0 team-timers run
+  assert_equal "$(stub_calls claude)" ""
   stub_sleep
   run -0 "$REPO_ROOT/bin/team" lease take
+  : >"$STUB_CALLS/claude.log"
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 team-timers run
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"

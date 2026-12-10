@@ -543,6 +543,7 @@ EOF
   make_machine laptop
   steal_lease laptop home-pc
   forget_launchctl
+  : >"$STUB_CALLS/claude.log"
   TEAM_HEARTBEAT_JOB=agent-team.heartbeat run_bin -0 team-timers run
   [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat removed, and unloads itself when its run in progress ends; team lease take clears the fence"$ ]]
   assert_equal "$output" "$(tail -n 1 "$log")"
@@ -1986,9 +1987,12 @@ GitHub back at $(clock "$back") (unreachable from $(clock "$since")); no worker 
   local since
   since=$(jq -r .since "$HOME/.local/state/agent-team/offline")
 
-  # The back step's read of the session list, the run's first, never answers; later ones do.
+  # The run's first read of the session list is teamd's, which tells who renews the lease, and
+  # answers; the second, the back step's, never does; later ones do.
   stub_script claude <<SH
-if [[ ! -e '$BATS_TEST_TMPDIR/hung' ]]; then
+if [[ ! -e '$BATS_TEST_TMPDIR/renewed' ]]; then
+  touch '$BATS_TEST_TMPDIR/renewed'
+elif [[ ! -e '$BATS_TEST_TMPDIR/hung' ]]; then
   touch '$BATS_TEST_TMPDIR/hung'
   command -p sleep 3000 &
   echo "\$!" >'$BATS_TEST_TMPDIR/hung.pid'
@@ -1997,7 +2001,7 @@ fi
 echo '$COORDINATOR'
 SH
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  # The first read sleeps 3,000 s, past any test limit: a read not stopped holds the run, so the proof is
+  # That read sleeps 3,000 s, past any test limit: a read not stopped holds the run, so the proof is
   # the sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_FINISHED_CALL_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   [[ -s $BATS_TEST_TMPDIR/hung.pid ]]
@@ -2217,6 +2221,7 @@ EOF
   steal_lease laptop home-pc
   local tip
   tip=$(lease_tip)
+  : >"$STUB_CALLS/claude.log"
 
   run_bin -0 team-timers run
   [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540), T12-reviewer (a3586a81); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team lease take clears the fence"$ ]]
@@ -2242,6 +2247,7 @@ EOF
   make_machine laptop
   run -0 "$REPO_ROOT/bin/team" lease release
   on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
+  : >"$STUB_CALLS/claude.log"
   run_bin -0 team-timers run
   assert_contains "$output" "lease: laptop holds the lease (epoch 2); nothing to do"
   [[ ! -e $HOME/.local/state/agent-team/fenced ]]
@@ -2631,6 +2637,7 @@ EOF
   local file=$HOME/.config/agent-team/capacity.json
   mkdir -p "${file%/*}"
   echo '{"minor_share": "a third"}' >"$file"
+  : >"$STUB_CALLS/claude.log"
   run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level"

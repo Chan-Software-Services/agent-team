@@ -29,7 +29,7 @@ impl Env {
         Self {
             assistant: std::env::var_os("AGENT_TEAM_ROLE").is_some_and(|role| role == "assistant"),
             tty: std::env::var_os("TEAM_LEASE_TTY")
-                .filter(|tty| !tty.is_empty())
+                .filter(|tty| cfg!(debug_assertions) && !tty.is_empty())
                 .map_or_else(|| PathBuf::from(DEFAULT_TTY), PathBuf::from),
         }
     }
