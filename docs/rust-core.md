@@ -180,7 +180,7 @@ A permission answer from a door's button is a single-use attestation bound to it
 The principals are Daniel through a door; Daniel's own user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself (T648 Q3).
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
-`teamd` issues a token per door from step 4 and per session from step 5, never shared; a session's token scopes its verbs against its mistakes only, since no token stops a write to the ledger file, which step 8's confinement does, so until then every peer of the same user that presents none is `DanielAtCommandLine`, and a door's token is a boundary only once confinement holds.
+`teamd` issues a token per door from step 4 and per session from step 5, never shared; a session's token scopes its verbs against its mistakes only, since no token stops a write to the ledger file, which step 8's confinement does, so every peer of the same user that presents none is `DanielAtCommandLine`, on Linux only until step 5 places each caller by its cgroup ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); a door's token is a boundary only once confinement holds.
 The door's token is built: `teamd service ensure` writes it to `doors/<door>.token` under the machine's state directory, mode 0600, and a peer that presents it is the `Door` principal of that door, whose verbs are `hello`, `events` and `door_result` alone.
 A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); the verbs table's work-session row grants `post` alone and `report` passes by the peer's launch, not by that row, while `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word` and `log_word` take their sender from the same ancestry and every other verb takes none, so a process under a worker's Claude process calls those as `DanielAtCommandLine`; `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until confinement (step 8) whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
@@ -217,6 +217,7 @@ A withdrawal and a hold only narrow, so they are no words: they are logged at on
 
 Action tiers are to be one table in `team-model`, of three tiers: free, approve each time, and banned even when approved; `Tier` holds the three names today and no table.
 The table gathers today's scattered deny rules and hooks, and `team-guard` enforces it, for `teamd`'s own actions at step 5 and for sessions at step 8 (H259 r6).
+On Linux `team-guard` is to enforce the table for a session without reading a shell command: what today's rules and hooks hold of one goes where [What the kernel cannot hold](#what-the-kernel-cannot-hold) says.
 
 Taint narrows and never escalates: a session that has read outside text keeps its work in its workspace but loses free-text posting and commenting, except through a typed command `teamd` checks (H259 r7).
 
@@ -243,29 +244,38 @@ Four things are not taken (H259 not-taken):
 ## What the kernel cannot hold
 
 From step 8 no guard on Linux is to read a shell command to decide a verdict.
-What such a guard holds today is to have one of four homes: the kernel holds it, the capability is gone, the act is a typed verb `teamd` checks, or a check reads structured input.
+What such a guard holds today is to go to one of four homes where it can: the kernel holds it, the capability is gone, the act is a typed verb `teamd` checks, or a check reads structured input.
+The rest is to be held by GitHub, as a protected branch is, or is a known gap.
 So `team-guard` is to carry no shell parsing, as [ADR 0014](adr/0014-guard-fixes-close-only-real-security-holes-until-step-8.md) has the architecture review check: what it reads is structured, such as a file tool's path, a verb's typed request or an outbound text.
 
-The kernel is to hold a session's files and its signals: what its shell and all it starts may write, read and delete, by its role's write set and read set, and which processes it may signal.
+From step 8 the kernel is to hold a session's files and its signals: what its shell and all it starts may write, read and delete, by its role's write set and read set, and which processes it may signal.
 It judges what a process does, however the command is spelled.
 
 The kernel cannot hold these, and step 8 needs the home of each:
 
 - **A broker**: Docker, the service manager, D-Bus, tmux, 1Password's command line and a harness's own daemon act for whoever reaches their socket, outside every confinement.
-  The confinement is to refuse a session's connection to each, which needs Landlock ABI 9, so step 8 needs Linux 7.1 or later and `team-doctor` is to fail below it (T779 Q2).
-  A session's containers are to come through a `stack` verb, which checks the config Docker would run, never the file the session wrote.
+  Step 8's confinement is to refuse a session's connection to each, which needs Landlock ABI 9, so step 8 needs Linux 7.1 or later and `team-doctor` is to fail below it (T779 Q2).
+  A session's containers are to come through a `stack` verb, built at step 5, which checks the config Docker would run, never the file the session wrote.
 - **A login**: whoever holds one acts with it.
-  No session is to hold a GitHub login (T779 Q1): its reads are to go through a `github_get` verb and its writes through `push`, `pr_open`, `pr_edit` and `review_post`, and `teamd` is never to run git in a repository a session can configure.
+  No session is to hold a GitHub login (T779 Q1): its reads are to go through a `github_get` verb and its writes through `push`, `pr_open`, `pr_edit` and `review_post`, verbs that step 5 builds.
+  A git operation of `teamd`'s that uses a login is never to run in a repository a session can configure: `teamd` is to fetch the commit by its id into a repository of its own and work there.
+  It is still to run its other git operations in a task's worktree, with the git directory the repository's own record names.
+  A git command there, `git status` included, can run a program that the repository's config or hooks name, so from step 8 no session's write set is to hold the config or hooks git reads there.
 - **A protected branch**: a git hook on the session's side is no boundary, since `git push --no-verify` skips it, so GitHub's rulesets are to hold `dev`, `main` and the team home's `lease` branch.
-- **Who is asking**: from step 5 `teamd` is to take a caller's session from the cgroup its process is in, never from its environment or its parents, and a caller it cannot place is to have no verbs.
+- **Who is asking**: today `teamd` walks a caller's parents to find its session, for some verbs only, and reads a caller under no session that presents no token as Daniel at the command line ([Authority](#authority)).
+  On Linux, from step 5, it is to take a caller's session from the cgroup its process is in, the scope its launch placed it in, never from its parents or its environment, and a caller it cannot place is to have no verbs.
+  Before that is turned on, every caller that has verbs is to be placed by name: a session by its scope, the coordinator's and the assistant's included, a service and a timer by its unit, and Daniel's own shell in a way that step 5's plan is to choose and show Daniel.
+  A session's token still only scopes its verbs against its own mistakes; the placement is what names the caller.
+  The placement is no boundary until step 8, since until then any process of Daniel's user can ask the service manager for a unit of any name, or move between the cgroups its user owns; from step 8 no session's write set is to reach the cgroup file system.
+  macOS has no cgroups, so there a caller is still found by its parents, and how that becomes a boundary is part of how its workers are confined ([Open](#open)).
 - **A harness's own file tools**: on Claude Code they run outside the shell's confinement, so `team-guard` is to check each file tool's path against the same sets.
-- **A production call**: the toolkit's server is to record it through `teamd`, with an `ops_record` verb, before it runs.
+- **A production call**: the toolkit's server is to record it through `teamd`, with an `ops_record` verb that step 5 builds, before it runs.
 
 These have no home at step 8, and are known gaps:
 
 - What a session sends out over the network: it can send its worktree's text to any host, since Landlock's network rules name ports and never hosts (T779 Q3); its read set is to keep every secret out of that reach.
 - A session can destroy what is in its own write set: its worktree, its task directory and the worktree's `.git` file.
-  Each report is to copy the task directory into the records, and `git worktree repair` rebuilds the `.git` file.
+  Each report is to copy the task directory into the records, and a worktree whose `.git` file is gone or names another git directory is refused until the file is restored by hand ([ADR 0020](adr/0020-scripts-take-a-worktrees-git-directory-from-the-repositorys-record.md)).
 - A planner's or a reviewer's shell can change the worktree's code, since the app and its tests write there; a launch is to refuse a worktree left with uncommitted changes.
 - A session can tell that a file exists outside its read set, since `stat` is no Landlock right.
 - A kernel refusal says "Permission denied" and, unlike a text guard's, names no allowed way; a hook that only informs may add one ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md)).
@@ -521,7 +531,7 @@ The first half is built, a service of its own beside `teamd` ([The engine and it
 The API has a command side and an event side.
 The command side is typed requests with typed refusals.
 The built verbs are `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word` and `log_word`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
-The design's other names have a step: `approve_plan`, `give_merge_word` and `withdraw_approval` are the typed forms that replace `log_word` at step 5, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `list_inbox` is step 4's, `answer_permission` and `send_to_session` are step 6's, and the task verbs, which return a task's state, are step 5's read model views.
+The design's other names have a step: `approve_plan`, `give_merge_word` and `withdraw_approval` are the typed forms that replace `log_word` at step 5, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `list_inbox` is step 4's, `answer_permission` and `send_to_session` are step 6's, the task verbs, which return a task's state, are step 5's read model views, and `stack`, `process_stop`, `ops_record`, `github_get`, `push`, `pr_open`, `pr_edit` and `review_post`, which step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), are step 5's too.
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
 A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
@@ -547,7 +557,7 @@ A proposal, which each step confirms for its own crates:
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`, and `team-platform` for the adapter |
 | `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform` |
 | `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`stacks-docker`, `provider-anthropic`) | `team-model` |
-| `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)) | `team-model` |
+| `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path and the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | all of the above |
 | `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config` and `team uptake` | `team-api`, `team-guard`, `team-model`, `team-platform`, `harness-claude-code` and the OS's adapter |
@@ -687,7 +697,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | `bin/team-thread` and `bin/lib/threads.sh` are deleted and no settings file loads the channel plugin | - |
 | 7a | Phases 1 and 2: the lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter | 3's phase 1 | The lease and the fence in Rust, the anchor and the macOS adapter are merged | T716 |
 | 7b | Phase 3: `team handoff` and `team resume` in Rust, which call the stow step 5's launch moves; then the drills on both machines | 5, 7a | A handoff and a steal drill pass on the two machines, run again after the Rust handoff and resume | - |
-| 8a | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then on Linux the text guards turned off and the deny rules deleted ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | 5, 7a, 7b | On Linux no session runs `bin/hooks/command-guard` or reads a command through `bin/lib/command_text.py`, once all six hold: **1** no session reaches a broker's socket; **2** `teamd` takes a caller's session from its cgroup, and a caller it cannot place has no verbs; **3** every role has a write set, the builder's and the gate's agents' too; **4** every role has a read set; **5** the kernel holds a session's signals, with a `process_stop` verb or one confinement for the whole session; **6** the verbs [What the kernel cannot hold](#what-the-kernel-cannot-hold) names are in use and no session holds a GitHub login. macOS keeps its guards until how its workers are confined, [Open](#open)'s, is decided | - |
+| 8a | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then on Linux the text guards turned off and the deny rules deleted ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | 5, 7a, 7b | On Linux no session runs `bin/hooks/command-guard` or reads a command through `bin/lib/command_text.py`, once all six hold: **1** no session reaches a broker's socket, which step 8's confinement closes; **2** `teamd` takes a caller's session from its cgroup and gives a caller it cannot place no verbs, as step 5 builds, and no session's write set reaches the cgroup file system; **3** every role has a write set, the builder's and the gate's agents' too; **4** every role has a read set; **5** the kernel holds a session's signals, with step 5's `process_stop` verb or one confinement for the whole session; **6** step 5's verbs that [What the kernel cannot hold](#what-the-kernel-cannot-hold) names are in use and no session holds a GitHub login. macOS keeps its guards until how its workers are confined, [Open](#open)'s, is decided | - |
 | 8b | A fresh machine's setup, one binary once the bash is gone | 6, 8a | `bin/` holds no script a fresh Linux machine needs | - |
 
 <!-- /data: steps -->
@@ -802,9 +812,9 @@ A row was planned for `bin/lib/harness.sh` and the file was never built: the Har
 
 The columns:
 
-- **Crate**: the crate of [Crates and their rules](#crates-and-their-rules) the row lands in; `stays` for what is not ported, `retires` for what is deleted with nothing in its place.
+- **Crate**: the crate of [Crates and their rules](#crates-and-their-rules) the row lands in; `stays` for what is not ported, `retires` for what is deleted with nothing in its place; a file that macOS keeps `retires` when Linux stops using it, and its note says that macOS keeps it.
 - **Seam**: the port a row reaches (`platform`, `vcs`, `harness`, `clock`, `stacks`, `provider`, `fetch`), `api` for a row that is a command or a view of the API or belongs to a door, `none` for the model or the engine alone.
-- **Step**: the step of [The order of work](#the-order-of-work) that replaces the bash and deletes it; `2 to 5` for a file replaced a part at a time; `after` for after the core; `-` for a row that stays.
+- **Step**: the step of [The order of work](#the-order-of-work) that replaces the bash and deletes it, or, for a file that macOS keeps, ends its use on Linux; `2 to 5` for a file replaced a part at a time; `after` for after the core; `-` for a row that stays.
 - A machine typed in `team-model` at step 2 keeps its jq until the step in its row.
 
 A row added for a path or a kind the tables lack follows the first line of this section for a command, and these rules:
@@ -904,7 +914,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/ops-log` | `retires` | `harness` | 5 | A toolkit's server is to record its own production call through `teamd`, with `ops_record`, before it runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/reply-scan` | `retires` | `harness` | 6 | Step 6 retires the channel plugin; the content scan is `teamd`'s check on its post verbs, run before the door's job is queued, since a door depends on `team-api` only and cannot link `team-guard` |
-| `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Its Bash half goes to confinement; its file-tool half stays as `team-guard`'s check of a file tool's structured path |
+| `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Its file-tool half stays as `team-guard`'s check of a file tool's structured path; its Bash half goes to confinement and retires on Linux, and macOS keeps it until its confinement is decided |
 | `bin/hooks/session-digest` | `harness-claude-code` | `harness` | 5 | inject-context, a read model view |
 | `bin/hooks/session-records-guard` | `team-guard` | `harness` | 8 | Its file-tool half stays as `team-guard`'s check of a file tool's structured path; its Bash half retires on Linux, and macOS keeps it until its confinement is decided |
 | `bin/hooks/stop-sweep` | `retires` | `harness` | 5 | A judgment session wakes on an attention item instead |
@@ -1159,7 +1169,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/Library/LaunchAgents/agent-team.caffeinate.plist` | the machine | `team-platform-macos` | `platform` | 3 to 7 | macOS only: a LaunchAgent keeping `caffeinate -i` alive so the Mac does not sleep while the heartbeat is enabled, written by `team-timers enable` until the Platform's service lifecycle takes it |
 | `autocompact-trial` | the team home | `team-core` | `none` | 5 | Config: one `trial=on` or `trial=off` line, no file meaning on; the switch of the builders' autocompaction trial, read by `bin/lib/autocompact-trial.sh` |
 | `crates/team-api/api-v1.schema.json` | the code | `team-api` | `api` | - | Generated, held by a drift test and a no-breaking-change test |
-| `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted |
+| `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
 | `rust-toolchain.toml` | the code | the workspace | `none` | - | |
 | `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints |
@@ -1321,6 +1331,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
-| T779 Q1, T779 Q2, T779 Q3 | No session holds a GitHub login, step 8 needs Linux 7.1 or later, and what a session sends out over the network is a known gap at step 8 | T648 Q1's "eighteen sections" | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
+| T779 Q1, T779 Q2, T779 Q3 | No session holds a GitHub login, step 8 needs Linux 7.1 or later, and what a session sends out over the network is a known gap at step 8 | T648 Q1's "eighteen sections"; H322's walk of the peer's parents, on Linux from step 5 | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 
 <!-- /data: decisions -->
