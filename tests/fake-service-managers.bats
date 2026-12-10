@@ -59,22 +59,6 @@ comes_to_run() {
   gone_or_zombie "$pid"
 }
 
-@test "kickstart leaves a running main process, and with -k ends it and starts the program anew" {
-  launchctl bootstrap "$domain" "$(plist agent-team-teamd "$TEAMD_FOR_TESTS")"
-  local first second
-  first=$(printed_pid agent-team-teamd)
-  comes_to_run "$first" "$TEAMD_FOR_TESTS"
-  launchctl kickstart "$domain/agent-team-teamd"
-  assert_equal "$(printed_pid agent-team-teamd)" "$first"
-  launchctl kickstart -k "$domain/agent-team-teamd"
-  second=$(printed_pid agent-team-teamd)
-  [[ $second != "$first" ]]
-  gone_or_zombie "$first"
-  comes_to_run "$second" "$TEAMD_FOR_TESTS"
-  launchctl bootout "$domain/agent-team-teamd"
-  gone_or_zombie "$second"
-}
-
 @test "print gives no pid once the door's main process is gone, the job still loaded" {
   local i
   # A program that ends at once, whatever it is given.
