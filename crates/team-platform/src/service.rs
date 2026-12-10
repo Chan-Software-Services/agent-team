@@ -1,9 +1,10 @@
-use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, FileAction, Reason};
 
-use crate::files::FileIdentity;
+use crate::files::{self, FileIdentity};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSpec {
@@ -42,6 +43,28 @@ impl ServiceStatus {
         watchdog: None,
         program: None,
     };
+}
+
+pub fn definition_is_current(
+    path: &Path,
+    wanted: &[u8],
+    status: impl FnOnce() -> Result<ServiceStatus, Error>,
+) -> Result<bool, Error> {
+    if files::read(path)?.is_none_or(|installed| installed != wanted) {
+        return Ok(false);
+    }
+    let Some(started) = status()?.since else {
+        return Ok(true);
+    };
+    let written = fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|error| files::unavailable(FileAction::Read, path, &error))?;
+    Ok(whole_seconds(started) >= whole_seconds(written))
+}
+
+fn whole_seconds(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 pub fn check_name(name: &str) -> Result<(), Error> {

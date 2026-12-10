@@ -1030,7 +1030,7 @@ stub_calls() {
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
 # machine's units kept under its own HOME: systemctl --user daemon-reload, enable, disable (with
 # --now), start, stop, restart, is-enabled and is-active on unit files under ~/.config/systemd/user
-# (start and restart keeping the time as ActiveEnterTimestamp), show -P
+# (start and restart keeping the time as ExecMainStartTimestamp), show -P
 # <property> [<unit>], which answers the manager's Version as 262 and a unit's property from
 # ~/.fake-systemd/<unit>.<property> (empty without one), a test's to write, and show -p
 # <property>,... <unit>..., one block of <property>=<value> lines per unit as systemd prints
@@ -1041,9 +1041,9 @@ stub_calls() {
 # <property>=<value>... on a unit file there, which keeps each value for show (CPUQuota=<n>% as
 # CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a
 # user manager that does not answer once ~/.fake-systemd/down exists; launchctl
-# bootstrap gui/<uid> <plist>, bootout gui/<uid>/<label>, kickstart [-k] gui/<uid>/<label>, print
-# gui/<uid> and print gui/<uid>/<label>, a loaded job's running with pid 4242, refusing as launchctl
-# does a bootstrap of a loaded job or a bootout, kickstart or print of one not loaded, and keeping in
+# bootstrap gui/<uid> <plist>, bootout gui/<uid>/<label>, print gui/<uid> and print
+# gui/<uid>/<label>, a loaded job's running with pid 4242, refusing as launchctl does a bootstrap
+# of a loaded job or a bootout or print of one not loaded, and keeping in
 # ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout of agent-team.heartbeat, whether
 # the run's lock was held then and the heartbeat's plist there.
 fake_service_managers() {
@@ -1145,11 +1145,11 @@ case $verb in
   enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; main_stop "$name"; main_start "$name"; fi; done ;;
   disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; main_stop "$name"; fi; done ;;
   start | restart) for name in "${names[@]}"; do
-    touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ActiveEnterTimestamp"
+    touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ExecMainStartTimestamp"
     main_stop "$name"
     main_start "$name"
   done ;;
-  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ActiveEnterTimestamp"; main_stop "$name"; done ;;
+  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ExecMainStartTimestamp"; main_stop "$name"; done ;;
   is-enabled)
     if [[ -e $state/${names[0]}.enabled ]]; then ((quiet)) || echo enabled; exit 0; fi
     ((quiet)) || echo disabled
@@ -1179,7 +1179,7 @@ case ${1:-} in
     [[ ! -e $state/$label ]] || { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }
     cp "$3" "$state/$label" ;;
   print) [[ ${2:-} != "$domain" ]] || { echo "$domain = {"; echo "}"; exit 0; } ;;&
-  bootout | print | kickstart)
+  bootout | print)
     target=${*: -1} label=${target#"$domain"/}
     if [[ $target != "$domain/$label" || ! -e $state/$label ]]; then
       echo "Could not find service \"$label\" in domain for user gui: $(id -u)" >&2

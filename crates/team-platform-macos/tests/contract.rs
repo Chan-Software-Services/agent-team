@@ -14,7 +14,6 @@ struct Mac;
 
 impl Subject for Mac {
     type Platform = MacPlatform;
-    const INSTALL_STARTS: bool = true;
 
     fn platform(_root: &Path, environment: Environment) -> Result<MacPlatform, Error> {
         Ok(MacPlatform::new(environment))
@@ -91,29 +90,28 @@ fn a_killed_service_comes_back() {
         name: name.clone(),
     };
     platform.service_start(&name).expect("the start");
-    let first = platform
-        .service_status(&name)
-        .expect("the status")
-        .main_pid
-        .expect("a running service");
+    let await_new_process = |old: Option<u32>| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let status = platform.service_status(&name).expect("the status");
+            if let Some(pid) = status.main_pid.filter(|pid| Some(*pid) != old) {
+                assert!(status.installed && status.active, "{status:?}");
+                return pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no process other than {old:?} came: {status:?}"
+            );
+            thread::sleep(Duration::from_millis(200));
+        }
+    };
+    let first = await_new_process(None);
     let killed = Command::new("/bin/kill")
         .args(["-KILL", &first.to_string()])
         .status()
         .expect("kill runs");
     assert!(killed.success(), "{killed}");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        let status = platform.service_status(&name).expect("the status");
-        if status.main_pid.is_some_and(|pid| pid != first) {
-            assert!(status.installed && status.active, "{status:?}");
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "pid {first} was killed and no new process came back: {status:?}"
-        );
-        thread::sleep(Duration::from_millis(200));
-    }
+    await_new_process(Some(first));
     drop(installed);
     assert_eq!(
         platform.service_status(&name).expect("the status"),

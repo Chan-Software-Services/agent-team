@@ -1,10 +1,10 @@
-use std::fs;
+use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use team_model::error::{Class, Reason};
 use team_platform::{
@@ -58,6 +58,9 @@ echo "$*" >> "$dir/calls"
 case "$1" in
 print)
   [ "$2" = "gui/$(id -u)" ] && exit 0
+  if [ -f "$dir/goes-at" ] && [ "$(date +%s)" -ge "$(cat "$dir/goes-at")" ]; then
+    rm -f "$dir/loaded" "$dir/goes-at"
+  fi
   if [ -f "$dir/loaded" ]; then
     printf '%s = {{\n\tstate = running\n' "$2"
     pid=$(cat "$dir/loaded")
@@ -68,15 +71,26 @@ print)
     exit 113
   fi
   ;;
-bootout) rm -f "$dir/loaded" ;;
+bootout)
+  if [ -f "$dir/linger" ]; then
+    echo $(($(date +%s) + $(cat "$dir/linger"))) > "$dir/goes-at"
+  else
+    rm -f "$dir/loaded"
+  fi
+  ;;
 bootstrap)
   if [ -f "$dir/refuse" ]; then
+    left=$(cat "$dir/refuse")
+    if [ "$left" = 1 ]; then
+      rm "$dir/refuse"
+    elif [ -n "$left" ]; then
+      echo $((left - 1)) > "$dir/refuse"
+    fi
     printf '\nBootstrap failed: 5: Input/output error\nTry re-running the command as root\n' >&2
     exit 5
   fi
   echo 4242 > "$dir/loaded"
   ;;
-kickstart) echo 4243 > "$dir/loaded" ;;
 esac
 "#
             ),
@@ -143,6 +157,37 @@ printf 'p4242\nfcwd\nD0x1000004\ni2\nftxt\nD0x100000a\ni67890\n'
         self.platform.service_install(&spec()).expect("installed");
         self.forget_calls();
     }
+
+    fn running(&self) {
+        self.installed();
+        self.loaded(Some(4242));
+    }
+
+    fn bootstrap_call(&self) -> String {
+        format!("bootstrap gui/{} {}", uid(), self.plist().display())
+    }
+
+    fn refuse_bootstraps(&self, times: Option<u32>) {
+        let left = times.map(|times| times.to_string()).unwrap_or_default();
+        fs::write(self.path("refuse"), left).expect("bootstrap refuses");
+    }
+
+    fn bootout_and_three_bootstraps(&self) -> [String; 4] {
+        let bootstrap = self.bootstrap_call();
+        [
+            bootout_call(),
+            bootstrap.clone(),
+            bootstrap.clone(),
+            bootstrap,
+        ]
+    }
+
+    fn refused_bootstrap(&self) -> Reason {
+        Reason::ServiceCommandFailed {
+            command: format!("launchctl {}", self.bootstrap_call()),
+            cause: "Bootstrap failed: 5: Input/output error".to_owned(),
+        }
+    }
 }
 
 fn spec() -> ServiceSpec {
@@ -161,8 +206,12 @@ fn target() -> String {
     format!("gui/{}/{NAME}", uid())
 }
 
+fn bootout_call() -> String {
+    format!("bootout {}", target())
+}
+
 #[test]
-fn install_writes_the_plist_and_bootstraps_it() {
+fn install_writes_the_plist_and_starts_nothing() {
     let launchd = Launchd::new();
     launchd
         .platform
@@ -175,13 +224,10 @@ fn install_writes_the_plist_and_bootstraps_it() {
         launchd.platform.state_dir().is_dir(),
         "the state dir exists"
     );
-    assert_eq!(
-        launchd.calls(),
-        [format!(
-            "bootstrap gui/{} {}",
-            uid(),
-            launchd.plist().display()
-        )]
+    assert!(
+        !launchd.path("calls").exists(),
+        "{:?}",
+        fs::read_to_string(launchd.path("calls"))
     );
     assert!(launchd.platform.service_matches(&spec()).expect("read"));
     assert_eq!(
@@ -191,28 +237,51 @@ fn install_writes_the_plist_and_bootstraps_it() {
 }
 
 #[test]
-fn install_over_a_loaded_job_boots_it_out_first() {
+fn install_over_a_loaded_job_makes_no_launchctl_call() {
     let launchd = Launchd::new();
-    launchd.installed();
+    launchd.running();
     launchd
         .platform
         .service_install(&spec())
         .expect("installed again");
+    assert!(
+        !launchd.path("calls").exists(),
+        "{:?}",
+        fs::read_to_string(launchd.path("calls"))
+    );
+}
+
+#[test]
+fn an_install_whose_write_fails_leaves_the_job_loaded() {
+    let launchd = Launchd::new();
+    launchd.running();
+    let agents = launchd.plist().parent().expect("a directory").to_path_buf();
+    fs::set_permissions(&agents, fs::Permissions::from_mode(0o555)).expect("no writes");
+    let outcome = launchd.platform.service_install(&spec());
+    fs::set_permissions(&agents, fs::Permissions::from_mode(0o755)).expect("writes again");
+    let error = outcome.expect_err("the plist cannot be written");
+    assert_eq!(error.class, Class::Unavailable);
+    assert!(
+        error.to_string().contains(&agents.display().to_string()),
+        "{error}"
+    );
     assert_eq!(
-        launchd.calls(),
-        [
-            format!("bootout {}", target()),
-            format!("bootstrap gui/{} {}", uid(), launchd.plist().display()),
-        ]
+        launchd
+            .platform
+            .service_status(NAME)
+            .expect("status")
+            .main_pid,
+        Some(4242),
+        "the job is still loaded"
     );
 }
 
 #[test]
 fn stop_boots_the_job_out_and_keeps_its_plist() {
     let launchd = Launchd::new();
-    launchd.installed();
+    launchd.running();
     launchd.platform.service_stop(NAME).expect("stopped");
-    assert_eq!(launchd.calls(), [format!("bootout {}", target())]);
+    assert_eq!(launchd.calls(), [bootout_call()]);
     assert!(launchd.plist().exists(), "the plist stays");
     assert_eq!(
         launchd.platform.service_status(NAME).expect("status"),
@@ -227,39 +296,110 @@ fn stop_boots_the_job_out_and_keeps_its_plist() {
 }
 
 #[test]
-fn start_bootstraps_an_unloaded_job_and_kickstarts_a_loaded_one() {
+fn start_leaves_a_running_job_alone_and_bootstraps_one_with_no_process() {
     let launchd = Launchd::new();
-    launchd.installed();
+    launchd.running();
+    launchd.platform.service_start(NAME).expect("left alone");
+    assert_eq!(launchd.calls(), Vec::<String>::new());
     launchd.unloaded();
     launchd.platform.service_start(NAME).expect("started");
-    assert_eq!(
-        launchd.calls(),
-        [format!(
-            "bootstrap gui/{} {}",
-            uid(),
-            launchd.plist().display()
-        )]
-    );
+    assert_eq!(launchd.calls(), [launchd.bootstrap_call()]);
+    launchd.loaded(None);
     launchd.forget_calls();
-    launchd.platform.service_start(NAME).expect("started again");
-    assert_eq!(launchd.calls(), [format!("kickstart {}", target())]);
+    launchd.platform.service_start(NAME).expect("loaded again");
+    assert_eq!(launchd.calls(), [bootout_call(), launchd.bootstrap_call()]);
 }
 
 #[test]
-fn restart_is_kickstart_k_bootstrapping_an_unloaded_job_first() {
+fn restart_boots_a_loaded_job_out_and_bootstraps_it() {
     let launchd = Launchd::new();
-    launchd.installed();
-    launchd.platform.service_restart(NAME).expect("restarted");
-    assert_eq!(launchd.calls(), [format!("kickstart -k {}", target())]);
+    launchd.running();
+    for pid in [Some(4242), None] {
+        launchd.loaded(pid);
+        launchd.forget_calls();
+        launchd.platform.service_restart(NAME).expect("restarted");
+        assert_eq!(
+            launchd.calls(),
+            [bootout_call(), launchd.bootstrap_call()],
+            "{pid:?}"
+        );
+    }
     launchd.unloaded();
     launchd.forget_calls();
+    launchd.platform.service_restart(NAME).expect("started");
+    assert_eq!(launchd.calls(), [launchd.bootstrap_call()]);
+}
+
+#[test]
+fn a_job_slower_to_go_than_one_launchctl_call_may_take_is_waited_for() {
+    let launchd = Launchd::new();
+    launchd.running();
+    fs::write(launchd.path("linger"), "12").expect("the job lingers");
     launchd.platform.service_restart(NAME).expect("restarted");
-    assert_eq!(
-        launchd.calls(),
-        [
-            format!("bootstrap gui/{} {}", uid(), launchd.plist().display()),
-            format!("kickstart -k {}", target()),
-        ]
+    assert_eq!(launchd.calls(), [bootout_call(), launchd.bootstrap_call()]);
+}
+
+#[test]
+fn a_bootstrap_after_a_bootout_is_tried_again_a_second_later() {
+    let launchd = Launchd::new();
+    launchd.running();
+    launchd.refuse_bootstraps(Some(2));
+    let began = Instant::now();
+    launchd
+        .platform
+        .service_restart(NAME)
+        .expect("the third try is taken");
+    assert!(
+        began.elapsed() >= Duration::from_secs(2),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(launchd.calls(), launchd.bootout_and_three_bootstraps());
+}
+
+#[test]
+fn the_third_refused_bootstrap_after_a_bootout_is_the_error() {
+    let launchd = Launchd::new();
+    launchd.running();
+    launchd.refuse_bootstraps(None);
+    let error = launchd
+        .platform
+        .service_restart(NAME)
+        .expect_err("every bootstrap is refused");
+    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.reason, launchd.refused_bootstrap());
+    assert_eq!(launchd.calls(), launchd.bootout_and_three_bootstraps());
+    assert!(launchd.plist().exists(), "the plist stays installed");
+}
+
+#[test]
+fn a_running_job_matches_a_plist_written_no_later_than_the_second_it_started() {
+    let launchd = Launchd::new();
+    launchd.running();
+    let started = UNIX_EPOCH + Duration::from_secs(1_796_379_753);
+    let written_at = |time| {
+        File::options()
+            .write(true)
+            .open(launchd.plist())
+            .and_then(|file| file.set_modified(time))
+            .expect("the plist is dated");
+    };
+    for (written, matches) in [
+        (started - Duration::from_secs(60), true),
+        (started + Duration::from_millis(900), true),
+        (started + Duration::from_secs(1), false),
+    ] {
+        written_at(written);
+        assert_eq!(
+            launchd.platform.service_matches(&spec()).expect("read"),
+            matches,
+            "{written:?}"
+        );
+    }
+    launchd.unloaded();
+    assert!(
+        launchd.platform.service_matches(&spec()).expect("read"),
+        "a stopped job matches by its text"
     );
 }
 
@@ -271,7 +411,7 @@ fn uninstall_boots_out_and_removes_the_plist_and_an_absent_service_is_success() 
         .service_uninstall(NAME)
         .expect("nothing to remove");
     assert_eq!(launchd.calls(), Vec::<String>::new());
-    launchd.installed();
+    launchd.running();
     let logs = ["out", "err"].map(|extension| {
         launchd
             .platform
@@ -282,7 +422,7 @@ fn uninstall_boots_out_and_removes_the_plist_and_an_absent_service_is_success() 
         fs::write(log, "a line\n").expect("the job's log");
     }
     launchd.platform.service_uninstall(NAME).expect("removed");
-    assert_eq!(launchd.calls(), [format!("bootout {}", target())]);
+    assert_eq!(launchd.calls(), [bootout_call()]);
     assert!(!launchd.plist().exists(), "the plist is gone");
     for log in &logs {
         assert!(!log.exists(), "{} is gone", log.display());
@@ -315,7 +455,7 @@ fn a_service_with_no_plist_is_not_installed() {
 #[test]
 fn status_names_the_pid_and_its_start_time() {
     let launchd = Launchd::new();
-    launchd.installed();
+    launchd.running();
     assert_eq!(
         launchd.platform.service_status(NAME).expect("status"),
         ServiceStatus {
@@ -351,23 +491,15 @@ fn status_names_the_pid_and_its_start_time() {
 #[test]
 fn a_launchctl_failure_is_unavailable_naming_its_first_stderr_line() {
     let launchd = Launchd::new();
-    fs::write(launchd.path("refuse"), "").expect("bootstrap refuses");
+    launchd.installed();
+    launchd.refuse_bootstraps(None);
     let error = launchd
         .platform
-        .service_install(&spec())
+        .service_start(NAME)
         .expect_err("bootstrap fails");
     assert_eq!(error.class, Class::Unavailable);
-    assert_eq!(
-        error.reason,
-        Reason::ServiceCommandFailed {
-            command: format!(
-                "launchctl bootstrap gui/{} {}",
-                uid(),
-                launchd.plist().display()
-            ),
-            cause: "Bootstrap failed: 5: Input/output error".to_owned(),
-        }
-    );
+    assert_eq!(error.reason, launchd.refused_bootstrap());
+    assert_eq!(launchd.calls(), [launchd.bootstrap_call()]);
 }
 
 #[test]
@@ -452,7 +584,7 @@ fn a_socket_path_at_the_limit_is_bound() {
 #[test]
 fn a_failing_lsof_leaves_the_program_unknown() {
     let mut launchd = Launchd::new();
-    launchd.installed();
+    launchd.running();
     stub(&launchd.path("lsof"), "exit 1\n");
     let status = launchd.platform.service_status(NAME).expect("status");
     assert_eq!(status.main_pid, Some(4242));
