@@ -715,7 +715,7 @@ EOF
   assert_equal "$(jq -r .schema <<<"$output")" "team-snapshot/1"
 }
 
-@test "with teamd's inbox the text shows its first five items, ranked, and how many more, in place of the pending asks" {
+@test "with teamd's inbox the text shows its first five items, ranked, how many more and the replies owed, in place of the pending asks" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
@@ -724,11 +724,11 @@ EOF
   mkdir -p "$TEAM_HOME/tasks/queued"
   cat >"$TEAM_HOME/tasks/current.md" <<'EOF'
 # Current items
-- ask - open a research task? | https://discord.com/channels/1/2/3
-- owe T4 the weekly report | 1563000000000000045
 - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
+- watch - the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z
 - queued - the lease fix | tasks/queued/node-pin.md
 EOF
+  run_bin -0 team owe add T4 the weekly report --where https://discord.com/channels/1/2/3 --review
   printf '# Node pin\n' >"$TEAM_HOME/tasks/queued/node-pin.md"
   printf '# Lease fix\n' >"$TEAM_HOME/tasks/queued/lease-fix.md"
   printf '# Queued work\n' >"$TEAM_HOME/tasks/queued/index.md"
@@ -739,16 +739,16 @@ EOF
   - **3** T3 q3: Q3? - unblocks 1 (1 task)
   - **4** T3 q4: Q4? - unblocks 1 (1 task)
   - **5** T3 q5: Q5? - unblocks 1 (1 task)
-  and 2 more in waiting.md"
+  and 2 more in waiting.md
+  Owed you: T4 the weekly report"
   assert_equal "$(section "Pending asks")" ""
-  # teamd's inbox holds no item of current.md, so only queued work, the index's, is left out.
-  assert_equal "$(section "Current items")" "Current items (3):
-  - ask - open a research task? | https://discord.com/channels/1/2/3
-  - owe T4 the weekly report | 1563000000000000045
-  - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md"
+  # Queued work is the index's, never a current item the text shows.
+  assert_equal "$(section "Current items")" "Current items (2):
+  - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
+  - watch - the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '.waiting | [(.lines | length), .total, .owed]' <<<"$output")" '[5,7,[]]'
-  assert_equal "$(jq -c '[(.items | length), .queued]' <<<"$output")" '[4,2]'
+  assert_equal "$(jq -c '.waiting | [(.lines | length), .total, .owed]' <<<"$output")" '[5,7,["T4 the weekly report"]]'
+  assert_equal "$(jq -c '[(.items | length), .queued]' <<<"$output")" '[3,2]'
 
   # An inbox team cannot read shows why, then the pending asks.
   inbox_down

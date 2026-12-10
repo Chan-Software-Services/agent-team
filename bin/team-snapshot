@@ -190,11 +190,11 @@ current=$TEAM_HOME/tasks/current.md
 [[ -f $current ]] || current=/dev/null
 ledger_jq 'current_items' -nRc "$current" >"$tmp/items"
 # What waits on Daniel, ranked, from teamd's inbox (team inbox --json): {lines (its first five
-# items' lines), total, owed (the replies owed to Daniel, as text)}, {error} when it cannot be
-# read; and how many files of queued work tasks/queued/ holds, its index aside.
+# items' lines), total, owed (the replies owed to Daniel, as text with no link)}, {error} when it
+# cannot be read; and how many files of queued work tasks/queued/ holds, its index aside.
 if inbox=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>"$tmp/waiting" </dev/null) &&
   waiting=$(jq -ce 'select((.items | type) == "array")
-    | {lines: [.items[:5][].line], total: (.items | length), owed: [(.owes // [])[].line | sub("^-# Owed you: "; "")]}' <<<"$inbox" 2>/dev/null); then
+    | {lines: [.items[:5][].line], total: (.items | length), owed: [(.owes // [])[].line | sub("^-# Owed you: "; "") | sub(" <https?://[^ >]+>$"; "")]}' <<<"$inbox" 2>/dev/null); then
   :
 else
   waiting=$(jq -cn --arg error "$(grep -v '^team inbox: the derived items are as of ' "$tmp/waiting" | grep -m 1 . | sed 's/^team inbox: //' || echo "team inbox --json printed no inbox")" '{error: $error}')
