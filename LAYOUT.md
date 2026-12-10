@@ -115,6 +115,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys and the lints every crate takes (`[workspace.lints]`).
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
 - `clippy.toml`: clippy's settings, the one place a test may unwrap, expect and panic.
+- `comment-check-baseline.json`: the comment lines each file the checker reads may still have, none of them today, which `tests/run rust` holds with `comment-check check` and `comment-check baseline` rewrites downward.
+- `comment-check.toml`: the comment checker's config for this repository: the paths it reads, `crates/`.
 - `CONTEXT.md`: the team's glossary in the `domain-modeling` skill's format, one name for each concept with its definition, the retired names as `_Avoid_` entries under the term that replaced them, the retired senses, which `tests/rust-core-doc.bats` reads.
 - `coordinator.settings.json`: the coordinator's own settings: Discord, its hooks, its denials and the skills kept out of its listing.
 - `crates/`: the team's Rust crates, one per directory, the workspace's members, which `tests/crate-rules` holds to `docs/rust-core.md`'s crate rules; `team-model`'s tables generate `bin/lib/ledger-contract.json` and `bin/lib/lifecycle.json`.
@@ -231,7 +233,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/fixtures/reports/reviewer/`: one verdict, gate or done report a file, its kind and fields, its sender's role, whether the reviewer's brief record is set aside, and the events, pending review or refusals it gives, which `tests/team-reports-reviewer.bats` holds `teamd` to.
   - `tests/fixtures/reports/simple/`: one report of a simple kind a file, its kind and fields, an ops sender's role, and the events or refusals it gives, which `tests/team-reports.bats` holds `teamd` to.
   - `tests/fixtures/rust-deny/`: a Cargo workspace of its own whose `app` depends by path on `refused-license` (`GPL-3.0-only`), which `tests/run rust` shows `deny.toml` refuses, offline.
-  - `tests/fixtures/rust-tree-rules/`: trees for `tests/rust-tree-rules.bats`, a clean one and one breaking each rule or using an allowed form.
+  - `tests/fixtures/rust-tree-rules/`: trees for `tests/rust-tree-rules.bats`, a clean one and one breaking each rule.
   - `tests/fold-check`: folds one ledger by `teamd ledger fold`, `check-lifecycle` and `replay-check` and by an oracle's `ledger.jq`, and compares them task by task and line by line, printing only task ids, counts and paths into the state.
   - `tests/fold-check.bats`: runs `tests/fold-check` on the fold fixture with the suite's `teamd`, where the folds and the replay check agree, and on an oracle copy with one line changed, named by task and path.
   - `tests/guard-corpus.bats`: runs each role's PreToolUse hooks, as its settings files write them, on `allowed.jsonl`'s calls, with the lease held and, for a call marked `local`, on a fenced machine and while the team holds offline.
@@ -263,7 +265,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
   - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name (`CONTEXT.md`'s `_Avoid_` entries) outside the index or those lines, each decision cited once where it lands or in its ADR's sources, each port in the template's seven parts, each step needing earlier ones.
-  - `tests/rust-tree-rules`: holds the Rust tree to `docs/rust-core.md`'s comment and unsafe rules (no whole-line comment, each crate on the workspace's lints with `#![forbid(unsafe_code)]`) until the comment checker replaces it, as a step of `tests/run rust`.
+  - `tests/rust-tree-rules`: holds every crate of the Rust tree to `docs/rust-core.md`'s crate-root rules, the workspace's lints and `#![forbid(unsafe_code)]`, as a step of `tests/run rust`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
   - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/task-life.bats`: a whole task's life across the scripts.

@@ -246,11 +246,10 @@ describe("the rust-core skill", () => {
     for (const [rule, phrases] of [
       [comments, ["`.rs` file under `crates/`", "(`///`, `//!`)",
         "a constant's source goes into its name or a named constant", "`docs/adr/NNNN-slug.md`",
-        "in Conventioner's format", "team queue item", "a fixed allowlist a checker will hold",
+        "in Conventioner's format", "team queue item", "a fixed allowlist `comment-check` holds",
         "never one made by judgment", "lint directives, license headers", "generated-file markers",
-        "until the checker exists review holds the line",
-        "step 3 a workspace test holds that no line of the Rust tree begins with a comment outside the allowlist",
-        "that every crate takes the workspace's lints", "review holds trailing comments"]],
+        "`comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero",
+        "`tests/run rust` runs the release `bin/lib/tools.lock` pins, trailing comments included"]],
       [root, ["crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises",
         "a crate that someday needs `unsafe` is decided then"]],
     ]) {

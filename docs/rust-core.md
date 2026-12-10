@@ -571,7 +571,7 @@ A proposal, which each step confirms for its own crates:
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
 | `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config` and `team uptake` | `team-api`, `team-guard`, `team-model`, `team-platform`, `harness-claude-code` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
-| `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool a repository's CI is to run from its release, outside the engine | nothing |
+| `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool a repository's CI runs from its release, outside the engine | nothing |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
@@ -603,14 +603,15 @@ Rust is installed under the home directory with rustup, the toolchain and its ru
 The Rust tree is every `.rs` file under `crates/`, and it is born under a ban on code comments (H289 Q8).
 No code comment is written in it, doc comments (`///`, `//!`) included (H289 Q3).
 Test files fall under the same rule, while the fixtures under the repository's `tests/` are not part of the Rust tree (H290 Q14).
-The only exemptions are a fixed allowlist a checker will hold, never one made by judgment: lint directives, license headers and generated-file markers (H289 Q2).
+The only exemptions are a fixed allowlist `comment-check` holds, never one made by judgment: lint directives, license headers and generated-file markers (H289 Q2).
 
 There is no tag that excuses a comment: a constant's source goes into its name or a named constant, and a non-obvious decision goes into an ADR (H289 Q4).
 An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which `tests/adr.bats` verifies still exist (H289 Q7).
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
-The checker will enforce the rule by a committed per-file baseline of comment counts that only goes down, the Rust tree's starting at zero, and until the checker exists review holds the line (H289 Q6).
-From step 3 a workspace test holds that no line of the Rust tree begins with a comment outside the allowlist, and that every crate takes the workspace's lints, which forbid `unsafe` code; the test is `tests/rust-tree-rules`, a step of `tests/run rust`, review holds trailing comments, and the checker deletes the test (T677 Q9).
+`comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero (H289 Q6).
+`tests/run rust` runs the release `bin/lib/tools.lock` pins, trailing comments included.
+From step 3 `tests/rust-tree-rules`, a step of `tests/run rust`, holds that every crate takes the workspace's lints, which forbid `unsafe` code (T677 Q9).
 
 The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).
 
@@ -625,7 +626,7 @@ The core is checked in layers, each with the steps it runs at:
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
 | The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
-| The comment ban | `tests/rust-tree-rules`: no line of the Rust tree begins with a comment outside the allowlist, and every crate takes the workspace's lints ([Crates and their rules](#crates-and-their-rules)) | Step 3, until the comment checker deletes it |
+| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json` ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
 | The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
@@ -1185,6 +1186,8 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
 | `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect and panic |
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
+| `comment-check.toml` | the code | `comment-check` | `none` | - | Config: the paths the checker reads |
+| `comment-check-baseline.json` | the code | `comment-check` | `none` | - | Config: the comment baseline, which `comment-check baseline` rewrites |
 | The rule registry's TOML files | the code | `team-model` | `none` | 5 | Planned: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
 | `.codegraph/.gitignore` | the code | `stays` | `none` | - | CodeGraph's own ignore file, so a worktree's index stays out of git |

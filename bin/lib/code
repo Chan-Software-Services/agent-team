@@ -30,4 +30,6 @@ Cargo.toml
 Cargo.lock
 clippy.toml
 deny.toml
+comment-check.toml
+comment-check-baseline.json
 crates/**
