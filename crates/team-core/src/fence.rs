@@ -64,9 +64,14 @@ fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading
 fn homeless(platform: &dyn Platform) -> Option<String> {
     match platform.team_home() {
         Err(error) => Some(error.to_string()),
-        Ok(home) => match platform.file_state(&home) {
-            Ok(Some(state)) if state.kind == FileKind::Directory => None,
-            Ok(_) | Err(_) => Some(format!(
+        Ok(home) => match platform
+            .file_state(&home)
+            .ok()
+            .flatten()
+            .map(|state| state.kind)
+        {
+            Some(FileKind::Directory) => None,
+            Some(FileKind::File | FileKind::Other) | None => Some(format!(
                 "the team home {} is not a directory",
                 home.display()
             )),
