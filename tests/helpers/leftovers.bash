@@ -9,7 +9,7 @@
 
 # The services the helpers start and leave running, by their command lines: teamd serve
 # (teamd-start.bash and the fake service managers), door-discord serve (door-for-tests and the
-# same) and the stub Discord (discord_stub). Any other process left running is its test's to end.
+# same) and the stub Discord (discord_stub). Any other process a test leaves running is its to end.
 TEST_SERVICES='(^|/)(teamd|door-discord) serve( |$)|/tests/helpers/discord-stub '
 
 teardown_file() {
@@ -17,8 +17,8 @@ teardown_file() {
 }
 
 # end_test_processes: end each process the file's tests left running (file_processes) and wait
-# until it is gone: a service (TEST_SERVICES) by TERM at once, and KILL after 5 seconds; any other
-# is given TESTS_LEFTOVER_SECONDS (default 10) to end by itself, after which it is named with its
+# until it is gone: a service (TEST_SERVICES) or the sleep of bats' own time limit
+# (countdown_sleep) by TERM at once, and KILL after 5 seconds; any other is given TESTS_LEFTOVER_SECONDS (default 10) to end by itself, after which it is named with its
 # test, killed, and the function fails.
 end_test_processes() {
   local pid test args tick found failed=0 grace=$((10 * ${TESTS_LEFTOVER_SECONDS:-10}))
@@ -27,7 +27,7 @@ end_test_processes() {
     [[ -n $found ]] || return "$failed"
     while read -r pid test; do
       args=$(ps -o args= -p "$pid") || continue
-      if [[ $args =~ $TEST_SERVICES ]]; then
+      if [[ $args =~ $TEST_SERVICES ]] || countdown_sleep "$pid" "$args"; then
         if ((tick < 50)); then kill "$pid" 2>/dev/null || true; else kill -KILL "$pid" 2>/dev/null || true; fi
       elif ((tick >= grace)); then
         echo "tests/helpers/leftovers.bash: test $(test_named "$test"), left a process running: $pid $args"
@@ -41,10 +41,27 @@ end_test_processes() {
   return 1
 }
 
+# countdown_sleep <pid> <command line>: whether the process is the sleep of bats' per-test time
+# limit, which is left behind when its test ends before bats' countdown shell has set the trap that
+# ends it. Its command line may also be a test's own, so it is told by what bats does to it and a
+# test does not: it starts with standard input, output and error all closed.
+countdown_sleep() {
+  local open
+  [[ -n ${BATS_TEST_TIMEOUT:-} && $2 == "sleep $BATS_TEST_TIMEOUT" ]] || return 1
+  if [[ -d /proc/$1/fd ]]; then
+    [[ ! -L /proc/$1/fd/0 && ! -L /proc/$1/fd/1 && ! -L /proc/$1/fd/2 ]]
+  else
+    # macOS has no /proc.
+    open=$(command -p lsof -w -p "$1" -Ff) && ! grep -qx 'f[012]' <<<"$open"
+  fi
+}
+
 # file_processes: "<pid> <test number>" for each process still running that a test of this file
 # started: this user's whose environment holds this file's BATS_FILE_TMPDIR and the
 # BATS_TEST_TMPDIR of a test of this run, as bats gives it or resolved, as the sandbox does. One
-# started with an emptied environment is not found.
+# started with an emptied environment is not found. Nor is a background shell of the test itself, a
+# ( ... ) & or a { ...; } &, which ps shows without the environment bats gave the test: it is seen
+# only through the programs it runs.
 file_processes() {
   local me run environment=e
   me=$(id -u)

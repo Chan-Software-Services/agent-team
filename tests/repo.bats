@@ -4315,14 +4315,54 @@ $forms:69: ps -U \$me --sort=pid -A -o pid=,args=: not bound by its owner (-u or
   assert_equal "$found" ""
 }
 
+# The lines of the files that define a teardown_file, as grep names them: teardown_file_lines <file>...
+# A definition begins a command, at its line's start or after another command on it: the word
+# function and the name, whatever follows, or the name and its parentheses.
+teardown_file_lines() {
+  local begins='(^|[;&|{()]|(^|[[:space:]])(then|do|else))[[:space:]]*'
+  local defines='(function[[:space:]]+teardown_file($|[^[:alnum:]_])|teardown_file[[:space:]]*\([[:space:]]*\))'
+  grep -HnE "$begins$defines" "$@" || (($? == 1))
+}
+
 # bats runs one teardown_file a file, the last defined, and tests/helpers/leftovers.bash's ends what
 # the file's tests left running.
 @test "no bats file or helper defines a teardown_file of its own, which would replace the one that ends what its tests left running" {
   local found
-  found=$(cd "$REPO_ROOT" && grep -nE '^[[:space:]]*(function[[:space:]]+)?teardown_file[[:space:]]*(\(\)|\{)' \
-    tests/*.bats tests/helpers/*.bash) || (($? == 1))
+  found=$(cd "$REPO_ROOT" && teardown_file_lines tests/*.bats tests/helpers/*.bash)
   assert_equal "${found%%:*}" tests/helpers/leftovers.bash
   assert_equal "$(wc -l <<<"$found")" 1
+}
+
+# The name is a variable so that no line here is itself a definition.
+@test "each way bash defines a teardown_file is found, and a line that only names it is not" {
+  local name=teardown_file file=$BATS_TEST_TMPDIR/forms
+  printf '%s\n' \
+    "$name() {" \
+    "  $name () { :; }" \
+    "$name( ) { :; }" \
+    "function $name {" \
+    "function $name() { :; }" \
+    "function $name" \
+    "true; $name() { :; }" \
+    "true && function $name { :; }" \
+    "if true; then $name() { :; }; fi" >"$file"
+  assert_equal "$(teardown_file_lines "$file" | cut -d: -f2 | tr '\n' ' ')" "1 2 3 4 5 6 7 8 9 "
+  printf '%s\n' \
+    "# the $name of every bats file" \
+    "  assert_contains \"\$output\" \"not ok 3 $name failed\"" \
+    "my_$name() { :; }" \
+    "function ${name}s { :; }" >"$file"
+  assert_equal "$(teardown_file_lines "$file")" ""
+}
+
+# A file that loads it only inside setup defines the teardown_file in its tests' shells, never in
+# the one that runs it.
+@test "every bats file loads helpers/common at its top level, which gives it the teardown_file that ends what its tests left running" {
+  local file missing=()
+  for file in "$REPO_ROOT"/tests/*.bats; do
+    grep -qx 'load helpers/common' "$file" || missing+=("${file#"$REPO_ROOT/"}")
+  done
+  assert_equal "${missing[*]}" ""
 }
 
 # The clock seams a script of bin/ reads, an instant's TEAM_<name>_NOW or a day's TEAM_<name>_TODAY,

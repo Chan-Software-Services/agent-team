@@ -113,8 +113,10 @@ No test reads the records of the checkout it runs in, so the suite passes on the
 Once a bats file's tests have ended, the `teardown_file` in `tests/helpers/leftovers.bash`, which `common.bash` sources, ends every process they left running and waits for it, before bats removes the run directory.
 A process still writing there fails a file whose every test passed with `rm: cannot remove '.../test': Directory not empty`, as `teamd` and `door-discord` can by their first log line of a new UTC day, which opens that day's file and makes its directories again.
 The helpers' own services (`teamd serve`, `door-discord serve` and the stub Discord) are ended at once.
+So is the `sleep` of bats' per-test time limit, which a test that ends very soon after it starts can leave behind.
 Any other process is given 10 seconds (`TESTS_LEFTOVER_SECONDS`) to end by itself; then it is killed and the file fails, naming it and its test, so a test ends what it starts.
 A process is found by the environment bats gave it, so one started with an emptied environment is missed.
+So is a background shell of the test itself, a `( ... ) &` or a `{ ...; } &`, which `ps` shows without that environment: it is seen only through the programs it runs.
 No bats file or helper defines a `teardown_file` of its own, which would replace that one, as `tests/repo.bats` holds.
 
 ## macOS

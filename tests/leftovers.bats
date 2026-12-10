@@ -79,7 +79,9 @@ ended() {
 @test "a test that leaves a process running fails its file, named with the process, which is ended" {
   export PID_FILE=$BATS_TEST_TMPDIR/left.pid
   export TESTS_LEFTOVER_SECONDS=1
-  inner_bats '@test "passes and cleans up" { true; }' \
+  # Under a time limit of 300 seconds, the sleep the test leaves has the command line of the one
+  # bats' own countdown runs.
+  BATS_TEST_TIMEOUT=300 inner_bats '@test "passes and cleans up" { true; }' \
     "@test \"leaves a sleep behind: it's here\" {" \
     '  sleep 300 >/dev/null 2>&1 3>&- &' \
     '  echo $! >"$PID_FILE"' \
@@ -95,6 +97,26 @@ ended() {
 # refute_named <test name>: the last run names no process that test left.
 refute_named() {
   [[ $output != *"\"$1\", left a process"* ]] || { echo "$output" >&2 && return 1; }
+}
+
+# bats' time limit countdown starts its sleep before it sets the trap that ends the sleep with it,
+# so a test that ends in between leaves that sleep behind, with the test's environment. A KILL of
+# the countdown leaves the same.
+@test "the sleep bats' own time limit countdown leaves is ended with its file, and no test is named for it" {
+  export PID_FILE=$BATS_TEST_TMPDIR/left.pid
+  export TESTS_LEFTOVER_SECONDS=1
+  BATS_TEST_TIMEOUT=300 inner_bats '@test "ends before its countdown has set its trap" {' \
+    '  local tick' \
+    '  for ((tick = 0; tick < 500; tick++)); do' \
+    '    ! pgrep -P "$BATS_killer_pid" -x sleep >"$PID_FILE" || break' \
+    '    pause 0.01' \
+    '  done' \
+    '  disown "$BATS_killer_pid"' \
+    '  kill -KILL "$BATS_killer_pid"' \
+    '}'
+  assert_equal "$status" 0
+  assert_equal "$output" $'1..1\nok 1 ends before its countdown has set its trap'
+  ended "$PID_FILE"
 }
 
 @test "a process that ends by itself soon after its file's tests is waited for and no test is named" {
