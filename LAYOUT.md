@@ -36,7 +36,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `confine-session`: writes a confined session's directory, `~/.config/agent-team/confine/<task>/<stem>/`, at its launch: `session.json`, its roots or with `--role` its write set, the program `bash`, its shell and shell prefix, and a Chrome server wrapper; records its job tmp once it has an id.
     - `confine-shell`: what a session's program `bash` runs, as its shell (`-c ...`, Claude Code's `CLAUDE_CODE_SHELL`) and as its prefix (one line, `CLAUDE_CODE_SHELL_PREFIX`): both hand the session's file to `confine.py`, so no shell runs before the domain.
     - `confine-writes`: the write set of each write-confined role (topic, planner, reviewer) and the variables its commands get, one row per line, which `confine-session write --role` resolves at the launch; a guarded path.
-    - `confine.py`: the kernel layer, which runs its command in a Landlock domain: a remove or a rename only under its roots (`--root`, and `--session <file>`'s, read from that file alone), or any write only in the write set of a session file with `writes`; unconfined, saying so, with no Landlock.
+    - `confine.py`: the kernel layer: runs its command in a Landlock domain, or on a Mac with the switch on a Seatbelt profile: a remove or rename only under its roots (`--root`, `--session <file>`'s), or any write only in a session file's `writes` (on a Mac some devices too); else unconfined.
     - `content-patterns.json`: the outbound content scanner's secret patterns, each an id, an about and one extended regular expression in the dialect GNU `grep -E` and Rust's `regex` share, matched in file order.
     - `content-scan`: the outbound content scanner, run by every `bin/` script that posts text (`tests/repo.bats` holds them to it) on the exact text, refusing a secret, an owner's detail or a project's real-data marker; its `--help` documents the values files.
     - `content-scan.sh`: the scanner's checks, shared by `content-scan` and `bin/hooks/reply-scan`: the text's normalisation, the secrets, owner and real-data checks, the values files' readers and validation, which `team-doctor`'s content scan line reads too, and the `denied` event of a refusal.
@@ -214,7 +214,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/door-discord.bats`: the sandbox's door: `discord_stub` and `tests/helpers/door-for-tests` start it, it connects with its token, calls Discord for nothing, and ends once idle.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
   - `tests/fixtures/crate-rules/`: `cargo metadata` fixtures for `tests/crate-rules.bats`, a clean workspace and one breaking each rule.
-  - `tests/fixtures/fold/`: `ledger.jsonl`, a synthetic ledger of fixture ids reaching every lifecycle effect, cause and legacy branch, which `tests/fold-check.bats` folds both ways.
+  - `tests/fixtures/fold/`: `ledger.jsonl`, a synthetic ledger of fixture ids in every schema version, reaching every lifecycle effect, cause and legacy branch, which `tests/fold-check.bats` folds both ways.
   - `tests/fixtures/fold/teamd-rewriting-replay-check`: a stand-in for teamd in `tests/fold-check.bats` that rewrites `teamd ledger replay-check`'s answer and passes every other call through.
   - `tests/fixtures/guard-corpus/`: the guard hooks' acceptance data, for any implementation of them:
     - `allowed.jsonl`: the calls every guard hook must allow, one JSON object a line with the roles that make it, in the shapes of real ones with fixture values only.
@@ -234,13 +234,14 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
   - `tests/helpers/`: the helpers, among them:
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
-    - `confine-seams.py`: runs `bin/lib/confine.py`, which has no test seam, on another ABI or a domain that cannot be entered.
+    - `confine-seams.py`: runs `bin/lib/confine.py`, which has no test seam, on another ABI, a domain that cannot be entered, or a Mac with a stand-in `sandbox-exec`.
     - `discord-stub`: the sandbox's Discord for `door-discord`, a Python HTTP server on the loopback answering Discord's routes from a fixture directory and recording each call, which `discord_stub` starts.
     - `discord-threads.bash`: the fake Discord of the thread archive's tests, its threads, the bot's user, their archiving and the team home's `waiting.json`.
     - `docker.bash`: the opt-in stub `docker`.
     - `door-for-tests`: starts the run's prebuilt `door-discord serve --idle-exit 10` against the stub Discord for a test that called `discord_stub`, after the test's own `teamd serve`, and waits until it connects.
     - `fake-opencode.mjs`: enough of `opencode run` for the `gate-agent` probe's tests, running the wrapper's plugins as opencode 1 does, or none of them.
     - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs and scanner commands, the sessions' world, its states, fake Discord and open T12, and the scanner's made-up values.
+    - `leftovers.bash`: the `teardown_file` of every bats file, which ends the processes its tests left running and fails the file, naming the test, for one neither a helper nor bats starts that is still running after 10 seconds.
     - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
@@ -250,6 +251,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
   - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed; `--changed` checks only then.
   - `tests/lease-spec.bats`: runs `tests/lease-spec` on stub `quint`, `java` and `cargo`.
+  - `tests/leftovers.bats`: what a bats file's tests leave running is ended before bats removes the run directory, and a test that left a process no helper starts is named.
   - `tests/merge-queue-drill`: run by hand by the coordinator, since it merges real PRs; it lands two PRs at once through a scratch repository's merge queue with `team-land` in a sandbox team home, checks each trial commit, and records its run.
   - `tests/merge-queue-drill.bats`: dry-runs `tests/merge-queue-drill` on a stub `gh`, a stub `team-land` and a bare repository.
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.

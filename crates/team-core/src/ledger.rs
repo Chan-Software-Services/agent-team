@@ -6,13 +6,14 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::ser::Formatter;
 use serde_json::{Map, Value};
+use team_model::canonical::RepoMoves;
 use team_model::chain::{self, lines};
 use team_model::contract::CONTRACT;
 use team_model::error::{Error, FileAction, Reason};
-use team_model::lifecycle::{LifecycleReport, TABLE};
+use team_model::lifecycle::{LifecycleReport, LifecycleState, TABLE};
 use team_model::plan::Plan;
 use team_model::rename::{version_1_names, wire_upcast};
-use team_model::upcast::CURRENT_VERSION;
+use team_model::upcast::{CURRENT_VERSION, upcast};
 use team_platform::Platform;
 use team_platform::lock::LockGuard;
 
@@ -160,12 +161,21 @@ fn not_newer_raw(number: usize, line: &[u8]) -> Result<(), Error> {
     }
 }
 
-fn under_lock(lock: &Path, wait: Option<Duration>) -> impl Fn(Error) -> Error {
+fn under_lock(wait: Option<Duration>) -> impl Fn(Error) -> Error {
     move |error| {
         if let Reason::LockWaitExpired { .. } = error.reason {
             Error::conflict(Reason::LedgerLockHeld(wait))
-        } else if let Reason::PathUnavailable { .. } = error.reason {
-            Error::unavailable(Reason::LedgerUnwritable(lock.to_path_buf()))
+        } else if let Reason::PathUnavailable {
+            action,
+            path,
+            cause,
+        } = error.reason
+        {
+            Error::unavailable(Reason::LedgerUnwritable {
+                action,
+                path,
+                cause,
+            })
         } else {
             error
         }
@@ -202,94 +212,70 @@ fn text_of<'line>(object: &'line Map<String, Value>, key: &str) -> &'line str {
     object.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-pub fn append(
-    platform: &dyn Platform,
-    home: &Path,
-    writer: &str,
-    input: &str,
+pub(crate) struct Locked {
+    ledger: PathBuf,
     wait: Option<Duration>,
-    lifecycle_from: Option<&str>,
-) -> Result<Appended, Error> {
-    append_unless_gone(platform, home, writer, input, wait, lifecycle_from, &|| {
-        false
-    })
+    _guard: LockGuard,
 }
 
-pub fn append_unless_gone(
-    platform: &dyn Platform,
-    home: &Path,
-    writer: &str,
-    input: &str,
-    wait: Option<Duration>,
-    lifecycle_from: Option<&str>,
-    gone: &dyn Fn() -> bool,
-) -> Result<Appended, Error> {
-    append_all_unless_gone(platform, home, writer, &[input], wait, lifecycle_from, gone)?
-        .pop()
-        .ok_or_else(|| Error::refused(Reason::NotAJsonObject(input.to_owned())))
+pub(crate) struct Written {
+    pub(crate) lines: Vec<String>,
+    pub(crate) appended: Vec<Appended>,
 }
 
-pub fn append_all_unless_gone(
-    platform: &dyn Platform,
-    home: &Path,
-    writer: &str,
-    inputs: &[&str],
-    wait: Option<Duration>,
-    lifecycle_from: Option<&str>,
-    gone: &dyn Fn() -> bool,
-) -> Result<Vec<Appended>, Error> {
-    let mut objects = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        objects.push(contracted(input, writer)?);
+impl Locked {
+    pub(crate) fn take(
+        platform: &dyn Platform,
+        home: &Path,
+        wait: Option<Duration>,
+        gone: &dyn Fn() -> bool,
+    ) -> Result<Locked, Error> {
+        let guard =
+            lock_unless_gone(platform, &lock_path(home), wait, gone).map_err(under_lock(wait))?;
+        Ok(Locked {
+            ledger: ledger_path(home),
+            wait,
+            _guard: guard,
+        })
     }
-    if objects.is_empty() {
-        return Ok(Vec::new());
+
+    pub(crate) fn tail_head(&self, platform: &dyn Platform) -> Result<String, Error> {
+        prev_from_tail(platform, &self.ledger, &under_lock(self.wait))
     }
-    let ledger = ledger_path(home);
-    let lock = lock_path(home);
-    let failed = under_lock(&lock, wait);
-    let _guard = lock_unless_gone(platform, &lock, wait, gone).map_err(&failed)?;
-    let refusing = TABLE.refusing_writers.contains(&writer);
-    let mut whole = if refusing {
-        Some(platform.read(&ledger).map_err(&failed)?.unwrap_or_default())
-    } else {
-        None
-    };
-    let mut prev = match &whole {
-        Some(bytes) => prev_of_whole(bytes)?,
-        None => prev_from_tail(platform, &ledger, &failed)?,
-    };
-    let mut appended = Vec::with_capacity(objects.len());
-    let mut lines = Vec::with_capacity(objects.len());
-    for object in objects {
-        let warnings = match &whole {
-            Some(bytes) => lifecycle_warnings(bytes, &object, writer, lifecycle_from)?,
-            None => Vec::new(),
-        };
-        let task = text_of(&object, "task").to_owned();
-        let kind = text_of(&object, "event").to_owned();
-        let spec = CONTRACT.kind(&kind);
-        let line = chained_line(object, prev);
-        prev = chain::sha256_hex(line.as_bytes());
-        if let Some(bytes) = &mut whole {
-            bytes.extend_from_slice(line.as_bytes());
-            bytes.push(b'\n');
+
+    pub(crate) fn write(
+        &self,
+        platform: &dyn Platform,
+        events: Vec<Map<String, Value>>,
+        warnings: Vec<Vec<String>>,
+        mut prev: String,
+    ) -> Result<Written, Error> {
+        let mut appended = Vec::with_capacity(events.len());
+        let mut lines = Vec::with_capacity(events.len());
+        for (object, warnings) in events.into_iter().zip(warnings) {
+            let task = text_of(&object, "task").to_owned();
+            let kind = text_of(&object, "event").to_owned();
+            let spec = CONTRACT.kind(&kind);
+            let line = chained_line(object, prev);
+            prev = chain::sha256_hex(line.as_bytes());
+            lines.push(line);
+            appended.push(Appended {
+                push: spec.is_some_and(|spec| spec.push),
+                inbox: spec.is_some_and(|spec| spec.inbox),
+                task,
+                kind,
+                warnings,
+            });
         }
-        lines.push(line);
-        appended.push(Appended {
-            push: spec.is_some_and(|spec| spec.push),
-            inbox: spec.is_some_and(|spec| spec.inbox),
-            task,
-            kind,
-            warnings,
-        });
+        let bytes: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
+        platform
+            .append_lines(&self.ledger, &bytes)
+            .map_err(under_lock(self.wait))?;
+        Ok(Written { lines, appended })
     }
-    let bytes: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
-    platform.append_lines(&ledger, &bytes).map_err(&failed)?;
-    Ok(appended)
 }
 
-fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
+pub(crate) fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
     let event = written(Value::Object(one_object(input)?), writer)?;
     let Value::Object(object) = event else {
         return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
@@ -307,17 +293,66 @@ pub fn written(event: Value, writer: &str) -> Result<Value, Error> {
     if !problems.is_empty() {
         return Err(Error::refused(Reason::EventRefused(problems)));
     }
+    reads_back(&event)?;
     Ok(event)
 }
 
-fn lifecycle_warnings(
-    ledger: &[u8],
-    object: &Map<String, Value>,
+fn reads_back(event: &Value) -> Result<(), Error> {
+    let mut stored = event.clone();
+    if let Value::Object(fields) = &mut stored {
+        fields.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+    }
+    let Err(error) = upcast(1, &stored) else {
+        return Ok(());
+    };
+    Err(Error::refused(Reason::EventRefused(vec![format!(
+        "teamd could not read it back: {}",
+        reader_problem(&error)
+    )])))
+}
+
+pub(crate) fn reader_problem(error: &Error) -> String {
+    if let Reason::UnreadableLine { problem, .. } = &error.reason {
+        problem.clone()
+    } else {
+        error.to_string()
+    }
+}
+
+pub(crate) fn lifecycle_warnings(
+    lifecycles: &HashMap<String, LifecycleState>,
     writer: &str,
+    events: &[Map<String, Value>],
+    lifecycle_from: Option<&str>,
+) -> Result<Vec<Vec<String>>, Error> {
+    let held_to_lifecycle = TABLE.refusing_writers.contains(&writer)
+        || events.iter().any(|event| event.contains_key("report_id"));
+    if !held_to_lifecycle {
+        return Ok(vec![Vec::new(); events.len()]);
+    }
+    let moves = RepoMoves::embedded();
+    let mut states: HashMap<&str, LifecycleState> = HashMap::new();
+    events
+        .iter()
+        .map(|object| {
+            let task = text_of(object, "task");
+            let state = states
+                .entry(task)
+                .or_insert_with(|| lifecycles.get(task).cloned().unwrap_or_default());
+            let event = moves.canonical_event(&Value::Object(object.clone()));
+            let problems = TABLE.problems(state, &event);
+            TABLE.step(state, &event);
+            refused_or_warned(writer, text_of(object, "ts"), problems, lifecycle_from)
+        })
+        .collect()
+}
+
+fn refused_or_warned(
+    writer: &str,
+    ts: &str,
+    problems: Vec<String>,
     lifecycle_from: Option<&str>,
 ) -> Result<Vec<String>, Error> {
-    let problems = lifecycle_problems(ledger, object)?;
-    let ts = text_of(object, "ts");
     match lifecycle_from {
         Some(from) if !problems.is_empty() && ts >= from => {
             Err(Error::refused(Reason::LifecycleRefused(problems)))
@@ -336,29 +371,10 @@ fn lifecycle_warnings(
     }
 }
 
-pub(crate) fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
+fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
     object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
     object.insert("prev".to_owned(), Value::from(prev));
     compact(&Value::Object(object))
-}
-
-fn lifecycle_problems(ledger: &[u8], object: &Map<String, Value>) -> Result<Vec<String>, Error> {
-    let task = text_of(object, "task");
-    let mut events = Vec::new();
-    for (index, line) in lines(ledger).enumerate() {
-        if !holds(line, task.as_bytes()) {
-            continue;
-        }
-        let Ok(value) = serde_json::from_slice::<Value>(line) else {
-            continue;
-        };
-        if value.get("task").and_then(Value::as_str) != Some(task) {
-            continue;
-        }
-        not_newer(index + 1, &value)?;
-        events.push(wire_upcast(&value));
-    }
-    Ok(TABLE.transition_problems(&events, &Value::Object(object.clone())))
 }
 
 pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {

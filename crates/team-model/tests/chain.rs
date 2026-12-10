@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+use proptest::prelude::*;
 use team_model::chain::{Break, carries_v, last_line, prev, sha256_hex, verify};
 
 const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -234,4 +235,28 @@ fn a_torn_last_line_counts_as_a_line() {
                 .to_owned()
         )]
     );
+}
+
+proptest! {
+    #[test]
+    fn any_one_byte_changed_gives_a_break_or_another_chain_head(
+        legacy_lines in 0_usize..4,
+        chained_lines in 1_usize..5,
+        at in any::<prop::sample::Index>(),
+        byte in prop_oneof![any::<u8>(), Just(b'\n'), Just(b' '), Just(b'"')],
+    ) {
+        let mut ledger = Vec::new();
+        for task in 0..legacy_lines {
+            legacy(&mut ledger, &format!("T{task}"));
+        }
+        for task in 0..chained_lines {
+            chained(&mut ledger, &format!("T{task}"));
+        }
+        prop_assert_eq!(breaks(&ledger), vec![]);
+        let head = prev(&ledger);
+        let at = at.index(ledger.len());
+        prop_assume!(ledger[at] != byte);
+        ledger[at] = byte;
+        prop_assert!(!breaks(&ledger).is_empty() || prev(&ledger) != head);
+    }
 }
