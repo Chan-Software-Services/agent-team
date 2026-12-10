@@ -969,8 +969,9 @@ follow_primary() {
 }
 
 # The primary checkout that is the code checkout, followed under its lock with its binaries
-# (follow_code), so no hooked command meets a binary older than its sources. The follow is written
-# as due first, so a team-merge that holds the lock now finds it as it ends: follow_own_code
+# (follow_code), so that, when the commit's binaries build and no source has a local change, no
+# hooked command meets a binary older than its sources. The follow is written as due first, so a
+# team-merge that holds the lock now finds it as it ends: follow_own_code
 follow_own_code() {
   local rc=0 why
   code_follow_due "$base" || true
