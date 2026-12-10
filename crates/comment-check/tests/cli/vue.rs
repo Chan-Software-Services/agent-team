@@ -28,6 +28,7 @@ fn a_block_that_cannot_be_told_apart_from_the_markup_around_it_fails_the_file() 
         broken(&[
             "src/Documented.vue: cannot read it: the <script> or <style> on line 2 is inside another tag or never closed",
             "src/Quoted.vue: cannot read it: the <script> or <style> on line 2 is inside another tag or never closed",
+            "src/Unterminated.vue: cannot read it: a tag that does not parse takes in the <script> or <style> that ends on line 7",
         ])
     );
 }

@@ -42,6 +42,13 @@ fn check_markup(node: Node<'_>, source: &str) -> Result<(), String> {
             content.start_position().row + 1
         ));
     }
+    if node.is_error()
+        && let Some(line) = line_that_ends_a_block(node, source)
+    {
+        return Err(format!(
+            "a tag that does not parse takes in the <script> or <style> that ends on line {line}"
+        ));
+    }
     match lang_of(node, source) {
         Some(lang) if lang != "html" && tag_of(node, source) == Some("template") => {
             Err(no_grammar("template", lang))
@@ -59,6 +66,15 @@ fn raw_text_within(node: Node<'_>) -> Option<Node<'_>> {
         return Some(node);
     }
     node.children(&mut node.walk()).find_map(raw_text_within)
+}
+
+fn line_that_ends_a_block(node: Node<'_>, source: &str) -> Option<usize> {
+    let text = source.get(node.byte_range())?;
+    let end = ["</script", "</style"]
+        .into_iter()
+        .filter_map(|tag| text.find(tag))
+        .min()?;
+    Some(node.start_position().row + text.get(..end)?.matches('\n').count() + 1)
 }
 
 fn tag_of<'source>(element: Node<'_>, source: &'source str) -> Option<&'source str> {
@@ -152,6 +168,8 @@ mod tests {
             "<template>\n  <p>{{ a<b ? 'x' : 'y' }}</p>\n</template>\n",
             "<template>\n  </span>\n</template>\n",
             "<template>\n  <div>\n</template>\n",
+            "<template>\n  <p>{{ '</script>' }}</p>\n</template>\n",
+            "<template>\n  <p>{{ a<b }}</p>\n  <!-- </style> -->\n</template>\n",
         ] {
             let source = format!("{template}<script lang=\"ts\">\n// A.\n</script>\n");
 
@@ -181,6 +199,41 @@ mod tests {
                 languages_of(source),
                 Err(format!(
                     "the <script> or <style> on line {line} is inside another tag or never closed"
+                )),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_script_or_style_taken_in_by_a_tag_that_does_not_parse_is_refused_by_the_line_it_ends_on() {
+        for (source, line) in [
+            (
+                "<template>\n  <p title=\"a>b</p>\n</template>\n<script>\n// A.\n</script>\n",
+                6,
+            ),
+            (
+                "<template>\n  <p title=\"a>b</p>\n</template>\n<style>\n/* A. */\n</style>\n",
+                6,
+            ),
+            (
+                "<template>\n  <p title=\"a>b</p>\n</template>\n<script setup lang=\"ts\">\n// A.\n</script>\n",
+                6,
+            ),
+            (
+                "<template>\n  <p title='a>b</p>\n</template>\n<script>\nconst a = 'x';\n// A.\n</script>\n",
+                7,
+            ),
+            (
+                "<template>\n  <p title=\"a>b</p>\n</template>\n<script>\nconst a = \"x>y\";\n// A.\n</script>\n",
+                7,
+            ),
+            ("<script setup lang=\"ts>\n// A.\n</script>\n", 3),
+        ] {
+            assert_eq!(
+                languages_of(source),
+                Err(format!(
+                    "a tag that does not parse takes in the <script> or <style> that ends on line {line}"
                 )),
                 "{source:?}"
             );
