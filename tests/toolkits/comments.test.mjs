@@ -128,6 +128,8 @@ describe("the delete-comment skill", () => {
 
   test("takes a file comment-check cannot read, and each line a failing check prints, as something to fix", () => {
     holds(sectionOf(skill(), "## 1. List the comments"), ["could not read", "list again"], "step 1");
+    // Without the binary there is no list, and a session must not make one up.
+    holds(sectionOf(skill(), "## 1. List the comments"), ["not on `PATH`", "stop and report", "never list, count or lower by hand"], "step 1");
     holds(sectionOf(skill(), "## 4. Lower the baseline"), ["more comment lines", "`describes`", "run both again"], "step 4");
   });
 

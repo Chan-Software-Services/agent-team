@@ -14,6 +14,7 @@ argument-hint: "<path>"
 ## 1. List the comments
 
 Run `comment-check list <path> --json`.
+Where `comment-check` is not on `PATH`, stop and report that it is missing: never list, count or lower by hand.
 Its comments, docstrings among them, are your whole worklist, each at its `path` and `start_line`.
 It has already left out the functional ones, such as shebangs, license headers and lint directives.
 Adjacent line comments that make one point are one comment: sort them once, at the first one's line.
