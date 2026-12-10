@@ -208,7 +208,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/bootstrap-drill`: runs `team-bootstrap` on a fresh runner for the by-hand Bootstrap workflow, and ends with the record line `team-drill import` reads from the job's log.
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
-  - `tests/code-follow.bats`: a script's follow of the code checkout on a stub `cargo` and the real fence hook: commands hooked while the new binaries build and as the checkout moves, a follow that builds nothing, a failed build and a held lock.
+  - `tests/code-follow-cargo.bats`: a follow with the real `cargo`, in CI's `toolkits` job: the binaries it installs take the checkout, not the copy they were built in, for their code directory.
+  - `tests/code-follow.bats`: a script's follow of the code checkout on a stub `cargo` and the real fence hook: commands hooked while the new binaries build and as the checkout moves, a follow that builds nothing, a failed build, and a lock that is held or cannot be opened.
   - `tests/compaction-drill`: run by hand by the coordinator, since it starts a real Claude session; it compacts a coordinator-shaped session in a sandbox team home built from `tests/fixtures/compaction-drill/`, checks it still knows each task's wait and every current item, and records its run.
   - `tests/compaction-drill.bats`: dry-runs `tests/compaction-drill` on a stub `claude`.
   - `tests/crate-rules`: holds the workspace's members to `docs/rust-core.md`'s crate rules by their dependencies in `cargo metadata`, as `tests/run rust`'s seventh step.

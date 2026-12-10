@@ -5,6 +5,15 @@ use std::path::{Path, PathBuf};
 
 use team_model::error::{Error, FileAction, Reason};
 
+#[must_use]
+pub fn code_dir() -> PathBuf {
+    let built = Path::new(match option_env!("TEAM_BUILD_CODE_DIR") {
+        Some(checkout) => checkout,
+        None => concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+    });
+    built.canonicalize().unwrap_or_else(|_| built.to_path_buf())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     pub home: PathBuf,

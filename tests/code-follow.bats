@@ -173,6 +173,37 @@ team-open: door-discord installed and started as agent-team-door-discord"
   assert_contains "$stderr" "team is stale: target/release/team is older than crates"
 }
 
+@test "an index lock a killed run left in target/next does not stop the build before the move" {
+  advance crates/teamd/src/main.rs >/dev/null
+  mkdir -p "$code/target"
+  : >"$code/target/next.index.lock"
+  echo "pwd >>\"$BATS_TEST_TMPDIR/built-in\"" >"$STUB_FIXTURES/during-build.sh"
+  run_bin -0 --separate-stderr team-open proj feature feat late "Late"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/built-in")" "$code/target/next"
+}
+
+@test "a source edited while the new binaries are put in place is newer than they are" {
+  local ahead real
+  ahead=$(advance crates/teamd/src/main.rs)
+  git -C "${code:?}" fetch -q origin
+  real=$(command -v cp)
+  # An edit after the move's look for local changes, before the team binary arrives.
+  cat >"$BATS_TEST_TMPDIR/stubs/cp" <<SH
+#!/usr/bin/env bash
+if [[ \${!#} == */target/release/.team.next ]]; then
+  sleep 0.1
+  echo '// edited' >>"$code/crates/teamd/src/main.rs"
+  sleep 0.1
+fi
+exec "$real" "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/stubs/cp"
+  run -0 bash -c 'source "$1/bin/lib/teamd.sh" && teamd_prebuild "$2" && teamd_move "$2" 1' _ "$code" "$ahead"
+  hooked
+  assert_equal "$status" 2
+  assert_contains "$stderr" "team is stale: target/release/team is older than crates/teamd/src/main.rs"
+}
+
 @test "a follow that changes no build source builds nothing, and hooked commands go on" {
   local ahead
   ahead=$(advance README.md)
@@ -218,4 +249,15 @@ team-open: door-discord installed and started as agent-team-door-discord"
   run_bin -0 --separate-stderr team-open proj feature feat later "Later"
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$ahead"
   [[ ! -e ${lock%/*}/code-follow-due ]]
+}
+
+@test "a code checkout's lock that cannot be opened leaves the checkout, saying so, and team-open goes on" {
+  local before lock=$HOME/.local/state/agent-team/merge/code-follow.lock
+  before=$(git -C "${code:?}" rev-parse HEAD)
+  advance crates/teamd/src/main.rs >/dev/null
+  mkdir -p "$lock"
+  run_bin -0 --separate-stderr team-open proj feature feat late "Late"
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
+  assert_contains "$stderr" "team-open: the primary checkout $code is left as it is: cannot open the lock $lock"
+  assert_equal "$(stub_calls cargo)" ""
 }

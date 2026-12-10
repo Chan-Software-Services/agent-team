@@ -42,7 +42,8 @@
 #                       after the move fails the caller.
 #   code_follow_lock <seconds>
 #                       takes CODE_FOLLOW_LOCK exclusive, waiting at most <seconds> (0: not at
-#                       all); false when another process holds it past that.
+#                       all). Returns 1 when another process holds it past that, and 2 when it
+#                       cannot be opened, bash or mkdir saying why; either way it holds nothing.
 #   code_follow_unlock  lets it go, by its descriptor, so a process the follow left behind with it
 #                       (git's maintenance after the fetch) holds nothing.
 #   code_follow_due <base>
@@ -59,9 +60,11 @@ CODE_FOLLOW_WAIT=${TEAM_MERGE_CODE_WAIT:-300}
 code_follow_lock() {
   local how=(-n)
   (($1 == 0)) || how=(-w "$1")
-  mkdir -p "${CODE_FOLLOW_LOCK%/*}" || return 1
-  exec {code_follow_fd}>>"$CODE_FOLLOW_LOCK" || return 1
-  flock -x "${how[@]}" "$code_follow_fd"
+  mkdir -p "${CODE_FOLLOW_LOCK%/*}" || return 2
+  exec {code_follow_fd}>>"$CODE_FOLLOW_LOCK" || return 2
+  flock -x "${how[@]}" "$code_follow_fd" && return 0
+  exec {code_follow_fd}>&-
+  return 1
 }
 
 code_follow_unlock() {
