@@ -16,7 +16,7 @@ The team itself (coordinator and workers) runs here only after stage 9, because 
 **Rules for the agent:**
 
 - Secrets reach this machine only through `team-secrets restore`, which Daniel runs in their own terminal; you check them with `team-secrets check`, which prints ids and verdicts only.
-  Leave alone every secret file, credentials file, `~/.claude.json`, `~/.claude/channels/`, the reviewer App's key `~/.config/agent-team/review-app.pem` and the worker login's `~/.config/agent-team/gh-worker/`: never read, print, copy or hash them, and never run `op`.
+  Leave alone every secret file, credentials file, `~/.claude.json`, `~/.claude/channels/`, the reviewer App's key `~/.config/agent-team/review-app.pem`, the worker login's `~/.config/agent-team/gh-worker/` and the records login's `~/.config/agent-team/records-token`: never read, print, copy or hash them, and never run `op`.
 - The lease is Daniel's: run `team-resume` only when Daniel says the team should run here (stage 9); a steal is Daniel's alone, typed in their own terminal.
 - Anything needing `sudo` or an admin password is Daniel's, in their own terminal; the bootstrap stops with the exact command.
 - Three settings are Daniel's call even where you could write them: the code checkout's and the team home's `core.hooksPath` (every team session is denied setting it), `autoMode.environment` (what auto mode's classifier believes about this machine, which every worker reads before the team's own lines, `settings/worker.json`'s `autoMode`), and a `team-config apply` that replaces a file or skill changed on this machine.
@@ -32,12 +32,12 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
 | # | Stage | Who | Done when |
 | - | - | - | - |
 | 1 | git, gh, GitHub login, the code checkout and the team home cloned, the team home's setting written | agent, Daniel logs in | `SETUP.md` stage 1's checks pass |
-| 2 | Preflight, the machine's name, and `team-bootstrap` setting the team home's login (the owner login) | agent, Daniel names it | `machine: named this machine <name>` or `done`, `machine: done: ~/.config/agent-team/home names ~/agent-team-records`, `machine: done: the team home fetches only dev and lease`, and `machine: done: the team home shares history with origin's dev` |
+| 2 | Preflight, the machine's name, and `team-bootstrap` setting the team home's login (the records login) once its file is there, which on a new machine is after stage 7's restore | agent, Daniel names it | `machine: named this machine <name>` or `done`, `machine: done: ~/.config/agent-team/home names ~/agent-team-records`, `machine: done: the team home fetches only dev and lease`, and `machine: done: the team home shares history with origin's dev` |
 | 3 | OS packages | agent; Daniel's terminal on Arch | `packages: done` |
 | 4 | Tools at their pins | agent; Daniel's terminal for `sudo` | `tools: done` |
 | 5 | Projects | agent | `projects: done` |
 | 6 | Claude config, plugins and the heartbeat | agent, Daniel restarts the session | `config: done` and `heartbeat: done` |
-| 7 | Daniel's steps, `team-secrets restore` among them, which brings the worker login with the other secrets | Daniel, one at a time | `check` lists no `Daniel <n>:` line |
+| 7 | Daniel's steps, `team-secrets restore` among them, which brings the worker and records logins with the other secrets | Daniel, one at a time | `check` lists no `Daniel <n>:` line |
 | 8 | Verification and the summary | agent | `team-doctor` has no FAIL and `team-load-check` passes |
 | 9 | Taking the team (only when Daniel says so) | Daniel decides, agent runs | the coordinator runs here and is pinned |
 
@@ -55,9 +55,12 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
    When it is missing, `~/agent-team/bin/team-bootstrap --home agent-team-records --stage machine` writes it (it can go with `--name` in one run).
    The bootstrap writes it once: a setting that names another checkout is left as it is, and a path with no checkout yet is refused until the clone is there.
    Until it is written, nothing names the team home: every script but the bootstrap refuses, naming the setting, the doctor's `team home` line fails, and the machine stage stops on Daniel's step to clone `~/agent-team-records` (when it is missing) and name it.
-4. While the doctor's `team home login` line warns (the worker login off) or fails (on), the machine stage gives the team home's own git config two values for the records repository's URL (`credential.<that URL>.helper`), an empty one and then the `gh` that `command -v gh` finds as git's credential helper on the owner login, sets its `credential.useHttpPath`, removes its own `credential.https://github.com.helper`, and then sets the first fetch URL or the first push URL of its `origin` to that URL where the line finds it spelled another way, so the team home's git reaches the records on the owner login from any session, the worker login on or off (section 6).
+4. The machine stage sets the team home's login once the records login's file is on this machine, so the team home's git reaches the records on the records login from any session, the worker login on or off (section 6).
+   While the doctor's `team home login` line warns or fails and the team home's own git config is not as that login needs it, the stage gives the config two values for the records repository's URL (`credential.<that URL>.helper`), an empty one and then the helper that reads the file, sets its `credential.useHttpPath`, and removes its own `credential.https://github.com.helper`.
+   On a new machine the file comes only with stage 7's `team-secrets restore`: until then the stage says that the team home's git login is left as it is, names the restore and goes on, and stage 7 runs it again.
+   With or without the file, the stage then sets the first fetch URL or the first push URL of the team home's `origin` to the records repository's URL where the line finds it spelled another way.
    An `origin` that holds several URLs, which `git remote set-url` refuses to overwrite, and one that a `url.<base>.insteadOf` entry in git's config rewrites, are not fixed that way.
-   The stage sets the helpers first, then says the first of them as Daniel's step, which stops the run, with the `git config` command that sets the one URL or removes the rewrite (a line saying to remove the entry, when no file holds it), and the doctor's line names the same fix.
+   The stage does the rest first, then says the first of them as Daniel's step, which stops the run, with the `git config` command that sets the one URL or removes the rewrite (a line saying to remove the entry, when no file holds it), and the doctor's line names the same fix.
 5. The machine stage then fetches the team home and asks the doctor for its `team home history` line alone.
    A team home that shares no history with origin's `dev` is a clone from before a rewrite of the records' history, such as the records rewrite of 2026-10-28, and the stage stops on it as Daniel's re-clone (section 3), so no later stage reads the old records.
    A fetch that fails is said on one line, and the line is read as the team home was last fetched.
@@ -127,7 +130,7 @@ Once the tools stage is done, `~/agent-team/bin/team-bootstrap --stage teamd` bu
 
 `~/agent-team/bin/team-bootstrap --stage check` runs the doctor and prints Daniel's remaining steps in order, one `check: Daniel <n>: <check>: <fix> (<reason>)` line each.
 Take them one at a time, in that order: ask for the first, wait for Daniel's word, run `--stage check` again, and ask for the next.
-After `team-secrets restore`, run `~/agent-team/bin/team-bootstrap --stage tools` before `--stage check`, so the restored `~/.no-mistakes/config.yaml` names this machine's gate wrapper (stage 4).
+After `team-secrets restore`, run two stages before `--stage check`: `~/agent-team/bin/team-bootstrap --stage machine`, so the team home's git takes the restored records login (stage 2), and `~/agent-team/bin/team-bootstrap --stage tools`, so the restored `~/.no-mistakes/config.yaml` names this machine's gate wrapper (stage 4).
 Section 3 says where each one is done.
 When two or more roots are untrusted, `check` lists them as one step, `trust: in your own terminal run ~/agent-team/bin/team-bootstrap --stage trust`: that stage refuses unless it runs in a terminal, says which root is next, starts `claude` there for Daniel to accept its trust dialog and type `/exit`, probes that root again, and goes on to the next, saying any root still untrusted and exiting 1 if one is left.
 Done when `check` lists no `Daniel <n>:` line.
@@ -163,7 +166,7 @@ A machine that held the team before and whose checkouts and tools have fallen be
 2. Stage 2: the machine's name and the team home's setting are this machine's own and already written, so the machine stage says `done` for them.
 3. Stage 4: the tools stage brings Node, the global npm tools and the other tools to their pins in `bin/lib/tools.lock`; an old Node stays installed under nvm, for a rollback.
 4. Stage 5: the projects stage clones each project registered since, and leaves the ones already cloned.
-5. Stage 7: `check` lists the steps still Daniel's, such as the secrets added since (`team-secrets restore` fetches a missing one), the trust of each new project root, and the gate's agent in `~/.no-mistakes/config.yaml`.
+5. Stage 7: `check` lists the steps still Daniel's, such as the secrets added since (`team-secrets restore` fetches a missing one, and stage 7's two stages follow it), the trust of each new project root, and the gate's agent in `~/.no-mistakes/config.yaml`.
 6. Old task worktrees and slots, from tasks closed or moved since, are Daniel's to keep or remove; the doctor's `leases <project>` and `slots <project>` lines name them, with the commands.
 7. It ends at stage 8, as a standby; stage 9 waits for Daniel's word, as on any machine.
 
@@ -185,7 +188,7 @@ A machine that held the team before and whose checkouts and tools have fallen be
 | Docker access | 7 | macOS: open Docker Desktop, accept its license, and turn on Settings, General, "Start Docker Desktop when you sign in", so a restart never leaves the team without Docker; Arch: own terminal, `sudo systemctl enable --now docker.service`, then `sudo usermod -aG docker $USER` and a new login if the doctor then says permission denied | GUI or `sudo` |
 | The Docker veth sysctl (Arch), when the doctor's `docker veth` line warns: without it each new Docker veth gets an IPv6 link-local address, whose coming and going makes Chromium fail a page load with `net::ERR_NETWORK_CHANGED`, the end-to-end flake home-pc had until it was set on 2026-11-14 (79 of 80 runs passed beside a container started every 3 s before it, 80 of 80 after) | 7 | own terminal: `echo 'net.ipv6.conf.default.addr_gen_mode = 1' \| sudo tee /etc/sysctl.d/90-docker-no-ll6.conf`, then `sudo sysctl --system` | `sudo` |
 | 1Password app: install, sign in, CLI integration (and on Arch, unlock with system authentication) | 7 | macOS: `brew install --cask 1password`; Arch: the native AUR package; then the app's Settings > Developer > Integrate with 1Password CLI | account login, app settings |
-| `team-secrets restore` | 7 | own terminal: `~/agent-team/bin/team-secrets restore`; it fetches a secret that is missing, empty or off its mode (a file off its mode may be another machine's old copy, so it is replaced, the old one kept beside it as `<file>.bak-<date and time>`, mode 600), the reviewer App's key `~/.config/agent-team/review-app.pem` among them once the team home's `machine/secrets.json` lists its `review-app-key` entry, and the worker login's `~/.config/agent-team/gh-worker/hosts.yml` once it lists `worker-github-login` (section 6); the doctor's `review app` line checks the key, beside the App's pin of `agent-review` on agent-team's `dev` and on the base of each project `bin/lib/review-app-repos` lists, once `bin/lib/review-app` names the App (`sops/merging.md`, "agent-team behind the reviewer App" and "Other projects behind the reviewer App") | Touch ID or system authentication; values never reach an agent |
+| `team-secrets restore` | 7 | own terminal: `~/agent-team/bin/team-secrets restore`; it fetches a secret that is missing, empty or off its mode (a file off its mode may be another machine's old copy, so it is replaced, the old one kept beside it as `<file>.bak-<date and time>`, mode 600), the reviewer App's key `~/.config/agent-team/review-app.pem` among them once the team home's `machine/secrets.json` lists its `review-app-key` entry, the worker login's `~/.config/agent-team/gh-worker/hosts.yml` once it lists `worker-github-login`, and the records login's `~/.config/agent-team/records-token` once it lists `records-token`, which the team home's git takes at the next `~/agent-team/bin/team-bootstrap --stage machine` (section 6); the doctor's `review app` line checks the key, beside the App's pin of `agent-review` on agent-team's `dev` and on the base of each project `bin/lib/review-app-repos` lists, once `bin/lib/review-app` names the App (`sops/merging.md`, "agent-team behind the reviewer App" and "Other projects behind the reviewer App") | Touch ID or system authentication; values never reach an agent |
 | The owner's details file, when the doctor's `content scan owner's details` line fails: the outbound content scanner refuses every post and every coordinator reply until it is there, but for the heartbeat's and the uptime rounds' posts, which go out as a line saying their detail was withheld, and an assistant session's, whose scan stops after secrets | 7 | own terminal: write `~/.config/agent-team/owner-details.json` as `~/agent-team/bin/lib/content-scan --help` describes (an empty `details` list is a valid choice, for nothing to look for), `chmod 600` it, and, once the team home's `machine/secrets.json` lists it as `owner-details`, save it with `~/agent-team/bin/team-secrets save owner-details`, so that on the next machine `team-secrets restore` puts it in place | the owner's personal details stay out of every git repository, and the worker, coordinator and assistant settings deny the file to the Read and Edit tools and to a Bash command naming its path, as for the reviewer App's key |
 | Each registered project's real-data markers, when the doctor's `content scan <project>` line fails: the scanner refuses every post until each project has one, but for the heartbeat's and the uptime rounds' posts, which go out as a line saying their detail was withheld, and an assistant session's, whose scan stops after secrets | 7 | own edit in the team home: `projects/<project>/real-data-markers.json` as `content-scan --help` describes (an empty `markers` list, for a project with no real data, is a valid choice), committed and pushed with the records | the markers are a project's real customer and vendor data, which only the owner writes; they are team home records, which every session can read, and no other git repository holds them |
 | `#coordinator` letting in only Daniel, when the doctor's `discord access` line fails on a restored `access.json` | 7 | Daniel's own Claude Code session: the `/discord:access group add <#coordinator id> --no-mention --allow <their id>` the line names | the plugin edits `access.json` only on Daniel's own command |
@@ -239,24 +242,29 @@ On a fresh machine, Daniel meets them in this order (recorded from `team-bootstr
 ## 6. The worker login
 
 The **worker login** is the GitHub account the team's sessions (planner, builder, reviewer, the coordinator and the assistant) and, on Linux, the gate's daemon push branches and open pull requests with: it has the Write role on each project's repository and no access to the records repository.
-The **owner login** is the machine's own `gh` login, the repositories' owner, which `team-merge`, the team home's own git traffic and Daniel's own terminal run on.
+The **owner login** is the machine's own `gh` login, the repositories' owner, which `team-merge` and Daniel's own terminal run on.
+The **records login** is a fine-grained token limited to the records repository, with Contents read and write there, which the team home's own git runs on.
 
 `bin/lib/worker-login` names the account in one `login=<the account's login>` line, a committed constant that changes only through a PR to `dev`, never a registry key, since the registry is a record.
-With no such file the worker login is off: every session runs on the machine's own GitHub login, as before, and nothing in this section changes a machine.
+With no such file the worker login is off: every session runs on the machine's own GitHub login, as before, and all this section changes on a machine is the team home's git, which runs on the records login either way.
 A file that is anything but that one line makes `team-worker` (but for an ops session), `claude-coordinator` and `claude-assistant` refuse, naming the file, and fails the doctor's `worker login` line.
 
 On a machine the worker login is `gh`'s own login file, `~/.config/agent-team/gh-worker/hosts.yml`, mode 600 in a directory of mode 700, the secret `worker-github-login`, which `team-secrets restore` brings, as it brings every secret.
-`bin/lib/github-login.sh` is the one place that knows where either login lives.
+The records login is the token alone on the one line of `~/.config/agent-team/records-token`, mode 600, the secret `records-token`, which `team-secrets restore` brings too.
+`bin/lib/github-login.sh` is the one place that knows where each of the three logins lives.
 With the worker login on:
 
 - `team-worker` (but for an ops session), `claude-coordinator` and `claude-assistant` give their session `GH_CONFIG_DIR` naming that directory and `GH_TOKEN` and `GITHUB_TOKEN` empty, so `gh`, `gh-axi` and git all answer with the worker login; each refuses to start a session, naming `team-secrets restore`, while the file is missing, empty or off its mode.
 - `command-guard` refuses a session's own assignment or unset of those three names, and the coordinator's settings deny a Bash call naming them, since its session runs no `command-guard`; both hold with the worker login off too.
 - `team-merge` runs on the owner login throughout, whatever session runs it.
-- The team home's git asks the owner login for the records repository's URL, through two credential helper values of its own checkout with `credential.useHttpPath` set, which `team-bootstrap`'s machine stage sets and the doctor's `team home login` line checks, the worker login on or off.
+- The team home's git takes the records login for the records repository's URL, the worker login on or off, through two credential helper values of its own checkout with `credential.useHttpPath` set, which `team-bootstrap`'s machine stage sets once the file is there.
+  The helper reads the file at each call, so a token written again is in use at once, and while the file holds none git gets no login there.
+  The doctor's `team home login` line checks the file and those values, asks GitHub with a dry run whether the login may push, and fails when any of them is wrong.
+  From 30 days before the `expires` date that the team home's `machine/secrets.json` gives `records-token`, and while it gives none, the line warns.
   The line checks too that neither the first fetch URL nor the first push URL of its `origin` spells the records repository's URL another way, which those helpers would not answer for.
   A push URL set apart from the fetch URL and spelled the same wrong way takes two `team-bootstrap` runs, the first setting the fetch URL and the second the push URL.
   Where the checkpoint, the stow, a resume or `team-records-rewrite` reaches the team home's `origin` from outside the team home, the call is given the same helpers and reads no worktree's or project checkout's config.
-  The checkout holds no owner helper for github.com as a whole, so its git asks for any other repository as the machine's global config says.
+  The checkout holds no helper of its own for github.com as a whole, so its git asks for any other repository as the machine's global config says.
 - `team-capacity install` gives the gate's daemon the worker login in its drop-in; on macOS the daemon stays on the machine's own GitHub login.
 - The doctor's `worker login` line fails while the file is missing, is the owner's account, holds a token with scopes beyond `repo`, `workflow` and `read:org`, reaches the records repository, administers a project or cannot push to one, and fails or warns where no ruleset holds the worker login off a project's base branch, or its `main`.
   `team-load-check --probe` shows, on the team's own project, that a ruleset holds the worker login off the base, and GitHub refusing it a merge, a protection change and a repository setting.
@@ -294,7 +302,7 @@ Until the PR that commits `bin/lib/worker-login` merges, every session runs on t
    `gh auth login --with-token` refuses a classic token without `read:org`.
 6. Daniel, in their own terminal: write the login with the one command below, pasting the token and ending the input with Ctrl-D, then run `~/agent-team/bin/team-secrets save worker-github-login` once the coordinator has added its entry to the team home's `machine/secrets.json`; on the other machine, `~/agent-team/bin/team-secrets restore`.
 7. Daniel: remove the owner's `github.com` entry from `~/.git-credentials`, the file of git's generic `store` helper, which git never asks for github.com, since an empty helper value comes first.
-8. Once the PR that commits `bin/lib/worker-login` merges, on each machine: Daniel runs `~/agent-team/bin/team-bootstrap` (the team home's helpers) and `~/agent-team/bin/team-capacity install` (the gate's daemon) and restarts the coordinator and the assistant, then the coordinator runs the `load-check-probe` drill (`sops/drills.md`).
+8. Once the PR that commits `bin/lib/worker-login` merges, on each machine: Daniel runs `~/agent-team/bin/team-capacity install` (the gate's daemon) and restarts the coordinator and the assistant, then the coordinator runs the `load-check-probe` drill (`sops/drills.md`).
 
 The one login command, run in Daniel's own terminal, never in a session:
 
@@ -302,5 +310,10 @@ The one login command, run in Daniel's own terminal, never in a session:
 mkdir -m 700 -p ~/.config/agent-team/gh-worker && GH_CONFIG_DIR=~/.config/agent-team/gh-worker gh auth login --hostname github.com --git-protocol https --insecure-storage --with-token
 ```
 
-A new token, when the old one expires or the doctor's `worker login` line asks for one, is steps 5 and 6 again; the team home's `machine/secrets.md` says how the other machine takes it.
+A new token for the worker login, when the old one expires or the doctor's `worker login` line asks for one, is steps 5 and 6 again; the team home's `machine/secrets.md` says how the other machine takes it.
 Sessions running when the constant lands keep the login they started with; a session started after it on a machine without the file is refused until the restore.
+
+### Replacing the records login's token
+
+Daniel writes a new one as "Rotating the records token" in the team home's `machine/secrets.md` says, when the doctor's `team home login` line warns of its expiry or says that GitHub refuses it.
+No other login stands in for it meanwhile: the team home's pushes and fetches wait until the new token is in the file.
