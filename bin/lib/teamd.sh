@@ -14,6 +14,12 @@
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
 # gives each binary the time the build started, so a build cargo found nothing to do for still
 # makes them current, and a source changed while it ran still reads as newer.
+# A follow of the checkout (follow_code, bin/lib/code-follow.sh) builds the binaries of the commit
+# to come beside the checkout's own, in target/next, a copy of that commit's tree with its own
+# target/, and puts them in place as it moves the checkout, under the same lock.
+# A binary's code directory, whose bin/ it runs and reads, is compiled into it: the checkout it
+# was built in, but the checkout itself for one built in target/next (TEAM_BUILD_CODE_DIR, which
+# the build here sets or unsets, whatever the caller's environment holds).
 # It provides:
 #   teamd_path [<seconds>]
 #                       prints the path of the teamd to run. With TEAM_TEAMD set (the tests' and
@@ -22,17 +28,35 @@
 #                       it is missing or stale; the freshness test runs again once the build lock
 #                       is held, so two scripts at once build it once, waiting for the lock for
 #                       as long as the build holds it. With <seconds> (as ledger_append's wait),
-#                       a missing or stale binary is refused, never built, so a caller that
-#                       bounds its wait (a hook) never runs a build or waits on one.
+#                       a missing or stale binary is never built, so a caller that bounds its
+#                       wait (a hook) never runs a build: while another process holds the lock (a
+#                       build, or a follow moving the checkout) it waits at most <seconds> for it,
+#                       and the binary is refused if it is still missing or stale.
 #   team_cli_path [<seconds>]
 #                       the same for team, bin/team's binary, with TEAM_CLI in place of TEAM_TEAMD.
 #   door_discord_path [<seconds>]
 #                       the same for door-discord, with TEAM_DOOR_DISCORD in place of TEAM_TEAMD.
 #   teamd_build [<seconds>]
 #                       builds the checkout's binaries under the same lock, current or not:
-#                       team-merge after its fast-forward, team-bootstrap's teamd stage.
-#                       team-merge runs it, and teamd_path, in a new Bash that sources this file as
-#                       the fast-forward left it, so both stay callable with this file sourced alone.
+#                       follow_code after its move, team-bootstrap's teamd stage, and
+#                       teamd_prebuild in the copy it builds. follow_code runs it, teamd_current
+#                       and teamd_path in a new Bash that sources this file as the move left it,
+#                       so they stay callable with this file sourced alone.
+#   teamd_current       true when the checkout's teamd, team and door-discord are each current.
+#   teamd_sources_changed <from> <to>
+#                       true when a source differs between the checkout's commits <from> and <to>.
+#   teamd_prebuild <commit>
+#                       builds <commit>'s binaries in target/next with that commit's own
+#                       teamd.sh, for the checkout as their code directory, leaving the checkout
+#                       and its binaries as they are; false when they do not build, saying
+#                       nothing.
+#   teamd_move <commit> [<prebuilt>]
+#                       fast-forwards the checkout to <commit> (git merge --ff-only) under the
+#                       build lock and, with <prebuilt> not empty, then puts the binaries
+#                       teamd_prebuild built in place of the checkout's, unless the checkout has
+#                       local changes to a source, which they were not built from. They are dated
+#                       before that look, so a source edited after it is newer than they are.
+#                       Returns git's status.
 #   teamd_stale
 #                       true when the checkout's teamd is missing or older than a source,
 #                       printing why ("target/release/teamd is not built", or "... is older than
@@ -51,6 +75,11 @@
 
 # The code checkout this file belongs to.
 _teamd_code=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# The checkout the binaries built here take for their code directory, when it is not the one they
+# are built in: teamd_prebuild names it in the copy it builds.
+_teamd_serves=''
+# What the binaries are built from, relative to it.
+_teamd_sources=(crates Cargo.toml Cargo.lock rust-toolchain.toml bin/lib/repo-moves.json)
 
 # Why the checkout's <binary> is missing or stale, true when it is: _teamd_binary_stale <binary>
 _teamd_binary_stale() {
@@ -59,7 +88,7 @@ _teamd_binary_stale() {
     echo "target/release/$1 is not built"
     return 0
   fi
-  for source in crates Cargo.toml Cargo.lock rust-toolchain.toml bin/lib/repo-moves.json; do
+  for source in "${_teamd_sources[@]}"; do
     [[ ! -e $_teamd_code/$source ]] || teamd_sources+=("$_teamd_code/$source")
   done
   ((${#teamd_sources[@]})) || return 1
@@ -70,6 +99,30 @@ _teamd_binary_stale() {
 
 teamd_stale() {
   _teamd_binary_stale teamd
+}
+
+teamd_current() {
+  local binary
+  for binary in teamd team door-discord; do
+    ! _teamd_binary_stale "$binary" >/dev/null || return 1
+  done
+}
+
+teamd_sources_changed() {
+  ! git -C "$_teamd_code" diff --quiet "$1" "$2" -- "${_teamd_sources[@]}"
+}
+
+# Wait at most <seconds> while another process holds the build lock; nothing when none ever did.
+# With teamd_wait_ends set, no wait runs past that $SECONDS, so a run that asks more than once
+# waits a bounded time in all: _teamd_await_lock <seconds>
+_teamd_await_lock() {
+  local lock=$_teamd_code/target/teamd-build.lock fd wait=$1
+  if [[ -n ${teamd_wait_ends:-} ]] && ((teamd_wait_ends - SECONDS < wait)); then
+    wait=$((teamd_wait_ends - SECONDS))
+  fi
+  ((wait > 0)) && [[ -e $lock ]] && { exec {fd}<"$lock"; } 2>/dev/null || return 0
+  flock -s -w "$wait" "$fd" || true
+  exec {fd}>&-
 }
 
 # Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always> [<seconds>]
@@ -92,8 +145,11 @@ _teamd_locked_build() {
     return 0
   fi
   touch "$started"
+  # The crates compile their code directory in (team_api::paths::code_dir).
+  local teamd_build_env=(env -u TEAM_BUILD_CODE_DIR)
+  [[ -z $_teamd_serves ]] || teamd_build_env=(env "TEAM_BUILD_CODE_DIR=$_teamd_serves")
   # cargo's children (an sccache server) may outlive it: none of them holds the lock.
-  (cd "$_teamd_code" && cargo build --release --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
+  (cd "$_teamd_code" && "${teamd_build_env[@]}" cargo build --release --locked --bin teamd --bin team --bin door-discord -q) >"$log" 2>&1 </dev/null {fd}>&- || rc=$?
   if ((rc == 0)) && [[ -x $target/release/$1 ]]; then
     for built in teamd team door-discord; do
       [[ ! -x $target/release/$built ]] || touch -r "$started" "$target/release/$built"
@@ -121,10 +177,14 @@ _teamd_binary_path() {
   fi
   if teamd_stale_reason=$(_teamd_binary_stale "$1"); then
     if [[ -n ${3:-} ]]; then
-      echo "$1 is stale: $teamd_stale_reason; a script with no wait builds it, or run cargo build --release --locked --bin $1 in $_teamd_code" >&2
-      return 1
+      _teamd_await_lock "$3"
+      if teamd_stale_reason=$(_teamd_binary_stale "$1"); then
+        echo "$1 is stale: $teamd_stale_reason; a script with no wait builds it, or run cargo build --release --locked --bin $1 in $_teamd_code" >&2
+        return 1
+      fi
+    else
+      _teamd_locked_build "$1" if-stale || return 1
     fi
-    _teamd_locked_build "$1" if-stale || return 1
   fi
   printf '%s\n' "$_teamd_code/target/release/$1"
 }
@@ -143,4 +203,54 @@ door_discord_path() {
 
 teamd_build() {
   _teamd_locked_build teamd always "${1:-}"
+}
+
+teamd_prebuild() {
+  local next=$_teamd_code/target/next
+  # An index of the copy's own, so only the files a commit changes are written again, and cargo
+  # builds only what changed.
+  local next_git=(env "GIT_INDEX_FILE=$next.index" git -C "$_teamd_code" "--work-tree=$next")
+  # A run killed in read-tree leaves the index's lock; no other prebuild runs now, since a follow
+  # holds the code checkout's lock.
+  mkdir -p "$next" 2>/dev/null &&
+    rm -f "$next.index.lock" &&
+    "${next_git[@]}" read-tree --reset -u "$1" >/dev/null 2>&1 &&
+    "${next_git[@]}" checkout-index -a -q >/dev/null 2>&1 &&
+    [[ -f $next/bin/lib/teamd.sh ]] &&
+    "$BASH" -c 'source "$1" && _teamd_serves=$2 && teamd_build' _ "$next/bin/lib/teamd.sh" "$_teamd_code" >/dev/null 2>&1
+}
+
+# Put each binary teamd_prebuild built in place of the checkout's, each by one rename, so it is
+# never missing, and dated as <stamp> is: _teamd_install <stamp>
+_teamd_install() {
+  local release=$_teamd_code/target/release built name
+  mkdir -p "$release" || return 0
+  for built in "$_teamd_code"/target/next/target/release/*; do
+    [[ -f $built && -x $built ]] || continue
+    name=${built##*/}
+    { cp "$built" "$release/.$name.next" && touch -r "$1" "$release/.$name.next" &&
+      mv -f "$release/.$name.next" "$release/$name"; } || true
+  done
+}
+
+teamd_move() {
+  local fd='' rc=0 changed stamp=$_teamd_code/target/teamd-install.started
+  if mkdir -p "$_teamd_code/target" 2>/dev/null && { exec {fd}>>"$_teamd_code/target/teamd-build.lock"; } 2>/dev/null; then
+    flock -x "$fd" || true
+  fi
+  # Without the lock, which git's maintenance after the merge would else go on holding.
+  if [[ -n $fd ]]; then
+    git -C "$_teamd_code" merge -q --ff-only "$1" {fd}>&- || rc=$?
+  else
+    git -C "$_teamd_code" merge -q --ff-only "$1" || rc=$?
+  fi
+  # The binaries are dated after the merge wrote its files and before the look for local changes,
+  # so a source edited after that look is newer than they are.
+  if ((rc == 0)) && [[ -n ${2:-} ]] && touch "$stamp" &&
+    changed=$(git -C "$_teamd_code" status --porcelain --untracked-files=all -- "${_teamd_sources[@]}") &&
+    [[ -z $changed ]]; then
+    _teamd_install "$stamp"
+  fi
+  [[ -z $fd ]] || exec {fd}>&-
+  return "$rc"
 }

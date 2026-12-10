@@ -3,7 +3,6 @@
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -13,7 +12,7 @@ use door_discord::discord::{self, Api};
 use door_discord::jobs::Door;
 use door_discord::serve::{self, Stream};
 use team_api::help;
-use team_api::paths::Paths;
+use team_api::paths::{Paths, code_dir};
 use team_api::staging;
 
 #[derive(Debug, Parser)]
@@ -44,11 +43,6 @@ enum Group {
 }
 
 const CHANNELS: &str = "bin/lib/discord-channels";
-
-fn code_dir() -> PathBuf {
-    let built = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    built.canonicalize().unwrap_or_else(|_| built.to_path_buf())
-}
 
 fn cli() -> clap::Command {
     help::without_clap_help(Command::command())
