@@ -47,14 +47,14 @@ impl State {
 }
 
 enum ChildFailure {
-    Said(String),
+    ExitedSaying(String),
     Failed(Error),
 }
 
 impl ChildFailure {
     fn unlogged(self, refusal: impl FnOnce(&str) -> String) -> Unlogged {
         match self {
-            Self::Said(why) => Unlogged::Refused(vec![refusal(&why)]),
+            Self::ExitedSaying(why) => Unlogged::Refused(vec![refusal(&why)]),
             Self::Failed(error) => unlogged(error, |error| refusal(&error.to_string())),
         }
     }
@@ -522,7 +522,7 @@ fn child(context: &Context<'_>, script: &str, args: &[&str]) -> Result<String, C
 fn output_of(script: &str, finished: Finished) -> Result<String, ChildFailure> {
     match finished.status {
         Some(status) if status.success() => Ok(finished.stdout),
-        Some(_) => Err(ChildFailure::Said(
+        Some(_) => Err(ChildFailure::ExitedSaying(
             finished
                 .stderr
                 .lines()

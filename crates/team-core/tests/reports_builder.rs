@@ -290,7 +290,7 @@ fn only_refusal(answer: Result<Vec<Value>, Unlogged>) -> String {
     problems.remove(0)
 }
 
-fn unlisted(why: &str) -> bool {
+fn refuses_the_ticket_list(why: &str) -> bool {
     why.starts_with("teamd cannot read T7's tickets (")
         && why.ends_with(
             "), so it cannot say which tickets the PR carries; fix them, or report blocked with this",
@@ -589,7 +589,10 @@ fn a_pr_whose_ticket_list_renames_the_state_key_is_refused() {
     let state = fields.remove("state").unwrap();
     fields.insert("status".to_owned(), state);
     let why = only_refusal(world.pr(&world.code_listing(&json!([ticket]))));
-    assert!(unlisted(&why) && why.contains("state"), "{why}");
+    assert!(
+        refuses_the_ticket_list(&why) && why.contains("state"),
+        "{why}"
+    );
 }
 
 #[test]
@@ -598,7 +601,10 @@ fn a_pr_whose_ticket_list_has_an_unknown_state_is_refused() {
     world.ticket("01-slug", &["- [x] done"]);
     let list = json!([world.listed("01", "merged")]);
     let why = only_refusal(world.pr(&world.code_listing(&list)));
-    assert!(unlisted(&why) && why.contains("merged"), "{why}");
+    assert!(
+        refuses_the_ticket_list(&why) && why.contains("merged"),
+        "{why}"
+    );
 }
 
 #[test]
