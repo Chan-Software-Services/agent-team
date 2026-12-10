@@ -108,6 +108,19 @@ row_of() {
   [[ ! -e $RECORD ]]
 }
 
+@test "a probe stamped two minutes ahead is not trusted: record asks origin again and sees the lost lease" {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  hold_lease home-pc >/dev/null
+  make_machine laptop
+  steal_lease laptop home-pc
+  # The probe the take wrote, which names home-pc, as a clock since put back would leave it.
+  jq -c '.checked_at = (now + 120 | floor | todate)' "$probe" >"$probe.ahead"
+  mv "$probe.ahead" "$probe"
+  run_bin -1 team-drill record compaction --verdict pass
+  assert_equal "$output" "team-drill: home-pc no longer holds the lease: origin names laptop (held, epoch 2): a machine that lost the lease records no drill"
+  [[ ! -e $RECORD ]]
+}
+
 @test "record refuses a code checkout whose HEAD it cannot read, and a machine with no team name" {
   mv "$CODE_CHECKOUT/.git" "$CODE_CHECKOUT/.git-gone"
   run_bin -1 team-drill record compaction --verdict pass
