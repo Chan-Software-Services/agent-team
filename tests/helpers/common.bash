@@ -36,6 +36,9 @@ RUN_CHECKOUT=$REPO_ROOT RUN_HOME=$HOME
 # The scripts' platform rules apply to the tests too: on macOS, .bats files get the GNU tools.
 # shellcheck source=bin/lib/platform.sh
 source "$REPO_ROOT/bin/lib/platform.sh"
+# The teardown_file of every bats file, which ends what its tests left running.
+# shellcheck source=tests/helpers/leftovers.bash
+source "$TESTS_DIR/helpers/leftovers.bash"
 PAUSE_SLEEP=$(type -P sleep)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
@@ -1142,8 +1145,8 @@ fi
 # systemd's MainPID says, since teamd service ensure reads whether it runs the unit's binary by the
 # identity of that file. The process is the program's own serve on a home of its own under the
 # fake's state (a program that is no binary, a test's stub, leaves a main process that is gone),
-# ending by itself after two minutes without a request, so a test that never stops it leaves
-# nothing behind.
+# ending by itself after two minutes without a request, and a test that never stops it has it
+# ended with its file (leftovers.bash).
 main_stop() {
   local pid
   pid=$(cat "$state/$1.MainPID" 2>/dev/null) || return 0

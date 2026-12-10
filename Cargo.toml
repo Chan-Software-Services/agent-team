@@ -39,6 +39,14 @@ getrandom = "0.4.3"
 hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "ring", "native-tokio"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std"] }
 rustls-native-certs = "0.8.5"
+toml = "1.2.3"
+tree-sitter = "0.27.2"
+tree-sitter-rust = "0.24.2"
+tree-sitter-python = "0.25.0"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-html = "0.23.2"
+tree-sitter-css = "0.25.0"
 
 # The lints every crate takes with `[lints] workspace = true`: a closed set with every case handled
 # and no panic outside a test. tests/run rust turns every warning into an error (-D warnings).

@@ -210,6 +210,45 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$(cargo_calls | wc -l)" 1
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "with a wait, a stale teamd waits for the build lock's holder, and runs what it left current" {
+  built stale
+  mkdir -p "$code/target"
+  local holder tick held=$BATS_TEST_TMPDIR/held
+  bash -c 'exec 9>>"$1" && flock -x 9 && : >"$2" && sleep 1 && touch "$3"' _ \
+    "$code/target/teamd-build.lock" "$held" "$binary" 3>&- &
+  holder=$!
+  for ((tick = 0; tick < 100; tick++)); do
+    [[ ! -e $held ]] || break
+    pause 0.05
+  done
+  teamd teamd_path 30
+  wait "$holder"
+  assert_equal "$status $stderr" "0 "
+  assert_equal "$output" "$binary"
+  assert_equal "$(cargo_calls)" ""
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "with a wait, a teamd still stale when the build lock stays held past it is refused" {
+  built stale
+  mkdir -p "$code/target"
+  local held start
+  exec {held}>>"$code/target/teamd-build.lock"
+  flock -x "$held"
+  start=$EPOCHREALTIME
+  teamd teamd_path 1
+  under_seconds 5 "$start"
+  exec {held}>&-
+  assert_equal "$status" 1
+  assert_equal "$stderr" "teamd is stale: target/release/teamd is older than crates; a script with no wait builds it, or run cargo build --release --locked --bin teamd in $code"
+  assert_equal "$(cargo_calls)" ""
+}
+
 @test "teamd_build builds a fresh teamd too, and team with it" {
   built fresh
   teamd teamd_build

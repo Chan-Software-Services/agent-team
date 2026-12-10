@@ -106,6 +106,13 @@ def health_session($run; $results; $key; $old):
       (if $old.run == $run.id then $old else $old + {runs: ($old.runs + 1), run: $run.id} end)
     else {live: false, since: $run.now, runs: 1, run: $run.id} end;
 
+def health_epoch: fromdateiso8601;
+
+# Whether the UTC time (the input) is more than a minute ahead of $now (seconds), as a clock since
+# put back leaves one: such a stamp is no recent one. What is no time is not ahead:
+# health_ahead($now)
+def health_ahead($now): (try health_epoch catch null) as $at | $at != null and $at - $now > 60;
+
 # Fold one run's results into the record (the input, null or anything else for none):
 # health_fold($run; $results), where $run is {machine, id (unique to the run, so two runs that start
 # in one second are two), start, now, ended (null while the run goes on), last_checkpoint, offline,
@@ -119,8 +126,10 @@ def health_session($run; $results; $key; $old):
 # and one with no findings (the sweep could not run, or the step did not) keeps the findings but no
 # findings_at, the time of the run's look; a look's finding the record already holds keeps its since
 # when the record's run made a look and ended (or, with no end, was last written) no more than
-# $limits.stale_minutes before this run started, so a finding is aged only while it is seen at every
-# run: a failed look or a sleep starts it again, and a long run does not; a new one is dated at the
+# $limits.stale_minutes before this run started, and neither that look nor a newly read
+# ledger.last_event (one the record does not hold) is ahead of this look (health_ahead), as a clock
+# put back leaves them, so a finding is aged only while it is seen at every run: a failed look, a
+# sleep or such a stamp ahead starts it again, and a long run does not; a new one is dated at the
 # look, and one the look does not hold is dropped, so a finding that comes back starts again.
 def health_fold($run; $results; $limits):
   (if type == "object" and .schema == "team-health/1" then . else {} end) as $prev
@@ -137,6 +146,7 @@ def health_fold($run; $results; $limits):
           | . + {reason: $e.value.reason, more: $e.value.more, run: $run.id})
       else del(.[$e.key]) end)) as $steps
   | ([$results[] | select(has("holding")) | .holding] | last // false) as $holding
+  | ([$results[] | select(has("ledger")) | .ledger] | last // $prev.ledger) as $ledger
   | $prev + {
       schema: "team-health/1",
       machine: $run.machine,
@@ -149,18 +159,23 @@ def health_fold($run; $results; $limits):
       offline: $run.offline,
       login_refused: $run.login_refused,
       steps: $steps,
-      ledger: ([$results[] | select(has("ledger")) | .ledger] | last // $prev.ledger),
+      ledger: $ledger,
       coordinator: health_session($run; $results; "coordinator_live"; $prev.coordinator),
       assistant: health_session($run; $results; "assistant_live"; $prev.assistant),
       findings_at: ([$results[] | select(has("findings")) | .findings.at] | last),
       findings: (([$results[] | select(has("findings")) | .findings] | last) as $look
         | if $look == null then $prev.findings
           else ($prev.last_run.end // $prev.written) as $then
+            | $ledger.last_event as $event
             | (if ($prev.findings_at | type) == "string" and ($then | type) == "string"
+                  and ($prev.findings_at | health_ahead($look.at | health_epoch) | not)
+                  and ($event == $prev.ledger.last_event
+                    or ($event | health_ahead($look.at | health_epoch) | not))
                 then ($run.start | fromdateiso8601) - ($then | fromdateiso8601) <= $limits.stale_minutes * 60
                 else false end) as $every
             | (reduce ($prev.findings | arrays | .[] | objects
-                  | select($every and (.key | type) == "string")) as $f ({}; .[$f.key] = $f.since)) as $seen
+                  | select($every and (.key | type) == "string")) as $f ({};
+                .[$f.key] = $f.since)) as $seen
             | reduce ($look.list[] | {key: "\(.task)/\(.kind)/\(.session)", task, kind, session, text}) as $f ([];
                 if any(.[]; .key == $f.key) then . else . + [$f + {since: ($seen[$f.key] // $look.at)}] end)
           end)
@@ -169,19 +184,19 @@ def health_fold($run; $results; $limits):
 # A text cut to <n> characters, its end marked: health_cut($n)
 def health_cut($n): if length > $n then .[:$n - 3] + "..." else . end;
 
-def health_epoch: fromdateiso8601;
-
 # Minutes since the UTC time (the input) at $now: health_age($now)
 def health_age($now): ($now - health_epoch) / 60 | floor;
 
 # A UTC time in Discord's markup, relative or as a clock time, and in plain text.
 def health_rel: "<t:\(health_epoch):R>";
 def health_at: "<t:\(health_epoch):t>";
-# A time more than a minute ahead of $now, as a clock since put back leaves one, says so; one
-# less far ahead is 0 minutes ago.
+# How far a UTC time that is ahead of $now (health_ahead) is ahead, in words: health_ahead_by($now)
+def health_ahead_by($now): "\(-health_age($now)) minutes ahead of this machine's clock";
+# A time for a line in Discord's markup and for plain text. One ahead of $now says so in words,
+# since Discord would show it as a time to come; in plain text one less far ahead is 0 minutes ago.
+def health_line_rel($now): if health_ahead($now) then health_ahead_by($now) else health_rel end;
 def health_plain_rel($now):
-  health_age($now) as $age
-  | "\(.) (\(if $age < -1 then "\(-$age) minutes ahead of this machine's clock" else "\([$age, 0] | max) minutes ago" end))";
+  "\(.) (\(if health_ahead($now) then health_ahead_by($now) else "\([health_age($now), 0] | max) minutes ago" end))";
 
 def health_runs: "\(.) run\(if . == 1 then "" else "s" end)";
 
@@ -213,20 +228,23 @@ def health_problems($lease; $now; $limits):
   | ($limits.stale_minutes * 60) as $stale
   | ($rec.steps // {}) as $steps
   # When the heartbeat was last seen: its last run's start, or the lease record's later write. A
-  # write stamped more than a minute ahead of $now is no sighting: it would hide a heartbeat that
-  # stopped until the clock caught up.
-  | ([$rec.last_run.start, ($lease.written_at | strings | select(health_epoch - $now <= 60))]
-      | map(strings) | max) as $seen
+  # stamp ahead of $now is no sighting: it would hide a heartbeat that stopped until the clock
+  # caught up. With no other, the problem names the latest of those ahead.
+  | ([$rec.last_run.start, $lease.written_at] | map(strings)) as $stamps
+  | ($stamps | map(select(health_ahead($now) | not)) | max) as $sighting
+  | ($sighting // ($stamps | max)) as $seen
+  # When this holding of the lease began. A taken_at ahead of $now, as a clock put back since the
+  # take leaves it, dates nothing: every record would read as written before it.
+  | ($lease.taken_at | if type == "string" and (health_ahead($now) | not) then . else null end) as $taken
   # A run of this holding whose record has no end yet is still going, or was killed before it
   # could say so; the record is first written after the lease step, so a renewal in that run
   # may be later than its start.
   | ($rec.last_run.start | strings) as $start
-  | ($start != null and $rec.last_run.end == null
-      and (($lease.taken_at | type) != "string" or $start >= $lease.taken_at)) as $going
-  | (if $seen == null or $now - ($seen | health_epoch) > $stale then
+  | ($start != null and $rec.last_run.end == null and ($taken == null or $start >= $taken)) as $going
+  | (if $sighting == null or $now - ($sighting | health_epoch) > $stale then
       [{key: "heartbeat", since: $seen, alerting: true, sweep: "checkpoint-stale",
-        line: (if $going then "a heartbeat run started \($start | health_rel) has not ended"
-               else "the heartbeat last ran \(if $seen then $seen | health_rel else "never" end)" end),
+        line: (if $going then "a heartbeat run started \($start | health_line_rel($now)) has not ended"
+               else "the heartbeat last ran \(if $seen then $seen | health_line_rel($now) else "never" end)" end),
         text: (if $going then "a heartbeat run started \($start | health_plain_rel($now)) has not ended"
                else "the heartbeat last ran \(if $seen then $seen | health_plain_rel($now) else "never" end)" end)}]
     else [] end) as $heartbeat
@@ -242,13 +260,15 @@ def health_problems($lease; $now; $limits):
     else [] end) as $refused
   # A record written before this holding began (the lease's taken_at, which a take or a steal
   # sets and a renewal keeps) says nothing of its checkpoints until the first run is overdue,
-  # which the heartbeat problem says; a lease record with no taken_at hides nothing.
-  | (($lease.taken_at | type) == "string" and ($rec.written // "") < $lease.taken_at) as $before
+  # which the heartbeat problem says; a lease record with no taken_at, or one ahead of $now, hides
+  # nothing.
+  | ($taken != null and ($rec.written // "") < $taken) as $before
   | (if ($heartbeat + $offline + $refused | length) > 0 or $before then []
     else
       $steps.checkpoint as $failing
       | $rec.last_checkpoint as $good
-      | ($good == null or $now - ($good | health_epoch) > $stale) as $old
+      | ($good | health_ahead($now)) as $ahead
+      | ($good == null or $ahead or $now - ($good | health_epoch) > $stale) as $old
       | (first(health_steps[:index("checkpoint")][] as $s | $steps[$s] // empty | "\($s): \(.reason)")
           // "the checkpoint step did not run") as $why
       | if $failing then
@@ -263,10 +283,15 @@ def health_problems($lease; $now; $limits):
                  else "No checkpoint has worked yet, so all work is on this machine only." end))}]
         elif $old then
           [{key: "checkpoint", since: $good, alerting: true, sweep: "checkpoint-stale",
-            line: "no good checkpoint \(if $good then "since \($good | health_rel)" else "yet" end): \($why | health_cut(150))",
-            text: "no good checkpoint \(if $good then "since \($good | health_plain_rel($now))" else "yet" end): \($why | health_cut(150))",
-            alert: ("No good checkpoint on \($rec.machine) "
-              + (if $good then "since \($good | health_clock) (\($good | health_age($now)) minutes)" else "yet" end)
+            line: ((if $ahead then "the last good checkpoint is stamped \($good | health_ahead_by($now))"
+              else "no good checkpoint \(if $good then "since \($good | health_rel)" else "yet" end)" end)
+              + ": \($why | health_cut(150))"),
+            text: ((if $ahead then "the last good checkpoint is stamped \($good | health_plain_rel($now))"
+              else "no good checkpoint \(if $good then "since \($good | health_plain_rel($now))" else "yet" end)" end)
+              + ": \($why | health_cut(150))"),
+            alert: ((if $ahead then "The last good checkpoint on \($rec.machine) is stamped \($good | health_ahead_by($now))"
+              else "No good checkpoint on \($rec.machine) "
+                + (if $good then "since \($good | health_clock) (\($good | health_age($now)) minutes)" else "yet" end) end)
               + ": \($why | health_sentence).")}]
         else [] end
     end) as $checkpoint
@@ -294,8 +319,10 @@ def health_problems($lease; $now; $limits):
   # by definition; no sweep kind, since it is about the coordinator itself. Not raised beside the
   # coordinator problem, whose alert says why nothing is attended, nor before this holding began,
   # nor when the last run made no look, nor beside the heartbeat problem, since a heartbeat that
-  # has not run for the stale minutes has not seen the findings at every run.
-  | ($rec.ledger.last_event | if type == "string" then . else null end) as $logged
+  # has not run for the stale minutes has not seen the findings at every run. A last event ahead of
+  # $now was logged before the clock was put back, so it is not one logged since: health_fold dates
+  # every finding anew at the first look that finds the last look or a newly read event ahead.
+  | ($rec.ledger.last_event | if type == "string" and (health_ahead($now) | not) then . else null end) as $logged
   | (($rec.findings_at | type) == "string" and $heartbeat == []) as $looked
   | (if $before or $coordinator != [] or ($looked | not) then []
     else
