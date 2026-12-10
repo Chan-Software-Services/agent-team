@@ -27,6 +27,8 @@ const REPORTED: &str =
 const REPORT_TEXT: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"reviewer","report":"r-2"}"#;
 const MERGED: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"merged","pr":1,"merge":"abc","head":"def","by":"daniel","message":"22"}"#;
+const OPENED: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
+const CLOSED: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T2","event":"closed","archive":[],"returned":[],"kept":[]}"#;
 
 struct Home {
     _root: TempDir,
@@ -134,6 +136,21 @@ fn request(writer: &str, event: &str, key: Option<&str>) -> Request {
     Request {
         writer: writer.to_owned(),
         event: event.to_owned(),
+        wait: Some(Duration::from_secs(5)),
+        key: key.map(str::to_owned),
+    }
+}
+
+fn report_done(task: &str, id: &str) -> String {
+    format!(
+        r#"{{"ts":"2026-12-01T00:00:02Z","task":"{task}","event":"done","role":"builder","session":"s1","report_id":"{id}","report_kind":"review-ready","report_session":"s1","report":"review-ready abcdef1"}}"#
+    )
+}
+
+fn by_teamd(events: Vec<String>, key: Option<&str>) -> Batch {
+    Batch {
+        writer: "teamd".to_owned(),
+        events,
         wait: Some(Duration::from_secs(5)),
         key: key.map(str::to_owned),
     }
@@ -349,6 +366,76 @@ fn a_caller_gone_while_the_lock_is_taken_appends_nothing() {
         .append(&home.platform, &request("team-run-approved", RAN, None))
         .expect("the lock was let go");
     assert_eq!(home.text().lines().count(), 1);
+}
+
+#[test]
+fn a_report_whose_event_the_lifecycle_forbids_is_refused_and_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let refused = writer
+        .append_all_unless_gone(
+            &home.platform,
+            &by_teamd(vec![report_done("T1", "r-1")], Some("r-1")),
+            &|| false,
+        )
+        .expect_err("a done on a task never opened");
+    assert_eq!(refused.class, Class::Refused);
+    assert!(
+        refused.to_string().contains("T1 is not opened"),
+        "{refused}"
+    );
+    assert_eq!(home.text(), "");
+    assert!(!writer.replay().keys.contains_key("r-1"));
+}
+
+#[test]
+fn a_report_of_two_lines_one_on_a_closed_task_appends_neither() {
+    let home = Home::new();
+    let before = format!("{OPENED}\n{CLOSED}\n");
+    fs::write(home.ledger(), &before).expect("the ledger");
+    let mut writer = home.open().expect("the writer");
+    let refused = writer
+        .append_all_unless_gone(
+            &home.platform,
+            &by_teamd(
+                vec![report_done("T1", "r-1"), report_done("T2", "r-1")],
+                Some("r-1"),
+            ),
+            &|| false,
+        )
+        .expect_err("a done on a closed task");
+    assert_eq!(refused.class, Class::Refused);
+    assert!(
+        refused
+            .to_string()
+            .contains("T2 is closed, and a closed task takes no done"),
+        "{refused}"
+    );
+    assert_eq!(home.text(), before);
+    writer
+        .append_all_unless_gone(
+            &home.platform,
+            &by_teamd(vec![report_done("T1", "r-1")], Some("r-1")),
+            &|| false,
+        )
+        .expect("the open task's report");
+    assert_eq!(home.text().lines().count(), 3);
+}
+
+#[test]
+fn teamds_lines_with_no_report_id_still_append_on_a_closed_task() {
+    let home = Home::new();
+    fs::write(home.ledger(), format!("{CLOSED}\n")).expect("the ledger");
+    let mut writer = home.open().expect("the writer");
+    let claimed = r#"{"ts":"2026-12-01T00:00:02Z","task":"T2","event":"effect-claimed","effect":"door-post","target":"500","key":"k-1"}"#;
+    let settled = r#"{"ts":"2026-12-01T00:00:03Z","task":"T2","event":"effect-settled","effect":"door-post","target":"500","key":"k-1","outcome":"done"}"#;
+    for event in [claimed, settled] {
+        let answer = writer
+            .append(&home.platform, &request("teamd", event, None))
+            .expect("teamd's own line");
+        assert_eq!(answer.appended.warnings, Vec::<String>::new());
+    }
+    assert_eq!(home.text().lines().count(), 3);
 }
 
 #[test]
