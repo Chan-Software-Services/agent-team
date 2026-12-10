@@ -731,6 +731,23 @@ EOF
   assert_equal "$(grep -c ' lease: ' "$log")" 4
 }
 
+@test "run renews at once a lease of its own stamped ahead of this machine's clock" {
+  local tip
+  age_lease -8
+  tip=$(lease_tip)
+  run_bin -0 team-timers run
+  [[ $(head -n 1 <<<"$output") =~ ^[0-9T:Z-]+" lease: home-pc renewed the lease, epoch 1"$ ]]
+  [[ $(lease_tip) != "$tip" ]]
+  lease_json | jq -e '(.renewed_at | fromdateiso8601) <= now'
+
+  # Under a minute ahead is two clocks that agree: no renewal, and no negative age.
+  age_lease -0.9
+  tip=$(lease_tip)
+  run_bin -0 team-timers run
+  assert_contains "$output" "lease: home-pc holds the lease, epoch 1, renewed 0 minutes ago; no renewal due"
+  assert_equal "$(lease_tip)" "$tip"
+}
+
 @test "run on the holder checkpoints each time the last checkpoint is 5 minutes old" {
   local state=$HOME/.local/state/agent-team tip
   mkdir -p "$TEAM_HOME/memory/home" "$state"
