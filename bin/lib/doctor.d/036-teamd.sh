@@ -13,7 +13,8 @@
 #               file's device and inode, never start times), its installed unit has no
 #               watchdog (watchdog_seconds 0; null, where the service manager keeps none,
 #               passes), or its unit is not current (unit_current false: not this checkout's,
-#               or written after its process started); then when agent-team-door-discord is not
+#               written in a later second than the one its process started in, or, on macOS,
+#               not the one launchd loaded); then when agent-team-door-discord is not
 #               installed, not active, runs a binary other than target/release/door-discord as
 #               it is now or its unit is not current, or when the status names no door_discord.
 #               Each of these two has the fix
@@ -26,7 +27,7 @@
 teamd_code=$(dirname "$bin")
 if [[ -f $teamd_code/rust-toolchain.toml ]]; then
   teamd_fresh="target/release/teamd is not older than its sources"
-  teamd_unit_why="has a unit that is not this checkout's, or is newer than its process"
+  teamd_unit_why="has a unit that is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded"
   teamd_ensure="$(tilde "$teamd_code")/target/release/teamd service ensure"
   teamd_err=$(team_mktemp)
   if teamd_why=$(teamd_stale); then

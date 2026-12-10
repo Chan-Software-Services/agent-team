@@ -677,7 +677,7 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
     assert_eq!(
         text().lines().nth(2),
         Some(
-            "teamd current: no, its unit is not this checkout's, or is newer than its process (teamd service ensure rewrites it)"
+            "teamd current: no, its unit is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
         )
     );
 }

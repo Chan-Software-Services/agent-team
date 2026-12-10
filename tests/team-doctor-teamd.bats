@@ -167,7 +167,7 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
 
 @test "the teamd line fails when either service's unit is not the checkout's or is newer than its process, naming teamd service ensure" {
   built
-  local stale="has a unit that is not this checkout's, or is newer than its process"
+  local stale="has a unit that is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded"
   service_is '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":false,"binary_current":true,"current":false}'
   run_bin -1 team-doctor
   assert_equal "$output" "FAIL teamd: the user service agent-team-teamd $stale; fix: $ensure"
