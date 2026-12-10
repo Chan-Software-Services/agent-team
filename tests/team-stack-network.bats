@@ -136,26 +136,31 @@ stack_anonymous() {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
   run_bin -0 team-stack stop --worktree "$STACK_WORKTREE"
-  printf '{"wait_minutes": 0.1}\n' >"$HOME/.config/agent-team/stack.json"
+  # A wait that the other up, below, ends well within, however slow the machine.
+  printf '{"wait_minutes": 2}\n' >"$HOME/.config/agent-team/stack.json"
   hold_heavy
-  # A new instance's up waits for the run, 6 seconds, then exits 75.
+  # A new instance's up waits for the run.
   guard_sandbox
   "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --instance a --no-seed \
     >"$BATS_TEST_TMPDIR/a.out" 2>"$BATS_TEST_TMPDIR/a.err" 3>&- &
   local waiting=$! i rc=0
-  for ((i = 0; i < 100; i++)); do
+  for ((i = 0; i < 1200; i++)); do
     ! grep -q 'waiting up to' "$BATS_TEST_TMPDIR/a.err" || break
     sleep 0.05
   done
   assert_contains "$(cat "$BATS_TEST_TMPDIR/a.err")" "before $PROJECT-a's network is made"
-  # The stopped stack, whose network is there, is up at once, saying nothing of a wait.
-  SECONDS=0
+  # The stopped stack, whose network is there, is up while the other up still waits, saying
+  # nothing of a wait of its own. Had the other held the admission lock, this one would have
+  # ended only after it.
   run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --no-seed
-  ((SECONDS < 4))
+  kill -0 "$waiting"
   assert_equal "$stderr" ""
   assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
+  # The heavy run ends, and the waiting up goes on.
+  end_heavy
   wait "$waiting" || rc=$?
-  assert_equal "$rc" 75
+  assert_equal "$rc" 0
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/a.out")" "team-stack: $PROJECT-a is up for T22, not seeded: --no-seed"
 }
 
 @test "a heavy run that starts while a new stack's up waits for room sends it back to the heavy wait, its admission let go" {
