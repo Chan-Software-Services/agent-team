@@ -15,7 +15,7 @@
 #      many runs in a row, its latest reason, how many more failure lines it gave, and the id of
 #      the last run that counted it,
 #    ledger: {count, bad_lines, last_event}, the lines that are not JSON objects (the first 100
-#      line numbers) and the time of the last event that is not a denied or a notice's own line,
+#      line numbers) and the time of the last line someone attending logged (health_attending),
 #    coordinator: what the last coordinator step that could read the session list saw: {live:
 #      true} when it listed a session named coordinator, else {live: false, since, runs, run},
 #      since when none has been, for how many runs in a row and the id of the last run that
@@ -31,7 +31,7 @@
 # The thresholds, each defined here once: a checkpoint failing for `runs` runs in a row alerts, a
 # heartbeat or a good checkpoint older than `stale_minutes` alerts, any other step alerts after
 # `step_runs` runs in a row, and a sweep finding seen at every look for `unattended_minutes` with
-# no ledger event since alerts.
+# no one attending logging a line since alerts.
 def health_limits: {runs: 2, stale_minutes: 15, step_runs: 12, unattended_minutes: 60};
 
 # The thresholds with team-timers' seams laid over them, each a number given as a string, or
@@ -49,18 +49,41 @@ def health_steps:
 # teamd writes waiting.md itself, and the uptime step, since teamd runs the production checks.
 def health_retired_steps: ["inbox", "uptime"];
 
+# The kinds of ledger line someone attending logs: the coordinator, the assistant, Daniel or a
+# worker, by a command of theirs or a report. Named here one by one, so a kind teamd or the
+# heartbeat logs of its own accord, one added later included, counts for nothing until it is put
+# here. Left out: denied, the hooks'; the retired kinds, which nothing logs; item-numbered,
+# item-surfaced, item-reminded, item-expired, inbox-posted and the words' re-checks, teamd's; and
+# the kinds health_attending_mixed takes apart.
+def health_attending: [
+  "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
+  "closed", "merged", "queued", "dequeued", "trial-unmarked", "trial-marked", "history-rewritten",
+  "gate-lane-cleared", "caught-up", "done", "ticket-done", "question", "asked", "answered", "handoff",
+  "ran", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
+  "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
+  "merge-default-restored", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
+  "retro-change", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
+  "rehomed", "walk", "walk-message", "attachment-posted", "attachment-retracted", "ledger-accepted"];
+# The kinds both log: an item opened with no rule is an owe or an ask someone added (a rule's is the
+# inbox's, a notice is teamd's); an item closed as done with no note is a team owe done (a note says
+# the condition teamd saw met, or the renewal the opened line counts for); an effect claimed under a
+# post- or ask- key is a team post or team ask.
+def health_attending_mixed:
+  if .event == "item-opened" then .kind == "request" and .rule == null
+  elif .event == "item-closed" then (.item | type == "string" and startswith("request/")) and .reason == "done" and .note == null
+  elif .event == "effect-claimed" then .effect == "door-post" and (.key | type == "string" and test("^(post|ask)-"))
+  else false end;
 # The ledger read in one pass, over its raw lines (jq -nR): the lines that are not JSON objects,
-# counted, the first 100 of them by line number, and the ts of the last event that is not a
-# denied or a notice's own line (teamd's item and door-post lines of a notice/ item, which the
-# heartbeat's own alerts write, so an alert is never the coordinator logging).
-def ledger_notice_line:
-  .task == "team" and ([.item, .key] | any(type == "string" and startswith("notice/")));
+# counted, the first 100 of them by line number, and the ts of the last line someone attending
+# logged.
 def ledger_scan:
-  reduce inputs as $line ({n: 0, count: 0, bad_lines: [], last_event: null};
+  (health_attending | map({key: ., value: true}) | from_entries) as $attending
+  | reduce inputs as $line ({n: 0, count: 0, bad_lines: [], last_event: null};
     .n += 1
     | ($line | try fromjson catch null) as $event
     | if ($event | type) == "object" then
-        if $event.event != "denied" and ($event | ledger_notice_line | not) and ($event.ts | type) == "string"
+        if ($event.ts | type) == "string" and ($event.event | type) == "string"
+          and ($attending[$event.event] or ($event | health_attending_mixed))
         then .last_event = $event.ts else . end
       else
         .count += 1 | if (.bad_lines | length) < 100 then .bad_lines += [.n] else . end
@@ -258,8 +281,8 @@ def health_problems($lease; $now; $limits):
           text: "no assistant session since \($a.since)",
           alert: "No assistant session is live on \($rec.machine) since \($a.since | health_clock): your messages in #assistant go unread until one runs. Start it with claude-assistant."}]
     else [] end) as $assistant
-  # The sweep's findings seen at every look for the unattended minutes with no ledger event but a
-  # denied logged since the first look saw them: the coordinator is live but leaves them. Alerting
+  # The sweep's findings seen at every look for the unattended minutes with no line of someone
+  # attending logged since the first look saw them: the coordinator is live but leaves them. Alerting
   # by definition; no sweep kind, since it is about the coordinator itself. Not raised beside the
   # coordinator problem, whose alert says why nothing is attended, nor before this holding began,
   # nor when the last run made no look, nor beside the heartbeat problem, since a heartbeat that

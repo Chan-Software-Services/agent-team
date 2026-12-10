@@ -94,8 +94,9 @@
 #                     while the record was written before this holding began, as for the
 #                     coordinator.
 #              unattended  sweep findings the coordinator step has seen at every look for 60
-#                     minutes, with no ledger event but a denied or a notice's own line logged
-#                     since it first saw each ("the coordinator has left <n> findings unattended
+#                     minutes, with no line logged since it first saw each by someone attending
+#                     (bin/lib/health.jq's health_attending; never a denied nor a line teamd or
+#                     the heartbeat logs of its own accord) ("the coordinator has left <n> findings unattended
 #                     since <t>"); alerting by definition; no sweep kind; not raised beside the
 #                     coordinator or heartbeat problem, when the last run made no look, nor
 #                     while the record was written before this holding began.
@@ -246,8 +247,8 @@
 #                       unattended  a sweep finding seen at every look for 60 minutes with
 #                         nothing logged since: "The coordinator on <machine> has left <n>
 #                         finding(s) unattended for over an hour, with nothing logged since <HH:MM>
-#                         (the ledger's last event but a denied or a notice's own line, or the
-#                         first look's time with none): <the first finding's text>[; and <n>
+#                         (the last line someone attending logged, or the first look's time with
+#                         none): <the first finding's text>[; and <n>
 #                         more]. It may be stalled: look at its session, and restart it with
 #                         claude-coordinator if it is."
 #                       ledger  a line no reader can parse, at once: "ledger.jsonl on <machine>

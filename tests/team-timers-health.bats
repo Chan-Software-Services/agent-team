@@ -1188,8 +1188,26 @@ SH
   run_bin -1 team-sweep --json
   jq -e 'map(.kind) == ["stray"]' <<<"$output"
 
+  # What teamd logs of its own accord is no one attending: the digest's post, the inbox's own items,
+  # an owe closed on its condition, a word read again, a report told, and a kind of line no table
+  # here knows.
+  log_lines <<'JSON'
+{"event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "inbox-1f"}
+{"event": "effect-settled", "effect": "door-post", "target": "coordinator", "key": "inbox-1f", "outcome": "done"}
+{"event": "inbox-posted", "place": "assistant", "messages": [], "items": []}
+{"event": "item-opened", "item": "request/T1/ask/q1", "kind": "request", "owes": "daniel", "waits": "team", "text": "T1", "rule": "ask", "key": "ask T1 q1"}
+{"event": "item-numbered", "item": "request/T1/ask/q1", "number": 1}
+{"event": "item-closed", "item": "request/T1/ask/q1", "reason": "settled"}
+{"event": "item-closed", "item": "request/T1/0a1b2c", "reason": "done", "note": "met: until task T1 closed"}
+{"event": "effect-settled", "effect": "door-post", "target": "coordinator", "key": "post-1f", "outcome": "failed"}
+{"event": "effect-claimed", "effect": "session-send", "target": "coordinator", "key": "r1"}
+{"event": "word-deferred", "word": "w1", "reason": "unread"}
+{"event": "teamd-tidied"}
+JSON
+
   # Later runs post nothing more, and the line says since when.
   run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" "unattended $id"
   assert_equal "$(alerts_shown | wc -l)" 1
   view
   assert_equal "$(jq -r .line <<<"$view")" "**Health**: no coordinator session since <t:$(date -d "$since" +%s):t>"
@@ -1314,11 +1332,14 @@ log_event() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# The time of the ledger's last event that is not a denied or a notice's own line (teamd's lines of
-# a notice/ item, the alert's own).
+# The time of the ledger's last line log_event wrote as someone attending.
 last_logged() {
-  jq -r 'select(.event != "denied" and (.task == "team" and ([.item, .key] | any(type == "string" and startswith("notice/"))) | not))
-    | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+  jq -r 'select(.event == "ran") | .ts' "$TEAM_HOME/ledger.jsonl" | tail -n 1
+}
+
+# Append to the ledger, dated now, each line of stdin as teamd writes one: {event, ...}.
+log_lines() {
+  jq -c --arg ts "$(date -u +%FT%TZ)" '{ts: $ts, task: "team"} + .' >>"$TEAM_HOME/ledger.jsonl"
 }
 
 # The sweep's stray findings' texts, in its order, one a line.
@@ -1338,7 +1359,7 @@ fake_sweep() {
 
 @test "a sweep finding seen at every run for an hour with nothing logged since posts one unattended alert; at 59 minutes nothing; later runs post nothing; its clearing resolves it" {
   stub_reply claude "$STRAY"
-  log_event 0 note
+  log_event 0 ran
   run_bin -0 team-timers run
   local text
   text=$(stray_texts)
@@ -1366,8 +1387,26 @@ fake_sweep() {
   # The heartbeat starts no coordinator: no claude call but the session lists.
   assert_equal "$(stub_calls claude | jq -sc 'map(select(. != ["agents", "--json"]))')" "[]"
 
+  # What teamd logs of its own accord is no one attending: the digest's post, the inbox's own items,
+  # an owe closed on its condition, a word read again, a report told, and a kind of line no table
+  # here knows.
+  log_lines <<'JSON'
+{"event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "inbox-1f"}
+{"event": "effect-settled", "effect": "door-post", "target": "coordinator", "key": "inbox-1f", "outcome": "done"}
+{"event": "inbox-posted", "place": "assistant", "messages": [], "items": []}
+{"event": "item-opened", "item": "request/T1/ask/q1", "kind": "request", "owes": "daniel", "waits": "team", "text": "T1", "rule": "ask", "key": "ask T1 q1"}
+{"event": "item-numbered", "item": "request/T1/ask/q1", "number": 1}
+{"event": "item-closed", "item": "request/T1/ask/q1", "reason": "settled"}
+{"event": "item-closed", "item": "request/T1/0a1b2c", "reason": "done", "note": "met: until task T1 closed"}
+{"event": "effect-settled", "effect": "door-post", "target": "coordinator", "key": "post-1f", "outcome": "failed"}
+{"event": "effect-claimed", "effect": "session-send", "target": "coordinator", "key": "r1"}
+{"event": "word-deferred", "word": "w1", "reason": "unread"}
+{"event": "teamd-tidied"}
+JSON
+
   # Later runs post nothing more, and the line says since when.
   run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" "unattended $id"
   assert_equal "$(alerts_shown | wc -l)" 1
   view
   assert_equal "$(jq -r .line <<<"$view")" "**Health**: the coordinator has left 1 finding unattended since <t:$(date -d "$since" +%s):t>"
@@ -1384,14 +1423,14 @@ fake_sweep() {
 
 @test "several unattended findings are counted, the first quoted with how many more; an event logged since posts nothing, a denied alone is none, and one logged after the post resolves it" {
   stub_reply claude "$STRAYS"
-  log_event 0 note
+  log_event 0 ran
   run_bin -0 team-timers run
   local first
   first=$(stray_texts | head -n 1)
   date_record '.findings[].since = ago(61)'
   # An event logged since the findings were first seen: nothing.
   date_ledger 120
-  log_event 30 note
+  log_event 30 ran
   run_bin -0 team-timers run
   view
   assert_equal "$(problem_of unattended)" null
@@ -1407,13 +1446,33 @@ fake_sweep() {
     "The coordinator on home-pc has left 2 findings unattended for over an hour, with nothing logged since $(clock "$(last_logged)"): $first; and 1 more. It may be stalled: look at its session, and restart it with claude-coordinator if it is."
 
   # An event logged now ends it while the findings stand.
-  log_event 0 note
+  log_event 0 ran
   run_bin -0 team-timers run
   [[ $(jq -r .content <<<"$(alerts_shown)") == *$'\n'"-# Resolved at "[0-9][0-9]:[0-9][0-9]. ]]
   assert_equal "$(alerts_shown | wc -l)" 1
   assert_equal "$(open_alerts)" ""
   view
   assert_equal "$(problem_of unattended)" null
+}
+
+@test "each way someone attends counts as logged: a command's or a report's event, an owe opened, done or renewed, a post and an ask; no contract kind is left unplaced" {
+  scan() { jq -nR 'include "health"; ledger_scan | .last_event' -L "$REPO_ROOT/bin/lib"; }
+  local line
+  while IFS= read -r line; do
+    assert_equal "$line $(jq -c '{ts: "t"} + .' <<<"$line" | scan)" "$line \"t\""
+  done <<'JSON'
+{"task": "T1", "event": "launch"}
+{"task": "T1", "event": "done"}
+{"task": "T1", "event": "answered"}
+{"task": "team", "event": "item-opened", "item": "request/team/0a1b2c", "kind": "request", "owes": "coordinator", "waits": "daniel"}
+{"task": "team", "event": "item-closed", "item": "request/team/0a1b2c", "reason": "done"}
+{"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "post-1f"}
+{"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "ask-1f"}
+JSON
+  # A kind the contract gains is placed here or among the attending kinds, so neither is forgotten.
+  assert_equal "$(jq -rn 'include "health"; input.kinds | keys - health_attending | join(" ")' -L "$REPO_ROOT/bin/lib" \
+    "$REPO_ROOT/bin/lib/ledger-contract.json")" \
+    "denied effect-claimed effect-settled inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn word-confirmed word-deferred word-voided"
 }
 
 @test "a finding that cleared for one run is dated from its return, and none is unattended while no coordinator is live, which the coordinator alert says" {
