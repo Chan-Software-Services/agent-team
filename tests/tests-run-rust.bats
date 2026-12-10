@@ -126,7 +126,7 @@ rust: cargo clippy --workspace --all-targets --locked -- -D warnings failed"
   mv "$STUB_FIXTURES/cargo.sh.new" "$STUB_FIXTURES/cargo.sh"
   run -1 --separate-stderr "$copy/tests/run" rust
   assert_contains "$output" "rust: the crate rules hold
-team-core depends on team-platform-linux: team-core depends on no adapter
+team-core depends on team-platform-linux: team-core depends on team-model and the ports alone
 rust: the crate rules hold failed"
   [[ $output != *"rust: the Rust tree"* ]]
 }

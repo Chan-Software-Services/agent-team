@@ -521,7 +521,7 @@ A proposal, which each step confirms for its own crates:
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
 Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log, `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec), and, in `team-api`, for opening each file a post names once.
-T737 makes `team-cli` depend on `harness-claude-code`, which the crate rules allow, since `team-cli` takes no `team-core`.
+T737 makes `team-cli` depend on `harness-claude-code`, which its row of the table names.
 Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` and `rustls-native-certs` for the door's HTTPS to Discord, and `getrandom` for the door's token (T738 spec).
 Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
 Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect` as a dev dependency of `team-core` alone, for the lease's spec, with one `deny.toml` exception for the crate `colored` (MPL-2.0) it pulls in (T716 Q2).
@@ -532,14 +532,9 @@ An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
 A door depends on `team-api` only.
 `teamd` alone wires adapters to the core.
-`tests/crate-rules`, a step of `tests/run rust`, holds these rules to the workspace's dependency graph, by each member's normal and build dependencies on other members:
-
-- `team-model` depends on no member.
-- A port (`team-platform`, `team-vcs`, `team-harness`, `team-clock`, `team-stacks`, `team-provider`, `team-fetch`) depends on no adapter.
-- An adapter (`team-platform-*`, `vcs-*`, `harness-*`, `stacks-*`, `provider-*`) depends on no other adapter and not on `team-core`.
-- `team-core` depends on no adapter.
-- A door (`door-*`) depends on `team-api` alone among members.
-- No member but `teamd` depends on both `team-core` and an adapter.
+The table above is what `tests/crate-rules`, a step of `tests/run rust`, holds to the workspace's dependency graph: each member's normal and build dependencies on other members stay within its row.
+An adapter (`team-platform-*`, `vcs-*`, `harness-*`, `stacks-*`, `provider-*`, `fetch-*`) may depend on `team-model` and any port, and on no other adapter and not on `team-core`.
+A member with no row fails, so a new crate's row is written with the crate.
 
 A dev-dependency is outside the rules, since no build of the crate links it: `team-core`'s builder report tests take `team-platform-linux`, whose process primitive runs `team-tickets` for them.
 
