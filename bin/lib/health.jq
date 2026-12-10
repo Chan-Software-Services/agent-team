@@ -95,10 +95,11 @@ def health_ahead($now): (try health_epoch catch null) as $at | $at != null and $
 # keeps the coordinator as the record has it, and one with no assistant_live the assistant likewise,
 # and one with no findings (the sweep could not run, or the step did not) keeps the findings but no
 # findings_at, the time of the run's look; a look's finding the record already holds keeps its since
-# when the record's run made a look, not one ahead of this look (health_ahead, as a clock put back
-# leaves it), and ended (or, with no end, was last written) no more than $limits.stale_minutes
-# before this run started, so a finding is aged only while it is seen at every run: a failed look,
-# a sleep or such a look ahead starts it again, and a long run does not; a new one is dated at the
+# when the record's run made a look and ended (or, with no end, was last written) no more than
+# $limits.stale_minutes before this run started, and neither that look nor a newly read
+# ledger.last_event (one the record does not hold) is ahead of this look (health_ahead), as a clock
+# put back leaves them, so a finding is aged only while it is seen at every run: a failed look, a
+# sleep or such a stamp ahead starts it again, and a long run does not; a new one is dated at the
 # look, and one the look does not hold is dropped, so a finding that comes back starts again.
 def health_fold($run; $results; $limits):
   (if type == "object" and .schema == "team-health/1" then . else {} end) as $prev
@@ -115,6 +116,7 @@ def health_fold($run; $results; $limits):
           | . + {reason: $e.value.reason, more: $e.value.more, run: $run.id})
       else del(.[$e.key]) end)) as $steps
   | ([$results[] | select(has("holding")) | .holding] | last // false) as $holding
+  | ([$results[] | select(has("ledger")) | .ledger] | last // $prev.ledger) as $ledger
   | $prev + {
       schema: "team-health/1",
       machine: $run.machine,
@@ -127,15 +129,18 @@ def health_fold($run; $results; $limits):
       offline: $run.offline,
       login_refused: $run.login_refused,
       steps: $steps,
-      ledger: ([$results[] | select(has("ledger")) | .ledger] | last // $prev.ledger),
+      ledger: $ledger,
       coordinator: health_session($run; $results; "coordinator_live"; $prev.coordinator),
       assistant: health_session($run; $results; "assistant_live"; $prev.assistant),
       findings_at: ([$results[] | select(has("findings")) | .findings.at] | last),
       findings: (([$results[] | select(has("findings")) | .findings] | last) as $look
         | if $look == null then $prev.findings
           else ($prev.last_run.end // $prev.written) as $then
+            | $ledger.last_event as $event
             | (if ($prev.findings_at | type) == "string" and ($then | type) == "string"
                   and ($prev.findings_at | health_ahead($look.at | health_epoch) | not)
+                  and ($event == $prev.ledger.last_event
+                    or ($event | health_ahead($look.at | health_epoch) | not))
                 then ($run.start | fromdateiso8601) - ($then | fromdateiso8601) <= $limits.stale_minutes * 60
                 else false end) as $every
             | (reduce ($prev.findings | arrays | .[] | objects
@@ -285,7 +290,8 @@ def health_problems($lease; $now; $limits):
   # coordinator problem, whose alert says why nothing is attended, nor before this holding began,
   # nor when the last run made no look, nor beside the heartbeat problem, since a heartbeat that
   # has not run for the stale minutes has not seen the findings at every run. A last event ahead of
-  # $now was logged before the clock was put back, so it is not one logged since.
+  # $now was logged before the clock was put back, so it is not one logged since: health_fold dates
+  # every finding anew at the first look that finds the last look or a newly read event ahead.
   | ($rec.ledger.last_event | if type == "string" and (health_ahead($now) | not) then . else null end) as $logged
   | (($rec.findings_at | type) == "string" and $heartbeat == []) as $looked
   | (if $before or $coordinator != [] or ($looked | not) then []

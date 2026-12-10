@@ -1696,6 +1696,29 @@ SH
   assert_equal "$(problem_of unattended)" null
 }
 
+@test "a newly read event stamped ahead dates every finding anew, though the last look is not ahead, and they age again from there" {
+  stub_reply claude "$STRAY"
+  log_event 0 note
+  run_bin -0 team-timers run
+  # An event was logged after the last look, then the clock was put back by less than the time since
+  # that look: the look and the last run stay behind the new time, and the event is 3 minutes ahead.
+  date_ledger -3
+  date_record '.findings[].since = ago(120) | .findings_at = ago(2) | .last_run.start = ago(2) | .last_run.end = ago(2)'
+  local back
+  back=$(date -u +%FT%TZ)
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown)" ""
+  jq -e --arg back "$back" '[.findings[] | select(.kind == "stray")] | length == 1 and .[0].since >= $back' "$record"
+  view
+  assert_equal "$(problem_of unattended)" null
+
+  # The next run reads the same event, so the finding keeps its time: an hour on, it is unattended.
+  date_record '.findings[].since = ago(61)'
+  run_bin -0 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+}
+
 @test "a finding seen by a long run and by the next is still aged: only a run that starts over the stale minutes after the last ended dates it anew" {
   stub_reply claude "$STRAY"
   run_bin -0 team-timers run
