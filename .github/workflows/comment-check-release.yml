@@ -5,10 +5,9 @@
 # run finds the release published and ends without building. One run at a time, and none is
 # cancelled while it runs.
 # The release holds comment-check-v<version>-<os>-<arch>.tar.gz, each with the binary comment-check
-# at its root, the form bin/lib/tools.jq's release source reads, for linux-amd64 (built for musl,
-# static, so it runs on any Linux), darwin-arm64 and darwin-amd64, and SHA256SUMS; its notes list
-# each archive's SHA-256. Each build checks the binary's --version, but for darwin-amd64 on a runner
-# that cannot run it.
+# at its root, for linux-amd64 (built for musl, static, so it runs on any Linux), darwin-arm64 and
+# darwin-amd64, and SHA256SUMS; its notes list each archive's SHA-256. Each build checks the
+# binary's --version, but for darwin-amd64 on a runner that cannot run it.
 # Every job reads only, but release-publish, which has contents: write because creating, publishing
 # and deleting a release need it: it checks nothing out and runs no code of the repository. It
 # drafts the release with every asset and publishes it last, so no published release lacks one; a
