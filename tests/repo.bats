@@ -4315,6 +4315,16 @@ $forms:69: ps -U \$me --sort=pid -A -o pid=,args=: not bound by its owner (-u or
   assert_equal "$found" ""
 }
 
+# bats runs one teardown_file a file, the last defined, and tests/helpers/leftovers.bash's ends what
+# the file's tests left running.
+@test "no bats file or helper defines a teardown_file of its own, which would replace the one that ends what its tests left running" {
+  local found
+  found=$(cd "$REPO_ROOT" && grep -nE '^[[:space:]]*(function[[:space:]]+)?teardown_file[[:space:]]*(\(\)|\{)' \
+    tests/*.bats tests/helpers/*.bash) || (($? == 1))
+  assert_equal "${found%%:*}" tests/helpers/leftovers.bash
+  assert_equal "$(wc -l <<<"$found")" 1
+}
+
 # The clock seams a script of bin/ reads, an instant's TEAM_<name>_NOW or a day's TEAM_<name>_TODAY,
 # one per line, each once: clock_seams <directory>
 clock_seams() {
