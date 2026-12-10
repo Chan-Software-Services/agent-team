@@ -133,7 +133,7 @@ enum LedgerCommand {
     },
     #[command(
         about = "Replay the ledger through every typed machine, printing the events they refuse",
-        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read."
+        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout: one JSON line with the events the machines refuse, the chain's breaks and the unreadable lines.\nRefuses a ledger it cannot read."
     )]
     ReplayCheck {
         #[arg(help = "The ledger, by default the team home's")]

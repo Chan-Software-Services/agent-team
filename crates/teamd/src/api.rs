@@ -104,6 +104,8 @@ impl Snapshot {
             replay: ReplayStatus {
                 total: replay.report.total,
                 bad: replay.report.bad_lines(),
+                breaks: replay.report.breaks.len() as u64,
+                unreadable: replay.report.unreadable.len() as u64,
                 versions: replay.report.versions.clone(),
             },
             standing: replay.effects.interrupted().len() as u64,

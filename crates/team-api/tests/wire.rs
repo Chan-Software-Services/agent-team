@@ -237,6 +237,8 @@ fn status_carries_the_specs_shape() {
             total: 12,
             bad: 0,
             versions: [("1".to_owned(), 12)].into_iter().collect(),
+            breaks: 1,
+            unreadable: 2,
         },
         effects: EffectsStatus { standing: 2 },
         schedule: ScheduleStatus {
@@ -261,7 +263,7 @@ fn status_carries_the_specs_shape() {
             "serving": true,
             "fenced": {"since": "2026-12-01T09:00:00Z"},
             "ledger": {"lines": 12, "chain_head": "abc"},
-            "replay": {"total": 12, "bad": 0, "versions": {"1": 12}},
+            "replay": {"total": 12, "bad": 0, "versions": {"1": 12}, "breaks": 1, "unreadable": 2},
             "effects": {"standing": 2},
             "schedule": {"last_run": null, "last_exit": null},
             "started_at": "2026-12-02T10:00:00Z",
@@ -271,6 +273,24 @@ fn status_carries_the_specs_shape() {
             },
         })
     );
+}
+
+#[test]
+fn a_status_without_the_replays_break_and_unreadable_counts_reads_them_as_0() {
+    let answer = serde_json::json!({
+        "serving": true,
+        "fenced": null,
+        "ledger": {"lines": 3, "chain_head": "abc"},
+        "replay": {"total": 3, "bad": 1, "versions": {"1": 3}},
+        "effects": {"standing": 0},
+        "schedule": {"last_run": null, "last_exit": null},
+        "started_at": "2026-12-02T10:00:00Z",
+    });
+
+    let status: team_api::wire::Status = serde_json::from_value(answer).expect("an older answer");
+
+    assert_eq!((status.replay.breaks, status.replay.unreadable), (0, 0));
+    assert_eq!(status.replay.bad, 1);
 }
 
 #[test]
