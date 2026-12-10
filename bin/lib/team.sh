@@ -2086,7 +2086,7 @@ image_magic() {
 }
 
 # Print the type of the image <file> holds by its first bytes, png, jpeg, gif or webp, the images a
-# worker session may post, or nothing: image_type <file>
+# post may carry, or nothing: image_type <file>
 image_type() {
   local hex
   hex=$(head -c 12 -- "$1" | od -An -tx1 | tr -d ' \n')

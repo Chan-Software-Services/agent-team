@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use harness_claude_code::verbs::ClaudeCode;
+use team_api::staging;
 use team_api::wire::{ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
 use team_core::effects::{self, CHECKS, Claim};
@@ -35,6 +36,7 @@ use teamd::doors::Doors;
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
+use teamd::staged;
 use teamd::stream;
 use teamd::watchdog::{self, Watchdog};
 use teamd::words::{Recheck, Rechecks};
@@ -126,6 +128,8 @@ async fn listen(
     log_tokens(&doors, platform.as_ref(), "at its start");
     let socket = socket_path(&platform.runtime_dir(), home)?;
     let listener = platform.listen(&socket)?.into_tokio()?;
+    let staging = staging::directory(&platform.runtime_dir(), home)?;
+    staged::prepare(&staging)?;
     let (jobs, queue) = mpsc::channel(QUEUED_APPENDS);
     let (published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
     let writes = Arc::clone(&platform);
@@ -155,6 +159,7 @@ async fn listen(
     let (rechecks, wanted) = Rechecks::channel();
     let shared = Arc::new(Shared {
         platform,
+        staging,
         identity,
         lease,
         jobs: jobs.clone(),
