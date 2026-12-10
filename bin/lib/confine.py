@@ -17,7 +17,7 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
 On Linux (macOS is below, under "Seatbelt") it enters a Landlock domain and then runs the command
 in its place, so the command, and every process it starts, removes or renames a directory entry
 only under a root: the kernel refuses the unlink, rmdir or rename itself, with EACCES or EXDEV,
-whatever program asks and however the command was spelled. Nothing here reads the command.
+whatever program asks and however the command was spelled. On Linux nothing here reads the command.
 This is the remove-only domain, which every session file but one naming a write set (the write
 domain, below) and every --root alone gets.
 The handled rights are REMOVE_DIR, REMOVE_FILE and REFER only, so reads, writes, creates and
@@ -118,10 +118,10 @@ on: the file <home>/.config/agent-team/confine/seatbelt-on, home being the sessi
 content is never read. Read on macOS alone and at each command, missing it is off; one that cannot
 be looked up is refused (exit 3). It stays off until the drill has passed on that Mac, since no
 run here has shown what its kernel refuses. With it on, the command and every process it starts run
-in a Seatbelt profile built from the session file alone, by /usr/bin/sandbox-exec -p <profile>,
-which Apple deprecates and whose profile language it does not document. Seatbelt reads the last rule
-that matches, so each profile allows everything, denies, and then allows again what the set names,
-each path resolved through its links and quoted:
+in a Seatbelt profile built from the roots or the write set a domain has on Linux, by
+/usr/bin/sandbox-exec -p <profile>, which Apple deprecates and whose profile language it does not
+document. Seatbelt reads the last rule that matches, so each profile allows everything, denies, and
+then allows again what the set names, each path resolved through its links and quoted:
   - the write domain denies file-write* and allows it beneath each dir, and file-write-data on each
     file and on the devices a Mac's tools write: /dev/fd/<n>, /dev/tty, /dev/zero and
     /dev/dtracehelper. It also denies opening an app (lsopen), Apple Events, and, where that macOS
@@ -549,7 +549,9 @@ def seatbelt_profile(roots, rules=None):
 
 def _seatbelt_command(command, roots, rules):
     """The command as it runs in its profile: by sandbox-exec, or as it is where this process is
-    already in one; Refused when the profile cannot be built or entered."""
+    already in one; Refused when the kernel does not say
+    whether it is, the profile cannot be built, or sandbox-exec cannot run or would misread the
+    command."""
     if _sandboxed():
         return command
     if command[0].startswith("-"):

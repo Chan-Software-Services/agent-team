@@ -8,7 +8,8 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 
 - On Linux with Landlock ABI 3 or more the kernel holds your shell's writes whatever their spelling: it refuses with "Permission denied" any write, create, remove or rename by your commands, and every program they start, outside your write set.
 - On macOS the kernel holds the same write set by Seatbelt once that Mac's switch is on (the file `~/.config/agent-team/confine/seatbelt-on`, which Daniel makes after the drill has passed there), and it refuses with "Operation not permitted", a mode, owner or time change outside included.
-  It refuses opening an app and an Apple Event too.
+  It lets you write `/dev/fd/<n>`, `/dev/tty`, `/dev/zero` and `/dev/dtracehelper` too.
+  It also refuses opening an app and an Apple Event.
 - Your write set is fixed at your launch from `~/agent-team/bin/lib/confine-writes`, one row per place under the comment that says why:
   - a topic session: its task directory, its session and job tmps, the task's `ui/` and Chrome's session state;
   - a planner: its task directory and those of its task's other worktrees, the worktree, its session and job tmps, what `team-stack` writes, the task's `ui/` and Chrome's session state;

@@ -14,16 +14,16 @@
 #               names the projects whose registry entry says confine = "on", whose builders alone
 #               run confined, or that none does. Warns, with no fix, at ABI 2, where the first run
 #               passes but the kernel cannot hold writes, so topic, planner and reviewer sessions
-#               run on the text guard for writes; and on macOS or an ABI below 2, where both forms
-#               are off and the workers run on the text guard alone, once the shell of a planner's
-#               session directory, made the same way, has run true, since each command of a
-#               write-confined session goes through the wrapper there too. On macOS with the
+#               run on the text guard for writes; and on macOS with the Seatbelt switch off or an
+#               ABI below 2, where both forms are off and the workers run on the text guard
+#               alone, once the shell of a planner's session directory, made the same way, has
+#               run true, since each command of a write-confined session goes through the wrapper
+#               there too. On macOS with the
 #               Seatbelt switch on (the file ~/.config/agent-team/confine/seatbelt-on) both real
 #               runs are made as on an ABI of 3, and the line passes with Seatbelt in the ABI's
 #               place. Fails when confine-session or a program cannot run (no bash or python3
-#               where they look, a
-#               session file the wrapper refuses, a domain that cannot be entered), with the last
-#               stderr line, or when the planner's shell wrote outside its write set.
+#               where they look, a session file the wrapper refuses, a domain that cannot be
+#               entered), with the last stderr line, or when the planner's shell wrote outside its write set.
 # reads state from: 010-os.sh
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # os, scratch, err and TEAM_LIB, the doctor's
