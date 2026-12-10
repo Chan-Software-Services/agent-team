@@ -13,9 +13,6 @@ use std::path::Path;
 
 use tree_sitter_css as _;
 use tree_sitter_html as _;
-use tree_sitter_javascript as _;
-use tree_sitter_python as _;
-use tree_sitter_typescript as _;
 
 pub use baseline::Violation;
 pub use error::Error;

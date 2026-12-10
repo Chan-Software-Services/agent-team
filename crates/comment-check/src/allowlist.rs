@@ -3,22 +3,87 @@ use crate::source::Comment;
 const OPENINGS: &[&str] = &["///", "//!", "//", "/**", "/*", "<!--", "#"];
 const GENERATED_MARKERS: &[&str] = &["@generated", "DO NOT EDIT"];
 const GENERATED_WITHIN_LINES: usize = 5;
+const ENCODING_WITHIN_LINES: usize = 2;
+const PYTHON_DIRECTIVES: &[&str] = &[
+    "noqa", "type:", "pyright:", "mypy:", "pylint:", "ruff:", "fmt:", "isort:", "pragma:", "nosec",
+    "pyre-",
+];
+const SCRIPT_DIRECTIVES: &[&str] = &[
+    "eslint-disable",
+    "eslint-enable",
+    "eslint ",
+    "global ",
+    "globals ",
+    "@ts-expect-error",
+    "@ts-ignore",
+    "@ts-nocheck",
+    "@ts-check",
+    "prettier-ignore",
+    "istanbul ignore",
+    "c8 ignore",
+    "v8 ignore",
+    "@vitest-environment",
+    "@jest-environment",
+    "@vite-ignore",
+    "webpackChunkName",
+    "#__PURE__",
+    "@__PURE__",
+    "#__NO_SIDE_EFFECTS__",
+    "biome-ignore",
+    "oxlint-disable",
+    "deno-lint-ignore",
+];
+const TRIPLE_SLASH_DIRECTIVES: &[&str] = &["<reference", "<amd-"];
 
 #[derive(Clone, Copy)]
 pub(crate) enum Entry {
     LicenseHeader,
+    Shebang,
+    Encoding,
+    PythonDirective,
+    ScriptDirective,
 }
 
 impl Entry {
     pub(crate) fn exempts(self, comment: &Comment) -> bool {
+        let text = comment.text.as_str();
+        let body = body(text);
         match self {
             Self::LicenseHeader => {
-                let body = body(&comment.text);
                 comment.opens_file
                     && (body.contains("SPDX-License-Identifier:") || body.starts_with("Copyright"))
             }
+            Self::Shebang => comment.first_line == 1 && text.starts_with("#!"),
+            Self::Encoding => {
+                comment.first_line <= ENCODING_WITHIN_LINES
+                    && comment.starts_its_line
+                    && text.starts_with('#')
+                    && declares_an_encoding(text)
+            }
+            Self::PythonDirective => begins_with_one_of(body, PYTHON_DIRECTIVES),
+            Self::ScriptDirective => {
+                begins_with_one_of(body, SCRIPT_DIRECTIVES)
+                    || text.starts_with("///") && begins_with_one_of(body, TRIPLE_SLASH_DIRECTIVES)
+            }
         }
     }
+}
+
+fn begins_with_one_of(body: &str, directives: &[&str]) -> bool {
+    directives
+        .iter()
+        .any(|directive| body.starts_with(directive))
+}
+
+fn declares_an_encoding(text: &str) -> bool {
+    text.split("coding").skip(1).any(|after| {
+        after.strip_prefix([':', '=']).is_some_and(|name| {
+            name.trim_start_matches([' ', '\t'])
+                .starts_with(|character: char| {
+                    character.is_ascii_alphanumeric() || "-_.".contains(character)
+                })
+        })
+    })
 }
 
 pub(crate) fn marks_a_generated_file(comment: &Comment) -> bool {
@@ -50,6 +115,7 @@ mod tests {
             kind: Kind::Comment,
             text: text.to_owned(),
             opens_file,
+            starts_its_line: true,
         }
     }
 
@@ -68,6 +134,118 @@ mod tests {
             let comment = comment(text, 1, opens_file);
 
             assert_eq!(Entry::LicenseHeader.exempts(&comment), exempt, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_shebang_is_a_comment_on_the_first_line_that_begins_as_one() {
+        for (text, first_line, exempt) in [
+            ("#!/usr/bin/env python3", 1, true),
+            ("#!/usr/bin/env python3", 2, false),
+            ("# !/usr/bin/env python3", 1, false),
+            ("# Run it by #!/usr/bin/env python3", 1, false),
+        ] {
+            let comment = comment(text, first_line, false);
+
+            assert_eq!(Entry::Shebang.exempts(&comment), exempt, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_encoding_declaration_is_its_own_line_among_the_first_two() {
+        for (text, first_line, starts_its_line, exempt) in [
+            ("# -*- coding: utf-8 -*-", 1, true, true),
+            ("# vim: set fileencoding=utf-8 :", 2, true, true),
+            ("#coding=latin-1", 2, true, true),
+            ("# -*- coding: utf-8 -*-", 3, true, false),
+            ("# -*- coding: utf-8 -*-", 1, false, false),
+            ("# coding utf-8", 1, true, false),
+            ("# On coding:", 1, true, false),
+            ("# The encoding is utf-8.", 1, true, false),
+            ("\"\"\"Set coding: utf-8.\"\"\"", 1, true, false),
+        ] {
+            let comment = Comment {
+                starts_its_line,
+                ..comment(text, first_line, false)
+            };
+
+            assert_eq!(Entry::Encoding.exempts(&comment), exempt, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_python_directive_is_what_a_comment_begins_with() {
+        for directive in [
+            "noqa", "type:", "pyright:", "mypy:", "pylint:", "ruff:", "fmt:", "isort:", "pragma:",
+            "nosec", "pyre-",
+        ] {
+            for (text, exempt) in [
+                (format!("# {directive} x"), true),
+                (format!("#{directive} x"), true),
+                (format!("# see the {directive} above"), false),
+                (format!("# {}", directive.to_uppercase()), false),
+            ] {
+                let comment = comment(&text, 3, false);
+
+                assert_eq!(Entry::PythonDirective.exempts(&comment), exempt, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_script_directive_is_what_a_comment_begins_with() {
+        for directive in [
+            "eslint-disable",
+            "eslint-enable",
+            "eslint ",
+            "global ",
+            "globals ",
+            "@ts-expect-error",
+            "@ts-ignore",
+            "@ts-nocheck",
+            "@ts-check",
+            "prettier-ignore",
+            "istanbul ignore",
+            "c8 ignore",
+            "v8 ignore",
+            "@vitest-environment",
+            "@jest-environment",
+            "@vite-ignore",
+            "webpackChunkName",
+            "#__PURE__",
+            "@__PURE__",
+            "#__NO_SIDE_EFFECTS__",
+            "biome-ignore",
+            "oxlint-disable",
+            "deno-lint-ignore",
+        ] {
+            for (text, exempt) in [
+                (format!("// {directive} x"), true),
+                (format!("/*{directive} x*/"), true),
+                (format!("/**\n * {directive} x\n */"), true),
+                (format!("// see the {directive} above"), false),
+            ] {
+                let comment = comment(&text, 3, false);
+
+                assert_eq!(Entry::ScriptDirective.exempts(&comment), exempt, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reference_is_a_directive_only_after_three_slashes() {
+        for (text, exempt) in [
+            ("/// <reference path=\"a.d.ts\" />", true),
+            ("///<reference types=\"node\" />", true),
+            ("/// <amd-module name=\"a\" />", true),
+            ("// <reference path=\"a.d.ts\" />", false),
+            ("/* <reference path=\"a.d.ts\" /> */", false),
+            ("/// See <reference path=\"a.d.ts\" />", false),
+            ("/// globally shared", false),
+        ] {
+            let comment = comment(text, 1, false);
+
+            assert_eq!(Entry::ScriptDirective.exempts(&comment), exempt, "{text:?}");
         }
     }
 

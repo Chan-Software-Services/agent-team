@@ -7,6 +7,8 @@ use tree_sitter::{Node, Parser};
 use crate::allowlist;
 use crate::language::Language;
 
+const SHEBANG_NODES: &[&str] = &["hash_bang_line", "shebang"];
+
 #[derive(Serialize)]
 pub(crate) struct Comment {
     #[serde(rename = "start_line")]
@@ -17,18 +19,22 @@ pub(crate) struct Comment {
     pub(crate) text: String,
     #[serde(skip)]
     pub(crate) opens_file: bool,
+    #[serde(skip)]
+    pub(crate) starts_its_line: bool,
 }
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     Comment,
+    Docstring,
 }
 
 impl fmt::Display for Kind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Comment => "comment",
+            Self::Docstring => "docstring",
         })
     }
 }
@@ -46,10 +52,15 @@ pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
     let tree = parser
         .parse(text, None)
         .ok_or_else(|| "the parser gave no tree".to_owned())?;
-    let comments: Vec<Comment> = comment_nodes(tree.root_node(), language.comment_nodes)
+    let code_from = end_of_shebang(tree.root_node());
+    let comments: Vec<Comment> = comments_and_docstrings(tree.root_node(), language)
         .into_iter()
         .enumerate()
-        .map(|(index, node)| comment(node, text, index == 0))
+        .map(|(index, (node, kind))| {
+            let opens_file =
+                index == 0 && text.get(code_from..node.start_byte()).is_some_and(is_blank);
+            comment(node, kind, text, opens_file)
+        })
         .collect();
     if comments.iter().any(allowlist::marks_a_generated_file) {
         return Ok(Source::Generated);
@@ -75,16 +86,25 @@ pub(crate) fn lines_spanned(comments: &[Comment]) -> usize {
         .len()
 }
 
-fn comment_nodes<'tree>(root: Node<'tree>, kinds: &[&str]) -> Vec<Node<'tree>> {
+fn end_of_shebang(root: Node<'_>) -> usize {
+    root.child(0)
+        .filter(|first| SHEBANG_NODES.contains(&first.kind()))
+        .map_or(0, |shebang| shebang.end_byte())
+}
+
+fn comments_and_docstrings<'tree>(
+    root: Node<'tree>,
+    language: &Language,
+) -> Vec<(Node<'tree>, Kind)> {
     let mut found = Vec::new();
     let mut cursor = root.walk();
     loop {
         let node = cursor.node();
-        let is_comment = kinds.contains(&node.kind());
-        if is_comment {
-            found.push(node);
+        let kind = language.comment_kind(node);
+        if let Some(kind) = kind {
+            found.push((node, kind));
         }
-        if !is_comment && cursor.goto_first_child() {
+        if kind.is_none() && cursor.goto_first_child() {
             continue;
         }
         while !cursor.goto_next_sibling() {
@@ -95,7 +115,7 @@ fn comment_nodes<'tree>(root: Node<'tree>, kinds: &[&str]) -> Vec<Node<'tree>> {
     }
 }
 
-fn comment(node: Node<'_>, source: &str, is_first_comment: bool) -> Comment {
+fn comment(node: Node<'_>, kind: Kind, source: &str, opens_file: bool) -> Comment {
     let start = node.start_position();
     let end = node.end_position();
     let ends_with_its_newline = end.column == 0 && end.row > start.row;
@@ -105,28 +125,73 @@ fn comment(node: Node<'_>, source: &str, is_first_comment: bool) -> Comment {
         end.row
     };
     let before = source.get(..node.start_byte()).unwrap_or(source);
+    let before_on_its_line = before.rsplit('\n').next().unwrap_or(before);
     Comment {
         first_line: start.row + 1,
         last_line: last_row + 1,
-        kind: Kind::Comment,
+        kind,
         text: source
             .get(node.byte_range())
             .unwrap_or_default()
             .trim_end_matches(['\r', '\n'])
             .to_owned(),
-        opens_file: is_first_comment && before.trim_start_matches('\u{feff}').trim().is_empty(),
+        opens_file,
+        starts_its_line: is_blank(before_on_its_line),
     }
+}
+
+fn is_blank(text: &str) -> bool {
+    text.trim_start_matches('\u{feff}').trim().is_empty()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn rust_lines(text: &str) -> usize {
-        let language = Language::for_path("a.rs").expect("a language");
+    fn lines_of(path: &str, text: &str) -> usize {
+        let language = Language::for_path(path).expect("a language");
         match read(language, text).expect("a source") {
             Source::Written { counted } => lines_spanned(&counted),
             Source::Generated => panic!("read as generated: {text:?}"),
+        }
+    }
+
+    #[test]
+    fn a_shebang_line_is_no_code_before_a_license_header() {
+        for (path, text, lines) in [
+            (
+                "a.js",
+                "#!/usr/bin/env node\n// SPDX-License-Identifier: MIT\n",
+                0,
+            ),
+            (
+                "a.ts",
+                "#!/usr/bin/env node\n\n/* Copyright 2026 A. */\nrun();\n",
+                0,
+            ),
+            (
+                "a.tsx",
+                "#!/usr/bin/env node\n// Copyright 2026 A.\n// Prose.\n",
+                1,
+            ),
+            (
+                "a.rs",
+                "#!/usr/bin/env cargo\n// SPDX-License-Identifier: MIT\n",
+                0,
+            ),
+            (
+                "a.js",
+                "#!/usr/bin/env node\nrun();\n// SPDX-License-Identifier: MIT\n",
+                1,
+            ),
+            ("a.rs", "#![no_std]\n// SPDX-License-Identifier: MIT\n", 1),
+            (
+                "a.py",
+                "#!/usr/bin/env python3\n# SPDX-License-Identifier: MIT\n",
+                1,
+            ),
+        ] {
+            assert_eq!(lines_of(path, text), lines, "{path}: {text:?}");
         }
     }
 
@@ -145,7 +210,7 @@ mod tests {
             ("fn a() { let _ = \"// text, not a comment\"; }\n", 0),
             ("fn a( {\n// Beside a parse error.\n", 1),
         ] {
-            assert_eq!(rust_lines(text), lines, "{text:?}");
+            assert_eq!(lines_of("a.rs", text), lines, "{text:?}");
         }
     }
 }
