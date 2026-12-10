@@ -95,11 +95,11 @@ def health_ahead($now): (try health_epoch catch null) as $at | $at != null and $
 # keeps the coordinator as the record has it, and one with no assistant_live the assistant likewise,
 # and one with no findings (the sweep could not run, or the step did not) keeps the findings but no
 # findings_at, the time of the run's look; a look's finding the record already holds keeps its since
-# when the record's run made a look and ended (or, with no end, was last written) no more than
-# $limits.stale_minutes before this run started, so a finding is aged only while it is seen at every
-# run: a failed look or a sleep starts it again, and a long run does not; a new one is dated at the
-# look, as is one whose since is ahead of the look (health_ahead), and one the look does not hold is
-# dropped, so a finding that comes back starts again.
+# when the record's run made a look, not one ahead of this look (health_ahead, as a clock put back
+# leaves it), and ended (or, with no end, was last written) no more than $limits.stale_minutes
+# before this run started, so a finding is aged only while it is seen at every run: a failed look,
+# a sleep or such a look ahead starts it again, and a long run does not; a new one is dated at the
+# look, and one the look does not hold is dropped, so a finding that comes back starts again.
 def health_fold($run; $results; $limits):
   (if type == "object" and .schema == "team-health/1" then . else {} end) as $prev
   | (reduce ($results[] | select(.step)) as $r ({};
@@ -135,11 +135,11 @@ def health_fold($run; $results; $limits):
         | if $look == null then $prev.findings
           else ($prev.last_run.end // $prev.written) as $then
             | (if ($prev.findings_at | type) == "string" and ($then | type) == "string"
+                  and ($prev.findings_at | health_ahead($look.at | health_epoch) | not)
                 then ($run.start | fromdateiso8601) - ($then | fromdateiso8601) <= $limits.stale_minutes * 60
                 else false end) as $every
             | (reduce ($prev.findings | arrays | .[] | objects
-                  | select($every and (.key | type) == "string"
-                      and (.since | health_ahead($look.at | health_epoch) | not))) as $f ({};
+                  | select($every and (.key | type) == "string")) as $f ({};
                 .[$f.key] = $f.since)) as $seen
             | reduce ($look.list[] | {key: "\(.task)/\(.kind)/\(.session)", task, kind, session, text}) as $f ([];
                 if any(.[]; .key == $f.key) then . else . + [$f + {since: ($seen[$f.key] // $look.at)}] end)

@@ -1659,10 +1659,10 @@ SH
   stub_reply claude "$STRAY"
   log_event 0 note
   run_bin -0 team-timers run
-  # The clock was put back 8 hours since: the finding's first sighting and the ledger's last event
-  # are both ahead of it.
+  # The clock was put back 8 hours since: the finding's first sighting, the last look, the last run
+  # and the ledger's last event are all ahead of it.
   date_ledger -480
-  date_record '.findings[].since = ago(-480)'
+  date_record '.findings[].since = ago(-480) | .findings_at = ago(-480) | .last_run.start = ago(-480) | .last_run.end = ago(-480)'
   local back
   back=$(date -u +%FT%TZ)
   run_bin -0 team-timers run
@@ -1677,6 +1677,23 @@ SH
   local since
   since=$(jq -r .since <<<"$(problem_of unattended)")
   assert_contains "$(alerts_shown | jq -r .content)" "with nothing logged since $(clock "$since"): "
+}
+
+@test "a clock put back dates every finding anew, one first seen before the new time too, so nothing logged before the step reads as left unattended" {
+  stub_reply claude "$STRAY"
+  log_event 0 note
+  run_bin -0 team-timers run
+  # The finding was first seen 10 hours before the clock was put back 8 hours, so it is 2 hours old
+  # on the new clock, while the last look, the last run and the ledger's last event are ahead of it.
+  date_ledger -480
+  date_record '.findings[].since = ago(120) | .findings_at = ago(-480) | .last_run.start = ago(-480) | .last_run.end = ago(-480)'
+  local back
+  back=$(date -u +%FT%TZ)
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown)" ""
+  jq -e --arg back "$back" '[.findings[] | select(.kind == "stray")] | length == 1 and .[0].since >= $back' "$record"
+  view
+  assert_equal "$(problem_of unattended)" null
 }
 
 @test "a finding seen by a long run and by the next is still aged: only a run that starts over the stale minutes after the last ended dates it anew" {

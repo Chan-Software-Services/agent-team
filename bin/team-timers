@@ -195,17 +195,18 @@
 #                     --json (60 s, killed 10 s later): each finding, keyed by its task, kind and
 #                     session as the sweep watch keys it, is kept in the health record with the time
 #                     of the first look that saw it and dropped once a look does not hold it, so one
-#                     that clears and comes back is dated from its return, and one whose time is
-#                     more than a minute ahead of this clock is dated again; one seen at every look
+#                     that clears and comes back is dated from its return; one seen at every look
 #                     for 60 minutes with nothing but denied events logged since is the unattended
 #                     problem. A sweep that cannot run (no JSON list on stdout, or timed out) is the
 #                     step failing ("coordinator: failed: cannot run the sweep (team-sweep --json):
-#                     <its last line on stderr>"), the findings kept but no longer aged: after a run
-#                     with no look, or a run that starts over 15 minutes after the last one ended
-#                     (the machine slept), the next look dates every finding again. It fails no run,
-#                     and the heartbeat never starts or restarts a coordinator or an assistant,
-#                     however long one is missing or leaves its findings: that launches a session in
-#                     bypass mode, which is Daniel's to decide. The health record is written next.
+#                     <its last line on stderr>"), the findings kept but no longer aged. The next
+#                     look dates every finding again after a run with no look, on a run that starts
+#                     over 15 minutes after the last one ended (the machine slept), and when the
+#                     last look is stamped more than a minute ahead of this clock (put back
+#                     since). It fails no run, and the heartbeat never starts or restarts a
+#                     coordinator or an assistant, however long one is missing or leaves its
+#                     findings: that launches a session in bypass mode, which is Daniel's to decide.
+#                     The health record is written next.
 #              alert  On the holder, after that write of the record, so before the inbox step and
 #                     the janitor's, and again at the run's end (a run its time limit stopped
 #                     included), never on a run that went offline, was refused its login, is
@@ -238,9 +239,9 @@
 #                         minutes old or stamped ahead: "Checkpoints are failing on <machine>
 #                         since <HH:MM> (<n> runs): <first failure line>[, and <n> more]. Work since
 #                         the last good one (<HH:MM>) is on this machine only."; with no failure,
-#                         "No good checkpoint on <machine> since <HH:MM> (<n> minutes): <why>.", or for one
-#                         stamped ahead "The last good checkpoint on <machine> is stamped <n>
-#                         minutes ahead of this machine's clock: <why>."
+#                         "No good checkpoint on <machine> since <HH:MM> (<n> minutes): <why>.",
+#                         or for one stamped ahead "The last good checkpoint on <machine> is
+#                         stamped <n> minutes ahead of this machine's clock: <why>."
 #                       coordinator  no coordinator session on the second run in a row: "No
 #                         coordinator session is live on <machine> since <HH:MM>: workers' reports
 #                         and your messages go unread until one runs. Start it with
