@@ -68,9 +68,10 @@
 #            that does not hold the lease (its lease record names another, or none, or it is
 #            fenced) has holding false, no problems and a null line (exit 0); on the holder, no
 #            record or one that cannot be read is "**Health**: unknown - <why>" (exit 1). The
-#            problems, in order (bin/lib/health.jq defines each rule and threshold once; a time
-#            more than a minute ahead of this machine's clock, put back since, is never a recent
-#            one, and a taken_at that far ahead holds back no problem):
+#            problems, in order (bin/lib/health.jq defines each rule and threshold once; a last
+#            run, lease write, last good checkpoint or ledger event more than a minute ahead of
+#            this machine's clock, put back since, is never a recent one, and a taken_at that far
+#            ahead holds back no problem):
 #              heartbeat  the later of the last run's start and the lease record's write, those
 #                     ahead left out, is over 15 minutes old, or both are ahead ("a heartbeat run
 #                     started <t> has not ended" while the record's last run, one begun since the
