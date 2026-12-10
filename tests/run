@@ -119,7 +119,8 @@
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json,
 # bin/lib/upcast.jq and bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs
 # the drift tests), or
-# anything under crates/, tests/fixtures/fold/ (whose ledger crates' tests embed),
+# anything under crates/, tests/fixtures/comment-check/ (which comment-check's tests read),
+# tests/fixtures/fold/ (whose ledger crates' tests embed),
 # tests/fixtures/rust-deny/, toolkits/rust/ or tests/toolkits/fixtures/rust-crate/, printing them
 # first, and otherwise prints "rust: no Rust path changed, nothing to check" and passes; --list
 # prints those paths, one per line, and runs nothing.
@@ -523,7 +524,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|tests/(run|crate-rules|rust-tree-rules)|\.github/workflows/(ci|rust-macos)\.yml|bin/lib/((ledger-contract|lifecycle|repo-moves)\.json|upcast\.jq)|(crates|tests/fixtures/(fold|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|tests/(run|crate-rules|rust-tree-rules)|\.github/workflows/(ci|rust-macos)\.yml|bin/lib/((ledger-contract|lifecycle|repo-moves)\.json|upcast\.jq)|(crates|tests/fixtures/(comment-check|fold|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
