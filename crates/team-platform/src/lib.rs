@@ -17,7 +17,7 @@ use std::time::Duration;
 use team_model::error::Error;
 
 pub use capabilities::Capabilities;
-pub use files::FileIdentity;
+pub use files::{FileIdentity, FileKind, FileState};
 pub use lock::LockGuard;
 pub use paths::Environment;
 pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
@@ -38,6 +38,11 @@ pub trait Platform {
     fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, Error>;
     fn read_tail(&self, path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error>;
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
+    fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error>;
+    fn remove(&self, path: &Path) -> Result<(), Error>;
+    fn create_dir_all(&self, path: &Path) -> Result<(), Error>;
+    fn make_private(&self, path: &Path) -> Result<(), Error>;
+    fn replace_private(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
     fn capabilities(&self) -> Capabilities;
     fn service_install(&self, spec: &ServiceSpec) -> Result<(), Error>;
     fn service_uninstall(&self, name: &str) -> Result<(), Error>;
