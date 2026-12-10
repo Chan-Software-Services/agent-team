@@ -118,7 +118,6 @@ struct Tables {
     peer: Option<Peer>,
     parents: BTreeMap<u32, u32>,
     next_pid: u32,
-    read_tail_fails_after_append: bool,
     service_notify_fails: bool,
     keep_running_on_stop: bool,
     capabilities: Option<Capabilities>,
@@ -206,10 +205,6 @@ impl FakePlatform {
         self.tables().parents.insert(pid, parent);
     }
 
-    pub fn fail_next_read_tail_after_append(&self) {
-        self.tables().read_tail_fails_after_append = true;
-    }
-
     pub fn fail_service_notify(&self) {
         self.tables().service_notify_fails = true;
     }
@@ -245,21 +240,6 @@ impl FakePlatform {
             .get_mut(name)
             .ok_or_else(|| Error::refused(Reason::ServiceNotInstalled(name.to_owned())))?;
         Ok(change(service, next_pid))
-    }
-
-    fn read_tail_fails(&self) -> bool {
-        let appended = self.operations().iter().any(|operation| {
-            matches!(
-                operation,
-                Operation::AppendLine { .. } | Operation::AppendLines { .. }
-            )
-        });
-        let mut tables = self.tables();
-        let fails = appended && tables.read_tail_fails_after_append;
-        if fails {
-            tables.read_tail_fails_after_append = false;
-        }
-        fails
     }
 
     fn record(&self, operation: Operation) {
@@ -375,13 +355,6 @@ impl Platform for FakePlatform {
             max,
         });
         self.inside(path)?;
-        if self.read_tail_fails() {
-            return Err(unavailable(
-                FileAction::Read,
-                path,
-                &io::Error::other("the fake platform fails this read"),
-            ));
-        }
         files::read_tail(path, max)
     }
 

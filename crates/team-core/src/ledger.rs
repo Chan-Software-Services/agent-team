@@ -202,94 +202,89 @@ fn text_of<'line>(object: &'line Map<String, Value>, key: &str) -> &'line str {
     object.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-pub fn append(
-    platform: &dyn Platform,
-    home: &Path,
-    writer: &str,
-    input: &str,
+pub(crate) struct Locked {
+    ledger: PathBuf,
+    lock: PathBuf,
     wait: Option<Duration>,
-    lifecycle_from: Option<&str>,
-) -> Result<Appended, Error> {
-    append_unless_gone(platform, home, writer, input, wait, lifecycle_from, &|| {
-        false
-    })
+    _guard: LockGuard,
 }
 
-pub fn append_unless_gone(
-    platform: &dyn Platform,
-    home: &Path,
-    writer: &str,
-    input: &str,
-    wait: Option<Duration>,
-    lifecycle_from: Option<&str>,
-    gone: &dyn Fn() -> bool,
-) -> Result<Appended, Error> {
-    append_all_unless_gone(platform, home, writer, &[input], wait, lifecycle_from, gone)?
-        .pop()
-        .ok_or_else(|| Error::refused(Reason::NotAJsonObject(input.to_owned())))
+pub(crate) struct Written {
+    pub(crate) lines: Vec<String>,
+    pub(crate) appended: Vec<Appended>,
 }
 
-pub fn append_all_unless_gone(
-    platform: &dyn Platform,
-    home: &Path,
-    writer: &str,
-    inputs: &[&str],
-    wait: Option<Duration>,
-    lifecycle_from: Option<&str>,
-    gone: &dyn Fn() -> bool,
-) -> Result<Vec<Appended>, Error> {
-    let mut objects = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        objects.push(contracted(input, writer)?);
+impl Locked {
+    pub(crate) fn take(
+        platform: &dyn Platform,
+        home: &Path,
+        wait: Option<Duration>,
+        gone: &dyn Fn() -> bool,
+    ) -> Result<Locked, Error> {
+        let lock = lock_path(home);
+        let guard =
+            lock_unless_gone(platform, &lock, wait, gone).map_err(under_lock(&lock, wait))?;
+        Ok(Locked {
+            ledger: ledger_path(home),
+            lock,
+            wait,
+            _guard: guard,
+        })
     }
-    if objects.is_empty() {
-        return Ok(Vec::new());
+
+    pub(crate) fn tail_head(&self, platform: &dyn Platform) -> Result<String, Error> {
+        prev_from_tail(platform, &self.ledger, &under_lock(&self.lock, self.wait))
     }
-    let ledger = ledger_path(home);
-    let lock = lock_path(home);
-    let failed = under_lock(&lock, wait);
-    let _guard = lock_unless_gone(platform, &lock, wait, gone).map_err(&failed)?;
-    let refusing = TABLE.refusing_writers.contains(&writer);
-    let mut whole = if refusing {
-        Some(platform.read(&ledger).map_err(&failed)?.unwrap_or_default())
-    } else {
-        None
-    };
-    let mut prev = match &whole {
-        Some(bytes) => prev_of_whole(bytes)?,
-        None => prev_from_tail(platform, &ledger, &failed)?,
-    };
-    let mut appended = Vec::with_capacity(objects.len());
-    let mut lines = Vec::with_capacity(objects.len());
-    for object in objects {
-        let warnings = match &whole {
-            Some(bytes) => lifecycle_warnings(bytes, &object, writer, lifecycle_from)?,
-            None => Vec::new(),
+
+    pub(crate) fn write(
+        &self,
+        platform: &dyn Platform,
+        writer: &str,
+        events: Vec<Map<String, Value>>,
+        mut prev: String,
+        lifecycle_from: Option<&str>,
+    ) -> Result<Written, Error> {
+        let failed = under_lock(&self.lock, self.wait);
+        let mut whole = if TABLE.refusing_writers.contains(&writer) {
+            let bytes = platform.read(&self.ledger).map_err(&failed)?;
+            Some(bytes.unwrap_or_default())
+        } else {
+            None
         };
-        let task = text_of(&object, "task").to_owned();
-        let kind = text_of(&object, "event").to_owned();
-        let spec = CONTRACT.kind(&kind);
-        let line = chained_line(object, prev);
-        prev = chain::sha256_hex(line.as_bytes());
-        if let Some(bytes) = &mut whole {
-            bytes.extend_from_slice(line.as_bytes());
-            bytes.push(b'\n');
+        let mut appended = Vec::with_capacity(events.len());
+        let mut lines = Vec::with_capacity(events.len());
+        for object in events {
+            let warnings = match &whole {
+                Some(bytes) => lifecycle_warnings(bytes, &object, writer, lifecycle_from)?,
+                None => Vec::new(),
+            };
+            let task = text_of(&object, "task").to_owned();
+            let kind = text_of(&object, "event").to_owned();
+            let spec = CONTRACT.kind(&kind);
+            let line = chained_line(object, prev);
+            prev = chain::sha256_hex(line.as_bytes());
+            if let Some(bytes) = &mut whole {
+                bytes.extend_from_slice(line.as_bytes());
+                bytes.push(b'\n');
+            }
+            lines.push(line);
+            appended.push(Appended {
+                push: spec.is_some_and(|spec| spec.push),
+                inbox: spec.is_some_and(|spec| spec.inbox),
+                task,
+                kind,
+                warnings,
+            });
         }
-        lines.push(line);
-        appended.push(Appended {
-            push: spec.is_some_and(|spec| spec.push),
-            inbox: spec.is_some_and(|spec| spec.inbox),
-            task,
-            kind,
-            warnings,
-        });
+        let bytes: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
+        platform
+            .append_lines(&self.ledger, &bytes)
+            .map_err(&failed)?;
+        Ok(Written { lines, appended })
     }
-    let bytes: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
-    platform.append_lines(&ledger, &bytes).map_err(&failed)?;
-    Ok(appended)
 }
 
-fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
+pub(crate) fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
     let event = written(Value::Object(one_object(input)?), writer)?;
     let Value::Object(object) = event else {
         return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
@@ -336,7 +331,7 @@ fn lifecycle_warnings(
     }
 }
 
-pub(crate) fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
+fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
     object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
     object.insert("prev".to_owned(), Value::from(prev));
     compact(&Value::Object(object))
