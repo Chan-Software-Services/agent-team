@@ -272,15 +272,16 @@
 # the agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat into teamd once
 # with team-timers enable, which writes heartbeat-enabled and removes the old timer or job, saying
 # "the heartbeat moved into teamd", or "the heartbeat did not move into teamd: <reason>; run
-# team-timers enable", the exit staying 0. After an ensure that worked, while the team home holds
-# a waiting.json, it runs team inbox --adopt, which numbers teamd's inbox from it and deletes it, so it runs once, saying
-# "the inbox adopted waiting.json's numbers", or "the inbox did not adopt waiting.json's numbers:
-# <reason>; run team inbox --adopt", the exit staying 0. After an ensure that worked, while
+# team-timers enable", the exit staying 0. After an ensure that worked, while
 # tasks/current.md or assistant/current.md holds an ask or owe line, it runs team-current reconcile
 # --migrate-requests, which moves them into requests teamd keeps, so it runs once, saying "the
 # current lists' asks and owes moved into requests", or "the current lists' asks and owes did not
 # all move into requests: <reason>; run team-current reconcile --migrate-requests", the exit
-# staying 0.
+# staying 0. Then, while the team home holds a waiting.json, it runs team inbox --adopt, which
+# numbers teamd's inbox from it, those requests included, and deletes it, so it runs once, saying
+# "the inbox adopted waiting.json's numbers", or "the inbox did not adopt waiting.json's numbers:
+# <reason>; run team inbox --adopt", the exit staying 0. A list that did not all move keeps the
+# waiting.json beside it, its numbers with it, its line ending ", then team inbox --adopt".
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
 # GitHub login its session names (use_owner_login in bin/lib/github-login.sh).
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
@@ -327,12 +328,12 @@ followed_teamd() {
   "$BASH" -c 'source "$1" && shift && "$@"' _ "$code/bin/lib/teamd.sh" "$@"
 }
 
-# After teamd's build on Linux and macOS: teamd service ensure, then the inbox's once-only adopt of
-# a left waiting.json, the current lists' once-only move of their asks and owes into requests, and
-# the heartbeat's once-only move from the systemd timer or the launchd job into teamd, each said on
+# After teamd's build on Linux and macOS: teamd service ensure, then the current lists'
+# once-only move of their asks and owes into requests, the inbox's once-only adopt of a left
+# waiting.json, which can number an ask only once it is a request, and the heartbeat's once-only move from the systemd timer or the launchd job into teamd, each said on
 # stderr and never failing the merge (the header says how), its files in <dir>: ensure_teamd <dir>
 ensure_teamd() {
-  local dir=$1 fenced said old teamd failed=''
+  local dir=$1 fenced said old teamd failed='' lists_left='' then=''
   case $(uname -s) in
     Linux) old=$HOME/.config/systemd/user/agent-team-heartbeat.timer ;;
     Darwin) old=$HOME/Library/LaunchAgents/agent-team.heartbeat.plist ;;
@@ -351,21 +352,23 @@ ensure_teamd() {
     echo "team-merge: teamd service ensure failed: $said; once that is fixed, run teamd service ensure" >&2
     return 0
   fi
-  if [[ -e $TEAM_HOME/waiting.json ]]; then
-    if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --adopt >/dev/null 2>"$dir/adopt-error" </dev/null; then
-      echo "team-merge: the inbox adopted waiting.json's numbers" >&2
-    else
-      said=$(grep . "$dir/adopt-error" | tail -n 1) || said='team inbox --adopt failed'
-      echo "team-merge: the inbox did not adopt waiting.json's numbers: ${said#team: }; run team inbox --adopt" >&2
-    fi
-  fi
   if grep -qsE '^- (ask|owe) ' "$TEAM_HOME/tasks/current.md" "$TEAM_HOME/assistant/current.md"; then
     if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-current" reconcile --migrate-requests >/dev/null 2>"$dir/migrate-error" </dev/null &&
       ! grep -qsE '^- (ask|owe) ' "$TEAM_HOME/tasks/current.md" "$TEAM_HOME/assistant/current.md"; then
       echo "team-merge: the current lists' asks and owes moved into requests" >&2
     else
+      lists_left=1
+      [[ ! -e $TEAM_HOME/waiting.json ]] || then=', then team inbox --adopt'
       said=$(grep . "$dir/migrate-error" | tail -n 1) || said='team-current reconcile --migrate-requests failed'
-      echo "team-merge: the current lists' asks and owes did not all move into requests: ${said#team-current: }; run team-current reconcile --migrate-requests" >&2
+      echo "team-merge: the current lists' asks and owes did not all move into requests: ${said#team-current: }; run team-current reconcile --migrate-requests$then" >&2
+    fi
+  fi
+  if [[ -z $lists_left && -e $TEAM_HOME/waiting.json ]]; then
+    if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --adopt >/dev/null 2>"$dir/adopt-error" </dev/null; then
+      echo "team-merge: the inbox adopted waiting.json's numbers" >&2
+    else
+      said=$(grep . "$dir/adopt-error" | tail -n 1) || said='team inbox --adopt failed'
+      echo "team-merge: the inbox did not adopt waiting.json's numbers: ${said#team: }; run team inbox --adopt" >&2
     fi
   fi
   [[ -e $old ]] || return 0

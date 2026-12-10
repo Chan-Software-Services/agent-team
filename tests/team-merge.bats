@@ -954,6 +954,29 @@ request/team"
   [[ $stderr != *requests* ]]
 }
 
+@test "a current list's ask that a left waiting.json numbers keeps its number through the merge, or waits with it when its list does not move" {
+  merging_the_code
+  mkdir -p "$TEAM_HOME/tasks"
+  local ask="ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z" id
+  id=$(printf '%s' "$ask" | sha256sum | cut -c1-6)
+  printf '%s\n' "# Current items" "- $ask" "- ask T3 no end" >"$TEAM_HOME/tasks/current.md"
+  jq -nc --arg key "note $id" '{schema: "team-waiting/1", items: [{n: 4, key: $key, line: "- **4** T3 which way"}],
+    withdrawn: [], owed: [], posted: null}' >"$TEAM_HOME/waiting.json"
+  printf 'ledger.jsonl.lock\n' >>"$TEAM_HOME/.gitignore"
+  make_team_home >/dev/null
+  # A line that moves nowhere keeps the numbers waiting beside it.
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: the current lists' asks and owes did not all move into requests: "
+  assert_contains "$stderr" "; run team-current reconcile --migrate-requests, then team inbox --adopt"
+  [[ -e $TEAM_HOME/waiting.json && $stderr != *"the inbox adopted"* ]]
+  sed -i '/no end/d' "$TEAM_HOME/tasks/current.md"
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: the inbox adopted waiting.json's numbers"
+  run_bin -0 team inbox --item 4
+  assert_equal "$output" "note T3 $id"
+}
+
 @test "a cutover that fails is said with its reason and the command to run, and the merge exits 0" {
   merging_the_code
   local units=$HOME/.config/systemd/user
