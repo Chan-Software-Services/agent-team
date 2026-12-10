@@ -241,7 +241,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
-    - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for `team status`, `team sessions`, `team report` and `team inbox` first starts the test's own `teamd serve` as `teamd-for-tests` does.
+    - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for each command that asks `teamd` (its header lists them) first starts the test's own `teamd serve` as `teamd-for-tests` does.
     - `teamd-bin/`: the `claude` and `gh` of a test's own `teamd serve`, ahead of the test's stubs: `claude` lists the sessions `as_launch` sends reports as, and `gh` runs a test's `teamd-stubs/gh`; each hands any other call on.
     - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat --no-lease-watch --no-inbox` for its team home, ending once idle.
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
