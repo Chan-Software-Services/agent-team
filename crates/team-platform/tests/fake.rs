@@ -43,6 +43,7 @@ fn the_fake_records_each_operation() {
     let _ = (
         fake.config_dir(),
         fake.state_dir(),
+        fake.data_dir(),
         fake.runtime_dir(),
         fake.temp_dir(),
     );
@@ -99,6 +100,7 @@ fn the_fake_records_each_operation() {
             Operation::Machine,
             Operation::ConfigDir,
             Operation::StateDir,
+            Operation::DataDir,
             Operation::RuntimeDir,
             Operation::TempDir,
             Operation::FindProgram {
