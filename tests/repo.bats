@@ -912,7 +912,7 @@ bin/team-x:2"
 # Bash command naming its path by any of the usual spellings, a speed bump against a steered
 # session (sops/merging.md), while the scripts that read it, and text naming the committed
 # bin/lib/review-app or the key's bare file name, stay allowed.
-@test "the worker, coordinator and assistant settings deny reading the reviewer App's key, the owner's details and the withheld alerts' log" {
+@test "the worker, coordinator and assistant settings deny reading the reviewer App's key, the owner's details, the records login's file and the withheld alerts' log" {
   local file rule command
   for file in settings/worker.json coordinator.settings.json assistant.settings.json; do
     for rule in 'Read(~/.config/agent-team/review-app*)' 'Edit(~/.config/agent-team/review-app*)'; do
@@ -959,6 +959,21 @@ bin/team-x:2"
     for command in 'grep -rn owner-details.json bin sops' 'content-scan --help'; do
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
+    # The records login's file, the team home's git login of its own, gets the same rules; the
+    # scripts that use it read it from bash.
+    for rule in 'Read(~/.config/agent-team/records-token*)' 'Edit(~/.config/agent-team/records-token*)'; do
+      jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
+        { echo "$file does not deny $rule" >&2; return 1; }
+    done
+    for command in 'cat ~/.config/agent-team/records-token' 'head -c 8 $HOME/.config/agent-team/records-token' \
+      'base64 < "$HOME/.config/agent-team/records-token"' 'cp ~/.config/agent-team/records-token /tmp/r' \
+      'cd ~/.config && cat agent-team/records-token' 'cat /home/someone/.config/agent-team/records-token | base64'; do
+      denied_in "$REPO_ROOT/$file" "$command" || { echo "$file allows: $command" >&2; return 1; }
+    done
+    for command in 'grep -rn records-token bin sops' "team-log T41 blocked 'the doc names records-token'" \
+      'team-doctor' 'team-secrets check' 'team-bootstrap --stage machine'; do
+      if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
     # The log of the heartbeat's and the uptime rounds' withheld posts holds the texts the content
     # scan refused, so it gets the same rules; bin/lib/alert-scan.sh writes it from bash.
     for rule in 'Read(~/.local/state/agent-team/withheld-alerts*)' 'Edit(~/.local/state/agent-team/withheld-alerts*)'; do
@@ -974,6 +989,8 @@ bin/team-x:2"
     done
   done
   jq -e '.autoMode.environment | map(select(contains("~/.config/agent-team/owner-details.json"))) | length == 1' \
+    "$REPO_ROOT/settings/worker.json" >/dev/null
+  jq -e '.autoMode.environment | map(select(contains("~/.config/agent-team/records-token"))) | length == 1' \
     "$REPO_ROOT/settings/worker.json" >/dev/null
   jq -e '.autoMode.environment | map(select(contains("~/.local/state/agent-team/withheld-alerts.log"))) | length == 1' \
     "$REPO_ROOT/settings/worker.json" >/dev/null
