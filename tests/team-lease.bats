@@ -383,6 +383,7 @@ checkout_state() {
   assert_contains "$stderr" "the team home's ledger does not extend the lease's anchor (line 2, head"
   assert_contains "$stderr" "team lease take --accept-ledger on Daniel's terminal"
   on_machine laptop typed_lease "$ACCEPT_PROMPT" 2 -1 --separate-stderr take --accept-ledger
+  assert_contains "$stderr" "'2' is not the ledger's line count, 0; nothing taken"
   lease_json | jq -e '.holder == "home-pc" and .state == "released"'
 
   on_machine laptop typed_lease "$ACCEPT_PROMPT" 0 -0 take --accept-ledger
