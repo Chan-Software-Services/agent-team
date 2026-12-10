@@ -1020,14 +1020,20 @@ stub_calls() {
   cat "$STUB_CALLS/$1.log" 2>/dev/null || true
 }
 
-# fake_main_start <state> <name> <program>: give service <name>, agent-team-teamd or
-# agent-team-door-discord with or without .service, a main process that runs <program> (none when
-# <program> is empty), and keep its pid in <state>/<name>.MainPID: teamd service ensure reads
-# whether a service runs its unit's binary by the identity of the file that process runs. The
-# process is the program's own serve on a home of its own under <state> (a program that is no
-# binary, a test's stub, leaves a main process that is gone), ending by itself after two minutes
-# without a request, so a test that never stops it leaves nothing behind. Both service manager
-# stubs run this and fake_main_stop, copied into them.
+# fake_has_main <name>: whether service <name>, with or without .service, is one the fake service
+# managers give a main process, teamd's or the door's. Both service manager stubs run this,
+# fake_main_start and fake_main_stop, copied into them.
+fake_has_main() {
+  [[ ${1%.service} == agent-team-teamd || ${1%.service} == agent-team-door-discord ]]
+}
+
+# fake_main_start <state> <name> <program>: give service <name>, one fake_has_main accepts, a main
+# process that runs <program> (none when <program> is empty), and keep its pid in
+# <state>/<name>.MainPID: teamd service ensure reads whether a service runs its unit's binary by
+# the identity of the file that process runs. The process is the program's own serve on a home of
+# its own under <state> (a program that is no binary, a test's stub, leaves a main process that is
+# gone), ending by itself after two minutes without a request, so a test that never stops it
+# leaves nothing behind.
 fake_main_start() {
   local serving=() session=() setsid
   [[ -n $3 ]] || return 0
@@ -1069,7 +1075,7 @@ fake_main_stop() {
 # heartbeat's plist there. A started teamd or door-discord has a main process (fake_main_start),
 # whose pid is the unit's MainPID and the job's print's; any other loaded job's print gives 4242.
 fake_service_managers() {
-  { declare -f fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script systemctl
+  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script systemctl
 units=$HOME/.config/systemd/user state=$HOME/.fake-systemd
 mkdir -p "$state"
 [[ ${1:-} == --user ]] || { echo "systemctl stub: only --user calls are planned: $*" >&2; exit 1; }
@@ -1122,7 +1128,7 @@ if [[ ${2:-} == set-property && ${3:-} == --runtime ]]; then
   exit 0
 fi
 main_start() {
-  [[ $1 == agent-team-teamd.service || $1 == agent-team-door-discord.service ]] || return 0
+  fake_has_main "$1" || return 0
   fake_main_start "$state" "$1" "$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")"
 }
 verb=${2:-} now=0 quiet=0 names=()
@@ -1160,15 +1166,12 @@ case $verb in
   *) echo "systemctl stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
-  { declare -f fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script launchctl
+  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script launchctl
 state=$HOME/.fake-launchd domain=gui/$(id -u)
 mkdir -p "$state"
-has_main() {
-  [[ $1 == agent-team-teamd || $1 == agent-team-door-discord ]]
-}
 # The program is the first of the loaded plist's ProgramArguments.
 main_start() {
-  has_main "$1" || return 0
+  fake_has_main "$1" || return 0
   fake_main_start "$state" "$1" "$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")"
 }
 # Each bootstrap and bootout of the heartbeat, as whether the run's lock was held and its plist
@@ -1194,7 +1197,7 @@ case ${1:-} in
       exit 113
     fi
     pid=4242
-    if has_main "$label"; then
+    if fake_has_main "$label"; then
       pid=$(cat "$state/$label.MainPID" 2>/dev/null) && kill -0 "$pid" 2>/dev/null || pid=''
     fi
     case $1 in

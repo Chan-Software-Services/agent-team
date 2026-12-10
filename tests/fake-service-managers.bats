@@ -76,10 +76,9 @@ comes_to_run() {
 }
 
 @test "print gives no pid once the door's main process is gone, the job still loaded" {
-  local program=$BATS_TEST_TMPDIR/door-discord i
-  printf '#!/bin/sh\nexit 0\n' >"$program"
-  chmod +x "$program"
-  launchctl bootstrap "$domain" "$(plist agent-team-door-discord "$program")"
+  local i
+  # A program that ends at once, whatever it is given.
+  launchctl bootstrap "$domain" "$(plist agent-team-door-discord "$(type -P true)")"
   for ((i = 0; i < 100; i++)); do
     [[ -n $(printed_pid agent-team-door-discord) ]] || break
     pause 0.05
