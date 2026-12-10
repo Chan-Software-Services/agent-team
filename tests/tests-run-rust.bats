@@ -238,6 +238,18 @@ rust: cargo fmt --all --check"
   [[ ! -e $STUB_CALLS/team-heavy ]]
 }
 
+# team-core's and teamd's tests embed the fold fixture, so a change to it alone can break them.
+@test "tests/run rust --changed runs the steps on a change to the fold fixture alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  mkdir -p "$copy/tests/fixtures/fold"
+  echo '{}' >"$copy/tests/fixtures/fold/ledger.jsonl"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  tests/fixtures/fold/ledger.jsonl
+rust: cargo fmt --all --check"
+  assert_contains "$(cat "$STUB_CALLS/cargo.log")" '["nextest","run","--workspace","--locked","--no-tests=pass"]'
+}
+
 @test "tests/run rust --changed takes each Rust path of the list, and refuses a base that is no commit and any other word" {
   local copy=$BATS_TEST_TMPDIR/copy path
   rust_checkout "$copy"
