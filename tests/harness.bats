@@ -269,7 +269,7 @@ door_discord_run_checkout() {
 
 @test "login_off_checkout adds a test at most 3,000 entries, its copy's repository packed" {
   login_off_checkout
-  # Each entry is an inode of the temporary directory, hard links too, and a run has hundreds of tests.
+  # Each entry takes an inode of a tmpfs, a hard link too, and a run has hundreds of tests.
   local entries repository
   repository=$(find "$CODE_CHECKOUT/.git" | wc -l)
   entries=$(find "$CODE_CHECKOUT" | wc -l)

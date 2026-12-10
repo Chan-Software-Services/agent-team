@@ -678,9 +678,9 @@ worker_login_on() {
 # run with the worker login off although this checkout commits it: CODE_CHECKOUT, and REPO_ROOT with
 # it, become a copy of this checkout's files without that constant, one commit of its own on dev, so
 # run_bin runs from it and every path a test reads or expects is the copy's. The files are hard
-# links to the run's shared copy: replace a file, never write into it. A hard link takes an inode
-# of the temporary directory, so the copy's repository is packed and the copy goes when the test
-# ends. Call it after sandbox; worker_login_on then turns the login on in the copy.
+# links to the run's shared copy: replace a file, never write into it. On a tmpfs a hard link takes
+# an inode as a file does, so the copy's repository is packed and the copy goes when the test ends.
+# Call it after sandbox; worker_login_on then turns the login on in the copy.
 login_off_checkout() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced login_off_checkout; return; }
   local shared=$BATS_RUN_TMPDIR/shared/login-off new
