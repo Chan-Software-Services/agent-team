@@ -167,8 +167,19 @@ printf 'p4242\nfcwd\nD0x1000004\ni2\nftxt\nD0x100000a\ni67890\n'
         format!("bootstrap gui/{} {}", uid(), self.plist().display())
     }
 
-    fn refuse_bootstraps(&self, times: &str) {
-        fs::write(self.path("refuse"), times).expect("bootstrap refuses");
+    fn refuse_bootstraps(&self, times: Option<u32>) {
+        let left = times.map(|times| times.to_string()).unwrap_or_default();
+        fs::write(self.path("refuse"), left).expect("bootstrap refuses");
+    }
+
+    fn bootout_and_three_bootstraps(&self) -> [String; 4] {
+        let bootstrap = self.bootstrap_call();
+        [
+            bootout_call(),
+            bootstrap.clone(),
+            bootstrap.clone(),
+            bootstrap,
+        ]
     }
 
     fn refused_bootstrap(&self) -> Reason {
@@ -332,7 +343,7 @@ fn a_job_slower_to_go_than_one_launchctl_call_may_take_is_waited_for() {
 fn a_bootstrap_after_a_bootout_is_tried_again_a_second_later() {
     let launchd = Launchd::new();
     launchd.running();
-    launchd.refuse_bootstraps("2");
+    launchd.refuse_bootstraps(Some(2));
     let began = Instant::now();
     launchd
         .platform
@@ -343,39 +354,21 @@ fn a_bootstrap_after_a_bootout_is_tried_again_a_second_later() {
         "{:?}",
         began.elapsed()
     );
-    let bootstrap = launchd.bootstrap_call();
-    assert_eq!(
-        launchd.calls(),
-        [
-            bootout_call(),
-            bootstrap.clone(),
-            bootstrap.clone(),
-            bootstrap
-        ]
-    );
+    assert_eq!(launchd.calls(), launchd.bootout_and_three_bootstraps());
 }
 
 #[test]
 fn the_third_refused_bootstrap_after_a_bootout_is_the_error() {
     let launchd = Launchd::new();
     launchd.running();
-    launchd.refuse_bootstraps("");
+    launchd.refuse_bootstraps(None);
     let error = launchd
         .platform
         .service_restart(NAME)
         .expect_err("every bootstrap is refused");
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(error.reason, launchd.refused_bootstrap());
-    let bootstrap = launchd.bootstrap_call();
-    assert_eq!(
-        launchd.calls(),
-        [
-            bootout_call(),
-            bootstrap.clone(),
-            bootstrap.clone(),
-            bootstrap
-        ]
-    );
+    assert_eq!(launchd.calls(), launchd.bootout_and_three_bootstraps());
     assert!(launchd.plist().exists(), "the plist stays installed");
 }
 
@@ -499,7 +492,7 @@ fn status_names_the_pid_and_its_start_time() {
 fn a_launchctl_failure_is_unavailable_naming_its_first_stderr_line() {
     let launchd = Launchd::new();
     launchd.installed();
-    launchd.refuse_bootstraps("");
+    launchd.refuse_bootstraps(None);
     let error = launchd
         .platform
         .service_start(NAME)

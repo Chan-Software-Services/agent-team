@@ -4,8 +4,9 @@
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
 # older than its sources, and whether the user service agent-team-teamd is installed, active, not
 # older than it, given a watchdog and running its current unit, and agent-team-door-discord built,
-# installed, active, not older than its binary and running its current unit; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
-# crates/teamd/tests/service.rs teamd service status.
+# installed, active, not older than its binary and running its current unit;
+# tests/teamd-build.bats covers bin/lib/teamd.sh itself, and crates/teamd/tests/service.rs
+# teamd service status.
 
 load helpers/common
 load helpers/doctor

@@ -1199,7 +1199,7 @@ pub fn a_notice_with_no_service_manager_does_nothing<S: Subject>() {
     }
 }
 
-fn running<P: Platform>(subject: &P, name: &str, replaced: Option<u32>) -> ServiceStatus {
+fn await_process<P: Platform>(subject: &P, name: &str, replaced: Option<u32>) -> ServiceStatus {
     until("the service runs a new process", || {
         let status = subject.service_status(name).expect("the status");
         let new = status.main_pid.is_some() && status.main_pid != replaced;
@@ -1207,7 +1207,7 @@ fn running<P: Platform>(subject: &P, name: &str, replaced: Option<u32>) -> Servi
     })
 }
 
-fn wrote<S: Subject>(file: &Path, expected: &str) {
+fn await_written<S: Subject>(file: &Path, expected: &str) {
     if S::RUNS_PROGRAMS {
         until("the service's program writes its variable", || {
             (fs::read_to_string(file).ok()? == expected).then_some(())
@@ -1280,26 +1280,32 @@ pub fn an_installed_service_reads_back<S: Subject>() {
     );
     let before = SystemTime::now() - Duration::from_secs(2);
     subject.service_start(&name).expect("the start");
-    let started = running(&subject, &name, None);
+    let started = await_process(&subject, &name, None);
     assert!(
         started.since.is_some_and(|since| since >= before),
         "{started:?}"
     );
     assert!(subject.service_matches(&spec).expect("the match"));
     let ran = root.path().join("ran");
-    wrote::<S>(&ran, "1\n");
+    await_written::<S>(&ran, "1\n");
     subject.service_start(&name).expect("the second start");
-    assert_eq!(running(&subject, &name, None).main_pid, started.main_pid);
+    assert_eq!(
+        await_process(&subject, &name, None).main_pid,
+        started.main_pid
+    );
     thread::sleep(PAST_A_WHOLE_SECOND);
     subject
         .service_install(&changed)
         .expect("the changed install");
-    assert_eq!(running(&subject, &name, None).main_pid, started.main_pid);
+    assert_eq!(
+        await_process(&subject, &name, None).main_pid,
+        started.main_pid
+    );
     assert!(!subject.service_matches(&changed).expect("the match"));
     subject.service_restart(&name).expect("the restart");
-    running(&subject, &name, started.main_pid);
+    await_process(&subject, &name, started.main_pid);
     assert!(subject.service_matches(&changed).expect("the match"));
-    wrote::<S>(&ran, "2\n");
+    await_written::<S>(&ran, "2\n");
     subject.service_stop(&name).expect("the stop");
     let stopped = subject.service_status(&name).expect("the status");
     assert_eq!(
