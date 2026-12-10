@@ -940,9 +940,9 @@ impl fmt::Display for Reason {
                 age_minutes,
             } => write!(
                 formatter,
-                "the lease is held by {holder} (epoch {epoch}), {}: renewed {} minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
                 if *stale { "stale" } else { "fresh" },
-                Minutes(*age_minutes)
+                Age(*age_minutes)
             ),
             Reason::StealMistyped { typed, holder } => write!(
                 formatter,
@@ -985,13 +985,13 @@ impl fmt::Display for Reason {
                 was_mine,
             } => write!(
                 formatter,
-                "{machine} {} the lease: {holder} holds it (epoch {epoch}, renewed {} minutes ago)",
+                "{machine} {} the lease: {holder} holds it (epoch {epoch}, renewed {})",
                 if *was_mine {
                     "no longer holds"
                 } else {
                     "does not hold"
                 },
-                Minutes(*age_minutes)
+                Age(*age_minutes)
             ),
             Reason::LeaseUnrecorded { machine, epoch } => write!(
                 formatter,
@@ -1221,13 +1221,18 @@ impl fmt::Display for Short<'_> {
     }
 }
 
-struct Minutes(Option<i64>);
+pub(crate) struct Age(pub(crate) Option<i64>);
 
-impl fmt::Display for Minutes {
+impl fmt::Display for Age {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
-            Some(minutes) => write!(formatter, "{minutes}"),
-            None => Ok(()),
+            Some(minutes) if minutes < 0 => write!(
+                formatter,
+                "{} minutes ahead of this machine's clock",
+                minutes.saturating_neg()
+            ),
+            Some(minutes) => write!(formatter, "{minutes} minutes ago"),
+            None => formatter.write_str(" minutes ago"),
         }
     }
 }

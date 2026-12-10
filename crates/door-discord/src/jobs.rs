@@ -1,7 +1,5 @@
 use std::collections::BTreeSet;
-use std::fs;
-use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use hyper::Method;
 use hyper::body::Bytes;
@@ -10,19 +8,16 @@ use serde_json::{Map, Value, json};
 use team_api::door::{
     self, ConversationArchiveAnswer, ConversationArchiveJob, ConversationOpenAnswer,
     ConversationOpenJob, DoneAnswer, DoorChannel, DoorFailure, DoorFailureClass, DoorMentions,
-    DoorPlace, DoorRef, EditJob, FoundPlace, PlaceRole, PostAnswer, PostJob, PostedAttachment,
-    ReadSourceJob, RetractJob, SourceAnswer,
+    DoorPlace, DoorRef, EditJob, FRAMING, FoundPlace, MAX_FILE, MAX_FILES, MAX_REQUEST, PlaceRole,
+    PostAnswer, PostJob, PostedAttachment, ReadSourceJob, RetractJob, SourceAnswer,
 };
+use team_api::staging::{Opened, Unread, read_once};
 use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult};
 
 use crate::config::{Channels, Discord, Secret};
 use crate::cut::{self, LIMIT};
 use crate::discord::{Api, Body};
 
-pub const MAX_FILES: usize = 10;
-pub const MAX_FILE: u64 = 20 * 1024 * 1024;
-pub const MAX_REQUEST: u64 = 25 * 1024 * 1024;
-pub const FRAMING: u64 = 64 * 1024;
 pub const NAME_LIMIT: usize = 100;
 pub const ARCHIVE_MINUTES: u64 = 1440;
 pub const PRIVATE_THREAD: u64 = 11;
@@ -39,15 +34,17 @@ pub struct Door {
     api: Api,
     channels: Channels,
     discord: Discord,
+    staging: PathBuf,
 }
 
 impl Door {
     #[must_use]
-    pub fn new(api: Api, channels: Channels, discord: Discord) -> Door {
+    pub fn new(api: Api, channels: Channels, discord: Discord, staging: PathBuf) -> Door {
         Door {
             api,
             channels,
             discord,
+            staging,
         }
     }
 
@@ -286,7 +283,7 @@ impl Door {
                     "nothing to post: the text is blank",
                 ));
             }
-            let (files, file_messages) = plan(&job.attachments)?;
+            let (files, file_messages) = plan(&self.staging, &job.attachments)?;
             Ok((token, channel, parts, files, file_messages))
         })();
         let (token, channel, parts, files, file_messages) = match planned {
@@ -308,8 +305,10 @@ impl Door {
                 payload.insert("flags".to_owned(), Value::from(job.flags));
             }
             let carried: Vec<&Planned> = files.iter().filter(|file| file.message == part).collect();
-            let sent = form(Value::Object(payload), &carried)
-                .and_then(|body| self.api.call(&token, &Method::POST, &path, &body, deadline))
+            let body = form(Value::Object(payload), &carried);
+            let sent = self
+                .api
+                .call(&token, &Method::POST, &path, &body, deadline)
                 .and_then(|reply| {
                     reply
                         .get("id")
@@ -577,50 +576,31 @@ pub fn created(id: &str) -> Option<String> {
     Some(format!("{at:.0}"))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Planned {
-    pub path: PathBuf,
-    pub name: String,
-    pub content_type: Option<&'static str>,
-    pub message: usize,
+struct Planned {
+    name: String,
+    content_type: &'static str,
+    bytes: Vec<u8>,
+    message: usize,
 }
 
-pub fn plan(attachments: &[door::DoorAttachment]) -> Result<(Vec<Planned>, usize), DoorFailure> {
-    let refused = |reason: String| DoorFailure::new(DoorFailureClass::Refused, reason);
+fn plan(
+    staging: &Path,
+    attachments: &[door::DoorAttachment],
+) -> Result<(Vec<Planned>, usize), DoorFailure> {
     let mut planned = Vec::with_capacity(attachments.len());
     let (mut messages, mut in_message, mut bytes) = (0_usize, 0_usize, 0_u64);
     for attachment in attachments {
-        let shown = attachment.path.display();
-        if attachment.name.is_empty()
-            || attachment.name.contains('/')
-            || attachment.name.chars().any(char::is_control)
-        {
-            return Err(refused(format!(
-                "cannot attach {shown}: its name is empty or holds a slash or a control character"
-            )));
-        }
-        let size = fs::metadata(&attachment.path)
-            .ok()
-            .filter(fs::Metadata::is_file)
-            .map(|metadata| metadata.len())
-            .ok_or_else(|| refused(format!("no image to attach: {shown}")))?;
-        if size == 0 {
-            return Err(refused(format!("cannot attach {shown}: it is empty")));
-        }
-        if size > MAX_FILE {
-            return Err(refused(format!(
-                "cannot attach {shown}: {size} bytes is over Discord's {MAX_FILE} on one file"
-            )));
-        }
+        let (content_type, opened) = staged_image(staging, attachment)?;
+        let size = u64::try_from(opened.bytes.len()).unwrap_or(u64::MAX);
         if planned.is_empty() || in_message == MAX_FILES || bytes + size + FRAMING > MAX_REQUEST {
             messages += 1;
             in_message = 0;
             bytes = 0;
         }
         planned.push(Planned {
-            path: attachment.path.clone(),
             name: attachment.name.clone(),
-            content_type: image_type(&attachment.path),
+            content_type,
+            bytes: opened.bytes,
             message: messages - 1,
         });
         in_message += 1;
@@ -629,44 +609,40 @@ pub fn plan(attachments: &[door::DoorAttachment]) -> Result<(Vec<Planned>, usize
     Ok((planned, messages))
 }
 
-#[must_use]
-pub fn image_type(path: &std::path::Path) -> Option<&'static str> {
-    let mut head = [0_u8; 12];
-    let mut file = fs::File::open(path).ok()?;
-    let mut read = 0;
-    while read < head.len() {
-        match file.read(&mut head[read..]) {
-            Ok(0) | Err(_) => break,
-            Ok(count) => read += count,
-        }
+fn staged_image(
+    staging: &Path,
+    attachment: &door::DoorAttachment,
+) -> Result<(&'static str, Opened), DoorFailure> {
+    let shown = attachment.path.display();
+    let refused = |reason: String| DoorFailure::new(DoorFailureClass::Refused, reason);
+    let cannot = |why: &str| refused(format!("cannot attach {shown}: {why}"));
+    if let Some(fault) = door::name_fault(&attachment.name) {
+        return Err(cannot(fault));
     }
-    let head = &head[..read];
-    if head.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
-        Some("image/png")
-    } else if head.starts_with(&[0xff, 0xd8, 0xff]) {
-        Some("image/jpeg")
-    } else if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if head.len() == 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
-        Some("image/webp")
-    } else {
-        None
+    if attachment.path.parent() != Some(staging) {
+        return Err(cannot("it is not a file teamd staged"));
     }
+    let opened = read_once(&attachment.path, MAX_FILE).map_err(|unread| match unread {
+        Unread::Missing => refused(format!("no image to attach: {shown}")),
+        Unread::Link => cannot("it is a link"),
+        Unread::TooLong(size) => cannot(&format!(
+            "{size} bytes is over Discord's {MAX_FILE} on one file"
+        )),
+    })?;
+    if opened.links != 1 {
+        return Err(cannot("it is a link"));
+    }
+    if opened.bytes.is_empty() {
+        return Err(cannot("it is empty"));
+    }
+    let content_type = door::image_type(&opened.bytes)
+        .ok_or_else(|| cannot("not a PNG, JPEG, WebP or GIF by its first bytes"))?;
+    Ok((content_type, opened))
 }
 
-fn form(payload: Value, files: &[&Planned]) -> Result<Body, DoorFailure> {
+fn form(payload: Value, files: &[&Planned]) -> Body {
     if files.is_empty() {
-        return Ok(Body::Json(payload));
-    }
-    let mut contents = Vec::with_capacity(files.len());
-    for file in files {
-        let bytes = fs::read(&file.path).map_err(|cause| {
-            DoorFailure::new(
-                DoorFailureClass::Refused,
-                format!("cannot attach {}: {cause}", file.path.display()),
-            )
-        })?;
-        contents.push(bytes);
+        return Body::Json(payload);
     }
     let payload = payload.to_string();
     let boundary = (0_u64..)
@@ -674,9 +650,12 @@ fn form(payload: Value, files: &[&Planned]) -> Result<Body, DoorFailure> {
         .find(|boundary| {
             let needle = boundary.as_bytes();
             !payload.contains(boundary.as_str())
-                && contents
-                    .iter()
-                    .all(|content| !content.windows(needle.len()).any(|window| window == needle))
+                && files.iter().all(|file| {
+                    !file
+                        .bytes
+                        .windows(needle.len())
+                        .any(|window| window == needle)
+                })
         })
         .unwrap_or_default();
     let mut body = Vec::new();
@@ -686,23 +665,23 @@ fn form(payload: Value, files: &[&Planned]) -> Result<Body, DoorFailure> {
         )
         .as_bytes(),
     );
-    for (number, (file, content)) in files.iter().zip(contents).enumerate() {
+    for (number, file) in files.iter().enumerate() {
         let name = file.name.replace('\\', "\\\\").replace('"', "\\\"");
-        let kind = file.content_type.unwrap_or("application/octet-stream");
+        let kind = file.content_type;
         body.extend_from_slice(
             format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"files[{number}]\"; filename=\"{name}\"\r\nContent-Type: {kind}\r\n\r\n"
             )
             .as_bytes(),
         );
-        body.extend_from_slice(&content);
+        body.extend_from_slice(&file.bytes);
         body.extend_from_slice(b"\r\n");
     }
     body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-    Ok(Body::Form {
+    Body::Form {
         boundary,
         bytes: Bytes::from(body),
-    })
+    }
 }
 
 #[cfg(test)]

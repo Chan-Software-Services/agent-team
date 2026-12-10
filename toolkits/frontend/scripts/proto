@@ -12,7 +12,8 @@
 //        proto install [--refresh-pins [--series <codename>] [--add <package>]...]
 //   open     starts the host when none runs and opens the window, or moves the one open to the
 //            URL and target as set does (the new one opened and then the old closed, or a resize
-//            in place when only the width and height change on the same page); prints
+//            in place when only the width and height change on the same page, but not in
+//            WebKit at a mobile size, which opens a fresh context); prints
 //            "proto: <engine> <version> at <size> (<width>x<height>@<scale>) on <url>". The URL
 //            defaults to the project's url (http://localhost:5173/ without one), the target to
 //            the window's own, else chromium/laptop; an engine or a size alone keeps the other.
@@ -24,8 +25,10 @@
 //            same way; a switch to the Agent Chrome writes no login into it, a switch away from
 //            it detaches rather than closing it, and a new size there is emulated anew in its
 //            one tab. A new width and height alone resize the window in place, keeping the page
-//            as it is. A switch that fails leaves the window as it was. Refused with no window
-//            open: run `proto open`
+//            as it is, but for a mobile size in WebKit, whose layout viewport stays at the
+//            size before until a page loads anew, so that switch reopens the page in a fresh
+//            context as a new scale does. A switch that fails leaves the window as it was.
+//            Refused with no window open: run `proto open`
 //   capture  starts the host when none runs and takes the page at every target asked, each in a
 //            headless browser of its own, never in the window, which keeps its engine, size and
 //            page: one PNG per target and an index, matrix.md, in a new directory, by default

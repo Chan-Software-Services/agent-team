@@ -315,7 +315,7 @@ The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapt
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease, the epoch and the fence are one module of `team-core`, one closed state type every command reads.
 The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
-`teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)); a fenced machine's `teamd` refuses to append.
+`teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)) and renewing this machine's own lease when its renewal is stamped more than 60 seconds ahead of the clock; a fenced machine's `teamd` refuses to append.
 A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal (T716 Q3).
 
 Diagnostics go to `teamd`'s log under the platform's state path, never into the ledger (T648 gap7).
@@ -424,8 +424,8 @@ At each start the reconciler takes each claim a crash left standing by its kind'
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
 - **The contract tests**: every operation, and with them the guard contract (a refusal blocks the call, and a guard that fails or hangs blocks it) and a permission answer reaching its request and no other.
   T737's add: a session's tool calls come in transcript order, its subagents' after and flagged, a session with no transcript is none, and the context at its end is its last usage's sum.
-- **The capabilities report**: whether a pending permission can be answered from outside, whether a compaction can be held, whether the pre-tool hook covers every tool, whether a session is its own process, whether text can be sent to an idle session.
-  `harness-claude-code` reports: a pending permission cannot be answered from outside until step 6, a compaction can be held by the hook, the pre-tool hook covers every tool, a session is its own process, and text can be sent to an idle session while it has a process.
+- **The capabilities report**: whether a pending permission can be answered from outside, whether a compaction can be held, whether the pre-tool hook covers every tool, whether a session is its own process, whether text can be sent to an idle session, whether every part of a toolkit (its skills, plugin directory and MCP servers) can be taken into a running session by a text `send`.
+  `harness-claude-code` reports: a pending permission cannot be answered from outside until step 6, a compaction can be held by the hook, the pre-tool hook covers every tool, a session is its own process, text can be sent to an idle session while it has a process, and a toolkit cannot be loaded lazily: Claude Code 2.1.336 reads a `send` text off its messaging socket as a peer message with slash commands skipped, so `/reload-plugins`, which activates pending plugin changes, and `/reload-skills` do not run from it, and a skill written into `~/.claude/skills` is the one part that reaches a running session without them, so a mid-task toolkit request loads by relaunch.
 - **Known gaps**: what a switch from Claude Code loses outright: auto mode's classifier, which the judged check stands in for; Remote Control and the claude.ai session view, whose one kept use is the permission answer; the Discord channel plugin, until `door-discord` carries conversation; the subscription's quota windows and their economics; auto memory's writing; `claude plugin eval` for the skills' evals; a pre-compaction hold a hook can block.
   Guard coverage differs per harness, so confinement stays the boundary.
   A session killed while its report call waits, and then resumed, may send again under a new id a report `teamd` appended without answering, which is then logged twice.
@@ -518,7 +518,7 @@ A proposal, which each step confirms for its own crates:
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
-Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log, `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec).
+Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log, `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec), and, in `team-api`, for opening each file a post names once.
 T737 makes `team-cli` depend on `harness-claude-code`, which the crate rules allow, since `team-cli` takes no `team-core`.
 Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` and `rustls-native-certs` for the door's HTTPS to Discord, and `getrandom` for the door's token (T738 spec).
 Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
@@ -696,6 +696,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5 | A PR's 3rd, 6th and each later multiple-of-3 review with findings, and the churn alarm, pause the task with an ask offering a redesign | Kept: T713's `team-next` design pause |
 | 5 | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
 | 5 | Several merges land at once, and the code checkout follows the base only when no merge is landing | Kept: T729 |
+| 5 | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
 | 5 | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
@@ -842,7 +843,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/assistant-discord-guard` | `team-guard` | `harness` | 6 | A guard of one door's tools: its place is open |
 | `bin/hooks/assistant-stop` | `retires` | `harness` | 6 | The assistant wakes on its items instead |
 | `bin/hooks/axi-banner` | `harness-claude-code` | `harness` | 5 | inject-context |
-| `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date at its start and says when it is stale, through inject-context |
+| `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date before its launch, for `team-worker`, and at its start, and says when it is stale, through inject-context |
 | `bin/hooks/command-guard` | `team-guard` | `harness` | 8 | The rule table confinement does not hold |
 | `bin/hooks/compact-hold` | `harness-claude-code` | `harness` | 5 | The compaction operation |
 | `bin/hooks/denial-log` | `harness-claude-code` | `harness` | 5 | Reports each denial, which `teamd` logs as `denied` |
@@ -922,7 +923,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
 | `bin/lib/outbound.py` | `team-guard` | `harness` | 8 | |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
-| `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's file rules, which `teamd` runs until `team-guard` takes them |
+| `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's place and address rules, which `teamd` runs until `team-guard` takes them |
 | `bin/lib/prices.json` | `team-model` | `provider` | 5 | Config: model prices |
 | `bin/lib/probe.json` | `team-cli` | `harness` | 8 | Config: the refusal probe |
 | `bin/lib/queue.jq` | `team-model` | `none` | 4 | Proposals and their readiness |

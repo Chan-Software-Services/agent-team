@@ -2036,6 +2036,23 @@ team-ci-wait: the checks on a1b2c3d did not pass:
     "[\"closed\",\"$trial\",\"team-ci-wait: owner/proj#217 is merged: its checks no longer matter\"]"
 }
 
+@test "--merge-group lists the checks of the trial commit that had failed when the PR merged as failures of the closed end, whatever else still ran" {
+  trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
+  check_runs 0 "$(check_run test completed failure 7001)" "$(check_run data in_progress '' 7001)"
+  workflow_run 0 7001 in_progress
+  head_runs 0 7001:CI:in_progress
+  statuses 0
+  entry 0 MERGED
+  both --merge-group "$trial" "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -c '[.outcome, (.failures | map(.name))]' <<<"$output")" '["closed",["test"]]'
+  # Nothing had failed: the closed end lists none.
+  echo 0 >"$GH_DIR/look"
+  check_runs 0 "$(check_run test completed success 7001)" "$(check_run data in_progress '' 7001)"
+  both --merge-group "$trial" "$url"
+  assert_equal "$(jq -c '[.outcome, .failures]' <<<"$output")" '["closed",[]]'
+}
+
 @test "--merge-group names the failed checks of a trial commit the queue dropped, leaving out the ones it cancelled or left pending" {
   trial=5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e
   entry 0 OPEN "$trial"

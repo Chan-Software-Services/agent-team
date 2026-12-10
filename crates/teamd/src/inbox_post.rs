@@ -20,7 +20,8 @@ use team_platform::{Finished, ProcessSpec, Stdio};
 use crate::api::Shared;
 use crate::asks::push_due;
 use crate::inbox;
-use crate::posts::{self, Failure, Staged, append_all, append_one, door_failed};
+use crate::posts::{self, Failure, append_all, append_one, door_failed};
+use crate::staged::Staged;
 
 pub const MESSAGE_LIMIT: usize = 2000;
 pub const SUPPRESS_EMBEDS: u64 = 4;

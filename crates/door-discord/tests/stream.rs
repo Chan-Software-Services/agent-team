@@ -197,6 +197,7 @@ fn serve_teamd(
             lease: LeaseService::new(ports, home.to_path_buf(), home.to_path_buf()),
             observe: Arc::new(|| Ok(Vec::new())),
             poll: tokio::sync::Mutex::new(Poll::new()),
+            staging: home.join("staged"),
             code: home.to_path_buf(),
             intake: tokio::sync::Mutex::new(()),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
@@ -267,6 +268,7 @@ fn door_at(root: &Path, discord: &FakeDiscord) -> Door {
         Api::new(discord.base()).expect("the client"),
         channels,
         Discord::new(dir),
+        root.join("staged"),
     )
 }
 

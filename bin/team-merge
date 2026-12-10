@@ -145,7 +145,11 @@
 # the checks again before each trial commit's agent-review (--holds below), posts it and waits, and
 # on its outcome:
 #   merged    the PR's merge commit is the one team-land names, and everything below follows as
-#             after gh pr merge;
+#             after gh pr merge; when team-land's result carries failed, the checks of the PR's
+#             own trial commit failed and the queue merged it all the same (merged-over-failure),
+#             so a red check reached the base: team-merge says so on stderr at once, with each
+#             failed job and its link and "open a fix task for it at once", and says it again
+#             as its last lines, after the steps below, for a background run's output;
 #   dequeued  the queue dropped it, or team-land took it out: dequeued is logged (url, head,
 #             reason, and failed, the failures on the trial commit, when there are any), unless
 #             another team-merge logged one meanwhile and team-land names no failures, and it is
@@ -1173,6 +1177,16 @@ if [[ -n $landing ]]; then
     merged)
       merge=$(jq -r '.merge // empty' <<<"$landed_as")
       [[ -n $merge ]] || die "PR #$number is merged but GitHub names no merge commit; log it by hand with what GitHub shows"
+      # Merged although the checks of its own trial commit failed: said at once and again as the
+      # run ends, since the steps between bury it in the background run's output.
+      if jq -e '(.failed // []) != []' <<<"$landed_as" >/dev/null; then
+        {
+          echo "team-merge: PR #$number is merged as ${merge:0:7}, but a red check reached $base: $reason"
+          ledger_jq '.failed // [] | merged_over_lines' -r <<<"$landed_as"
+          echo "  open a fix task for it at once: the merge is logged as for any other"
+        } >"$scratch/over-failure"
+        cat "$scratch/over-failure" >&2
+      fi
       ;;
     dequeued)
       # Another team-merge logged a dequeued meanwhile, with no lock: the one that refused the merge
@@ -1402,3 +1416,4 @@ fi
 # The code checkout follows the base now, when this run merged its project or an earlier run left
 # the follow to the last one to end (code_follow, above).
 code_follow
+if [[ -f $scratch/over-failure ]]; then cat "$scratch/over-failure" >&2; fi

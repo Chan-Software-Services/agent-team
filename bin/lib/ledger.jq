@@ -1420,6 +1420,15 @@ def runner_backlog:
 def runner_step($repo; $merge):
   "the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of \($repo)'s merge queue while the backlog stands, and run team-merge \($merge) again once they say the runners are back";
 
+# One line for each failure of a list (the input) a PR merged over, as team-land and team-merge say
+# them: "  <name> failed[ as <class>][ (<step>)][: <link>]", or "was not reported" for a check that
+# never reported.
+def merged_over_lines:
+  .[] | "  \(.name) \(if .kind == "missing" then "was not reported" else "failed" end)"
+    + (if .class == "pr" then "" else " as \(.class)" end)
+    + (if (.step // "") == "" then "" else " (\(.step))" end)
+    + (if (.link // "") == "" then "" else ": \(.link)" end);
+
 # Where the PR at $url stands with its base's merge queue, over the task's events, or null: by the
 # latest queued, dequeued or merged naming the URL (a trailing slash aside), which team-merge logs
 # as it lands a PR through the queue, {state: "queued", since, head} for a queued (its ts and head),

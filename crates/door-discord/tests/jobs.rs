@@ -3,6 +3,7 @@
 mod fake;
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,7 @@ impl Fixture {
         let root = TempDir::new().expect("a temporary directory");
         let dir = root.path().join("discord");
         fs::create_dir_all(&dir).expect("the Discord directory");
+        fs::create_dir(root.path().join("staged")).expect("the staging directory");
         fs::write(
             dir.join(".env"),
             format!("OTHER=1\nDISCORD_BOT_TOKEN={TOKEN}\n"),
@@ -50,7 +52,7 @@ impl Fixture {
         ));
         let discord = FakeDiscord::start();
         let api = Api::new(discord.base()).expect("the client");
-        let door = Door::new(api, channels, Discord::new(dir));
+        let door = Door::new(api, channels, Discord::new(dir), root.path().join("staged"));
         Fixture {
             root,
             discord,
@@ -59,7 +61,7 @@ impl Fixture {
     }
 
     fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
-        let path = self.root.path().join(name);
+        let path = self.root.path().join("staged").join(name);
         fs::write(&path, bytes).expect("the file");
         path
     }
@@ -304,7 +306,7 @@ fn post_cuts_a_long_text_into_messages_posted_in_order() {
 fn post_sends_attachments_on_the_first_message_as_multipart() {
     let fixture = Fixture::new();
     let image = fixture.file("shot.png", PNG);
-    let other = fixture.file("notes.bin", b"plain bytes");
+    let other = fixture.file("notes.gif", b"GIF89a notes");
     fixture.discord.on(
         &format!("POST channels/{INTERVIEW}/messages"),
         vec![ok(json!({"id": "903"}))],
@@ -312,11 +314,11 @@ fn post_sends_attachments_on_the_first_message_as_multipart() {
     let answer = fixture.post(json!({
         "place": "interview",
         "text": "look",
-        "attachments": [{"path": image, "name": "shot.png"}, {"path": other, "name": "notes \"1\".bin"}],
+        "attachments": [{"path": image, "name": "shot.png"}, {"path": other, "name": "notes \"1\".gif"}],
     }));
     assert_eq!(
         answer["attachments"],
-        json!([{"message": discord("903"), "name": "shot.png"}, {"message": discord("903"), "name": "notes \"1\".bin"}])
+        json!([{"message": discord("903"), "name": "shot.png"}, {"message": discord("903"), "name": "notes \"1\".gif"}])
     );
     let calls = fixture.discord.calls();
     let content_type = calls[0].content_type.clone().expect("a content type");
@@ -332,7 +334,7 @@ fn post_sends_attachments_on_the_first_message_as_multipart() {
         text.contains("name=\"files[0]\"; filename=\"shot.png\"\r\nContent-Type: image/png\r\n")
     );
     assert!(text.contains(
-        "name=\"files[1]\"; filename=\"notes \\\"1\\\".bin\"\r\nContent-Type: application/octet-stream\r\n\r\nplain bytes\r\n"
+        "name=\"files[1]\"; filename=\"notes \\\"1\\\".gif\"\r\nContent-Type: image/gif\r\n\r\nGIF89a notes\r\n"
     ));
     assert!(text.ends_with(&format!("--{boundary}--\r\n")));
 }
@@ -413,16 +415,57 @@ fn post_sends_files_that_pass_twenty_five_mib_together_on_requests_of_their_own(
 }
 
 #[test]
-fn post_refuses_an_empty_or_missing_attachment_and_posts_nothing() {
+fn post_sends_only_an_image_teamd_staged_and_else_posts_nothing() {
     let fixture = Fixture::new();
-    let empty = fixture.file("empty.png", b"");
-    for path in [empty, fixture.root.path().join("missing.png")] {
+    let staged = fixture.root.path().join("staged");
+    let outside = fixture.root.path().join("outside.png");
+    fs::write(&outside, PNG).expect("a file outside the staging directory");
+    fs::create_dir(staged.join("inner")).expect("a directory in the staging directory");
+    let link = staged.join("link.png");
+    symlink(&outside, &link).expect("a link");
+    let twice = fixture.file("twice.png", PNG);
+    fs::hard_link(&twice, fixture.root.path().join("other.png")).expect("a second name");
+    let mut long = PNG.to_vec();
+    long.resize(20 * 1024 * 1024 + 1, 0);
+    let cases = [
+        (fixture.file("empty.png", b""), "it is empty"),
+        (staged.join("missing.png"), "no image to attach"),
+        (staged.join("inner"), "no image to attach"),
+        (outside, "it is not a file teamd staged"),
+        (
+            staged.join("../outside.png"),
+            "it is not a file teamd staged",
+        ),
+        (
+            fixture.file("inner/deep.png", PNG),
+            "it is not a file teamd staged",
+        ),
+        (link, "it is a link"),
+        (twice, "it is a link"),
+        (
+            fixture.file("long.png", &long),
+            "20971521 bytes is over Discord's 20971520 on one file",
+        ),
+        (
+            fixture.file("notes.png", b"plain bytes"),
+            "not a PNG, JPEG, WebP or GIF",
+        ),
+    ];
+    let named = |(path, why)| (path, "x.png", why);
+    let slashed = (
+        fixture.file("slashed.png", PNG),
+        "a/x.png",
+        "its name holds a slash",
+    );
+    for (path, name, why) in cases.map(named).into_iter().chain([slashed]) {
         let answer = fixture.post(json!({
             "place": "coordinator",
             "text": "look",
-            "attachments": [{"path": path, "name": "x.png"}],
+            "attachments": [{"path": path, "name": name}],
         }));
-        assert_eq!(failure(&answer).0, "refused");
+        let (class, reason) = failure(&answer);
+        assert_eq!(class, "refused");
+        assert!(reason.contains(why), "{reason}");
         assert_eq!(answer["messages"], json!([]));
     }
     assert!(fixture.discord.calls().is_empty());

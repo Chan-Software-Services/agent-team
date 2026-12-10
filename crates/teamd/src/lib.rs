@@ -13,6 +13,7 @@ pub mod posts;
 pub mod reports;
 pub mod schedule;
 pub mod service;
+pub mod staged;
 pub mod stream;
 pub mod uptake;
 pub mod uptime;

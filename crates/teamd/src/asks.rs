@@ -25,9 +25,10 @@ use crate::api::Shared;
 use crate::inbox;
 use crate::owes;
 use crate::posts::{
-    self, Failure, Staged, WRITER, append_all, append_one, attachment, door_failed, lease_refusal,
-    now, random_hex, run, scan_files, went,
+    self, Failure, WRITER, append_all, append_one, door_failed, lease_refusal, now, random_hex,
+    run, scan_files, went,
 };
+use crate::staged::{self, HardLinks, Staged, StagedAttachment};
 
 const ACCESS: &str = ".claude/channels/discord/access.json";
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
@@ -144,11 +145,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         })
         .collect();
     ledger::check(WRITER, &checked.join("\n"))?;
-    let attachments = request
-        .attach
-        .iter()
-        .map(|path| attachment(path))
-        .collect::<Result<Vec<_>, _>>()?;
+    let attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
     lease_refusal(&shared, POSTS).await?;
     let ping = items::ping(&mentions, &task, conversation.id(), &line);
     let staged_question = Staged::write(&shared, format!("{question}\n").as_bytes())?;
@@ -188,7 +185,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         PostJob {
             place: DoorPlace::Conversation(conversation.clone()),
             text: question.clone(),
-            attachments,
+            attachments: attachments.iter().map(StagedAttachment::for_door).collect(),
             mentions: DoorMentions::Users,
             flags: 0,
         },

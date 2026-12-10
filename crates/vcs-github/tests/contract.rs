@@ -385,6 +385,13 @@ case "$3" in
 esac
 "#;
 
+    const FAILING_UPDATE_REF: &str = r#"if [ "$3" = update-ref ]; then
+  echo "fatal: cannot lock ref '$4': File exists" >&2
+  exit 128
+fi
+exec git "$@"
+"#;
+
     fn record<'a>(bytes: &'a [u8], parent: Option<&'a str>) -> Record<'a> {
         Record {
             file: FILE,
@@ -468,6 +475,38 @@ esac
         assert_eq!(
             git_in(&repos.bare, &["rev-parse", "refs/heads/records"]).trim(),
             tip
+        );
+    }
+
+    #[test]
+    fn a_push_that_landed_is_written_though_its_tracking_ref_cannot_move() {
+        let root = TempDir::new().expect("a temporary directory");
+        let git = root.path().join("git");
+        stub(&git, FAILING_UPDATE_REF);
+        let vcs = connect(&Settings {
+            git,
+            ..settings(root.path())
+        })
+        .expect("the adapter is made");
+        let repos = Repos::new();
+        let tip = written(vcs.write_record(repos.home(), "origin", REF, record(b"on\n", None)));
+        assert_eq!(
+            git_in(&repos.bare, &["rev-parse", "refs/heads/records"]).trim(),
+            tip
+        );
+        assert_eq!(
+            adapter(root.path())
+                .read_record(repos.home(), "origin", REF, FILE)
+                .ok(),
+            Some(RecordRead::Found {
+                tip: tip.clone(),
+                bytes: b"on\n".to_vec()
+            })
+        );
+        assert_eq!(
+            git_in(repos.home(), &["rev-parse", "refs/remotes/origin/records"]).trim(),
+            tip,
+            "the next read moves the tracking ref"
         );
     }
 
