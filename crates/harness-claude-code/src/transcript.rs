@@ -18,6 +18,7 @@ use crate::iso::epoch_seconds;
 const NOTICE_OPEN: &str = "<tool-use-id>";
 const NOTICE_CLOSE: &str = "</tool-use-id>";
 const LONGEST_NOTICED_ID: usize = 200;
+const STOPPER: &str = "TaskStop";
 
 struct Call {
     tool: String,
@@ -33,6 +34,8 @@ struct Calls {
     order: Vec<String>,
     by_id: BTreeMap<String, Call>,
     background: BTreeSet<String>,
+    call_of_task: BTreeMap<String, String>,
+    stopped_tasks: BTreeMap<String, String>,
     ended: BTreeSet<String>,
 }
 
@@ -40,6 +43,18 @@ impl Calls {
     fn start(&mut self, id: &str, call: Call) {
         if self.by_id.insert(id.to_owned(), call).is_none() {
             self.order.push(id.to_owned());
+        }
+    }
+
+    fn end_stopped(&mut self) {
+        for (stop, task) in &self.stopped_tasks {
+            let is_stop = self
+                .by_id
+                .get(stop)
+                .is_some_and(|call| call.tool == STOPPER);
+            if let Some(id) = self.call_of_task.get(task).filter(|_| is_stop) {
+                self.ended.insert(id.clone());
+            }
         }
     }
 }
@@ -211,15 +226,18 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
             && written_as == Some("user")
             && let Some(Value::String(id)) = part.get("tool_use_id")
         {
-            let backgrounded = line
-                .get("toolUseResult")
-                .and_then(Value::as_object)
-                .and_then(|result| result.get("backgroundTaskId"))
-                .is_some_and(truthy);
-            if backgrounded {
+            let result = line.get("toolUseResult").and_then(Value::as_object);
+            let field = |name: &str| result.and_then(|result| result.get(name));
+            if let Some(task) = field("backgroundTaskId").filter(|task| truthy(task)) {
                 calls.background.insert(id.clone());
+                if let Some(task) = task.as_str() {
+                    calls.call_of_task.insert(task.to_owned(), id.clone());
+                }
             } else {
                 calls.ended.insert(id.clone());
+                if let Some(task) = field("task_id").and_then(Value::as_str) {
+                    calls.stopped_tasks.insert(id.clone(), task.to_owned());
+                }
             }
         }
     }
@@ -391,11 +409,13 @@ pub fn activity(
     for path in &paths {
         read_calls(path, started, in_subagents(projects, path), &mut calls);
     }
+    calls.end_stopped();
     let Calls {
         order,
         mut by_id,
         background,
         ended,
+        ..
     } = calls;
     let mut running: Vec<(String, Call)> = order
         .into_iter()

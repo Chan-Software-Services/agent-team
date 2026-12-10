@@ -387,3 +387,78 @@ fn a_request_s_copy_of_a_call_and_its_result_leaves_a_background_call_running() 
     }));
     assert_eq!(running_calls(&lines, &[]), []);
 }
+
+fn stop_call(id: &str, task: &str) -> Value {
+    started_call(id, "TaskStop", &json!({"task_id": task}))
+}
+
+fn stop_result(id: &str, task: &str) -> Value {
+    let message = format!("Successfully stopped task: {task} (make)");
+    call_result(
+        id,
+        &message,
+        &json!({"message": message, "task_id": task, "task_type": "local_bash", "command": "make"}),
+    )
+}
+
+fn commands(running: &[RunningCall]) -> Vec<Option<&str>> {
+    running.iter().map(|call| call.command.as_deref()).collect()
+}
+
+#[test]
+fn a_stop_ends_the_background_call_whose_task_it_names_and_no_other() {
+    let launches = [
+        background_call("toolu_1", "make"),
+        background_result("toolu_1", "b1"),
+        background_call("toolu_2", CI_RUN),
+        background_result("toolu_2", "b2"),
+    ];
+    let compaction = [
+        json!({
+            "type": "system",
+            "subtype": "compact_boundary",
+            "timestamp": "2026-12-10T01:10:00.000Z",
+        }),
+        json!({
+            "type": "user",
+            "isCompactSummary": true,
+            "timestamp": "2026-12-10T01:10:00.000Z",
+            "message": {"role": "user", "content": "The work so far."},
+        }),
+    ];
+    let stop = [stop_call("toolu_3", "b1"), stop_result("toolu_3", "b1")];
+    let straight = [&launches[..], &stop[..]].concat();
+    let compacted = [&launches[..], &compaction[..], &stop[..]].concat();
+    for lines in [straight, compacted] {
+        assert_eq!(commands(&running_calls(&lines, &[])), [Some(CI_RUN)]);
+    }
+    assert_eq!(
+        commands(&running_calls(&stop, &launches)),
+        [Some(CI_RUN)],
+        "a stop in one transcript ends a call launched in another of the session's"
+    );
+}
+
+#[test]
+fn only_a_stop_s_own_result_that_succeeded_ends_a_background_call() {
+    let launch = [
+        background_call("toolu_1", "make"),
+        background_result("toolu_1", "b1"),
+    ];
+    let failed = [
+        stop_call("toolu_2", "b1"),
+        call_result(
+            "toolu_2",
+            "Could not stop task b1",
+            &json!("Error: Could not stop task b1"),
+        ),
+    ];
+    let read = [
+        started_call("toolu_2", "Read", &json!({"file_path": "/home/w/a"})),
+        stop_result("toolu_2", "b1"),
+    ];
+    for other in [failed, read] {
+        let lines = [&launch[..], &other[..]].concat();
+        assert_eq!(commands(&running_calls(&lines, &[])), [Some("make")]);
+    }
+}
