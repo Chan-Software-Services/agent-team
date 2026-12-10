@@ -735,6 +735,39 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_appends_nothing_with_the_tak
 }
 
 #[test]
+fn a_ledger_rewritten_below_the_anchor_after_an_append_refuses_the_next_one() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let (one, two) = home.two_lines_then_one();
+    let anchor = Anchor::of(two.as_bytes());
+    fs::write(home.ledger(), &two).expect("the whole ledger");
+    home.probe(&held("box-1", anchor.clone()));
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("an append on a ledger that extends the anchor");
+    assert_eq!(writer.unextended(), None);
+
+    fs::write(home.ledger(), &one).expect("the ledger cut below the anchor");
+    let error = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("not extending");
+    let unextended = Unextended {
+        anchor: anchor.clone(),
+        ledger: Anchor::of(one.as_bytes()),
+    };
+    assert_eq!(
+        error.reason,
+        Reason::LedgerNotExtending {
+            anchor,
+            ledger: unextended.ledger.clone()
+        }
+    );
+    assert_eq!(writer.unextended(), Some(&unextended));
+    assert_eq!(home.text(), one);
+}
+
+#[test]
 fn a_ledger_pulled_to_extend_the_anchor_lets_appends_pass() {
     let home = Home::new();
     home.name_machine("box-1");
