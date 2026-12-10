@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::Serialize;
-use tree_sitter::{Node, Parser};
+use tree_sitter::{Node, Parser, Tree};
 
-use crate::allowlist;
+use crate::allowlist::{self, Entry};
 use crate::language::Language;
 
 const SHEBANG_NODES: &[&str] = &["hash_bang_line", "shebang"];
@@ -44,36 +44,44 @@ pub(crate) enum Source {
     Written { counted: Vec<Comment> },
 }
 
+struct Found {
+    starts_at: usize,
+    allowlist: &'static [Entry],
+    comment: Comment,
+}
+
 pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
     let mut parser = Parser::new();
-    parser
-        .set_language(&(language.grammar)())
-        .map_err(|why| format!("cannot load its grammar: {why}"))?;
-    let tree = parser
-        .parse(text, None)
-        .ok_or_else(|| "the parser gave no tree".to_owned())?;
-    let code_from = end_of_shebang(tree.root_node());
-    let comments: Vec<Comment> = comments_and_docstrings(tree.root_node(), language)
-        .into_iter()
-        .enumerate()
-        .map(|(index, (node, kind))| {
-            let opens_file =
-                index == 0 && text.get(code_from..node.start_byte()).is_some_and(is_blank);
-            comment(node, kind, text, opens_file)
-        })
-        .collect();
-    if comments.iter().any(allowlist::marks_a_generated_file) {
+    let file = parse(&mut parser, language, text)?;
+    let mut found = found_in(&file, language, text);
+    for block in (language.blocks)(file.root_node(), text)? {
+        parser
+            .set_included_ranges(&[block.range])
+            .map_err(|why| format!("cannot parse a block of it: {why}"))?;
+        let tree = parse(&mut parser, block.language, text)?;
+        found.extend(found_in(&tree, block.language, text));
+    }
+    found.sort_by_key(|found| found.starts_at);
+    if let Some(first) = found.first_mut() {
+        let code_from = end_of_shebang(file.root_node());
+        first.comment.opens_file = text.get(code_from..first.starts_at).is_some_and(is_blank);
+    }
+    if found
+        .iter()
+        .any(|found| allowlist::marks_a_generated_file(&found.comment))
+    {
         return Ok(Source::Generated);
     }
     Ok(Source::Written {
-        counted: comments
+        counted: found
             .into_iter()
-            .filter(|comment| {
-                !language
+            .filter(|found| {
+                !found
                     .allowlist
                     .iter()
-                    .any(|entry| entry.exempts(comment))
+                    .any(|entry| entry.exempts(&found.comment))
             })
+            .map(|found| found.comment)
             .collect(),
     })
 }
@@ -84,6 +92,26 @@ pub(crate) fn lines_spanned(comments: &[Comment]) -> usize {
         .flat_map(|comment| comment.first_line..=comment.last_line)
         .collect::<BTreeSet<_>>()
         .len()
+}
+
+fn parse(parser: &mut Parser, language: &Language, text: &str) -> Result<Tree, String> {
+    parser
+        .set_language(&(language.grammar)())
+        .map_err(|why| format!("cannot load its grammar: {why}"))?;
+    parser
+        .parse(text, None)
+        .ok_or_else(|| "the parser gave no tree".to_owned())
+}
+
+fn found_in(tree: &Tree, language: &Language, text: &str) -> Vec<Found> {
+    comments_and_docstrings(tree.root_node(), language)
+        .into_iter()
+        .map(|(node, kind)| Found {
+            starts_at: node.start_byte(),
+            allowlist: language.allowlist,
+            comment: comment(node, kind, text),
+        })
+        .collect()
 }
 
 fn end_of_shebang(root: Node<'_>) -> usize {
@@ -115,7 +143,7 @@ fn comments_and_docstrings<'tree>(
     }
 }
 
-fn comment(node: Node<'_>, kind: Kind, source: &str, opens_file: bool) -> Comment {
+fn comment(node: Node<'_>, kind: Kind, source: &str) -> Comment {
     let start = node.start_position();
     let end = node.end_position();
     let ends_with_its_newline = end.column == 0 && end.row > start.row;
@@ -135,7 +163,7 @@ fn comment(node: Node<'_>, kind: Kind, source: &str, opens_file: bool) -> Commen
             .unwrap_or_default()
             .trim_end_matches(['\r', '\n'])
             .to_owned(),
-        opens_file,
+        opens_file: false,
         starts_its_line: is_blank(before_on_its_line),
     }
 }
@@ -192,6 +220,28 @@ mod tests {
             ),
         ] {
             assert_eq!(lines_of(path, text), lines, "{path}: {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_vue_license_header_opens_the_whole_file_not_one_of_its_blocks() {
+        for (text, lines) in [
+            ("<!-- Copyright 2026 A. -->\n<template></template>\n", 0),
+            (
+                "<!-- SPDX-License-Identifier: MIT -->\n<script>\n// Prose.\n</script>\n",
+                1,
+            ),
+            ("<script>\n// Copyright 2026 A.\n</script>\n", 1),
+            (
+                "<template></template>\n<style>\n/* Copyright 2026 A. */\n</style>\n",
+                1,
+            ),
+            (
+                "<script>\n// Prose.\n</script>\n<!-- Copyright 2026 A. -->\n",
+                2,
+            ),
+        ] {
+            assert_eq!(lines_of("a.vue", text), lines, "{text:?}");
         }
     }
 

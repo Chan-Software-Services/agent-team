@@ -1,9 +1,10 @@
 use std::path::Path;
 
-use tree_sitter::Node;
+use tree_sitter::{Node, Range};
 
 use crate::allowlist::Entry;
 use crate::source::Kind;
+use crate::vue;
 
 pub(crate) struct Language {
     pub(crate) name: &'static str,
@@ -12,6 +13,12 @@ pub(crate) struct Language {
     comment_nodes: &'static [&'static str],
     is_docstring: fn(Node<'_>) -> bool,
     pub(crate) allowlist: &'static [Entry],
+    pub(crate) blocks: fn(Node<'_>, &str) -> Result<Vec<Block>, String>,
+}
+
+pub(crate) struct Block {
+    pub(crate) language: &'static Language,
+    pub(crate) range: Range,
 }
 
 const LANGUAGES: &[Language] = &[
@@ -22,6 +29,7 @@ const LANGUAGES: &[Language] = &[
         comment_nodes: &["line_comment", "block_comment"],
         is_docstring: no_docstrings,
         allowlist: &[Entry::LicenseHeader],
+        blocks: no_blocks,
     },
     Language {
         name: "python",
@@ -35,17 +43,44 @@ const LANGUAGES: &[Language] = &[
             Entry::Encoding,
             Entry::PythonDirective,
         ],
+        blocks: no_blocks,
     },
-    script("typescript", &["ts", "mts", "cts"], || {
-        tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
-    }),
-    script("tsx", &["tsx"], || {
-        tree_sitter_typescript::LANGUAGE_TSX.into()
-    }),
-    script("javascript", &["js", "mjs", "cjs", "jsx"], || {
-        tree_sitter_javascript::LANGUAGE.into()
-    }),
+    TYPESCRIPT,
+    TSX,
+    JAVASCRIPT,
+    CSS,
+    Language {
+        name: "vue",
+        extensions: &["vue"],
+        grammar: || tree_sitter_html::LANGUAGE.into(),
+        comment_nodes: &["comment"],
+        is_docstring: no_docstrings,
+        allowlist: &[Entry::LicenseHeader, Entry::TemplateDirective],
+        blocks: vue::blocks,
+    },
 ];
+
+pub(crate) const TYPESCRIPT: Language = script("typescript", &["ts", "mts", "cts"], || {
+    tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
+});
+
+pub(crate) const TSX: Language = script("tsx", &["tsx"], || {
+    tree_sitter_typescript::LANGUAGE_TSX.into()
+});
+
+pub(crate) const JAVASCRIPT: Language = script("javascript", &["js", "mjs", "cjs", "jsx"], || {
+    tree_sitter_javascript::LANGUAGE.into()
+});
+
+pub(crate) const CSS: Language = Language {
+    name: "css",
+    extensions: &["css"],
+    grammar: || tree_sitter_css::LANGUAGE.into(),
+    comment_nodes: &["comment"],
+    is_docstring: no_docstrings,
+    allowlist: &[Entry::LicenseHeader, Entry::StyleDirective],
+    blocks: no_blocks,
+};
 
 const fn script(
     name: &'static str,
@@ -59,6 +94,7 @@ const fn script(
         comment_nodes: &["comment"],
         is_docstring: no_docstrings,
         allowlist: &[Entry::LicenseHeader, Entry::ScriptDirective],
+        blocks: no_blocks,
     }
 }
 
@@ -81,6 +117,14 @@ impl Language {
 
 fn no_docstrings(_: Node<'_>) -> bool {
     false
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a row's blocks may be ones the checker cannot read"
+)]
+fn no_blocks(_: Node<'_>, _: &str) -> Result<Vec<Block>, String> {
+    Ok(Vec::new())
 }
 
 fn is_python_docstring(statement: Node<'_>) -> bool {

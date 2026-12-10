@@ -34,6 +34,8 @@ const SCRIPT_DIRECTIVES: &[&str] = &[
     "deno-lint-ignore",
 ];
 const TRIPLE_SLASH_DIRECTIVES: &[&str] = &["<reference", "<amd-"];
+const TEMPLATE_DIRECTIVES: &[&str] = &["eslint-disable", "eslint-enable", "prettier-ignore"];
+const STYLE_DIRECTIVES: &[&str] = &["stylelint-disable", "stylelint-enable", "prettier-ignore"];
 
 #[derive(Clone, Copy)]
 pub(crate) enum Entry {
@@ -42,6 +44,8 @@ pub(crate) enum Entry {
     Encoding,
     PythonDirective,
     ScriptDirective,
+    TemplateDirective,
+    StyleDirective,
 }
 
 impl Entry {
@@ -65,6 +69,8 @@ impl Entry {
                 begins_with_one_of(body, SCRIPT_DIRECTIVES)
                     || text.starts_with("///") && begins_with_one_of(body, TRIPLE_SLASH_DIRECTIVES)
             }
+            Self::TemplateDirective => begins_with_one_of(body, TEMPLATE_DIRECTIVES),
+            Self::StyleDirective => begins_with_one_of(body, STYLE_DIRECTIVES),
         }
     }
 }
@@ -228,6 +234,40 @@ mod tests {
                 let comment = comment(&text, 3, false);
 
                 assert_eq!(Entry::ScriptDirective.exempts(&comment), exempt, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_template_directive_is_what_a_comment_begins_with() {
+        for directive in ["eslint-disable", "eslint-enable", "prettier-ignore"] {
+            for (text, exempt) in [
+                (format!("<!-- {directive} x -->"), true),
+                (format!("<!--{directive}-->"), true),
+                (format!("<!-- see the {directive} above -->"), false),
+            ] {
+                let comment = comment(&text, 3, false);
+
+                assert_eq!(
+                    Entry::TemplateDirective.exempts(&comment),
+                    exempt,
+                    "{text:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_style_directive_is_what_a_comment_begins_with() {
+        for directive in ["stylelint-disable", "stylelint-enable", "prettier-ignore"] {
+            for (text, exempt) in [
+                (format!("/* {directive} x */"), true),
+                (format!("/*{directive}*/"), true),
+                (format!("/* see the {directive} above */"), false),
+            ] {
+                let comment = comment(&text, 3, false);
+
+                assert_eq!(Entry::StyleDirective.exempts(&comment), exempt, "{text:?}");
             }
         }
     }

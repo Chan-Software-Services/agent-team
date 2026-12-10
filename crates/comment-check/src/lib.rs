@@ -8,11 +8,9 @@ mod language;
 mod listing;
 mod project;
 mod source;
+mod vue;
 
 use std::path::Path;
-
-use tree_sitter_css as _;
-use tree_sitter_html as _;
 
 pub use baseline::Violation;
 pub use error::Error;
