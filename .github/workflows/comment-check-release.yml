@@ -1,0 +1,168 @@
+# Publishes the comment checker (crates/comment-check) as a GitHub release, comment-check-v<version>,
+# once per version, so another repository can install the binary without building it. It runs on
+# a push to dev that changes the crate or Cargo.lock, and by hand on dev; the version is the
+# crate's own, as cargo metadata reads it, so a merge that does not raise it publishes nothing: the
+# run finds the release published and ends without building. One run at a time, and none is
+# cancelled while it runs.
+# The release holds comment-check-v<version>-<os>-<arch>.tar.gz, each with the binary comment-check
+# at its root, the form bin/lib/tools.jq's release source reads, for linux-amd64 (built for musl,
+# static, so it runs on any Linux), darwin-arm64 and darwin-amd64, and SHA256SUMS; its notes list
+# each archive's SHA-256. Each build checks the binary's --version, but for darwin-amd64 on a runner
+# that cannot run it.
+# Every job reads only, but release-publish, which has contents: write because creating, publishing
+# and deleting a release need it: it checks nothing out and runs no code of the repository. It
+# drafts the release with every asset and publishes it last, so no published release lacks one; a
+# draft an earlier failed run left is deleted first, and a published release is never edited or
+# deleted. Actions are pinned by commit.
+name: Comment checker release
+
+on:
+  push:
+    branches: [dev]
+    paths: [crates/comment-check/**, Cargo.lock]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comment-check-release
+  cancel-in-progress: false
+
+jobs:
+  release-version:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      - name: Read the version and whether it is published
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          metadata=$(cargo metadata --no-deps --format-version 1)
+          version=$(jq -er '.packages[] | select(.name == "comment-check") | .version' <<<"$metadata")
+          export TAG=comment-check-v$version
+          # A list that cannot be read fails the step, so it never reads as unpublished.
+          published=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.tag_name == env.TAG and (.draft | not)) | .tag_name')
+          build=true
+          if [[ -n $published ]]; then
+            build=false
+            echo "$TAG is published already: nothing to build"
+          fi
+          printf 'version=%s\nbuild=%s\n' "$version" "$build" >>"$GITHUB_OUTPUT"
+
+  release-build:
+    needs: release-version
+    if: needs.release-version.outputs.build == 'true'
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            platform: linux-amd64
+            runner: ubuntu-24.04
+          - target: aarch64-apple-darwin
+            platform: darwin-arm64
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            platform: darwin-amd64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.release-version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The grammars the checker parses with are C, which a musl build compiles with musl-gcc.
+      - name: Install musl's C compiler
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends musl-tools
+      - name: Install the pinned Rust toolchain and the target
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          cargo --version
+      - name: Build the checker
+        run: |
+          cargo build --release --locked -p comment-check --target "$TARGET"
+      # An arm64 Mac runs an x86_64 binary only with Rosetta.
+      - name: Check the binary's version
+        run: |
+          if [[ $TARGET == x86_64-apple-darwin ]] && ! arch -x86_64 /usr/bin/true; then
+            echo "::notice::this runner runs no x86_64 binary, so this one's --version is unchecked"
+            exit 0
+          fi
+          printed=$("target/$TARGET/release/comment-check" --version)
+          if [[ $printed != "comment-check $VERSION" ]]; then
+            echo "::error::the $TARGET binary prints '$printed', not 'comment-check $VERSION'"
+            exit 1
+          fi
+      # COPYFILE_DISABLE keeps macOS's tar from adding a file's extended attributes as members.
+      - name: Pack the archive
+        run: |
+          COPYFILE_DISABLE=1 tar -czf "comment-check-v$VERSION-$PLATFORM.tar.gz" -C "target/$TARGET/release" comment-check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.platform }}
+          path: comment-check-v${{ needs.release-version.outputs.version }}-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  release-publish:
+    needs: [release-version, release-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Publish the release, draft first
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release-version.outputs.version }}
+        run: |
+          cd release
+          export TAG=comment-check-v$VERSION
+          archives=("$TAG-linux-amd64.tar.gz" "$TAG-darwin-arm64.tar.gz" "$TAG-darwin-amd64.tar.gz")
+          sums=$(sha256sum "${archives[@]}")
+          printf '%s\n' "$sums" >SHA256SUMS
+          printf 'SHA-256 of each archive:\n\n```\n%s\n```\n' "$sums" >notes.md
+          # Asked again here, since a rerun of this job alone keeps the first job's answer.
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.tag_name == env.TAG) | "\(.draft) \(.id)"')
+          if grep -q '^false ' <<<"$releases"; then
+            echo "$TAG is published already, and a published release is never edited"
+            exit 0
+          fi
+          while read -r draft id; do
+            if [[ $draft == true ]]; then
+              gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            fi
+          done <<<"$releases"
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md \
+            "${archives[@]}" SHA256SUMS
+          gh release edit "$TAG" --draft=false
