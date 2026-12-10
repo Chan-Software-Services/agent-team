@@ -184,7 +184,7 @@ pub fn planned(
             posted: replay.inbox.posted().cloned(),
             refused,
             owed,
-            writes: logs || planning.asked,
+            writes: logs,
         });
     };
     candidates.extend(replay.owes.asks());
@@ -219,7 +219,7 @@ pub fn planned(
         posted: writer.replay().inbox.posted().cloned(),
         refused,
         owed,
-        writes: logs || planning.asked,
+        writes: logs,
     })
 }
 
@@ -516,6 +516,7 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
         text,
         as_of,
         failure,
+        unwritten: !writes,
         posted: posted.map(|posted| InboxPost {
             at: posted.at.as_str().to_owned(),
             place: posted.place,

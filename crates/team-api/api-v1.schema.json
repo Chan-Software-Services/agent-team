@@ -2542,6 +2542,9 @@
               "type": "null"
             }
           ]
+        },
+        "unwritten": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2804,6 +2807,9 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "unwritten": {
+          "type": "boolean"
         },
         "messages": {
           "type": "array",

@@ -830,6 +830,8 @@ pub struct InboxAnswer {
     pub failure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posted: Option<InboxPost>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unwritten: bool,
 }
 
 impl InboxAnswer {
@@ -886,6 +888,8 @@ pub struct PostInboxRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PostInboxAnswer {
     pub items: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unwritten: bool,
     pub messages: Vec<String>,
     pub links: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

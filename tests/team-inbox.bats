@@ -1170,7 +1170,7 @@ EOF
     "- **1** T3 $(printf 'Title %.0s' {1..30} | cut -c 1-77)...: ready to merge <https://github.com/owner/proj/pull/3> - unblocks 2 (1 task, 1 PR)"
 }
 
-@test "a fenced machine posts nothing and logs nothing, while it still writes, prints and names the list it numbered" {
+@test "a fenced machine posts nothing and logs nothing, while it still prints and names the list it numbered and leaves waiting.md as it was" {
   discord_stub
   waiting_ledger
   mkdir -p "$HOME/.local/state/agent-team"
@@ -1182,10 +1182,14 @@ EOF
   assert_equal "$output" ""
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
   assert_equal "$(logged inbox-posted)" ""
+  local shown
+  shown=$(waiting_shown)
+  echo kept >"$TEAM_HOME/waiting.md"
   run_bin -0 team inbox
-  assert_equal "$output" "wrote waiting.md: 5 items"
+  assert_equal "$output" "waiting.md is not written, since this machine does not hold the lease: 5 items"
+  assert_equal "$(cat "$TEAM_HOME/waiting.md")" kept
   run_bin -0 team inbox --lines
-  assert_equal "$output" "$(waiting_shown)"
+  assert_equal "$output" "$shown"
   run_bin -0 team inbox --item 3
   assert_equal "$output" "ask T3 port"
 }

@@ -532,6 +532,10 @@ fn a_keeping_service_closes_done_an_owe_whose_pr_github_says_merged_at_its_start
     assert_eq!(read.items.len(), 1, "{read:?}");
     assert_eq!(read.failure, None);
     assert_eq!(owed(&read).len(), 1);
+    assert!(
+        !shown.exists(),
+        "an asked listing off the lease writes no waiting.md"
+    );
     assert_eq!(home.events(), before);
     stop(&mut off);
     home.stub(

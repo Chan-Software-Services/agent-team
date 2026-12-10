@@ -198,6 +198,7 @@ pub async fn post(
     );
     Ok(PostInboxAnswer {
         items: listed.items.len(),
+        unwritten: listed.unwritten,
         links: ids
             .iter()
             .map(|message| link(guild.as_deref(), channel_id.as_deref(), place, message))
