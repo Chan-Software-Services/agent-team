@@ -29,7 +29,7 @@
 # shellcheck disable=SC2154 # os, scratch, err and TEAM_LIB, the doctor's
 
 # macOS has no Landlock, and the os line's verdict stands for the kernel there, as confine.py reads
-# it off Linux; its Seatbelt, with the switch on, holds what ABI 3 does.
+# it off Linux; with its Seatbelt switch on, the checks below run as at ABI 3.
 confine_abi=0 confine_rc=0 confine_fail='' confine_by='' confine_seatbelt=''
 confine_switch=.config/agent-team/confine/seatbelt-on
 if [[ $os != macos ]]; then
