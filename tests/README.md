@@ -114,7 +114,8 @@ No test reads the records of the checkout it runs in, so the suite passes on the
 macOS assesses each new executable file on its first run, about a quarter of a second each, so a test never writes or copies an executable it could share: `stub_command`, `copy_bin` and the doctor's version stubs hard-link a read-only copy made once per run (`shared` in `tests/helpers/common.bash`).
 Scripts and tests run on Linux and macOS: on macOS `bin/lib/platform.sh` (sourced by the library and the test helpers) puts Homebrew's GNU coreutils, findutils, sed, grep and `flock` first on `PATH`, so GNU forms are fine and BSD-only ones are not.
 CI runs no part of the suite on macOS, only the Rust check, so a failure of a script or a bats test that only macOS shows is seen only when the suite runs on a Mac.
-No script or test waits by `read -t <seconds> <> <(...)`, which `tests/repo.bats` holds: on macOS the read fails at once, so the loop around it spins, and a script or a test waits with `sleep`, a test's stub past a stub `sleep` with the exported `PAUSE_SLEEP`.
+No script or test waits by a timed `read` on a process substitution opened with `<>`, which `tests/repo.bats` holds: on macOS the read fails at once, so the loop around it spins.
+It waits with `sleep`, and a stub that must get past a test's stub `sleep` runs the exported `PAUSE_SLEEP`.
 
 ## jq includes
 
