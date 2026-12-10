@@ -707,14 +707,29 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   run_bin -0 team-handoff
   : >"$STUB_CALLS/claude.log"
 
-  local start=$SECONDS
+  # The detached process's 3 s now lasts until the test makes `go` (2 minutes at most), so a
+  # --retire that waited for that process would return only after its stop and rm.
+  local sleep_bin
+  sleep_bin=$(command -v sleep)
+  cat >"$BATS_TEST_TMPDIR/stubs/sleep" <<EOF
+#!/usr/bin/env bash
+[[ \$* == 3 ]] || exec "$sleep_bin" "\$@"
+: >"$BATS_TEST_TMPDIR/held"
+for ((i = 0; i < 1200; i++)); do
+  [[ ! -e "$BATS_TEST_TMPDIR/go" ]] || exit 0
+  "$sleep_bin" 0.1
+done
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/stubs/sleep"
+
   run_bin -0 team-handoff --retire
   assert_contains "$output" "the coordinator (3169fcbd) is stopped and removed in 3s"
-  ((SECONDS - start < 3))
   assert_equal "$(stops_and_removes)" ""
 
+  : >"$BATS_TEST_TMPDIR/go"
   local tries=0
-  until [[ $(stops_and_removes) == *"rm 3169fcbd"* ]] || ((tries++ > 100)); do sleep 0.1; done
+  until [[ $(stops_and_removes) == *"rm 3169fcbd"* ]] || ((tries++ > 600)); do sleep 0.1; done
+  [[ -e $BATS_TEST_TMPDIR/held ]]
   assert_equal "$(stops_and_removes)" "stop 3169fcbd
 rm 3169fcbd"
   assert_contains "$(cat "$state/retire.log")" "retiring 3169fcbd"
