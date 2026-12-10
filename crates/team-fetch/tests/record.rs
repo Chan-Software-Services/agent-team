@@ -1,0 +1,144 @@
+#![cfg(test)]
+
+use std::collections::BTreeMap;
+
+use serde_json::json;
+use team_fetch::link::{Host, Kind, Link};
+use team_fetch::record::{Fetched, Missing, NoTranscript, Record, RecordId, Run};
+use team_fetch::text::{Line, MOST_CHARACTERS, Text};
+use team_model::ids::Ts;
+
+const GIVEN: &str = "https://instagram.com/reels/DAbc_12-xyz/?igsh=x";
+
+fn fetched(text: &str, missing: Vec<Missing>) -> Fetched {
+    Fetched {
+        link: Link::parse(GIVEN).unwrap(),
+        kind: Kind::Reel,
+        title: Line::read("A caption's first line"),
+        author: Line::read("some.account"),
+        published: Line::read("2026-12-01"),
+        text: Text::read(text).unwrap(),
+        source: "embed page",
+        missing,
+        hosts: vec![
+            Host::parse("www.instagram.com").unwrap(),
+            Host::parse("cdn.example.org").unwrap(),
+        ],
+        tools: BTreeMap::from([("yt-dlp", Line::read("2026.11.30").unwrap())]),
+    }
+}
+
+fn run() -> Run {
+    let at = Ts::new("2026-12-10T07:45:01Z").unwrap();
+    Run {
+        id: RecordId::new(&at, [0x0a, 0x1b, 0x2c]),
+        text_file: "/home/someone/fetches/20261210T074501Z-0a1b2c.txt".into(),
+        fetched_at: at,
+        milliseconds: 4210,
+    }
+}
+
+#[test]
+fn a_record_is_written_with_the_specs_fields() {
+    let fetched = fetched("Four", vec![Missing::Transcript(NoTranscript::NoSound)]);
+    let record = Record::new(run(), &Link::parse(GIVEN).unwrap(), &fetched);
+    assert_eq!(
+        serde_json::to_value(&record).unwrap(),
+        json!({
+            "version": 1,
+            "id": "20261210T074501Z-0a1b2c",
+            "link": "https://instagram.com/reels/DAbc_12-xyz/?igsh=x",
+            "address": "https://www.instagram.com/reel/DAbc_12-xyz/",
+            "kind": "reel",
+            "title": "A caption's first line",
+            "author": "some.account",
+            "published": "2026-12-01",
+            "text_file": "/home/someone/fetches/20261210T074501Z-0a1b2c.txt",
+            "characters": 4,
+            "source": "embed page",
+            "missing": [{
+                "name": "transcript",
+                "sentence": "no transcript: the site gave no sound, so this is the caption alone"
+            }],
+            "hosts": ["www.instagram.com", "cdn.example.org"],
+            "tools": { "yt-dlp": "2026.11.30" },
+            "fetched_at": "2026-12-10T07:45:01Z",
+            "milliseconds": 4210
+        })
+    );
+}
+
+#[test]
+fn a_shared_links_record_keeps_the_link_given_and_the_address_read() {
+    let given = Link::parse("https://www.instagram.com/share/reel/BAabc123_x").unwrap();
+    let record = Record::new(run(), &given, &fetched("Four", Vec::new()));
+    assert_eq!(
+        (record.link.as_str(), record.address.as_str()),
+        (
+            "https://www.instagram.com/share/reel/BAabc123_x",
+            "https://www.instagram.com/reel/DAbc_12-xyz/"
+        )
+    );
+    assert_eq!(record.missing, []);
+}
+
+#[test]
+fn a_cut_text_says_so_in_what_is_missing() {
+    let long = "a".repeat(MOST_CHARACTERS + 1);
+    let record = Record::new(
+        run(),
+        &Link::parse(GIVEN).unwrap(),
+        &fetched(&long, vec![Missing::Speech]),
+    );
+    assert_eq!(record.missing, [Missing::Speech, Missing::Cut]);
+    assert_eq!(record.characters, 400_000);
+}
+
+#[test]
+fn each_missing_part_has_its_name_and_its_sentence() {
+    for (missing, name, sentence) in [
+        (
+            Missing::Transcript(NoTranscript::NoSound),
+            "transcript",
+            "no transcript: the site gave no sound, so this is the caption alone",
+        ),
+        (
+            Missing::Transcript(NoTranscript::NoAudio),
+            "transcript",
+            "no transcript: the audio could not be had",
+        ),
+        (
+            Missing::Transcript(NoTranscript::NoSpeechTool),
+            "transcript",
+            "no transcript: the speech tool is not installed",
+        ),
+        (
+            Missing::Transcript(NoTranscript::TooLong),
+            "transcript",
+            "no transcript: it is longer than 60 minutes",
+        ),
+        (
+            Missing::Speech,
+            "speech",
+            "no speech was found in the audio",
+        ),
+        (Missing::Body, "body", "only the abstract could be had"),
+        (
+            Missing::Subscribers,
+            "subscribers",
+            "the site says the full text is for subscribers",
+        ),
+        (
+            Missing::Cut,
+            "cut",
+            "the text was cut at 400,000 characters",
+        ),
+    ] {
+        assert_eq!(missing.name(), name);
+        assert_eq!(missing.to_string(), sentence);
+        assert_eq!(
+            serde_json::to_value(missing).unwrap(),
+            json!({ "name": name, "sentence": sentence })
+        );
+    }
+}

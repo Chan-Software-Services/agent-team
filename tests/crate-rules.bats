@@ -35,6 +35,12 @@ fixtures=$REPO_ROOT/tests/fixtures/crate-rules
     "team-platform-linux depends on harness-claude-code: an adapter depends on no other adapter and not on team-core"
 }
 
+@test "a fetch adapter depending on another adapter is named, and team-fetch is no adapter" {
+  run -1 --separate-stderr "$REPO_ROOT/tests/crate-rules" "$fixtures/fetch.json"
+  assert_equal "$output" \
+    "fetch-sites depends on harness-claude-code: an adapter depends on no other adapter and not on team-core"
+}
+
 @test "an adapter depending on team-core is named" {
   run -1 --separate-stderr "$REPO_ROOT/tests/crate-rules" "$fixtures/adapter-core.json"
   assert_equal "$output" "vcs-github depends on team-core: an adapter depends on no other adapter and not on team-core"

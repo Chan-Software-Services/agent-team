@@ -7,8 +7,8 @@
 #   - team-model depends on no member;
 #   - a port (team-platform, team-vcs, team-harness, team-clock, team-stacks, team-provider,
 #     team-fetch) depends on no adapter;
-#   - an adapter (team-platform-*, vcs-*, harness-*, stacks-*, provider-*) depends on no other
-#     adapter and not on team-core;
+#   - an adapter (team-platform-*, vcs-*, harness-*, stacks-*, provider-*, fetch-*) depends on no
+#     other adapter and not on team-core;
 #   - team-core depends on no adapter;
 #   - a door (door-*) depends on team-api alone among members;
 #   - no member but teamd depends on both team-core and an adapter.
@@ -40,7 +40,7 @@ fi
 
 broken=$(jq -r '
   def ports: ["team-platform", "team-vcs", "team-harness", "team-clock", "team-stacks", "team-provider", "team-fetch"];
-  def adapter: test("^(team-platform-|vcs-|harness-|stacks-|provider-)");
+  def adapter: test("^(team-platform-|vcs-|harness-|stacks-|provider-|fetch-)");
   def door: startswith("door-");
   .workspace_members as $ids
   | [.packages[] | select(.id as $id | $ids | index($id))] as $members

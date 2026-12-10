@@ -1,0 +1,87 @@
+{
+  "packages": [
+    {
+      "name": "team-model",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-model#0.1.0",
+      "source": null,
+      "dependencies": []
+    },
+    {
+      "name": "team-fetch",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-fetch#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-model",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-model"
+        }
+      ]
+    },
+    {
+      "name": "team-harness",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-harness#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-model",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-model"
+        }
+      ]
+    },
+    {
+      "name": "harness-claude-code",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/harness-claude-code#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-harness",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-harness"
+        }
+      ]
+    },
+    {
+      "name": "fetch-sites",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/fetch-sites#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-fetch",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-fetch"
+        },
+        {
+          "name": "harness-claude-code",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/harness-claude-code"
+        }
+      ]
+    }
+  ],
+  "workspace_members": [
+    "path+file:///work/crates/team-model#0.1.0",
+    "path+file:///work/crates/team-fetch#0.1.0",
+    "path+file:///work/crates/team-harness#0.1.0",
+    "path+file:///work/crates/harness-claude-code#0.1.0",
+    "path+file:///work/crates/fetch-sites#0.1.0"
+  ],
+  "workspace_root": "/work",
+  "version": 1
+}

@@ -1,0 +1,122 @@
+#![cfg(test)]
+
+use team_fetch::failure::{Failure, Tool};
+use team_fetch::link::{Host, Kind};
+use team_fetch::text::Line;
+use team_model::error::{Class, Error, Reason};
+
+fn host() -> Host {
+    Host::parse("example.org").unwrap()
+}
+
+const NODE: Tool = Tool {
+    name: "node",
+    installable: false,
+};
+const YT_DLP: Tool = Tool {
+    name: "yt-dlp",
+    installable: true,
+};
+
+#[test]
+fn each_failure_says_its_sentence_in_its_class() {
+    let refused = [
+        (
+            Failure::NotALink,
+            "this is no web link: give one http or https address",
+        ),
+        (
+            Failure::PrivateAddress { host: host() },
+            "example.org is an address of this machine or a private network, which the fetcher never reads",
+        ),
+        (
+            Failure::LoginWall { host: host() },
+            "example.org asks for a login to show this, and the fetcher never logs in: paste the text instead",
+        ),
+        (
+            Failure::NothingThere {
+                host: host(),
+                status: 404,
+            },
+            "example.org has nothing public at this link (404)",
+        ),
+        (
+            Failure::UnreadableFile { file_type: "zip" },
+            "this link gives a zip file, which the fetcher does not read",
+        ),
+        (
+            Failure::KindNotRead(Kind::Reel),
+            "the fetcher reads no reel yet",
+        ),
+        (
+            Failure::KindNotRead(Kind::Web),
+            "the fetcher reads no web page yet",
+        ),
+    ];
+    let unavailable = [
+        (
+            Failure::RateLimit { host: host() },
+            "example.org limits reads without a login for now: try again later",
+        ),
+        (
+            Failure::MissingTool {
+                kind: Kind::Video,
+                tool: YT_DLP,
+            },
+            "fetching a video needs yt-dlp, which this machine lacks: run team fetch --install",
+        ),
+        (
+            Failure::MissingTool {
+                kind: Kind::Web,
+                tool: NODE,
+            },
+            "fetching a web page needs node, which this machine lacks",
+        ),
+        (
+            Failure::SandboxNotStarted {
+                line: Line::read("bwrap: No permissions to create a new namespace\n"),
+            },
+            "the sandbox does not start here, so nothing was fetched: bwrap: No permissions to create a new namespace",
+        ),
+        (
+            Failure::SandboxNotStarted { line: None },
+            "the sandbox does not start here, so nothing was fetched",
+        ),
+        (
+            Failure::NoSandboxHere { os: "macos" },
+            "no sandbox on macos yet, so nothing was fetched",
+        ),
+        (
+            Failure::TookTooLong {
+                host: host(),
+                seconds: 60,
+            },
+            "example.org took longer than 60 seconds",
+        ),
+        (
+            Failure::NoUsableAnswer {
+                host: host(),
+                tool: "yt-dlp",
+                code: 1,
+            },
+            "example.org gave no usable answer (yt-dlp exited 1)",
+        ),
+        (
+            Failure::NothingReadable,
+            "nothing readable was found at this link",
+        ),
+    ];
+
+    for (failure, sentence) in refused {
+        assert_eq!(failure.to_string(), sentence);
+        let error = Error::from(failure);
+        assert_eq!((error.class, error.exit_code()), (Class::Refused, 1));
+        assert_eq!(error.reason, Reason::LinkRefused(sentence.to_owned()));
+    }
+    for (failure, sentence) in unavailable {
+        assert_eq!(failure.to_string(), sentence);
+        let error = Error::from(failure);
+        assert_eq!((error.class, error.exit_code()), (Class::Unavailable, 75));
+        assert_eq!(error.reason, Reason::FetchUnavailable(sentence.to_owned()));
+    }
+}

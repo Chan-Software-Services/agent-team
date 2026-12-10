@@ -1,0 +1,143 @@
+use std::fmt;
+
+use serde::Serialize;
+
+pub const MOST_CHARACTERS: usize = 400_000;
+pub const MOST_IN_A_LINE: usize = 300;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Text {
+    words: String,
+    cut: bool,
+}
+
+impl Text {
+    #[must_use]
+    pub fn read(raw: &str) -> Option<Self> {
+        let mut words = with_few_blank_lines(&plain(raw));
+        let end = words.char_indices().nth(MOST_CHARACTERS).map(|(at, _)| at);
+        if let Some(end) = end {
+            words.truncate(end);
+            words.truncate(words.trim_end().len());
+        }
+        (!words.is_empty()).then_some(Self {
+            words,
+            cut: end.is_some(),
+        })
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.words
+    }
+
+    #[must_use]
+    pub fn characters(&self) -> usize {
+        self.words.chars().count()
+    }
+
+    #[must_use]
+    pub fn was_cut(&self) -> bool {
+        self.cut
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Line(String);
+
+impl Line {
+    #[must_use]
+    pub fn read(raw: &str) -> Option<Self> {
+        let words = plain(raw).split_whitespace().collect::<Vec<_>>().join(" ");
+        let cut = words.chars().take(MOST_IN_A_LINE).collect::<String>();
+        (!cut.is_empty()).then(|| Self(cut.trim_end().to_owned()))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Line {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+fn with_few_blank_lines(plain: &str) -> String {
+    let mut text = String::with_capacity(plain.len());
+    let mut blank = 0;
+    for line in plain.lines().map(str::trim_end) {
+        if line.is_empty() {
+            blank += 1;
+            continue;
+        }
+        if !text.is_empty() {
+            let kept = if blank >= 3 { 1 } else { blank };
+            text.extend(std::iter::repeat_n('\n', kept + 1));
+        }
+        text.push_str(line);
+        blank = 0;
+    }
+    text
+}
+
+fn plain(raw: &str) -> String {
+    let mut text = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(one) = rest.chars().next() {
+        rest = &rest[one.len_utf8()..];
+        match one {
+            '\u{1b}' => rest = after_escape(rest),
+            '\u{9b}' => rest = after_control_sequence(rest),
+            '\u{90}' | '\u{98}' | '\u{9d}'..='\u{9f}' => rest = after_string(rest),
+            _ if is_dropped(one) => {}
+            _ => text.push(one),
+        }
+    }
+    text
+}
+
+fn after_escape(rest: &str) -> &str {
+    if let Some(sequence) = rest.strip_prefix('[') {
+        return after_control_sequence(sequence);
+    }
+    if let Some(string) = rest.strip_prefix([']', 'P', 'X', '^', '_']) {
+        return after_string(string);
+    }
+    let last = rest.trim_start_matches(|one| matches!(one, ' '..='/'));
+    last.strip_prefix(|one| matches!(one, '0'..='~'))
+        .unwrap_or(last)
+}
+
+fn after_control_sequence(rest: &str) -> &str {
+    let last = rest.trim_start_matches(|one| matches!(one, ' '..='?'));
+    last.strip_prefix(|one| matches!(one, '@'..='~'))
+        .unwrap_or(last)
+}
+
+fn after_string(rest: &str) -> &str {
+    let end = rest.find(char::is_control).unwrap_or(rest.len());
+    let end = &rest[end..];
+    end.strip_prefix(['\u{7}', '\u{9c}'])
+        .or_else(|| end.strip_prefix("\u{1b}\\"))
+        .unwrap_or(rest)
+}
+
+pub(crate) fn is_dropped(one: char) -> bool {
+    match one {
+        '\n' | '\t' => false,
+        '\u{ad}'
+        | '\u{61c}'
+        | '\u{180e}'
+        | '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}'
+        | '\u{fe00}'..='\u{fe0f}'
+        | '\u{feff}'
+        | '\u{e0000}'..='\u{e007f}'
+        | '\u{e0100}'..='\u{e01ef}' => true,
+        _ => one.is_control(),
+    }
+}

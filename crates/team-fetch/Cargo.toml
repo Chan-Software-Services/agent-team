@@ -1,0 +1,24 @@
+[package]
+name = "team-fetch"
+version = "0.1.0"
+description = "The Fetchers port: links and their kinds, the record of a fetch, failures, clean text, the fake and the contract suite"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+contract-suite = []
+
+[dependencies]
+team-model = { path = "../team-model", version = "0.1.0" }
+serde.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+team-fetch = { path = ".", version = "0.1.0", features = ["contract-suite"] }
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
