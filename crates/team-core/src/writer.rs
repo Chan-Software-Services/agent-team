@@ -191,6 +191,9 @@ impl Writer {
                 already: true,
             });
         }
+        if gone() {
+            return Err(Error::conflict(Reason::CallerGone));
+        }
         let written = locked.write(
             platform,
             &batch.writer,

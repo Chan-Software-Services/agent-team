@@ -63,6 +63,18 @@ impl Home {
         )
     }
 
+    fn rewrite_keeping_the_time(&self, text: &str) {
+        let modified = fs::metadata(self.ledger())
+            .and_then(|metadata| metadata.modified())
+            .expect("the ledger's time");
+        fs::write(self.ledger(), text).expect("the rewritten ledger");
+        File::options()
+            .write(true)
+            .open(self.ledger())
+            .and_then(|file| file.set_modified(modified))
+            .expect("the time put back");
+    }
+
     fn name_machine(&self, name: &str) {
         let config = self.platform.config_dir();
         fs::create_dir_all(&config).expect("the config directory");
@@ -378,8 +390,9 @@ fn an_append_from_outside_between_two_of_the_writers_is_replayed_first() {
     let home = Home::new();
     let mut writer = home.open().expect("the writer");
     let mut outside = home.open().expect("the outside writer");
-    writer
-        .append(&home.platform, &request("team-run-approved", RAN, None))
+    let keyed = request("team-run-approved", RAN, Some("k-1"));
+    let first = writer
+        .append(&home.platform, &keyed)
         .expect("the writer's first append");
     outside
         .append(&home.platform, &request("team-merge", QUEUED, None))
@@ -388,6 +401,9 @@ fn an_append_from_outside_between_two_of_the_writers_is_replayed_first() {
         writer.refresh(&home.platform).expect("the refresh"),
         Some(2)
     );
+    let retried = writer.append(&home.platform, &keyed).expect("the retry");
+    assert!(retried.already);
+    assert_eq!(retried.appended, first.appended);
     assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
     outside
         .append(&home.platform, &request("team-merge", QUEUED, None))
@@ -407,16 +423,8 @@ fn a_last_line_rewritten_at_the_same_length_and_time_is_replayed_before_the_appe
     writer
         .append(&home.platform, &request("team-run-approved", RAN, None))
         .expect("the first append");
-    let modified = fs::metadata(home.ledger())
-        .and_then(|metadata| metadata.modified())
-        .expect("the ledger's time");
     let rewritten = home.text().replace("\"a1\"", "\"b1\"");
-    fs::write(home.ledger(), &rewritten).expect("the rewritten ledger");
-    File::options()
-        .write(true)
-        .open(home.ledger())
-        .and_then(|file| file.set_modified(modified))
-        .expect("the time put back");
+    home.rewrite_keeping_the_time(&rewritten);
     assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
     writer
         .append(&home.platform, &request("team-merge", QUEUED, None))
@@ -424,6 +432,53 @@ fn a_last_line_rewritten_at_the_same_length_and_time_is_replayed_before_the_appe
     assert!(home.text().starts_with(&rewritten));
     assert_eq!(home.text().lines().count(), 2);
     assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn a_torn_or_newer_last_line_the_file_state_does_not_show_is_refused_from_the_tail() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the first append");
+    let written = home.text();
+    let torn = format!("{} ", written.trim_end());
+    let newer = written.replace("\"v\":2", "\"v\":3");
+    for (rewritten, class) in [(torn, Class::Bug), (newer, Class::Unavailable)] {
+        home.rewrite_keeping_the_time(&rewritten);
+        assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
+        let error = writer
+            .append(&home.platform, &request("team-merge", QUEUED, None))
+            .expect_err("an unreadable last line");
+        assert_eq!(error.class, class);
+        assert_eq!(home.text(), rewritten);
+    }
+}
+
+#[test]
+fn a_caller_gone_while_the_ledger_is_replayed_appends_nothing() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let mut outside = home.open().expect("the outside writer");
+    outside
+        .append(&home.platform, &request("team-merge", QUEUED, None))
+        .expect("the outside append");
+    let before = home.text();
+    let seen = home.platform.operations().len();
+    let replayed = || {
+        home.platform.operations()[seen..].iter().any(
+            |operation| matches!(operation, Operation::Read { path } if *path == home.ledger()),
+        )
+    };
+    let error = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &replayed,
+        )
+        .expect_err("a caller gone");
+    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(home.text(), before);
 }
 
 #[test]
