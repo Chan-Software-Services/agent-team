@@ -51,6 +51,11 @@ impl Entry {
         }
     }
 
+    pub(super) fn not_kept(&mut self) {
+        self.way = None;
+        "not_kept".clone_into(&mut self.result);
+    }
+
     fn week(&self) -> Option<String> {
         let at: Timestamp = self.fetched_at.as_str().parse().ok()?;
         let week = at.to_zoned_datetime(TimeZone::UTC).iso_week_date();

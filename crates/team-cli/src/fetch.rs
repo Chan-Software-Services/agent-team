@@ -19,7 +19,7 @@ use team_fetch::fetcher::{Capability, Extent, Fetcher};
 use team_fetch::link::{Kind, Link};
 use team_fetch::record::{Fetched, Record, RecordId, Run};
 use team_fetch::text::Text;
-use team_model::error::{Error, Reason};
+use team_model::error::{Class, Error, Reason};
 use team_model::ids::Ts;
 use team_platform::Platform;
 
@@ -103,7 +103,7 @@ impl Settings {
 }
 
 pub(crate) fn inside(args: Vec<OsString>) -> u8 {
-    u8::try_from(fetch_sites::inside::run(args)).unwrap_or(70)
+    u8::try_from(fetch_sites::inside::run(args)).unwrap_or(Class::Bug.exit_code())
 }
 
 pub(crate) fn run(
@@ -197,7 +197,7 @@ fn fetch(
             .as_millis(),
     )
     .unwrap_or(u64::MAX);
-    let entry = Entry::new(&fetched_at, &link, &fetched, milliseconds);
+    let mut entry = Entry::new(&fetched_at, &link, &fetched, milliseconds);
 
     let outcome = fetched.map_err(Error::from).and_then(|fetched| {
         if let Err(error) = kept.clear_work() {
@@ -210,7 +210,11 @@ fn fetch(
             milliseconds,
         };
         let record = Record::new(run, &link, &fetched);
-        kept.keep(&json_line(&record)?, &fetched.text)?;
+        if let Err(error) = json_line(&record).and_then(|record| kept.keep(&record, &fetched.text))
+        {
+            entry.not_kept();
+            return Err(error);
+        }
         Ok((record, fetched.text))
     });
     if outcome.is_err()
@@ -218,10 +222,10 @@ fn fetch(
     {
         tell(&error);
     }
-    let logged = json_line(&entry).and_then(|line| store.log(platform, line.trim_end()));
-    let answer = outcome?;
-    logged?;
-    Ok(answer)
+    if let Err(error) = json_line(&entry).and_then(|line| store.log(platform, line.trim_end())) {
+        tell(&error);
+    }
+    outcome
 }
 
 fn at(now: Timestamp) -> Result<Ts, Error> {

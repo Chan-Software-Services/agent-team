@@ -266,6 +266,23 @@ fn a_full_disk_is_an_unavailable_fetch_that_names_the_file_and_leaves_nothing() 
     assert!(words.contains("text.md"), "{words}");
     assert!(words.contains("No space left on device"), "{words}");
     assert!(machine.kept().is_empty());
+
+    let logged: Value = serde_json::from_str(&machine.log()).expect("one JSON line");
+    assert_eq!(logged["way"], Value::Null);
+    assert_eq!(logged["result"], "not_kept");
+}
+
+#[test]
+fn a_log_that_cannot_be_written_is_told_and_the_fetch_still_answers() {
+    let machine = Machine::at("2026-12-10T12:00:00Z");
+    fs::create_dir_all(machine.fetches().join("log.jsonl")).expect("directory");
+
+    let (answer, stderr) = machine.read(LINK, |link, _| page(link, "Fill it."));
+    let record = answer.expect("fetched").0;
+    assert_eq!(machine.kept(), [record.id.to_string()]);
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.starts_with("team fetch: "), "{stderr}");
+    assert!(stderr.contains("log.jsonl"), "{stderr}");
 }
 
 #[test]
