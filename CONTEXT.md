@@ -113,7 +113,13 @@ Who calls the API: Daniel through a door, Daniel's user at the command line, a s
 One point of a review, with its kind, its scope and what became of it.
 
 **Wait**:
-Why a task is not moving, naming the thing awaited.
+Why a task or an action is not moving, naming the thing awaited; an action's wait is recorded with when it is next checked.
+
+**Handler**:
+A rule of the engine that says, from the read model and the time, which actions are due and what each open action does next.
+
+**Action**:
+One lifecycle operation the engine runs, a launch, a merge or a close, as an ordered list of effects and waits under one id.
 
 **Effect**:
 Something the core does outside itself: a push, a merge, a post, a launch.

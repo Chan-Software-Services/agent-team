@@ -148,6 +148,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
 | Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
 | Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
+| Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
 | Word | Logged, voided, deferred | Stored | `team_model::word`, built | 4 |
 | Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission, gone) derived | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 5b |
@@ -245,7 +246,8 @@ Four things are not taken (H259 not-taken):
 ## Effects and failure
 
 Every outside effect is one generic pair of events, `effect-claimed` and `effect-settled`, each with an effect key (kind, target, idempotency key), and every lifecycle action that moves into the engine claims first.
-On a start or a takeover `teamd` first settles what it can check through the Vcs port, and only an effect it cannot check, a post in a door, becomes an attention item saying it was interrupted and may have happened (H259 r1).
+A lifecycle action is an ordered list of such effects and of recorded waits, which [The engine's handlers](#the-engines-handlers) says how to run.
+The reconciler there settles, at a start or a takeover, what a stop of `teamd` left claimed (H259 r1).
 
 One error type in `team-model` has four classes, each with its exit code (T648 gap2):
 
@@ -269,6 +271,70 @@ A report's events are appended together, in one write under the one lock and the
 An append whose caller hangs up before `teamd` takes the ledger's lock is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
 The event stream to a door is at least once, and `door-discord` drops a job it has answered by the job's id, from the last 256 it holds in memory and with no cursor into the stream, so a restart of the door may do a job twice, and nothing records the second run, since the effect's settle holds the last answer's result; the stream has a cursor, `GET /v1/events?after=<line>`, which the door uses from step 6.
 A notice is posted at least once, and a door may post it twice after a crash, which its claim's settle records.
+
+## The engine's handlers
+
+A lifecycle action, such as a launch, a merge or a close, is several effects in order, with waits of up to hours between them, and the engine's handlers run it.
+Step 5c builds them, and why they are shaped so, with what was rejected, is [ADR 0023](adr/0023-the-engines-handlers-are-level-triggered-rules.md).
+
+**Triggers.**
+A handler is a rule of `team-core` over the read model: given the read model and the time, it says which actions are due and what the next step of each open action is.
+Handlers are level-triggered: an appended line or a timer only wakes the one dispatch, which asks every handler whose wake set holds that line's kind, or the clock.
+What to do is computed from the read model, never from the line that woke it, so a wake lost to a crash loses nothing: the next start computes the same answer.
+One dispatch task in `teamd` takes the writer's published appends in order and the runtime's next due instant, and it appends only through the writer.
+
+**Actions.**
+An action is one lifecycle operation with an id, `<kind>:<task>:<n>`, typed as `ActionId`, `n` counting that kind's actions on that task from 1.
+It starts with an `action-started` line that names its kind, its target and its steps in order, each step an effect or a wait.
+The step list is fixed at the start, and a branch the action cannot know then ends it and starts another.
+An effect step is claimed and settled as every effect is, its claim and its settle carrying `action` and `step`, under the idempotency key `<action id>/<step>/<attempt>`.
+A wait step is an `action-waiting` line and then an `action-waited` line.
+The action ends with an `action-ended` line, `done`, `failed` or `stopped`, with a reason.
+The action machine, in `team-model`, has its table like every machine ([P2](#principles)): one open action per kind and target, and a step only after the one before it settled.
+The writer refuses any append the table forbids, `teamd`'s own included.
+A step's retry is a new attempt under a new key, after a wait, up to the bound its handler's row names.
+An attempt whose effect may have happened is settled by its check first, so a retry never doubles it.
+
+**Waits.**
+A wait is recorded state: `action-waiting` names what it waits on, a condition of the read model or an outside reading through a port, when it is next checked and its deadline, and `action-waited` says whether it was met or timed out.
+The runtime arms one timer, for the earliest next check of every open wait, from the read model.
+A restart arms it again from the ledger, and a next check already past is due at once.
+An outside reading that changes what the action waits on is appended as its event (`ci`, `merged`) before anything acts on it.
+A check that finds nothing new appends nothing, and the next check is computed from the wait's period.
+
+**Effects outlive the request.**
+A verb appends what it was asked (a word, a request) and answers.
+The action it makes due runs in the engine's runtime, never in the connection, so a caller that hangs up changes nothing.
+A caller that wants to follow an action reads its lines.
+
+**Effect kinds and the reconciler.**
+An effect kind is a variant of `team-model`'s closed `EffectKind`, which step 5a builds, and `team-core`'s `CHECKS` is an exhaustive `match` from each kind to its check, so a kind with no check does not compile.
+A check is one of three:
+
+- `Verify`, a read through a port that says whether the effect happened, as for a push, a merge, a launch or a stack.
+- `Resend`, for an effect whose repeat is harmless, as a notice to a session is.
+- `Ask`, for an effect no port can verify, as a post in a door: it opens an attention item saying the effect was interrupted and may have happened, and holds the action until the item is answered.
+
+One function of `team-core`, `effects::run`, owns the order claim, act, settle for every effect, and answers "acted but not settled" in one way: the claim stands and the reconciler settles it.
+The writer checks a claim under its one lock and refuses one over a standing claim, so the reconciler settles an interrupted claim first, and a resend is then the next attempt.
+The reconciler runs at a start and when `teamd` serves a lease take.
+For each open action it settles a standing claim by its kind's check, arms a recorded wait again, and hands an action that is between steps to its handler for the next one.
+
+**Who acts.**
+A handler's row names its mode, `act` or `propose`.
+Three handlers propose, since their mistakes cannot be undone: the merge, the close's deletion of branches and worktrees, and a launch's admission.
+Every other handler acts from its first day, held by its tests on the fakes and undone by reverting its PR (T767 Q1).
+A proposing handler's first step is a wait on an attention item that names the action, its target and its steps.
+The coordinator confirms it or refuses it with a reason, and once it is confirmed the engine runs the whole action.
+The bash the handler replaces stays in the tree, run by nobody but as the way back, until 20 proposals in a row were confirmed unchanged and their actions ended `done`.
+A refusal, or an action that ended `failed` for a fault of the engine's, starts the count again.
+The count is derived from the ledger, and at 20 the engine opens an attention item.
+A second PR then changes the handler's row to `act` and deletes the bash, so no handler changes its own mode.
+
+**Tests.**
+A handler's decisions are pure functions of a read model and a time, tested from event fixtures.
+The runtime is tested against the ports' fakes with a clock the test moves: a scenario appends lines, runs the dispatch until nothing is due, moves the clock, runs it again, and asserts the ledger's lines and each port's calls.
+Every effect step is also tested stopped at each of three points (after the claim, after the act, before the settle) and restarted through replay and the reconciler, which must end with the effect done exactly once or with an attention item.
 
 ## The engine and its processes
 
@@ -625,7 +691,7 @@ There is one append path during the port: from step 2 bash's `ledger_append` cal
 The jq lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b.
 
 Each step deletes the bash it replaces in the same step, so no part has two paths for good.
-An engine handler starts by proposing its action to the coordinator, and acts alone once a week of its record is clean.
+Three engine handlers propose before they act ([The engine's handlers](#the-engines-handlers)); the rest act from the day they land.
 No new feature goes into a bash file the next step replaces.
 The retro judges each step by the measures taken before step 1 (H1 rules).
 
@@ -1100,6 +1166,7 @@ The effect kinds, which step 2 added, and the item and word kinds, which step 4 
 | Kinds | For | Step |
 | - | - | - |
 | `effect-claimed`, `effect-settled` | Every outside effect, by its effect key (kind, target, idempotency key); the kinds are in the contract from step 2 | 3 (the reconciler), 5c (each action) |
+| `action-started`, `action-waiting`, `action-waited`, `action-ended` | An action's progress, read from the ledger alone | 5c |
 | A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5c |
 | An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5b (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
@@ -1323,6 +1390,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
+| T767 Q1 | Only the handlers whose mistakes cannot be undone propose before they act (the merge, the close's deletion of branches and worktrees, a launch's admission), until a count of clean runs; the rest act from the day they land | H1 rules' 'acts alone after a clean week' | [The engine's handlers](#the-engines-handlers) |
 | T767 Q2 | A research task names where each rule of the shell-reading guards lives after step 8 (the kernel, a removed capability, a typed verb `teamd` checks or a broker on structured input), with T657's injection corpus as its test data; its verbs are 5c's and 5d's to build | - | [The order of work](#the-order-of-work) |
 | T767 Q4 | A ticket's identity includes its text: each ticket file is hashed at the plan's approval, and the engine opens an attention item for a done ticket whose file changed, never undoing it by itself | - | [The order of work](#the-order-of-work) |
 | T767 Q5 | The engine launches one ticket's builder at most three times, then the coordinator's `recover-worker` judgment takes it | - | [The order of work](#the-order-of-work) |
@@ -1333,5 +1401,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T767 Q26 | The team's session id is built with the launch | - | [The order of work](#the-order-of-work) |
 | T767 Q27 | The launch's rendered config and the search reminder hook join the Harness trait, its fake and its suite, at step 5c, before a second harness | - | [The order of work](#the-order-of-work) |
 | T767 Q29 | A client's answered error is a type of its own, and the schema lists the reason ids as an enum | - | [The order of work](#the-order-of-work) |
+| T768 handlers | The engine's handlers are level-triggered rules over the read model, and an action is an ordered list of effects and recorded waits under one id | - | [ADR 0023](adr/0023-the-engines-handlers-are-level-triggered-rules.md) |
 
 <!-- /data: decisions -->
