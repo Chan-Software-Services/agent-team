@@ -32,7 +32,7 @@ setup() {
   units=$HOME/.config/systemd/user agents=$HOME/Library/LaunchAgents
   log=$HOME/.local/state/agent-team/heartbeat.log
   failures=$HOME/.local/state/agent-team/heartbeat-failures.log
-  inbox_discord alerts
+  inbox_discord
   inbox_guild_kept
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.
   github_heartbeat_stub
@@ -831,8 +831,7 @@ provider = "git"
 slots = ["slots/home/1"]
 TOML
   scan_values_empty
-  # The task's thread opens through the door on the stub Discord; the heartbeat's alerts go to the
-  # fake Discord.
+  # The task's thread opens through the door on the stub Discord.
   discord_stub 1563000000000000001
   stub_script curl <<'SH'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"

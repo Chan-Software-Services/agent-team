@@ -6,9 +6,9 @@
 # heartbeat suite's setup: home-pc holds the lease on a bare origin, the stub claude lists the
 # coordinator and the assistant, a usage read of the model windows was just taken
 # (usage_read_now), so the quota step starts no Claude Code and logs nothing, the service managers
-# are fakes, GitHub is tests/helpers/github-api.bash's heartbeat stub (an idle hour), and Discord
-# is the inbox helper's fake, which keeps each alert's body. There is no stack.json: the step has
-# no setting.
+# are fakes, GitHub is tests/helpers/github-api.bash's heartbeat stub (an idle hour), and
+# the scripts' own reads of Discord are the inbox helper's fake. There is no stack.json: the step
+# has no setting.
 
 load helpers/common
 load helpers/inbox
@@ -29,7 +29,7 @@ setup() {
   stub_reply uname Linux
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
-  inbox_discord alerts
+  inbox_discord
   TMP_ROOT=$TEAM_SYSTEM_ROOT/tmp
   VAR_ROOT=$TEAM_SYSTEM_ROOT/var/tmp
   mkdir -p "$TMP_ROOT" "$VAR_ROOT"
@@ -124,9 +124,9 @@ removed $VAR_ROOT/git-template-4 (0 MB, untouched 2 h; no-mistakes)"
   assert_equal "$(sed -n 3p <<<"$lines")" "kept for the digest: /tmp is 52% full"
   assert_equal "$(wc -l <<<"$lines")" 3
   [[ ! -e $TMP_ROOT/nm-cli-home-123 && ! -e $VAR_ROOT/git-template-4 ]]
-  # The notice is kept for the posted digest by teamd, and no alert reached Discord.
+  # The notice is kept for the posted digest by teamd, and nothing is posted.
   [[ $("$REPO_ROOT/bin/team" notice list --json | jq -r '.notices[] | select(.source == "tmp") | .text') == "/tmp on home-pc is 52% full "* ]]
-  [[ ! -s $STUB_FIXTURES/inbox/alerts && ! -e ${DISCORD_STUB_DIR:-/nonexistent}/calls.jsonl ]]
+  assert_equal "$(post_claims)" ""
   jq -e '(.steps | has("tmp") | not) and .last_run.ended == "ok"' "$state/health.json"
 }
 

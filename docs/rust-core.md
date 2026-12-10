@@ -868,7 +868,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | Path | Crate | Seam | Step | Note |
 | - | - | - | - | - |
 | `bin/lib/advisory-checks` | `team-model` | `vcs` | 5 | Config: the checks no merge waits on |
-| `bin/lib/alert-scan.sh` | `team-guard` | `none` | 5 | A fixed line in place of a text the scan does not pass; nothing sources it since `teamd` scans its own notices (step 4) |
 | `bin/lib/architecture` | `team-core` | `vcs` | 5 | The architecture review's status, digest and render |
 | `bin/lib/architecture.jq` | `team-model` | `none` | 5 | The architecture review's due rule and numbers |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
@@ -1068,7 +1067,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `sessions.jsonl` | the team home | `team-core` | `harness` | 5, 6 | Becomes ledger events of the session machine, written by the engine with the launch at step 5, and for `claude-coordinator` at step 5 and `claude-assistant` at step 6 |
 | `drills.jsonl` | the team home | `team-model` | `none` | 7 | Becomes ledger events |
 | `waiting.md` | the team home | `team-core` | `api` | 4 | A projection: the inbox, which `teamd` writes; `waiting.json` is gone, a left one adopted once by `team inbox --adopt` |
-| `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | 4 | Retire into requests |
+| `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | 4, 5 | Their asks and owes are requests from step 4; their `next` and `watch` retire with step 5's attention items |
 | `tasks/queued/` | the team home | `team-core` | `none` | 4 | Becomes proposals |
 | `machine/secrets.json` | the team home | `team-platform` | `platform` | 8 | Config: `SecretStore`'s manifest |
 | `machine/claude/` | the team home | `team-cli` | `harness` | 8 | Config: `team-config` |

@@ -3,9 +3,9 @@
 # under the sandbox's TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp. Each
 # test asserts on what is left on disk and on what the run printed; an entry is aged with touch
 # -d, and a live one is held by a real background sleep, stopped by its pid. The /tmp root's file
-# system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another, and Discord
-# is the inbox helper's fake, which keeps each alert's body, so a test shows the warning is never
-# posted. The warning is the tmp notice the test's teamd keeps, read through team notice list.
+# system is the reading TEAM_TMP_DF names, 10% of 16 GiB unless a test writes another. The warning
+# is the tmp notice the test's teamd keeps, read through team notice list, and teamd claims every
+# post in the ledger before it makes it, so a test shows by that the warning is never posted.
 
 load helpers/common
 load helpers/inbox
@@ -25,7 +25,7 @@ setup() {
   STATE=$HOME/.local/state/agent-team
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
   reading 10
-  inbox_discord alerts
+  inbox_discord
 }
 
 # reading <percent> [<type>] [<options>]: the /tmp root's file system, as TEAM_TMP_DF gives it in
@@ -35,13 +35,6 @@ reading() {
   local size=17179869184
   printf '%s %s %s %s\n' "${2:-tmpfs}" "$size" "$(((size * $1 + 99) / 100))" "${3:-rw,nosuid,nodev,size=16777216k,usrquota}" \
     >"$TEAM_TMP_DF"
-}
-
-# The texts of the alerts the fake Discord was sent, one per line, in order.
-alerts_posted() {
-  local id
-  [[ -f $STUB_FIXTURES/inbox/alerts ]] || return 0
-  while read -r id; do jq -r .content "$STUB_FIXTURES/inbox/$id.json"; done <"$STUB_FIXTURES/inbox/alerts"
 }
 
 # The tmp notice teamd keeps, as team notice list --json shows it, or null.
@@ -799,7 +792,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
   assert_equal "$(tmp_notice)" null
 }
 
@@ -819,7 +812,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
   assert_equal "$(stub_calls curl)" ""
 }
 
@@ -856,7 +849,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   reading 55
   run_bin -0 team-janitor tmp
   assert_equal "$output" "kept for the digest: /tmp is 55% full"
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
 }
 
 @test "a warning posted before the move to the digest, left in notices.json, is moved once, never reminded, and takes each run's text" {
@@ -872,7 +865,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   run_bin -0 --separate-stderr team-janitor tmp
   assert_equal "$output" ""
   assert_equal "$stderr" ""
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
   assert_equal "$(jq -c '{id, state, reminded}' <<<"$(tmp_notice)")" '{"id":"notice/tmp","state":"posted","reminded":null}'
   [[ $(jq -r .text <<<"$(tmp_notice)") == "/tmp on home-pc is 61% full "* ]]
   [[ -e $STATE/notices.json.moved ]]
@@ -905,14 +898,14 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_equal "$(tmp_notice)" null
   run_bin -0 team-janitor tmp status --json
   assert_equal "$(jq -c '[.type, .judged]' <<<"$output")" '["tmpfs",false]'
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
 }
 
 @test "team-janitor tmp --dry-run writes no notice" {
   reading 60
   run_bin -0 team-janitor tmp --dry-run
   assert_equal "$output" ""
-  assert_equal "$(alerts_posted)" ""
+  assert_equal "$(post_claims)" ""
   assert_equal "$(tmp_notice)" null
 }
 

@@ -4,15 +4,15 @@
 # registered project's real data. teamd's post and ask verbs (team post, team ask), team-review-comment,
 # team-review-check and team-review-status (the caller's summary or description), teamd's inbox post
 # (team inbox --post, surface team-inbox) and teamd's conversation open (team conversation open,
-# team-assistant thread's among them) refuse
-# a text that does not pass; team-timers and team-uptime never drop an alert, and post a fixed line
-# in its place (bin/lib/alert-scan.sh). bin/hooks/reply-scan runs the same checks
+# team-assistant thread's among them) refuse a text that does not pass; teamd's notices (the
+# heartbeat's alerts and the production checks' posts, surface team-timers) are never dropped, and
+# teamd posts a fixed line in place of one. bin/hooks/reply-scan runs the same checks
 # (bin/lib/content-scan.sh) on the Discord plugin's reply and edit_message.
 #
 # Usage: content-scan --what <surface> [--task T<n>] [--file <path>]...
 #   --what <surface>  the surface the text leaves through, the denied event's what: team-post,
 #                     team-ask, team-review-comment, team-review-check, team-review-status,
-#                     team-inbox, team-thread, team-assistant, team-timers or team-uptime
+#                     team-inbox, team-thread, team-assistant or team-timers
 #   --task T<n>       the task the post is on, for the denied event; without it the session's
 #                     AGENT_TEAM_TASK
 #   --file <path>     a file whose bytes are the text, repeatable, the files scanned as one text in
@@ -100,8 +100,8 @@ while (($#)); do
   esac
 done
 case $what in
-  team-post | team-ask | team-review-comment | team-review-check | team-review-status | team-inbox | team-thread | team-assistant | team-timers | team-uptime) ;;
-  *) usage_error "--what names the surface, one of team-post, team-ask, team-review-comment, team-review-check, team-review-status, team-inbox, team-thread, team-assistant, team-timers and team-uptime, not ${what:-nothing}" ;;
+  team-post | team-ask | team-review-comment | team-review-check | team-review-status | team-inbox | team-thread | team-assistant | team-timers) ;;
+  *) usage_error "--what names the surface, one of team-post, team-ask, team-review-comment, team-review-check, team-review-status, team-inbox, team-thread, team-assistant and team-timers, not ${what:-nothing}" ;;
 esac
 content_denial "$what" "$task"
 

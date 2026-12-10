@@ -28,7 +28,7 @@ setup() {
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
   github=$state/github
-  inbox_discord alerts
+  inbox_discord
   # The alerts teamd posts go through the test's door to the stub Discord.
   discord_stub
   # GitHub's answers: its rate_limit reading of the planned budgets, and nothing else.

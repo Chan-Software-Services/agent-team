@@ -24,7 +24,7 @@ setup() {
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
   record=$state/health.json
-  inbox_discord alerts
+  inbox_discord
   # The alerts teamd posts go through the test's door to the stub Discord.
   discord_stub
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.

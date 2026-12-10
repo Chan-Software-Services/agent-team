@@ -28,7 +28,7 @@ setup() {
   stub_reply uname Linux
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
-  inbox_discord alerts
+  inbox_discord
   TMP_ROOT=$TEAM_SYSTEM_ROOT/tmp
   mkdir -p "$TMP_ROOT"
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
