@@ -213,6 +213,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/crate-rules.bats`: runs `tests/crate-rules` on the `cargo metadata` fixtures, a clean workspace and one breaking each rule, and on a failing `cargo`, a missing file and a malformed command line.
   - `tests/door-discord.bats`: the sandbox's door: `discord_stub` and `tests/helpers/door-for-tests` start it, it connects with its token, calls Discord for nothing, and ends once idle.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
+  - `tests/fake-service-managers.bats`: the sandbox's `launchctl` stand-in: a loaded `teamd` job's main process runs the plist's program until `bootout` or the idle exit, and another job runs none.
   - `tests/fixtures/crate-rules/`: `cargo metadata` fixtures for `tests/crate-rules.bats`, a clean workspace and one breaking each rule.
   - `tests/fixtures/fold/`: `ledger.jsonl`, a synthetic ledger of fixture ids reaching every lifecycle effect, cause and legacy branch, which `tests/fold-check.bats` folds both ways.
   - `tests/fixtures/fold/teamd-rewriting-replay-check`: a stand-in for teamd in `tests/fold-check.bats` that rewrites `teamd ledger replay-check`'s answer and passes every other call through.

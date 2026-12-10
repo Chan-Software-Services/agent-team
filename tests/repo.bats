@@ -4429,6 +4429,28 @@ $forms:69: ps -U \$me --sort=pid -A -o pid=,args=: not bound by its owner (-u or
   assert_equal "$found" ""
 }
 
+# Each line of bin/ and tests/ under <root> that waits by a read with a time limit on a process
+# substitution opened for reading and writing, as <file>:<line>:<text>: timed_read_waits <root>
+timed_read_waits() {
+  (cd "$1" && grep -rnE --exclude-dir=vendor --exclude-dir=node_modules \
+    '(^|[^[:alnum:]_])read[[:space:]]+([^;|&]*[[:space:]])?-[[:alpha:]]*t[^;|&]*<>[[:space:]]*<\(' bin tests) || (($? == 1))
+}
+
+# macOS refuses to open a process substitution for writing, so such a read fails at once there and
+# the loop around it spins: a script or a test waits with sleep, a test's stub by PAUSE_SLEEP's.
+@test "no script or test waits by a timed read on a process substitution, which fails at once on macOS" {
+  assert_equal "$(timed_read_waits "$REPO_ROOT")" ""
+  # Each spelling of the wait is named, and a timed read of anything else is not. The planted
+  # lines are put together here, so that none of them is a line of this file.
+  local root=$BATS_TEST_TMPDIR/planted substitution='<> <(:)'
+  mkdir -p "$root/bin" "$root/tests"
+  printf '%s\n' "read -r -t 0.1 $substitution || true" "  while ! read -rt \"\$seconds\" ${substitution/ /}; do :; done" \
+    'read -r -t 1 line <"$fifo"' "exec 3$substitution" >"$root/bin/team-waits"
+  echo "  IFS= read -t 5 -r _ $substitution" >"$root/tests/waits.bats"
+  run -0 timed_read_waits "$root"
+  assert_equal "$(cut -d: -f1,2 <<<"$output" | LC_ALL=C sort)" $'bin/team-waits:1\nbin/team-waits:2\ntests/waits.bats:1'
+}
+
 # The clock seams a script of bin/ reads, an instant's TEAM_<name>_NOW or a day's TEAM_<name>_TODAY,
 # one per line, each once: clock_seams <directory>
 clock_seams() {
