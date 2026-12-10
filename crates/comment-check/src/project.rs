@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{ErrorKind, Write};
@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::baseline::{BASELINE_FILE, Baseline, Counts};
+use crate::baseline::{BASELINE_FILE, Base, Baseline, Counts};
 use crate::config::Config;
 use crate::error::Error;
 use crate::language::Language;
@@ -52,6 +52,68 @@ impl Project {
         } else {
             Ok(Baseline::default())
         }
+    }
+
+    pub(crate) fn base(&self, rev: &str) -> Result<Option<Base>, Error> {
+        let named = format!("{rev}^{{commit}}");
+        let resolved = git(
+            &self.root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &named,
+            ],
+        )
+        .map_err(|_| {
+            Error::new(format!(
+                "cannot resolve the base `{rev}`; fetch it (in CI, check out with fetch-depth: 0)"
+            ))
+        })?;
+        let commit = text(resolved)?;
+        let commit = commit.trim_end();
+        let held: BTreeSet<String> = nul_separated(&git(
+            &self.root,
+            &["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit],
+        )?)
+        .map(lossy)
+        .collect();
+        if !held.contains(BASELINE_FILE) {
+            return Ok(None);
+        }
+        let committed = text(git(
+            &self.root,
+            &["show", &format!("{commit}:{BASELINE_FILE}")],
+        )?)?;
+        Ok(Some(Base {
+            rev: rev.to_owned(),
+            baseline: Baseline::parse(&committed)
+                .map_err(|why| Error::new(format!("at {rev}, {why}")))?,
+            held,
+            renamed_from: self.renamed_since(commit)?,
+        }))
+    }
+
+    fn renamed_since(&self, commit: &str) -> Result<BTreeMap<String, String>, Error> {
+        let listed = git(
+            &self.root,
+            &[
+                "diff",
+                "-M",
+                "--name-status",
+                "--diff-filter=R",
+                "-z",
+                commit,
+                "--",
+            ],
+        )?;
+        let fields: Vec<&[u8]> = nul_separated(&listed).collect();
+        let (renames, _) = fields.as_chunks::<3>();
+        Ok(renames
+            .iter()
+            .map(|[_status, old, new]| (lossy(new), lossy(old)))
+            .collect())
     }
 
     pub(crate) fn has_baseline(&self) -> bool {
@@ -140,9 +202,7 @@ impl Project {
                 "--exclude-standard",
             ],
         )?;
-        Ok(listed
-            .split(|byte| *byte == 0)
-            .filter(|path| !path.is_empty())
+        Ok(nul_separated(&listed)
             .map(|path| OsString::from_vec(path.to_vec()))
             .collect())
     }
@@ -178,6 +238,16 @@ fn git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, Error> {
         )));
     }
     Ok(output.stdout)
+}
+
+fn nul_separated(listed: &[u8]) -> impl Iterator<Item = &[u8]> {
+    listed
+        .split(|byte| *byte == 0)
+        .filter(|field| !field.is_empty())
+}
+
+fn lossy(path: &[u8]) -> String {
+    String::from_utf8_lossy(path).into_owned()
 }
 
 fn text(bytes: Vec<u8>) -> Result<String, Error> {

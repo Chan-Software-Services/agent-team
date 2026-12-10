@@ -20,10 +20,27 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     #[command(about = "Fail when a file's comment lines differ from its baseline")]
-    Check,
+    Check {
+        #[arg(
+            long,
+            value_name = "REV",
+            help = "Also fail on an entry above the one in the baseline at this commit"
+        )]
+        base: Option<String>,
+    },
     #[command(about = "Lower the baseline to the current counts; it never raises one")]
     Baseline {
-        #[arg(long, help = "Write the first baseline, when there is none")]
+        #[arg(
+            long,
+            value_name = "REV",
+            help = "Allow each file its entry at this commit, a renamed file its old path's"
+        )]
+        base: Option<String>,
+        #[arg(
+            long,
+            conflicts_with = "base",
+            help = "Write the first baseline, when there is none"
+        )]
         init: bool,
     },
     #[command(about = "Print every counted comment with its place")]
@@ -47,9 +64,11 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
     let here = Path::new(".");
     let violations = match command {
-        Command::Check => comment_check::check(here)?,
-        Command::Baseline { init: false } => comment_check::lower_baseline(here)?,
-        Command::Baseline { init: true } => comment_check::first_baseline(here)?,
+        Command::Check { base } => comment_check::check(here, base.as_deref())?,
+        Command::Baseline { init: true, .. } => comment_check::first_baseline(here)?,
+        Command::Baseline { base, init: false } => {
+            comment_check::lower_baseline(here, base.as_deref())?
+        }
         Command::List { paths, json } => return print(&comment_check::list(here, &paths)?, json),
     };
     Ok(report(std::io::stdout().lock(), &violations))

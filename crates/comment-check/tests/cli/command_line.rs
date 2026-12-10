@@ -17,7 +17,12 @@ fn version_names_the_tool_and_its_version() {
 fn a_command_line_that_cannot_be_parsed_is_a_usage_error() {
     let directory = tempfile::tempdir().expect("tempdir");
 
-    for arguments in [&[][..], &["unknown"], &["check", "--unknown"]] {
+    for arguments in [
+        &[][..],
+        &["unknown"],
+        &["check", "--unknown"],
+        &["baseline", "--init", "--base", "HEAD"],
+    ] {
         let run = checker(directory.path(), arguments);
 
         assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{run:?}");

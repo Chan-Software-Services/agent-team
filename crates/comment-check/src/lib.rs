@@ -16,21 +16,31 @@ pub use baseline::Violation;
 pub use error::Error;
 pub use listing::Listing;
 
-use baseline::Baseline;
+use baseline::{Base, Baseline};
 use listing::ListedFile;
 use project::Project;
 
-pub fn check(directory: &Path) -> Result<Vec<Violation>, Error> {
+pub fn check(directory: &Path, base: Option<&str>) -> Result<Vec<Violation>, Error> {
     let project = Project::discover(directory)?;
     let baseline = project.baseline()?;
-    Ok(baseline::compare(&project.counts()?, &baseline))
+    let base = base_at(&project, base)?;
+    Ok(baseline::compare(
+        &project.counts()?,
+        &baseline,
+        base.as_ref(),
+    ))
 }
 
-pub fn lower_baseline(directory: &Path) -> Result<Vec<Violation>, Error> {
+pub fn lower_baseline(directory: &Path, base: Option<&str>) -> Result<Vec<Violation>, Error> {
     let project = Project::discover(directory)?;
     let baseline = project.baseline()?;
+    let base = base_at(&project, base)?;
     let counts = project.counts()?;
-    let refusals: Vec<Violation> = baseline::compare(&counts, &baseline)
+    let allowed = match base {
+        Some(base) => base.bounds(counts.keys()),
+        None => baseline,
+    };
+    let refusals: Vec<Violation> = baseline::compare(&counts, &allowed, None)
         .into_iter()
         .filter(Violation::forbids_lowering)
         .collect();
@@ -76,6 +86,10 @@ pub fn list(directory: &Path, paths: &[String]) -> Result<Listing, Error> {
         }
     }
     Ok(listing)
+}
+
+fn base_at(project: &Project, rev: Option<&str>) -> Result<Option<Base>, Error> {
+    Ok(rev.map(|rev| project.base(rev)).transpose()?.flatten())
 }
 
 fn is_within(path: &str, above: &str) -> bool {

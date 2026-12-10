@@ -54,6 +54,41 @@ impl Baseline {
     }
 }
 
+pub(crate) struct Base {
+    pub(crate) rev: String,
+    pub(crate) baseline: Baseline,
+    pub(crate) held: BTreeSet<String>,
+    pub(crate) renamed_from: BTreeMap<String, String>,
+}
+
+impl Base {
+    pub(crate) fn bounds<'a>(&self, paths: impl Iterator<Item = &'a String>) -> Baseline {
+        Baseline {
+            files: paths
+                .filter_map(|path| Some((path.clone(), self.bound(path)?)))
+                .collect(),
+        }
+    }
+
+    fn bound(&self, path: &str) -> Option<usize> {
+        let before = match self.renamed_from.get(path) {
+            Some(old) => old.as_str(),
+            None => self.held.get(path)?.as_str(),
+        };
+        Some(self.baseline.allowed(before))
+    }
+
+    fn raised(&self, path: &str, entry: usize) -> Option<Violation> {
+        let bound = self.bound(path);
+        (entry > bound.unwrap_or(0)).then(|| Violation::Raised {
+            path: path.to_owned(),
+            entry,
+            rev: self.rev.clone(),
+            bound,
+        })
+    }
+}
+
 pub enum Violation {
     Above {
         path: String,
@@ -68,6 +103,12 @@ pub enum Violation {
     NotChecked {
         path: String,
     },
+    Raised {
+        path: String,
+        entry: usize,
+        rev: String,
+        bound: Option<usize>,
+    },
     Unreadable {
         path: String,
         why: String,
@@ -78,7 +119,10 @@ pub enum Violation {
 impl Violation {
     pub(crate) fn forbids_lowering(&self) -> bool {
         match self {
-            Self::Above { .. } | Self::Unreadable { .. } | Self::BaselineExists => true,
+            Self::Above { .. }
+            | Self::Raised { .. }
+            | Self::Unreadable { .. }
+            | Self::BaselineExists => true,
             Self::Below { .. } | Self::NotChecked { .. } => false,
         }
     }
@@ -107,6 +151,22 @@ impl fmt::Display for Violation {
                 formatter,
                 "{BASELINE_FILE}: {path} is not checked (moved, deleted or excluded); lower it with comment-check baseline"
             ),
+            Self::Raised {
+                path,
+                entry,
+                rev,
+                bound,
+            } => {
+                write!(
+                    formatter,
+                    "{BASELINE_FILE}: {path} allows {entry} where {rev} "
+                )?;
+                match bound {
+                    Some(bound) => write!(formatter, "allowed {bound}")?,
+                    None => formatter.write_str("held no such file")?,
+                }
+                formatter.write_str("; the baseline only goes down")
+            }
             Self::Unreadable { path, why } => write!(formatter, "{path}: cannot read it: {why}"),
             Self::BaselineExists => write!(
                 formatter,
@@ -116,36 +176,48 @@ impl fmt::Display for Violation {
     }
 }
 
-pub(crate) fn compare(counts: &Counts, baseline: &Baseline) -> Vec<Violation> {
+pub(crate) fn compare(counts: &Counts, baseline: &Baseline, base: Option<&Base>) -> Vec<Violation> {
     let paths: BTreeSet<&String> = counts.keys().chain(baseline.files.keys()).collect();
     paths
         .into_iter()
-        .filter_map(|path| {
+        .flat_map(|path| {
             let allowed = baseline.allowed(path);
-            let path = path.clone();
-            let lines = match counts.get(&path) {
-                None => return Some(Violation::NotChecked { path }),
-                Some(Err(why)) => {
-                    let why = why.clone();
-                    return Some(Violation::Unreadable { path, why });
-                }
-                Some(Ok(lines)) => *lines,
-            };
-            match lines.cmp(&allowed) {
-                Ordering::Greater => Some(Violation::Above {
-                    path,
-                    lines,
-                    allowed,
-                }),
-                Ordering::Less => Some(Violation::Below {
-                    path,
-                    lines,
-                    allowed,
-                }),
-                Ordering::Equal => None,
-            }
+            [
+                differing(path, counts.get(path), allowed),
+                base.and_then(|base| base.raised(path, allowed)),
+            ]
         })
+        .flatten()
         .collect()
+}
+
+fn differing(
+    path: &str,
+    count: Option<&Result<usize, String>>,
+    allowed: usize,
+) -> Option<Violation> {
+    let path = path.to_owned();
+    let lines = match count {
+        None => return Some(Violation::NotChecked { path }),
+        Some(Err(why)) => {
+            let why = why.clone();
+            return Some(Violation::Unreadable { path, why });
+        }
+        Some(Ok(lines)) => *lines,
+    };
+    match lines.cmp(&allowed) {
+        Ordering::Greater => Some(Violation::Above {
+            path,
+            lines,
+            allowed,
+        }),
+        Ordering::Less => Some(Violation::Below {
+            path,
+            lines,
+            allowed,
+        }),
+        Ordering::Equal => None,
+    }
 }
 
 #[cfg(test)]
@@ -172,7 +244,7 @@ mod tests {
             ("zero", 0),
         ]);
 
-        let found: Vec<(String, bool)> = compare(&counts, &baseline)
+        let found: Vec<(String, bool)> = compare(&counts, &baseline, None)
             .iter()
             .map(|violation| (violation.to_string(), violation.forbids_lowering()))
             .collect();

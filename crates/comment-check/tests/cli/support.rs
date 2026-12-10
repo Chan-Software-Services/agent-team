@@ -122,3 +122,11 @@ fn copy_tree(from: &Path, to: &Path) {
         }
     }
 }
+
+pub fn assert_cannot_run(run: &Run, why: &str) {
+    assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{run:?}");
+    assert!(
+        run.stderr.starts_with("comment-check: ") && run.stderr.contains(why),
+        "stderr does not say {why:?}: {run:?}"
+    );
+}

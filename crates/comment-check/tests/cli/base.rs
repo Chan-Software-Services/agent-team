@@ -1,0 +1,159 @@
+use crate::support::{Repository, assert_cannot_run, broken, passed};
+
+const BASELINE: &str = "comment-check-baseline.json";
+
+const THREE_LINES: &str = "// First.\n// Second.\n// New.\nfn run() {}\n";
+
+fn repository_with_a_base() -> Repository {
+    let repository = Repository::from_fixture("baseline");
+    repository.git(&["tag", "base"]);
+    repository
+}
+
+fn baseline_of(entries: &[(&str, usize)]) -> String {
+    let entries: Vec<String> = entries
+        .iter()
+        .map(|(path, lines)| format!("    \"{path}\": {lines}"))
+        .collect();
+    format!("{{\n  \"files\": {{\n{}\n  }}\n}}\n", entries.join(",\n"))
+}
+
+#[test]
+fn an_entry_raised_over_the_base_fails_though_it_matches_the_count() {
+    let repository = repository_with_a_base();
+    repository.write("src/lib.rs", THREE_LINES);
+    repository.write("src/clean.rs", "fn clean() {} // New.\n");
+    repository.write(
+        BASELINE,
+        &baseline_of(&[("src/clean.rs", 1), ("src/lib.rs", 3), ("src/other.rs", 1)]),
+    );
+    repository.commit();
+
+    assert_eq!(repository.run(&["check"]), passed());
+    assert_eq!(
+        repository.run(&["check", "--base", "base"]),
+        broken(&[
+            "comment-check-baseline.json: src/clean.rs allows 1 where base allowed 0; the baseline only goes down",
+            "comment-check-baseline.json: src/lib.rs allows 3 where base allowed 2; the baseline only goes down",
+        ])
+    );
+}
+
+#[test]
+fn an_entry_added_for_a_file_the_base_did_not_hold_fails() {
+    let repository = repository_with_a_base();
+    repository.write("src/new.rs", "fn new() {} // New.\n");
+    repository.write(
+        BASELINE,
+        &baseline_of(&[("src/lib.rs", 2), ("src/new.rs", 1), ("src/other.rs", 1)]),
+    );
+    repository.commit();
+
+    assert_eq!(repository.run(&["check"]), passed());
+    assert_eq!(
+        repository.run(&["check", "--base", "base"]),
+        broken(&[
+            "comment-check-baseline.json: src/new.rs allows 1 where base held no such file; the baseline only goes down",
+        ])
+    );
+}
+
+#[test]
+fn a_base_without_a_baseline_bounds_nothing() {
+    let repository = Repository::from_fixture("baseline");
+    repository.git(&["rm", "--quiet", BASELINE]);
+    repository.commit();
+    repository.git(&["tag", "base"]);
+    repository.write(
+        BASELINE,
+        &baseline_of(&[("src/lib.rs", 2), ("src/other.rs", 1)]),
+    );
+    repository.commit();
+
+    assert_eq!(repository.run(&["check", "--base", "base"]), passed());
+
+    repository.write("src/lib.rs", THREE_LINES);
+    assert_eq!(
+        repository.run(&["baseline", "--base", "base"]),
+        broken(&[
+            "src/lib.rs: 3 comment lines, above the 2 the baseline allows; delete the new ones (/delete-comment src/lib.rs)",
+        ])
+    );
+}
+
+#[test]
+fn a_base_that_cannot_be_resolved_is_an_error_that_says_to_fetch_it() {
+    let repository = repository_with_a_base();
+    let committed = repository.read(BASELINE);
+
+    for command in ["check", "baseline"] {
+        let run = repository.run(&[command, "--base", "origin/nowhere"]);
+
+        assert_cannot_run(&run, "`origin/nowhere`");
+        assert_cannot_run(&run, "fetch-depth: 0");
+    }
+    assert_eq!(repository.read(BASELINE), committed);
+}
+
+#[test]
+fn a_baseline_the_base_holds_but_cannot_be_read_is_named_as_the_bases() {
+    let repository = Repository::from_fixture("baseline");
+    let committed = repository.read(BASELINE);
+    repository.write(BASELINE, "not json\n");
+    repository.commit();
+    repository.git(&["tag", "base"]);
+    repository.write(BASELINE, &committed);
+
+    let run = repository.run(&["check", "--base", "base"]);
+
+    assert_cannot_run(&run, "at base, comment-check-baseline.json: ");
+}
+
+#[test]
+fn a_renamed_file_takes_its_entry_with_it_only_against_the_base() {
+    let repository = repository_with_a_base();
+    repository.git(&["mv", "src/lib.rs", "src/moved.rs"]);
+    let committed = repository.read(BASELINE);
+
+    assert_eq!(
+        repository.run(&["baseline"]),
+        broken(&[
+            "src/moved.rs: 2 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/moved.rs)",
+        ])
+    );
+    assert_eq!(repository.read(BASELINE), committed);
+
+    assert_eq!(repository.run(&["baseline", "--base", "base"]), passed());
+    repository.commit();
+
+    assert_eq!(
+        repository.read(BASELINE),
+        baseline_of(&[("src/moved.rs", 2), ("src/other.rs", 1)])
+    );
+    assert_eq!(repository.run(&["check", "--base", "base"]), passed());
+}
+
+#[test]
+fn a_renamed_file_is_allowed_no_more_than_its_old_path_was() {
+    let repository = repository_with_a_base();
+    repository.git(&["mv", "src/lib.rs", "src/moved.rs"]);
+    repository.write("src/moved.rs", THREE_LINES);
+    repository.write(
+        BASELINE,
+        &baseline_of(&[("src/moved.rs", 3), ("src/other.rs", 1)]),
+    );
+    repository.commit();
+
+    assert_eq!(
+        repository.run(&["check", "--base", "base"]),
+        broken(&[
+            "comment-check-baseline.json: src/moved.rs allows 3 where base allowed 2; the baseline only goes down",
+        ])
+    );
+    assert_eq!(
+        repository.run(&["baseline", "--base", "base"]),
+        broken(&[
+            "src/moved.rs: 3 comment lines, above the 2 the baseline allows; delete the new ones (/delete-comment src/moved.rs)",
+        ])
+    );
+}
