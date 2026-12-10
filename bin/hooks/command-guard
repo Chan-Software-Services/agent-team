@@ -46,8 +46,8 @@
 # session's GitHub login), an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM (the ledger's test
 # seams), a team script
 # run with its environment emptied, a lease steal or a team lease take --accept-ledger, the
-# coordinator's commands (but the assistant's first --help or -h of each and its team inbox with
-# neither --post nor --adopt), the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
+# coordinator's commands (but the assistant's first --help or -h of each and its team inbox alone
+# or with --json, --lines or --item <n>), the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
 # team lease a help word before its --), the assistant's GitHub write by gh or gh-axi
 # (gh api with a writing method, a body, a field with no GET or HEAD, or a GraphQL call that is no
 # query it can read; any other group or subcommand that is no read, an unknown group among them),

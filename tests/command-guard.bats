@@ -1897,6 +1897,7 @@ COMMANDS
   AGENT_TEAM_ROLE=assistant guard -0 'git status && team-state T7'
 }
 
+INBOX_WAY="team inbox alone, or with --json, --lines or --item <n> and no other word, each written out in the call"
 @test "the assistant's --help of the coordinator's commands and team inbox's reads pass, and every other form is refused to it and every form to a worker" {
   local command role
   # shellcheck disable=SC2016,SC2088 # the command as an agent types it
@@ -1909,10 +1910,16 @@ COMMANDS
   done
   # Every act of them stays the coordinator's, and so does a --help past a script's first word or
   # past team's --.
-  refuses_as assistant "$COORDINATOR" "" 'team inbox --post' 'team inbox --adopt' 'team inbox --item 3 --post' \
-    'team inbox --post --assistant --head h.md --tail t.md' 'team ask T1 q --file f' 'team ask T1 q -- --help' \
+  refuses_as assistant "$COORDINATOR" "" 'team ask T1 q --file f' 'team ask T1 q -- --help' \
     'team answer T1 a 123' 'team answer --item 3 123' 'team-run-approved T1 a' 'team-run-approved' 'team-thread T1 agent-team title' \
-    'team inbox --item 3; team inbox --post' "bash -c 'team ask T1 q --file f'" 'team-run-approved T1 --help'
+    "bash -c 'team ask T1 q --file f'" 'team-run-approved T1 --help'
+  # team inbox passes in its plain forms alone, each other spelling refused unread, naming them.
+  # shellcheck disable=SC2016 # the command as an agent types it
+  refuses_as assistant "$COORDINATOR" "$INBOX_WAY" 'team inbox --post' 'team inbox --adopt' 'team inbox --item 3 --post' \
+    'team inbox --post --assistant --head h.md --tail t.md' 'team inbox --item 3; team inbox --post' \
+    'X=--post; team inbox $X' 'team inbox "$(cat f)"' 'team inbox `cat f`' 'team inbox {--post,}' 'set -- --post; team inbox "$@"' \
+    'team inbox --item $N' 'team inbox --item' 'team inbox --item 3x' 'team inbox --item=3' 'team inbox --json --lines' \
+    'echo --post | xargs team inbox' 'parallel team inbox ::: --post' 'echo --post | xargs team inbox --json'
   # A worker's and a gate agent's are refused in every form, as before.
   for role in builder planner reviewer ops; do
     refuses_as "$role" "$COORDINATOR" "" 'team inbox --help' 'team ask --help' 'team answer -h' 'team-run-approved --help' \

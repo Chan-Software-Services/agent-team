@@ -25,8 +25,9 @@ The classes:
   gh: gh or gh-axi.
   team_write: team-merge, team-land, team-catch-up, team-open or team-close.
   assistant_write: team-assistant or team-current.
-  post: team with post or ask as its first word, or with inbox as its first word and --post or
-    --adopt among its words.
+  post: team with post or ask as its first word, or with inbox as its first word in any spelling
+    but the plain reads (inbox_reads): no other word, --json, --lines, --item and a number, or
+    --help or -h, each written out, and not run by xargs or parallel, which may add words.
   answer: team with answer as its first word.
   wait: team-thread with wait as its first word.
   archive: team-thread with archive as its first word, or team with conversation and archive as its
@@ -49,11 +50,12 @@ knows as no wrapper (strace gh pr view 6).
 
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from command_text import call_commands, command_name, heads  # noqa: E402
+from command_text import call_commands, command_name, heads_behind  # noqa: E402
 
 # git's own options whose value is the next word.
 GIT_VALUED = frozenset("-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source".split())
@@ -71,6 +73,8 @@ NAMED = {
     "team-ci-wait": "ci_wait",
     "team-ci-run": "ci_wait",
 }
+# The commands that give what they run words the call does not show.
+WORD_ADDERS = frozenset(("xargs", "parallel"))
 CLASSES = ("push", "gh", "team_write", "assistant_write", "post", "answer", "wait", "archive", "ci_wait")
 
 
@@ -82,8 +86,19 @@ def _git_command(args):
     return args[k] if k < len(args) else None
 
 
-def class_of(words):
-    """The class of the command whose words, from its name on, these are, or None."""
+def inbox_reads(args, behind):
+    """Whether the words after team inbox are one of its plain reads, each word written out: none,
+    --json or --lines alone, or --item and a number; never behind xargs or parallel, which may add
+    words. behind holds the names of what it runs behind."""
+    return not WORD_ADDERS.intersection(behind) and (
+        args in ([], ["--json"], ["--lines"])
+        or (len(args) == 2 and args[0] == "--item" and re.fullmatch(r"[0-9]+", args[1]) is not None)
+    )
+
+
+def class_of(words, behind=()):
+    """The class of the command whose words, from its name on, these are, or None; behind holds
+    the names of what it runs behind."""
     if not words:
         return None
     name, args = command_name(words[0]), list(words[1:])
@@ -94,8 +109,8 @@ def class_of(words):
     if name == "team":
         if args[:1] in (["post"], ["ask"]):
             return "post"
-        if args[:1] == ["inbox"] and {"--post", "--adopt"} & set(args[1:]):
-            return "post"
+        if args[:1] == ["inbox"]:
+            return None if args[1:] in (["--help"], ["-h"]) or inbox_reads(args[1:], behind) else "post"
         if args[:1] == ["answer"]:
             return "answer"
         return "archive" if args[:2] == ["conversation", "archive"] else None
@@ -128,7 +143,7 @@ def _found(command, line=False):
     for walked in call_commands(command):
         if not walked.words or _looks_up(walked):
             continue
-        found.update(class_of(words) for words in heads(walked))
+        found.update(class_of(words, behind) for words, behind in heads_behind(walked))
         if _pushes_behind(walked.words):
             found.add("push")
         if command_name(walked.words[0]) == "eval" and not line:

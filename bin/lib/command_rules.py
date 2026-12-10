@@ -112,8 +112,10 @@ The rows, in order:
     for the assistant alone (AGENT_TEAM_ROLE assistant), the coordinator's read forms pass:
     team-run-approved or team-thread with a first word --help or -h, which the library answers
     before the script does anything, team ask, team answer or team inbox with a help word before
-    its --, which team answers itself, and team inbox with neither --post nor --adopt before its
-    --, which reads teamd's inbox alone.
+    its --, which team answers itself, and team inbox's plain reads of teamd's inbox
+    (fence_rules.inbox_reads): no other word, --json, --lines, or --item and a number, each
+    written out, and not run by xargs or parallel. Any other spelling of team inbox is refused
+    unread, its allowed way naming those (INBOX_WAY).
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
@@ -400,10 +402,11 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
     ASSIGNMENT, DIRECT, WORD, _segment_commands, call_commands, command_name, commands, from_wrappers, has_blank,
-    heads, leads, plain_words, read_command, short_cluster,
+    heads, heads_behind, leads, plain_words, read_command, short_cluster,
 )
 import broker_rules  # noqa: E402
 import delete_rules  # noqa: E402
+import fence_rules  # noqa: E402
 import kill_rules  # noqa: E402
 import outbound  # noqa: E402
 
@@ -418,8 +421,6 @@ INTERPRETERS = frozenset(("node", "deno", "bun", "npx", "source", "."))
 COORDINATOR = frozenset(("team-run-approved",))
 # The team launcher's (bin/team's) commands of the coordinator, by its first word.
 TEAM_COORDINATOR = frozenset(("ask", "answer", "inbox"))
-# The words of team inbox that act: the post in Discord and the adopt of a left waiting.json.
-INBOX_ACTS = frozenset(("--post", "--adopt"))
 # The launchers, the team scripts whose names do not begin team-.
 LAUNCHERS = frozenset(("claude-coordinator", "claude-assistant", "claude-assistant-read"))
 TASK_ID = re.compile(r"T[0-9]+")
@@ -755,22 +756,28 @@ def _team_help(args):
     return any(word in HELP or word.startswith("--help=") for word in _before_end(args))
 
 
-def _team_read(args):
-    """Whether the team launcher's words of one of the coordinator's commands are a read the
-    assistant may run: a help word before the --, or team inbox with no word that acts before it."""
-    return _team_help(args) or (args[0] == "inbox" and not INBOX_ACTS.intersection(_before_end(args)))
+COORDINATOR_REASON = (
+    "the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and"
+    " team-run-approved)"
+)
+INBOX_WAY = "team inbox alone, or with --json, --lines or --item <n> and no other word, each written out in the call"
 
 
 def _coordinator(command, context):
+    """A run of one of the coordinator's commands, but the assistant's reads of them; the
+    assistant's refused team inbox names the forms that pass."""
     reads = context is not None and context.role == "assistant"
-    for words in heads(command):
+    for words, behind in heads_behind(command):
         if not words:
             continue
         name, args = command_name(words[0]), list(words[1:])
         if name in COORDINATOR and not (reads and _coordinator_read(args)):
             return True
-        if name == "team" and args[:1] and args[0] in TEAM_COORDINATOR and not (reads and _team_read(args)):
-            return True
+        if name == "team" and args[:1] and args[0] in TEAM_COORDINATOR and not (reads and _team_help(args)):
+            if not reads or args[0] != "inbox":
+                return True
+            if not fence_rules.inbox_reads(args[1:], behind):
+                return COORDINATOR_REASON, INBOX_WAY
         if name == "team-thread" and _thread(args):
             return True
     return False
@@ -1892,7 +1899,7 @@ ROWS = (
     Row(
         "coordinator-commands",
         _coordinator,
-        "the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved)",
+        COORDINATOR_REASON,
     ),
     Row("assistant-acts", _assistant_act, None),
     Row("assistant-github-write", _github_write, None),
