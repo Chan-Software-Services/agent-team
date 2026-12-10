@@ -69,7 +69,8 @@
 #            fenced) has holding false, no problems and a null line (exit 0); on the holder, no
 #            record or one that cannot be read is "**Health**: unknown - <why>" (exit 1). The
 #            problems, in order (bin/lib/health.jq defines each rule and threshold once):
-#              heartbeat  the later of the last run's start and the lease record's write is over
+#              heartbeat  the later of the last run's start and the lease record's write (unless
+#                     that write is stamped more than a minute ahead of this clock) is over
 #                     15 minutes old ("a heartbeat run started <t> has not ended" while the
 #                     record's last run, one begun since the lease's taken_at, has no end, else
 #                     "the heartbeat last ran <t>"); alerting; sweep checkpoint-stale.
