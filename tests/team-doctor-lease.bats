@@ -79,6 +79,23 @@ EOF
   assert_equal "$(line_of lease)" "FAIL lease: the team home $TEAM_HOME has no git remote origin, where the lease lives; fix: fix what team lease names, then run team-doctor again"
 }
 
+@test "the lease line for a holder whose clock is ahead says by how much, never a negative age" {
+  only_checks 220-lease.sh
+  tools_at arch
+  make_machine laptop
+  "$REPO_ROOT/bin/team-timers" disable >/dev/null
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
+  age_lease -8
+  run_bin -0 team-doctor
+  assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, but laptop's clock is ahead of this machine's: its last renewal is stamped 8 minutes ahead; fix: check both clocks, then team-resume --wait here, then hand off on laptop once it says this machine is ready"
+
+  # Under a minute ahead is two clocks that agree.
+  age_lease -0.5
+  run_bin -0 team-doctor
+  assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, renewed 0 minutes ago; fix: team-resume --wait here, then hand off on laptop once it says this machine is ready"
+}
+
 @test "the lease line fails on a fenced machine, naming the holder it saw, reachable or not" {
   only_checks 220-lease.sh 240-heartbeat.sh
   tools_at arch

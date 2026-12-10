@@ -36,11 +36,11 @@
 # resolves. It makes,
 # each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@, @UI@ and @AXI@, the session
 # tmp's cache/ when an env row names it, the rows' directories under ~/.local/state/agent-team, and
-# an empty lock file there; then it leaves out of the write
-# set each dir or file row whose path is still missing, saying on stderr "confine-session: left
-# <path> out of the <role>'s write set, since it is missing", and adds to session.json, version 1
-# still, role, writes (a list of {kind, path}) and env (an object of the env rows' names and
-# values), which bin/lib/confine.py enters its write domain from. It also writes, beside the
+# an empty lock file there; then it leaves out of the write set each row whose path is still missing
+# (the /proc row on macOS, which has no /proc), saying on stderr "confine-session: left <path> out
+# of the <role>'s write set, since it is missing", and adds to session.json, version 1 still, role,
+# writes (a list of {kind, path}) and env (an object of the env rows' names and values), which
+# bin/lib/confine.py enters its write domain from. It also writes, beside the
 # program, chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR to the session tmp, then
 # imports the server --chrome-mcp names, so chrome-devtools-axi's server, which its bridge starts
 # with no TMPDIR, keeps its temporary files in the session tmp. Without --role it writes neither
@@ -218,7 +218,7 @@ present_writes() {
   local i
   KEPT_WRITES=()
   for ((i = 0; i < ${#WRITES[@]}; i += 2)); do
-    if [[ ${WRITES[i]} == tree || -e ${WRITES[i + 1]} || -L ${WRITES[i + 1]} ]]; then
+    if [[ -e ${WRITES[i + 1]} || -L ${WRITES[i + 1]} ]]; then
       KEPT_WRITES+=("${WRITES[i]}" "${WRITES[i + 1]}")
     else
       echo "confine-session: left ${WRITES[i + 1]} out of the $role's write set, since it is missing" >&2

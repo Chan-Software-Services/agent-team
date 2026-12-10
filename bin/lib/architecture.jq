@@ -269,7 +269,7 @@ def architecture_digest($in; front):
           pr: (($events[:.i + 1] | map(select(.task == $ask.task)) | task_prs | last | .url) // null)}],
      merged: [$span[] | select(.event == "merged") | {task, title: $titles[.task], pr, url: (.url // null), ts}],
      adrs: $adrs,
-     guard: (first($steps.steps[] | select(.step == 8)) // null
+     guard: (first($steps.steps[] | select(.step | IN(8, "8a"))) // null
        | if . != null then null
          else (first($adrs[] | select(.number == "0014") | .describes) // []) as $paths
            | def guarded: select(any(.files[]; architecture_under($paths)));
