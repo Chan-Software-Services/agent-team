@@ -66,6 +66,7 @@ For agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by n
 
 - No merge waits on one, red or pending: `team-merge`, `team-catch-up` and, through `team-merge --holds`, `team-land` leave it out of the checks they hold a head to, and `team-ci-wait` neither waits on it nor fails on it, on a head or on a trial commit.
   `rust-macos` reports on every head and trial commit, so requiring it is a settings change alone; `rust-paths`, which only chooses its runner, is never to be required.
+  Once it is required, a `rust-macos` that reads skipped is no pass, though GitHub counts it as one: its run was cancelled, and is to be rerun (`gh run rerun <id> --repo <owner>/<name>`).
 - A name the project's `required_checks`, the PR's server-required checks or the base's rules require is never left out of a merge's checks, and no other project's check of the name is.
   `team-ci-wait` counts the project's `required_checks`, and the base's rules once a read of them has succeeded, on a head and with `--merge-group`, so only a PR's head's `--look`, which reads no rules, or a wait whose every read of them failed passes over a name only the rules require, which `team-merge` still holds.
 - A red one is a finding fixed in the background: the coordinator opens a task of its own for it, and it never holds the PR that showed it, nor becomes a round of that PR's builder.
