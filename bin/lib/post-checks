@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# A worker's post's file rules: teamd's post verb runs it, with TEAM_HOME set, before the content
-# scan, on a planner's question or a topic session's message to its own task's interview
-# conversation (team post --interview T<n>), the one post a work session may send. It is the bash
-# oracle of these rules until team-guard takes them.
+# A worker's post's place and address rules: teamd's post verb runs it, with TEAM_HOME set, once it
+# has read each file and before the content scan, on a planner's question or a topic session's
+# message to its own task's interview conversation (team post --interview T<n>), the one post a work
+# session may send. It is the bash oracle of these rules until team-guard takes them.
 #
-# Usage: post-checks T<n> --file <path> [--attach <image>]...
+# Usage: post-checks T<n> --file <path> <real> <copy> [--attach <path> <real>]...
 #   T<n>      the sender's own task
-#   --file    the post's text
-#   --attach  an image sent with it, repeatable
-# The text must be inside the task's own directory (<worktree>/<task_dir> of its open worktrees),
-# and each image there too, or be page.png or element.png of a capture cleared below; each no
-# symbolic link, no file with a second hard link, and an image a PNG, JPEG, WebP or GIF by its
-# first bytes; both judged by the real path. Nothing else in tasks/T<n>/ui/ leaves in a worker's
-# post: the top of ui/ holds Daniel's own images, a flat capture an older team-ui left, and files
-# team-ui --attach copied from another channel, which nothing here clears. These go by path, and a
-# copy is a new file that no path check can see. The text is scanned by data-check's rule
-# (refused_emails code in bin/lib/team.sh): an address outside the fixture domains refuses it.
+#   --file    the post's text: its path as the post names it (team post makes it absolute), the real
+#             path teamd read it at, and teamd's copy of the text as it is posted
+#   --attach  an image sent with it, by the same first two, repeatable
+# The text must be inside the task's own directory (<worktree>/<task_dir> of its open worktrees), and
+# each image there too, or be page.png or element.png of a capture cleared below; both judged by the
+# real path. teamd has already refused a link, a second hard link and an image that is none by its
+# first bytes. Nothing else in tasks/T<n>/ui/ leaves in a worker's post: the top of ui/ holds
+# Daniel's own images, a flat capture an older team-ui left, and files team-ui --attach copied from
+# another channel, which nothing here clears. These go by path, and a copy is a new file that no
+# path check can see. The text's copy is scanned by data-check's rule (refused_emails code in
+# bin/lib/team.sh): an address outside the fixture domains refuses it.
 # A capture, tasks/T<n>/ui/capture-<k>/, is cleared by where its page came from, since localhost
 # does not mean fixture data. ui-page.md's fixed fourth line must name a page over http on localhost
 # or 127.0.0.1 with a port, and that port must be one team-stack env gives for an open worktree of
@@ -25,19 +26,19 @@
 # since that start. Then every other file in the capture must be a plain file, and is scanned by
 # the same rule as the text. The scan cannot see a name, or anything in an image, so the page's
 # origin is the guard and the scan a backstop.
-# Each refusal names the path and, for an address, the capture, the file and the kind, never the
-# value, and leaves the capture in place.
+# Each refusal names the path as given and, for an address, the capture, the file and the kind, never
+# the value, and leaves the capture in place.
 # Exit 0 passes, printing nothing; 1 refuses, its one line on stderr, which teamd gives as the
 # post's refusal; 2 a malformed command line.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
 
-USAGE="usage: post-checks T<n> --file <path> [--attach <image>]..."
-task='' file='' attachments=()
+USAGE="usage: post-checks T<n> --file <path> <real> <copy> [--attach <path> <real>]..."
+task='' file='' file_real='' file_copy='' attachments=()
 while (($#)); do
   case $1 in
-    --file) (($# > 1)) || usage_error "$USAGE"; file=$2; shift ;;
-    --attach) (($# > 1)) || usage_error "$USAGE"; attachments+=("$2"); shift ;;
+    --file) (($# > 3)) || usage_error "$USAGE"; file=$2 file_real=$3 file_copy=$4; shift 3 ;;
+    --attach) (($# > 2)) || usage_error "$USAGE"; attachments+=("$2" "$3"); shift 2 ;;
     T*) [[ -z $task ]] || usage_error "$USAGE"; task=$1 ;;
     *) usage_error "$USAGE" ;;
   esac
@@ -116,12 +117,9 @@ check_capture() {
   done < <(find "$dir" -mindepth 1 -maxdepth 1 ! -name page.png ! -name element.png -print0 | LC_ALL=C sort -z)
 }
 
-# Refuse an image that may not leave in a worker's post: check_attachment <path>
+# Refuse an image that may not leave in a worker's post: check_attachment <path> <real>
 check_attachment() {
-  local path=$1 real capture image
-  [[ -f $path && -r $path ]] || refuse "no image to attach: $path"
-  [[ ! -L $path && $(stat -c %h -- "$path") == 1 ]] || refuse "cannot attach $path: it is a link"
-  real=$(realpath -e -- "$path")
+  local path=$1 real=$2 capture image
   if [[ ${real#"$ui"/} =~ ^(capture-[1-9][0-9]*)/([^/]+)$ ]]; then
     capture=${BASH_REMATCH[1]} image=${BASH_REMATCH[2]}
     [[ $image == page.png || $image == element.png ]] ||
@@ -131,16 +129,14 @@ check_attachment() {
     path_under "$real" "${TASK_OWN_DIRS[@]}" ||
       refuse "cannot attach $path: a worker session attaches only from $task's task directory"
   fi
-  [[ -n $(image_type "$path") ]] || refuse "cannot attach $path: not a PNG, JPEG, WebP or GIF by its first bytes"
 }
 
 # A worker's files stay in the task's own place, each open worktree's task directory; ui/ holds
 # its captures, each cleared on its own.
 ui=$(realpath -m -- "$TEAM_HOME/tasks/$task/ui")
 task_own_dirs "$task"
-[[ -f $file && -r $file ]] || refuse "no file to post: $file"
-path_under "$(realpath -e -- "$file")" "${TASK_OWN_DIRS[@]}" ||
+path_under "$file_real" "${TASK_OWN_DIRS[@]}" ||
   refuse "cannot post $file: a worker session posts only a file in $task's task directory"
-text_found=$(refused_emails code <"$file")
+text_found=$(refused_emails code <"$file_copy")
 [[ -z $text_found ]] || refuse "cannot post $file: it holds ${text_found//$'\n'/ and }"
-for path in "${attachments[@]}"; do check_attachment "$path"; done
+for ((i = 0; i < ${#attachments[@]}; i += 2)); do check_attachment "${attachments[i]}" "${attachments[i + 1]}"; done

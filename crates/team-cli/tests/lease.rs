@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use team_api::wire::{
@@ -125,6 +126,20 @@ fn answer(outcome: LeaseOutcome, text: &str, holder: Option<&str>) -> (u16, Stri
             outcome,
             text: text.to_owned(),
             holder: holder.map(str::to_owned),
+            lines: None,
+            warnings: Vec::new(),
+        }),
+    )
+}
+
+fn asks_for_count(text: &str, lines: u64) -> (u16, String) {
+    (
+        200,
+        json(&LeaseAnswer {
+            outcome: LeaseOutcome::Ask,
+            text: text.to_owned(),
+            holder: None,
+            lines: Some(lines),
             warnings: Vec::new(),
         }),
     )
@@ -405,6 +420,7 @@ fn take_renew_release_and_anchor_print_teamds_words_and_send_their_options() {
                     outcome: LeaseOutcome::Written,
                     text: "box holds the lease, epoch 6".to_owned(),
                     holder: None,
+                    lines: None,
                     warnings: vec!["the heartbeat is off".to_owned()],
                 }),
             ),
@@ -649,7 +665,7 @@ fn accept_ledger_takes_only_on_the_line_count_typed() {
                 let request: LeaseTakeRequest = serde_json::from_str(body).expect("a take");
                 assert_eq!(request.steal, None);
                 match request.accept_ledger.expect("an accept").lines.as_deref() {
-                    None => answer(LeaseOutcome::Ask, ACCEPT_PROMPT, None),
+                    None => asks_for_count(ACCEPT_PROMPT, 12),
                     Some("12") => {
                         answer(LeaseOutcome::Written, "box holds the lease, epoch 6", None)
                     }
@@ -676,10 +692,7 @@ fn accept_ledger_takes_only_on_the_line_count_typed() {
     }
 
     let fixture = fixture();
-    serve(
-        &fixture,
-        Box::new(|_, _| answer(LeaseOutcome::Ask, ACCEPT_PROMPT, None)),
-    );
+    serve(&fixture, Box::new(|_, _| asks_for_count(ACCEPT_PROMPT, 12)));
     let output = team(&fixture, &["take", "--accept-ledger"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -689,6 +702,66 @@ fn accept_ledger_takes_only_on_the_line_count_typed() {
             fixture.tty.display()
         )
     );
+}
+
+#[test]
+fn accept_ledger_asks_again_for_a_count_that_changed_and_never_twice_for_one_whatever_the_words() {
+    let fixture = fixture();
+    std::fs::write(&fixture.tty, "12\n").expect("tty");
+    let requests = serve(
+        &fixture,
+        Box::new(|_, body| {
+            let request: LeaseTakeRequest = serde_json::from_str(body).expect("a take");
+            match request.accept_ledger.expect("an accept").lines {
+                None => asks_for_count("12 lines? ", 12),
+                Some(_) => asks_for_count("the ledger has 12 lines: how many? ", 12),
+            }
+        }),
+    );
+    let output = team(&fixture, &["take", "--accept-ledger"]);
+    assert_eq!(output.status.code(), Some(70), "{}", text(&output.stderr));
+    assert_eq!(requests.lease().len(), 2);
+
+    let fixture = self::fixture();
+    std::fs::write(&fixture.tty, "13\n").expect("tty");
+    let asked = AtomicU64::new(12);
+    let requests = serve(
+        &fixture,
+        Box::new(move |_, _| match asked.fetch_add(1, Ordering::SeqCst) {
+            lines @ (12 | 13) => asks_for_count("How many lines? ", lines),
+            _ => answer(LeaseOutcome::Written, "box holds the lease, epoch 6", None),
+        }),
+    );
+    let output = team(&fixture, &["take", "--accept-ledger"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(requests.lease().len(), 3);
+}
+
+#[test]
+fn an_ask_that_names_neither_a_holder_nor_a_count_is_not_called_a_second_ask() {
+    for (option, names) in [
+        ("--accept-ledger", "no line count"),
+        ("--steal", "no holder"),
+    ] {
+        let fixture = fixture();
+        std::fs::write(&fixture.tty, "12\n").expect("tty");
+        let requests = serve(
+            &fixture,
+            Box::new(|_, _| answer(LeaseOutcome::Ask, "How many lines? ", None)),
+        );
+        let output = team(&fixture, &["take", option]);
+        assert_eq!(output.status.code(), Some(70), "{option}");
+        let said = text(&output.stderr);
+        assert!(!said.contains("asked again"), "{said}");
+        assert!(said.contains(names), "{said}");
+        assert!(said.contains("another build"), "{said}");
+        assert_eq!(requests.lease().len(), 1, "{option}");
+        assert_eq!(
+            std::fs::read_to_string(&fixture.tty).expect("tty"),
+            "12\n",
+            "{option}"
+        );
+    }
 }
 
 #[test]

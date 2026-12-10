@@ -214,6 +214,8 @@ pub struct LeaseAnswer {
     #[serde(default)]
     pub holder: Option<String>,
     #[serde(default)]
+    pub lines: Option<u64>,
+    #[serde(default)]
     pub warnings: Vec<String>,
 }
 
@@ -309,11 +311,14 @@ pub fn canonical_home(home: &Path) -> Result<PathBuf, Error> {
     })
 }
 
-pub fn socket_path(runtime_dir: &Path, home: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn home_digest(home: &Path) -> Result<String, Error> {
     let canonical = canonical_home(home)?;
     let digest = sha256_hex(canonical.as_os_str().as_encoded_bytes());
-    let short: String = digest.chars().take(SOCKET_HASH_DIGITS).collect();
-    Ok(runtime_dir.join(format!("teamd-{short}.sock")))
+    Ok(digest.chars().take(SOCKET_HASH_DIGITS).collect())
+}
+
+pub fn socket_path(runtime_dir: &Path, home: &Path) -> Result<PathBuf, Error> {
+    Ok(runtime_dir.join(format!("teamd-{}.sock", home_digest(home)?)))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # team post from a worker session: the test's teamd takes the post as the launch whose Claude
 # process the caller runs under (as_launch), lets a planner or a topic session post only to its own
-# task's interview conversation, or retract its image there, and runs bin/lib/post-checks on the
-# text and each image before the content scan; against the stub Discord (discord_stub) and the
+# task's interview conversation, or retract its image there, reads the text and each image once, and
+# runs bin/lib/post-checks on what it read before the content scan; against the stub Discord (discord_stub) and the
 # test's door, which team-for-tests starts. A capture's rules are tests/team-post-capture.bats'.
 
 load helpers/common
@@ -140,20 +140,27 @@ png() {
   assert_equal "$(channels)" $'6666\n1562486564871995482'
 }
 
-@test "a worker's text must be inside its own task directory, by its real path; another session's need not" {
+@test "a worker's text must be a file of its own task directory, by its real path and no link; another session's may be anywhere" {
   local outside=$BATS_TEST_TMPDIR/q.md refusal="a worker session posts only a file in T7's task directory"
   ln -s "$outside" "$IMAGES/link.md"
   ln -s "$IMAGES/q.md" "$IMAGES/inner.md"
+  ln -s "$BATS_TEST_TMPDIR" "$IMAGES/linked-dir"
+  echo "named twice" >"$BATS_TEST_TMPDIR/twice.md"
+  ln "$BATS_TEST_TMPDIR/twice.md" "$IMAGES/twice.md"
   echo "the other task's" >"$OTHER_IMAGES/q.md"
   echo "the worktree's" >"$BATS_TEST_TMPDIR/wt/q.md"
   local path
-  for path in "$outside" "$IMAGES/link.md" "$OTHER_IMAGES/q.md" "$BATS_TEST_TMPDIR/wt/q.md" "$IMAGES/../../q.md"; do
+  for path in "$outside" "$IMAGES/linked-dir/q.md" "$OTHER_IMAGES/q.md" "$BATS_TEST_TMPDIR/wt/q.md" "$IMAGES/../../q.md"; do
     as_planner -1 team post --interview T7 --file "$path"
     assert_equal "$output" "cannot post $path: $refusal"
   done
+  for path in "$IMAGES/link.md" "$IMAGES/inner.md" "$IMAGES/twice.md"; do
+    as_planner -1 team post --interview T7 --file "$path"
+    assert_equal "$output" "cannot post $path: it is a link"
+  done
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
 
-  as_planner -0 team post --interview T7 --file "$IMAGES/inner.md"
+  as_planner -0 team post --interview T7 --file "$IMAGES/q.md"
   assert_equal "$(discord_calls POST /messages$ | jq -c .body.content)" '"Tile 1 is the bar as it is, tile 2 the new one."'
 
   # A worktree the task returned is no longer its own.
@@ -162,6 +169,10 @@ png() {
   assert_equal "$output" "cannot post $IMAGES/q.md: $refusal"
 
   run_bin -0 team post --interview T7 --file "$outside"
+  # A second name of a file is for a worker's post to mind, a link for every one.
+  run_bin -0 team post --interview T7 --file "$BATS_TEST_TMPDIR/twice.md"
+  run_bin -1 team post --interview T7 --file "$IMAGES/link.md"
+  assert_equal "$output" "cannot post $IMAGES/link.md: it is a link"
 }
 
 @test "a worker's attachment must be its task's own image, no link; each refusal names the path and sends nothing" {

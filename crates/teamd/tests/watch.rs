@@ -27,6 +27,7 @@ const MACHINE: &str = "home-pc";
 const NOW: &str = "2026-12-01T00:00:00Z";
 const MINUTE_ON: &str = "2026-12-01T00:01:00Z";
 const TWO_ON: &str = "2026-12-01T00:02:00Z";
+const HOURS_AHEAD: &str = "2026-12-01T08:00:00Z";
 const FRESH: &str = "2026-11-30T23:50:00Z";
 const OPS_END: &str = "#!/bin/sh\nexit 0\n";
 const TIMERS: &str = "#!/bin/sh\necho \"$*\" >> \"$0.log\"\n";
@@ -276,6 +277,49 @@ fn the_watch_writes_the_probe_each_interval_with_the_lease_it_read() {
     }
     assert!(!world.fenced());
     assert!(world.timers().is_empty());
+}
+
+#[test]
+fn a_watch_after_the_clock_went_back_rewrites_this_machines_probe_and_renews_its_lease() {
+    let world = World::new();
+    world.recorded(&Lease {
+        renewed_at: Some(HOURS_AHEAD.to_owned()),
+        ..held(MACHINE, 2)
+    });
+    let runtime = runtime();
+    let read = runtime
+        .block_on(watch::tick(&world.lease))
+        .expect("the lease is renewed");
+    assert_eq!(read, "home-pc renewed the lease, epoch 2");
+    let probe = world.probe();
+    assert_eq!(probe["checked_at"], NOW);
+    assert_eq!(probe["lease"]["renewed_at"], NOW);
+    assert_eq!(probe["lease"]["epoch"], 2);
+    assert!(!world.fenced());
+    assert!(world.timers().is_empty());
+    let tip = probe["tip"].clone();
+    world.a_minute_on();
+    let read = runtime
+        .block_on(watch::tick(&world.lease))
+        .expect("the lease is read");
+    assert_eq!(read, "home-pc holds the lease, epoch 2");
+    assert_eq!(world.probe()["tip"], tip, "a second pass writes nothing");
+}
+
+#[test]
+fn a_watch_leaves_another_machines_lease_stamped_ahead_as_it_is() {
+    let world = World::new();
+    world.recorded(&released(MACHINE, 2));
+    let tip = world.origin(&Lease {
+        renewed_at: Some(HOURS_AHEAD.to_owned()),
+        ..held("laptop", 3)
+    });
+    let error = runtime()
+        .block_on(watch::tick(&world.lease))
+        .expect_err("the lease is held elsewhere");
+    assert_eq!(error.reason.id(), "lease_held_elsewhere");
+    assert_eq!(world.probe()["tip"], tip.as_str());
+    assert!(!world.fenced());
 }
 
 #[test]
