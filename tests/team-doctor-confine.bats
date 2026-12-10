@@ -6,7 +6,9 @@
 # naming the ABI, where the kernel's Landlock is below 3, and, since the wrapper has no seam,
 # through tests/helpers/confine-seams.py in the wrapper's place (CONFINE_TEST_ABI,
 # CONFINE_TEST_FAIL) and a stubbed macOS for the warnings and the failures, where it runs a
-# planner's shell through the wrapper.
+# planner's shell through the wrapper. The pass, and the failures, of a Mac whose Seatbelt switch
+# is on are on that stubbed macOS too, with a stand-in for sandbox-exec, so no case shows what a
+# Mac's kernel refuses.
 
 load helpers/common
 load helpers/doctor
@@ -228,4 +230,44 @@ PY
   confine=$(grep -n '^  confine ' <<<"$output" | cut -d: -f1)
   records=$(grep -n '^  records hooks ' <<<"$output" | cut -d: -f1)
   ((guard < confine && confine < records))
+}
+
+# A Mac whose switch is on, to the doctor's copy of the wrapper, with a stand-in for its
+# sandbox-exec, since no test runs on a Mac's kernel, which does <what>: refuses the write the doctor
+# makes outside, as a Mac's kernel should; open confines nothing; unentered cannot enter a profile.
+# seatbelt_on refuses|open|unentered
+seatbelt_on() {
+  on_macos
+  tools_at macos
+  seams
+  mkdir -p "$HOME/.config/agent-team/confine"
+  touch "$HOME/.config/agent-team/confine/seatbelt-on"
+  CONFINE_TEST_SEATBELT=$(shared doctor-confine/sandbox-exec <<'STUB'
+#!/usr/bin/env bash
+shift 2
+if [[ $SEATBELT_DOES == unentered ]]; then
+  echo "sandbox-exec: sandbox_apply: Operation not permitted" >&2
+  exit 71
+elif [[ $SEATBELT_DOES == refuses && $* == *"echo outside"* ]]; then
+  echo "Operation not permitted" >&2
+  exit 1
+fi
+export CONFINE_TEST_SANDBOXED=1
+exec "$@"
+STUB
+  )
+  export CONFINE_TEST_SEATBELT SEATBELT_DOES=$1
+}
+
+@test "on macOS with the Seatbelt switch on, the confine line passes only where the planner's shell is refused outside its write set, and fails where it wrote or nothing entered" {
+  seatbelt_on refuses
+  run_bin -0 team-doctor
+  assert_equal "$(line_of confine)" "PASS confine: Seatbelt; a topic, planner and reviewer session's writes are held by the kernel (a planner's shell wrote its session tmp and was refused outside its write set); a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); no project has confine on, so every builder runs on the text guard alone"
+  seatbelt_on open
+  run_bin -1 team-doctor
+  assert_contains "$(line_of confine)" "/confine-home/outside, outside its write set, so the kernel does not hold a topic, planner or reviewer session's writes; $FIX"
+  seatbelt_on unentered
+  run_bin -1 team-doctor
+  assert_equal "$(line_of confine)" "FAIL confine: sandbox-exec: sandbox_apply: Operation not permitted; $FIX"
+  assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""
 }

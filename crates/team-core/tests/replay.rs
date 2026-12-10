@@ -10,6 +10,7 @@ use team_core::replay::{self, Machine, Replay};
 use team_model::chain;
 use team_model::error::{Class, Reason};
 use team_model::lifecycle::TABLE;
+use team_model::rename::wire_upcast;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -70,19 +71,67 @@ fn the_lifecycle_part_of_the_fixture_is_check_lifecycles_line_for_line() {
         .collect();
     assert_eq!(lifecycle, expected);
     assert!(!expected.is_empty());
-    let objects = FIXTURE
-        .lines()
-        .filter(|line| serde_json::from_str::<Value>(line).is_ok_and(|value| value.is_object()))
-        .count() as u64;
-    assert!(objects < replay.report.total);
-    assert_eq!(
-        replay.report.versions,
-        BTreeMap::from([("0".to_owned(), objects)])
-    );
     assert_eq!(
         replay.chain_head(),
         Some(chain::prev(FIXTURE.as_bytes()).as_str())
     );
+}
+
+#[test]
+fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
+    let replay = replayed(FIXTURE);
+    let objects: Vec<(u64, Value)> = (1..)
+        .zip(FIXTURE.lines())
+        .filter_map(|(number, line)| Some((number, serde_json::from_str::<Value>(line).ok()?)))
+        .filter(|(_, value)| value.is_object())
+        .collect();
+    assert!((objects.len() as u64) < replay.report.total);
+    assert_eq!(
+        replay.report.versions.keys().collect::<Vec<_>>(),
+        ["0", "1", "2"]
+    );
+    assert_eq!(
+        replay.report.versions.values().sum::<u64>(),
+        objects.len() as u64
+    );
+    let first_chained = objects
+        .iter()
+        .find(|(_, value)| value.get("v").is_some())
+        .map(|(number, _)| *number)
+        .expect("a chained line");
+    assert_eq!(replay.report.breaks, []);
+    assert!(
+        replay
+            .report
+            .unreadable
+            .iter()
+            .all(|skipped| skipped.line < first_chained),
+        "{:?}",
+        replay.report.unreadable
+    );
+}
+
+#[test]
+fn every_task_of_the_fixture_has_the_lifecycle_state_its_events_fold_to() {
+    let replay = replayed(FIXTURE);
+    let mut tasks: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for line in FIXTURE.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let event = wire_upcast(&value);
+        if let Some(task) = event["task"].as_str() {
+            tasks.entry(task.to_owned()).or_default().push(event);
+        }
+    }
+    assert_eq!(replay.lifecycles.len(), tasks.len());
+    for (task, events) in &tasks {
+        assert_eq!(
+            replay.lifecycles.get(task),
+            Some(&TABLE.fold(events)),
+            "{task}"
+        );
+    }
 }
 
 #[test]
@@ -184,11 +233,12 @@ fn the_report_serialises_with_the_machine_named() {
 #[test]
 fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
     let ledger = format!(
-        "{OPENED}\nnot json\n{}\n",
-        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed"})
+        "{OPENED}\nnot json\n{}\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed"}),
+        json!({"ts": "2026-12-01T00:00:02Z", "event": "thread"})
     );
     let replay = replayed(&ledger);
-    assert_eq!(replay.report.total, 3);
+    assert_eq!(replay.report.total, 4);
     assert!(
         replay
             .report
@@ -198,8 +248,20 @@ fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
         "{:?}",
         replay.report.bad
     );
-    let lines: Vec<u64> = replay.unreadable.iter().map(|(line, _)| *line).collect();
-    assert_eq!(lines, [2, 3]);
+    let skipped: Vec<(u64, &str)> = replay
+        .report
+        .unreadable
+        .iter()
+        .map(|skipped| (skipped.line, skipped.problem.as_str()))
+        .collect();
+    assert_eq!(skipped.len(), 3, "{skipped:?}");
+    assert_eq!(skipped[0], (2, "not JSON"));
+    assert_eq!(skipped[1].0, 3);
+    assert!(
+        skipped[1].1.starts_with("a effect-claimed: "),
+        "{skipped:?}"
+    );
+    assert_eq!(skipped[2], (4, "missing task"));
 }
 
 #[test]

@@ -91,7 +91,6 @@ fn numbers_from_strings(value: &Value) -> Value {
 fn number_from_string(item: &Value) -> Value {
     match item.as_str() {
         Some(text) if whole_number_string(item) => text
-            .trim_end_matches('\n')
             .parse::<u64>()
             .map_or_else(|_| item.clone(), |whole| Value::Number(Number::from(whole))),
         Some(_) | None => item.clone(),

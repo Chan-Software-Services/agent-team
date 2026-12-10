@@ -91,6 +91,7 @@ Lines written before step 2 carry none and read as version 0.
 The kinds and fields named for Discord (`thread`, `interview-thread`, `walk-note`, `image-posted`, `image-retracted`, and the Discord fields of 23 kinds) are door-neutral, and each reference to a door's message or conversation is an opaque reference, the door's kind and its id (H273 Q13).
 The enum's names and its opaque references are door-neutral from step 2 (`thread` is `Conversation`, `interview-thread` `InterviewConversation`, `walk-note` `WalkMessage`, `image-posted` `AttachmentPosted`, `image-retracted` `AttachmentRetracted`, and a `discord_` field drops its prefix, `discord_thread` becoming `conversation`), and the wire carries them from schema version 2, at step 4 (T674 Q1): the kinds `conversation`, `interview-conversation`, `walk-message`, `attachment-posted` and `attachment-retracted`, the fields `conversation`, `message`, `channel`, `conversation_kind` and `conversations`, and a door's reference as an object naming its door, `{"door": "discord", "id": "<digits>"}`.
 `team-model`'s upcaster reads versions 0 and 1 from one table of the renames (`team_model::rename`), and bash's readers of the renamed kinds and fields read through `bin/lib/upcast.jq`, generated from the same table; `teamd ledger append` refuses a kind or field in version 1's name, naming the new one.
+The append also reads each line back through the typed reader (`upcast`), at the current version, before it is written, and refuses one it cannot read, so no stored line is one the next replay skips.
 
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
 The team ids are a task's, a ticket's, an ask's, a park's, a hand-off's, an item's and a word's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`, and from step 4 `ItemId` and `WordId`).
@@ -103,10 +104,12 @@ A chained line holds its own `prev`, so the hash of the last line commits to the
 A line with no `v` after the first chained line was written outside the Rust append, and `team-log --check` names it; no line is rewritten to repair a break.
 A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
 The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
+`teamd` logs each chain break and each unreadable line by its line number when a replay first finds it, `team status` counts both and `teamd ledger replay-check` lists them; neither holds an append.
 The lease's anchor is the ledger's line count and chain head: each checkpoint that pushes the records writes it, as does each lease handoff's release, and each take checks that the ledger extends it.
 Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a ledger that does not, and `teamd` records it as a `ledger-accepted` line (T716 Q4); the terminal is the `team` client's check, which reads the line from `/dev/tty`, or in a debug build alone from the path in `TEAM_LEASE_TTY`, and sends it in the body, so a call that fills that line in itself would pass it; `teamd` refuses a worker's process such a call all the same, as every write of the lease ([Authority](#authority)).
 Given with `--steal`, it takes a lost holder's lease as well, on the holder's name and then the ledger's line count, both typed (T767 Q13).
 While a holding machine's ledger does not extend the anchor, its `teamd` refuses every append and `team status` shows the anchor.
+`teamd` checks the anchor again whenever the ledger changed outside it, so a rewrite or a cut below the anchor while it runs refuses the next append.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 
 Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
@@ -309,6 +312,7 @@ A ledger append that carries a key is exactly once by it: `teamd` answers a key 
 A worker's report is appended under its report's id as the key, and each event it gives carries that id in its own optional field, `report_id`, which `teamd` alone writes and its key index reads, so a report is logged once whatever restart comes between; a `done` line's `report` stays its text.
 Each event of a report also carries `report_kind` and `report_session`, and a verdict's `done` its `review` and `target`, all `teamd`'s alone, so the ledger is the report's whole record: a report sent again under an id the ledger holds is answered from those lines and appends nothing.
 A report's events are appended together, in one write under the one lock and the one key, or none of them is: one event the contract or the lifecycle refuses refuses the report, and a retry of a report already logged appends none of its events again.
+`teamd` knows a report's lines by their `report_id` and holds them to the lifecycle; its other lines are appended without that check until the engine owns each transition.
 An append whose caller hangs up before `teamd` takes the ledger's lock is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
 The event stream to a door is at least once, and `door-discord` drops a job it has answered by the job's id, from the last 256 it holds in memory and with no cursor into the stream, so a restart of the door may do a job twice, and nothing records the second run, since the effect's settle holds the last answer's result; the stream has a cursor, `GET /v1/events?after=<line>`, which the door uses from step 6.
 A notice is posted at least once, and a door may post it twice after a crash, which its claim's settle records.
@@ -401,7 +405,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
   Step 3's entries are `service_lifecycle`, `peer_credentials`, `process_trees` and `service_survives_logout`, the last true on Linux when the user lingers and false on macOS, where a LaunchAgent runs only while the user is logged in.
   T734 adds `service_watchdog`, true on Linux and false on macOS, where launchd keeps no watchdog and `teamd` runs its own stall guard.
-- **Known gaps**: a macOS worker runs on the text guards alone, with no confinement, until step 8 researches and decides how it is confined (T716 Q5); the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built; the macOS stall guard is a thread in `teamd`, so it cannot catch a process stopped whole (`SIGSTOP`), which systemd's watchdog does, T734.
+- **Known gaps**: a macOS worker runs on the text guards alone until its drill passes on a Mac and the switch of the Seatbelt backend in `bin/lib/confine.py` goes on (T716 Q5); no hard memory limit holds the team on macOS, only admission, stow, Docker Desktop's own cap and, from step 8, a watcher; the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built; the macOS stall guard is a thread in `teamd`, so it cannot catch a process stopped whole (`SIGSTOP`), which systemd's watchdog does, T734.
 
 ### Vcs
 
@@ -620,8 +624,8 @@ The core is checked in layers, each with the steps it runs at:
 | Types | A closed enum and a `match` with no catch-all arm refuse a missed case at compile time | Step 2 on |
 | Tables | Each machine's states and transitions are data, tested both ways against the code | Step 2 |
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
-| The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
-| Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
+| The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
+| Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
 | The comment ban | `tests/rust-tree-rules`: no line of the Rust tree begins with a comment outside the allowlist, and every crate takes the workspace's lints ([Crates and their rules](#crates-and-their-rules)) | Step 3, until the comment checker deletes it |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
 | The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |
@@ -795,7 +799,7 @@ Each choice still open, with the step that needs it and who decides:
 | Whether a ticket's identity includes its text | 5 | Daniel |
 | Whether the engine bounds a builder's relaunches | 5 | Daniel |
 | Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
-| How macOS workers are confined; the write sets are platform-neutral data, so its backend enforces the same sets | 8 | Daniel, after research |
+| How macOS workers are confined: Seatbelt (`/usr/bin/sandbox-exec`), entered by the wrapper Linux uses and from the same write sets, is T781's proposal and is built there behind a switch that is off; open until its drill passes on a Mac, and since Apple does not support custom profiles | 8 | Daniel, on T781's report and its drill |
 | How the sessions with no task (the coordinator and the assistant) are confined | 8 | Daniel |
 | Whether a harness can run on the Claude subscription | 5, once its launch is in the engine | The reviewer pilot's result |
 | Which of the 16 interface proposals Daniel keeps | after the core | Daniel |

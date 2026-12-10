@@ -86,7 +86,11 @@ pub enum Reason {
     LedgerLockHeld(Option<Duration>),
     CallerGone,
     LedgerTorn(u64),
-    LedgerUnwritable(PathBuf),
+    LedgerUnwritable {
+        action: FileAction,
+        path: PathBuf,
+        cause: String,
+    },
     NoPlatformAdapter(String),
     VerbNotGranted {
         principal: Principal,
@@ -454,7 +458,7 @@ impl Reason {
             Reason::LedgerLockHeld(..) => "ledger_lock_held",
             Reason::CallerGone => "caller_gone",
             Reason::LedgerTorn(..) => "ledger_torn",
-            Reason::LedgerUnwritable(..) => "ledger_unwritable",
+            Reason::LedgerUnwritable { .. } => "ledger_unwritable",
             Reason::NoPlatformAdapter(..) => "no_platform_adapter",
             Reason::VerbNotGranted { .. } => "verb_not_granted",
             Reason::TeamdNotRunning(..) => "teamd_not_running",
@@ -713,10 +717,14 @@ impl fmt::Display for Reason {
                 formatter,
                 "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
             ),
-            Reason::LedgerUnwritable(lock) => write!(
+            Reason::LedgerUnwritable {
+                action,
+                path,
+                cause,
+            } => write!(
                 formatter,
-                "could not append the event to the ledger under its lock, {}",
-                lock.display()
+                "could not append the event to the ledger under its lock: could not {action} {}: {cause}",
+                path.display()
             ),
             Reason::NoPlatformAdapter(os) => {
                 write!(formatter, "no platform adapter for {os}")
@@ -1531,8 +1539,12 @@ mod tests {
                 "the ledger's last line is torn at byte 812: append nothing until it is mended by hand",
             ),
             (
-                Reason::LedgerUnwritable(PathBuf::from("/r/ledger.jsonl.lock")),
-                "could not append the event to the ledger under its lock, /r/ledger.jsonl.lock",
+                Reason::LedgerUnwritable {
+                    action: FileAction::Append,
+                    path: PathBuf::from("/r/ledger.jsonl"),
+                    cause: "No space left on device (os error 28)".to_owned(),
+                },
+                "could not append the event to the ledger under its lock: could not append to /r/ledger.jsonl: No space left on device (os error 28)",
             ),
             (
                 Reason::NoPlatformAdapter("windows".to_owned()),

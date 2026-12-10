@@ -14,22 +14,29 @@
 #               names the projects whose registry entry says confine = "on", whose builders alone
 #               run confined, or that none does. Warns, with no fix, at ABI 2, where the first run
 #               passes but the kernel cannot hold writes, so topic, planner and reviewer sessions
-#               run on the text guard for writes; and on macOS or an ABI below 2, where both forms
-#               are off and the workers run on the text guard alone, once the shell of a planner's
-#               session directory, made the same way, has run true, since each command of a
-#               write-confined session goes through the wrapper there too. Fails when
-#               confine-session or a program cannot run (no bash or python3 where they look, a
-#               session file the wrapper refuses, a domain that cannot be entered), with the last
-#               stderr line, or when the planner's shell wrote outside its write set.
+#               run on the text guard for writes; and on macOS with the Seatbelt switch off or an
+#               ABI below 2, where both forms are off and the workers run on the text guard
+#               alone, once the shell of a planner's session directory, made the same way, has
+#               run true, since each command of a write-confined session goes through the wrapper
+#               there too. On macOS with the
+#               Seatbelt switch on (the file ~/.config/agent-team/confine/seatbelt-on) both real
+#               runs are made as on an ABI of 3, and the line passes with Seatbelt in the ABI's
+#               place. Fails when confine-session or a program cannot run (no bash or python3
+#               where they look, a session file the wrapper refuses, a domain that cannot be
+#               entered), with the last stderr line, or when the planner's shell wrote outside its write set.
 # reads state from: 010-os.sh
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # os, scratch, err and TEAM_LIB, the doctor's
 
 # macOS has no Landlock, and the os line's verdict stands for the kernel there, as confine.py reads
-# it off Linux.
-confine_abi=0 confine_rc=0 confine_fail=''
+# it off Linux; with its Seatbelt switch on, the checks below run as at ABI 3.
+confine_abi=0 confine_rc=0 confine_fail='' confine_by='' confine_seatbelt=''
+confine_switch=.config/agent-team/confine/seatbelt-on
 if [[ $os != macos ]]; then
   confine_abi=$(python3 -I "$TEAM_LIB/confine.py" --abi 2>"$err") || confine_rc=$?
+  confine_by="Landlock ABI $confine_abi"
+elif [[ -e $HOME/$confine_switch || -L $HOME/$confine_switch ]]; then
+  confine_seatbelt=1 confine_abi=3 confine_by=Seatbelt
 fi
 if ((confine_rc != 0)) || [[ ! $confine_abi =~ ^[0-9]+$ ]]; then
   confine_line=$(grep . "$err" | tail -n 1 || true)
@@ -40,6 +47,11 @@ else
   # the scratch, with a home there too, so the run makes nothing under ~/.config or /tmp.
   confine_home=$scratch/confine-home
   mkdir -p "$confine_home/worktree" "$confine_home/git" "$confine_home/records"
+  # The wrapper reads the switch under the session file's home, the scratch's here.
+  if [[ -n $confine_seatbelt ]]; then
+    mkdir -p "$confine_home/${confine_switch%/*}"
+    : >"$confine_home/$confine_switch"
+  fi
   confine_write=("$TEAM_LIB/confine-session" write --task doctor --worktree "$confine_home/worktree"
     --git-dir "$confine_home/git" --home "$confine_home" --session-tmp "$confine_home/tmp")
   # Where the kernel can hold removes: a builder's session directory, whose program runs true as a
@@ -98,9 +110,9 @@ else
       confine_on="the registry does not say which projects have confine on"
     fi
     if ((confine_abi >= 3)); then
-      report confine PASS "Landlock ABI $confine_abi; a topic, planner and reviewer session's writes are held by the kernel (a planner's shell wrote its session tmp and was refused outside its write set); a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); $confine_on"
+      report confine PASS "$confine_by; a topic, planner and reviewer session's writes are held by the kernel (a planner's shell wrote its session tmp and was refused outside its write set); a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); $confine_on"
     else
-      report confine WARN "Landlock ABI $confine_abi cannot hold writes: topic, planner and reviewer sessions run on the text guard for writes, the kernel holding only their removes and renames; a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); $confine_on"
+      report confine WARN "$confine_by cannot hold writes: topic, planner and reviewer sessions run on the text guard for writes, the kernel holding only their removes and renames; a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); $confine_on"
     fi
   fi
 fi

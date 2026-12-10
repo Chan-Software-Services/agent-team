@@ -79,6 +79,8 @@ fn status() -> Status {
             total: 3,
             bad: 0,
             versions: [("1".to_owned(), 3)].into_iter().collect(),
+            breaks: 1,
+            unreadable: 4,
         },
         effects: EffectsStatus { standing: 2 },
         schedule: ScheduleStatus {
@@ -141,6 +143,7 @@ fn status_prints_the_services_status_as_lines() {
         ),
         format!("socket:   {}\n", socket.display()),
         "ledger:   3 lines, chain head ab12\n".to_owned(),
+        "replay:   3 events, 0 bad, 1 chain breaks, 4 unreadable, versions 1: 3\n".to_owned(),
         "effects:  2 standing\n".to_owned(),
         "schedule: never run\n".to_owned(),
     ] {

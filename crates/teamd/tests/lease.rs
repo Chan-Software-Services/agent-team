@@ -340,6 +340,8 @@ fn serve(
                 total: 0,
                 bad: 0,
                 versions: BTreeMap::new(),
+                breaks: 0,
+                unreadable: 0,
             },
             standing: 0,
             unextended: false,
