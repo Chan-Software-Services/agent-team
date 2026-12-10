@@ -329,7 +329,7 @@ Five kinds of process make up the running team:
 `teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`), the writer's queued appends and the keys of appends that carry no `report_id` in memory, and what it must keep across a restart is in the records; a stop loses a job not yet answered, and for a post or an ask, whose effect's claim then has no settle, the next start settles it failed as interrupted.
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary (H325).
 Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM` (T734).
-A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3).
+A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3), and `team-open` and `team-resume` after a build for a code checkout they moved.
 A service whose binary is not built is told from one that is down: the ensure neither installs, starts nor restarts it, stops an installed one that is not active, so its manager retries a missing file no more, and refuses naming `cargo build --release --locked --bin <binary>`, and `teamd service status` names that build too, as `team-doctor`'s `teamd` line does.
 A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when it wrote a token.
 
@@ -363,7 +363,10 @@ The lease's machine and decision table are `team_model::lease`, and `team-core`'
 The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
 `teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)) and renewing this machine's own lease when its renewal is stamped more than 60 seconds ahead of the clock; a fenced machine's `teamd` refuses to append.
 A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal, which is the client's check as `--accept-ledger`'s is (T716 Q3).
-A machine takes the lease only on a code checkout at or after the releaser's, with its `team` and `teamd` built from it, since an older checkout refuses a registry key or a ledger line of a newer schema version whole and a binary is bound to the checkout that built it; `team-resume` fast-forwards the code checkout to origin's before it takes the lease, refusing a diverged one, and its doctor step refuses a `teamd` older than its sources, but a bare `team lease take` checks the ledger against the anchor and nothing of the taker's code, and nothing checks that the running `teamd` was built from the checkout `team-resume` has just pulled, since it ensured the service before the pull, so bringing the checkout level and building are the operator's until step 7's third phase writes the releaser's commit and schema version into the lease beside the anchor and the take enforces it.
+A machine takes the lease only on a code checkout at or after the releaser's, with its `team` and `teamd` built from it, since an older checkout refuses a registry key or a ledger line of a newer schema version whole and a binary is bound to the checkout that built it.
+`team-resume` fast-forwards the code checkout to origin's before it takes the lease, refusing a diverged one, and its doctor step refuses a `teamd` older than its sources.
+When that fast-forward changes a build source, `team-resume` builds the binaries and runs `teamd service ensure`; a build or ensure that fails does not stop the resume at that step, and a fenced machine runs no ensure.
+A bare `team lease take` checks the ledger against the anchor and nothing of the taker's code, so before one, bringing the checkout level and building are the operator's until step 7's third phase writes the releaser's commit and schema version into the lease beside the anchor and the take enforces it.
 
 Diagnostics go to `teamd`'s log under the platform's state path, and a failed effect's settle line carries the reason's text in its `detail`, which a door's failed job fills with its adapter's error (T648 gap7).
 A proposal, which step 5 confirms ([The order of work](#the-order-of-work)):
@@ -760,6 +763,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5 | A failed step of a CI run that met an HTTP error downloading a pinned tool, or failed to pull a registry image, is infrastructure and is rerun, under the guards of the apt rule | Paused: the queued tool-download item, a requirement of this step's CI wait, with no bash fix |
 | 5 | A checks wait ends early at a job failed as the branch's own, only on a failure whose log was read | Kept: T745's early end in `team-ci-wait` |
 | 5 | `teamd` alone follows the code checkout, and "a merge is due" is derived from the ledger's `merged` events, so no script follows the checkout it runs from | Kept: T729's behaviour in `team-merge`, whose lock protocol this replaces |
+| 5 | A move of the code checkout to a commit that changes a build source puts that commit's binaries in place with it, when they build and no source has a local change, so a command hooked meanwhile meets no stale binary, and then ensures the services unless the machine is fenced | Kept: T789's `follow_code` |
 | 5 | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 6 | A session can post only to #coordinator, #assistant or a thread under them, never a DM channel: the door refuses any other target, with no hook on the plugin | Paused: the queued chat-id guard item, a requirement of this step's door, with no bash fix |
@@ -946,6 +950,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
 | `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
 | `bin/lib/code` | `team-guard` | `none` | 8 | Config: the code paths |
+| `bin/lib/code-follow.sh` | `team-core` | `vcs`, `platform` | 5 | The code checkout's follow, with `team-merge`, `team-open` and `team-resume`: its lock, the fast-forward, the build and the service ensure |
 | `bin/lib/command_rules.py` | `retires` | `harness` | 8 | On Linux; macOS keeps it until its confinement is decided. Its `gate-delete` row passes plain push forms alone against a delete by refspec on the gate's remote, which no deny rule can spell; among what it does not see: a split `git -C` value, a push git's `-c` config names, a remote `xargs -I` substitutes |
 | `bin/lib/command_text.py` | `retires` | `none` | 8 | On Linux; macOS keeps it until its confinement is decided |
 | `bin/lib/compact-hold.sh` | `harness-claude-code` | `harness` | 5 | |
@@ -1011,7 +1016,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5 | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5 | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
-| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash; goes with the bash |
+| `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included; goes with the bash |
 | `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | |
 | `bin/lib/threads.sh` | `door-discord` | `api` | 4, 6 | Archives through the door from step 4; what stays, the quiet-a-day rule and the reads `team-thread wait` and `history` use, goes with the conversation reading at step 6 |
 | `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5 | |
