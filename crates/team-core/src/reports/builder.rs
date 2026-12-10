@@ -1,13 +1,14 @@
-use std::cmp::Ordering;
+use std::path::Path;
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde_json::Value;
 use team_model::canonical::RepoMoves;
-use team_model::error::{Class, Error};
+use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
 use team_model::rename::wire_upcast;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
-use team_platform::{ProcessSpec, Stdio};
+use team_platform::{Finished, ProcessSpec, Stdio};
 
 use super::simple::{Check, Events, text_value};
 use super::{Context, Fields, Sender, Unlogged};
@@ -15,6 +16,49 @@ use crate::ledger::ledger_path;
 
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
 const GITHUB: &str = "https://github.com/";
+
+#[derive(Deserialize)]
+struct Ticket {
+    ticket: String,
+    project: String,
+    file: String,
+    phase: u64,
+    state: State,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum State {
+    Running,
+    Built,
+    Done,
+    Blocked,
+    Waiting,
+    Ready,
+}
+
+impl State {
+    fn is_for_a_pr_to_carry(self) -> bool {
+        match self {
+            Self::Blocked | Self::Waiting | Self::Ready => true,
+            Self::Running | Self::Built | Self::Done => false,
+        }
+    }
+}
+
+enum ChildFailure {
+    Said(String),
+    Failed(Error),
+}
+
+impl ChildFailure {
+    fn unlogged(self, refusal: impl FnOnce(&str) -> String) -> Unlogged {
+        match self {
+            Self::Said(why) => Unlogged::Refused(vec![refusal(&why)]),
+            Self::Failed(error) => unlogged(error, |error| refusal(&error.to_string())),
+        }
+    }
+}
 
 pub fn ticket_done(sender: &Sender, done: &TicketDone) -> Events {
     let mut check = Check::new("ticket-done");
@@ -115,7 +159,11 @@ pub fn pr(
     let read = context
         .vcs
         .pr(&format!("{GITHUB}{repo}/pull/{number}"))
-        .map_err(|error| unread(url, error))?;
+        .map_err(|error| {
+            unlogged(error, |error| {
+                format!("{error}, so the pr report logged nothing")
+            })
+        })?;
     if !is_sha(&read.head_sha) {
         return Err(vec![format!(
             "cannot read {url} on GitHub (its head '{}' is not a sha of 7 to 40 hex digits), so the pr report logged nothing",
@@ -215,15 +263,10 @@ fn pr_url(url: &str) -> Option<(&str, u64)> {
     Some((repo, number.parse().ok()?))
 }
 
-fn unread(url: &str, error: Error) -> Unlogged {
+fn unlogged(error: Error, refusal: impl FnOnce(&Error) -> String) -> Unlogged {
     match error.class {
-        Class::Unavailable => Unlogged::Later(error),
-        Class::Refused => {
-            Unlogged::Refused(vec![format!("{error}, so the pr report logged nothing")])
-        }
-        Class::Conflict | Class::Bug => Unlogged::Refused(vec![format!(
-            "cannot read {url} on GitHub ({error}), so the pr report logged nothing"
-        )]),
+        Class::Refused => Unlogged::Refused(vec![refusal(&error)]),
+        Class::Unavailable | Class::Conflict | Class::Bug => Unlogged::Later(error),
     }
 }
 
@@ -231,15 +274,15 @@ fn task_events(
     context: &Context<'_>,
     task: &TaskId,
     moves: &RepoMoves,
-) -> Result<Vec<Value>, Vec<String>> {
+) -> Result<Vec<Value>, Unlogged> {
     let path = ledger_path(context.home);
     let bytes = context
         .platform
         .read(&path)
         .map_err(|error| {
-            vec![format!(
-                "cannot read the ledger, so the pr report logged nothing: {error}"
-            )]
+            unlogged(error, |error| {
+                format!("cannot read the ledger, so the pr report logged nothing: {error}")
+            })
         })?
         .unwrap_or_default();
     Ok(String::from_utf8_lossy(&bytes)
@@ -257,7 +300,7 @@ fn project_of(
     events: &[Value],
     repo: &str,
     url: &str,
-) -> Result<String, Vec<String>> {
+) -> Result<String, Unlogged> {
     let mut projects: Vec<&str> = Vec::new();
     for event in events {
         if matches!(kind(event), "opened" | "worktree-added")
@@ -270,10 +313,10 @@ fn project_of(
     let moves = RepoMoves::embedded();
     let mut names = Vec::new();
     for project in projects {
-        let theirs = child(context, "team-project", &[project, "repo"]).map_err(|why| {
-            vec![format!(
-                "cannot read {project}'s repo ({why}), so the pr report logged nothing"
-            )]
+        let theirs = child(context, "team-project", &[project, "repo"]).map_err(|failure| {
+            failure.unlogged(|why| {
+                format!("cannot read {project}'s repo ({why}), so the pr report logged nothing")
+            })
         })?;
         let theirs = theirs.trim_end_matches('\n');
         names.push(format!("{project} ({theirs})"));
@@ -289,7 +332,8 @@ fn project_of(
             "{url} is in no repo of {task}'s projects: {}",
             names.join(", ")
         )
-    }])
+    }]
+    .into())
 }
 
 fn task_branch<'event>(events: &'event [Value], project: &str) -> &'event str {
@@ -362,26 +406,11 @@ fn carried(
     task: &TaskId,
     events: &[Value],
     project: &str,
-) -> Result<Vec<String>, Vec<String>> {
-    let tickets = match child(context, "team-tickets", &[task.as_str(), "--json"]).and_then(
-        |text| serde_json::from_str::<Vec<Value>>(&text).map_err(|error| error.to_string()),
-    ) {
-        Ok(tickets) => tickets,
-        Err(why) => {
-            return Err(vec![format!(
-                "teamd cannot read {}'s tickets ({why}), so it cannot say which tickets the PR carries; fix them, or report blocked with this",
-                task.as_str()
-            )]);
-        }
-    };
-    let mine: Vec<&Value> = tickets
+) -> Result<Vec<String>, Unlogged> {
+    let tickets = tickets_of(context, task)?;
+    let mine: Vec<&Ticket> = tickets
         .iter()
-        .filter(|ticket| ticket.get("project").and_then(Value::as_str) == Some(project))
-        .collect();
-    let open: Vec<String> = mine
-        .iter()
-        .filter(|ticket| has_open_box(context, ticket))
-        .map(|ticket| rendered(ticket.get("ticket").unwrap_or(&Value::Null)))
+        .filter(|ticket| ticket.project == project)
         .collect();
     let phases_left = events
         .iter()
@@ -398,43 +427,57 @@ fn carried(
         .filter(|left| !left.is_empty());
     let phase = mine
         .iter()
-        .map(|ticket| field(ticket, "phase"))
-        .filter(|phase| phases_left.is_none_or(|left| left.contains(phase)))
-        .min_by(|one, other| jq_order(one, other))
-        .unwrap_or(&Value::Null);
-    Ok(mine
-        .iter()
-        .filter(|ticket| {
-            field(ticket, "phase") == phase
-                && !matches!(
-                    field(ticket, "state").as_str(),
-                    Some("done" | "built" | "running")
-                )
-                && !open
-                    .iter()
-                    .any(|number| field(ticket, "ticket").as_str() == Some(number.as_str()))
+        .map(|ticket| ticket.phase)
+        .filter(|phase| {
+            phases_left.is_none_or(|left| left.iter().any(|named| named.as_u64() == Some(*phase)))
         })
-        .map(|ticket| rendered(field(ticket, "ticket")))
-        .collect())
+        .min();
+    let mut carried = Vec::new();
+    for ticket in mine {
+        if Some(ticket.phase) == phase
+            && ticket.state.is_for_a_pr_to_carry()
+            && !has_open_box(context, ticket)?
+        {
+            carried.push(ticket.ticket.clone());
+        }
+    }
+    Ok(carried)
 }
 
-fn has_open_box(context: &Context<'_>, ticket: &Value) -> bool {
-    let Some(file) = ticket.get("file").and_then(Value::as_str) else {
-        return false;
+fn tickets_of(context: &Context<'_>, task: &TaskId) -> Result<Vec<Ticket>, Unlogged> {
+    let refusal = |why: &str| {
+        format!(
+            "teamd cannot read {}'s tickets ({why}), so it cannot say which tickets the PR carries; fix them, or report blocked with this",
+            task.as_str()
+        )
     };
-    let Ok(Some(bytes)) = context.platform.read(std::path::Path::new(file)) else {
-        return false;
+    let listed = child(context, "team-tickets", &[task.as_str(), "--json"])
+        .map_err(|failure| failure.unlogged(refusal))?;
+    serde_json::from_str(&listed).map_err(|error| vec![refusal(&error.to_string())].into())
+}
+
+fn has_open_box(context: &Context<'_>, ticket: &Ticket) -> Result<bool, Unlogged> {
+    let refusal = |cause: &str| {
+        vec![format!(
+            "teamd cannot read ticket {}'s file {} ({cause}), so it cannot say whether its boxes are ticked; fix it, or report blocked with this",
+            ticket.ticket, ticket.file
+        )]
     };
+    let bytes = context
+        .platform
+        .read(Path::new(&ticket.file))
+        .map_err(|error| refusal(&error.to_string()))?
+        .ok_or_else(|| refusal("it is missing"))?;
     let mut fenced = false;
     for line in String::from_utf8_lossy(&bytes).lines() {
         let line = line.trim_start_matches(|letter: char| letter.is_ascii_whitespace());
         if line.starts_with("```") || line.starts_with("~~~") {
             fenced = !fenced;
         } else if !fenced && opens_a_box(line) {
-            return true;
+            return Ok(true);
         }
     }
-    false
+    Ok(false)
 }
 
 fn opens_a_box(line: &str) -> bool {
@@ -454,43 +497,11 @@ fn opens_a_box(line: &str) -> bool {
     spaced.len() < after_marker.len() && spaced.starts_with("[ ]")
 }
 
-fn field<'ticket>(ticket: &'ticket Value, name: &str) -> &'ticket Value {
-    ticket.get(name).unwrap_or(&Value::Null)
-}
-
-fn rendered(value: &Value) -> String {
-    value
-        .as_str()
-        .map_or_else(|| value.to_string(), str::to_owned)
-}
-
-fn jq_order(one: &Value, other: &Value) -> Ordering {
-    fn rank(value: &Value) -> u8 {
-        match value {
-            Value::Null => 0,
-            Value::Bool(false) => 1,
-            Value::Bool(true) => 2,
-            Value::Number(_) => 3,
-            Value::String(_) => 4,
-            Value::Array(_) => 5,
-            Value::Object(_) => 6,
-        }
-    }
-    match (one, other) {
-        (Value::Number(one), Value::Number(other)) => one
-            .as_f64()
-            .partial_cmp(&other.as_f64())
-            .unwrap_or(Ordering::Equal),
-        (Value::String(one), Value::String(other)) => one.cmp(other),
-        _ => rank(one).cmp(&rank(other)),
-    }
-}
-
 fn kind(event: &Value) -> &str {
     event.get("event").and_then(Value::as_str).unwrap_or("")
 }
 
-fn child(context: &Context<'_>, script: &str, args: &[&str]) -> Result<String, String> {
+fn child(context: &Context<'_>, script: &str, args: &[&str]) -> Result<String, ChildFailure> {
     let program = context.code.join("bin").join(script);
     let mut spec = ProcessSpec::new(&program).args(args.iter().copied());
     spec.environment
@@ -500,21 +511,82 @@ fn child(context: &Context<'_>, script: &str, args: &[&str]) -> Result<String, S
     let child = context
         .platform
         .spawn(&spec)
-        .map_err(|error| error.to_string())?;
+        .map_err(ChildFailure::Failed)?;
     let finished = context
         .platform
         .finish(child, Some(CHILD_LIMIT))
-        .map_err(|error| error.to_string())?;
+        .map_err(ChildFailure::Failed)?;
+    output_of(script, finished)
+}
+
+fn output_of(script: &str, finished: Finished) -> Result<String, ChildFailure> {
     match finished.status {
         Some(status) if status.success() => Ok(finished.stdout),
-        Some(_) => Err(finished
-            .stderr
-            .lines()
-            .find(|line| !line.trim().is_empty())
-            .map_or_else(|| format!("{script} failed"), str::to_owned)),
-        None => Err(format!(
-            "{script} did not finish within {} seconds",
-            CHILD_LIMIT.as_secs()
+        Some(_) => Err(ChildFailure::Said(
+            finished
+                .stderr
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .map_or_else(|| format!("{script} failed"), str::to_owned),
         )),
+        None => Err(ChildFailure::Failed(Error::unavailable(
+            Reason::CommandTimedOut {
+                command: script.to_owned(),
+                limit: CHILD_LIMIT,
+            },
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_child_that_did_not_finish_is_unavailable_as_timed_out_naming_it_and_its_limit() {
+        let unfinished = Finished {
+            status: None,
+            stdout: String::new(),
+            stderr: String::new(),
+        };
+        let Err(ChildFailure::Failed(error)) = output_of("team-tickets", unfinished) else {
+            panic!("an unfinished child is a failure of its own");
+        };
+        assert_eq!(
+            error,
+            Error::unavailable(Reason::CommandTimedOut {
+                command: "team-tickets".to_owned(),
+                limit: Duration::from_secs(60),
+            })
+        );
+    }
+
+    #[test]
+    fn only_a_refused_error_is_a_refusal_and_any_other_is_answered_as_itself() {
+        let words = |error: &Error| format!("{error}, so nothing");
+        let reason = || Reason::NoPr("a url".to_owned());
+        let refused = Error::refused(reason());
+        assert_eq!(
+            unlogged(refused.clone(), words),
+            Unlogged::Refused(vec![words(&refused)])
+        );
+        for error in [
+            Error::unavailable(reason()),
+            Error::conflict(reason()),
+            Error::bug(reason()),
+        ] {
+            assert_eq!(
+                unlogged(error.clone(), words),
+                Unlogged::Later(error.clone())
+            );
+            assert_eq!(
+                ChildFailure::Failed(error.clone()).unlogged(|why| why.to_owned()),
+                Unlogged::Later(error)
+            );
+        }
+        assert_eq!(
+            ChildFailure::Failed(refused.clone()).unlogged(|why| format!("({why})")),
+            Unlogged::Refused(vec![format!("({refused})")])
+        );
     }
 }
