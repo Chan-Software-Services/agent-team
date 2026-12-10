@@ -236,7 +236,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `discord-stub`: the sandbox's Discord for `door-discord`, a Python HTTP server on the loopback answering Discord's routes from a fixture directory and recording each call, which `discord_stub` starts.
     - `discord-threads.bash`: the fake Discord of the thread archive's tests, its threads, the bot's user, their archiving and what the inbox answers `team inbox --json` with.
     - `docker.bash`: the opt-in stub `docker`.
-    - `door-for-tests`: starts the run's prebuilt `door-discord serve --idle-exit 10` against the stub Discord for a test that called `discord_stub`, after the test's own `teamd serve`, and waits until it connects.
+    - `door-for-tests`: starts the run's prebuilt `door-discord serve --idle-exit 60` against the stub Discord for a test that called `discord_stub`, after the test's own `teamd serve`, and waits until it connects.
     - `fake-opencode.mjs`: enough of `opencode run` for the `gate-agent` probe's tests, running the wrapper's plugins as opencode 1 does, or none of them.
     - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs and scanner commands, the sessions' world, its states, fake Discord and open T12, and the scanner's made-up values.
     - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.

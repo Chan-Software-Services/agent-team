@@ -2,7 +2,8 @@
 # The door of a test that called discord_stub (tests/helpers/common.bash), as teamd-for-tests is
 # its teamd: it starts the test's own teamd serve when none serves TEAM_HOME
 # (tests/helpers/teamd-start.bash), then the run's prebuilt door-discord, DOOR_DISCORD_FOR_TESTS,
-# as setsid door-discord serve --idle-exit 10 (DOOR_TEST_IDLE_EXIT's seconds when set), with the
+# as setsid door-discord serve --idle-exit 60 (DOOR_TEST_IDLE_EXIT's seconds when set; a command
+# runs its scripts before its job reaches the door, over 10 seconds on a loaded machine), with the
 # test's stubs off PATH, stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/door-discord.out
 # and every other descriptor closed (fd 3 included, so bats never waits on it), its pid in
 # $BATS_TEST_TMPDIR/door-discord.pid. It then waits at most 10 seconds for the door's log
@@ -24,7 +25,7 @@ fi
 directory=${BATS_TEST_TMPDIR:?door-for-tests: BATS_TEST_TMPDIR is not set}
 pid_file=$directory/door-discord.pid
 started_file=$directory/door-discord.started
-idle=${DOOR_TEST_IDLE_EXIT:-10}
+idle=${DOOR_TEST_IDLE_EXIT:-60}
 if [[ -s $pid_file ]] && kill -0 "$(<"$pid_file")" 2>/dev/null; then
   if [[ -s $started_file ]] && ((2 * (EPOCHSECONDS - $(<"$started_file")) < idle)); then
     exit 0
