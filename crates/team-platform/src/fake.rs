@@ -148,6 +148,7 @@ struct Tables {
 #[derive(Debug)]
 pub struct FakePlatform {
     root: PathBuf,
+    real_root: PathBuf,
     environment: Environment,
     operations: Mutex<Vec<Operation>>,
     tables: Mutex<Tables>,
@@ -161,6 +162,7 @@ impl FakePlatform {
     pub fn with_environment(root: &Path, environment: Environment) -> Result<Self, Error> {
         let fake = Self {
             root: root.to_path_buf(),
+            real_root: files::real(root)?.unwrap_or_else(|| root.to_path_buf()),
             environment,
             operations: Mutex::new(Vec::new()),
             tables: Mutex::new(Tables {
@@ -284,7 +286,8 @@ impl FakePlatform {
             Component::Normal(_) | Component::RootDir | Component::CurDir => true,
             Component::ParentDir | Component::Prefix(_) => false,
         });
-        if path.is_absolute() && plain && path.starts_with(&self.root) {
+        let held = path.starts_with(&self.root) || path.starts_with(&self.real_root);
+        if path.is_absolute() && plain && held {
             Ok(())
         } else {
             Err(Error::refused(Reason::OutsideFakeRoot {

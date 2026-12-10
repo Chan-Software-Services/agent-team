@@ -231,6 +231,32 @@ fn the_fake_keeps_a_service_table() {
 }
 
 #[test]
+fn the_fake_takes_a_real_path_it_gave_when_its_root_is_reached_through_a_link() {
+    let base = tempfile::tempdir().expect("a temporary directory");
+    let real = base.path().join("real");
+    std::fs::create_dir(&real).expect("a directory");
+    let root = base.path().join("link");
+    std::os::unix::fs::symlink(&real, &root).expect("a link to it");
+    let fake = FakePlatform::new(&root).expect("the fake");
+    let file = root.join("notes.md");
+    fake.replace_atomically(&file, b"notes\n").expect("a file");
+    let given = fake
+        .real_path(&file)
+        .expect("its real path")
+        .expect("something is there");
+    assert!(!given.starts_with(&root), "{}", given.display());
+    assert_eq!(
+        fake.read(&given).expect("the real path is read"),
+        Some(b"notes\n".to_vec())
+    );
+    let beside = given.with_file_name("..").join("beside.md");
+    assert_eq!(
+        fake.read(&beside).expect_err("outside the root").class,
+        Class::Refused
+    );
+}
+
+#[test]
 fn the_fake_fails_the_next_file_state_alone_once_told_to() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let fake = FakePlatform::new(root.path()).expect("the fake");
