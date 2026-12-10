@@ -280,6 +280,7 @@ impl Writer {
         self.replay = replayed;
         self.state = state;
         self.stale = false;
+        self.checked = None;
         Ok(())
     }
 }
