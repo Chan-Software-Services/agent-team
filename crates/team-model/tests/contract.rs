@@ -7,10 +7,11 @@ use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
     READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS,
-    TEAM_ABOUT, TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers, contract_json,
+    TEAM_ABOUT, TEAM_KINDS, TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers, contract_json,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
-use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On};
+use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
+use team_model::upcast::{CURRENT_VERSION, upcast};
 
 fn repo_file(path: &str) -> String {
     let full = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
@@ -691,23 +692,131 @@ fn sample(want: FieldType) -> Value {
     }
 }
 
+fn narrower(name: &str, want: FieldType) -> Option<Value> {
+    match (name, want) {
+        ("item", FieldType::String) => Some(json!("notice/ci/run-7")),
+        ("word", FieldType::String) => Some(json!("merge-approved/T1/1234567890123456789")),
+        ("messages", FieldType::Array) => {
+            Some(json!([{"door": "discord", "id": "1234567890123456789"}]))
+        }
+        _ => None,
+    }
+}
+
+fn ordinary(name: &str, want: FieldType) -> Value {
+    narrower(name, want).unwrap_or_else(|| sample(want))
+}
+
+const EDGE_VALUES: &str = r#"[
+    null, "", "text", "text\n", "5", "5\n", "T1", "T1\n", "team",
+    "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z\n", "2026-99-99T99:99:99Z",
+    0, 7, -1, 1.5, 2.0, 1e3, 18446744073709551615, 18446744073709551616, true, false,
+    [], [1, 2], [-1], [2.0], [1e3], [18446744073709551616], [null], ["1"], ["1\n"], [""], ["text"], [{}],
+    {}, {"key": 1},
+    {"door": "discord", "id": "12"}, {"door": "discord", "id": "12\n"}, {"door": "discord", "id": ""},
+    {"door": "nowhere", "id": "12"}, {"door": "discord"}, [{"door": "discord", "id": "12"}],
+    "1234567890123456789", ["1234567890123456789"], 1234567890123456789
+]"#;
+
+fn taken(spec: &KindSpec, line: &Map<String, Value>) -> Option<Value> {
+    let line = wire_upcast(&Value::Object(line.clone()));
+    spec.writers()
+        .iter()
+        .chain(spec.field_writers.iter().map(|(_, only)| only))
+        .any(|writer| CONTRACT.append_problems(&line, writer).is_empty())
+        .then_some(line)
+}
+
+fn unread(mut line: Value) -> Option<String> {
+    line["v"] = json!(CURRENT_VERSION);
+    upcast(1, &line)
+        .err()
+        .map(|error| format!("{line}: {error}"))
+}
+
+#[test]
+fn every_line_the_contract_takes_reads_at_the_current_version() {
+    let edges = parse(EDGE_VALUES);
+    let edges = edges.as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut failures = Vec::new();
+    for spec in CONTRACT.kinds {
+        let types = spec.field_types();
+        let task = if TEAM_KINDS.contains(&spec.name) {
+            "team"
+        } else {
+            "T1"
+        };
+        let mut base = Map::new();
+        base.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));
+        base.insert("task".to_owned(), json!(task));
+        base.insert("event".to_owned(), json!(spec.name));
+        for (name, want) in &types {
+            let required = spec.required.iter().any(|(held, _)| held == name);
+            let chosen = spec.one_of.iter().any(|set| set.first() == Some(name));
+            if required || chosen {
+                base.insert((*name).to_owned(), ordinary(name, *want));
+            }
+        }
+        let fields = types.iter().map(|(name, want)| (*name, Some(*want)));
+        for (name, want) in fields.chain([("ts", None), ("task", None)]) {
+            let mut line = base.clone();
+            for set in spec.one_of.iter().filter(|set| set.contains(&name)) {
+                for other in *set {
+                    line.remove(*other);
+                }
+            }
+            for (_, rules) in spec.field_when.iter().filter(|(held, _)| *held == name) {
+                for (on, values) in *rules {
+                    line.insert((*on).to_owned(), json!(values.first()));
+                }
+            }
+            if let Some(want) = want {
+                line.insert(name.to_owned(), ordinary(name, want));
+            }
+            assert!(
+                taken(spec, &line).is_some(),
+                "the contract refuses the ordinary {} line with {name}: {line:?}",
+                spec.name
+            );
+            let values = match want {
+                Some(want) if narrower(name, want).is_some() => vec![ordinary(name, want)],
+                Some(FieldType::OneOf(choices)) => edges
+                    .iter()
+                    .cloned()
+                    .chain(choices.iter().map(|choice| json!(choice)))
+                    .collect(),
+                _ => edges.to_vec(),
+            };
+            let mut absent = line.clone();
+            absent.remove(name);
+            let lines = values.into_iter().map(|value| {
+                let mut line = line.clone();
+                line.insert(name.to_owned(), value);
+                line
+            });
+            failures.extend(
+                lines
+                    .chain([absent])
+                    .filter_map(|line| taken(spec, &line))
+                    .filter_map(unread),
+            );
+        }
+    }
+    let first: Vec<&String> = failures.iter().take(20).collect();
+    assert!(
+        failures.is_empty(),
+        "the contract takes {} lines the reader cannot read, among them: {first:#?}",
+        failures.len()
+    );
+}
+
 #[test]
 fn a_full_line_of_each_kind_reads_as_its_variant_with_every_field() {
     for spec in CONTRACT.kinds {
         let fields: Map<String, Value> = spec
             .field_types()
             .into_iter()
-            .map(|(name, want)| {
-                let value = match (name, want) {
-                    ("item", FieldType::String) => json!("notice/ci/run-7"),
-                    ("word", FieldType::String) => json!("merge-approved/T1/1234567890123456789"),
-                    ("messages", FieldType::Array) => {
-                        json!([{"door": "discord", "id": "1234567890123456789"}])
-                    }
-                    _ => sample(want),
-                };
-                (name.to_owned(), value)
-            })
+            .map(|(name, want)| (name.to_owned(), ordinary(name, want)))
             .collect();
         let mut line = Map::new();
         line.insert("ts".to_owned(), json!("2026-12-01T00:00:00Z"));

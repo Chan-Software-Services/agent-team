@@ -8,13 +8,15 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use team_core::ledger::{
     self, Appended, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact, fold,
-    lifecycle_from, task_events,
+    lifecycle_from, task_events, written,
 };
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
+use team_model::contract::CONTRACT;
 use team_model::error::{Class, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
+use team_model::rename::wire_upcast;
 use team_model::upcast::upcast;
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
@@ -610,13 +612,52 @@ fn a_bare_message_id_in_messages_is_stored_as_a_door_reference() {
 fn reader_problem(event: &Value) -> String {
     let mut stored = event.clone();
     stored["v"] = json!(2);
-    match upcast(1, &stored)
+    let reason = upcast(1, &stored)
         .expect_err("the reader cannot read it")
-        .reason
-    {
-        Reason::UnreadableLine { problem, .. } => problem,
-        other => panic!("not a line the reader cannot read: {other:?}"),
+        .reason;
+    let Reason::UnreadableLine { problem, .. } = reason else {
+        panic!("not a line the reader cannot read: {reason:?}");
+    };
+    problem
+}
+
+fn taking_writer(event: &Value) -> Option<&'static str> {
+    let spec = CONTRACT.kind(event.get("event")?.as_str()?)?;
+    spec.writers()
+        .iter()
+        .chain(spec.field_writers.iter().map(|(_, only)| only))
+        .copied()
+        .find(|writer| CONTRACT.append_problems(event, writer).is_empty())
+}
+
+#[test]
+#[ignore = "reads the real ledger named by TEAM_REAL_LEDGER, by hand on home-pc"]
+fn the_gate_takes_every_real_line_the_contract_takes() {
+    let path = std::env::var("TEAM_REAL_LEDGER").unwrap_or_default();
+    assert!(
+        !path.is_empty(),
+        "set TEAM_REAL_LEDGER to the ledger's path"
+    );
+    let text = fs::read_to_string(&path).expect("the ledger at TEAM_REAL_LEDGER reads");
+    let (mut lines, mut taken, mut refused) = (0, 0, 0);
+    for raw in text.lines() {
+        lines += 1;
+        let line: Value = serde_json::from_str(raw).expect("a line is JSON");
+        let mut event = wire_upcast(&line);
+        if let Value::Object(fields) = &mut event {
+            fields.retain(|name, _| name != "v" && name != "prev");
+        }
+        let Some(writer) = taking_writer(&event) else {
+            continue;
+        };
+        taken += 1;
+        if written(event, writer).is_err() {
+            refused += 1;
+        }
     }
+    println!("{lines} lines, the contract takes {taken}, the gate refuses {refused} of those");
+    assert!(taken > 0, "the contract takes no line of the ledger");
+    assert_eq!(refused, 0, "lines the contract takes and the gate refuses");
 }
 
 #[test]

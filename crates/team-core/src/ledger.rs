@@ -13,7 +13,7 @@ use team_model::error::{Error, FileAction, Reason};
 use team_model::lifecycle::{LifecycleReport, LifecycleState, TABLE};
 use team_model::plan::Plan;
 use team_model::rename::{version_1_names, wire_upcast};
-use team_model::upcast::CURRENT_VERSION;
+use team_model::upcast::{CURRENT_VERSION, upcast};
 use team_platform::Platform;
 use team_platform::lock::LockGuard;
 
@@ -293,7 +293,26 @@ pub fn written(event: Value, writer: &str) -> Result<Value, Error> {
     if !problems.is_empty() {
         return Err(Error::refused(Reason::EventRefused(problems)));
     }
+    reads_back(&event)?;
     Ok(event)
+}
+
+fn reads_back(event: &Value) -> Result<(), Error> {
+    let mut stored = event.clone();
+    if let Value::Object(fields) = &mut stored {
+        fields.insert("v".to_owned(), Value::from(CURRENT_VERSION));
+    }
+    let Err(error) = upcast(1, &stored) else {
+        return Ok(());
+    };
+    let problem = if let Reason::UnreadableLine { problem, .. } = &error.reason {
+        problem.clone()
+    } else {
+        error.to_string()
+    };
+    Err(Error::refused(Reason::EventRefused(vec![format!(
+        "teamd could not read it back: {problem}"
+    )])))
 }
 
 pub(crate) fn lifecycle_warnings(
