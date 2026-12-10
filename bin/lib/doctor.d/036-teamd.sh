@@ -10,11 +10,14 @@
 #               `cd <code checkout> && cargo build --release --locked --bin door-discord`, since
 #               an ensure would refuse on it. Then it fails when agent-team-teamd is not
 #               installed, not active, runs a binary other than target/release/teamd (by the
-#               file's device and inode, never start times), or its installed unit has no
+#               file's device and inode, never start times), its installed unit has no
 #               watchdog (watchdog_seconds 0; null, where the service manager keeps none,
-#               passes); then when agent-team-door-discord is not installed, not active or runs a
-#               binary other than target/release/door-discord as it is now, or when the status
-#               names no door_discord. Each of these two has the fix
+#               passes), or its unit is not current (unit_current false: not this checkout's,
+#               written in a later second than the one its process started in, or, on macOS,
+#               not the one launchd loaded); then when agent-team-door-discord is not
+#               installed, not active, runs a binary other than target/release/door-discord as
+#               it is now or its unit is not current, or when the status names no door_discord.
+#               Each of these two has the fix
 #               `<code checkout>/target/release/teamd service ensure`; it passes otherwise.
 #               It never builds, and TEAM_TEAMD does not change it. No line without a
 #               rust-toolchain.toml, as the toolchain's own line.
@@ -24,6 +27,7 @@
 teamd_code=$(dirname "$bin")
 if [[ -f $teamd_code/rust-toolchain.toml ]]; then
   teamd_fresh="target/release/teamd is not older than its sources"
+  teamd_unit_why="has a unit that is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded"
   teamd_ensure="$(tilde "$teamd_code")/target/release/teamd service ensure"
   teamd_err=$(team_mktemp)
   if teamd_why=$(teamd_stale); then
@@ -31,15 +35,17 @@ if [[ -f $teamd_code/rust-toolchain.toml ]]; then
   elif ! teamd_status=$(TEAM_HOME=${TEAM_HOME:-} "$teamd_code/target/release/teamd" service status --json 2>"$teamd_err" 3>&-); then
     report teamd FAIL "cannot read the user service agent-team-teamd: $(grep . "$teamd_err" | tail -n 1 || echo "teamd service status failed and said nothing")" "$teamd_ensure"
   else
-    teamd_why=$(jq -er 'if .installed != true then "is not installed"
+    teamd_why=$(jq -er --arg unit "$teamd_unit_why" 'if .installed != true then "is not installed"
       elif .active != true then "is not active"
       elif .binary_current == false then "runs a binary other than target/release/teamd as it is now (pid \(.main_pid // "?") since \(.since // "?"))"
       elif .watchdog_seconds == 0 then "has no watchdog, so a teamd whose heartbeat stalls is never restarted"
+      elif .unit_current == false then $unit
       else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_why="is unknown: teamd service status --json printed no status"
-    teamd_door_why=$(jq -er '.door_discord | if . == null then "is unknown: teamd service status --json printed no door_discord"
+    teamd_door_why=$(jq -er --arg unit "$teamd_unit_why" '.door_discord | if . == null then "is unknown: teamd service status --json printed no door_discord"
       elif .installed != true then "is not installed"
       elif .active != true then "is not active"
       elif .binary_current == false then "runs a binary other than target/release/door-discord as it is now (pid \(.main_pid // "?") since \(.since // "?"))"
+      elif .unit_current == false then $unit
       else "" end' <<<"$teamd_status" 2>/dev/null) || teamd_door_why="is unknown: teamd service status --json printed no door_discord"
     teamd_door_unbuilt=$(jq -r '.door_discord.binary_missing // empty' <<<"$teamd_status" 2>/dev/null) || teamd_door_unbuilt=""
     if [[ -n $teamd_door_unbuilt ]]; then

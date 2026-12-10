@@ -9,6 +9,7 @@ struct Fake;
 
 impl Subject for Fake {
     type Platform = FakePlatform;
+    const RUNS_PROGRAMS: bool = false;
 
     fn platform(root: &Path, environment: Environment) -> Result<FakePlatform, Error> {
         FakePlatform::with_environment(root, environment)

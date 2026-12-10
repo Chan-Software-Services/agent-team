@@ -191,8 +191,7 @@ fn a_unit_refuses_what_it_cannot_say() {
 
 #[test]
 fn a_status_is_read_from_systemctl_show() {
-    let running =
-        "MainPID=4321\nLoadState=loaded\nActiveState=active\nActiveEnterTimestamp=@1764681234\n";
+    let running = "MainPID=4321\nLoadState=loaded\nActiveState=active\nExecMainStartTimestamp=@1764681234\nActiveEnterTimestamp=@1764681299\n";
     assert_eq!(
         parse_status(running),
         ServiceStatus {
@@ -205,7 +204,7 @@ fn a_status_is_read_from_systemctl_show() {
         }
     );
     let stopped =
-        "MainPID=0\nLoadState=loaded\nActiveState=inactive\nActiveEnterTimestamp=@1764681234\n";
+        "MainPID=0\nLoadState=loaded\nActiveState=inactive\nExecMainStartTimestamp=@1764681234\n";
     assert_eq!(
         parse_status(stopped),
         ServiceStatus {
@@ -213,7 +212,7 @@ fn a_status_is_read_from_systemctl_show() {
             ..ServiceStatus::NOT_INSTALLED
         }
     );
-    let missing = "MainPID=0\nLoadState=not-found\nActiveState=inactive\nActiveEnterTimestamp=\n";
+    let missing = "MainPID=0\nLoadState=not-found\nActiveState=inactive\nExecMainStartTimestamp=\n";
     assert_eq!(parse_status(missing), ServiceStatus::NOT_INSTALLED);
 }
 
@@ -275,7 +274,7 @@ fn a_services_status_asks_systemd_for_its_watchdog() {
             "show",
             "teamd.service",
             "-p",
-            "LoadState,ActiveState,MainPID,ActiveEnterTimestamp,WatchdogUSec",
+            "LoadState,ActiveState,MainPID,ExecMainStartTimestamp,WatchdogUSec",
             "--timestamp=unix",
         ]]
     );
