@@ -37,7 +37,9 @@
 //                              engine, in CSS pixels of the viewport: "move" to x, y, "click" there,
 //                              or "drag" from there to toX, toY
 //   await pageMetrics(page)    the test seam's "metrics": the page's own innerWidth, innerHeight,
-//                              devicePixelRatio, maxTouchPoints, userAgent, cookie and url
+//                              layoutWidth and layoutHeight (the document element's client size,
+//                              the layout viewport), devicePixelRatio, maxTouchPoints, userAgent,
+//                              cookie and url
 //   await testLink(page, href) the test seam's link for "navigate": an <a> to `href` added at the
 //                              page's top-left corner, its element handle, which a driver follows
 //                              with pressTestLink and then takes out with removeTestLink
@@ -186,6 +188,8 @@ export async function pointerAction(page, { action, x, y, toX, toY }) {
 export const pageMetrics = (page) => page.evaluate(() => ({
   innerWidth,
   innerHeight,
+  layoutWidth: document.documentElement.clientWidth,
+  layoutHeight: document.documentElement.clientHeight,
   devicePixelRatio,
   maxTouchPoints: navigator.maxTouchPoints,
   userAgent: navigator.userAgent,

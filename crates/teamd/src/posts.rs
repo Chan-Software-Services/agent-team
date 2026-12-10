@@ -7,8 +7,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use team_api::door::{
-    self as wire_door, ConversationArchiveJob, ConversationOpenJob, DoneAnswer, DoorAttachment,
-    DoorChannel, DoorFailure, DoorFailureClass, DoorMentions, DoorPlace, PostJob, RetractJob,
+    self as wire_door, ConversationArchiveJob, ConversationOpenJob, DoneAnswer, DoorChannel,
+    DoorFailure, DoorFailureClass, DoorMentions, DoorPlace, PostJob, RetractJob,
 };
 use team_api::wire::{
     ConversationArchiveAnswer, ConversationArchiveRequest, ConversationKind,
@@ -29,12 +29,12 @@ use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
 use crate::doors;
+use crate::staged::{self, HardLinks, Staged, StagedAttachment, StagedText};
 
 pub const WRITER: &str = "teamd";
 pub const SCAN_LIMIT: Duration = Duration::from_secs(30);
 pub const CHECKS_LIMIT: Duration = Duration::from_secs(30);
 pub(crate) const APPEND_WAIT: Duration = Duration::from_secs(30);
-const MAX_FILE: u64 = 20 * 1024 * 1024;
 pub(crate) const SCANNER: &str = "bin/lib/content-scan";
 const POST_CHECKS: &str = "bin/lib/post-checks";
 const INTERVIEW_FENCE: &str = "opens no interview thread; the coordinator on the holder does.";
@@ -71,23 +71,7 @@ async fn send(
     let Some(file) = &request.file else {
         return Err(refused("a post names its text's file (--file)"));
     };
-    let bytes = std::fs::read(file)
-        .ok()
-        .filter(|_| file.is_file())
-        .ok_or_else(|| refused(&format!("no file to post: {}", file.display())))?;
-    let text = String::from_utf8_lossy(&bytes).trim_end().to_owned();
-    if text.is_empty() {
-        return Err(refused(&format!(
-            "nothing to post: {} is blank",
-            file.display()
-        )));
-    }
-    let attachments = request
-        .attach
-        .iter()
-        .map(|path| attachment(path))
-        .collect::<Result<Vec<_>, _>>()?;
-    if !attachments.is_empty() && matches!(request.to, PostTo::Coordinator | PostTo::Assistant) {
+    if !request.attach.is_empty() && matches!(request.to, PostTo::Coordinator | PostTo::Assistant) {
         return Err(refused(
             "an image goes only to a task's conversation or its interview conversation",
         ));
@@ -99,14 +83,17 @@ async fn send(
         POSTS
     };
     lease_refusal(shared, does).await?;
+    let links = worker.map_or(HardLinks::Any, |_| HardLinks::One);
+    let text = staged::text(shared, file, links).await?;
+    let attachments = staged::attachments(shared, &request.attach, links).await?;
     if let Some(task) = worker {
-        post_checks(shared, task, file, &request.attach).await?;
+        post_checks(shared, task, (file, &text), (&request.attach, &attachments)).await?;
     }
     scan(
         shared,
         "team-post",
         (!place.task.is_team()).then_some(&place.task),
-        file,
+        &text.copy.path,
         &attachments
             .iter()
             .map(|attached| attached.name.clone())
@@ -124,8 +111,8 @@ async fn send(
     append_one(shared, claimed).await?;
     let job = PostJob {
         place: place.door.clone(),
-        text,
-        attachments,
+        text: text.text.clone(),
+        attachments: attachments.iter().map(StagedAttachment::for_door).collect(),
         mentions: DoorMentions::Users,
         flags: 0,
     };
@@ -478,36 +465,6 @@ async fn place(shared: &Shared, request: &PostRequest) -> Result<Place, Error> {
     }
 }
 
-pub(crate) fn attachment(path: &Path) -> Result<DoorAttachment, Error> {
-    let shown = path.display();
-    let metadata = std::fs::metadata(path)
-        .ok()
-        .filter(std::fs::Metadata::is_file)
-        .ok_or_else(|| refused(&format!("no image to attach: {shown}")))?;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if name.chars().any(char::is_control) {
-        return Err(refused(&format!(
-            "cannot attach {shown}: its name holds a control character"
-        )));
-    }
-    let size = metadata.len();
-    if size == 0 {
-        return Err(refused(&format!("cannot attach {shown}: it is empty")));
-    }
-    if size > MAX_FILE {
-        return Err(refused(&format!(
-            "cannot attach {shown}: {size} bytes is over Discord's {MAX_FILE} on one file"
-        )));
-    }
-    Ok(DoorAttachment {
-        path: path.to_path_buf(),
-        name,
-    })
-}
-
 fn task_of(task: Option<&str>) -> Result<TaskId, Error> {
     let task = task.ok_or_else(|| refused("the post names its task"))?;
     let parsed = TaskId::new(task)?;
@@ -517,7 +474,7 @@ fn task_of(task: Option<&str>) -> Result<TaskId, Error> {
     Ok(parsed)
 }
 
-fn refused(why: &str) -> Error {
+pub(crate) fn refused(why: &str) -> Error {
     Error::refused(Reason::PostRefused(why.to_owned()))
 }
 
@@ -537,16 +494,22 @@ pub(crate) async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> R
 async fn post_checks(
     shared: &Arc<Shared>,
     task: &TaskId,
-    file: &Path,
-    attach: &[PathBuf],
+    (file, text): (&Path, &StagedText),
+    (given, attached): (&[PathBuf], &[StagedAttachment]),
 ) -> Result<(), Error> {
     let mut arguments: Vec<OsString> = vec![
         task.as_str().into(),
         "--file".into(),
-        file.as_os_str().to_owned(),
+        file.into(),
+        text.real.as_os_str().to_owned(),
+        text.copy.path.as_os_str().to_owned(),
     ];
-    for image in attach {
-        arguments.extend(["--attach".into(), image.as_os_str().to_owned()]);
+    for (path, image) in given.iter().zip(attached) {
+        arguments.extend([
+            "--attach".into(),
+            path.into(),
+            image.real.as_os_str().to_owned(),
+        ]);
     }
     let shown = format!("{POST_CHECKS} {task}");
     let said = bounded(shared, POST_CHECKS, arguments, (shown, CHECKS_LIMIT)).await?;
@@ -745,31 +708,4 @@ pub(crate) fn random_hex() -> Result<String, Error> {
         )))
     })?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-pub(crate) struct Staged {
-    pub(crate) path: PathBuf,
-}
-
-impl Staged {
-    pub(crate) fn write(shared: &Shared, bytes: &[u8]) -> Result<Staged, Error> {
-        let path = shared.platform.temp_dir().join(format!(
-            "teamd-scan.{}.{}",
-            std::process::id(),
-            random_hex()?
-        ));
-        std::fs::write(&path, bytes).map_err(|error| {
-            Error::unavailable(Reason::RuntimeFailed(format!(
-                "cannot stage the text to scan at {}: {error}",
-                path.display()
-            )))
-        })?;
-        Ok(Staged { path })
-    }
-}
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        let _gone = std::fs::remove_file(&self.path);
-    }
 }
