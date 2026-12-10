@@ -1,6 +1,9 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 pub const YT_DLP: Pin = Pin {
     name: "yt-dlp",
@@ -90,12 +93,16 @@ impl Pin {
 
     pub(crate) fn is_at(&self, place: &Path) -> bool {
         let installed = self.at(place);
-        fs::metadata(&installed.path).is_ok_and(|found| {
+        let looks_right = fs::metadata(&installed.path).is_ok_and(|found| {
             let runs = found.permissions().mode() & 0o111 != 0;
             found.is_file()
                 && found.len() == installed.size
                 && (runs || matches!(self.contents, Contents::Model))
-        })
+        });
+        looks_right
+            && File::open(&installed.path)
+                .and_then(|file| sha256(&file))
+                .is_ok_and(|read| read == installed.sha256)
     }
 
     pub(crate) fn at(&self, place: &Path) -> Installed {
@@ -116,4 +123,21 @@ impl Pin {
             },
         }
     }
+}
+
+pub(crate) fn sha256(mut file: &File) -> io::Result<String> {
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        digest.update(buffer.get(..read).unwrap_or_default());
+    }
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }

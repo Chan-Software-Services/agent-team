@@ -6,7 +6,7 @@ use team_fetch::link::Kind;
 use team_platform::{Platform, paths};
 
 use crate::install;
-use crate::pins::{Pin, SPEECH_MODEL, VOICE_MODEL, WHISPER, YT_DLP};
+use crate::pins::{PINS, Pin, SPEECH_MODEL, VOICE_MODEL, WHISPER, YT_DLP};
 use crate::sandbox::{BASH, BUBBLEWRAP};
 use crate::stage::Runner;
 
@@ -74,6 +74,7 @@ pub struct Capabilities<'a> {
     runner: &'a dyn Runner,
     servers: PathBuf,
     system: PathBuf,
+    pins: &'a [Pin],
 }
 
 impl<'a> Capabilities<'a> {
@@ -84,12 +85,19 @@ impl<'a> Capabilities<'a> {
             runner,
             servers: servers.to_path_buf(),
             system: SYSTEM_PROGRAMS.into(),
+            pins: &PINS,
         }
     }
 
     #[must_use]
     pub fn with_system_programs_in(mut self, directory: &Path) -> Self {
         self.system = directory.to_path_buf();
+        self
+    }
+
+    #[must_use]
+    pub fn with_pins(mut self, pins: &'a [Pin]) -> Self {
+        self.pins = pins;
         self
     }
 
@@ -147,7 +155,11 @@ impl<'a> Capabilities<'a> {
             Need::System(program) => {
                 paths::find_program(Some(self.system.as_os_str()), program).is_some()
             }
-            Need::Pinned(pin) => pin.is_installed(&install::tools(self.platform)),
+            Need::Pinned(pin) => self
+                .pins
+                .iter()
+                .find(|held| held.name == pin.name)
+                .is_some_and(|held| held.is_installed(&install::tools(self.platform))),
             Need::Package { place, .. } => self
                 .servers
                 .join("node_modules")

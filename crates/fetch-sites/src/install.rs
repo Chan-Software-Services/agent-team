@@ -3,19 +3,18 @@ use std::env::consts;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File, Permissions};
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
 use team_fetch::text::Line;
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_platform::files::{rename_over, unavailable};
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 use crate::inside::code;
-use crate::pins::{Contents, PINS, Pin};
+use crate::pins::{Contents, PINS, Pin, sha256};
 
 pub const LOCK: &str = "install.lock";
 
@@ -263,7 +262,7 @@ impl<'a> Installer<'a> {
         let unpacking = tools.join(format!(".{}.unpacking", pin.place));
         let clear = || clear_at(&partial).and_then(|()| clear_at(&unpacking));
         clear()?;
-        if is_right(pin, &place) {
+        if pin.is_at(&place) {
             return Ok(Outcome::AlreadyThere);
         }
         clear_at(&place)?;
@@ -328,7 +327,7 @@ impl<'a> Installer<'a> {
             archive.into(),
         ];
         run(self.platform, "tar", args, UNPACK_LIMIT).map_err(refused)?;
-        if !is_right(pin, to) {
+        if !pin.is_at(to) {
             return Err(refused(
                 "the archive does not hold the pinned program".to_owned(),
             ));
@@ -349,31 +348,6 @@ fn clear_at(path: &Path) -> Result<(), NotInstalled> {
         Err(error) => Err(error),
     };
     removed.map_err(failed(FileAction::Remove, path))
-}
-
-fn is_right(pin: &Pin, place: &Path) -> bool {
-    let installed = pin.at(place);
-    pin.is_at(place)
-        && File::open(installed.path)
-            .and_then(|file| sha256(&file))
-            .is_ok_and(|read| read == installed.sha256)
-}
-
-fn sha256(mut file: &File) -> io::Result<String> {
-    let mut digest = Sha256::new();
-    let mut buffer = vec![0; 1024 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        digest.update(buffer.get(..read).unwrap_or_default());
-    }
-    Ok(digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
 }
 
 fn sync_files(directory: &Path) -> io::Result<()> {
