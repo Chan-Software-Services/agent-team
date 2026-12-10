@@ -315,5 +315,5 @@ Sessions running when the constant lands keep the login they started with; a ses
 
 ### Replacing the records login's token
 
-Daniel writes a new one as "Rotating the records token" in the team home's `machine/secrets.md` says, when the doctor's `team home login` line warns of its expiry or says that GitHub refuses it.
+Daniel writes a new one as "Rotating the records token" in the team home's `machine/secrets.md` says, when the doctor's `team home login` line warns of its expiry, says that GitHub refuses it, or says that the file holds no fine-grained token.
 No other login stands in for it meanwhile: the team home's pushes and fetches wait until the new token is in the file.
