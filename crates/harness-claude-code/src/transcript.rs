@@ -171,6 +171,7 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
     let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(raw) else {
         return;
     };
+    let written_as = line.get("type").and_then(Value::as_str);
     let parts = line
         .get("message")
         .and_then(Value::as_object)
@@ -178,8 +179,7 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
         .and_then(Value::as_array);
     for part in parts.into_iter().flatten().filter_map(Value::as_object) {
         let kind = part.get("type").and_then(Value::as_str);
-        if kind == Some("tool_use") && line.get("type").and_then(Value::as_str) == Some("assistant")
-        {
+        if kind == Some("tool_use") && written_as == Some("assistant") {
             let since = line.get("timestamp").and_then(Value::as_str);
             let at = since.and_then(epoch_seconds);
             let (Some(since), Some(at), Some(Value::String(id)), Some(Value::String(tool))) =
@@ -208,6 +208,7 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
                 },
             );
         } else if kind == Some("tool_result")
+            && written_as == Some("user")
             && let Some(Value::String(id)) = part.get("tool_use_id")
         {
             let backgrounded = line

@@ -84,6 +84,14 @@ notified() {
       else {type: "queue-operation", operation: "enqueue", timestamp: $ts, content: $text} end'
 }
 
+# with_request_copies: the lines on stdin, each assistant or user line followed by the copy of it
+# Claude Code keeps of the request that sent it: its message alone, with no time and no
+# toolUseResult.
+with_request_copies() {
+  jq -c '., (select(.type == "assistant" or .type == "user")
+    | {type: "api-request-blob", sessionId: "4f2a9c1e-1111-4222-8333-444455556666", hash: "0f1e2d3c", message})'
+}
+
 # no_markers: no marker string reached the output.
 no_markers() {
   [[ $output != *MARKER* ]]
@@ -734,6 +742,22 @@ T9 stalled: T9-builder 9a8b7c6d has written nothing for 55m, waiting on \"tests/
     transcript - 4f2a9c1e 55
   run_bin -1 team-sweep
   assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 55m, waiting on \"team-ci-runner proj feat/T8-x\""
+}
+
+@test "stalled: the copies a transcript keeps of each request leave a background team-ci-run running, under its own limit, until its notice" {
+  opened T8
+  launch T8 builder 4f2a9c1e
+  sessions "$(session 4f2a9c1e T8-builder busy working)"
+  local wait='/home/x/agent-team/bin/team-ci-run proj feat/T8-x 5413b8ce777cea7ed3f1ebb0fdf6802072f1d7a3'
+  { call toolu_01 79 Bash "$wait" background; result toolu_01 79 background; } | with_request_copies | transcript - 4f2a9c1e 78
+  run_bin -0 team-sweep
+  { call toolu_01 211 Bash "$wait" background; result toolu_01 211 background; } | with_request_copies | transcript - 4f2a9c1e 210
+  run_bin -1 team-sweep
+  assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 3h30m, waiting on \"$wait\" (Bash, in the background, running 3h31m); next:"
+  { call toolu_01 79 Bash "$wait" background; result toolu_01 79 background; notified toolu_01 56; } |
+    with_request_copies | transcript - 4f2a9c1e 55
+  run_bin -1 team-sweep
+  assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 55m with no tool call running; next:"
 }
 
 @test "stalled: the gate, team-thread wait, team-ci-wait and team-ci-run limits read the whole command, though only its first line is named" {

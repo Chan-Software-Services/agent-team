@@ -11,13 +11,14 @@ use std::io::Read;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use harness_claude_code::verbs::ClaudeCode;
 use serde_json::{Value, json};
 use team_harness::contract::Subject;
 use team_harness::fake::{ScriptedCall, ScriptedTranscript};
 use team_harness::harness::{Harness, SessionCalls, ToolCall};
-use team_harness::listing::SessionListing;
+use team_harness::listing::{RunningCall, SessionListing, StallLimit};
 
 const STUB: &str = r#"#!/bin/bash
 set -euo pipefail
@@ -287,4 +288,102 @@ fn a_command_is_read_only_from_a_bash_call() {
         .expect("the session's calls");
     let commands: Vec<Option<String>> = read.calls.into_iter().map(|call| call.command).collect();
     assert_eq!(commands, [None, None]);
+}
+
+const SESSION_ID: &str = "0b5e7a1d-0000-4000-8000-000000000000";
+const CI_RUN: &str = "team-ci-run agent-team fix/T8-x 1234";
+
+fn started_call(id: &str, tool: &str, input: &Value) -> Value {
+    json!({
+        "type": "assistant",
+        "timestamp": "2026-12-10T01:00:00.000Z",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": id, "name": tool, "input": input}],
+        },
+    })
+}
+
+fn background_call(id: &str, command: &str) -> Value {
+    started_call(
+        id,
+        "Bash",
+        &json!({"command": command, "run_in_background": true}),
+    )
+}
+
+fn call_result(id: &str, text: &str, tool_use_result: &Value) -> Value {
+    json!({
+        "type": "user",
+        "timestamp": "2026-12-10T01:00:01.000Z",
+        "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": id, "content": text}],
+        },
+        "toolUseResult": tool_use_result,
+    })
+}
+
+fn background_result(id: &str, task: &str) -> Value {
+    call_result(
+        id,
+        &format!("Command running in background with ID: {task}."),
+        &json!({"stdout": "", "stderr": "", "backgroundTaskId": task}),
+    )
+}
+
+fn request_copy(line: &Value) -> Value {
+    json!({
+        "type": "api-request-blob",
+        "sessionId": SESSION_ID,
+        "hash": "0f1e2d3c",
+        "message": line["message"],
+    })
+}
+
+fn running_calls(own: &[Value], subagent: &[Value]) -> Vec<RunningCall> {
+    let (_root, harness) = stub_harness();
+    let project = harness.places().projects.join("-home-w");
+    let subagents = project.join(SESSION_ID).join("subagents");
+    fs::create_dir_all(&subagents).expect("the subagents directory");
+    write_lines(&project.join(format!("{SESSION_ID}.jsonl")), own);
+    write_lines(&subagents.join("agent-a1.jsonl"), subagent);
+    let session = SessionListing {
+        session_id: Some(SESSION_ID.to_owned()),
+        started_at: Some(0),
+        ..SessionListing::default()
+    };
+    harness
+        .read_transcript(&session, Duration::ZERO, None)
+        .expect("the read")
+        .expect("an activity")
+        .running
+        .expect("the running calls")
+}
+
+#[test]
+fn a_request_s_copy_of_a_call_and_its_result_leaves_a_background_call_running() {
+    let launch = background_call("toolu_1", CI_RUN);
+    let result = background_result("toolu_1", "b1");
+    let mut lines = vec![
+        launch.clone(),
+        result.clone(),
+        request_copy(&launch),
+        request_copy(&result),
+    ];
+    let running = running_calls(&lines, &[]);
+    let [call] = running.as_slice() else {
+        panic!("one call runs: {running:?}");
+    };
+    assert_eq!(call.command.as_deref(), Some(CI_RUN));
+    assert_eq!(call.limit, Some(StallLimit::CiRun));
+    assert!(call.background);
+
+    lines.push(json!({
+        "type": "queue-operation",
+        "operation": "enqueue",
+        "timestamp": "2026-12-10T01:30:00.000Z",
+        "content": "<task-notification><tool-use-id>toolu_1</tool-use-id></task-notification>",
+    }));
+    assert_eq!(running_calls(&lines, &[]), []);
 }
