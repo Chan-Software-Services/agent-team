@@ -29,9 +29,9 @@
 # binary), else the code checkout's target/release/team, built first when missing or stale
 # (team_cli_path, bin/lib/teamd.sh), with every argument as given and TEAM_HOME in its
 # environment, and TEAM_LIB, the checkout's bin/lib, from which team ask, team answer, team word
-# log and team inbox --post run ledger-push. team answers --help, -h and --help=brief|full, with --json,
-# itself, for every command; the launcher reads the line only to let a help request through with
-# no team home named.
+# log, team inbox --post, team notice judge and team uptime run run ledger-push. team answers
+# --help, -h and --help=brief|full, with --json, itself, for every command; the launcher reads the
+# line only to let a help request through with no team home named.
 # team guard is a hook's (the settings' PreToolUse lease fence): it runs with no team home named,
 # which the guard judges itself, with TEAM_LIB exported for bin/lib/fence_rules.py, and a missing
 # or stale team is refused at once, never built (team_cli_path 5), since a hook never waits on a

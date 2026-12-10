@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Commit the team home's ledger and push it to its origin, for a team command whose append teamd
-# answered with push: team ask, team answer, team word log and team inbox --post run it, with
-# TEAM_HOME set, after such an append, its stderr passed through. It is ledger_push in bin/lib/team.sh, with the
-# push due, until the records' push moves into the engine.
+# answered with push: team ask, team answer, team word log, team inbox --post, team notice judge and
+# team uptime run run it, with TEAM_HOME set, after such an append, its stderr passed through. It is
+# ledger_push in bin/lib/team.sh, with the push due, until the records' push moves into the engine.
 #
 # Usage: ledger-push <task>... -- <kind>...
 #   <task>  a task the append logged for, T<n> or team (the team's own lines, as inbox-posted),
