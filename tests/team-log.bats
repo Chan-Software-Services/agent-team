@@ -280,8 +280,9 @@ TABLE
   assert_equal "$(stub_calls curl)$(stub_calls gh)" ""
 }
 
-# teamd reruns the inbox's rules on an append of a kind the contract marks inbox, at most once every
-# 30 seconds (crates/teamd/tests/inbox.rs), so the test reads the inbox on request.
+# teamd reruns the inbox's rules in the background on an append of a kind the contract marks inbox,
+# 30 seconds or more after its last such run (keep in crates/teamd/src/inbox.rs), so the test reads
+# the inbox on request.
 @test "an event of a kind the contract marks inbox changes the inbox teamd keeps, and team-log writes no waiting.md" {
   opened_task T14
   run_bin -0 --separate-stderr team-log T14 failed reason="a crash"

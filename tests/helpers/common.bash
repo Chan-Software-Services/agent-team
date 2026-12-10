@@ -506,9 +506,9 @@ as_launch() {
   return "$status"
 }
 
-# refuses_workers <does> <command>...: runs <command> as a worker of T7 in each role but the
-# coordinator's and the assistant's (as_launch), and holds that it exits 1, says that such a session
-# <does>, and adds nothing to the ledger but the launches this logs on its first call in a test.
+# refuses_workers <does> <command>...: runs <command> as a planner, a builder, a reviewer and an ops
+# worker of T7 (as_launch), and holds that it exits 1, says that such a session <does>, and adds
+# nothing to the ledger but the launches this logs on its first call in a test.
 refuses_workers() {
   local ledger=$TEAM_HOME/ledger.jsonl role session before launches
   launches='["planner", "a0000007"], ["builder", "c0000007"], ["reviewer", "d0000007"], ["ops", "e0000007"]'
