@@ -2208,7 +2208,7 @@ threaded_task() {
   assert_equal "$output" ""
 }
 
-# teamd's inbox holds no owed reply until current.md's come into it, so the test says its answer.
+# The test says the inbox's answer itself, which holds a reply owed of the task.
 @test "a close keeps a thread in view while the inbox holds a reply owed of the task" {
   threaded_task 172800 172800
   waiting '[]' '[{"task": "T1", "line": "-# Owed you: T1 the closing summary, mine to send <#1563000000000000999>"}]'

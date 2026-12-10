@@ -11,9 +11,10 @@
 # unblocks {tasks, tickets, prs}, as the inbox counts them, with team-tickets run once per task;
 # name the words team inbox --item prints for it, null for a withdrawal. inbox_candidates in
 # bin/lib/ledger.jq reads them from the ledger.
-# teamd runs it, with TEAM_HOME set and bounded at 60 seconds, after an append of a kind below, at
-# most once every 30 seconds, and at each heartbeat mark; it is the jq oracle's reading until step
-# 5 ports the fold, as bin/lib/verdict-facts is.
+# teamd runs it, with TEAM_HOME set and bounded at 60 seconds, at its start, at each heartbeat mark
+# and after an append of a kind below, at most once every 30 seconds in the background and at once
+# when a client asks for the inbox; it is the jq oracle's reading until step 5 ports the fold, as
+# bin/lib/verdict-facts is.
 # Triggers:
 #   asked answered resumed opened closed conversation interview-conversation launch done failed
 #   paused held waiting blocked stowing stowed stow-failed pr review merged queued dequeued

@@ -128,8 +128,9 @@
 #                     session list could not be read"), after the outage post when the offline
 #                     notice was never posted (and after its own post when none stands), which
 #                     ends the notice whether the post went through or not; a machine another took the
-#                     lease from meanwhile is fenced by the renew instead, and a renew that fails
-#                     otherwise clears the flag too, both closing the notice and posting nothing.
+#                     lease from meanwhile is fenced by the renew instead, its notice closed by the
+#                     next holder's first judging, and a renew that fails otherwise clears the flag
+#                     too and closes the notice, neither posting anything.
 #              lease  team lease status; on the holder, team lease renew once the last renewal is
 #                     15 minutes old (less a minute for the timer's slack); on a machine that lost
 #                     the lease, the status itself fences it (stops its team sessions and disables
