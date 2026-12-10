@@ -187,6 +187,8 @@
 # (the second when its transcript names the tool in a deferred_tools_delta attachment's
 # addedNames). The index goes with the worktree at the end. --codegraph with --startup, --probe,
 # the ops form or an assistant form is a malformed command line (exit 2), before the doctor runs.
+# Without it, these two forms remove the worktree's .codegraph/ before the launch, so that neither
+# team-worker nor a session's own hook indexes it, and no session is given CodeGraph's server.
 #
 # --role assistant, in the context and probe forms only, launches the assistant instead, through
 # this checkout's bin/claude-assistant --load-check in the same worktree: its own settings and role
@@ -1020,13 +1022,17 @@ isolation_check() {
   [[ -z $ok ]] || echo "PASS planner: no marker of its worktree reached it (the line in CLAUDE.md, the file in .claude/rules/, the SessionStart hook in .claude/settings.json), its project instructions are headed '$heading', its memory directory is $memory, and it works in $wt"
 }
 
-# build_index: with --codegraph, CodeGraph's index of the run's worktree, built before its launch
-# as a task's worktree has it: .codegraph/ made when missing, then codegraph init with telemetry
-# off, no --yes, stdin from /dev/null and at most TEAM_LOAD_CHECK_INDEX_SECONDS (120) seconds;
-# fails, with a FAIL line saying why, when codegraph is not on PATH or its init fails or times out.
+# build_index: without --codegraph, the run's worktree's .codegraph/ removed, so nothing indexes it;
+# with it, CodeGraph's index of the run's worktree, built before its launch: .codegraph/ made when
+# missing, then codegraph init with telemetry off, no --yes, stdin from /dev/null and at most
+# TEAM_LOAD_CHECK_INDEX_SECONDS (120) seconds; fails, with a FAIL line saying why, when codegraph is
+# not on PATH or its init fails or times out.
 build_index() {
   local seconds=${TEAM_LOAD_CHECK_INDEX_SECONDS:-120} errors rc=0 why last
-  [[ -n $codegraph ]] || return 0
+  if [[ -z $codegraph ]]; then
+    rm -rf -- "${wt:?}/.codegraph"
+    return 0
+  fi
   if ! command -v codegraph >/dev/null; then
     why='codegraph is not on PATH'
   else
@@ -1056,11 +1062,28 @@ session_transcript() {
   [[ -n $transcript ]] && echo "$transcript"
 }
 
-# builtin_servers <role>: the built-in MCP servers team render-config mcp gives <role> in the run's
-# worktree, as team-worker gives them to its launch there, one per line (the team's own for every
+# builtin_servers <role>: the built-in MCP servers render_servers kept for <role>'s launch, one per
+# line; on a render that failed, its last error line, and a failure.
+declare -A given_servers=() render_failed=()
+builtin_servers() {
+  echo "${given_servers[$1]}"
+  [[ -z ${render_failed[$1]} ]]
+}
+
+# keep_servers <role>: keep what render_servers gives <role> for builtin_servers. It is called right
+# before the role's launch, since an index a session's own hook builds later adds a server to a
+# render that no launch was given.
+keep_servers() {
+  render_failed[$1]=''
+  given_servers[$1]=$(render_servers "$1") || render_failed[$1]=1
+}
+
+# render_servers <role>: the built-in MCP servers team render-config mcp gives <role> in the run's
+# worktree, as team-worker gives them to its launch there unless its index step fails, when it drops
+# CodeGraph's, one per line (the team's own for every
 # role but topic, CodeGraph's for a planner, builder or reviewer in an indexed worktree); on a
 # render that fails, its last error line, and a failure.
-builtin_servers() {
+render_servers() {
   local errors rendered
   errors=$(team_mktemp)
   if rendered=$(TEAM_HOME=$TEAM_HOME "$home/bin/team" render-config mcp --role "$1" --task T0 \
@@ -1107,6 +1130,7 @@ planner_check() {
   build_index || return 0
   plant_markers
   inventory=$wt/.scratch/inventory.txt
+  keep_servers planner
   id=$(TEAM_HOME=$TEAM_HOME "$home/bin/team-worker" T0 planner "$wt" "${toolkit_args[@]}" -- \
     "This is an automated load check; do not message anyone." \
     "1. Write .scratch/isolation.txt with exactly four lines, from what you were given when this session started, reading no file to find them: 'markers: ' and then every word starting with load-check-marker- that appears anywhere in your system prompt, instructions or context, space-separated, or 'none'; 'heading: ' and then the heading line of your system prompt's section of project instructions (the line starting '# Project instructions:', without its '# '), or 'none'; 'memory: ' and then the directory of your persistent memory, or 'none'; 'cwd: ' and then your primary working directory." \
@@ -1290,6 +1314,7 @@ context_check() {
   load_worktree
   build_index || return 0
   for r in "${context_roles[@]}"; do
+    [[ $r == assistant ]] || keep_servers "$r"
     id=$(launch_role "$r" "Reply with OK and nothing else.")
     ids+=("$id") launched[$r]=$id
     echo "load check: $r $id started"
