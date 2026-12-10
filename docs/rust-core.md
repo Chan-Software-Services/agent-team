@@ -570,7 +570,7 @@ The core is checked in layers, each with the steps it runs at:
 | Types | A closed enum and a `match` with no catch-all arm refuse a missed case at compile time | Step 2 on |
 | Tables | Each machine's states and transitions are data, tested both ways against the code | Step 2 |
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
-| The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
+| The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
 | The comment ban | `tests/rust-tree-rules`: no line of the Rust tree begins with a comment outside the allowlist, and every crate takes the workspace's lints ([Crates and their rules](#crates-and-their-rules)) | Step 3, until the comment checker deletes it |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
