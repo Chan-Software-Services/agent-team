@@ -301,6 +301,19 @@ EOF
   tests/helpers/stop.bash:2: pkill -f server: bound by neither its owner (-u or -U) nor the test's own temporary directory (\$BATS_TEST_TMPDIR or \$BATS_FILE_TMPDIR in a word of its pipeline), and its pids may reach the kill at tests/helpers/stop.bash:2"
 }
 
+@test "a commit that breaks both rules is told of both at once" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bash <<'EOF'
+git -C "$dir" status
+pkill -f server
+EOF
+  commit -1
+  assert_contains "$stderr" "pre-commit: $UNGUARDED
+  tests/a.bash:1: git -C \"\$dir\" status
+pre-commit: $UNBOUND
+  tests/a.bash:2: pkill -f server: "
+}
+
 @test "a shell script under tests/ with no extension is checked too, each of its findings named" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_text tests/tidy <<'EOF'

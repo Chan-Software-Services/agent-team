@@ -8,12 +8,12 @@
 # whose staged change holds a secret-shaped line, which CI's data job refuses in every commit of a
 # pull request; with no gitleaks it passes that check, as on a machine without it.
 # Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check or of
-# tests/bound-kills, naming each line. Those are the shell files (tests/run's shell_scripts rule)
-# the commit adds or changes under tests/ but tests/vendor/ and tests/fixtures/, read as staged,
-# whatever the worktree holds, by the two checks of the hook's own checkout; with no such file, or
-# in a checkout without the checks, it passes. It reads those files alone, so a search whose kill
-# is in a file the commit leaves as it was is left to tests/repo.bats, which runs both checks on
-# the whole tree.
+# tests/bound-kills, naming each line either finds. Those are the shell files (tests/run's
+# shell_scripts rule) the commit adds or changes under tests/ but tests/vendor/ and tests/fixtures/,
+# read as staged, whatever the worktree holds, by the two checks of the hook's own checkout; with no
+# such file, or in a checkout without the checks, it passes. It reads those files alone, so a kill
+# and the unbound search its pids come from, with either one in a file the commit leaves as it was,
+# are left to tests/repo.bats, which runs both checks on the whole tree.
 # pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
 # and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
 # fast-forward merge) meets pre-push's records and branch checks instead, but neither of those two.
@@ -71,14 +71,17 @@ while IFS= read -r -d '' file; do
 done < <(find "$staged" -type f -printf '%P\0' | sort -z)
 ((${#staged_tests[@]})) || exit 0
 
-# Run one of the checks on the staged tests: staged_check <refusal> <check> [<option>...]
-staged_check() {
-  local status=0 found
+# Run one of the checks on the staged tests, in a subshell, so that its refusal leaves the other to
+# run: staged_check <refusal> <check> [<option>...]
+staged_check() (
+  status=0
   found=$(cd "$staged" && "$checks/$2" "${@:3}" "${staged_tests[@]}") || status=$?
   [[ -z $found ]] || die "refused: $1:
   ${found//$'\n'/$'\n'  }"
   ((status == 0)) || die "refused: $2 stopped with status $status before judging the staged tests"
-}
+)
+refused=0
 staged_check "a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> \
-rewrites it" guard-paths --check
-staged_check "a test may kill a process it did not start" bound-kills
+rewrites it" guard-paths --check || refused=1
+staged_check "a test may kill a process it did not start" bound-kills || refused=1
+exit "$refused"
