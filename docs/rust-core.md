@@ -672,12 +672,12 @@ Each sub-step ports against an oracle, and some of it is new:
 
 - 5a: the oracle is `tests/team-project.bats` and `tests/team-models.bats`, run against both readers, and the cases of `tests/rust-core-doc.bats` as `team check`'s tests; new are the unknown-key rule, the two reports only a builder sends and the toolkits' names.
 - 5b: the oracle is the jq fold on the real ledger (`tests/fold-check`), until each fold is deleted; new are attention items for `team-sweep`'s problems, a health problem for a replay break after the baseline and a ticket file's hash at approval.
-- 5c and 5d: the oracle is the bats cases of each script they replace, pinned at a commit and re-pointed at the `team` command before the script is deleted; new are the requirement rows whose notes say "New", admission refusing a launch on quota among them, each a ticket of its own after its sub-step's parity.
+- 5c and 5d: the oracle is the bats cases of each script they replace, pinned at a commit and re-pointed at the `team` command before the script is deleted; new are the requirement rows whose notes say "New" and admission refusing a launch on quota, each a ticket of its own after its sub-step's parity.
 - 5e: the oracle is T662's inventory, each row an engine check with a test; new are judgment sessions.
 
 "Prerequisite queued" and the stacked build, proposed below the requirement rows, come after 5d, not in it.
 
-Each sub-step's planner takes these rows of the crate reviews' synthesis (`tasks/T767/scratch/report.md`), the one named first coming first:
+Each sub-step's planner takes these rows of the crate reviews' synthesis (`tasks/T767/scratch/report.md`):
 
 - 5b: S21 first, then S48, S50, S51, S53, S55's attention item, S70, S89, S91, S94 and S97.
 - 5c: S22 first, then S19, S20, S30, S42's harness words, S49, S52's launch, S54, S68, S69, S71, S76, S87, S88, S122, S124 and S131.
@@ -714,7 +714,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | Step | The requirement it builds | Note |
 | - | - | - |
 | 1 | A language server for builders: rust-analyzer, pinned by `rust-toolchain.toml` | Paused: T658, a trial of TypeScript and Python language servers; done for Rust by step 1 |
-| 2 | The hashes of `plan.md`, `spec.md` and `scope.txt` at a plan's approval are in the record, so a later edit can be named; its tickets' hashes join them at step 5b; built: `plan-approved`'s `plan` field, typed as the plan machine's approved version | Paused: T653, with step 5b |
+| 2 | The hashes of `plan.md`, `spec.md` and `scope.txt` at a plan's approval are in the record, so a later edit can be named; built: `plan-approved`'s `plan` field, typed as the plan machine's approved version; its tickets' hashes join them at step 5b | Paused: T653, with step 5b |
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
 | 3, 5c | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
 | 4 | A task's plan links a queued proposal to the task only by a "From the queue:" line naming it, never by another mention | Kept: T723 |
@@ -761,7 +761,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 8 | A write-confined session's git read that makes objects keeps them in a fresh directory of its own tmp, never in the shared git directory | Kept: T745's `bin/lib/git-tmp-objects` |
 | 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |
 
-A proposal for after step 5d (H280):
+A proposal (H280):
 A dependent task's planner starts once its prerequisite enters the merge queue, a condition named "prerequisite queued", instead of once the prerequisite merges.
 An option to weigh with it is a stacked build on the prerequisite's reviewed head: the dependent is rebased after the prerequisite is ejected from the merge queue, its review diffs are taken against the prerequisite's head, and a gate lets it merge only after the prerequisite.
 
@@ -805,7 +805,7 @@ The columns:
 
 - **Crate**: the crate of [Crates and their rules](#crates-and-their-rules) the row lands in; `stays` for what is not ported, `retires` for what is deleted with nothing in its place.
 - **Seam**: the port a row reaches (`platform`, `vcs`, `harness`, `clock`, `stacks`, `provider`, `fetch`), `api` for a row that is a command or a view of the API or belongs to a door, `none` for the model or the engine alone.
-- **Step**: the step of [The order of work](#the-order-of-work) that replaces the bash and deletes it; `2 to 5b` for a file replaced a part at a time; `after` for after the core; `-` for a row that stays.
+- **Step**: the step of [The order of work](#the-order-of-work) that replaces the bash and deletes it; `2 to 5b` for a file replaced a part at a time; `after` for after the core; `after 5c` for a file the second Harness adapter takes once 5c is built; `-` for a row that stays.
 - A machine typed in `team-model` at step 2 keeps its jq until the step in its row.
 
 A row added for a path or a kind the tables lack follows the first line of this section for a command, and these rules:
@@ -1323,10 +1323,10 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
-| T767 Q2 | A research task names the home of each guard rule that reads shell text (the kernel, a removed capability, a typed verb `teamd` checks or a broker on structured input), and its verbs are step 5's to build | - | [The order of work](#the-order-of-work) |
-| T767 Q4 | A ticket's identity includes its text: each ticket file is hashed at the plan's approval, and the engine names a done ticket whose file changed, never undoing it | - | [The order of work](#the-order-of-work) |
+| T767 Q2 | A research task names where each rule of the shell-reading guards lives after step 8 (the kernel, a removed capability, a typed verb `teamd` checks or a broker on structured input), with T657's injection corpus as its test data; its verbs are 5c's and 5d's to build | - | [The order of work](#the-order-of-work) |
+| T767 Q4 | A ticket's identity includes its text: each ticket file is hashed at the plan's approval, and the engine opens an attention item for a done ticket whose file changed, never undoing it by itself | - | [The order of work](#the-order-of-work) |
 | T767 Q5 | The engine launches one ticket's builder at most three times, then the coordinator's `recover-worker` judgment takes it | - | [The order of work](#the-order-of-work) |
-| T767 Q7 | The gate gets no port of its own: step 5 reaches it through the Vcs port, as a git remote and a status read | - | [The order of work](#the-order-of-work) |
+| T767 Q7 | The gate gets no port of its own: 5d's plan says how it is reached through the Vcs port, as a git remote and a status read | - | [The order of work](#the-order-of-work) |
 | T767 Q19 | The open `Unknown` kind becomes a closed legacy kind naming the two historical kinds | - | [The order of work](#the-order-of-work) |
 | T767 Q24 | The drill is step 5's, beside the health probes | - | [The order of work](#the-order-of-work) |
 | T767 Q25 | With `teamd` down, `team` reads the records through a `teamd` one-shot, which keeps one replay | - | [The order of work](#the-order-of-work) |
