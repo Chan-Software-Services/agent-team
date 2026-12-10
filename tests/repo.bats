@@ -3069,6 +3069,17 @@ ci_needed() {
         if: github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
+  # Bubblewrap, and the runner's leave to start it, before the checks that run the link fetcher's
+  # sandbox tests, and only for a change that has any to run.
+  assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Check what/p' <<<"$block" | sed '1,2d;$d')" \
+    '          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version'
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }

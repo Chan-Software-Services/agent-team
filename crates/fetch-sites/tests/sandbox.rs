@@ -1,0 +1,348 @@
+#![cfg(test)]
+#![cfg(target_os = "linux")]
+
+use std::collections::BTreeSet;
+use std::env;
+use std::fs;
+use std::io;
+use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fetch_sites::hosts::Reach;
+use fetch_sites::proxy::{Dialer, Limits, Resolver, WayOut};
+use fetch_sites::sandbox::{Inside, MOST_OUTPUT, Sandbox};
+use fetch_sites::stage::{Ending, Ran, ReadOnly, Runner, Stage};
+use fetch_sites::work;
+use team_fetch::failure::Failure;
+use team_fetch::link::Host;
+use team_platform::Environment;
+use team_platform_linux::LinuxPlatform;
+use tempfile::TempDir;
+
+const PUBLIC: Ipv4Addr = Ipv4Addr::new(93, 184, 215, 14);
+const PATIENCE: Duration = Duration::from_secs(20);
+const THROUGH_THE_PROXY: &str = "exec 3<>/dev/tcp/127.0.0.1/3128
+    printf 'CONNECT example.org:443 HTTP/1.1\\r\\n\\r\\n' >&3";
+
+struct Answers(Ipv4Addr);
+
+impl Resolver for Answers {
+    fn resolve(&self, _host: &Host) -> io::Result<Vec<Ipv4Addr>> {
+        Ok(vec![self.0])
+    }
+}
+
+struct ToServer(SocketAddrV4);
+
+impl Dialer for ToServer {
+    fn dial(&self, _address: SocketAddrV4) -> io::Result<TcpStream> {
+        TcpStream::connect(self.0)
+    }
+}
+
+struct Desk {
+    root: TempDir,
+    platform: LinuxPlatform,
+    server: SocketAddrV4,
+    way_out: WayOut,
+}
+
+impl Desk {
+    fn open() -> Option<Self> {
+        let root = tempfile::tempdir().unwrap();
+        for directory in ["home", "run", "tmp", "work"] {
+            fs::create_dir(root.path().join(directory)).unwrap();
+        }
+        let platform = LinuxPlatform::new(Environment {
+            search_path: env::var_os("PATH"),
+            ..Environment::inside(root.path())
+        });
+        let server = echo_server();
+        let desk = Self {
+            root,
+            platform,
+            server,
+            way_out: WayOut {
+                resolver: Arc::new(Answers(PUBLIC)),
+                dialer: Arc::new(ToServer(server)),
+                limits: Limits::STAGE,
+            },
+        };
+        let ready = desk.sandbox().ready();
+        match ready {
+            Ok(()) => Some(desk),
+            Err(failure) if env::var_os("CI").is_some() => panic!("{failure}"),
+            Err(failure) => {
+                println!("skipped: bubblewrap does not start here ({failure})");
+                None
+            }
+        }
+    }
+
+    fn sandbox(&self) -> Sandbox<'_> {
+        Sandbox::new(
+            &self.platform,
+            Inside::program(env!("CARGO_BIN_EXE_fetch-inside")),
+        )
+        .through(self.way_out.clone())
+    }
+
+    fn work(&self) -> PathBuf {
+        self.root.path().join("work")
+    }
+
+    fn run(&self, stage: &Stage) -> Result<Ran, Failure> {
+        self.sandbox().run(stage, &self.work())
+    }
+
+    fn says(&self, stage: &Stage) -> String {
+        let ran = self.run(stage).unwrap();
+        let errors = String::from_utf8_lossy(&ran.errors).into_owned();
+        assert_eq!(ran.ending, Ending::Exited(0), "{errors}");
+        String::from_utf8(ran.output).unwrap()
+    }
+}
+
+fn echo_server() -> SocketAddrV4 {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            thread::spawn(move || {
+                let mut copy = stream.try_clone().unwrap();
+                let _ = io::copy(&mut copy, &mut stream);
+                let _ = stream.shutdown(Shutdown::Write);
+            });
+        }
+    });
+    SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
+}
+
+fn bash(script: &str) -> Stage {
+    Stage {
+        args: vec!["-c".into(), script.into()],
+        ..Stage::new("/usr/bin/bash", PATIENCE)
+    }
+}
+
+fn networked(script: &str) -> Stage {
+    Stage {
+        network: Some(Reach::AnyPublicHost),
+        ..bash(script)
+    }
+}
+
+#[test]
+fn a_program_finds_its_own_small_tree_and_nothing_of_the_machine() {
+    let Some(desk) = Desk::open() else { return };
+    let home_file = desk.root.path().join("home/planted");
+    let team_home = desk.root.path().join("home/team-home");
+    let socket = desk.root.path().join("run/planted.sock");
+    fs::write(&home_file, "a secret").unwrap();
+    fs::create_dir(&team_home).unwrap();
+    let _listener = UnixListener::bind(&socket).unwrap();
+
+    let mut expected = BTreeSet::from(
+        [
+            "bin", "dev", "etc", "inside", "lib", "lib64", "proc", "sbin", "tmp", "usr", "work",
+        ]
+        .map(str::to_owned),
+    );
+    for optional in ["lib32", "libx32"] {
+        if Path::new("/").join(optional).exists() {
+            expected.insert(optional.to_owned());
+        }
+    }
+    let listed = |directory: &str| {
+        desk.says(&networked(&format!("ls -A {directory}")))
+            .lines()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(listed("/"), expected);
+    let settings = ["ssl", "ca-certificates", "fonts"]
+        .into_iter()
+        .filter(|name| Path::new("/etc").join(name).exists())
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(listed("/etc"), settings);
+    assert_eq!(listed("/tmp"), BTreeSet::new());
+    assert_eq!(listed("/work"), BTreeSet::new());
+
+    for planted in [&home_file, &team_home, &socket] {
+        let found = desk.run(&networked(&format!("test -e '{}'", planted.display())));
+        assert_eq!(found.unwrap().ending, Ending::Exited(1), "{planted:?}");
+    }
+    assert_eq!(desk.says(&bash("cat /proc/sys/kernel/hostname")), "fetch\n");
+}
+
+#[test]
+fn a_program_has_three_variables_and_none_of_its_callers() {
+    let Some(desk) = Desk::open() else { return };
+    assert!(env::var_os("CARGO_MANIFEST_DIR").is_some());
+    let says = desk.says(&Stage::new("/usr/bin/env", PATIENCE));
+    assert_eq!(
+        says.lines().collect::<BTreeSet<_>>(),
+        BTreeSet::from(["HOME=/tmp", "PATH=/usr/bin", "LC_ALL=C.UTF-8", "PWD=/work"])
+    );
+}
+
+#[test]
+fn a_program_writes_in_work_and_a_bounded_tmp_alone() {
+    let Some(desk) = Desk::open() else { return };
+    let tool = desk.root.path().join("tool");
+    fs::write(&tool, "a tool").unwrap();
+    let stage = Stage {
+        read_only: vec![ReadOnly {
+            from: tool.clone(),
+            to: "/tool/it".into(),
+        }],
+        ..bash(
+            "cat /tool/it; echo
+            for to in /tool/it /new /etc/new /usr/new /dev/new /inside/new /tmp/new /work/new; do
+                { echo new > $to; } 2>/dev/null && echo $to
+            done
+            stat -f -c '%b %S' /tmp | { read blocks size; echo $((blocks * size)); }",
+        )
+    };
+    assert_eq!(
+        desk.says(&stage),
+        "a tool\n/tmp/new\n/work/new\n1073741824\n"
+    );
+    assert_eq!(fs::read_to_string(tool).unwrap(), "a tool");
+    assert_eq!(
+        work::read(&desk.work(), Path::new("new"), MOST_OUTPUT).unwrap(),
+        b"new\n"
+    );
+}
+
+#[test]
+fn the_proxy_is_the_one_way_out() {
+    let Some(desk) = Desk::open() else { return };
+    let port = desk.server.port();
+    let ran = desk
+        .run(&networked(&format!(
+            "for to in tcp/127.0.0.1/3128 tcp/127.0.0.1/{port} tcp/{PUBLIC}/443 udp/{PUBLIC}/53; do
+                {{ exec 4<>/dev/$to; }} 2>/dev/null && echo reached $to
+            done
+            {THROUGH_THE_PROXY}
+            printf hello >&3
+            head -c 44 <&3"
+        )))
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(ran.output).unwrap(),
+        "reached tcp/127.0.0.1/3128\nHTTP/1.1 200 Connection established\r\n\r\nhello"
+    );
+    assert_eq!(ran.traffic.hosts, [Host::parse("example.org").unwrap()]);
+}
+
+#[test]
+fn a_stage_with_no_network_reaches_nothing() {
+    let Some(desk) = Desk::open() else { return };
+    let port = desk.server.port();
+    let says = desk.says(&bash(&format!(
+        "for to in tcp/127.0.0.1/3128 tcp/127.0.0.1/{port} tcp/{PUBLIC}/443 udp/{PUBLIC}/53; do
+            {{ exec 4<>/dev/$to; }} 2>/dev/null && echo reached $to
+        done
+        ls /inside"
+    )));
+    assert_eq!(says, "fetch\n");
+}
+
+#[test]
+fn a_private_address_decides_the_failure_whatever_the_tool_said() {
+    let Some(mut desk) = Desk::open() else { return };
+    desk.way_out.resolver = Arc::new(Answers(Ipv4Addr::new(192, 168, 1, 1)));
+    let failure = desk
+        .run(&networked(&format!(
+            "{THROUGH_THE_PROXY}
+            head -c 12 <&3; exit 0"
+        )))
+        .unwrap_err();
+    assert_eq!(
+        failure,
+        Failure::PrivateAddress {
+            host: Host::parse("example.org").unwrap()
+        }
+    );
+}
+
+#[test]
+fn a_stage_ends_at_its_byte_limit() {
+    let Some(mut desk) = Desk::open() else { return };
+    desk.way_out.limits.bytes = 1000;
+    let start = Instant::now();
+    let ran = desk
+        .run(&networked(&format!(
+            "{THROUGH_THE_PROXY}
+            head -c 5000 /dev/zero >&3; sleep 60"
+        )))
+        .unwrap();
+    assert_eq!(ran.ending, Ending::OverBytes);
+    assert!(start.elapsed() < PATIENCE);
+}
+
+#[test]
+fn a_program_that_ignores_its_end_is_gone_with_its_child_within_two_seconds() {
+    let Some(desk) = Desk::open() else { return };
+    let limit = Duration::from_secs(1);
+    let stage = Stage {
+        limit,
+        ..bash(
+            "trap '' TERM
+            (while :; do echo beat >> /work/beats; sleep 0.02; done) &
+            while :; do sleep 0.1; done",
+        )
+    };
+    let sandbox = desk.sandbox();
+    sandbox.ready().unwrap();
+    let start = Instant::now();
+    let ran = sandbox.run(&stage, &desk.work()).unwrap();
+    assert_eq!(ran.ending, Ending::OverTime);
+    let gone_by = limit + Duration::from_secs(2);
+    assert!(start.elapsed() < gone_by, "{:?}", start.elapsed());
+
+    thread::sleep(gone_by.saturating_sub(start.elapsed()));
+    let beats = || fs::metadata(desk.work().join("beats")).unwrap().len();
+    let before = beats();
+    assert!(before > 0);
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(beats(), before);
+}
+
+#[test]
+fn output_is_cut_off_at_its_limit_and_input_is_given() {
+    let Some(desk) = Desk::open() else { return };
+    let ran = desk
+        .run(&bash("head -c 40000000 /dev/zero; echo done >&2"))
+        .unwrap();
+    assert_eq!(ran.ending, Ending::Exited(0));
+    assert_eq!(ran.output.len(), 32 * 1024 * 1024);
+    assert_eq!(ran.errors, b"done\n");
+
+    let stage = Stage {
+        input: b"a page".to_vec(),
+        ..Stage::new("/usr/bin/cat", PATIENCE)
+    };
+    assert_eq!(desk.says(&stage), "a page");
+}
+
+#[test]
+fn a_link_a_program_left_in_work_is_refused() {
+    let Some(desk) = Desk::open() else { return };
+    let outside = desk.root.path().join("home/planted");
+    fs::write(&outside, "a secret").unwrap();
+    desk.says(&bash(&format!("ln -s '{}' /work/page", outside.display())));
+    assert!(
+        fs::symlink_metadata(desk.work().join("page"))
+            .unwrap()
+            .is_symlink()
+    );
+    assert!(work::read(&desk.work(), Path::new("page"), MOST_OUTPUT).is_err());
+}

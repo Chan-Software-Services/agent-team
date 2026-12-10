@@ -478,7 +478,11 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 name = "fetch-sites"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "team-fetch",
+ "team-model",
+ "team-platform",
+ "team-platform-linux",
  "tempfile",
 ]
 
