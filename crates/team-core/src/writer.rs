@@ -1,15 +1,12 @@
-use std::fs;
-use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use serde_json::Value;
 use team_model::chain;
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, Reason};
 use team_model::ids::Ts;
 use team_model::lease::{Anchor, PROBE, Probe, Reading, State};
-use team_platform::Platform;
+use team_platform::{FileState, Platform};
 
 use crate::ledger::{self, Appended, chained_line, one_object};
 use crate::replay::{self, Replay};
@@ -55,14 +52,6 @@ pub struct Fenced {
 pub struct Unextended {
     pub anchor: Anchor,
     pub ledger: Anchor,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileState {
-    device: u64,
-    inode: u64,
-    length: u64,
-    modified: Option<SystemTime>,
 }
 
 #[derive(Debug)]
@@ -122,7 +111,7 @@ impl Writer {
     }
 
     pub fn refresh(&mut self, platform: &dyn Platform) -> Result<Option<u64>, Error> {
-        if !self.stale && file_state(&self.ledger())? == self.state {
+        if !self.stale && platform.file_state(&self.ledger())? == self.state {
             return Ok(None);
         }
         self.replay_whole(platform)?;
@@ -220,7 +209,7 @@ impl Writer {
         before: Option<FileState>,
         lines: &[String],
     ) -> Result<(), Error> {
-        let after = file_state(&self.ledger())?;
+        let after = platform.file_state(&self.ledger())?;
         if self.wrote_only(platform, before, after, lines)? {
             for line in lines {
                 self.replay.fold_line(line.as_bytes())?;
@@ -281,8 +270,7 @@ impl Writer {
             joined.push(b'\n');
         }
         let written = joined.len() as u64;
-        let same_file = before
-            .is_none_or(|before| before.device == after.device && before.inode == after.inode);
+        let same_file = before.is_none_or(|before| before.identity == after.identity);
         let length = before.map_or(0, |before| before.length) + written;
         if !same_file || after.length != length {
             return Ok(false);
@@ -292,7 +280,7 @@ impl Writer {
     }
 
     fn replay_whole(&mut self, platform: &dyn Platform) -> Result<(), Error> {
-        let state = file_state(&self.ledger())?;
+        let state = platform.file_state(&self.ledger())?;
         let ledger = platform.read(&self.ledger())?.unwrap_or_default();
         let mut replayed = replay::replay(&ledger)?;
         for (key, appended) in self.replay.keys.drain() {
@@ -341,35 +329,10 @@ fn extending(
     }))
 }
 
-fn file_state(path: &Path) -> Result<Option<FileState>, Error> {
-    match fs::metadata(path) {
-        Ok(metadata) => Ok(Some(FileState {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-            length: metadata.len(),
-            modified: metadata.modified().ok(),
-        })),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(unreadable(path, &error)),
-    }
-}
-
-fn unreadable(path: &Path, error: &io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
-        action: FileAction::Read,
-        path: path.to_path_buf(),
-        cause: error.to_string(),
-    })
-}
-
 pub fn fenced(platform: &dyn Platform) -> Result<Option<Fenced>, Error> {
     let path = platform.state_dir().join(FENCE);
-    let modified = match fs::metadata(&path) {
-        Ok(metadata) => metadata
-            .modified()
-            .map_err(|error| unreadable(&path, &error))?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(unreadable(&path, &error)),
+    let Some(mark) = platform.file_state(&path)? else {
+        return Ok(None);
     };
     let since = platform
         .read(&path)
@@ -382,6 +345,6 @@ pub fn fenced(platform: &dyn Platform) -> Result<Option<Fenced>, Error> {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         })
-        .unwrap_or_else(|| Ts::at(modified).to_string());
+        .unwrap_or_else(|| Ts::at(mark.modified).to_string());
     Ok(Some(Fenced { since }))
 }

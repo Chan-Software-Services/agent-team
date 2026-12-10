@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::File;
 use std::future;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -245,7 +245,7 @@ async fn listen(
     }
     watchdog.stopping();
     drop(listener);
-    remove_socket(&socket);
+    remove_socket(shared.platform.as_ref(), &socket);
     stop.send_replace(true);
     if let Err(error) = rechecking.await {
         tracing::warn!("the re-check of Daniel's words ended badly: {error}");
@@ -440,8 +440,7 @@ fn answered<T>(
 
 fn log_to_files(platform: &dyn Platform) -> Result<(), Error> {
     let directory = platform.state_dir().join(LOG_DIRECTORY);
-    fs::create_dir_all(&directory)
-        .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
+    platform.create_dir_all(&directory)?;
     let file = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
         .filename_prefix(LOG_PREFIX)
@@ -506,14 +505,16 @@ fn machine_name(machine: Machine) -> &'static str {
 
 fn instance_lock(platform: &dyn Platform, home: &Path) -> Result<LockGuard, Error> {
     let state = platform.state_dir();
-    fs::create_dir_all(&state)
-        .map_err(|error| unavailable(FileAction::CreateDirectory, &state, &error))?;
+    platform.create_dir_all(&state)?;
     let path = socket_path(&state, home)?.with_extension("lock");
     let lock = match platform.lock_exclusive(&path, Some(Duration::ZERO)) {
         Ok(lock) => lock,
         Err(error) if error.class == Class::Conflict => {
-            let pid = fs::read_to_string(&path)
+            let pid = platform
+                .read(&path)
                 .ok()
+                .flatten()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
                 .map(|text| text.trim().to_owned())
                 .filter(|pid| !pid.is_empty())
                 .unwrap_or_else(|| "unknown".to_owned());
@@ -542,11 +543,9 @@ fn own_user() -> String {
         .unwrap_or_else(|| "teamd's user".to_owned())
 }
 
-fn remove_socket(socket: &Path) {
-    match fs::remove_file(socket) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => tracing::warn!("teamd could not remove {}: {error}", socket.display()),
+fn remove_socket(platform: &dyn Platform, socket: &Path) {
+    if let Err(error) = platform.remove(socket) {
+        tracing::warn!("teamd left its socket: {error}");
     }
 }
 
