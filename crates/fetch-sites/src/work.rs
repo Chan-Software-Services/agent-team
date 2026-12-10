@@ -29,3 +29,7 @@ pub fn read(work: &Path, name: &Path, most: u64) -> io::Result<Vec<u8>> {
     open(work, name)?.take(most).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
+
+pub fn length(work: &Path, name: &Path) -> io::Result<u64> {
+    Ok(open(work, name)?.metadata()?.len())
+}

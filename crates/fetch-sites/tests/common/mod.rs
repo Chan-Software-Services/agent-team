@@ -1,0 +1,123 @@
+#![allow(
+    dead_code,
+    unreachable_pub,
+    reason = "each test file uses its own part of this module"
+)]
+
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use fetch_sites::capability::Capabilities;
+use fetch_sites::fake::FakeRunner;
+use fetch_sites::install;
+use fetch_sites::pins::{Contents, PINS, Pin};
+use team_model::chain::sha256_hex;
+use team_platform::Environment;
+use team_platform::fake::FakePlatform;
+
+pub const READABILITY: &str = "servers/node_modules/@mozilla/readability/package.json";
+pub const LINKEDOM: &str = "servers/node_modules/linkedom/package.json";
+
+pub struct Machine {
+    pub root: tempfile::TempDir,
+    pub platform: FakePlatform,
+    pub runner: FakeRunner,
+    pub pins: [Pin; 4],
+}
+
+impl Machine {
+    pub fn whole() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let platform = FakePlatform::with_environment(
+            root.path(),
+            Environment {
+                search_path: Some(root.path().join("bin").into()),
+                ..Environment::inside(root.path())
+            },
+        )
+        .unwrap();
+        let machine = Self {
+            root,
+            platform,
+            runner: FakeRunner::new([]),
+            pins: PINS.map(small),
+        };
+        for program in ["bwrap", "bash", "node", "google-chrome"] {
+            machine.put(&format!("bin/{program}"), "x", 0o755);
+        }
+        for program in ["curl", "ffmpeg", "ffprobe", "pdftotext"] {
+            machine.put(&format!("system/{program}"), "x", 0o755);
+        }
+        for package in [READABILITY, LINKEDOM] {
+            machine.put(package, "{}", 0o644);
+        }
+        for pin in &machine.pins {
+            let mode = if matches!(pin.contents, Contents::Model) {
+                0o644
+            } else {
+                0o755
+            };
+            write(&machine.pinned(pin), pin.name, mode);
+        }
+        machine
+    }
+
+    pub fn without(places: &[&str]) -> Self {
+        let machine = Self::whole();
+        for place in places {
+            fs::remove_file(machine.at(place)).unwrap();
+        }
+        machine
+    }
+
+    pub fn without_pin(pin: &Pin) -> Self {
+        let machine = Self::whole();
+        fs::remove_file(machine.pinned(pin)).unwrap();
+        machine
+    }
+
+    pub fn at(&self, place: &str) -> PathBuf {
+        self.root.path().join(place)
+    }
+
+    pub fn pinned(&self, pin: &Pin) -> PathBuf {
+        pin.installed(&install::tools(&self.platform)).path
+    }
+
+    pub fn put(&self, place: &str, text: &str, mode: u32) {
+        write(&self.at(place), text, mode);
+    }
+
+    pub fn capabilities(&self) -> Capabilities<'_> {
+        Capabilities::new(&self.platform, &self.runner, &self.at("servers"))
+            .with_system_programs_in(&self.at("system"))
+            .with_pins(&self.pins)
+    }
+}
+
+fn small(pin: Pin) -> Pin {
+    let size = pin.name.len().try_into().unwrap();
+    let sha256 = sha256_hex(pin.name.as_bytes()).leak();
+    match pin.contents {
+        Contents::Program | Contents::Model => Pin {
+            size,
+            sha256,
+            ..pin
+        },
+        Contents::Archive { program, .. } => Pin {
+            contents: Contents::Archive {
+                program,
+                size,
+                sha256,
+            },
+            ..pin
+        },
+    }
+}
+
+pub fn write(path: &Path, text: &str, mode: u32) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+}

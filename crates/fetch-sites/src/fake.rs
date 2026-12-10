@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -13,7 +13,13 @@ use crate::stage::{Ending, Ran, Runner, Stage, not_started};
 #[derive(Debug, Clone)]
 pub struct Recorded {
     ran: Ran,
-    files: Vec<(PathBuf, Vec<u8>)>,
+    files: Vec<(PathBuf, Left)>,
+}
+
+#[derive(Debug, Clone)]
+enum Left {
+    Bytes(Vec<u8>),
+    Length(u64),
 }
 
 impl Recorded {
@@ -49,7 +55,13 @@ impl Recorded {
 
     #[must_use]
     pub fn leaving(mut self, name: impl Into<PathBuf>, bytes: impl Into<Vec<u8>>) -> Self {
-        self.files.push((name.into(), bytes.into()));
+        self.files.push((name.into(), Left::Bytes(bytes.into())));
+        self
+    }
+
+    #[must_use]
+    pub fn leaving_length(mut self, name: impl Into<PathBuf>, length: u64) -> Self {
+        self.files.push((name.into(), Left::Length(length)));
         self
     }
 
@@ -123,8 +135,13 @@ impl Runner for FakeRunner {
             .unwrap_or_else(PoisonError::into_inner)
             .pop_front()
             .ok_or_else(|| not_started("the fake runner has no recorded answer left"))?;
-        for (name, bytes) in recorded.files {
-            fs::write(work.join(name), bytes).map_err(not_started)?;
+        for (name, left) in recorded.files {
+            let path = work.join(name);
+            match left {
+                Left::Bytes(bytes) => fs::write(path, bytes),
+                Left::Length(length) => File::create(path).and_then(|file| file.set_len(length)),
+            }
+            .map_err(not_started)?;
         }
         recorded.ran.unless_private()
     }

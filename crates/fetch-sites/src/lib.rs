@@ -1,12 +1,17 @@
 #![forbid(unsafe_code)]
 
 pub mod capability;
+pub mod curl;
 pub mod fake;
 pub mod hosts;
 pub mod inside;
 pub mod install;
 pub mod pins;
 pub mod proxy;
+pub mod reel;
 pub mod sandbox;
+pub mod spacing;
+pub mod speech;
 pub mod stage;
 pub mod work;
+pub mod yt_dlp;
