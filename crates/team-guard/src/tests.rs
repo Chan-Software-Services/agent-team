@@ -1,8 +1,9 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use team_model::lease::{Act, Fenced, Offline, Probe, Reading, Role, State, Time};
 
-use super::{Decision, Outcome, Records, World, acts, fence, triggers};
+use super::{CLASSES, Decision, Outcome, Records, UnknownClass, World, acts, fence, triggers};
 
 const NOW: &str = "2026-12-05T10:00:00Z";
 const TIP: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -171,12 +172,10 @@ fn the_triggers_see_through_quotes_backslashes_continuations_escapes_and_braces(
 }
 
 #[test]
-fn the_classes_lines_map_to_acts_and_others_are_ignored() {
+fn the_classes_lines_map_to_acts() {
     assert_eq!(
-        acts(
-            "post\nanswer\nwait\narchive\npush\nteam_write\nassistant_write\ngh\nci_wait\nwarning: x\n push\n"
-        ),
-        [
+        acts("post\nanswer\nwait\narchive\npush\nteam_write\nassistant_write\ngh\nci_wait\n"),
+        Ok(vec![
             Act::Post,
             Act::Answer,
             Act::Wait,
@@ -186,8 +185,92 @@ fn the_classes_lines_map_to_acts_and_others_are_ignored() {
             Act::AssistantWrite,
             Act::Gh,
             Act::CiWait,
+        ])
+    );
+    assert_eq!(acts(""), Ok(Vec::new()));
+}
+
+#[test]
+fn a_line_that_is_no_class_is_refused_naming_it() {
+    for (classes, unknown) in [
+        ("force_push\n", "force_push"),
+        ("push\nwarning: x\n", "warning: x"),
+        ("push\n push\n", " push"),
+        ("push \n", "push "),
+        ("push\n\ngh\n", ""),
+        ("\n", ""),
+    ] {
+        assert_eq!(
+            acts(classes),
+            Err(UnknownClass(unknown.to_owned())),
+            "{classes:?}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_class_cannot_be_decided_at_classes_even_on_the_holder() {
+    let outcome = fence(
+        Role::Coordinator,
+        &bash("git push"),
+        &mut world("push\nforce_push\n", holder("home-pc")),
+    );
+    assert_eq!(
+        lines(&outcome),
+        [
+            "Blocked: team guard fence could not read the command (fence_rules.py named a class this team does not know, \"force_push\", so the team binary and bin/lib are not of one version); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.",
+            "team guard fence checks: arguments, input, command, triggers, classes; could not decide at classes.",
         ]
     );
+    assert_eq!(outcome.exit_code(), 2);
+}
+
+fn class_and_next(act: Act) -> (&'static str, Option<Act>) {
+    match act {
+        Act::Push => ("push", Some(Act::Gh)),
+        Act::Gh => ("gh", Some(Act::TeamWrite)),
+        Act::TeamWrite => ("team_write", Some(Act::AssistantWrite)),
+        Act::AssistantWrite => ("assistant_write", Some(Act::Post)),
+        Act::Post => ("post", Some(Act::Answer)),
+        Act::Answer => ("answer", Some(Act::Wait)),
+        Act::Wait => ("wait", Some(Act::Archive)),
+        Act::Archive => ("archive", Some(Act::CiWait)),
+        Act::CiWait => ("ci_wait", None),
+    }
+}
+
+#[test]
+fn the_table_is_every_act_and_fence_rules_classes_in_their_order() {
+    let every = std::iter::successors(Some(Act::Push), |act| class_and_next(*act).1)
+        .map(|act| (class_and_next(act).0, act))
+        .collect::<Vec<_>>();
+    assert_eq!(every, CLASSES);
+
+    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib");
+    let program = "import sys; sys.path.insert(0, sys.argv[1]); import fence_rules as reader; print(*reader.CLASSES, sep=','); print(*reader.NAMED.values(), sep=',')";
+    let output = Command::new("python3")
+        .args(["-I", "-B", "-c", program])
+        .arg(&lib)
+        .output()
+        .expect("python3 runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let printed = String::from_utf8(output.stdout).expect("text");
+    let (classes, named) = printed
+        .trim_end()
+        .split_once('\n')
+        .expect("a line of CLASSES and one of NAMED's values");
+    let classes = classes.split(',').collect::<Vec<_>>();
+    assert_eq!(classes, CLASSES.map(|(class, _)| class));
+    for class in named.split(',') {
+        assert!(
+            classes.contains(&class),
+            "NAMED gives {class:?}, which CLASSES lacks, so classes() drops it"
+        );
+    }
 }
 
 #[test]

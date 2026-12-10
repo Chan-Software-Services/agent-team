@@ -1,7 +1,9 @@
+use std::any::Any;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -12,6 +14,11 @@ use team_model::lease::{FENCE, Fenced, OFFLINE, Offline, PROBE, RECORD, Reading,
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 use crate::lease::{modified, now};
+
+#[cfg(panic = "abort")]
+compile_error!(
+    "team guard fence must catch a panic and refuse the call: build with panic = \"unwind\""
+);
 
 pub(crate) const CLASSES_LIMIT: Duration = Duration::from_secs(10);
 const READER: &str = "fence_rules.py";
@@ -40,6 +47,30 @@ struct Host<'a> {
 pub(crate) fn named(arguments: &[OsString]) -> bool {
     arguments.get(1).is_some_and(|word| word == "guard")
         && arguments.get(2).is_some_and(|word| word == "fence")
+}
+
+pub(crate) fn held(
+    settings: &Settings,
+    stderr: &mut dyn Write,
+    call: impl FnOnce(&mut dyn Write) -> u8,
+) -> u8 {
+    panic::catch_unwind(AssertUnwindSafe(|| call(&mut *stderr))).unwrap_or_else(|panic| {
+        let why = format!(
+            "{NAME} stopped on a bug ({}); {CANNOT}",
+            panic_message(panic.as_ref())
+        );
+        finish(&Outcome::unable(&why), settings, stderr)
+    })
+}
+
+fn panic_message(panic: &(dyn Any + Send)) -> &str {
+    panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .and_then(|message| message.lines().next())
+        .filter(|line| !line.is_empty())
+        .unwrap_or("no message")
 }
 
 pub(crate) fn refuse_arguments(settings: &Settings, stderr: &mut dyn Write) -> u8 {

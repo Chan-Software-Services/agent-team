@@ -682,6 +682,11 @@ fn a_fence_with_no_since_is_dated_from_its_modification_time() {
             since: "2025-12-01T09:34:56Z".to_owned()
         })
     );
+    assert!(
+        home.platform
+            .operations()
+            .contains(&Operation::FileState { path })
+    );
     let mut writer = home.open().expect("the writer");
     let error = writer
         .append(&home.platform, &request("team-run-approved", RAN, None))
@@ -693,6 +698,27 @@ fn a_fence_with_no_since_is_dated_from_its_modification_time() {
             since: "2025-12-01T09:34:56Z".to_owned()
         }
     );
+}
+
+#[test]
+fn a_fence_whose_state_cannot_be_read_refuses_as_unavailable() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    home.platform.fail_next_file_state();
+    let error = fenced(&home.platform).expect_err("the mark's state is unread");
+    assert_eq!(
+        (error.class, error.reason.id()),
+        (Class::Unavailable, "path_unavailable")
+    );
+    home.platform.fail_next_file_state();
+    let error = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("never read as unfenced");
+    assert_eq!(
+        (error.class, error.reason.id()),
+        (Class::Unavailable, "path_unavailable")
+    );
+    assert_eq!(home.text(), "");
 }
 
 #[test]

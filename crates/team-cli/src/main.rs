@@ -553,7 +553,7 @@ enum NoticeCommand {
 enum GuardCommand {
     #[command(
         about = "Keep a machine that lost the lease from acting: exit 2 blocks the tool call",
-        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push, a team- script or team post, ask, answer or conversation archive, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nChecks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they can run; a refusal stops at lease:post, lease:answer, lease:wait, lease:archive, lease:push, fence:push, offline:push, offline:gh, offline:ci-wait or offline:wait.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, stamped more than 60 seconds ahead of the clock, missing or unreadable cannot decide.\nThe fenced file is written by any lease reading that finds this machine's lease lost, a steal's or an --accept-ledger's prompt included, which still prints, and only a take clears it, the steal typed at a steal's prompt among them.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
+        after_long_help = "Reads the hook's JSON on stdin and, for a Bash call that may run gh, a push, a team- script or team post, ask, answer or conversation archive, the classes python3 -I $TEAM_LIB/fence_rules.py gives within 10 seconds.\nChecks: arguments, input, command, triggers, classes, lease, fence, offline, in the order they can run; a refusal stops at lease:post, lease:answer, lease:wait, lease:archive, lease:push, fence:push, offline:push, offline:gh, offline:ci-wait or offline:wait.\nDecides from this machine's records alone: fenced, lease.json, offline and probe.json under ~/.local/state/agent-team; a probe older than 180 seconds, stamped more than 60 seconds ahead of the clock, missing or unreadable cannot decide.\nThe fenced file is written by any lease reading that finds this machine's lease lost, a steal's or an --accept-ledger's prompt included, which still prints, and only a take clears it, the steal typed at a steal's prompt among them.\nWrites nothing on a pass; a refusal or a guard that cannot decide says \"Blocked: <why>\" and the line \"team guard fence checks: ...\" on stderr and exits 2.\nIt cannot decide at classes when fence_rules.py names a class this team does not know, and at arguments when the guard itself panics, naming the first line of the panic's message.\nAppends one JSON line to the file TEAM_GUARD_REPORT names, on every run with checks."
     )]
     Fence {
         #[arg(
@@ -1157,51 +1157,68 @@ fn write_out(out: &mut Out<'_>, text: &str) -> Result<u8, Error> {
         .map(|()| 0)
 }
 
-fn exit(code: u8) -> ExitCode {
-    ExitCode::from(code)
+fn answer_line(
+    arguments: &[OsString],
+    os: &str,
+    env: &Env,
+    stdin: &mut dyn Read,
+    out: &mut Out<'_>,
+) -> u8 {
+    if let Some(code) = help::answer(&cli(), arguments, out.stdout, out.stderr) {
+        return code;
+    }
+    let guarded = guard::named(arguments);
+    let informing = hook::named(arguments);
+    let parsed = if guarded || informing {
+        parse(arguments, &mut Vec::new())
+    } else {
+        parse(arguments, out.stderr)
+    };
+    let command = match parsed {
+        Ok(command) => command,
+        Err(_) if informing => return 0,
+        Err(_) if guarded => return guard::refuse_arguments(&env.guard, out.stderr),
+        Err(code) => return code,
+    };
+    run(command, os, env, stdin, out).unwrap_or_else(|error| {
+        let _ignored = writeln!(out.stderr, "{error}");
+        exit_code(&error)
+    })
+}
+
+fn invoke(
+    arguments: &[OsString],
+    os: &str,
+    env: &Env,
+    stdin: &mut dyn Read,
+    out: &mut Out<'_>,
+) -> u8 {
+    if !guard::named(arguments) {
+        return answer_line(arguments, os, env, stdin, out);
+    }
+    let stdout = &mut *out.stdout;
+    guard::held(&env.guard, out.stderr, |stderr| {
+        answer_line(arguments, os, env, stdin, &mut Out { stdout, stderr })
+    })
 }
 
 fn main() -> ExitCode {
     let arguments: Vec<OsString> = std::env::args_os().collect();
-    let mut stdout = io::stdout().lock();
-    let mut stderr = io::stderr().lock();
-    if let Some(code) = help::answer(&cli(), &arguments, &mut stdout, &mut stderr) {
-        return exit(code);
-    }
-    let settings = guard::Settings::from_process();
-    let guarded = guard::named(&arguments);
-    let informing = hook::named(&arguments);
-    let parsed = if guarded || informing {
-        parse(&arguments, &mut Vec::new())
-    } else {
-        parse(&arguments, &mut stderr)
+    let env = Env {
+        lease: lease::Env::from_process(),
+        guard: guard::Settings::from_process(),
+        hook: hook::Settings::from_process(),
     };
-    let command = match parsed {
-        Ok(command) => command,
-        Err(_) if informing => return exit(0),
-        Err(_) if guarded => return exit(guard::refuse_arguments(&settings, &mut stderr)),
-        Err(code) => return exit(code),
-    };
-    match run(
-        command,
+    ExitCode::from(invoke(
+        &arguments,
         std::env::consts::OS,
-        &Env {
-            lease: lease::Env::from_process(),
-            guard: settings,
-            hook: hook::Settings::from_process(),
-        },
+        &env,
         &mut io::stdin().lock(),
         &mut Out {
-            stdout: &mut stdout,
-            stderr: &mut stderr,
+            stdout: &mut io::stdout().lock(),
+            stderr: &mut io::stderr().lock(),
         },
-    ) {
-        Ok(code) => exit(code),
-        Err(error) => {
-            let _ignored = writeln!(stderr, "{error}");
-            exit(exit_code(&error))
-        }
-    }
+    ))
 }
 
 #[cfg(test)]
@@ -1468,6 +1485,68 @@ mod tests {
                 "{level}: {stdout}"
             );
         }
+    }
+
+    struct Broken;
+
+    impl Read for Broken {
+        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+            panic!("stdin broke\nwith a second line");
+        }
+    }
+
+    fn invoked(line: &[&str], guard: guard::Settings, stdin: &mut dyn Read) -> (u8, String) {
+        let env = Env {
+            lease: lease::Env {
+                assistant: false,
+                tty: PathBuf::from("/nonexistent/tty"),
+            },
+            guard,
+            hook: hook::Settings::default(),
+        };
+        let mut stderr = Vec::new();
+        let code = invoke(
+            &words(line),
+            std::env::consts::OS,
+            &env,
+            stdin,
+            &mut Out {
+                stdout: &mut Vec::new(),
+                stderr: &mut stderr,
+            },
+        );
+        (code, String::from_utf8(stderr).expect("text"))
+    }
+
+    #[test]
+    fn a_panic_on_the_guards_line_refuses_naming_it_and_is_reported() {
+        let directory = tempfile::TempDir::new().expect("a temporary directory");
+        let report = directory.path().join("report.jsonl");
+        let settings = guard::Settings {
+            lib: None,
+            report: Some(report.clone()),
+        };
+        let (code, said) = invoked(&["team", "guard", "fence"], settings, &mut Broken);
+        assert_eq!(code, 2);
+        assert_eq!(
+            said,
+            "Blocked: team guard fence stopped on a bug (stdin broke); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.\n\
+             team guard fence checks: arguments; could not decide at arguments.\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(report).expect("the report"),
+            "{\"guard\": \"team guard fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "stdin broke")]
+    fn a_panic_on_a_line_that_is_not_the_guards_is_not_caught() {
+        invoked(
+            &["team", "mcp", "--task", "T0", "--session", "load-check"],
+            guard::Settings::default(),
+            &mut Broken,
+        );
     }
 
     #[test]
