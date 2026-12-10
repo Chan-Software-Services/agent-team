@@ -384,13 +384,28 @@ fs.statSync = (path, ...rest) => {
 };
 syncBuiltinESMExports();
 `);
+    // Preloaded in the first client: it releases its lock only once the late client has seen it,
+    // or the lock could be gone again between two of the late client's looks.
+    const hold = join(dir, "hold.mjs");
+    writeFileSync(hold, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const rmSync = fs.rmSync;
+fs.rmSync = (path, ...rest) => {
+  if (String(path).endsWith("start.lock")) {
+    const until = Date.now() + 20_000;
+    while (!fs.existsSync(${JSON.stringify(taken)}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+  return rmSync(path, ...rest);
+};
+syncBuiltinESMExports();
+`);
     const lateRun = proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` } });
     const deadline = Date.now() + 20_000;
     while (!existsSync(read)) {
       assert.ok(Date.now() < deadline, "the late client read the lock");
       await sleep(20);
     }
-    const first = await proto.run(["targets"]);
+    const first = await proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hold).href}` } });
     const late = await lateRun;
     const hosts = hostsOf(proto.dir);
     for (const pid of hosts) ownedPid(t, pid);
