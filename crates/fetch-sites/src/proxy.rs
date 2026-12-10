@@ -333,7 +333,7 @@ fn admit(client: &mut UnixStream, shared: &Shared) -> Result<(Host, TcpStream, V
     let nameless = |reason| Refusal { host: None, reason };
     let (head, early) = read_head(client, shared.way_out.limits.head)
         .ok_or_else(|| nameless(Reason::UnreadableRequest))?;
-    let (host, port) = target(&head)?;
+    let (host, port) = target(&head).map_err(|refusal| within(shared.reach, refusal))?;
     let refused = |reason| Refusal {
         host: Some(host.clone()),
         reason,
@@ -360,6 +360,26 @@ fn admit(client: &mut UnixStream, shared: &Shared) -> Result<(Host, TcpStream, V
         })
         .ok_or_else(|| refused(Reason::NoConnection))?;
     Ok((host, server, early))
+}
+
+fn within(reach: Reach, refusal: Refusal) -> Refusal {
+    let is_outside = refusal.reason == Reason::PrivateAddress
+        && refusal
+            .host
+            .as_ref()
+            .is_some_and(|host| !is_address(host) && !reach.allows(host));
+    if is_outside {
+        Refusal {
+            reason: Reason::OutsideTheKind,
+            ..refusal
+        }
+    } else {
+        refusal
+    }
+}
+
+fn is_address(host: &Host) -> bool {
+    host.as_str().starts_with('[') || host.as_str().parse::<Ipv4Addr>().is_ok()
 }
 
 fn target(head: &str) -> Result<(Host, u16), Refusal> {

@@ -1,8 +1,9 @@
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use fetch_sites::in_use::{InUse, is_in_use};
 use team_clock::Timestamp;
 use team_fetch::record::RecordId;
 use team_fetch::text::Text;
@@ -15,6 +16,7 @@ const LOG: &str = "log.jsonl";
 const HOUR: i64 = 60 * 60;
 const KEPT_FOR: i64 = 90 * 24 * HOUR;
 const UNFINISHED_FOR: i64 = 2 * HOUR;
+const OWN: u32 = 0o700;
 
 pub(super) fn log_file(platform: &dyn Platform) -> PathBuf {
     root(platform).join(LOG)
@@ -61,18 +63,25 @@ impl Store {
                             || (age > UNFINISHED_FOR && !entry.path().join(RECORD).exists())
                     })
             })
+            .filter(|entry| !is_in_use(&entry.path()))
             .filter_map(|entry| remove(&entry.path()).err())
             .collect()
     }
 
     pub(super) fn begin(&self, id: &RecordId) -> Result<Kept, Error> {
-        let kept = Kept {
-            directory: self.root.join(id.as_str()),
+        let directory = self.root.join(id.as_str());
+        let made = |path: &Path| {
+            private_directory(path)
+                .map_err(|error| unavailable(FileAction::CreateDirectory, path, &error))
         };
-        for directory in [&kept.directory, &kept.work()] {
-            private_directory(directory)
-                .map_err(|error| unavailable(FileAction::CreateDirectory, directory, &error))?;
-        }
+        made(&directory)?;
+        let in_use = InUse::mark(&directory)
+            .map_err(|error| unavailable(FileAction::Lock, &directory, &error))?;
+        let kept = Kept {
+            directory,
+            _in_use: in_use,
+        };
+        made(&kept.work())?;
         Ok(kept)
     }
 
@@ -83,6 +92,7 @@ impl Store {
 
 pub(super) struct Kept {
     directory: PathBuf,
+    _in_use: InUse,
 }
 
 impl Kept {
@@ -111,7 +121,7 @@ impl Kept {
 }
 
 fn private_directory(path: &Path) -> io::Result<()> {
-    DirBuilder::new().mode(0o700).create(path)
+    DirBuilder::new().mode(OWN).create(path)
 }
 
 fn write_private(path: &Path, text: &str) -> Result<(), Error> {
@@ -126,8 +136,28 @@ fn write_private(path: &Path, text: &str) -> Result<(), Error> {
 }
 
 fn remove(directory: &Path) -> Result<(), Error> {
-    match fs::remove_dir_all(directory) {
+    let removed = match fs::remove_dir_all(directory) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            open_to_owner(directory);
+            fs::remove_dir_all(directory)
+        }
+        removed => removed,
+    };
+    match removed {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         removed => removed.map_err(|error| unavailable(FileAction::Remove, directory, &error)),
+    }
+}
+
+fn open_to_owner(directory: &Path) {
+    let mut left = vec![directory.to_owned()];
+    while let Some(directory) = left.pop() {
+        let _ = fs::set_permissions(&directory, Permissions::from_mode(OWN));
+        let entries = fs::read_dir(&directory).into_iter().flatten().flatten();
+        left.extend(
+            entries
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .map(|entry| entry.path()),
+        );
     }
 }

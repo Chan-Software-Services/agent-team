@@ -12,6 +12,7 @@ use team_platform::{Child, Platform, ProcessSpec, Stdio};
 
 use crate::inside::{self, SOCKET, code};
 use crate::proxy::{Proxy, WayOut};
+use crate::scratch::{self, Scratch};
 use crate::stage::{Ending, Ran, Runner, Stage, not_started};
 
 pub const WORK: &str = "/work";
@@ -21,7 +22,7 @@ pub(crate) const BUBBLEWRAP: &str = "bwrap";
 pub(crate) const BASH: &str = "bash";
 const WITHOUT_DESCRIPTORS: &str =
     r#"for fd in /proc/self/fd/*; do fd=${fd##*/}; ((fd > 2)) && exec {fd}>&- ; done; exec "$@""#;
-const INSIDE: &str = "/inside/fetch";
+pub const INSIDE: &str = "/inside/fetch";
 const HOST_NAME: &str = "fetch";
 const LINKS: [&str; 6] = ["/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32"];
 const SETTINGS: [&str; 3] = ["/etc/ssl", "/etc/ca-certificates", "/etc/fonts"];
@@ -87,6 +88,7 @@ impl<'a> Sandbox<'a> {
         if self.os != "linux" {
             return Err(Failure::NoSandboxHere { os: self.os });
         }
+        scratch::sweep(&self.platform.temp_dir());
         let work = self.scratch()?;
         let ran = self.start(&Stage::new("/usr/bin/true", START_LIMIT), work.path())?;
         match ran.ending {
@@ -215,11 +217,8 @@ impl<'a> Sandbox<'a> {
             .ok_or_else(|| not_started(missing))
     }
 
-    fn scratch(&self) -> Result<tempfile::TempDir, Failure> {
-        tempfile::Builder::new()
-            .prefix("fetch-")
-            .tempdir_in(self.platform.temp_dir())
-            .map_err(not_started)
+    fn scratch(&self) -> Result<Scratch, Failure> {
+        Scratch::within(&self.platform.temp_dir()).map_err(not_started)
     }
 }
 

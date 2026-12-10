@@ -252,27 +252,30 @@ fn the_sandbox_starts_this_program_as_fetch_inside() {
 }
 
 #[test]
-#[cfg(target_os = "linux")]
-fn fetch_inside_runs_the_program_it_is_given_and_ends_as_it_does() {
-    let inside = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_team"))
-            .args(["fetch-inside", "--"])
-            .args(args)
-            .env("AGENT_TEAM_ROLE", "builder")
-            .output()
-            .expect("team runs")
-    };
-    assert_eq!(
-        said(&inside(&[
+fn fetch_inside_starts_no_program_outside_the_sandbox() {
+    let machine = Machine::new();
+    let ran = machine.at("ran");
+    let output = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args([
+            "fetch-inside",
+            "--",
             "/bin/sh",
             "-c",
-            "echo \"$1\"; exit 7",
+            "echo ran >\"$1\"",
             "sh",
-            "--help"
-        ])),
-        (Some(7), "--help\n".to_owned(), String::new())
+        ])
+        .arg(&ran)
+        .env("AGENT_TEAM_ROLE", "assistant")
+        .output()
+        .expect("team runs");
+    assert_eq!(
+        said(&output),
+        refused(
+            1,
+            "fetch-inside runs only inside the sandbox that team fetch starts"
+        )
     );
-    assert_eq!(inside(&["/nonexistent/program"]).status.code(), Some(127));
+    assert!(!ran.exists());
 }
 
 #[test]

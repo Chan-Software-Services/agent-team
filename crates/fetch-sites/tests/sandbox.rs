@@ -182,6 +182,20 @@ fn a_program_finds_its_own_small_tree_and_nothing_of_the_machine() {
 }
 
 #[test]
+fn a_program_can_read_where_its_work_directory_stands_on_the_machine() {
+    let Some(desk) = Desk::open() else { return };
+    let mounts = desk.says(&bash("cat /proc/self/mountinfo"));
+    let source = mounts
+        .lines()
+        .map(|line| line.split(' ').collect::<Vec<_>>())
+        .find(|fields| fields.get(4) == Some(&"/work"))
+        .and_then(|fields| fields.get(3).map(|root| (*root).to_owned()))
+        .expect("the work directory is a mount");
+    let name = desk.root.path().file_name().unwrap().to_str().unwrap();
+    assert!(source.ends_with(&format!("/{name}/work")), "{source}");
+}
+
+#[test]
 fn a_program_has_three_variables_and_none_of_its_callers() {
     let Some(desk) = Desk::open() else { return };
     assert!(env::var_os("CARGO_MANIFEST_DIR").is_some());

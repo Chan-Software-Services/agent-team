@@ -1,8 +1,10 @@
 #![cfg(test)]
 
+use std::fs::{self, File};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use fetch_sites::in_use::InUse;
 use fetch_sites::sandbox::{Inside, Sandbox};
 use fetch_sites::stage::{Runner, Stage};
 use team_platform::Environment;
@@ -10,7 +12,7 @@ use team_platform::fake::{FakePlatform, Operation};
 
 fn platform(root: &Path) -> FakePlatform {
     for directory in ["bin", "tmp", "work"] {
-        std::fs::create_dir_all(root.join(directory)).unwrap();
+        fs::create_dir_all(root.join(directory)).unwrap();
     }
     FakePlatform::with_environment(
         root,
@@ -72,9 +74,40 @@ fn with_no_bubblewrap_on_path_the_runner_is_unavailable_and_starts_nothing() {
     assert_eq!(started(&platform), 0);
 }
 
+#[test]
+fn what_a_killed_fetch_left_in_the_temporary_directory_goes_after_two_hours() {
+    let root = tempfile::tempdir().unwrap();
+    let platform = platform(root.path());
+    let temporary = root.path().join("tmp");
+    let planted = |name: &str, minutes: u64| {
+        let directory = temporary.join(name);
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("output"), "what a stage said").unwrap();
+        let at = SystemTime::now() - Duration::from_secs(minutes * 60);
+        File::open(&directory).unwrap().set_modified(at).unwrap();
+        directory
+    };
+    planted("team-fetch-killed", 121);
+    planted("team-fetch-fresh", 119);
+    let _running = InUse::mark(&planted("team-fetch-running", 121)).unwrap();
+    planted("another-programs", 121);
+
+    let sandbox = Sandbox::new(&platform, inside()).on("linux");
+    sandbox.ready().unwrap_err();
+
+    let mut left = fs::read_dir(&temporary)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    left.sort();
+    assert_eq!(
+        left,
+        ["another-programs", "team-fetch-fresh", "team-fetch-running"]
+    );
+}
+
 #[cfg(target_os = "linux")]
 mod with_a_stand_in {
-    use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use rustix::io::{FdFlags, fcntl_setfd};

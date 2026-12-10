@@ -20,7 +20,7 @@ Where bubblewrap does not start, nothing is fetched.
 
 - A fetch needs unprivileged user namespaces, and cannot run inside a session Landlock confines, which may not mount.
 - macOS has no such sandbox, so it fetches nothing until one is chosen.
-- A parser a page took over can still use the processor and the disk until its stage's time limit, and reach any public host its kind allows.
+- A parser a page took over can still use the processor, the memory and the disk until its stage's time limit, and reach any public host its kind allows.
 
 ## Considered and rejected
 
