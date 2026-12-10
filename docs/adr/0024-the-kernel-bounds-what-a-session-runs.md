@@ -14,8 +14,8 @@ On Claude Code the team never starts a session's process: Claude Code's supervis
 The session's file tools run in that process, and its own git and the team's exec-form hooks are started by it with no shell, all outside any domain, so today no kernel rule holds a planner's Write tool to its roots.
 
 Confinement stays the boundary of everything a session runs through its shell, and a guard that reads a command's text stays a speed bump and never the boundary.
-A file tool that runs in the harness's own process is bounded by a check of its structured path against the session's write set, in `team-guard` behind the harness's hook and in the harness's own path rules; the check reads no shell text.
-Each harness adapter's capabilities report says whether a session's process and its file tools are confined, and for Claude Code both are no.
+A file tool that runs in the harness's own process is to be bounded by a check of its structured path against the session's write set, in `team-guard` behind the harness's hook and in the harness's own path rules; the check reads no shell text.
+Each harness adapter's capabilities report is to say whether a session's process and its file tools are confined, and for Claude Code both answers are no.
 
 ## Consequences
 
