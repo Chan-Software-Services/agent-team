@@ -161,12 +161,21 @@ fn not_newer_raw(number: usize, line: &[u8]) -> Result<(), Error> {
     }
 }
 
-fn under_lock(lock: &Path, wait: Option<Duration>) -> impl Fn(Error) -> Error {
+fn under_lock(wait: Option<Duration>) -> impl Fn(Error) -> Error {
     move |error| {
         if let Reason::LockWaitExpired { .. } = error.reason {
             Error::conflict(Reason::LedgerLockHeld(wait))
-        } else if let Reason::PathUnavailable { .. } = error.reason {
-            Error::unavailable(Reason::LedgerUnwritable(lock.to_path_buf()))
+        } else if let Reason::PathUnavailable {
+            action,
+            path,
+            cause,
+        } = error.reason
+        {
+            Error::unavailable(Reason::LedgerUnwritable {
+                action,
+                path,
+                cause,
+            })
         } else {
             error
         }
@@ -205,7 +214,6 @@ fn text_of<'line>(object: &'line Map<String, Value>, key: &str) -> &'line str {
 
 pub(crate) struct Locked {
     ledger: PathBuf,
-    lock: PathBuf,
     wait: Option<Duration>,
     _guard: LockGuard,
 }
@@ -222,19 +230,17 @@ impl Locked {
         wait: Option<Duration>,
         gone: &dyn Fn() -> bool,
     ) -> Result<Locked, Error> {
-        let lock = lock_path(home);
         let guard =
-            lock_unless_gone(platform, &lock, wait, gone).map_err(under_lock(&lock, wait))?;
+            lock_unless_gone(platform, &lock_path(home), wait, gone).map_err(under_lock(wait))?;
         Ok(Locked {
             ledger: ledger_path(home),
-            lock,
             wait,
             _guard: guard,
         })
     }
 
     pub(crate) fn tail_head(&self, platform: &dyn Platform) -> Result<String, Error> {
-        prev_from_tail(platform, &self.ledger, &under_lock(&self.lock, self.wait))
+        prev_from_tail(platform, &self.ledger, &under_lock(self.wait))
     }
 
     pub(crate) fn write(
@@ -264,7 +270,7 @@ impl Locked {
         let bytes: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
         platform
             .append_lines(&self.ledger, &bytes)
-            .map_err(under_lock(&self.lock, self.wait))?;
+            .map_err(under_lock(self.wait))?;
         Ok(Written { lines, appended })
     }
 }
