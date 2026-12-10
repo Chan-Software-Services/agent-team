@@ -172,6 +172,26 @@ lock_has_its_shape() {
   assert_equal "$(line_of disk)" "PASS disk: no Go build cache at ~/.cache/go-build; 0 job tmps cleared today (0 MB)"
 }
 
+# on_macos enables the timers again, which restarts teamd since its PATH changes, and a second
+# teamd is refused the home while the first still holds it.
+@test "the fake systemd's restart starts teamd only once the old one is gone, so a slow stop leaves the heartbeat current" {
+  local state=$HOME/.fake-systemd old instance tick
+  instance=$(TEAM_HOME=$state/teamd-home teamd_test_instance)
+  for ((tick = 0; tick < 200; tick++)); do
+    [[ -e $instance ]] && ! flock -n "$instance" true && break
+    pause 0.05
+  done
+  old=$(<"$state/agent-team-teamd.service.MainPID")
+  kill -STOP "$old"
+  {
+    pause 1
+    kill -CONT "$old"
+  } 3>&- &
+  on_macos
+  run -0 "$CODE_CHECKOUT/bin/team-timers" status --json
+  assert_equal "$(jq .current <<<"$output")" true
+}
+
 @test "on macOS with every tool at its version, every line passes, Homebrew's included, but the confine and team home push lines' warnings" {
   on_macos
   tools_at macos

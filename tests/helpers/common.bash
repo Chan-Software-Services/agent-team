@@ -1130,10 +1130,18 @@ fi
 # ending by itself after two minutes without a request, and a test that never stops it has it
 # ended with its file (leftovers.bash).
 main_stop() {
-  local pid
+  local pid tick
   pid=$(cat "$state/$1.MainPID" 2>/dev/null) || return 0
   rm -f "$state/$1.MainPID"
-  if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
+  [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
+  # As systemd's stop, return once the process is gone: a new teamd is refused the home while
+  # the old one holds it. command -p keeps a test's sleep stub out of the wait.
+  for ((tick = 0; tick < 200; tick++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    command -p sleep 0.05
+  done
+  echo "systemctl stub: $1's main process $pid still runs 10 seconds after TERM" >&2
+  exit 1
 }
 main_start() {
   local program pid serving=()
