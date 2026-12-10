@@ -49,6 +49,8 @@ fn snapshot(lines: u64) -> Arc<Snapshot> {
             total: lines,
             bad: 0,
             versions: BTreeMap::new(),
+            breaks: 0,
+            unreadable: 0,
         },
         standing: 0,
         unextended: false,

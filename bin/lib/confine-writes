@@ -2,7 +2,9 @@
 # get: bin/lib/confine-session write --role <role> keeps the rows naming the role, resolves each
 # at the session's launch into its session file's writes and env, and bin/lib/confine.py lets the
 # session's commands, and every process they start, write, create, truncate, link, remove or
-# rename only inside those entries; the kernel refuses every other write with "Permission denied".
+# rename only inside those entries; the kernel refuses every other write with "Permission denied",
+# or on macOS, once its Seatbelt switch is on, "Operation not permitted", where confine.py also lets
+# them write /dev/fd/<n>, /dev/tty, /dev/zero and /dev/dtracehelper.
 # This file is a guarded path (bin/lib/guarded), so each change comes back to Daniel for the
 # per-head word.
 #
@@ -72,6 +74,7 @@ planner,reviewer env RUSTC_WRAPPER
 planner,reviewer env CODEGRAPH_TELEMETRY 0
 planner,reviewer env DO_NOT_TRACK 1
 # The installed browsers are still read from the real cache, and the toolchain from the real
-# ~/.rustup once CARGO_HOME has moved.
+# ~/.rustup once CARGO_HOME has moved. On macOS, once its Seatbelt switch is on, confine.py
+# gives Playwright's own cache there, ~/Library/Caches/ms-playwright, in this value's place.
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
 planner,reviewer env RUSTUP_HOME ~/.rustup

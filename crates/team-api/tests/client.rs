@@ -64,6 +64,8 @@ fn status() -> Status {
             total: 3,
             bad: 0,
             versions: [("1".to_owned(), 3)].into_iter().collect(),
+            breaks: 0,
+            unreadable: 0,
         },
         effects: EffectsStatus { standing: 0 },
         schedule: ScheduleStatus {

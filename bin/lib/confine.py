@@ -14,9 +14,10 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
                     for the command, which shows the load check which form ran; never read here
   --abi             print the kernel's Landlock ABI version, 0 when it has none, and exit
 
-It enters a Landlock domain and then runs the command in its place, so the command, and every
-process it starts, removes or renames a directory entry only under a root: the kernel refuses
-the unlink, rmdir or rename itself, with EACCES or EXDEV, whatever program asks and however the command was spelled. Nothing here reads the command.
+On Linux (macOS is below, under "Seatbelt") it enters a Landlock domain and then runs the command
+in its place, so the command, and every process it starts, removes or renames a directory entry
+only under a root: the kernel refuses the unlink, rmdir or rename itself, with EACCES or EXDEV,
+whatever program asks and however the command was spelled. On Linux nothing here reads the command.
 This is the remove-only domain, which every session file but one naming a write set (the write
 domain, below) and every --root alone gets.
 The handled rights are REMOVE_DIR, REMOVE_FILE and REFER only, so reads, writes, creates and
@@ -105,27 +106,65 @@ from the repository's worktrees/<id>/gitdir record, and a launch, a hand-off, a 
 a close refuse a worktree whose .git file names another; a .git file rewritten after such a check
 and before a session's git, as by a planner or reviewer still busy in the same worktree when a
 builder starts (team-worker stops idle sessions whose work is handed on and waits up to 60 s for
-a busy one whose work is handed on, and the next check refuses); treehouse's pool-wide reads
-(treehouse status) of a leased slot whose .git file changed; and macOS, which has no Landlock
-and runs on the text guard alone.
+a busy one whose work is handed on, and the next check refuses); and treehouse's pool-wide reads
+(treehouse status) of a leased slot whose .git file changed.
 The write domain needs ABI 3 (TRUNCATE): on ABI 2 a session file with writes enters the
 remove-only domain from the roots above, and stderr says "confine: this kernel's Landlock (ABI
 2) cannot hold writes, so this command's writes are held by the text guard alone", once per
 session tmp (the marker file .confine-no-writes in it).
 
-Where the kernel has no Landlock, or only ABI 1 (no REFER), and on macOS, the command runs
-unconfined, and stderr says so: "confine: this machine has no Landlock (ABI <n>), so this
-command runs unconfined; the text guard alone holds it", once per session tmp (the marker file
-.confine-unconfined in it), and every time when there is no session tmp.
+Seatbelt. macOS has no Landlock, and there a --session command runs unconfined until the switch is
+on: the file <home>/.config/agent-team/confine/seatbelt-on, home being the session file's, whose
+content is never read. Read on macOS alone and at each command, missing it is off; one that cannot
+be looked up is refused (exit 3). It stays off until the drill has passed on that Mac, since no
+run here has shown what its kernel refuses. With it on, the command and every process it starts run
+in a Seatbelt profile built from the roots or the write set a domain has on Linux, by
+/usr/bin/sandbox-exec -p <profile>, which Apple deprecates and whose profile language it does not
+document. Seatbelt reads the last rule that matches, so each profile allows everything, denies, and
+then allows again what the set names, each path resolved through its links and quoted:
+  - the write domain denies file-write* and allows it beneath each dir, and file-write-data on each
+    file and on the devices a Mac's tools write: /dev/fd/<n>, /dev/tty, /dev/zero and
+    /dev/dtracehelper. It also denies opening an app (lsopen), Apple Events, and, where that macOS
+    knows the rule, a job given to launchd (job-creation) and a write of a user's defaults
+    (user-preference-write), each a way to write outside by asking another process;
+  - the remove-only domain denies file-write-unlink, which a rename asks for too, and allows it
+    beneath each root.
+In both a dir or root that no other one holds cannot itself be removed or renamed, as with
+Landlock, /bin/ps runs outside the profile, since it is setuid root and a sandboxed process may run
+no setuid program (so sudo does not run), and no Mach service is denied, since a denied lookup can
+hang its caller. A refused write says "Operation not permitted" (EPERM).
+A sandbox cannot be entered twice, so the wrapper asks the kernel, by sandbox_check, whether this
+process is in one, and then only runs the command, in the profile it is already in. It reads no
+variable for that. A --root or another session file narrows nothing there, and a command some other
+sandbox already holds gets no profile of the team's and no notice, though the variables of its
+domain, AGENT_TEAM_CONFINE_WRITES and AGENT_TEAM_LEDGER_RELAY among them, are set for it as in the
+team's own profile, so they do not say there that its writes are held.
+The command gets the variables of its domain, as on Linux, with the session tmp as
+MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and ~/Library/Caches/ms-playwright
+in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.
+A path holding a control character ("cannot build the Seatbelt profile: the path <path> holds a
+control character"), a command word sandbox-exec would read as its option, a system without
+sandbox_check or with no /usr/bin/sandbox-exec is refused (exit 3); a profile sandbox-exec cannot
+enter ends with its own message and status. In each the command does not run.
+Not held, beside what each domain leaves: Docker's daemon, whose socket no profile denies, and
+whatever the drill has not shown yet, a write through a hard link made inside to a file outside
+among it, and a command some other sandbox already holds.
+
+Where the kernel has no Landlock, or only ABI 1 (no REFER), and on macOS with the switch off or
+no --session, the command runs unconfined, and stderr says so: "confine: this machine has no
+Landlock (ABI <n>), so this command runs unconfined; the text guard alone holds it", once per
+session tmp (the marker file .confine-unconfined in it), and every time when there is no session tmp.
 Any other failure to set up the domain (a rule that cannot be added, no_new_privs, entering the
 domain) exits 3 with "confine: <what failed>: <the error>" and never runs the command.
 
 Exit status: the command's own; 2 for a malformed command line; 3 when the domain or a root
-could not be set up; 127 when the command is not found and 126 when it cannot be run.
+could not be set up; 127 when the command is not found and 126 when it cannot be run; and, where
+the command runs through sandbox-exec, sandbox-exec's own when it cannot enter the profile or
+run the command.
 
-It has no test seam: nothing in its environment changes the ABI it reads or how it enters the
-domain. The tests run it through tests/helpers/confine-seams.py, which loads this file and
-replaces those two reads.
+It has no test seam: nothing in its environment changes the system or the ABI it reads or how it
+enters the domain. The tests run it through tests/helpers/confine-seams.py, which loads this file
+and replaces those reads.
 """
 import ctypes
 import errno
@@ -157,6 +196,10 @@ NO_WRITES_MARKER = ".confine-no-writes"
 WRITE_KINDS = ("dir", "file", "tree")
 JOB_TMP = re.compile(r"/\.claude/jobs/[0-9a-f]{8}/tmp")
 SESSION_KEYS = ("home", "kept", "worktree", "git_dir", "session_tmp", "shell")
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+SEATBELT_SWITCH = ".config/agent-team/confine/seatbelt-on"
+# The env object's names whose path differs on macOS, each under the session file's home.
+MACOS_ENV = {"PLAYWRIGHT_BROWSERS_PATH": "Library/Caches/ms-playwright"}
 ENTRIES = {"shell": "AGENT_TEAM_CONFINE_SHELL", "prefix": "AGENT_TEAM_CONFINE_PREFIX"}
 
 
@@ -439,6 +482,86 @@ def enter(roots, rules=None):
     os.close(ruleset)
 
 
+def _seatbelt_on(session):
+    """Whether this is a Mac whose switch is on; Refused when the switch cannot be looked up."""
+    if sys.platform != "darwin":
+        return False
+    switch = os.path.join(session["home"], SEATBELT_SWITCH)
+    try:
+        os.lstat(switch)
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise Refused(f"cannot read the switch {switch}: {error.strerror}") from error
+    return True
+
+
+def _sandboxed():
+    """Whether the kernel already holds this process in a sandbox, which cannot be entered twice."""
+    try:
+        check = _libc().sandbox_check
+    except AttributeError as error:
+        raise Refused("cannot ask the kernel whether this process is sandboxed: "
+                      "this system has no sandbox_check") from error
+    check.argtypes, check.restype = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int], ctypes.c_int
+    answer = check(os.getpid(), None, 0)
+    if answer not in (0, 1):
+        raise Refused("cannot ask the kernel whether this process is sandboxed: "
+                      f"sandbox_check answered {answer}")
+    return answer == 1
+
+
+def _quoted(path):
+    """The path as a string of the profile's language."""
+    if any(ord(character) < 32 or ord(character) == 127 for character in path):
+        raise Refused(f"cannot build the Seatbelt profile: the path {path!r} holds a control character")
+    escaped = path.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def seatbelt_profile(roots, rules=None):
+    """The profile of the domain enter() enters on Linux, from the same resolved roots or rules.
+    Its last matching rule wins, so each general rule comes before its exceptions."""
+    lines = ["(version 1)", "(allow default)",
+             '(allow process-exec (with no-sandbox) (literal "/bin/ps"))']
+    if rules is None:
+        operation, trees, files = "file-write-unlink", roots, []
+    else:
+        operation = "file-write*"
+        trees = [path for path, access in rules if access == WRITES]
+        files = [path for path, access in rules if access != WRITES]
+    lines.append(f"(deny {operation})")
+    lines += [f"(allow {operation} (subpath {_quoted(path)}))" for path in trees]
+    # subpath names the directory itself too, whose entry is its parent's to remove or rename.
+    lines += [f"(deny file-write-unlink (literal {_quoted(path)}))" for path in trees
+              if not any(other != path and _within(path, other) for other in trees)]
+    if rules is not None:
+        lines += [f"(allow file-write-data (literal {_quoted(path)}))" for path in files]
+        lines += [
+            '(allow file-write-data (literal "/dev/zero") (literal "/dev/dtracehelper") '
+            '(literal "/dev/tty"))',
+            '(allow file-write-data (regex #"^/dev/fd/[0-9]+$"))',
+            "(deny lsopen)",
+            "(deny appleevent-send)",
+            "(if (defined? 'job-creation) (deny job-creation))",
+            "(if (defined? 'user-preference-write) (deny user-preference-write))",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _seatbelt_command(command, roots, rules):
+    """The command as it runs in its profile: by sandbox-exec, or as it is where this process is
+    already in one; Refused when the kernel does not say whether it is, the profile cannot be
+    built, or sandbox-exec cannot run or would misread the command."""
+    if _sandboxed():
+        return command
+    if command[0].startswith("-"):
+        raise Refused(f"cannot run {command[0]}: sandbox-exec would read it as an option")
+    if not os.access(SANDBOX_EXEC, os.X_OK):
+        raise Refused(f"cannot enter the Seatbelt profile: {SANDBOX_EXEC} is no program")
+    return [SANDBOX_EXEC, "-p", seatbelt_profile(roots, rules)] + command
+
+
 def _usage():
     print(__doc__.split("\n\n")[1], file=sys.stderr)
     return 2
@@ -472,9 +595,10 @@ def main(argv):
             if not os.path.isdir(root):
                 raise Refused(f"--root names no directory: {root}")
         roots = [os.path.realpath(root) for root in roots]
-        tmp, rules, env = None, None, {}
+        tmp, rules, env, seatbelt, wrapped = None, None, {}, False, False
         if session_file is not None:
             session = read_session(session_file)
+            seatbelt = _seatbelt_on(session)
             entries = _write_entries(session_file, session)
             if entries is not None and roots:
                 raise Refused(f"--root names {roots[0]}, but the session file {session_file} names a write set, "
@@ -487,15 +611,23 @@ def main(argv):
             if shell:
                 command = [session["shell"]] + command
         version = abi()
-        if rules is not None and version >= NEEDED_ABI:
+        if seatbelt:
+            env.update({name: os.path.join(session["home"], path)
+                        for name, path in MACOS_ENV.items() if name in env})
+        if rules is not None and (seatbelt or version >= NEEDED_ABI):
             os.environ.update(env)
             os.environ["AGENT_TEAM_CONFINE_WRITES"] = "1"
             os.environ["AGENT_TEAM_LEDGER_RELAY"] = os.path.join(tmp, "ledger-relay.jsonl")
         if tmp:
             os.environ["TMPDIR"] = tmp
+        if seatbelt:
+            os.environ["MAC_CHROMIUM_TMPDIR"] = tmp
         if entry:
             os.environ[ENTRIES[entry]] = "1"
-        if version < NEEDED_ABI:
+        if seatbelt:
+            inner, command = command, _seatbelt_command(command, roots, rules)
+            wrapped = command is not inner
+        elif version < NEEDED_ABI:
             _unconfined_notice(version, tmp)
         elif rules is not None and version >= WRITES_ABI:
             enter(roots, rules)
@@ -510,6 +642,10 @@ def main(argv):
     try:
         os.execvp(command[0], command)
     except OSError as error:
+        if wrapped:
+            print(f"confine: cannot enter the Seatbelt profile: cannot run {SANDBOX_EXEC}: {error.strerror}",
+                  file=sys.stderr)
+            return 3
         print(f"confine: cannot run {command[0]}: {error.strerror}", file=sys.stderr)
         return 127 if error.errno == errno.ENOENT else 126
 

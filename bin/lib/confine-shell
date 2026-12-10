@@ -19,13 +19,14 @@
 # command and the status line command, as /bin/sh -c "<prefix> '<line>'", and each stdio MCP
 # server's start, the prefix itself with the line as its one argument; and a Bash call's line is
 # "<prefix> '<line>'" too, run by the shell form's bash, so a Bash call enters the domain twice,
-# which only narrows. It runs
+# which only narrows; on macOS a Seatbelt profile is entered once, and the second time confine.py
+# only runs the line in it. It runs
 #
 #   <python3> -I <this directory>/confine.py --session <file> --shell --entry prefix -- -c -- <line>
 #
 # so the line is the shell's to read, never the wrapper's options or the shell's own.
 # The roots and the shell are the session file's alone (confine.py's --help says which, and what
-# a machine without Landlock does): nothing here reads CLAUDE_CODE_SHELL, SHELL or PATH.
+# a machine without Landlock, as a Mac, does): nothing here reads CLAUDE_CODE_SHELL, SHELL or PATH.
 # A hook in exec form (a command with "args") is run without the prefix, which is how the team's
 # own hooks stay outside the domain.
 # The python3 is the first of /usr/bin, /usr/local/bin and /opt/homebrew/bin that has one, never

@@ -1,18 +1,23 @@
 #![cfg(test)]
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use team_core::ledger::{
-    self, Appended, LOCK, TAIL_BYTES, append, append_all_unless_gone, check, check_contract,
-    check_lifecycle, compact, fold, lifecycle_from, task_events,
+    self, Appended, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact, fold,
+    lifecycle_from, task_events, written,
 };
+use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
+use team_model::contract::CONTRACT;
 use team_model::error::{Class, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
+use team_model::rename::wire_upcast;
+use team_model::upcast::{CURRENT_VERSION, upcast};
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use tempfile::TempDir;
@@ -56,25 +61,65 @@ impl Home {
         fs::read_to_string(self.ledger()).expect("the ledger reads")
     }
 
-    fn append(&self, writer: &str, input: &str) -> Result<Appended, team_model::error::Error> {
-        append(
+    fn open(&self, lifecycle_from: Option<&str>) -> Writer {
+        Writer::open(
             &self.platform,
             &self.home,
-            writer,
-            input,
-            None,
-            TABLE.lifecycle_from,
+            lifecycle_from.map(str::to_owned),
         )
+        .expect("the writer")
     }
 
-    fn reads(&self) -> Vec<Operation> {
+    fn append_with(
+        &self,
+        writer: &mut Writer,
+        name: &str,
+        input: &str,
+    ) -> Result<Appended, team_model::error::Error> {
+        writer
+            .append(
+                &self.platform,
+                &Request {
+                    writer: name.to_owned(),
+                    event: input.to_owned(),
+                    wait: None,
+                    key: None,
+                },
+            )
+            .map(|answer| answer.appended)
+    }
+
+    fn append(&self, name: &str, input: &str) -> Result<Appended, team_model::error::Error> {
+        self.append_with(&mut self.open(TABLE.lifecycle_from), name, input)
+    }
+
+    fn batch(
+        &self,
+        lifecycle_from: Option<&str>,
+        writer: &str,
+        events: &[&str],
+    ) -> Result<Vec<Appended>, team_model::error::Error> {
+        let batch = Batch {
+            writer: writer.to_owned(),
+            events: events.iter().map(|&event| event.to_owned()).collect(),
+            wait: None,
+            key: None,
+        };
+        self.open(lifecycle_from)
+            .append_all_unless_gone(&self.platform, &batch, &|| false)
+            .map(|batched| batched.appended)
+    }
+
+    fn ledger_reads_after(&self, seen: usize) -> Vec<Operation> {
+        let ledger = self.ledger();
         self.platform
             .operations()
             .into_iter()
+            .skip(seen)
             .filter(|operation| {
                 matches!(
                     operation,
-                    Operation::Read { .. } | Operation::ReadTail { .. }
+                    Operation::Read { path } | Operation::ReadTail { path, .. } if *path == ledger
                 )
             })
             .collect()
@@ -229,16 +274,13 @@ fn two_appends_chain() {
 fn a_batch_chains_its_lines_and_lands_in_one_write() {
     let home = Home::new();
     home.write("{\"task\":\"T1\"}\n");
-    let appended = append_all_unless_gone(
-        &home.platform,
-        &home.home,
-        "team-merge",
-        &[QUEUED, &QUEUED.replace("T2", "T3")],
-        None,
-        TABLE.lifecycle_from,
-        &|| false,
-    )
-    .expect("appended");
+    let appended = home
+        .batch(
+            TABLE.lifecycle_from,
+            "team-merge",
+            &[QUEUED, &QUEUED.replace("T2", "T3")],
+        )
+        .expect("appended");
     assert_eq!(
         appended
             .iter()
@@ -267,17 +309,13 @@ fn a_batch_chains_its_lines_and_lands_in_one_write() {
 #[test]
 fn a_batch_with_one_refused_event_appends_none_of_it() {
     let home = Home::new();
-    let result = append_all_unless_gone(
-        &home.platform,
-        &home.home,
+    let result = home.batch(
+        TABLE.lifecycle_from,
         "team-merge",
         &[
             QUEUED,
             r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"queued"}"#,
         ],
-        None,
-        TABLE.lifecycle_from,
-        &|| false,
     );
     assert_eq!(
         result.map_err(|error| (error.class, error.to_string())),
@@ -294,14 +332,10 @@ fn a_refusing_writers_batch_is_refused_whole_when_one_event_breaks_the_lifecycle
     let home = Home::new();
     let opened = r#"{"ts":"2026-11-30T00:00:00Z","task":"T1","event":"opened","path":"small","project":"p","type":"feature","title":"t","branch":"b","base":"dev","base_sha":"s","worktree":"w"}"#;
     home.write(&format!("{opened}\n"));
-    let result = append_all_unless_gone(
-        &home.platform,
-        &home.home,
+    let result = home.batch(
+        Some("2026-12-01T00:00:00Z"),
         "team-log",
         &[DONE, &DONE.replace("T1", "T3")],
-        None,
-        Some("2026-12-01T00:00:00Z"),
-        &|| false,
     );
     assert_eq!(
         result.map_err(|error| error.to_string()),
@@ -316,18 +350,18 @@ fn a_refusing_writers_batch_is_refused_whole_when_one_event_breaks_the_lifecycle
 #[test]
 fn an_empty_batch_appends_nothing() {
     let home = Home::new();
-    let appended = append_all_unless_gone(
-        &home.platform,
-        &home.home,
-        "team-merge",
-        &[],
-        None,
-        TABLE.lifecycle_from,
-        &|| false,
-    )
-    .expect("nothing to append");
+    let appended = home
+        .batch(TABLE.lifecycle_from, "team-merge", &[])
+        .expect("nothing to append");
     assert_eq!(appended, vec![]);
     assert!(!home.ledger().exists());
+    assert!(
+        !home
+            .platform
+            .operations()
+            .iter()
+            .any(|operation| matches!(operation, Operation::LockExclusive { .. }))
+    );
 }
 
 #[test]
@@ -338,10 +372,13 @@ fn after_a_chained_last_line_only_the_tail_is_read() {
         "x".repeat(usize::try_from(TAIL_BYTES).expect("small"))
     );
     home.write(&filler);
-    home.append("team-run-approved", RAN).expect("appended");
+    let mut writer = home.open(TABLE.lifecycle_from);
     let path = home.ledger();
+    let opened = home.platform.operations().len();
+    home.append_with(&mut writer, "team-run-approved", RAN)
+        .expect("appended");
     assert_eq!(
-        home.reads(),
+        home.ledger_reads_after(opened),
         vec![
             Operation::ReadTail {
                 path: path.clone(),
@@ -350,12 +387,13 @@ fn after_a_chained_last_line_only_the_tail_is_read() {
             Operation::Read { path: path.clone() }
         ]
     );
-    home.append("team-merge", QUEUED).expect("appended");
-    let reads: Vec<Operation> = home.reads().into_iter().skip(2).collect();
+    let first = home.platform.operations().len();
+    home.append_with(&mut writer, "team-merge", QUEUED)
+        .expect("appended");
     assert_eq!(
-        reads,
+        home.ledger_reads_after(first),
         vec![Operation::ReadTail {
-            path: path.clone(),
+            path,
             max: TAIL_BYTES
         }]
     );
@@ -369,16 +407,23 @@ fn a_chained_last_line_longer_than_the_tail_reads_the_whole_ledger() {
     let long = format!(
         r#"{{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0,"note":"{note}"}}"#
     );
-    home.append("team-run-approved", &long).expect("appended");
-    home.append("team-merge", QUEUED).expect("appended");
+    let mut writer = home.open(TABLE.lifecycle_from);
+    home.append_with(&mut writer, "team-run-approved", &long)
+        .expect("appended");
+    let first = home.platform.operations().len();
+    home.append_with(&mut writer, "team-merge", QUEUED)
+        .expect("appended");
     let path = home.ledger();
-    assert!(home.reads().ends_with(&[
-        Operation::ReadTail {
-            path: path.clone(),
-            max: TAIL_BYTES
-        },
-        Operation::Read { path }
-    ]));
+    assert_eq!(
+        home.ledger_reads_after(first),
+        vec![
+            Operation::ReadTail {
+                path: path.clone(),
+                max: TAIL_BYTES
+            },
+            Operation::Read { path }
+        ]
+    );
     assert_eq!(chain::verify(home.text().as_bytes()), vec![]);
 }
 
@@ -454,20 +499,182 @@ fn an_event_the_contract_refuses_is_refused_before_the_lock() {
     );
 }
 
+fn assert_the_gate_refuses(writer: &str, input: &Value, problem: &str) {
+    let home = Home::new();
+    let words = (
+        Class::Refused,
+        format!("refusing a ledger event: {problem}"),
+    );
+    let input = input.to_string();
+    assert_eq!(refusal(home.append(writer, &input)), words, "{input}");
+    assert_eq!(refusal(check(writer, &input)), words, "{input}");
+    assert!(!home.ledger().exists());
+}
+
+fn merged_with(field: &str, value: &str) -> Value {
+    let mut event = json!({
+        "ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "merged",
+        "pr": 7, "merge": "abc", "head": "def", "by": "Daniel",
+    });
+    event[field] = serde_json::from_str(value).expect("the value is JSON");
+    event
+}
+
+#[test]
+fn a_ts_ending_in_a_newline_is_refused() {
+    assert_the_gate_refuses(
+        "team-merge",
+        &json!({"ts": "2026-12-01T00:00:00Z\n", "task": "T2", "event": "queued", "url": "u", "head": "h"}),
+        "ts must be a UTC time like 2026-10-22T01:00:00Z",
+    );
+}
+
+#[test]
+fn a_task_ending_in_a_newline_is_refused() {
+    assert_the_gate_refuses(
+        "team-merge",
+        &json!({"ts": "2026-12-01T00:00:00Z", "task": "T2\n", "event": "queued", "url": "u", "head": "h"}),
+        "task must look like T<n>",
+    );
+}
+
+#[test]
+fn a_run_id_ending_in_a_newline_is_refused() {
+    assert_the_gate_refuses(
+        "team-log",
+        &json!({"ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "ci-rerun", "url": "u",
+                "head": "h", "check": "c", "run": "12\n", "job": "34"}),
+        "run must be a whole number written in digits, got a string that is not one",
+    );
+}
+
+#[test]
+fn a_whole_number_the_reader_cannot_hold_as_one_is_refused() {
+    for number in ["1e3", "2.0", "18446744073709551616"] {
+        let event = merged_with("phases_left", &format!("[{number}]"));
+        let shown = event["phases_left"][0].to_string();
+        assert_the_gate_refuses(
+            "team-merge",
+            &event,
+            &format!("phases_left must be a list of whole numbers, got {shown}"),
+        );
+    }
+}
+
+#[test]
+fn an_empty_string_in_an_optional_reference_is_refused() {
+    assert_the_gate_refuses(
+        "team-merge",
+        &merged_with("message", r#""""#),
+        "message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string",
+    );
+}
+
+#[test]
+fn an_item_that_is_no_item_id_is_refused_with_the_readers_words() {
+    let event = json!({"ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "item-opened",
+        "item": "bogus", "kind": "request", "owes": "daniel", "waits": "team", "text": "t"});
+    assert!(reader_problem(&event).starts_with("a item-opened: 'bogus' is not an item id"));
+    assert_the_gate_refuses(
+        "teamd",
+        &event,
+        &format!("teamd could not read it back: {}", reader_problem(&event)),
+    );
+}
+
+#[test]
+fn messages_that_hold_no_reference_are_refused_with_the_readers_words() {
+    let event = json!({"ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "item-surfaced",
+        "item": "request/T2/a0f3c9", "place": "coordinator", "messages": ["no reference"]});
+    assert!(reader_problem(&event).starts_with("a item-surfaced: "));
+    assert_the_gate_refuses(
+        "teamd",
+        &event,
+        &format!("teamd could not read it back: {}", reader_problem(&event)),
+    );
+}
+
+#[test]
+fn a_bare_message_id_in_messages_is_stored_as_a_door_reference() {
+    let home = Home::new();
+    home.append(
+        "teamd",
+        r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"item-surfaced","item":"request/T2/a0f3c9","place":"coordinator","messages":["1234567890123456",{"door":"discord","id":"22"}]}"#,
+    )
+    .expect("the event is appended");
+    let line: Value = serde_json::from_str(home.text().trim_end()).expect("a line of JSON");
+    assert_eq!(
+        line["messages"],
+        json!([{"door": "discord", "id": "1234567890123456"}, {"door": "discord", "id": "22"}])
+    );
+}
+
+fn reader_problem(event: &Value) -> String {
+    let mut stored = event.clone();
+    stored["v"] = json!(CURRENT_VERSION);
+    let reason = upcast(1, &stored)
+        .expect_err("the reader cannot read it")
+        .reason;
+    let Reason::UnreadableLine { problem, .. } = reason else {
+        panic!("not a line the reader cannot read: {reason:?}");
+    };
+    problem
+}
+
+fn taking_writer(event: &Value) -> Option<&'static str> {
+    let spec = CONTRACT.kind(event.get("event")?.as_str()?)?;
+    spec.writers()
+        .iter()
+        .copied()
+        .find(|writer| CONTRACT.append_problems(event, writer).is_empty())
+}
+
+#[test]
+#[ignore = "reads the real ledger named by TEAM_REAL_LEDGER, by hand on home-pc"]
+fn the_gate_takes_every_real_line_the_contract_takes() {
+    let path = std::env::var("TEAM_REAL_LEDGER").unwrap_or_default();
+    assert!(
+        !path.is_empty(),
+        "set TEAM_REAL_LEDGER to the ledger's path"
+    );
+    let text = fs::read_to_string(&path).expect("the ledger at TEAM_REAL_LEDGER reads");
+    let (mut lines, mut taken, mut refused) = (0, 0, 0);
+    for raw in text.lines() {
+        lines += 1;
+        let line: Value = serde_json::from_str(raw).expect("a line is JSON");
+        let mut event = wire_upcast(&line);
+        if let Value::Object(fields) = &mut event {
+            fields.retain(|name, _| name != "v" && name != "prev");
+        }
+        let Some(writer) = taking_writer(&event) else {
+            continue;
+        };
+        taken += 1;
+        if written(event, writer).is_err() {
+            refused += 1;
+        }
+    }
+    println!("{lines} lines, the contract takes {taken}, the gate refuses {refused} of those");
+    assert!(taken > 0, "the contract takes no line of the ledger");
+    assert_eq!(refused, 0, "lines the contract takes and the gate refuses");
+}
+
 #[test]
 fn a_lock_held_past_the_wait_is_a_conflict() {
     let home = Home::new();
+    let mut writer = home.open(None);
     let held = home
         .platform
         .lock_exclusive(&ledger::lock_path(&home.home), None)
         .expect("the test holds the lock");
-    let result = append(
+    let result = writer.append(
         &home.platform,
-        &home.home,
-        "team-merge",
-        QUEUED,
-        Some(Duration::from_secs(1)),
-        None,
+        &Request {
+            writer: "team-merge".to_owned(),
+            event: QUEUED.to_owned(),
+            wait: Some(Duration::from_secs(1)),
+            key: None,
+        },
     );
     assert_eq!(
         refusal(result),
@@ -484,13 +691,14 @@ fn a_lock_held_past_the_wait_is_a_conflict() {
 fn a_ledger_that_cannot_be_written_is_unavailable() {
     let home = Home::new();
     let gone = home.home.join("gone");
-    let result = append(&home.platform, &gone, "team-merge", QUEUED, None, None);
+    let mut writer = Writer::open(&home.platform, &gone, None).expect("the writer");
+    let result = home.append_with(&mut writer, "team-merge", QUEUED);
     assert_eq!(
         refusal(result),
         (
             Class::Unavailable,
             format!(
-                "could not append the event to the ledger under its lock, {}",
+                "could not append the event to the ledger under its lock: could not lock {}: No such file or directory (os error 2)",
                 gone.join(LOCK).display()
             )
         )
@@ -498,19 +706,46 @@ fn a_ledger_that_cannot_be_written_is_unavailable() {
 }
 
 #[test]
+fn a_ledger_that_cannot_be_appended_to_names_the_ledger_and_the_cause() {
+    let home = Home::new();
+    home.write("");
+    fs::set_permissions(home.ledger(), Permissions::from_mode(0o444))
+        .expect("the ledger is made read only");
+
+    let error = home
+        .append("team-merge", QUEUED)
+        .expect_err("the append is refused");
+
+    assert_eq!(error.reason.id(), "ledger_unwritable");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (
+            Class::Unavailable,
+            format!(
+                "could not append the event to the ledger under its lock: could not append to {}: Permission denied (os error 13)",
+                home.ledger().display()
+            )
+        )
+    );
+    assert_eq!(home.text(), "");
+}
+
+#[test]
 fn a_torn_last_line_refuses_as_a_bug_and_appends_nothing() {
     let home = Home::new();
     let torn = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"ev";
+    let mut merging = home.open(TABLE.lifecycle_from);
+    let mut logging = home.open(None);
     home.write(torn);
     assert_eq!(
-        refusal(home.append("team-merge", QUEUED)),
+        refusal(home.append_with(&mut merging, "team-merge", QUEUED)),
         (
             Class::Bug,
             "the ledger's last line is torn at byte 14: append nothing until it is mended by hand"
                 .to_owned()
         )
     );
-    let refusing = append(&home.platform, &home.home, "team-log", DONE, None, None);
+    let refusing = home.append_with(&mut logging, "team-log", DONE);
     assert_eq!(refusal(refusing).0, Class::Bug);
     assert_eq!(home.text(), torn);
 }
@@ -522,9 +757,10 @@ fn a_torn_line_after_a_long_ledger_names_its_byte() {
         "{{\"note\":\"{}\"}}\n",
         "z".repeat(usize::try_from(TAIL_BYTES).expect("small"))
     );
+    let mut writer = home.open(TABLE.lifecycle_from);
     home.write(&format!("{filler}{{\"a\""));
     assert_eq!(
-        refusal(home.append("team-merge", QUEUED)).1,
+        refusal(home.append_with(&mut writer, "team-merge", QUEUED)).1,
         format!(
             "the ledger's last line is torn at byte {}: append nothing until it is mended by hand",
             filler.len()
@@ -536,9 +772,10 @@ fn a_torn_line_after_a_long_ledger_names_its_byte() {
 fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
     let home = Home::new();
     let text = "{\"task\":\"T1\"}\n{\"task\":\"T1\",\"v\":3,\"prev\":\"x\"}\n";
+    let mut writer = home.open(TABLE.lifecycle_from);
     home.write(text);
     assert_eq!(
-        refusal(home.append("team-merge", QUEUED)),
+        refusal(home.append_with(&mut writer, "team-merge", QUEUED)),
         (
             Class::Unavailable,
             "line 2 is schema version 3, newer than this team-model's 2: build the current teamd"
@@ -549,12 +786,13 @@ fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
 }
 
 #[test]
-fn a_newer_version_line_of_the_task_refuses_a_refusing_writer() {
+fn a_newer_version_line_above_the_last_one_refuses_the_append() {
     let home = Home::new();
     let text = "{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":3}\n{\"task\":\"T2\"}\n";
+    let mut writer = home.open(TABLE.lifecycle_from);
     home.write(text);
     assert_eq!(
-        refusal(home.append("team-log", DONE)).1,
+        refusal(home.append_with(&mut writer, "team-log", DONE)).1,
         "line 1 is schema version 3, newer than this team-model's 2: build the current teamd"
     );
     assert_eq!(home.text(), text);
@@ -563,14 +801,8 @@ fn a_newer_version_line_of_the_task_refuses_a_refusing_writer() {
 #[test]
 fn a_refusing_writer_is_refused_from_lifecycle_from_on() {
     let home = Home::new();
-    let result = append(
-        &home.platform,
-        &home.home,
-        "team-log",
-        DONE,
-        None,
-        Some("2026-12-01T00:00:00Z"),
-    );
+    let mut writer = home.open(Some("2026-12-01T00:00:00Z"));
+    let result = home.append_with(&mut writer, "team-log", DONE);
     assert_eq!(
         refusal(result),
         (
@@ -588,8 +820,9 @@ fn before_lifecycle_from_or_with_none_each_problem_is_a_warning() {
         (None, "not set yet"),
     ] {
         let home = Home::new();
-        let appended =
-            append(&home.platform, &home.home, "team-log", DONE, None, from).expect("appended");
+        let appended = home
+            .append_with(&mut home.open(from), "team-log", DONE)
+            .expect("appended");
         assert_eq!(
             appended.warnings,
             vec![format!(

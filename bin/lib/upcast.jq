@@ -18,4 +18,5 @@ def wire_upcast:
     | (if ($kind | IN("done")) and has("relay") then .["relay"] |= door_reference else . end)
     | (if ($kind | IN("walk")) and has("reseeded") then .["reseeded"] |= door_reference else . end)
     | (if ($kind | IN("closed")) and has("conversations") then .["conversations"] |= door_references else . end)
+    | (if has("messages") then .["messages"] |= door_references else . end)
   else . end;
