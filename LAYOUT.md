@@ -36,7 +36,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `confine-session`: writes a confined session's directory, `~/.config/agent-team/confine/<task>/<stem>/`, at its launch: `session.json`, its roots or with `--role` its write set, the program `bash`, its shell and shell prefix, and a Chrome server wrapper; records its job tmp once it has an id.
     - `confine-shell`: what a session's program `bash` runs, as its shell (`-c ...`, Claude Code's `CLAUDE_CODE_SHELL`) and as its prefix (one line, `CLAUDE_CODE_SHELL_PREFIX`): both hand the session's file to `confine.py`, so no shell runs before the domain.
     - `confine-writes`: the write set of each write-confined role (topic, planner, reviewer) and the variables its commands get, one row per line, which `confine-session write --role` resolves at the launch; a guarded path.
-    - `confine.py`: the kernel layer, which runs its command in a Landlock domain: a remove or a rename only under its roots (`--root`, and `--session <file>`'s, read from that file alone), or any write only in the write set of a session file with `writes`; unconfined, saying so, with no Landlock.
+    - `confine.py`: the kernel layer: runs its command in a Landlock domain, or on a Mac with the switch on a Seatbelt profile: a remove or rename only under its roots (`--root`, `--session <file>`'s), or any write only in a session file's `writes` (on a Mac some devices too); else unconfined.
     - `content-patterns.json`: the outbound content scanner's secret patterns, each an id, an about and one extended regular expression in the dialect GNU `grep -E` and Rust's `regex` share, matched in file order.
     - `content-scan`: the outbound content scanner, run by every `bin/` script that posts text (`tests/repo.bats` holds them to it) on the exact text, refusing a secret, an owner's detail or a project's real-data marker; its `--help` documents the values files.
     - `content-scan.sh`: the scanner's checks, shared by `content-scan` and `bin/hooks/reply-scan`: the text's normalisation, the secrets, owner and real-data checks, the values files' readers and validation, which `team-doctor`'s content scan line reads too, and the `denied` event of a refusal.
@@ -214,7 +214,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/door-discord.bats`: the sandbox's door: `discord_stub` and `tests/helpers/door-for-tests` start it, it connects with its token, calls Discord for nothing, and ends once idle.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
   - `tests/fixtures/crate-rules/`: `cargo metadata` fixtures for `tests/crate-rules.bats`, a clean workspace and ones breaking a row, one with a member no row names.
-  - `tests/fixtures/fold/`: `ledger.jsonl`, a synthetic ledger of fixture ids reaching every lifecycle effect, cause and legacy branch, which `tests/fold-check.bats` folds both ways.
+  - `tests/fixtures/fold/`: `ledger.jsonl`, a synthetic ledger of fixture ids in every schema version, reaching every lifecycle effect, cause and legacy branch, which `tests/fold-check.bats` folds both ways.
   - `tests/fixtures/fold/teamd-rewriting-replay-check`: a stand-in for teamd in `tests/fold-check.bats` that rewrites `teamd ledger replay-check`'s answer and passes every other call through.
   - `tests/fixtures/guard-corpus/`: the guard hooks' acceptance data, for any implementation of them:
     - `allowed.jsonl`: the calls every guard hook must allow, one JSON object a line with the roles that make it, in the shapes of real ones with fixture values only.
@@ -234,7 +234,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
   - `tests/helpers/`: the helpers, among them:
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
-    - `confine-seams.py`: runs `bin/lib/confine.py`, which has no test seam, on another ABI or a domain that cannot be entered.
+    - `confine-seams.py`: runs `bin/lib/confine.py`, which has no test seam, on another ABI, a domain that cannot be entered, or a Mac with a stand-in `sandbox-exec`.
     - `discord-stub`: the sandbox's Discord for `door-discord`, a Python HTTP server on the loopback answering Discord's routes from a fixture directory and recording each call, which `discord_stub` starts.
     - `discord-threads.bash`: the fake Discord of the thread archive's tests, its threads, the bot's user, their archiving and the team home's `waiting.json`.
     - `docker.bash`: the opt-in stub `docker`.

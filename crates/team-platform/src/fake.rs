@@ -135,9 +135,9 @@ struct Tables {
     peer: Option<Peer>,
     parents: BTreeMap<u32, u32>,
     next_pid: u32,
-    read_tail_fails_after_append: bool,
     file_state_fails: bool,
     service_notify_fails: bool,
+    failing_read: Option<PathBuf>,
     keep_running_on_stop: bool,
     capabilities: Option<Capabilities>,
 }
@@ -224,16 +224,16 @@ impl FakePlatform {
         self.tables().parents.insert(pid, parent);
     }
 
-    pub fn fail_next_read_tail_after_append(&self) {
-        self.tables().read_tail_fails_after_append = true;
-    }
-
     pub fn fail_next_file_state(&self) {
         self.tables().file_state_fails = true;
     }
 
     pub fn fail_service_notify(&self) {
         self.tables().service_notify_fails = true;
+    }
+
+    pub fn fail_next_read(&self, path: &Path) {
+        self.tables().failing_read = Some(path.to_path_buf());
     }
 
     pub fn keep_running_on_stop(&self) {
@@ -267,21 +267,6 @@ impl FakePlatform {
             .get_mut(name)
             .ok_or_else(|| Error::refused(Reason::ServiceNotInstalled(name.to_owned())))?;
         Ok(change(service, next_pid))
-    }
-
-    fn read_tail_fails(&self) -> bool {
-        let appended = self.operations().iter().any(|operation| {
-            matches!(
-                operation,
-                Operation::AppendLine { .. } | Operation::AppendLines { .. }
-            )
-        });
-        let mut tables = self.tables();
-        let fails = appended && tables.read_tail_fails_after_append;
-        if fails {
-            tables.read_tail_fails_after_append = false;
-        }
-        fails
     }
 
     fn record(&self, operation: Operation) {
@@ -388,6 +373,14 @@ impl Platform for FakePlatform {
             path: path.to_path_buf(),
         });
         self.inside(path)?;
+        let failing = self
+            .tables()
+            .failing_read
+            .take_if(|failing| failing.as_path() == path);
+        if failing.is_some() {
+            let error = io::Error::other("the fake platform fails this read");
+            return Err(unavailable(FileAction::Read, path, &error));
+        }
         files::read(path)
     }
 
@@ -397,9 +390,6 @@ impl Platform for FakePlatform {
             max,
         });
         self.inside(path)?;
-        if self.read_tail_fails() {
-            return Err(failed_read(path));
-        }
         files::read_tail(path, max)
     }
 

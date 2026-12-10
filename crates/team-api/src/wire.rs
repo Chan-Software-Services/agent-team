@@ -77,6 +77,10 @@ pub struct ReplayStatus {
     pub total: u64,
     pub bad: u64,
     pub versions: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub breaks: u64,
+    #[serde(default)]
+    pub unreadable: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
