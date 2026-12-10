@@ -85,13 +85,20 @@ ended() {
     "@test \"leaves a sleep behind: it's here\" {" \
     '  sleep 300 >/dev/null 2>&1 3>&- &' \
     '  echo $! >"$PID_FILE"' \
+    '}' \
+    '@test "leaves a re-run of end_test_processes behind" {' \
+    '  sleep 300 >/dev/null 2>&1 3>&- &' \
+    '  echo $! >"$PID_FILE.plain"' \
     '}'
   assert_equal "$status" 1
   assert_contains "$output" "ok 2 leaves a sleep behind: it's here"
-  assert_contains "$output" "not ok 3 teardown_file failed"
+  assert_contains "$output" "not ok 4 teardown_file failed"
   assert_contains "$output" "test 2, \"leaves a sleep behind: it's here\", left a process running: $(<"$PID_FILE") sleep 300"
+  # bats keeps the _ of a name with no punctuation but _ and - encoded twice over.
+  assert_contains "$output" "test 3, \"leaves a re-run of end_test_processes behind\", left a process running: $(<"$PID_FILE.plain") sleep 300"
   refute_named "passes and cleans up"
   ended "$PID_FILE"
+  ended "$PID_FILE.plain"
 }
 
 # refute_named <test name>: the last run names no process that test left.

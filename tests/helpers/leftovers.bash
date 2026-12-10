@@ -87,11 +87,13 @@ file_processes() {
 
 # test_named <test number>: "<number>, "<name>"" of that test of the run, its name read back from
 # the function name bats keeps in the run directory: a space as _, any other character that is no
-# letter or digit as - and its two hex digits.
+# letter or digit as - and its two hex digits. A name with no such character but _ and - has its _
+# encoded twice, as -2d5f; every - there is then followed by 2d.
 test_named() {
   local name=''
   IFS= read -r name <"$BATS_RUN_TMPDIR/test/$1.name" || true
   name=${name#test_}
   name=${name//_/ }
+  [[ ${name//-2d/} == *-* ]] || name=${name//-2d5f/_}
   printf '%s, "%b"' "$1" "${name//-/\\x}"
 }
