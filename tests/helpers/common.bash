@@ -506,6 +506,24 @@ as_launch() {
   return "$status"
 }
 
+# refuses_workers <does> <command>...: runs <command> as a worker of T7 in each role but the
+# coordinator's and the assistant's (as_launch), and holds that it exits 1, says that such a session
+# <does>, and adds nothing to the ledger but the launches this logs on its first call in a test.
+refuses_workers() {
+  local ledger=$TEAM_HOME/ledger.jsonl role session before launches
+  launches='["planner", "a0000007"], ["builder", "c0000007"], ["reviewer", "d0000007"], ["ops", "e0000007"]'
+  grep -qs '"session":"a0000007"' "$ledger" || jq -cn "($launches) as [\$role, \$session]
+    | {ts: \"2026-10-01T10:00:06Z\", task: \"T7\", event: \"launch\", role: \$role, session: \$session, worktree: \"/w/7\", toolkits: []}" \
+    >>"$ledger"
+  before=$(cat "$ledger")
+  while read -r role session; do
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run -1 --separate-stderr as_launch "$session" "${@:2}"
+    # shellcheck disable=SC2154 # stderr is bats' run's
+    assert_equal "$stderr" "$([[ $role == ops ]] && echo an || echo a) $role session $1: that is the coordinator's; send it your message"
+  done < <(jq -rn "($launches) | join(\" \")")
+  assert_equal "$(cat "$ledger")" "$before"
+}
+
 # mcp_report <task> <session> <name> <arguments JSON>: one report tool call as the launch of
 # <session> (as_launch) named <name>, through team mcp on stdin to the test's teamd serve, which it
 # starts when none runs; leaves team mcp's answer in ANSWER, the id of the report in id, the one

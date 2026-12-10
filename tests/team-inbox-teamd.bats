@@ -239,3 +239,11 @@ $EVERY_WITHDRAWAL"
   assert_equal "$output" "no waiting.json is left to adopt"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$lines_before"
 }
+
+@test "a worker session adopts no inbox, and the left waiting.json stays" {
+  every_rule
+  echo '{"schema": "team-waiting/1", "items": [{"n": 12, "key": "ask T5 keep 2026-10-01T09:00:00Z"}]}' >"$TEAM_HOME/waiting.json"
+  teamd_test_stop
+  refuses_workers "adopts no inbox" "$REPO_ROOT/bin/team" inbox --adopt
+  [[ -e $TEAM_HOME/waiting.json ]]
+}

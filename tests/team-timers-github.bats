@@ -320,6 +320,12 @@ EOF
   assert_equal "$(alerts_posted)" ""
 }
 
+@test "a worker session judges no notice" {
+  echo '[{"key": "github-core", "text": "GitHub is at 99%", "since": "2026-10-01T10:00:00Z"}]' >"$BATS_TEST_TMPDIR/problems.json"
+  teamd_test_stop
+  refuses_workers "judges no notice" "$REPO_ROOT/bin/team" notice judge --source github --problems "$BATS_TEST_TMPDIR/problems.json"
+}
+
 @test "an offline run and one off the lease make no read" {
   github_budget core 5000 4600 "$reset"
   run -0 "$REPO_ROOT/bin/team" lease release

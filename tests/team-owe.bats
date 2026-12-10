@@ -110,6 +110,15 @@ log_events() {
   assert_equal "$(owed)" ""
 }
 
+@test "a worker session keeps no owe: add, done and renew each refuse it and log nothing" {
+  run_bin -0 team owe add - the weekly report --where "$DISCORD" --review
+  local owe=$output
+  teamd_test_stop
+  refuses_workers "keeps no owe" "$REPO_ROOT/bin/team" owe add - another --where "$DISCORD" --review
+  refuses_workers "keeps no owe" "$REPO_ROOT/bin/team" owe "done" "$owe"
+  refuses_workers "keeps no owe" "$REPO_ROOT/bin/team" owe renew "$owe" --review --reason away
+}
+
 @test "an owe closes done once its condition holds in the records, at the inbox's next listing" {
   run_bin -0 team owe add - the budget --where "$DISCORD" --until "file notes/budget.md"
   local file=$output

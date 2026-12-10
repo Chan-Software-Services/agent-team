@@ -1193,16 +1193,8 @@ EOF
 @test "a worker session posts nothing and logs nothing" {
   discord_stub
   waiting_ledger
-  local role session
-  jq -cn '(["planner", "a0000007"], ["builder", "c0000007"], ["reviewer", "d0000007"], ["ops", "e0000007"]) as [$role, $session]
-    | {ts: "2026-10-01T10:00:06Z", task: "T7", event: "launch", role: $role, session: $session, worktree: "/w/7", toolkits: []}' \
-    >>"$TEAM_HOME/ledger.jsonl"
   teamd_test_stop
-  for role in planner builder reviewer ops; do
-    session=$(jq -r --arg role "$role" 'select(.event == "launch" and .role == $role) | .session' "$TEAM_HOME/ledger.jsonl")
-    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run -1 --separate-stderr as_launch "$session" "$REPO_ROOT/bin/team" inbox --post
-    assert_equal "$stderr" "$([[ $role == ops ]] && echo an || echo a) $role session edits nothing in Discord: that is the coordinator's; send it your message"
-  done
+  refuses_workers "edits nothing in Discord" "$REPO_ROOT/bin/team" inbox --post
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
   assert_equal "$(logged inbox-posted)" ""
 }
