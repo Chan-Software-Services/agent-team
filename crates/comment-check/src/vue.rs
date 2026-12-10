@@ -14,6 +14,12 @@ pub(crate) fn blocks(document: Node<'_>, source: &str) -> Vec<Result<Block, Stri
 }
 
 fn block(tag: &str, element: Node<'_>, source: &str) -> Result<Option<Block>, String> {
+    if element.has_error() {
+        return Err(format!(
+            "the <{tag}> on line {} has a malformed tag, as <{tag} /> is: end it with </{tag}>",
+            element.start_position().row + 1
+        ));
+    }
     let language = match (tag, lang_of(element, source)) {
         ("script", None | Some("js")) => &JAVASCRIPT,
         ("script", Some("ts")) => &TYPESCRIPT,
@@ -175,6 +181,30 @@ mod tests {
                 languages_of(source),
                 Err(format!(
                     "the <script> or <style> on line {line} is inside another tag or never closed"
+                )),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_script_or_style_that_closes_itself_is_refused_before_it_swallows_what_follows() {
+        for (source, tag, line) in [
+            (
+                "<script src=\"a.js\" />\n<template></template>\n<script>a</script>\n",
+                "script",
+                1,
+            ),
+            (
+                "<template></template>\n<style src=\"a.css\"/>\n<style>a {}</style>\n",
+                "style",
+                2,
+            ),
+        ] {
+            assert_eq!(
+                languages_of(source),
+                Err(format!(
+                    "the <{tag}> on line {line} has a malformed tag, as <{tag} /> is: end it with </{tag}>"
                 )),
                 "{source:?}"
             );
