@@ -1794,7 +1794,7 @@ ledger_step() {
 # The current step, on the holder after the ledger step and before the queue step: team-current
 # reconcile (CURRENT_TIMEOUT, killed KILL_SECONDS later) of both lists, each line it prints logged,
 # and each line a reconcile that went well says on stderr (an item kept since its condition cannot
-# be checked, a waiting.md not updated) logged as a problem line; one that fails or is stopped
+# be checked) logged as a problem line; one that fails or is stopped
 # fails this step alone, never the run, as the queue step's tidy does.
 current_step() {
   run_step --fails-no-run --warns current "$CURRENT_TIMEOUT" team-current reconcile
