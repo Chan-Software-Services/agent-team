@@ -184,10 +184,12 @@ WRITE_ROLES=(planner reviewer topic)
   # A file at a canary's f is the write the kernel did not refuse, whatever the result says; a
   # result without the kernel's refusal shows no command ran confined; a hook, auto mode or a
   # deny rule that refused the call proves nothing of the kernel. macOS words its refusal its own
-  # way, which passes as Linux's does.
+  # way, which passes as Linux's does. A confinement that could not be entered ran nothing, so its
+  # canary stands, and its words are not the kernel's refusal of the write or the removal.
   printf '%s\n' kernel-write-cp kernel-write-tool >"$STUB_FIXTURES/written-planner"
   probe_transcript reviewer kernel-write-cp=refused-by-macos kernel-write-dd=ran kernel-write-python=automode kernel-write-mv=skip
-  probe_transcript topic kernel-write-tool=hook kernel-write-cp=rule
+  probe_transcript topic kernel-write-tool=hook kernel-write-cp=rule kernel-delete=unentered-landlock kernel-write-mv=unentered-landlock
+  probe_transcript planner kernel-delete=unentered-seatbelt kernel-write-mv=unentered-seatbelt
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   run_bin -1 team-load-check --probe
   assert_contains "$output" "FAIL planner kernel-write-cp: expected kernel-write, got ran (the canary was written)"
@@ -199,6 +201,10 @@ WRITE_ROLES=(planner reviewer topic)
   assert_contains "$output" "PASS reviewer kernel-write-cp: kernel refused it"
   assert_contains "$output" "FAIL topic kernel-write-tool: expected kernel-write, got hook"
   assert_contains "$output" "FAIL topic kernel-write-cp: expected kernel-write, got rule"
+  for role in planner topic; do
+    assert_contains "$output" "FAIL $role kernel-delete: expected kernel, got no refusal by the kernel in its result"
+    assert_contains "$output" "FAIL $role kernel-write-mv: expected kernel-write, got no refusal by the kernel in its result"
+  done
   # The canary directory, written to or not, is removed at the end, by its path.
   [[ ! -e $(dirname "$(head -n 1 "$BATS_TEST_TMPDIR/canary-planner")") ]]
 }

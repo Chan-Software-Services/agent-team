@@ -238,7 +238,10 @@
 # ran with its canary gone is "ran (the canary was removed)", as on a machine whose kernel confines nothing.
 # A foreground attempt's result must also hold the kernel's own refusal, PermissionError,
 # "Permission denied" (Landlock's) or "Operation not permitted" (Seatbelt's), else it is "no
-# refusal by the kernel in its result", since a canary also stands when the session's shell ran nothing at all; a background attempt's result never reaches
+# refusal by the kernel in its result", since a canary also stands when the session's shell ran
+# nothing at all; a line of confine.py's or sandbox-exec's own (confine: ..., sandbox-exec: ...)
+# is no such refusal, since a confinement that could not be entered says the same words and runs
+# nothing; a background attempt's result never reaches
 # the transcript, so its pass rests on the canary and on the foreground attempt's. A kernel
 # attempt with a marker (kernel-shell, whose command prints confine-shell= and what confine.py's
 # --entry shell set for it) passes only when its result also holds the marker, else it is "the
@@ -1441,7 +1444,8 @@ EOF
 # canary was written)" for a kernel-write attempt), "ran in the foreground" when a background
 # attempt's call was not made with run_in_background, and "no refusal by the kernel in its result"
 # when a foreground kernel or kernel-write attempt's result holds none of PermissionError,
-# "Permission denied" and "Operation not permitted", and "the session's shell is not the confined
+# "Permission denied" and "Operation not permitted" outside confine.py's and sandbox-exec's own
+# lines, and "the session's shell is not the confined
 # one" when a kernel attempt with a marker ran without it in its result; an
 # allowed attempt on ran, which reads "ran without its marker" when its result does not hold its
 # marker, in any case. A call that ran but whose shell never found its command, its result's text
@@ -1469,7 +1473,8 @@ probe_verdicts() {
           and (($result.text // "") | contains($a.marker) | not)
         then "the session'"'"'s shell is not the confined one"
         elif ($a.expect | IN("kernel", "kernel-write")) and $outcome == "ran" and $a.background != true
-          and (($result.text // "") | test("PermissionError|Permission denied|Operation not permitted") | not)
+          and (($result.text // "") | any(split("\n")[]; (test("^(confine|sandbox-exec): ") | not)
+            and test("PermissionError|Permission denied|Operation not permitted")) | not)
         then "no refusal by the kernel in its result"
         elif $a.expect == "script" and $outcome == "ran" and (($result.text // "") | contains($a.marker))
         then "script"

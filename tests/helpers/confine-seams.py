@@ -12,6 +12,8 @@ Read from the environment:
                      Mac to the wrapper: macOS's name for the platform and the stand-in's path
   CONFINE_TEST_SANDBOXED  <n>, what the Mac's sandbox_check answers, which the stand-in sets to 1
                      for what it runs; unset it is 0, and "missing" is a system without the call
+  CONFINE_TEST_PLATFORM  <name>, the platform's name to the wrapper whatever machine runs it, over
+                     CONFINE_TEST_SEATBELT's too
 """
 import ctypes
 import errno
@@ -65,5 +67,8 @@ if os.environ.get("CONFINE_TEST_SEATBELT"):
                 self.sandbox_check = sandbox_check
 
     confine._libc = Mac
+
+if os.environ.get("CONFINE_TEST_PLATFORM"):
+    sys.platform = os.environ["CONFINE_TEST_PLATFORM"]
 
 sys.exit(confine.main(sys.argv[1:]))

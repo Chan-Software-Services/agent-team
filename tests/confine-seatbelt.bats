@@ -15,7 +15,7 @@ setup() {
   sandbox
   unset AGENT_TEAM_WORKTREE AGENT_TEAM_GIT_DIR CLAUDE_PROJECT_DIR CLAUDE_JOB_DIR CLAUDE_CODE_SHELL BASH_ENV ENV
   unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_CONFINE_SHELL AGENT_TEAM_CONFINE_PREFIX AGENT_TEAM_LEDGER_RELAY MAC_CHROMIUM_TMPDIR
-  unset CONFINE_TEST_ABI CONFINE_TEST_FAIL CONFINE_TEST_SANDBOXED
+  unset CONFINE_TEST_ABI CONFINE_TEST_FAIL CONFINE_TEST_SANDBOXED CONFINE_TEST_PLATFORM
   BOX=$(realpath "$BATS_TEST_TMPDIR")/box
   HOME=$(realpath "$HOME") TEAM_HOME=$(realpath "$TEAM_HOME")
   WT=$BOX/wt GIT=$BOX/git STMP=$BOX/stmp LOG=$BOX/entries
@@ -25,11 +25,14 @@ setup() {
   mkdir -p "$WT" "$GIT" "$LOG" "$BOX/lib" "$HOME/.claude/jobs/0badc0de/tmp"
   # The writer and its wrapper as a Mac has them: its write sets' /proc row names a path that is
   # not there, as /proc is not on macOS.
-  cp "$REPO_ROOT"/bin/lib/{confine-session,confine-shell,temp-files.sh} "$BOX/lib/"
+  local file
+  for file in confine-session confine-shell temp-files.sh; do
+    link_shared "confine-seatbelt/$file" "$REPO_ROOT/bin/lib/$file" "$BOX/lib/$file"
+  done
   cp "$BATS_TEST_DIRNAME/helpers/confine-seams.py" "$BOX/lib/confine.py"
   sed "s| tree /proc\$| tree $BOX/no-proc|" "$REPO_ROOT/bin/lib/confine-writes" >"$BOX/lib/confine-writes"
   # Each entry's profile is <n>.profile in LOG, and the command it was given <n>.command.
-  cat >"$BOX/sandbox-exec" <<'STUB'
+  CONFINE_TEST_SEATBELT=$(shared confine-seatbelt/sandbox-exec <<'STUB'
 #!/usr/bin/env bash
 [[ $1 == -p ]] || exit 64
 n=$(($(find "$SEATBELT_LOG" -name '*.profile' | wc -l) + 1))
@@ -42,8 +45,8 @@ fi
 export CONFINE_TEST_SANDBOXED=1
 exec "${@:3}"
 STUB
-  chmod +x "$BOX/sandbox-exec"
-  export CONFINE_REAL=$REPO_ROOT/bin/lib/confine.py CONFINE_TEST_SEATBELT=$BOX/sandbox-exec SEATBELT_LOG=$LOG
+  )
+  export CONFINE_REAL=$REPO_ROOT/bin/lib/confine.py CONFINE_TEST_SEATBELT SEATBELT_LOG=$LOG
 }
 
 # A session's directory: session <role or builder> [<worktree>]
@@ -94,8 +97,8 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
 @test "the switch is macOS's alone: with it on, Linux's wrapper runs no sandbox-exec" {
   session planner
   touch "$SWITCH"
-  with_linux() { env -u CONFINE_TEST_SEATBELT CONFINE_TEST_ABI=0 "$@"; }
-  run --separate-stderr with_linux "$PROGRAM" -c 'echo ran'
+  # Linux's name whatever machine runs this, with the stand-in still where a Mac has sandbox-exec.
+  CONFINE_TEST_PLATFORM=linux CONFINE_TEST_ABI=0 run --separate-stderr "$PROGRAM" -c 'echo ran'
   assert_equal "$status: $output: $stderr" "0: ran: $UNCONFINED"
   assert_equal "$(entries)" 0
 }
@@ -246,15 +249,18 @@ nothing_ran() {
 }
 
 @test "the switch on: a profile that cannot be built or entered, or a kernel that cannot say whether one holds, runs nothing" {
-  local odd=$BOX/a$'\n'b
+  local odd=$BOX/a$'\n'b broken
   session planner
   touch "$SWITCH"
   SEATBELT_REFUSES=1 nothing_ran 71 "sandbox-exec: sandbox_apply: Operation not permitted"
   assert_equal "$(entries)" 2
   CONFINE_TEST_SEATBELT=$BOX/missing nothing_ran 3 "confine: cannot enter the Seatbelt profile: $BOX/missing is no program"
-  printf '#!%s/missing\n' "$BOX" >"$BOX/broken"
-  chmod +x "$BOX/broken"
-  CONFINE_TEST_SEATBELT=$BOX/broken nothing_ran 3 "confine: cannot enter the Seatbelt profile: cannot run $BOX/broken: No such file or directory"
+  broken=$(shared confine-seatbelt/broken <<<'#!/missing/interpreter')
+  CONFINE_TEST_SEATBELT=$broken nothing_ran 3 "confine: cannot enter the Seatbelt profile: cannot run $broken: No such file or directory"
+  # A sandbox-exec the command itself names, not put in front by the wrapper, is a command like any other.
+  CONFINE_TEST_SEATBELT=$broken CONFINE_TEST_SANDBOXED=1 \
+    run -127 --separate-stderr python3 -I "$BOX/lib/confine.py" --session "$SFILE" -- "$broken" -p x true
+  assert_equal "$output: $stderr" ": confine: cannot run $broken: No such file or directory"
   CONFINE_TEST_SANDBOXED=missing nothing_ran 3 "confine: cannot ask the kernel whether this process is sandboxed: this system has no sandbox_check"
   CONFINE_TEST_SANDBOXED=-1 nothing_ran 3 "confine: cannot ask the kernel whether this process is sandboxed: sandbox_check answered -1"
   # A first word that sandbox-exec would read as its own option, such as a second profile.

@@ -136,7 +136,9 @@ hang its caller. A refused write says "Operation not permitted" (EPERM).
 A sandbox cannot be entered twice, so the wrapper asks the kernel, by sandbox_check, whether this
 process is in one, and then only runs the command, in the profile it is already in: a --root or
 another session file narrows nothing there, and a command some other sandbox already holds gets no
-profile of the team's. It reads no variable for that.
+profile of the team's and no notice, though the variables of its domain, AGENT_TEAM_CONFINE_WRITES
+and AGENT_TEAM_LEDGER_RELAY among them, are set for it as in the team's own profile, so they do not
+say there that its writes are held. It reads no variable for that.
 The command gets the variables of its domain, as on Linux, with the session tmp as
 MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and ~/Library/Caches/ms-playwright
 in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.
@@ -146,7 +148,7 @@ sandbox_check or with no /usr/bin/sandbox-exec is refused (exit 3); a profile sa
 enter ends with its own message and status. In each the command does not run.
 Not held, beside what each domain leaves: Docker's daemon, whose socket no profile denies, and
 whatever the drill has not shown yet, a write through a hard link made inside to a file outside
-among it.
+among it, and a command some other sandbox already holds.
 
 Where the kernel has no Landlock, or only ABI 1 (no REFER), and on macOS with the switch off or
 no --session, the command runs unconfined, and stderr says so: "confine: this machine has no
@@ -549,9 +551,8 @@ def seatbelt_profile(roots, rules=None):
 
 def _seatbelt_command(command, roots, rules):
     """The command as it runs in its profile: by sandbox-exec, or as it is where this process is
-    already in one; Refused when the kernel does not say
-    whether it is, the profile cannot be built, or sandbox-exec cannot run or would misread the
-    command."""
+    already in one; Refused when the kernel does not say whether it is, the profile cannot be
+    built, or sandbox-exec cannot run or would misread the command."""
     if _sandboxed():
         return command
     if command[0].startswith("-"):
@@ -594,7 +595,7 @@ def main(argv):
             if not os.path.isdir(root):
                 raise Refused(f"--root names no directory: {root}")
         roots = [os.path.realpath(root) for root in roots]
-        tmp, rules, env, seatbelt = None, None, {}, False
+        tmp, rules, env, seatbelt, wrapped = None, None, {}, False, False
         if session_file is not None:
             session = read_session(session_file)
             seatbelt = _seatbelt_on(session)
@@ -624,7 +625,8 @@ def main(argv):
         if entry:
             os.environ[ENTRIES[entry]] = "1"
         if seatbelt:
-            command = _seatbelt_command(command, roots, rules)
+            inner, command = command, _seatbelt_command(command, roots, rules)
+            wrapped = command is not inner
         elif version < NEEDED_ABI:
             _unconfined_notice(version, tmp)
         elif rules is not None and version >= WRITES_ABI:
@@ -640,7 +642,7 @@ def main(argv):
     try:
         os.execvp(command[0], command)
     except OSError as error:
-        if command[0] == SANDBOX_EXEC:
+        if wrapped:
             print(f"confine: cannot enter the Seatbelt profile: cannot run {SANDBOX_EXEC}: {error.strerror}",
                   file=sys.stderr)
             return 3
