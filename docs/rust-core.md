@@ -192,7 +192,7 @@ A work session holds no token: it reports through `team mcp`'s `report` tool, wh
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
 From step 5c `teamd` takes a caller's session from the cgroup its process is in, the scope its launch placed it in, never from its parents or its environment, and a caller it cannot place has no verbs.
-Today it walks a caller's parents, for some verbs only, and reads a caller under no session that presents no token as Daniel at the command line, so a process that forks twice passes for Daniel.
+Today it walks a caller's parents, for some verbs only, and reads a caller under no session that presents no token as Daniel at the command line.
 So every caller that has verbs is placed by name before that change is turned on: a session by its scope, the coordinator's and the assistant's included, a service and a timer by its unit, and Daniel's own shell in a way that 5c's planner chooses and Daniel sees in 5c's plan.
 The placement is what names the caller, and it is no boundary until step 8 closes the service manager's socket and keeps the cgroup file system out of every session's write set, since until then any process of Daniel's user can ask for a unit of any name, or move between the cgroups its user owns.
 On a platform whose report says it cannot adopt a process into a limit ([Platform](#platform)), a caller is found by its parents, as today.
