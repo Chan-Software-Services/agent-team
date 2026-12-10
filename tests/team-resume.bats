@@ -337,6 +337,44 @@ assistant: started, with its stow note and its digest"
   assert_equal "$(coordinator_launches)" ""
 }
 
+@test "a holder whose clock is 8 minutes ahead is refused as a clock to check, never as one to take over" {
+  age_lease -8
+  local before
+  before=$(laptop_state)
+
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_equal "$stderr" "team-resume: home-pc holds the lease, and its clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks, then run \`team-resume --wait\` here and say 'hand off' to the coordinator there once it says this machine is ready"
+  assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
+@test "--wait on a holder whose clock is 8 minutes ahead says so once, goes on waiting and resumes on its release" {
+  local out=$BATS_TEST_TMPDIR/wait.out pid i
+  age_lease -8
+  TEAM_RESUME_POLL_SECONDS=1 on_machine laptop "$CODE_CHECKOUT/bin/team-resume" --wait >"$out" 2>&1 3>&- &
+  pid=$!
+  for ((i = 0; i < 60; i++)); do
+    grep -q 'waiting for its release' "$out" && break
+    sleep 0.5
+  done
+  # Two reads later it still waits, having said both lines once.
+  sleep 2
+  kill -0 "$pid"
+  assert_equal "$(grep '^lease: ' "$out")" "lease: home-pc's clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks
+lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
+
+  hand_off
+  wait "$pid"
+  assert_contains "$(cat "$out")" "lease: laptop holds the lease, epoch 2"
+  [[ $(cat "$out") != *--steal* ]]
+}
+
+@test "a renewal stamped under a minute ahead is a fresh one, renewed 0 minutes ago" {
+  age_lease -0.5
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 0 min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+}
+
 @test "--wait, started before the handoff, says once the doctor passed that this machine is ready, then resumes on the release" {
   local out=$BATS_TEST_TMPDIR/wait.out pid i code_head moved
   # origin's code is ahead: the check before the wait says so, and moves nothing.

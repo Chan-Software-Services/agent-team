@@ -1084,17 +1084,18 @@ lease_lost() {
 
 # Set LEASE_TIP to the tip of origin's lease branch (empty when there is none) and LEASE_ORIGIN to
 # the lease it holds (one line of JSON, empty when teamd could not read it), from the probe file
-# <probe> (teamd's, {"checked_at", "reachable", "tip", "lease"}) when it is at most a minute old,
-# else after asking origin by team lease status, which writes it. Fails when origin was
+# <probe> (teamd's, {"checked_at", "reachable", "tip", "lease"}) when it is of this minute: at
+# most a minute old, and stamped no more than a minute ahead of this machine's clock, as teamd
+# judges it; else after asking origin by team lease status, which writes it. Fails when origin was
 # unreachable, or when team lease status left no probe of this minute (no current team binary, no
 # teamd serving the home): lease_origin_tip <probe>
 lease_origin_tip() {
-  local cli
+  local cli current='now - (.checked_at | fromdateiso8601) | . < 60 and . >= -60'
   LEASE_TIP='' LEASE_ORIGIN=''
-  if ! jq -e 'now - (.checked_at | fromdateiso8601) < 60' "$1" >/dev/null 2>&1; then
+  if ! jq -e "$current" "$1" >/dev/null 2>&1; then
     cli=$(team_cli_path 1 2>/dev/null) || return 1
     TEAM_HOME=$TEAM_HOME bounded "${NET_TIMEOUT:-60}" "$cli" lease status --json >/dev/null 2>&1 </dev/null || true
-    jq -e 'now - (.checked_at | fromdateiso8601) < 60' "$1" >/dev/null 2>&1 || return 1
+    jq -e "$current" "$1" >/dev/null 2>&1 || return 1
   fi
   LEASE_TIP=$(jq -er 'select(.reachable == true) | .tip // ""' "$1") || return 1
   LEASE_ORIGIN=$(jq -c '.lease | objects' "$1" 2>/dev/null) || LEASE_ORIGIN=''
