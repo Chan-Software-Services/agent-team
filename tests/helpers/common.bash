@@ -701,9 +701,9 @@ login_off_checkout() {
     rm -rf "${new:?}"
   fi
   export CODE_CHECKOUT=$BATS_TEST_TMPDIR/login-off
+  remove_checkout_at_teardown
   cp -Rl "$shared" "$CODE_CHECKOUT"
   REPO_ROOT=$CODE_CHECKOUT
-  remove_checkout_at_teardown
 }
 
 # remove_checkout_at_teardown: makes the file's teardown, or bats' empty one, remove the test's
@@ -716,10 +716,11 @@ remove_checkout_at_teardown() {
   eval "${own/#teardown/teardown_before_removal}"
   # shellcheck disable=SC2329 # bats calls it when the test ends
   teardown() {
-    local status=0
-    teardown_before_removal || status=$?
+    # Not `status`, which a `run` in the file's teardown would write.
+    local teardown_status=0
+    teardown_before_removal || teardown_status=$?
     [[ -z $BATS_TEMPDIR_CLEANUP ]] || rm -rf "${BATS_TEST_TMPDIR:?}/login-off"
-    return "$status"
+    return "$teardown_status"
   }
 }
 
