@@ -186,6 +186,22 @@ ledger-relay: refused a relayed event: it is not one JSON object with a writer a
   assert_equal "$(jq -c 'select(.message.id == "906")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
+@test "while a build holds its lock, one run waits on it a bounded time in all, however many lines it holds" {
+  local code=$BATS_TEST_TMPDIR/code held began
+  mkdir -p "$code/target"
+  copy_bin "$code/bin"
+  { line team-thread T7 walk-message m1; line team-thread T7 walk-message m2; line team-thread T7 walk-message m3; } >"$SPOOL"
+  exec {held}>>"$code/target/teamd-build.lock"
+  flock -x "$held"
+  began=$SECONDS
+  TEAM_RELAY_BUILD_WAIT=2 AGENT_TEAM_ROLE=planner AGENT_TEAM_TASK=T7 run -2 --separate-stderr \
+    env -u TEAM_TEAMD timeout 100 "$code/bin/hooks/ledger-relay" <<<'{"hook_event_name": "PostToolUse"}'
+  exec {held}>&-
+  # Three lines, each of whose asks alone would wait 20 seconds.
+  ((SECONDS - began < 15))
+  assert_equal "$(grep -c 'refused a relayed event: teamd is stale: target/release/teamd is not built' <<<"$stderr")" 3
+}
+
 @test "a line already in the task's events is skipped, so a rerun appends nothing twice" {
   line team-thread T7 walk-message 901 >"$SPOOL"
   relay -0
