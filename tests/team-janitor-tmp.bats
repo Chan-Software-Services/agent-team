@@ -876,7 +876,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
   assert_equal "$(jq -c '{id, state, reminded}' <<<"$(tmp_notice)")" '{"id":"notice/tmp","state":"posted","reminded":null}'
   [[ $(jq -r .text <<<"$(tmp_notice)") == "/tmp on home-pc is 61% full "* ]]
   [[ -e $STATE/notices.json.moved ]]
-  assert_equal "$(jq -c .notices "$STATE/notices.json")" '{}'
+  [[ ! -e $STATE/notices.json ]]
 }
 
 @test "team-janitor tmp's warning says the 80% clause only when the mount holds usrquota" {
