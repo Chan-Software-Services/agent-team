@@ -106,6 +106,7 @@ The chain shows a rewrite or a deletion in the middle and, with the lease, a tru
 The lease's anchor is the ledger's line count and chain head: each checkpoint that pushes the records writes it, as does each lease handoff's release, and each take checks that the ledger extends it.
 Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a ledger that does not, and `teamd` records it as a `ledger-accepted` line (T716 Q4).
 While a holding machine's ledger does not extend the anchor, its `teamd` refuses every append and `team status` shows the anchor.
+`teamd` checks the anchor again whenever the ledger changed outside it, so a rewrite or a cut below the anchor while it runs refuses the next append.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 
 Each side store becomes ledger events, a projection, a declared metric or text, but the lease, which is none of these (H272 Q9):
@@ -264,6 +265,7 @@ A ledger append is exactly once by its key: an append carries a key, and `teamd`
 A worker's report is appended under its report's id as the key, and each event it gives carries that id in its own optional field, `report_id`, which `teamd` alone writes and its key index reads, so a report is logged once whatever restart comes between; a `done` line's `report` stays its text.
 Each event of a report also carries `report_kind` and `report_session`, and a verdict's `done` its `review` and `target`, all `teamd`'s alone, so the ledger is the report's whole record: a report sent again under an id the ledger holds is answered from those lines and appends nothing.
 A report's events are appended together, in one write under the one lock and the one key, or none of them is: one event the contract or the lifecycle refuses refuses the report, and a retry of a report already logged appends none of its events again.
+`teamd` knows a report's lines by their `report_id` and holds them to the lifecycle; its other lines are appended without that check until the engine owns each transition.
 An append whose caller hangs up before `teamd` takes the ledger's lock is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
 The event stream to a door is at least once, and a door drops what it has seen by sequence number.
 A notice is posted at least once, and a door may post it twice after a crash, which its claim's settle records.
