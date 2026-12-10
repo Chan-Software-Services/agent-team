@@ -2579,8 +2579,8 @@ team-review-status https://github.com/me/shop/pull/5 a1b2c3d4e5f60718293a4b5c6d7
 COMMANDS
 }
 
-@test "GitHub's CI runs on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run and the macOS Rust job on the pull requests and by hand, and no workflow runs on a push or for a fork's target" {
-  local workflow ci=$REPO_ROOT/.github/workflows/ci.yml
+@test "GitHub's CI runs on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run and the macOS Rust job on the pull requests and by hand, and no workflow but the comment checker's release runs on a push, none for a fork's target" {
+  local workflow triggers ci=$REPO_ROOT/.github/workflows/ci.yml release=$REPO_ROOT/.github/workflows/comment-check-release.yml
   # The top-level keys under on:, the branches its pull_request names, and merge_group's types.
   assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$ci")" \
     $'pull_request\nmerge_group\nworkflow_dispatch'
@@ -2598,8 +2598,15 @@ COMMANDS
   assert_contains "$output" '${{ github.event.merge_group.head_sha }}'
   assert_contains "$output" '${{ github.event.pull_request.base.sha }}'
   assert_contains "$output" '${{ github.event.pull_request.head.sha }}'
+  # The release runs on a push to dev that reaches what its version is built from, and by hand.
+  assert_equal "$(sed -n '/^on:$/,/^[a-z]/{/^ /p}' "$release")" '  push:
+    branches: [dev]
+    paths: [crates/comment-check/**, Cargo.lock]
+  workflow_dispatch:'
   for workflow in "$REPO_ROOT"/.github/workflows/*.yml; do
-    if grep -nE '^\s*(push|pull_request_target|schedule):' "$workflow"; then
+    triggers='push|pull_request_target|schedule'
+    [[ $workflow != "$release" ]] || triggers='pull_request_target|schedule'
+    if grep -nE "^\s*($triggers):" "$workflow"; then
       echo "$workflow runs on a push, a schedule or with a fork's target's secrets" >&2
       return 1
     fi
@@ -3150,32 +3157,62 @@ ci_needed() {
   assert_equal "$(sort -u <<<"$runners")" ubuntu-24.04
 }
 
-# The checks no merge waits on (bin/lib/advisory-checks) are every job of a workflow that no merge
-# queue's trial commit runs, each job's check named by its id, which no other workflow's job takes,
-# and none a required check of agent-team, so they hold no PR and no queue; and the macOS Rust job
-# is the one macOS job a pull request or a trial commit runs.
+# The checks <workflow file>'s jobs show, one a line, as GitHub names them: each job's id, which a
+# job with a matrix shows alone when its run ends before the matrix expands, and after it, for each
+# entry of the matrix's include, the id with the entry's values in parentheses.
+workflow_checks() {
+  awk '
+    function entry() { if (values != "") print id " (" values ")"; values = "" }
+    /^jobs:$/ { jobs = 1; next }
+    !jobs { next }
+    /^  [A-Za-z0-9_-]+:$/ { entry(); id = substr($1, 1, length($1) - 1); print id; next }
+    /^          - [a-z_]+: / { entry(); values = $3; next }
+    /^            [a-z_]+: / && values != "" { values = values ", " $2; next }
+    /^    [a-z]/ { entry() }
+    END { entry() }
+  ' "$1"
+}
+
+# The checks no merge waits on (bin/lib/advisory-checks) are every check of the jobs of workflows
+# that no merge queue's trial commit runs, each named by its job's id, with its matrix values for a
+# matrix job, an id no other workflow's job takes, and none a required check of agent-team, so they
+# hold no PR and no queue; and the macOS Rust job is the one macOS job a pull request or a trial
+# commit runs.
 @test "bin/lib/advisory-checks names every job of workflows no queue runs, none required, and the macOS Rust job is the one macOS job a PR runs" {
-  local workflow check jobs listed required macos='' file
+  local workflow check id listed required macos='' file expected json
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   run_bin -0 team-project agent-team required_checks
   required=$output
   listed=$(grep -v -E '^[[:space:]]*(#|$)' "$REPO_ROOT/bin/lib/advisory-checks")
-  assert_equal "$listed" $'rust-macos.yml rust-macos\nrust-macos-rerun.yml rust-macos-rerun'
+  expected='rust-macos.yml rust-macos
+rust-macos-rerun.yml rust-macos-rerun
+comment-check-release.yml release-version
+comment-check-release.yml release-build
+comment-check-release.yml release-build (x86_64-unknown-linux-musl, linux-amd64, ubuntu-24.04)
+comment-check-release.yml release-build (aarch64-apple-darwin, darwin-arm64, macos-15)
+comment-check-release.yml release-build (x86_64-apple-darwin, darwin-amd64, macos-15)
+comment-check-release.yml release-publish'
+  assert_equal "$listed" "$expected"
+  json=$(jq -Rnc '[inputs | capture("^(?<workflow>[^ ]+) (?<check>.*)$")]' <<<"$expected")
   run -0 bash -c 'source "$1/bin/lib/team.sh" && advisory_checks agent-team' _ "$REPO_ROOT"
-  assert_equal "$output" '[{"workflow":"rust-macos.yml","check":"rust-macos"},{"workflow":"rust-macos-rerun.yml","check":"rust-macos-rerun"}]'
+  assert_equal "$output" "$json"
   while read -r workflow check; do
     file=$REPO_ROOT/.github/workflows/$workflow
     [[ -f $file ]] || { echo "$workflow is no workflow" >&2; return 1; }
-    # The workflow's jobs are the listed checks, each named by its id.
-    jobs=$(sed -n '/^jobs:$/,$s/^  \([A-Za-z0-9_-]*\):$/\1/p' "$file")
-    assert_equal "$jobs" "$(awk -v w="$workflow" '$1 == w { print $2 }' <<<"$listed")"
+    # The workflow's jobs show the listed checks and no others, each named by its job's id.
+    assert_equal "$(workflow_checks "$file")" "$(sed -n "s/^${workflow//./\\.} //p" <<<"$listed")"
+    # workflow_checks reads a matrix of include entries alone.
+    if grep -A1 -x '      matrix:' "$file" | grep -vxE ' *(matrix|include):|--'; then
+      echo "$workflow has a matrix that is no include list" >&2; return 1
+    fi
+    id=${check%% *}
     if grep -nE '^    name:' "$file"; then echo "$workflow names a job, so its check is not named by its id" >&2; return 1; fi
     if grep -nE '^\s*merge_group:' "$file"; then echo "$workflow runs on a merge queue's trial commit" >&2; return 1; fi
     jq -e --arg check "$check" 'index($check) | not' <<<"$required" >/dev/null || { echo "$check is a required check" >&2; return 1; }
     for file in "$REPO_ROOT"/.github/workflows/*.yml; do
       [[ ${file##*/} != "$workflow" ]] || continue
       # By its id or by a name of its own.
-      if grep -nxF -e "  $check:" -e "    name: $check" "$file"; then echo "${file##*/} has a job $check too" >&2; return 1; fi
+      if grep -nxF -e "  $id:" -e "    name: $id" "$file"; then echo "${file##*/} has a job $id too" >&2; return 1; fi
     done
   done <<<"$listed"
   for file in "$REPO_ROOT"/.github/workflows/*.yml; do
@@ -3308,6 +3345,154 @@ the run has no job|0|7001|{"jobs": []}
 a newer run exists|0|7002|$UNTAKEN_JOBS
 the jobs read fails|1|7001|
 CASES
+}
+
+# The comment checker's release (comment-check-release.yml) publishes comment-check-v<version> once
+# per version, so its steps are run here as GitHub runs a run: step (bash -e): no test runs the
+# workflow, and its first real run comes only after a merge.
+RELEASE_WORKFLOW=.github/workflows/comment-check-release.yml
+
+# Run the run: | script of the release workflow's step named <name> in the current directory, with
+# <assignment>s in its environment, for the repository acme/code: release_step <name> [<assignment>...]
+release_step() {
+  local script=$BATS_TEST_TMPDIR/step.sh
+  awk -v name="      - name: $1" '
+    in_run && /^( *$|          )/ { sub(/^          /, ""); print; next }
+    { in_run = 0 }
+    /^      - / { here = ($0 == name) }
+    here && /^        run: \|$/ { in_run = 1 }' "$REPO_ROOT/$RELEASE_WORKFLOW" >"$script"
+  [[ -s $script ]] || { echo "$RELEASE_WORKFLOW has no step '$1' with a run: | script" >&2; return 1; }
+  run env GH_TOKEN=x GH_REPO=acme/code "${@:2}" bash -e "$script"
+}
+
+# The repository's releases are <releases>, a JSON array as GitHub's API lists them, or empty for a
+# list that fails; gh takes every change to them: release_gh <releases>
+release_gh() {
+  printf '%s' "$1" >"$STUB_FIXTURES/releases.json"
+  rm -f "$STUB_CALLS/gh.log"
+  stub_script gh <<'EOF'
+case "$1 $2" in
+  'api --paginate')
+    [[ $3 == repos/acme/code/releases && $4 == --jq ]] || { echo "gh: unplanned: $*" >&2; exit 1; }
+    [[ -s $STUB_FIXTURES/releases.json ]] || { echo 'gh: HTTP 502' >&2; exit 1; }
+    jq -r "$5" "$STUB_FIXTURES/releases.json" ;;
+  'api -X' | 'release create' | 'release edit') ;;
+  *) echo "gh: unplanned: $*" >&2; exit 1 ;;
+esac
+EOF
+}
+
+# The calls that changed a release, one JSON array of arguments per line.
+release_changes() {
+  jq -c 'select(.[1] != "--paginate")' "$STUB_CALLS/gh.log"
+}
+
+@test "the comment checker's release is built only for a version not yet published, a leftover draft of it among those, and a list of releases that fails builds nothing" {
+  local label releases want output_file=$BATS_TEST_TMPDIR/github-output
+  stub_command cargo
+  stub_reply cargo '{"packages": [{"name": "teamd", "version": "9.9.9"}, {"name": "comment-check", "version": "1.2.3"}]}'
+  while IFS='|' read -r label want releases; do
+    release_gh "$releases"
+    : >"$output_file"
+    release_step "Read the version and whether it is published" GITHUB_OUTPUT="$output_file"
+    assert_equal "$label: $status" "$label: 0"
+    assert_equal "$label: $(<"$output_file")" "$label: version=1.2.3
+build=$want"
+    assert_equal "$label: $(release_changes)" "$label: "
+  done <<'CASES'
+nothing is released|true|[]
+another version is published|true|[{"id": 1, "tag_name": "comment-check-v1.2.2", "draft": false}]
+a draft of the version is left over|true|[{"id": 2, "tag_name": "comment-check-v1.2.3", "draft": true}]
+the version is published|false|[{"id": 3, "tag_name": "comment-check-v1.2.3", "draft": false}]
+CASES
+  release_gh ''
+  : >"$output_file"
+  release_step "Read the version and whether it is published" GITHUB_OUTPUT="$output_file"
+  ((status != 0))
+  assert_equal "$(<"$output_file")" ""
+  grep -qxF "    if: needs.release-version.outputs.build == 'true'" "$REPO_ROOT/$RELEASE_WORKFLOW"
+}
+
+@test "each build of the comment checker's release fails a binary that prints another version, and runs an Intel Mac binary only where the runner can" {
+  local label target arch_status printed want
+  stub_command arch
+  cd "$BATS_TEST_TMPDIR"
+  while IFS='|' read -r label target arch_status printed want; do
+    stub_reply arch '' "$arch_status"
+    mkdir -p "target/$target/release"
+    printf '#!/bin/sh\necho "%s"\n' "$printed" >"target/$target/release/comment-check"
+    chmod +x "target/$target/release/comment-check"
+    release_step "Check the binary's version" VERSION=1.2.3 TARGET="$target"
+    assert_equal "$label: $((status != 0))" "$label: $want"
+  done <<'CASES'
+the version|x86_64-unknown-linux-musl|1|comment-check 1.2.3|0
+another version|x86_64-unknown-linux-musl|1|comment-check 1.2.30|1
+another version on an arm Mac|aarch64-apple-darwin|1|comment-check 1.2.2|1
+another version on an Intel build the runner runs|x86_64-apple-darwin|0|comment-check 1.2.2|1
+an Intel build the runner cannot run|x86_64-apple-darwin|1|comment-check 1.2.2|0
+CASES
+}
+
+@test "each archive of the comment checker's release is named by version and platform and holds the binary at its root" {
+  local platforms
+  cd "$BATS_TEST_TMPDIR"
+  mkdir -p target/aarch64-apple-darwin/release
+  echo binary >target/aarch64-apple-darwin/release/comment-check
+  chmod +x target/aarch64-apple-darwin/release/comment-check
+  release_step "Pack the archive" VERSION=1.2.3 TARGET=aarch64-apple-darwin PLATFORM=darwin-arm64
+  assert_equal "$status" 0
+  assert_equal "$(tar -tzf comment-check-v1.2.3-darwin-arm64.tar.gz)" comment-check
+  platforms=$(awk '$1 == "-" && $2 == "target:" { target = $3 } $1 == "platform:" { print target, $2 }' "$REPO_ROOT/$RELEASE_WORKFLOW")
+  assert_equal "$platforms" $'x86_64-unknown-linux-musl linux-amd64\naarch64-apple-darwin darwin-arm64\nx86_64-apple-darwin darwin-amd64'
+}
+
+@test "the comment checker's release deletes a leftover draft of its version, drafts the three archives with their SHA-256s and publishes last, and never touches a published release" {
+  local releases platform files=()
+  cd "$BATS_TEST_TMPDIR"
+  mkdir release
+  for platform in linux-amd64 darwin-arm64 darwin-amd64; do
+    echo "$platform" >"release/comment-check-v1.2.3-$platform.tar.gz"
+    files+=("comment-check-v1.2.3-$platform.tar.gz")
+  done
+  releases='[{"id": 1, "tag_name": "comment-check-v1.2.2", "draft": false},
+    {"id": 2, "tag_name": "comment-check-v1.2.3", "draft": true},
+    {"id": 4, "tag_name": "comment-check-v1.2.4", "draft": true}]'
+  release_gh "$releases"
+  release_step "Publish the release, draft first" VERSION=1.2.3 GITHUB_SHA=abc123
+  assert_equal "$status" 0
+  assert_equal "$(release_changes)" "$(
+    jq -cn '["api", "-X", "DELETE", "repos/acme/code/releases/2"]'
+    jq -cn '["release", "create", "comment-check-v1.2.3", "--draft", "--target", "abc123", "--title",
+      "comment-check-v1.2.3", "--notes-file", "notes.md"] + $ARGS.positional + ["SHA256SUMS"]' --args "${files[@]}"
+    jq -cn '["release", "edit", "comment-check-v1.2.3", "--draft=false"]'
+  )"
+  assert_equal "$(cat release/SHA256SUMS)" "$(cd release && sha256sum "${files[@]}")"
+  assert_contains "$(<release/notes.md)" "$(<release/SHA256SUMS)"
+
+  release_gh '[{"id": 3, "tag_name": "comment-check-v1.2.3", "draft": false}]'
+  release_step "Publish the release, draft first" VERSION=1.2.3 GITHUB_SHA=abc123
+  assert_equal "$status" 0
+  assert_equal "$(release_changes)" ""
+
+  release_gh ''
+  release_step "Publish the release, draft first" VERSION=1.2.3 GITHUB_SHA=abc123
+  ((status != 0))
+  assert_equal "$(release_changes)" ""
+
+  rm release/comment-check-v1.2.3-darwin-amd64.tar.gz
+  release_gh '[]'
+  release_step "Publish the release, draft first" VERSION=1.2.3 GITHUB_SHA=abc123
+  ((status != 0))
+  assert_equal "$(release_changes)" ""
+}
+
+@test "the comment checker's release reads by default, gives contents: write to its publishing job alone, runs one at a time cancelling none, and only from dev" {
+  local file=$REPO_ROOT/$RELEASE_WORKFLOW
+  assert_equal "$(sed -n '/^permissions:$/,/^[a-z]/s/^  //p' "$file")" "contents: read"
+  assert_equal "$(awk '!/^ *#/ && /^  [a-z-]+:$/ { job = $1 } !/^ *#/ && /: write$/ { print job, $1, $2 }' "$file")" \
+    "release-publish: contents: write"
+  assert_equal "$(sed -n '/^concurrency:$/,/^[a-z]/s/^  //p' "$file")" $'group: comment-check-release\ncancel-in-progress: false'
+  grep -qxF "    if: github.ref == 'refs/heads/dev'" "$file"
 }
 
 # A hung job ends long before GitHub's 6-hour default, and one that runs bats outlives tests/run's
