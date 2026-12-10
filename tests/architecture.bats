@@ -489,6 +489,12 @@ Largest in scope:
   assert_equal "$(digest_json .guard T60)" null
   run_bin -0 lib/architecture digest T60
   assert_contains "$output" "Guard: none, since step 8's Done by names its task"
+
+  # A step 8 split in parts ends the guard with its first part, the confinement.
+  steps_doc '| 0 | a | - | x | T3 |' '| 8a | g | 7 | x | T9 |' '| 8b | h | 8a | x | - |'
+  assert_equal "$(digest_json .guard T60)" null
+  steps_doc '| 0 | a | - | x | T3 |' '| 8a | g | 7 | x | - |' '| 8b | h | 8a | x | T9 |'
+  assert_equal "$(digest_json .guard T60 | jq -r .paths[0])" bin/hooks/command-guard
 }
 
 @test "digest: the waiting notes and redesigns, the pauses, the merged PRs, the ADRs and the previous review" {

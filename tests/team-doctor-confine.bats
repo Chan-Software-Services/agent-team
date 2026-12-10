@@ -5,7 +5,8 @@
 # write set (bin/lib/confine-writes), on this machine's kernel for the pass, which is skipped,
 # naming the ABI, where the kernel's Landlock is below 3, and, since the wrapper has no seam,
 # through tests/helpers/confine-seams.py in the wrapper's place (CONFINE_TEST_ABI,
-# CONFINE_TEST_FAIL) and a stubbed macOS for the warnings and the failures.
+# CONFINE_TEST_FAIL) and a stubbed macOS for the warnings and the failures, where it runs a
+# planner's shell through the wrapper.
 
 load helpers/common
 load helpers/doctor
@@ -95,22 +96,42 @@ STUB
   assert_equal "$(line_of confine)" "$(pass_line "confine is on for $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --list | paste -sd, | sed 's/,/, /g'), whose builders run confined")"
 }
 
-@test "the confine line warns, with no fix, that both forms are off on macOS and on a kernel with no Landlock or ABI 1" {
+@test "the confine line warns, with no fix, that both forms are off, once a planner's shell has run, on macOS and on a kernel with no Landlock or ABI 1" {
   tools_at arch
   seams
-  local off="so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py)"
+  local off="so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py); a planner's shell ran true, unconfined"
   CONFINE_TEST_ABI=0 run_bin -0 team-doctor
   assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 0), $off"
   CONFINE_TEST_ABI=1 run_bin -0 team-doctor
   assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 1), $off"
   CONFINE_TEST_ABI=0 run_bin -0 --separate-stderr team-doctor --json
   jq -e '.[] | select(.check == "confine") | .verdict == "WARN" and .fix == ""' <<<"$output"
-  # macOS, whatever the kernel under the test.
+  # macOS, whatever the kernel under the test: the doctor reads no ABI there, and the wrapper it
+  # runs reads none.
   on_macos
   tools_at macos
-  run_bin -0 team-doctor
+  CONFINE_TEST_ABI=0 run_bin -0 team-doctor
   assert_equal "$(line_of confine)" "WARN confine: this machine has no Landlock (ABI 0), $off"
+  assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""
   grep -qF 'Where the kernel has no Landlock' "$REPO_ROOT/bin/lib/confine.py"
+}
+
+@test "the confine line fails with the wrapper's refusal when a planner's shell does not run, on macOS and on a kernel with no Landlock" {
+  tools_at arch
+  seams
+  # The planner's write set holds a row the wrapper refuses, as its /proc row was on macOS.
+  sed -i 's| tree /proc$| tree /usr|' "$CODE_CHECKOUT/bin/lib/confine-writes"
+  grep -q ' tree /usr$' "$CODE_CHECKOUT/bin/lib/confine-writes"
+  local refused="/confine-home/.config/agent-team/confine/doctor/planner/session.json names the write path /usr, which is no /proc tree; $FIX"
+  CONFINE_TEST_ABI=0 run_bin -1 team-doctor
+  assert_contains "$(line_of confine)" "FAIL confine: confine: the session file "
+  assert_contains "$(line_of confine)" "$refused"
+  on_macos
+  tools_at macos
+  CONFINE_TEST_ABI=0 run_bin -1 team-doctor
+  assert_contains "$(line_of confine)" "FAIL confine: confine: the session file "
+  assert_contains "$(line_of confine)" "$refused"
+  assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""
 }
 
 @test "the confine line warns, with no fix, at ABI 2, where a builder's removes are held but a topic, planner or reviewer session's writes are not" {
