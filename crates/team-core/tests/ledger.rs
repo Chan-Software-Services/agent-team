@@ -1,6 +1,7 @@
 #![cfg(test)]
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -534,11 +535,36 @@ fn a_ledger_that_cannot_be_written_is_unavailable() {
         (
             Class::Unavailable,
             format!(
-                "could not append the event to the ledger under its lock, {}",
+                "could not append the event to the ledger under its lock: could not lock {}: No such file or directory (os error 2)",
                 gone.join(LOCK).display()
             )
         )
     );
+}
+
+#[test]
+fn a_ledger_that_cannot_be_appended_to_names_the_ledger_and_the_cause() {
+    let home = Home::new();
+    home.write("");
+    fs::set_permissions(home.ledger(), Permissions::from_mode(0o444))
+        .expect("the ledger is made read only");
+
+    let error = home
+        .append("team-merge", QUEUED)
+        .expect_err("the append is refused");
+
+    assert_eq!(error.reason.id(), "ledger_unwritable");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (
+            Class::Unavailable,
+            format!(
+                "could not append the event to the ledger under its lock: could not append to {}: Permission denied (os error 13)",
+                home.ledger().display()
+            )
+        )
+    );
+    assert_eq!(home.text(), "");
 }
 
 #[test]

@@ -318,7 +318,7 @@ Nothing waits on you."
   local before
   before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -1 --separate-stderr team-log T14 resumed all=true
-  assert_contains "$stderr" "team-log: could not append the event to the ledger under its lock, $TEAM_HOME/ledger.jsonl.lock"
+  assert_contains "$stderr" "team-log: could not append the event to the ledger under its lock: could not lock $TEAM_HOME/ledger.jsonl.lock: Is a directory (os error 21)"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
