@@ -23,6 +23,7 @@ use team_model::error::{Class, Error, Reason};
 use team_model::ids::Ts;
 use team_platform::Platform;
 
+use crate::ask::lib;
 use crate::{Out, write_out};
 use kept::Store;
 use log::Entry;
@@ -81,14 +82,9 @@ pub(crate) struct Settings {
 
 impl Settings {
     pub(crate) fn from_process() -> Self {
-        let named = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-        let lib = named("TEAM_LIB").map_or_else(
-            || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../bin/lib")),
-            PathBuf::from,
-        );
         Self {
-            role: named("AGENT_TEAM_ROLE"),
-            servers: lib.join("../../servers"),
+            role: std::env::var_os("AGENT_TEAM_ROLE").filter(|value| !value.is_empty()),
+            servers: lib().join("../../servers"),
         }
     }
 
