@@ -50,10 +50,16 @@ struct LocatedComment {
     comment: Comment,
 }
 
-pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
+pub(crate) struct Trees {
+    pub(crate) file: Tree,
+    pub(crate) blocks: Vec<(&'static Language, Tree)>,
+    unreadable: Option<String>,
+}
+
+pub(crate) fn trees(language: &Language, text: &str) -> Result<Trees, String> {
     let mut parser = Parser::new();
     let file = parse(&mut parser, language, text)?;
-    let mut comments = comments_in(&file, language, text);
+    let mut blocks = Vec::new();
     let mut unreadable = None;
     for block in (language.blocks)(file.root_node(), text) {
         let block = match block {
@@ -66,8 +72,24 @@ pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
         parser
             .set_included_ranges(&[block.range])
             .map_err(|why| format!("cannot parse a block of it: {why}"))?;
-        let tree = parse(&mut parser, block.language, text)?;
-        comments.extend(comments_in(&tree, block.language, text));
+        blocks.push((block.language, parse(&mut parser, block.language, text)?));
+    }
+    Ok(Trees {
+        file,
+        blocks,
+        unreadable,
+    })
+}
+
+pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
+    let Trees {
+        file,
+        blocks,
+        unreadable,
+    } = trees(language, text)?;
+    let mut comments = comments_in(&file, language, text);
+    for (language, tree) in &blocks {
+        comments.extend(comments_in(tree, language, text));
     }
     comments.sort_by_key(|located| located.starts_at);
     if let Some(first) = comments.first_mut() {

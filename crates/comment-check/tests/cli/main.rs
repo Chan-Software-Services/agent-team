@@ -6,6 +6,7 @@
     reason = "a failed expectation is the test's report"
 )]
 
+mod adr;
 mod base;
 mod baseline;
 mod cannot_run;

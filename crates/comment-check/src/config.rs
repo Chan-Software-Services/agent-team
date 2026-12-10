@@ -27,6 +27,10 @@ impl Config {
         }
     }
 
+    pub(crate) fn adr_dir(&self) -> Option<&str> {
+        self.adr_dir.as_deref()
+    }
+
     pub(crate) fn covers(&self, path: &str) -> bool {
         let held_by = |entries: &[String]| entries.iter().any(|entry| holds(entry, path));
         held_by(&self.include) && !held_by(&self.exclude)

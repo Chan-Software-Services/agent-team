@@ -4,6 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::describes::Unresolved;
 use crate::error::Error;
 
 pub(crate) const BASELINE_FILE: &str = "comment-check-baseline.json";
@@ -114,6 +115,15 @@ pub enum Violation {
         why: String,
     },
     BaselineExists,
+    Undescribed {
+        path: String,
+        entry: String,
+        unresolved: Unresolved,
+    },
+    UnreadableDescribes {
+        path: String,
+        why: String,
+    },
 }
 
 impl Violation {
@@ -123,7 +133,23 @@ impl Violation {
             | Self::Raised { .. }
             | Self::Unreadable { .. }
             | Self::BaselineExists => true,
-            Self::Below { .. } | Self::NotChecked { .. } => false,
+            Self::Below { .. }
+            | Self::NotChecked { .. }
+            | Self::Undescribed { .. }
+            | Self::UnreadableDescribes { .. } => false,
+        }
+    }
+
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            Self::Above { path, .. }
+            | Self::Below { path, .. }
+            | Self::NotChecked { path }
+            | Self::Raised { path, .. }
+            | Self::Unreadable { path, .. }
+            | Self::Undescribed { path, .. }
+            | Self::UnreadableDescribes { path, .. } => path,
+            Self::BaselineExists => BASELINE_FILE,
         }
     }
 }
@@ -172,6 +198,14 @@ impl fmt::Display for Violation {
                 formatter,
                 "{BASELINE_FILE} already exists; lower it with comment-check baseline"
             ),
+            Self::Undescribed {
+                path,
+                entry,
+                unresolved,
+            } => write!(formatter, "{path}: describes {entry}, {unresolved}"),
+            Self::UnreadableDescribes { path, why } => {
+                write!(formatter, "{path}: cannot read describes: {why}")
+            }
         }
     }
 }

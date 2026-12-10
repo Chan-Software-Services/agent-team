@@ -12,6 +12,8 @@ pub(crate) struct Language {
     pub(crate) grammar: fn() -> tree_sitter::Language,
     comment_nodes: &'static [&'static str],
     is_docstring: fn(Node<'_>) -> bool,
+    definition_nodes: &'static [&'static str],
+    bound_name: fn(Node<'_>) -> Option<Node<'_>>,
     pub(crate) allowlist: &'static [Entry],
     pub(crate) blocks: fn(Node<'_>, &str) -> Vec<Result<Block, String>>,
 }
@@ -28,6 +30,19 @@ const LANGUAGES: &[Language] = &[
         grammar: || tree_sitter_rust::LANGUAGE.into(),
         comment_nodes: &["line_comment", "block_comment"],
         is_docstring: no_docstrings,
+        definition_nodes: &[
+            "function_item",
+            "struct_item",
+            "enum_item",
+            "union_item",
+            "trait_item",
+            "type_item",
+            "const_item",
+            "static_item",
+            "mod_item",
+            "macro_definition",
+        ],
+        bound_name: no_bound_names,
         allowlist: &[Entry::LicenseHeader],
         blocks: no_blocks,
     },
@@ -37,6 +52,8 @@ const LANGUAGES: &[Language] = &[
         grammar: || tree_sitter_python::LANGUAGE.into(),
         comment_nodes: &["comment"],
         is_docstring: is_python_docstring,
+        definition_nodes: &["function_definition", "class_definition"],
+        bound_name: python_module_variable,
         allowlist: &[
             Entry::LicenseHeader,
             Entry::Shebang,
@@ -55,6 +72,8 @@ const LANGUAGES: &[Language] = &[
         grammar: || tree_sitter_html::LANGUAGE.into(),
         comment_nodes: &["comment"],
         is_docstring: no_docstrings,
+        definition_nodes: &[],
+        bound_name: no_bound_names,
         allowlist: &[Entry::LicenseHeader, Entry::TemplateDirective],
         blocks: vue::blocks,
     },
@@ -78,6 +97,8 @@ pub(crate) const CSS: Language = Language {
     grammar: || tree_sitter_css::LANGUAGE.into(),
     comment_nodes: &["comment"],
     is_docstring: no_docstrings,
+    definition_nodes: &[],
+    bound_name: no_bound_names,
     allowlist: &[Entry::LicenseHeader, Entry::StyleDirective],
     blocks: no_blocks,
 };
@@ -93,6 +114,17 @@ const fn script(
         grammar,
         comment_nodes: &["comment"],
         is_docstring: no_docstrings,
+        definition_nodes: &[
+            "function_declaration",
+            "generator_function_declaration",
+            "class_declaration",
+            "abstract_class_declaration",
+            "interface_declaration",
+            "type_alias_declaration",
+            "enum_declaration",
+            "method_definition",
+        ],
+        bound_name: script_variable,
         allowlist: &[Entry::LicenseHeader, Entry::ScriptDirective],
         blocks: no_blocks,
     }
@@ -113,10 +145,40 @@ impl Language {
             (self.is_docstring)(node).then_some(Kind::Docstring)
         }
     }
+
+    pub(crate) fn defined_name<'tree>(&self, node: Node<'tree>) -> Option<Node<'tree>> {
+        if self.definition_nodes.contains(&node.kind()) {
+            node.child_by_field_name("name")
+        } else {
+            (self.bound_name)(node)
+        }
+    }
 }
 
 fn no_docstrings(_: Node<'_>) -> bool {
     false
+}
+
+fn no_bound_names(_: Node<'_>) -> Option<Node<'_>> {
+    None
+}
+
+fn script_variable(node: Node<'_>) -> Option<Node<'_>> {
+    (node.kind() == "variable_declarator")
+        .then(|| node.child_by_field_name("name"))
+        .flatten()
+        .filter(|name| name.kind() == "identifier")
+}
+
+fn python_module_variable(node: Node<'_>) -> Option<Node<'_>> {
+    let statement = node
+        .parent()
+        .filter(|parent| parent.kind() == "expression_statement")?;
+    let at_module_level = statement.parent()?.kind() == "module";
+    (node.kind() == "assignment" && at_module_level)
+        .then(|| node.child_by_field_name("left"))
+        .flatten()
+        .filter(|target| target.kind() == "identifier")
 }
 
 fn no_blocks(_: Node<'_>, _: &str) -> Vec<Result<Block, String>> {

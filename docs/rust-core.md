@@ -604,7 +604,7 @@ The core's tables of rules keep their own design and gain only a rule id on each
 - `team-guard`'s guard checks, listed in a table of `team-model` that `team-guard` reads.
 
 `team check` is one command of `team-cli`, which reads the checkout, and its pure logic is in `team-model`; CI runs it from step 5.
-The comment checker's check that an ADR's paths still exist ([Crates and their rules](#crates-and-their-rules)) is in the workspace, and resolves paths and symbols through the same function as `team check`.
+The comment checker's check that an ADR's paths and symbols still exist is `comment-check`'s, and step 5's `team check` resolves paths and symbols through the same function of its library.
 
 The decision check is `teamd`'s from step 6.
 It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a section anchor this doc no longer has, a task closed unmerged, a missing rule, or a path that does not cite it.

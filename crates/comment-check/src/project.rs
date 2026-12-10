@@ -33,6 +33,25 @@ impl Project {
         })
     }
 
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(crate) fn files_in_adr_dir(&self) -> Result<Vec<(String, PathBuf)>, Error> {
+        let Some(adr_dir) = self.config.adr_dir() else {
+            return Ok(Vec::new());
+        };
+        Ok(self
+            .listed_files()?
+            .into_iter()
+            .filter_map(|name| {
+                let path = name.to_string_lossy().into_owned();
+                let within = path.strip_prefix(adr_dir)?;
+                (!within.contains('/')).then(|| (path, self.root.join(name)))
+            })
+            .collect())
+    }
+
     pub(crate) fn baseline(&self) -> Result<Baseline, Error> {
         let text = std::fs::read_to_string(self.root.join(BASELINE_FILE)).map_err(|why| {
             Error::new(if why.kind() == ErrorKind::NotFound {

@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
+mod adr;
 mod allowlist;
 mod baseline;
 mod config;
+mod describes;
 mod error;
 mod language;
 mod listing;
@@ -13,6 +15,7 @@ mod vue;
 use std::path::Path;
 
 pub use baseline::Violation;
+pub use describes::{Unresolved, resolve};
 pub use error::Error;
 pub use listing::Listing;
 
@@ -24,11 +27,10 @@ pub fn check(directory: &Path, base: Option<&str>) -> Result<Vec<Violation>, Err
     let project = Project::discover(directory)?;
     let baseline = project.baseline()?;
     let base = base_at(&project, base)?;
-    Ok(baseline::compare(
-        &project.counts()?,
-        &baseline,
-        base.as_ref(),
-    ))
+    let mut violations = baseline::compare(&project.counts()?, &baseline, base.as_ref());
+    violations.extend(adr::check(&project)?);
+    violations.sort_by(|one, other| one.path().cmp(other.path()));
+    Ok(violations)
 }
 
 pub fn lower_baseline(directory: &Path, base: Option<&str>) -> Result<Vec<Violation>, Error> {
