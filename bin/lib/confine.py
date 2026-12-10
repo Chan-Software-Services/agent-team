@@ -134,11 +134,11 @@ Landlock, /bin/ps runs outside the profile, since it is setuid root and a sandbo
 no setuid program (so sudo does not run), and no Mach service is denied, since a denied lookup can
 hang its caller. A refused write says "Operation not permitted" (EPERM).
 A sandbox cannot be entered twice, so the wrapper asks the kernel, by sandbox_check, whether this
-process is in one, and then only runs the command, in the profile it is already in: a --root or
-another session file narrows nothing there, and a command some other sandbox already holds gets no
-profile of the team's and no notice, though the variables of its domain, AGENT_TEAM_CONFINE_WRITES
-and AGENT_TEAM_LEDGER_RELAY among them, are set for it as in the team's own profile, so they do not
-say there that its writes are held. It reads no variable for that.
+process is in one, and then only runs the command, in the profile it is already in. It reads no
+variable for that. A --root or another session file narrows nothing there, and a command some other
+sandbox already holds gets no profile of the team's and no notice, though the variables of its
+domain, AGENT_TEAM_CONFINE_WRITES and AGENT_TEAM_LEDGER_RELAY among them, are set for it as in the
+team's own profile, so they do not say there that its writes are held.
 The command gets the variables of its domain, as on Linux, with the session tmp as
 MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and ~/Library/Caches/ms-playwright
 in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.

@@ -28,7 +28,7 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 - A `.git` file changed after such a check and before a session's git, as by a planner or reviewer still busy in the same worktree when a builder starts: `team-worker` stops idle sessions whose work is handed on and waits up to 60 s for a busy one whose work is handed on, and the next check refuses.
 - treehouse's pool-wide reads (`treehouse status`) of a leased slot whose `.git` file changed.
 - On macOS, until the drill shows otherwise, a write through a hard link made inside your write set to a file outside it, which Landlock refuses.
-- On macOS, a command that some other sandbox already holds: a sandbox cannot be entered twice, so it gets no profile of the team's and no notice, though `AGENT_TEAM_CONFINE_WRITES` is set for it as if its writes were held.
+- On macOS with the switch on, a command that some other sandbox already holds: a sandbox cannot be entered twice, so it gets no profile of the team's and no notice, though `AGENT_TEAM_CONFINE_WRITES` is set for it as if its writes were held.
 
 ## What you do
 
