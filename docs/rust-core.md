@@ -562,7 +562,7 @@ A proposal, which each step confirms for its own crates:
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | all of the above |
 | `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config` and `team uptake` | `team-api`, `team-guard`, `team-model`, `team-platform`, `harness-claude-code` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
-| `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool every repository's CI runs from its release, outside the engine | nothing |
+| `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool a repository's CI is to run from its release, outside the engine | nothing |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
