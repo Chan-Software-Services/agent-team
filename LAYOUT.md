@@ -117,6 +117,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `CONTEXT.md`: the team's glossary in the `domain-modeling` skill's format, one name for each concept with its definition, the retired names as `_Avoid_` entries under the term that replaced them, the retired senses, which `tests/rust-core-doc.bats` reads.
 - `coordinator.settings.json`: the coordinator's own settings: Discord, its hooks, its denials and the skills kept out of its listing.
 - `crates/`: the team's Rust crates, one per directory, the workspace's members, which `tests/crate-rules` holds to `docs/rust-core.md`'s crate rules; `team-model`'s tables generate `bin/lib/ledger-contract.json` and `bin/lib/lifecycle.json`.
+  - `comment-check/`: the comment checker, the `comment-check` binary: it holds a repository's comment lines per file to the committed baseline (`check`, `baseline`, `list`), by tree-sitter grammars and a fixed allowlist; it depends on no member.
   - `door-discord/`: the Discord door, the `door-discord` binary: its serve loop on `teamd`'s event stream, its Discord REST client over `hyper-rustls`, and its jobs (read a source, post, edit, retract, open and archive a conversation); it depends on `team-api` alone among members.
   - `harness-claude-code/`: the Harness adapter for Claude Code: the session verbs by `claude`, send by the messaging socket, the read-transcript behind `teamd session activity` and its tool calls, a PreToolUse event and its added context (`hook`), and the built-in MCP servers' config (`config`).
   - `team-api/`: the API of `/v1`: its wire types, the verbs' wire names, the client, the help levels and the schema, with `api-v1.schema.json`.
@@ -213,6 +214,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/crate-rules.bats`: runs `tests/crate-rules` on the `cargo metadata` fixtures, a clean workspace and one breaking each rule, and on a failing `cargo`, a missing file and a malformed command line.
   - `tests/door-discord.bats`: the sandbox's door: `discord_stub` and `tests/helpers/door-for-tests` start it, it connects with its token, calls Discord for nothing, and ends once idle.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
+  - `tests/fixtures/comment-check/`: one small repository a directory, which `comment-check`'s tests copy into a temporary git repository and run the binary on.
   - `tests/fixtures/crate-rules/`: `cargo metadata` fixtures for `tests/crate-rules.bats`, a clean workspace and one breaking each rule.
   - `tests/fixtures/fold/`: `ledger.jsonl`, a synthetic ledger of fixture ids reaching every lifecycle effect, cause and legacy branch, which `tests/fold-check.bats` folds both ways.
   - `tests/fixtures/fold/teamd-rewriting-replay-check`: a stand-in for teamd in `tests/fold-check.bats` that rewrites `teamd ledger replay-check`'s answer and passes every other call through.

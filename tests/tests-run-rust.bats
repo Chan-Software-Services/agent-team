@@ -245,12 +245,13 @@ rust: cargo fmt --all --check"
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
-    bin/lib/repo-moves.json tests/crate-rules tests/rust-tree-rules; do
+    bin/lib/repo-moves.json tests/crate-rules tests/rust-tree-rules tests/fixtures/comment-check/baseline/src/lib.rs; do
     mkdir -p "$copy/$(dirname "$path")"
     rm -f "${copy:?}/$path"
     echo x >"$copy/$path"
   done
-  mkdir -p "$copy/tests/fixtures/rust-denied" "$copy/toolkits/rusty" "$copy/crates-old"
+  mkdir -p "$copy/tests/fixtures/rust-denied" "$copy/tests/fixtures/comment-checked" "$copy/toolkits/rusty" "$copy/crates-old"
+  echo x >"$copy/tests/fixtures/comment-checked/lib.rs"
   echo x >"$copy/tests/fixtures/rust-denied/Cargo.toml"
   echo x >"$copy/toolkits/rusty/x"
   echo x >"$copy/crates-old/x"
@@ -273,6 +274,7 @@ crates/new/Cargo.toml
 deny.toml
 rust-toolchain.toml
 tests/crate-rules
+tests/fixtures/comment-check/baseline/src/lib.rs
 tests/fixtures/rust-deny/Cargo.toml
 tests/rust-tree-rules
 tests/toolkits/fixtures/rust-crate/src/lib.rs

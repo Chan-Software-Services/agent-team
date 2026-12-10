@@ -1,0 +1,151 @@
+use std::collections::BTreeSet;
+use std::fmt;
+
+use serde::Serialize;
+use tree_sitter::{Node, Parser};
+
+use crate::allowlist;
+use crate::language::Language;
+
+#[derive(Serialize)]
+pub(crate) struct Comment {
+    #[serde(rename = "start_line")]
+    pub(crate) first_line: usize,
+    #[serde(rename = "end_line")]
+    pub(crate) last_line: usize,
+    pub(crate) kind: Kind,
+    pub(crate) text: String,
+    #[serde(skip)]
+    pub(crate) opens_file: bool,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+    Comment,
+}
+
+impl fmt::Display for Kind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Comment => "comment",
+        })
+    }
+}
+
+pub(crate) enum Source {
+    Generated,
+    Written { counted: Vec<Comment> },
+}
+
+pub(crate) fn read(language: &Language, text: &str) -> Result<Source, String> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&(language.grammar)())
+        .map_err(|why| format!("cannot load its grammar: {why}"))?;
+    let tree = parser
+        .parse(text, None)
+        .ok_or_else(|| "the parser gave no tree".to_owned())?;
+    let comments: Vec<Comment> = comment_nodes(tree.root_node(), language.comment_nodes)
+        .into_iter()
+        .enumerate()
+        .map(|(index, node)| comment(node, text, index == 0))
+        .collect();
+    if comments.iter().any(allowlist::marks_a_generated_file) {
+        return Ok(Source::Generated);
+    }
+    Ok(Source::Written {
+        counted: comments
+            .into_iter()
+            .filter(|comment| {
+                !language
+                    .allowlist
+                    .iter()
+                    .any(|entry| entry.exempts(comment))
+            })
+            .collect(),
+    })
+}
+
+pub(crate) fn lines_spanned(comments: &[Comment]) -> usize {
+    comments
+        .iter()
+        .flat_map(|comment| comment.first_line..=comment.last_line)
+        .collect::<BTreeSet<_>>()
+        .len()
+}
+
+fn comment_nodes<'tree>(root: Node<'tree>, kinds: &[&str]) -> Vec<Node<'tree>> {
+    let mut found = Vec::new();
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        let is_comment = kinds.contains(&node.kind());
+        if is_comment {
+            found.push(node);
+        }
+        if !is_comment && cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return found;
+            }
+        }
+    }
+}
+
+fn comment(node: Node<'_>, source: &str, is_first_comment: bool) -> Comment {
+    let start = node.start_position();
+    let end = node.end_position();
+    let ends_with_its_newline = end.column == 0 && end.row > start.row;
+    let last_row = if ends_with_its_newline {
+        end.row - 1
+    } else {
+        end.row
+    };
+    let before = source.get(..node.start_byte()).unwrap_or(source);
+    Comment {
+        first_line: start.row + 1,
+        last_line: last_row + 1,
+        kind: Kind::Comment,
+        text: source
+            .get(node.byte_range())
+            .unwrap_or_default()
+            .trim_end_matches(['\r', '\n'])
+            .to_owned(),
+        opens_file: is_first_comment && before.trim_start_matches('\u{feff}').trim().is_empty(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rust_lines(text: &str) -> usize {
+        let language = Language::for_path("a.rs").expect("a language");
+        match read(language, text).expect("a source") {
+            Source::Written { counted } => lines_spanned(&counted),
+            Source::Generated => panic!("read as generated: {text:?}"),
+        }
+    }
+
+    #[test]
+    fn a_count_is_the_distinct_lines_the_comments_span() {
+        for (text, lines) in [
+            ("", 0),
+            ("fn a() {}\n", 0),
+            ("/// A.\n/// B.\nfn a() {}\n", 2),
+            ("//! A.\n\nfn a() {}\n", 1),
+            ("/* A.\n\nB. */\nfn a() {}\n", 3),
+            ("/* a */ fn a() {} // b\n", 1),
+            ("fn a() {} /* a\n*/ fn b() {} // b\n", 2),
+            ("fn a() {}\r\n// A.\r\n", 1),
+            ("// At the end", 1),
+            ("fn a() { let _ = \"// text, not a comment\"; }\n", 0),
+            ("fn a( {\n// Beside a parse error.\n", 1),
+        ] {
+            assert_eq!(rust_lines(text), lines, "{text:?}");
+        }
+    }
+}
