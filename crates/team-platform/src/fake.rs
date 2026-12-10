@@ -57,6 +57,9 @@ pub enum Operation {
     FileState {
         path: PathBuf,
     },
+    RealPath {
+        path: PathBuf,
+    },
     Remove {
         path: PathBuf,
     },
@@ -411,6 +414,14 @@ impl Platform for FakePlatform {
             return Err(failed_read(path));
         }
         files::state(path)
+    }
+
+    fn real_path(&self, path: &Path) -> Result<Option<PathBuf>, Error> {
+        self.record(Operation::RealPath {
+            path: path.to_path_buf(),
+        });
+        self.inside(path)?;
+        files::real(path)
     }
 
     fn remove(&self, path: &Path) -> Result<(), Error> {

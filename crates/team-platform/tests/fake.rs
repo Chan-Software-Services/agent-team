@@ -437,6 +437,7 @@ fn the_fake_refuses_a_path_outside_its_root() {
             fake.read_tail(&path, 1).expect_err("a tail"),
             fake.replace_atomically(&path, b"x").expect_err("a replace"),
             fake.file_state(&path).expect_err("a state"),
+            fake.real_path(&path).expect_err("a real path"),
             fake.remove(&path).expect_err("a removal"),
             fake.create_dir_all(&path).expect_err("a directory"),
             fake.make_private(&path).expect_err("a private path"),

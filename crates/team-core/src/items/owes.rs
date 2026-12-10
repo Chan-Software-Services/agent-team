@@ -9,6 +9,7 @@ use team_model::contract::CONTRACT;
 use team_model::error::{Error, Reason};
 use team_model::event::{Event, EventKind, ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits};
 use team_model::ids::{ItemId, TEAM_TASK, TaskId, Ts};
+use team_platform::{FileKind, Platform};
 
 use crate::items::Items;
 use crate::items::inbox::{Candidate, Unblocks};
@@ -432,7 +433,7 @@ impl Owes {
             .find(|owe| owe.task == *task && owe.key.as_deref() == Some(key))
     }
 
-    pub fn add(&self, adding: &Adding, places: &Places, at: &Ts) -> Result<Opened, Error> {
+    pub fn add(&self, adding: &Adding, places: &Places<'_>, at: &Ts) -> Result<Opened, Error> {
         adding.list.ownership(adding.by)?;
         let end = match &adding.ending {
             Ending::Until(condition) => {
@@ -725,8 +726,13 @@ impl Owes {
     }
 
     #[must_use]
-    pub fn met(&self, home: &Path) -> Vec<(Owe, String)> {
-        let handoffs = std::fs::read_to_string(home.join(HANDOFFS)).unwrap_or_default();
+    pub fn met(&self, platform: &dyn Platform, home: &Path) -> Vec<(Owe, String)> {
+        let handoffs = platform
+            .read(&home.join(HANDOFFS))
+            .ok()
+            .flatten()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .unwrap_or_default();
         let answered: Vec<String> = handoffs
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -745,7 +751,7 @@ impl Owes {
                     Condition::Ledger { task, kind } => self
                         .seen(&task, &kind)
                         .is_some_and(|ts| ts >= owe.added.as_str()),
-                    Condition::File(path) => home.join(path).exists(),
+                    Condition::File(path) => there(platform, &home.join(path)).is_some(),
                     Condition::Pr(_) => false,
                 };
                 held.then(|| (owe.clone(), text.clone()))
@@ -894,15 +900,21 @@ fn review_by(at: &Ts, text: &str) -> Result<String, Error> {
     Ok(text.to_owned())
 }
 
-pub struct Places {
+pub struct Places<'a> {
+    platform: &'a dyn Platform,
     pub home: PathBuf,
     pub user_home: PathBuf,
     pub temp: Vec<PathBuf>,
 }
 
-impl Places {
+impl<'a> Places<'a> {
     #[must_use]
-    pub fn new(home: &Path, user_home: &Path, tmpdir: Option<&Path>) -> Places {
+    pub fn new(
+        platform: &'a dyn Platform,
+        home: &Path,
+        user_home: &Path,
+        tmpdir: Option<&Path>,
+    ) -> Places<'a> {
         let mut roots = vec![
             PathBuf::from("/tmp"),
             PathBuf::from("/var/tmp"),
@@ -912,11 +924,12 @@ impl Places {
         ];
         roots.extend(tmpdir.map(Path::to_path_buf));
         Places {
-            home: resolved(home),
+            platform,
+            home: resolved(platform, home),
             user_home: user_home.to_path_buf(),
             temp: roots
                 .iter()
-                .map(|root| resolved(root))
+                .map(|root| resolved(platform, root))
                 .filter(|root| root != Path::new("/"))
                 .collect(),
         }
@@ -942,9 +955,9 @@ impl Places {
             None if place.starts_with('/') => PathBuf::from(place),
             None => self.home.join(place),
         };
-        let path = resolved(&path);
+        let path = resolved(self.platform, &path);
         let inside = path.starts_with(&self.home) && path != self.home;
-        if inside && path.is_file() {
+        if inside && there(self.platform, &path) == Some(FileKind::File) {
             None
         } else if !inside && self.temp.iter().any(|root| path.starts_with(root)) {
             Some(format!("the where '{place}' is a temp path"))
@@ -956,7 +969,15 @@ impl Places {
     }
 }
 
-fn resolved(path: &Path) -> PathBuf {
+fn there(platform: &dyn Platform, path: &Path) -> Option<FileKind> {
+    platform
+        .file_state(path)
+        .ok()
+        .flatten()
+        .map(|state| state.kind)
+}
+
+fn resolved(platform: &dyn Platform, path: &Path) -> PathBuf {
     let mut kept = PathBuf::new();
     for component in path.components() {
         match component {
@@ -972,7 +993,7 @@ fn resolved(path: &Path) -> PathBuf {
     let mut ancestor = kept.as_path();
     let mut rest = Vec::new();
     loop {
-        if let Ok(real) = std::fs::canonicalize(ancestor) {
+        if let Ok(Some(real)) = platform.real_path(ancestor) {
             return rest
                 .iter()
                 .rev()

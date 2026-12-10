@@ -39,6 +39,7 @@ pub trait Platform {
     fn read_tail(&self, path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error>;
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error>;
     fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error>;
+    fn real_path(&self, path: &Path) -> Result<Option<PathBuf>, Error>;
     fn remove(&self, path: &Path) -> Result<(), Error>;
     fn create_dir_all(&self, path: &Path) -> Result<(), Error>;
     fn make_private(&self, path: &Path) -> Result<(), Error>;

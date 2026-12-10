@@ -8,6 +8,7 @@ use team_core::replay::{self, Replay};
 use team_model::chain::sha256_hex;
 use team_model::error::Error;
 use team_model::ids::{TaskId, Ts};
+use team_platform::fake::{FakePlatform, Operation};
 
 struct Ledger {
     lines: Vec<String>,
@@ -70,8 +71,12 @@ impl Ledger {
     }
 }
 
-fn places(home: &Path) -> Places {
-    Places::new(home, Path::new("/home/someone"), None)
+fn platform(home: &Path) -> FakePlatform {
+    FakePlatform::new(home).expect("the fake platform")
+}
+
+fn places<'a>(platform: &'a FakePlatform, home: &Path) -> Places<'a> {
+    Places::new(platform, home, Path::new("/home/someone"), None)
 }
 
 fn owe(list: List, by: List, task: &str, text: &str, ending: Ending) -> Adding {
@@ -107,7 +112,7 @@ fn an_added_owe_is_a_request_owed_to_daniel_whose_id_is_the_lines_hash() {
                 "the retro",
                 Ending::Until("task T5 merged".to_owned()),
             ),
-            &places(home.path()),
+            &places(&platform(home.path()), home.path()),
             &at,
         )
         .expect("added");
@@ -149,7 +154,7 @@ fn a_team_owe_is_dashed_in_its_line_and_the_assistants_owe_says_so() {
                 "the walk notes",
                 Ending::Review,
             ),
-            &places(home.path()),
+            &places(&platform(home.path()), home.path()),
             &at,
         )
         .expect("added");
@@ -187,7 +192,7 @@ fn each_list_is_kept_only_by_its_owner() {
             "x",
             Ending::Review,
         ),
-        &places(home.path()),
+        &places(&platform(home.path()), home.path()),
         &at,
     ));
     assert!(
@@ -202,7 +207,7 @@ fn each_list_is_kept_only_by_its_owner() {
             "x",
             Ending::Review,
         ),
-        &places(home.path()),
+        &places(&platform(home.path()), home.path()),
         &at,
     ));
     assert!(
@@ -221,7 +226,7 @@ fn the_close_conditions_review_dates_and_wheres_keep_team_currents_grammar() {
     let add = |ending: Ending, place: &str| {
         let mut adding = owe(List::Coordinator, List::Coordinator, "T5", "x", ending);
         place.clone_into(&mut adding.place);
-        owes.add(&adding, &places(home.path()), &at)
+        owes.add(&adding, &places(&platform(home.path()), home.path()), &at)
     };
     for (condition, words) in [
         ("task T5 shipped", "is not one of: handoff H<n> answered"),
@@ -292,11 +297,15 @@ fn an_open_owe_is_refused_twice_on_one_list_and_done_closes_it() {
     );
     let opened = ledger
         .owes()
-        .add(&adding, &places(home.path()), &at)
+        .add(&adding, &places(&platform(home.path()), home.path()), &at)
         .expect("added");
     ledger.append(&[opened.event]);
     let later = ledger.at();
-    let refused = why(ledger.owes().add(&adding, &places(home.path()), &later));
+    let refused = why(ledger.owes().add(
+        &adding,
+        &places(&platform(home.path()), home.path()),
+        &later,
+    ));
     assert!(
         refused.contains("already open on coordinator's list"),
         "{refused}"
@@ -334,7 +343,7 @@ fn renew_supersedes_a_review_item_with_a_new_date_and_refuses_a_conditioned_one(
                 "the retro",
                 Ending::Review,
             ),
-            &places(home.path()),
+            &places(&platform(home.path()), home.path()),
             &at,
         )
         .expect("added");
@@ -348,7 +357,7 @@ fn renew_supersedes_a_review_item_with_a_new_date_and_refuses_a_conditioned_one(
                 "the merge",
                 Ending::Until("task T5 merged".to_owned()),
             ),
-            &places(home.path()),
+            &places(&platform(home.path()), home.path()),
             &at,
         )
         .expect("added");
@@ -472,7 +481,8 @@ fn met_conditions_are_read_from_the_ledger_the_handoffs_and_the_home() {
     ledger.asked("T5", "q1");
     let at = ledger.at();
     let home = tempfile::tempdir().expect("a home");
-    let places = places(home.path());
+    let platform = platform(home.path());
+    let places = places(&platform, home.path());
     let mut events = Vec::new();
     let mut hexes = Vec::new();
     for condition in [
@@ -497,7 +507,7 @@ fn met_conditions_are_read_from_the_ledger_the_handoffs_and_the_home() {
     ledger.append(&events);
     let met: Vec<String> = ledger
         .owes()
-        .met(home.path())
+        .met(&platform, home.path())
         .into_iter()
         .map(|(_, condition)| condition)
         .collect();
@@ -514,7 +524,7 @@ fn met_conditions_are_read_from_the_ledger_the_handoffs_and_the_home() {
     .expect("handoffs");
     let met: Vec<String> = ledger
         .owes()
-        .met(home.path())
+        .met(&platform, home.path())
         .into_iter()
         .map(|(_, condition)| condition)
         .collect();
@@ -528,6 +538,20 @@ fn met_conditions_are_read_from_the_ledger_the_handoffs_and_the_home() {
             "file tasks/T5/done.md"
         ]
     );
+    let operations = platform.operations();
+    for wanted in [
+        Operation::Read {
+            path: home.path().join("assistant/handoffs.jsonl"),
+        },
+        Operation::FileState {
+            path: home.path().join("tasks/T5/done.md"),
+        },
+        Operation::RealPath {
+            path: home.path().to_path_buf(),
+        },
+    ] {
+        assert!(operations.contains(&wanted), "{wanted:?}");
+    }
     let prs = ledger.owes().prs();
     assert_eq!(prs.len(), 1);
     assert_eq!(prs[0].1, "https://github.com/o/r/pull/9");

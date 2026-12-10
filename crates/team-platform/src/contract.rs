@@ -117,6 +117,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_real_path_follows_every_link() {
+            $crate::contract::a_real_path_follows_every_link::<$subject>();
+        }
+
+        #[test]
         fn a_removed_file_is_gone_and_an_absent_one_is_no_error() {
             $crate::contract::a_removed_file_is_gone_and_an_absent_one_is_no_error::<$subject>();
         }
@@ -641,6 +646,38 @@ pub fn a_paths_state_says_what_is_there<S: Subject>() {
     let refused = subject
         .file_state(&under_a_file)
         .expect_err("a path under a file cannot be read");
+    refused_at(refused, FileAction::Read, &under_a_file);
+}
+
+pub fn a_real_path_follows_every_link<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let real = fs::canonicalize(root.path()).expect("the root's real path");
+    let directory = root.path().join("tasks");
+    fs::create_dir(&directory).expect("a directory");
+    let file = directory.join("spec.md");
+    fs::write(&file, "spec\n").expect("a file");
+    let expected = Some(real.join("tasks").join("spec.md"));
+    assert_eq!(subject.real_path(&file).expect("a plain path"), expected);
+
+    let link = root.path().join("link");
+    symlink(&directory, &link).expect("a link to the directory");
+    assert_eq!(
+        subject
+            .real_path(&link.join("spec.md"))
+            .expect("a path through a link"),
+        expected
+    );
+    let absent = directory.join("absent");
+    assert_eq!(subject.real_path(&absent).expect("an absent path"), None);
+    let dangling = root.path().join("dangling");
+    symlink(&absent, &dangling).expect("a link to nothing");
+    assert_eq!(subject.real_path(&dangling).expect("its real path"), None);
+
+    let under_a_file = file.join("child");
+    let refused = subject
+        .real_path(&under_a_file)
+        .expect_err("a path under a file has no real path");
     refused_at(refused, FileAction::Read, &under_a_file);
 }
 

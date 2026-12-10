@@ -130,6 +130,14 @@ pub fn state(path: &Path) -> Result<Option<FileState>, Error> {
     }))
 }
 
+pub fn real(path: &Path) -> Result<Option<PathBuf>, Error> {
+    match fs::canonicalize(path) {
+        Ok(real) => Ok(Some(real)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(unavailable(FileAction::Read, path, &error)),
+    }
+}
+
 pub fn remove(path: &Path) -> Result<(), Error> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),

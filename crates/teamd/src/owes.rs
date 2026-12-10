@@ -250,7 +250,7 @@ pub fn changed(
     let (events, changed) = match change {
         Change::Add(adding) => {
             let home = platform.team_home()?;
-            let opened = open.add(&adding, &places(&home), &at)?;
+            let opened = open.add(&adding, &places(platform, &home), &at)?;
             (
                 vec![opened.event.clone()],
                 Changed::Opened(Box::new(opened)),
@@ -335,7 +335,7 @@ pub fn close_met(platform: &dyn Platform, writer: &mut Writer) -> Result<(), Err
     let events: Vec<Value> = writer
         .replay()
         .owes
-        .met(&home)
+        .met(platform, &home)
         .iter()
         .map(|(owe, condition)| met(&at, owe, condition))
         .collect();
@@ -361,12 +361,12 @@ fn append(platform: &dyn Platform, writer: &mut Writer, events: &[Value]) -> Res
         .map(|_| ())
 }
 
-fn places(home: &Path) -> Places {
+fn places<'a>(platform: &'a dyn Platform, home: &Path) -> Places<'a> {
     let user = std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from);
     let tmpdir = std::env::var_os("TMPDIR")
         .filter(|tmpdir| !tmpdir.is_empty())
         .map(PathBuf::from);
-    Places::new(home, &user, tmpdir.as_deref())
+    Places::new(platform, home, &user, tmpdir.as_deref())
 }
 
 fn ending(end: OweEnd) -> Ending {
