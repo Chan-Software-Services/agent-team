@@ -235,6 +235,10 @@ pub fn lockers_exclude_each_other<S: Subject>() {
         .lock_exclusive(&path, Some(Duration::ZERO))
         .expect_err("a second locker is excluded");
     assert_eq!(refused.class, Class::Conflict);
+    let copy = held
+        .file()
+        .try_clone()
+        .expect("a copy of its file, as a child being spawned holds until it execs");
     drop(held);
     let taken = second
         .lock_exclusive(&path, Some(Duration::ZERO))
@@ -242,7 +246,7 @@ pub fn lockers_exclude_each_other<S: Subject>() {
     first
         .lock_exclusive(&path, Some(Duration::ZERO))
         .expect_err("the first locker is excluded in turn");
-    drop(taken);
+    drop((taken, copy));
 }
 
 pub fn a_wait_ends_as_conflict<S: Subject>() {
