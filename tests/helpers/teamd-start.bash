@@ -63,7 +63,8 @@ teamd_test_start() {
   key=${key:0:12}
   instance=$HOME/.local/state/agent-team/teamd-$key.lock
   runtime=${XDG_RUNTIME_DIR:?teamd-start: XDG_RUNTIME_DIR is not set}
-  if [[ $runtime == /* ]]; then
+  # teamd reads XDG_RUNTIME_DIR on Linux alone, by the machine's own kernel, whatever uname a test stubs.
+  if [[ $(command -p uname -s) == Linux && $runtime == /* ]]; then
     socket=$runtime/agent-team/teamd-$key.sock
   else
     socket=$HOME/.local/state/agent-team/run/teamd-$key.sock
