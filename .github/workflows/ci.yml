@@ -391,7 +391,8 @@ jobs:
           cargo --version
       - run: tests/run toolkits
       # What a binary built beside the code checkout takes for its code directory, which only the
-      # real cargo shows: the bats shards stub it, so their runs of this file skip it.
+      # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
+      # file skip it.
       - name: Follow the code checkout with the real cargo
         timeout-minutes: 10
         env:
