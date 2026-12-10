@@ -135,7 +135,7 @@ No bats file or helper defines a `teardown_file` of its own, which would replace
 macOS assesses each new executable file on its first run, about a quarter of a second each, so a test never writes or copies an executable it could share: `stub_command`, `copy_bin` and the doctor's version stubs hard-link a read-only copy made once per run (`shared` in `tests/helpers/common.bash`).
 Scripts and tests run on Linux and macOS: on macOS `bin/lib/platform.sh` (sourced by the library and the test helpers) puts Homebrew's GNU coreutils, findutils, sed, grep and `flock` first on `PATH`, so GNU forms are fine and BSD-only ones are not.
 CI runs no part of the suite on macOS, only the Rust check, so a failure of a script or a bats test that only macOS shows is seen in the nightly run.
-While the MacBook holds the team, `bin/lib/nightly-suite` runs the bats suite there each night, and a night that does not pass is an item for the coordinator (`sops/portability.md`, "The weeks on the MacBook").
+While the MacBook holds the team, `bin/lib/nightly-suite` runs the bats suite there each night, and a night that fails, cannot run, times out or dies is an item for the coordinator (`sops/portability.md`, "The weeks on the MacBook").
 No script or test waits by a timed `read` on a process substitution opened with `<>`, which `tests/repo.bats` holds: on macOS the read fails at once, so the loop around it spins.
 It waits with `sleep`, and a stub that must get past a test's stub `sleep` runs the exported `PAUSE_SLEEP`.
 

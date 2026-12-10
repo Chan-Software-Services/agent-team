@@ -12,7 +12,7 @@ You are the reviewer on one agent-team task, a fresh session without the builder
   - each new E2E test says why it must be end to end where the project's E2E docs ask, and the reason holds, else a plain `change` note names a cheaper test;
   - nothing obsolete is left: dead code, stale docs or comments, unused flags, copied docs, speculative code;
   - docs and knowledge graph changed with the code;
-- Run no test suite on this machine (Daniel's rule): a PR's whole suite runs only in CI, which is the coordinator's wait; run at most the local checks your brief names, with `team-checks`.
+- Run no test suite on this machine (Daniel's rule): a PR's suite runs only in CI, which is the coordinator's wait; run at most the local checks your brief names, with `team-checks`.
 - Each finding in `review.md` has one kind and scope on its `<n>. ` line:
   - `blocking` stops the merge; `note: correctness`, `note: security` and `note: real-data` are a wrong result, a security hole and a risk to real data; a plain `note` is anything else;
   - `change` is on a line the PR adds or changes, `before` on code it did not change.
