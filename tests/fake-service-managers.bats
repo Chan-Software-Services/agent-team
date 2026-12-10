@@ -11,13 +11,16 @@ setup() {
 }
 
 # A launchd plist of job <label> that runs <program> serve, as teamd service ensure writes one on a
-# Mac, at the path it prints: plist <label> <program>
+# Mac, with <mark> as its definition mark when one is given, at the path it prints: plist <label>
+# <program> [<mark>]
 plist() {
-  local file=$BATS_TEST_TMPDIR/$1.plist
+  local file=$BATS_TEST_TMPDIR/$1.plist environment=()
+  [[ -z ${3:-} ]] || environment=($'\t<key>EnvironmentVariables</key>' $'\t<dict>'
+    $'\t\t<key>AGENT_TEAM_DEFINITION</key>' $'\t\t'"<string>$3</string>" $'\t</dict>')
   printf '%s\n' '<plist version="1.0">' '<dict>' \
     $'\t<key>Label</key>' $'\t'"<string>$1</string>" \
     $'\t<key>ProgramArguments</key>' $'\t<array>' $'\t\t'"<string>$2</string>" \
-    $'\t\t<string>serve</string>' $'\t</array>' '</dict>' '</plist>' >"$file"
+    $'\t\t<string>serve</string>' $'\t</array>' "${environment[@]}" '</dict>' '</plist>' >"$file"
   echo "$file"
 }
 
@@ -77,4 +80,11 @@ comes_to_run() {
   [[ ! -e $HOME/.fake-launchd/agent-team.caffeinate.MainPID ]]
   launchctl bootout "$domain/agent-team.caffeinate"
   run -113 launchctl print "$domain/agent-team.caffeinate"
+}
+
+@test "print gives the definition mark of the plist as it was loaded, whatever the file says since" {
+  launchctl bootstrap "$domain" "$(plist agent-team.caffeinate "$TEAMD_FOR_TESTS" older)"
+  plist agent-team.caffeinate "$TEAMD_FOR_TESTS" newer >/dev/null
+  assert_contains "$(launchctl print "$domain/agent-team.caffeinate")" \
+    $'\tenvironment = {\n\t\tAGENT_TEAM_DEFINITION => older\n\t}'
 }

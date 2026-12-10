@@ -65,6 +65,10 @@ print)
     printf '%s = {{\n\tstate = running\n' "$2"
     pid=$(cat "$dir/loaded")
     [ -n "$pid" ] && printf '\tpid = %s\n' "$pid"
+    if [ -f "$dir/loaded-plist" ]; then
+      mark=$(sed -n '/<key>AGENT_TEAM_DEFINITION</{{n;s/.*<string>\(.*\)<\/string>/\1/p;}}' "$dir/loaded-plist")
+      printf '\tenvironment = {{\n\t\tAGENT_TEAM_DEFINITION => %s\n\t}}\n' "$mark"
+    fi
     printf '}}\n'
   else
     printf 'Bad request.\nCould not find service "%s" in domain for user gui: %s\n' "$2" "$(id -u)" >&2
@@ -89,6 +93,7 @@ bootstrap)
     printf '\nBootstrap failed: 5: Input/output error\nTry re-running the command as root\n' >&2
     exit 5
   fi
+  cp "$3" "$dir/loaded-plist"
   echo 4242 > "$dir/loaded"
   ;;
 esac
@@ -147,6 +152,9 @@ printf 'p4242\nfcwd\nD0x1000004\ni2\nftxt\nD0x100000a\ni67890\n'
     fn loaded(&self, pid: Option<u32>) {
         let text = pid.map(|pid| pid.to_string()).unwrap_or_default();
         fs::write(self.path("loaded"), text).expect("the job is loaded");
+        if self.plist().exists() {
+            fs::copy(self.plist(), self.path("loaded-plist")).expect("its definition is loaded");
+        }
     }
 
     fn unloaded(&self) {
@@ -401,6 +409,36 @@ fn a_running_job_matches_a_plist_written_no_later_than_the_second_it_started() {
         launchd.platform.service_matches(&spec()).expect("read"),
         "a stopped job matches by its text"
     );
+}
+
+#[test]
+fn a_running_job_loaded_from_another_definition_does_not_match() {
+    let launchd = Launchd::new();
+    launchd.running();
+    let newer = ServiceSpec {
+        args: vec!["601".to_owned()],
+        ..spec()
+    };
+    launchd
+        .platform
+        .service_install(&newer)
+        .expect("installed again");
+    File::options()
+        .write(true)
+        .open(launchd.plist())
+        .and_then(|file| file.set_modified(UNIX_EPOCH))
+        .expect("the plist is dated before the start");
+    assert!(
+        !launchd.platform.service_matches(&newer).expect("read"),
+        "the job still holds the older definition"
+    );
+    fs::write(launchd.path("loaded"), "").expect("the process ends");
+    assert!(
+        launchd.platform.service_matches(&newer).expect("read"),
+        "a job with no process matches by its text, and start loads it anew"
+    );
+    launchd.platform.service_restart(NAME).expect("restarted");
+    assert!(launchd.platform.service_matches(&newer).expect("read"));
 }
 
 #[test]

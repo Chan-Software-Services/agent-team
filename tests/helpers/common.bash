@@ -1232,6 +1232,9 @@ case ${1:-} in
       print)
         echo "$target = {"
         if [[ -n $pid ]]; then echo "	state = running"; echo "	pid = $pid"; else echo "	state = not running"; fi
+        # The one variable teamd service ensure reads back, from the plist as it was loaded.
+        mark=$(sed -n '/<key>AGENT_TEAM_DEFINITION<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$label")
+        [[ -z $mark ]] || printf '\tenvironment = {\n\t\tAGENT_TEAM_DEFINITION => %s\n\t}\n' "$mark"
         echo "}" ;;
     esac ;;
   *) echo "launchctl stub: unplanned call: $*" >&2; exit 127 ;;

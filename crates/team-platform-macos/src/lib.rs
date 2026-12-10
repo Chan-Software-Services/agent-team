@@ -332,8 +332,8 @@ impl Platform for MacPlatform {
         let path = self.installed_plist(name)?;
         match self.job(name)? {
             Job::NotLoaded => self.bootstrap(&path),
-            Job::Loaded { pid: Some(_) } => Ok(()),
-            Job::Loaded { pid: None } => self.reload(name, &path),
+            Job::Loaded { pid: Some(_), .. } => Ok(()),
+            Job::Loaded { pid: None, .. } => self.reload(name, &path),
         }
     }
 
@@ -358,7 +358,7 @@ impl Platform for MacPlatform {
             installed: true,
             ..ServiceStatus::NOT_INSTALLED
         };
-        let Job::Loaded { pid: Some(pid) } = self.job(name)? else {
+        let Job::Loaded { pid: Some(pid), .. } = self.job(name)? else {
             return Ok(installed);
         };
         Ok(ServiceStatus {
@@ -373,7 +373,16 @@ impl Platform for MacPlatform {
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
         let path = self.plist_path(&spec.name)?;
         let wanted = launchd::plist(spec, &self.state_dir())?;
-        definition_is_current(&path, wanted.as_bytes(), || self.service_status(&spec.name))
+        if !definition_is_current(&path, wanted.as_bytes(), || self.service_status(&spec.name))? {
+            return Ok(false);
+        }
+        Ok(match self.job(&spec.name)? {
+            Job::Loaded {
+                pid: Some(_),
+                definition,
+            } => definition == launchd::definition(&wanted),
+            Job::Loaded { pid: None, .. } | Job::NotLoaded => true,
+        })
     }
 
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
