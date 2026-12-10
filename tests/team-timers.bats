@@ -979,7 +979,7 @@ checkpoint: failed: timed out after 1 s"
   [[ -s $(day_report) ]]
   [[ ! -e $HOME/.local/state/agent-team/last-checkpoint ]]
 
-  # 75: another checkpoint still running, or GitHub unreachable.
+  # 75: another checkpoint still running, or the lease unconfirmed.
   git -C "${TEAM_HOME:?}" checkout -q dev
   rm "$(day_report)"
   add_loose 200

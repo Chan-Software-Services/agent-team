@@ -38,7 +38,8 @@
 # still planning ("T<n> is a feature task with no approved plan (no plan-approved), so it takes no
 # <role> yet"). It also refuses a task with no Discord thread, a worktree not one of the task's open
 # worktrees, and a launch on a machine that does not hold the lease (`team lease check`, confirmed
-# against origin) or cannot reach GitHub. Before anything is stopped, admitted, logged or started,
+# against origin) or whose lease is unconfirmed (GitHub unreachable, no teamd serving), in the
+# check's own words. Before anything is stopped, admitted, logged or started,
 # for every role, it refuses a worktree that does not exist ("<worktree> does not exist"), a
 # registered project's primary checkout ("<worktree> is a primary checkout, not a linked
 # worktree"), a path no registered project's repository nor the code checkout's records as a

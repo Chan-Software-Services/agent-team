@@ -48,7 +48,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `discord-channels`: the four Discord channels, one `<name>=<id>` line each for `coordinator`, `interview`, `topic` and `assistant`, which `team.sh` and `door-discord` both read, the `TEAM_<NAME>_CHANNEL` overrides kept.
     - `disk.sh`: `team-janitor disk`'s sweep of the home directory's caches, which empties the job tmp of each team session nothing will wake or quiet for a day and trims Go's build cache to its cap, and `disk_clear_job_tmp`, its one clearing, which `team-close` calls too.
     - `doctor.d/`: `team-doctor`'s checks, one file each, which it sources in the order of their names (a new check is a new file, its number between its neighbours').
-      - `036-teamd.sh`: the `teamd` line: fails on `teamd`'s binary missing or stale or the door's missing (fix: the build), and on either's service not installed, not active or running another binary, or `teamd`'s with no watchdog (fix: `teamd service ensure`).
+      - `036-teamd.sh`: the `teamd` line: fails on `teamd`'s binary missing or stale or the door's missing (fix: the build), and on either's service not installed, not active, on another binary or an old unit, or `teamd`'s with no watchdog (fix: `teamd service ensure`).
       - `215-hardware-clock.sh`: the `hardware-clock` line, Linux only, which warns when the hardware clock keeps local time or this boot's clock was stepped back over 10 minutes, as a Windows dual boot leaves it, naming the fix.
     - `drills.jq`: the drills module, the one place that says what a line of the team home's `drills.jsonl` is, when a drill is due and how `team-drill status` shows it.
     - `drills.json`: the drill registry, each drill's name, what it is, who runs it (`coordinator`, or `daniel` when it needs them present) and the code it proves, with the one age past which a drill is due.
@@ -221,6 +221,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/crate-rules.bats`: runs `tests/crate-rules` on the `cargo metadata` fixtures, a clean workspace and ones breaking a row, and on a failing `cargo`, a missing file and a malformed command line.
   - `tests/door-discord.bats`: the sandbox's door: `discord_stub` and `tests/helpers/door-for-tests` start it, it connects with its token, calls Discord for nothing, and ends once idle.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
+  - `tests/fake-service-managers.bats`: the sandbox's `launchctl` stand-in: a loaded `teamd` or `door-discord` job's main process runs the plist's program until `bootout` or the idle exit, and any other job runs none.
   - `tests/fetch-live`: run by hand by the coordinator, since it fetches real links; it fetches a public test reel, the reel with speech it is given and two private addresses with `team fetch`, and prints one PASS or FAIL line each, with no fetched text.
   - `tests/fetch-live.bats`: dry-runs `tests/fetch-live` on a stub `team`.
   - `tests/fixtures/comment-check/`: one small repository a directory, which `comment-check`'s tests copy into a temporary git repository and run the binary on.

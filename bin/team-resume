@@ -13,11 +13,11 @@
 #                   reboot since does not start them itself, a line for each. One that fails
 #                   refuses with nothing of the team's changed, a service ensured before it left
 #                   so, with no line for it. Before the lease read, which with no teamd serving
-#                   reads as GitHub unreachable, and before the doctor, which fails a stopped
-#                   teamd.
+#                   exits 75, and before the doctor, which fails a stopped teamd.
 #   2. github       team lease status reads the lease from origin, and fences this machine when
-#                   it reads the lease lost, as its read in step 4 does too: GitHub unreachable is
-#                   exit 75 with nothing changed, as at any later step that reaches origin.
+#                   it reads the lease lost, as its read in step 4 does too: a lease it cannot
+#                   confirm is exit 75 with nothing changed, in team lease's own words, as is
+#                   GitHub unreachable at any later step that reaches origin.
 #   3. doctor       team-doctor; any FAIL stops the resume with every FAIL listed and nothing
 #                   changed, unless a lease read fenced this machine, but for the lease and
 #                   heartbeat lines, which steps 4, 8 and 9 put right (a fenced machine's lease
@@ -112,7 +112,8 @@
 # TEAM_DOCTOR names the doctor to run instead of this checkout's team-doctor, and
 # TEAM_RESUME_POLL_SECONDS the seconds between --wait's reads (the tests' seams).
 # Exit 0 done, 1 refused or a step failed (a worktree that could not be re-homed or an assistant
-# that did not start included, after the coordinator starts), 2 usage error, 75 GitHub unreachable or another resume running.
+# that did not start included, after the coordinator starts), 2 usage error, 75 the lease is
+# unconfirmed (GitHub unreachable, no teamd serving) or another team-resume running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail
@@ -174,11 +175,17 @@ offline() {
   exit 75
 }
 
-# The lease as team lease status --json reads it from origin; exit 75 when origin is unreachable.
+# Stop on a team lease <verb> that answered 75, its stderr in $err, in its own words.
+unconfirmed() { # <verb>
+  echo "team-resume: $(lease_reason "$1" "$(<"$err")"); no resume while the lease is unconfirmed" >&2
+  exit 75
+}
+
+# The lease as team lease status --json reads it from origin; exit 75 when it cannot be confirmed.
 read_lease() {
   local rc=0 out
   out=$(team team lease status --json 2>"$err") || rc=$?
-  ((rc != 75)) || offline "$(first_error)"
+  ((rc != 75)) || unconfirmed status
   ((rc == 0)) || die "lease: cannot read the lease: $(first_error)"
   printf '%s\n' "$out"
 }
@@ -329,7 +336,7 @@ main() {
     [[ -z $steal ]] || echo "lease: nothing to steal, so a plain take"
     out=$(team team lease take 2>"$err") || rc=$?
   fi
-  ((rc != 75)) || offline "$(first_error)"
+  ((rc != 75)) || unconfirmed take
   ((rc == 0)) || die "lease: $(first_error)"
   echo "lease: $out"
   lease=$(read_lease)

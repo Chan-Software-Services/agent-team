@@ -148,8 +148,8 @@
 #                     timed out after 300 s"; a git call of its own with its own 60 s limit ends by
 #                     that; given --deadline 120, it begins no worktree past 120 s, so its records
 #                     commit begins inside the limit), and a checkpoint that fails, times out or
-#                     exits 75 (GitHub unreachable, or another checkpoint still running) is a
-#                     failed step.
+#                     exits 75 (the lease unconfirmed: GitHub unreachable, no teamd serving; or
+#                     another checkpoint still running) is a failed step.
 #              ledger  On the holder, after the checkpoint step: one pass over ledger.jsonl that
 #                     counts its lines that are not JSON objects, by line number, and reads the
 #                     time of its last event that is not a denied, for the health record; a line
@@ -522,7 +522,8 @@
 # TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12
 # runs and 60 minutes, and TEAM_NOTICES_LOCK_SECONDS the 10 s a write of the notice record waits for
 # its lock (the tests' seams).
-# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable.
+# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or the lease
+# unconfirmed.
 # An assistant session is refused disable, enable and run, the coordinator's acts (assistant_refusal
 # in bin/lib/team.sh, beside command-guard's assistant-acts row); its other subcommands and --help
 # still answer.
