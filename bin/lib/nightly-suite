@@ -1,0 +1,320 @@
+#!/usr/bin/env bash
+# Run the bats suite once on the Mac that holds the team, from a clone of its own, and end with a
+# record of how it went: CI runs the suite on Linux alone.
+#
+# Usage: nightly-suite run [--detach]
+#        nightly-suite status [--json]
+#
+# run runs `tests/run bats` on the commit the code checkout is at, which is the code the machine
+# runs, in a fresh shared clone with no origin, whose three binaries it builds first. The clone is c
+# in a scratch directory /tmp/n.XXXX, which is the suite's TMPDIR: so short a name keeps a test's
+# teamd socket within the 103 bytes macOS allows. Build and suite run under one
+# `team-heavy run --wait 60 --kind nightly-suite`, so they queue behind another heavy run.
+# It runs on macOS only, on the machine that holds the lease, and refuses elsewhere, writing
+# nothing. One runs at a time: a second exits 75. It says how the night ended on one line, and
+# exits 0 for passed, 75 for not-run and 1 for the rest.
+# --detach starts the same run in a session of its own, which outlives its caller, its output in the
+# night's log, and returns at once.
+#
+# status shows the latest night, or says that none is recorded; --json prints its record, or null.
+#
+# The record is ~/.local/state/agent-team/nightly-suite/<night>.json, the night being the machine's
+# local date when the run starts, with the run's output in <night>.log beside it. A run replaces an
+# earlier one of the same night, and removes the records and logs older than 14 nights. Its fields:
+#   schema        "nightly-suite/1"
+#   night         YYYY-MM-DD
+#   head          the commit's full sha
+#   started_at    a UTC time
+#   ended_at      a UTC time, null until the run ends
+#   outcome       null until the run ends, then one of those below
+#   reason        why, in a line; null until the run ends, and for passed
+#   failed_files  the files the suite named as failed, as tests/<file>.bats
+#   log           the log's path
+#   filed         false: the run files nothing to the queue
+# The outcomes:
+#   passed     the suite exited 0
+#   failed     it exited with another status than 0 or 75
+#   not-run    it exited 75, no room came for it, or the clone or the build failed
+#   timed-out  the run passed its limit
+#   stopped    this machine lost the lease or was fenced, heartbeat-enabled was removed (a hand-off
+#              removes it), `team-heavy stop` ended it, or the run got TERM, INT or HUP
+#
+# Limits: 60 minutes' wait for room; 5 hours from its start, that wait included; every 30 seconds
+# it looks whether the team is still on this machine. To stop the suite it sends TERM to
+# team-heavy, which ends the suite, and KILL 60 seconds later. After any end it kills what is left
+# of the suite's process group, and after a stop also every process that was under team-heavy; a
+# process that took a group of its own and whose parent had already exited is not found.
+#
+# Seams, for tests: TEAM_NIGHTLY_SUITE_NOW, a UTC time, stands for now in the record and the night
+# (the limit counts real time); TEAM_NIGHTLY_SUITE_LIMIT_SECONDS and
+# TEAM_NIGHTLY_SUITE_WATCH_SECONDS stand for the 5 hours and the 30 seconds.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+USAGE="usage: nightly-suite run [--detach] | nightly-suite status [--json]"
+STATE=$HOME/.local/state/agent-team
+NIGHTS=$STATE/nightly-suite
+LOCK=$NIGHTS/lock
+WAIT_MINUTES=60
+LIMIT_SECONDS=${TEAM_NIGHTLY_SUITE_LIMIT_SECONDS:-18000}
+WATCH_SECONDS=${TEAM_NIGHTLY_SUITE_WATCH_SECONDS:-30}
+KILL_SECONDS=60
+KEEP_NIGHTS=14
+
+# What team-heavy runs, in a process group of its own: note the group, build the clone's binaries
+# with the clone's own teamd_path, and become the suite. $1 is the scratch directory, $2 the log.
+# shellcheck disable=SC2016 # expanded by the bash that team-heavy runs
+SUITE='exec >>"$2" 2>&1
+ps -o pgid= -p $$ >"$1/group"
+cd "$1/c" || exit 75
+export TMPDIR=$1
+unset TEAM_TEAMD TEAM_CLI
+. bin/lib/teamd.sh
+if ! teamd_path >/dev/null 2>"$1/build.err"; then
+  cat "$1/build.err"
+  exit 75
+fi
+rm -f "$1/build.err"
+exec tests/run bats'
+
+now() {
+  date -u -d "${TEAM_NIGHTLY_SUITE_NOW:-now}" +%FT%TZ
+}
+
+tonight() {
+  date -d "$(now)" +%F
+}
+
+lock_held() {
+  [[ -e $LOCK ]] && ! flock -n "$LOCK" true
+}
+
+refuse_second() {
+  echo "nightly-suite: another run holds $LOCK" >&2
+  exit 75
+}
+
+# Write the run's record, replaced whole: write_record [<outcome> <reason> <failed files, a line each>]
+write_record() {
+  local tmp
+  tmp=$(team_mktemp "$NIGHTS/.record.XXXXXX")
+  jq -n --arg night "$night" --arg head "$head" --arg started "$started" --arg log "$log" \
+    --arg ended "${1:+$(now)}" --arg outcome "${1:-}" --arg reason "${2:-}" --arg failed "${3:-}" '
+    def or_null: if . == "" then null else . end;
+    {schema: "nightly-suite/1", night: $night, head: $head, started_at: $started,
+     ended_at: ($ended | or_null), outcome: ($outcome | or_null), reason: ($reason | or_null),
+     failed_files: ($failed | split("\n") | map(select(. != ""))), log: $log, filed: false}' >"$tmp"
+  mv "$tmp" "$NIGHTS/$night.json"
+}
+
+remove_old_nights() {
+  local oldest file name
+  oldest=$(date -d "$night 12:00 $KEEP_NIGHTS days ago" +%F)
+  for file in "$NIGHTS"/????-??-??.json "$NIGHTS"/????-??-??.log; do
+    name=${file##*/}
+    if [[ ${name%.*} < $oldest ]]; then rm -f "$file"; fi
+  done
+}
+
+# Why the run must stop, the team having left this machine; fails while it has not.
+team_left() {
+  local why
+  if why=$(lease_refusal "stops its nightly suite"); then
+    printf '%s\n' "$why"
+  elif [[ ! -e $STATE/heartbeat-enabled ]]; then
+    echo "heartbeat-enabled is gone, as after a hand-off"
+  else
+    return 1
+  fi
+}
+
+# The ids of every process under <pid>, by parent id.
+descendants() {
+  ps -A -o pid= -o ppid= | awk -v root="$1" '
+    { parent[$1] = $2 }
+    END {
+      for (id in parent) {
+        for (up = parent[id]; up != root && (up in parent) && up > 1; up = parent[up]) {}
+        if (up == root) print id
+      }
+    }'
+}
+
+# Stop team-heavy, which ends the suite, and kill whatever was under it and is still there.
+stop_heavy() {
+  local i under
+  under=$(descendants "$heavy")
+  kill -TERM "$heavy" 2>/dev/null || true
+  for ((i = 0; i < KILL_SECONDS * 10; i++)); do
+    kill -0 "$heavy" 2>/dev/null || break
+    sleep 0.1
+  done
+  # shellcheck disable=SC2086 # one id a word
+  kill -KILL "$heavy" $under 2>/dev/null || true
+}
+
+# End what the run started and remove its scratch directory, read-only files included.
+clean_up() {
+  local group=
+  if [[ -n $heavy ]] && kill -0 "$heavy" 2>/dev/null; then stop_heavy; fi
+  [[ -n $scratch ]] || return 0
+  if [[ -s $scratch/group ]]; then
+    read -r group <"$scratch/group"
+    kill -KILL -- "-$group" 2>/dev/null || true
+  fi
+  chmod -R u+rwX "$scratch" 2>/dev/null || true
+  rm -rf "$scratch"
+  scratch=
+}
+
+# Record the end, say it, and exit: end_night <outcome> [<reason>] [<failed files>]
+end_night() {
+  clean_up
+  write_record "$1" "${2:-}" "${3:-}"
+  echo "nightly-suite: $night: $1${2:+: $2}"
+  case $1 in
+  passed) exit 0 ;;
+  not-run) exit 75 ;;
+  *) exit 1 ;;
+  esac
+}
+
+run_night() {
+  local checkout deadline look last outcome='' reason='' asked=0 rc=0
+  deadline=$((EPOCHSECONDS + LIMIT_SECONDS))
+  night=$(tonight)
+  started=$(now)
+  log=$NIGHTS/$night.log
+  checkout=$(cd "$TEAM_LIB/../.." && pwd)
+  head=$(git -C "$checkout" rev-parse HEAD) || die "$checkout is no git checkout"
+  : >"$log"
+  remove_old_nights
+  write_record
+  trap 'asked=1' TERM INT HUP
+  team_exit_trap clean_up
+  scratch=$(team_mktemp -d /tmp/n.XXXX) || end_night not-run "cannot make a scratch directory under /tmp"
+
+  {
+    git clone -q --shared --no-checkout "$checkout" "$scratch/c" &&
+      git -C "$scratch/c" remote remove origin &&
+      git -C "$scratch/c" checkout -q --detach "$head"
+  } 2>"$scratch/clone.err" ||
+    end_night not-run "cannot check out ${head:0:7}: $(grep -m1 . "$scratch/clone.err")"
+
+  # Job control gives team-heavy a group of its own and leaves INT as it is for the suite's tests,
+  # which a plain background job would start ignoring it.
+  set -m
+  TEAM_HOME=$TEAM_HOME "$TEAM_LIB/../team-heavy" run --wait "$WAIT_MINUTES" --label "the nightly suite" \
+    --kind nightly-suite -- bash -c "$SUITE" nightly-suite "$scratch" "$log" \
+    </dev/null >"$scratch/heavy.out" 2>&1 &
+  heavy=$!
+  set +m
+
+  look=$((EPOCHSECONDS + WATCH_SECONDS))
+  while kill -0 "$heavy" 2>/dev/null; do
+    if ((asked)); then
+      outcome=stopped reason="the run was told to stop by a signal"
+    elif ((EPOCHSECONDS >= deadline)); then
+      outcome=timed-out reason="it ran past its limit of $LIMIT_SECONDS seconds"
+    elif ((EPOCHSECONDS >= look)); then
+      look=$((EPOCHSECONDS + WATCH_SECONDS))
+      if reason=$(team_left); then outcome=stopped; fi
+    fi
+    if [[ -n $outcome ]]; then
+      stop_heavy
+      break
+    fi
+    sleep 1
+  done
+  wait "$heavy" || rc=$?
+  # The suite's last line, taken before team-heavy's own lines join it in the log.
+  last=$(tail -n 1 "$log")
+  cat "$scratch/heavy.out" >>"$log"
+
+  [[ -z $outcome ]] || end_night "$outcome" "$reason"
+  ! grep -q 'the run was stopped' "$scratch/heavy.out" || end_night stopped "team-heavy stop ended it"
+  case $rc in
+  0) end_night passed ;;
+  75)
+    # The build's last line, else team-heavy's when it started nothing, else the suite's.
+    if [[ -s $scratch/build.err ]]; then
+      reason=$(tail -n 1 "$scratch/build.err")
+    elif [[ ! -e $scratch/group ]]; then
+      reason=$(tail -n 1 "$scratch/heavy.out")
+    else
+      reason=$last
+    fi
+    end_night not-run "$reason"
+    ;;
+  *)
+    end_night failed "tests/run bats exited $rc" \
+      "$(sed -nE 's|^not ok (tests/[^ ]+\.bats) \([0-9]+s\).*|\1|p' "$log")"
+    ;;
+  esac
+}
+
+run() {
+  local detach=0
+  case ${1:-} in
+  '') ;;
+  --detach) detach=1 ;;
+  *) usage_error "$USAGE" ;;
+  esac
+  [[ $(team_os) == macos ]] || die "the nightly suite runs on macOS only"
+  lease_gate "the nightly suite"
+  mkdir -p "$NIGHTS"
+  if ((detach)); then
+    ! lock_held || refuse_second
+    log=$NIGHTS/$(tonight).log
+    TEAM_HOME=$TEAM_HOME detached "$log" "$TEAM_LIB/nightly-suite" run || die "cannot start the run"
+    echo "nightly-suite: the run started; its output goes to $log"
+    return 0
+  fi
+  exec {lock}>>"$LOCK"
+  flock -n "$lock" || refuse_second
+  # The run's children never get the lock: it is held for as long as this process lives.
+  run_night {lock}>&-
+}
+
+status() {
+  local json=0 file record='' state
+  case ${1:-} in
+  '') ;;
+  --json) json=1 ;;
+  *) usage_error "$USAGE" ;;
+  esac
+  for file in "$NIGHTS"/????-??-??.json; do
+    [[ ! -e $file ]] || record=$file
+  done
+  if [[ -z $record ]]; then
+    if ((json)); then echo null; else echo "no night is recorded"; fi
+  elif ((json)); then
+    cat "$record"
+  else
+    state="no end recorded, and no run holds the lock"
+    ! lock_held || state=running
+    jq -r --arg state "$state" '
+      "\(.night): " + (if .outcome == null then $state
+        elif .reason == null then .outcome else "\(.outcome): \(.reason)" end),
+      "commit \(.head[0:7]), started \(.started_at)" +
+        (if .ended_at == null then "" else ", ended \(.ended_at)" end),
+      (.failed_files[] | "failed: \(.)"),
+      "log: \(.log)"' "$record"
+  fi
+}
+
+# The run's own, for clean_up on any exit.
+heavy='' scratch=''
+case ${1:-} in
+run)
+  shift
+  (($# <= 1)) || usage_error "$USAGE"
+  run "$@"
+  ;;
+status)
+  shift
+  (($# <= 1)) || usage_error "$USAGE"
+  status "$@"
+  ;;
+*) usage_error "$USAGE" ;;
+esac
