@@ -735,24 +735,43 @@ worker_login_off() {
   rm -f "$CODE_CHECKOUT/bin/lib/worker-login"
 }
 
-# The team home's helpers for the records repository's URL, the owner login's for <gh>, and its
-# credential.useHttpPath, as team-bootstrap's machine stage sets them: team_home_login <gh>
+# The fixture records login, put together here so that no file holds one written out: records_token
+records_token() {
+  printf 'github%s_fixture%s\n' _pat 0Records
+}
+
+# The records login's file in the sandbox's HOME, holding records_token alone, mode 600:
+# records_login_on
+records_login_on() {
+  local file=$HOME/.config/agent-team/records-token
+  mkdir -p "${file%/*}"
+  records_token >"$file"
+  chmod 600 "$file"
+}
+
+# The team home's git on the records login, as team-bootstrap's machine stage sets it: the login's
+# file (records_login_on), the helpers for the records repository's URL and credential.useHttpPath:
+# team_home_login
 team_home_login() {
   local key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper value
+  records_login_on
   git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
   while IFS= read -r value; do
     git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
-  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
+  done < <(bash -c 'source "$1/bin/lib/team.sh"; records_git_helpers' bash "$REPO_ROOT")
   git -C "${TEAM_HOME:?}" config --local credential.useHttpPath true
 }
 
 # records_over_https: the team home's origin as a clone names the records repository, its helpers
-# the owner login's (team_home_login), git's global github.com helper another login's, and the
-# session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
-# is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
-# and -c options which password it has for that URL, has logged "<subcommand> <password>" to
-# $STUB_CALLS/records-logins, which records_logins prints once each, sorted. The git stub is one
-# shared file, as fails_on_call's is, reading this test's values from $STUB_FIXTURES/git.records-*.
+# the records login's (team_home_login), git's global github.com helper another login's, a gh that
+# answers the owner login to whoever asks it, and the session on the worker login's directory. Each
+# later clone, ls-remote, fetch or push of that repository logs "<subcommand> <login> <branches>" to
+# $STUB_CALLS/records-logins, which records_logins prints once each, sorted: <login> is the one git
+# has for that URL, asked with the call's own -C, --git-dir and -c options (records-login,
+# owner-login, session-login, or none), and <branches> those of dev, lease and wip the call names,
+# joined by commas, or -. It is then answered by the origin the team home had, or, with no login,
+# fails as git does there, with what its helper and git say. The git stub is one shared file, as
+# fails_on_call's is, reading this test's values from $STUB_FIXTURES/git.records-*.
 records_over_https() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
   origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
@@ -763,7 +782,7 @@ records_over_https() {
 if [[ -z ${GH_CONFIG_DIR+set} ]]; then password=owner-login; else password=session-login; fi
 printf 'username=fixture\npassword=%s\n' "$password"
 EOF
-  team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
+  team_home_login
   git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
   export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
   printf '%s\n' "$url" >"$STUB_FIXTURES/git.records-url"
@@ -787,8 +806,25 @@ done
 case ${!i:-} in
   clone | ls-remote | fetch | push)
     if [[ " $* " == *" $url "* || (" $* " == *" -C $home "* && " $* " == *" origin "*) ]]; then
-      password=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill | sed -n 's/^password=//p')
-      echo "${!i} $password" >>"$STUB_CALLS/records-logins"
+      branches=''
+      for branch in dev lease wip; do
+        for word in "${@:i+1}"; do
+          [[ $word =~ (^|[:/+=])$branch($|[:/]) ]] || continue
+          branches+=${branches:+,}$branch
+          break
+        done
+      done
+      said=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill 2>&1)
+      case $said in
+        *password=github_pat_*) login=records-login ;;
+        *password=*) login=${said##*password=} ;;
+        *) login=none ;;
+      esac
+      echo "${!i} $login ${branches:--}" >>"$STUB_CALLS/records-logins"
+      if [[ $login == none ]]; then
+        printf '%s\n' "$said" >&2
+        exit 128
+      fi
     fi
     exec "$real" -c "url.$origin.insteadOf=$url" "$@"
     ;;

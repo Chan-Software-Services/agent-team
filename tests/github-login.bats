@@ -3,7 +3,8 @@
 # has it: the worker login's constant, read from a copy of bin/ (worker_login_on, worker_login_off),
 # the login's file judged by its type, size and mode alone, the environment a session on it gets,
 # and gh run on the worker login and on the owner login, shown by a stub gh that logs the three
-# login variables beside each call.
+# login variables beside each call; and the records login: its file judged the same way, and what
+# its credential helper, run under sh as git runs it, answers for each state of that file.
 
 load helpers/common
 
@@ -30,6 +31,20 @@ library() {
 
 worker_dir() {
   printf '%s\n' "$HOME/.config/agent-team/gh-worker"
+}
+
+# The records login's helper asked as git asks one, <operation> after its words under sh, with a
+# request for the records repository on stdin and <sh's words> before it: records_helper <operation> [<sh's words>...]
+records_helper() {
+  local operation=$1 values=()
+  shift
+  library records_git_helpers
+  mapfile -t values <<<"$output"
+  assert_equal "${#values[@]}" 2
+  assert_equal "${values[0]}" ""
+  assert_equal "${values[1]:0:1}" !
+  run --separate-stderr "$@" "$(command -v sh)" -c "${values[1]#!} $operation" \
+    <<<$'protocol=https\nhost=github.com\npath=Chan-Software-Services/agent-team-records.git\n'
 }
 
 @test "with no bin/lib/worker-login the worker login is off: no login, no environment, gh as the caller has it" {
@@ -127,6 +142,91 @@ worker_dir() {
   worker_login_off
   library worker_login_problem
   assert_equal "$status" 1
+}
+
+@test "the records login's file is judged in order: missing, not a file, empty, off mode 600, in the worker login's words" {
+  worker_login_off
+  local file=$HOME/.config/agent-team/records-token shown=\~/.config/agent-team/records-token
+  library records_login_file
+  assert_equal "$output" "$file"
+  library records_login_problem
+  assert_equal "$status" 0
+  assert_equal "$output" "$shown is missing"
+  mkdir -p "${file%/*}"
+  # A pipe is no file, and the judging opens none: reading it would never end.
+  mkfifo "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is not a file"
+  rm -f "$file"
+  mkdir "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is not a file"
+  rmdir "$file"
+  ln -s "$HOME/nowhere" "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is not a file"
+  rm -f "$file"
+  install -m 600 /dev/null "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is empty"
+  echo fixture >"$file"
+  chmod 640 "$file"
+  library records_login_problem
+  assert_equal "$output" "$shown is mode 640, not 600"
+  chmod 600 "$file"
+  library records_login_problem
+  assert_equal "$status" 1
+  assert_equal "$output" ""
+  assert_equal "$stderr" ""
+}
+
+@test "the records login's helper gives the token for get alone, and store and erase leave its file as it is" {
+  local file=$HOME/.config/agent-team/records-token operation
+  worker_login_off
+  records_login_on
+  records_helper get
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' username=x-access-token "password=$(records_token)")"
+  assert_equal "$stderr" ""
+  for operation in store erase; do
+    records_helper "$operation"
+    [[ $status == 0 && -z $output && -z $stderr ]] ||
+      { printf '%s: exit %s, stdout %s, stderr %s\n' "$operation" "$status" "$output" "$stderr" >&2; return 1; }
+  done
+  assert_equal "$(cat "$file")" "$(records_token)"
+  assert_equal "$(stat -c %a "$file")" 600
+}
+
+@test "the records login's helper gives nothing and names the file when it is missing, empty or holds anything but one fine-grained token" {
+  local file=$HOME/.config/agent-team/records-token token case
+  token=$(records_token)
+  worker_login_off
+  records_login_on
+  # Missing, empty, no more than a fine-grained token's start, other kinds of login, then the
+  # token with a carriage return, on two lines, and with a blank before it.
+  for case in missing '' "${token%%fixture*}" "gh""o_fixture" "gh""p_fixture" fixture \
+    "$token"$'\r' "$token"$'\n'"$token" "$token"$'\n'more " $token"; do
+    if [[ $case == missing ]]; then rm "$file"; else printf '%s\n' "$case" >"$file"; fi
+    records_helper get
+    # shellcheck disable=SC2088 # ~ is part of the line as the helper prints it
+    [[ -z $output && $stderr == "records login: ~/.config/agent-team/records-token holds no fine-grained token" ]] ||
+      { printf 'case %q: stdout %s, stderr %s\n' "$case" "$output" "$stderr" >&2; return 1; }
+  done
+}
+
+@test "the records login's helper runs one program, cat on the file's name, so the token is in no process's arguments" {
+  local bin=$BATS_TEST_TMPDIR/only-cat cat
+  worker_login_off
+  records_login_on
+  cat=$(command -v cat)
+  mkdir "$bin"
+  printf '#!%s\nprintf "%%s\\n" "$@" >>%q\nexec %q "$@"\n' "$BASH" "$BATS_TEST_TMPDIR/cat.args" "$cat" >"$bin/cat"
+  chmod +x "$bin/cat"
+  # With no other program on PATH, any the helper ran would leave its answer wrong.
+  records_helper get env PATH="$bin"
+  assert_equal "$output" "$(printf '%s\n' username=x-access-token "password=$(records_token)")"
+  assert_equal "$stderr" ""
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/cat.args")" "$HOME/.config/agent-team/records-token"
 }
 
 @test "a session on the worker login gets its gh directory and both token variables empty" {

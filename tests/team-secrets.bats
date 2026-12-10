@@ -183,7 +183,8 @@ PASS write-only"
 FAIL discord-access-json: missing
 FAIL conventioner-env: missing
 FAIL conventioner-front-end-env: missing
-FAIL conventioner-back-end-env: missing"
+FAIL conventioner-back-end-env: missing
+FAIL records-token: missing"
 }
 
 @test "check refuses a missing or malformed manifest, naming each problem" {

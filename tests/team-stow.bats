@@ -573,9 +573,12 @@ pushed_branches() {
   run_bin -0 --separate-stderr team-stow T1
   assert_equal "$stderr" ""
   # Each call to the team home's origin, the checkpoint's and the wip refs' reads among them, is
-  # answered the owner login.
-  assert_equal "$(records_logins)" "ls-remote owner-login
-push owner-login"
+  # on the records login.
+  assert_equal "$(records_logins)" "ls-remote records-login lease
+ls-remote records-login wip
+push records-login dev
+push records-login lease
+push records-login wip"
   assert_contains "$output" "sessions: T1: stopped and removed T1-builder (a1a1a1a1)
 sessions: T1: stopped and removed T1-builder-02 (02bbbbbb)
 sessions: T1: stopped and removed T1-builder-03 (03bbbbbb)"

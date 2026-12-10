@@ -24,18 +24,20 @@
 #              warns, narrows the team home's fetch to dev and lease (git remote set-branches
 #              origin dev lease) and deletes origin's other remote-tracking branches it keeps
 #              (git branch -r -d), local config and refs only, so its wip/* and salvage/* are
-#              never downloaded; then, while the team home login line warns or fails, removes the
-#              team home's own credential.https://github.com.helper, gives its own helper key for
-#              the records repository's URL (credential.<that URL>.helper) exactly two values, an
-#              empty one and the gh that command -v gh finds as git-credential with GH_CONFIG_DIR,
-#              GH_TOKEN and GITHUB_TOKEN unset, and sets its credential.useHttpPath to true, so its
-#              git reaches the records on the owner login from a session on the worker login; then
-#              runs git remote set-url to the records repository's URL on the first fetch URL or the
-#              first push URL of the team home's origin that the line finds spelled another way (a
-#              push URL set apart from the fetch URL and spelled the same wrong way takes two runs,
-#              the first setting the fetch URL and the second the push URL); an origin that holds
-#              several URLs, which git remote set-url refuses to overwrite, and one rewritten by a
-#              url.<base>.insteadOf entry in git's config are not set that way: the first is said
+#              never downloaded; then, while the team home login line fails over its config,
+#              removes the team home's own credential.https://github.com.helper, gives its own
+#              helper key for the records repository's URL (credential.<that URL>.helper) exactly two
+#              values, an empty one and the records login's (records_git_helpers,
+#              bin/lib/github-login.sh), and sets its credential.useHttpPath to true, so its git
+#              reaches the records on a login of its own from any session; while that login's file,
+#              ~/.config/agent-team/records-token, is not usable, it leaves those keys as they are
+#              and says why, with the fix; then runs git remote set-url to the records repository's
+#              URL on the first fetch URL or the first push URL of the team home's origin that the
+#              line finds spelled another way (a push URL set apart from the fetch URL and spelled
+#              the same wrong way takes two runs, the first setting the fetch URL and the second the
+#              push URL); an origin that holds several URLs, which git remote set-url refuses to
+#              overwrite, and one rewritten by a url.<base>.insteadOf entry in git's config are not
+#              set that way: the first is said
 #              last as Daniel's step, which stops the run, with the git config command that sets
 #              the one URL or removes the rewrite (a line saying to remove the entry, for a
 #              rewrite in no file); then, while the team home line passes, fetches the team home (git fetch
@@ -333,25 +335,27 @@ stage_home_fetch() {
   fi
 }
 
-# The team home's own credential helpers, while the doctor's team home login line warns or fails:
-# for the records repository's URL (team_home_helper_key) exactly the two values owner_git_helpers
-# prints for the gh that command -v gh finds, with credential.useHttpPath, and none of the team
-# home's own for github.com as a whole, so its git reaches the records on the owner login from any
-# session, the worker login on or off; then git remote set-url to that URL on each of the first
-# fetch and first push URL of origin that team_home_other_urls prints with no fix of its own. One
-# with a fix, an origin key that holds several values or a rewrite by git's config, is Daniel's
-# step, said last so the helpers are set first. Nothing is said when the line passes, or when the
-# doctor left it out, the team home line failing.
+# The team home's own credential helpers, while the doctor's team home login line fails: for the
+# records repository's URL (team_home_helper_key) exactly the two values records_git_helpers
+# prints, with credential.useHttpPath, and none of the team home's own for github.com as a whole,
+# so its git reaches the records on the records login from any session; with that login's file not
+# usable, none of them is changed and the reason is said. Then git remote set-url to that URL on
+# each of the first fetch and first push URL of origin that team_home_other_urls prints with no fix
+# of its own. One with a fix, an origin key that holds several values or a rewrite by git's config,
+# is Daniel's step, said last so the helpers are set first. Nothing is said when the line passes,
+# or when the doctor left it out, the team home line failing.
 stage_home_login() {
-  [[ -n $(lines '^team home login$' 'WARN FAIL') ]] || return 0
-  local gh key host=credential.https://github.com.helper home_q value command records other words why fix
+  [[ -n $(lines '^team home login$') ]] || return 0
+  local key host=credential.https://github.com.helper home_q value command problem records other words why fix
   local others=() steps=()
   home_q=$(printf %q "$TEAM_HOME")
   records=$(team_home_url)
   command=$(team_home_other_urls)
   [[ -z $command ]] || mapfile -t others <<<"$command"
-  if ! gh=$(command -v gh); then
-    say "gh is not installed, so the team home's git cannot ask it for github.com yet: team-bootstrap again once the packages stage installs it"
+  if team_home_login_set; then
+    :
+  elif problem=$(records_login_problem); then
+    say "the team home's git login is left as it is: $problem; $RECORDS_LOGIN_RESTORE"
   else
     key=$(team_home_helper_key)
     # unset-all exits 5 when there is no value to unset.
@@ -359,7 +363,7 @@ stage_home_login() {
     command+=" && { git -C $home_q config --local --unset-all $key || [ \$? = 5 ]; }"
     while IFS= read -r value; do
       command+=" && git -C $home_q config --local --add $key ${value@Q}"
-    done < <(owner_git_helpers "$gh")
+    done < <(records_git_helpers)
     command+=" && git -C $home_q config --local credential.useHttpPath true"
     act "$command"
   fi
@@ -791,6 +795,11 @@ stage_check() {
   if IFS=$'\t' read -r _ _ reason fix < <(lines '^worker login$') && [[ $fix == "$WORKER_LOGIN_RESTORE" ]]; then
     covered+=("worker login")
     if passes '^secret worker-github-login$'; then secrets+="${secrets:+; }worker-github-login: $reason"; fi
+  fi
+  # So is a records login whose file is not usable here.
+  if IFS=$'\t' read -r _ _ reason fix < <(lines '^team home login$') && [[ $fix == "$RECORDS_LOGIN_RESTORE" ]]; then
+    covered+=("team home login")
+    if passes '^secret records-token$'; then secrets+="${secrets:+; }records-token: $reason"; fi
   fi
   [[ -z $secrets ]] ||
     steps+=("secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $(tilde "$bin/team-secrets") restore ($secrets)")

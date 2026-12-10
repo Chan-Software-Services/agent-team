@@ -187,7 +187,8 @@ EOF
 FAIL secret discord-access-json: empty; fix: Daniel runs team-secrets restore in their own terminal
 FAIL secret conventioner-env: mode 644; fix: Daniel runs team-secrets restore in their own terminal
 PASS secret conventioner-front-end-env: in place
-FAIL secret conventioner-back-end-env: not a file; fix: move aside what is at its target in machine/secrets.json, then Daniel runs team-secrets restore in their own terminal"
+FAIL secret conventioner-back-end-env: not a file; fix: move aside what is at its target in machine/secrets.json, then Daniel runs team-secrets restore in their own terminal
+PASS secret records-token: in place"
   # Nothing else fails but the discord access line, which reads the emptied access.json, and the
   # interview and assistant channel lines, which need the missing bot token.
   assert_equal "$(unpassed | grep -v '^FAIL secret ' || true)" \
