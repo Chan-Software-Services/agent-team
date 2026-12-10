@@ -1326,9 +1326,10 @@ lock_holds_none_before() { # <package> <version>
   lock_holds_none_before cross-spawn 7.1.1
 }
 
-# servers/ takes ws 8.23.0 or later (GHSA-37g9-w4hg-h9qr), which every package that asks for it allows.
-@test "servers/package-lock.json holds no ws before 8.23.0" {
-  lock_holds_none_before ws 8.23.0
+# servers/ takes ws 8.23.2 or later (GHSA-37g9-w4hg-h9qr, GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr),
+# which every package that asks for it allows.
+@test "servers/package-lock.json holds no ws before 8.23.2" {
+  lock_holds_none_before ws 8.23.2
 }
 
 # chrome-devtools-axi runs one bridge and browser per session name, and a session's Bash calls keep
