@@ -148,11 +148,11 @@
 # holder.
 # --check checks a ledger (default: the team home's) by teamd ledger check-contract: every line is
 # JSON with ts, task and event, and lines from strict_from on meet their kind's fields, a Discord
-# id written as a whole number (as team-log wrote one before the contract typed it), and a
-# field the contract types as whole numbers holding them as strings (as team-log stored sent_back
-# and before before), passing too; and the hash chain holds: each line with v carries in prev the hash of what comes before it,
-# and no line after the first with v lacks one, which would be a line written outside the Rust
-# append. Exit 1 lists each bad line, then the count, on stderr.
+# id written as a whole number (as team-log wrote one before the contract typed it), and, on a line
+# with no v, a list the contract types as whole numbers holding them as strings (as team-log once
+# stored sent_back and before), passing too; and the hash chain holds: each line with v carries in
+# prev the hash of what comes before it, and no line after the first with v lacks one, which would
+# be a line written outside the Rust append. Exit 1 lists each bad line, then the count, on stderr.
 # --check-lifecycle replays a ledger (default: the team home's) against the lifecycle table
 # (bin/lib/lifecycle.json) by teamd ledger check-lifecycle, in one pass: each task's events
 # in ledger order, each checked against the state the ones before it reach, and prints one line

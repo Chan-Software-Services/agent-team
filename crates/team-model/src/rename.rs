@@ -123,6 +123,11 @@ pub const REFERENCES: &[Reference] = &[
         on: On::Kinds(&["closed"]),
         shape: Shape::List,
     },
+    Reference {
+        field: "messages",
+        on: On::Every,
+        shape: Shape::List,
+    },
 ];
 
 pub const GENERATED: &str = "by team-model's rename table (crates/team-model); edit the table, then run teamd generate upcast-jq > bin/lib/upcast.jq";
