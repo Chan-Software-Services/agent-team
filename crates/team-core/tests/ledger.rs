@@ -15,6 +15,7 @@ use team_model::chain::{self, sha256_hex};
 use team_model::error::{Class, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
+use team_model::upcast::upcast;
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use tempfile::TempDir;
@@ -494,6 +495,128 @@ fn an_event_the_contract_refuses_is_refused_before_the_lock() {
             .iter()
             .any(|operation| matches!(operation, Operation::LockExclusive { .. }))
     );
+}
+
+fn assert_the_gate_refuses(writer: &str, input: &Value, problem: &str) {
+    let home = Home::new();
+    let words = (
+        Class::Refused,
+        format!("refusing a ledger event: {problem}"),
+    );
+    let input = input.to_string();
+    assert_eq!(refusal(home.append(writer, &input)), words, "{input}");
+    assert_eq!(refusal(check(writer, &input)), words, "{input}");
+    assert!(!home.ledger().exists());
+}
+
+fn merged_with(field: &str, value: &str) -> Value {
+    let mut event = json!({
+        "ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "merged",
+        "pr": 7, "merge": "abc", "head": "def", "by": "Daniel",
+    });
+    event[field] = serde_json::from_str(value).expect("the value is JSON");
+    event
+}
+
+#[test]
+fn a_ts_ending_in_a_newline_is_refused() {
+    assert_the_gate_refuses(
+        "team-merge",
+        &json!({"ts": "2026-12-01T00:00:00Z\n", "task": "T2", "event": "queued", "url": "u", "head": "h"}),
+        "ts must be a UTC time like 2026-10-22T01:00:00Z",
+    );
+}
+
+#[test]
+fn a_task_ending_in_a_newline_is_refused() {
+    assert_the_gate_refuses(
+        "team-merge",
+        &json!({"ts": "2026-12-01T00:00:00Z", "task": "T2\n", "event": "queued", "url": "u", "head": "h"}),
+        "task must look like T<n>",
+    );
+}
+
+#[test]
+fn a_run_id_ending_in_a_newline_is_refused() {
+    assert_the_gate_refuses(
+        "team-log",
+        &json!({"ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "ci-rerun", "url": "u",
+                "head": "h", "check": "c", "run": "12\n", "job": "34"}),
+        "run must be a whole number written in digits, got a string that is not one",
+    );
+}
+
+#[test]
+fn a_whole_number_the_reader_cannot_hold_as_one_is_refused() {
+    for number in ["1e3", "2.0", "18446744073709551616"] {
+        let event = merged_with("phases_left", &format!("[{number}]"));
+        let shown = event["phases_left"][0].to_string();
+        assert_the_gate_refuses(
+            "team-merge",
+            &event,
+            &format!("phases_left must be a list of whole numbers, got {shown}"),
+        );
+    }
+}
+
+#[test]
+fn an_empty_string_in_an_optional_reference_is_refused() {
+    assert_the_gate_refuses(
+        "team-merge",
+        &merged_with("message", r#""""#),
+        "message must be a door's reference, {\"door\": <its door>, \"id\": <its id>}, got a string",
+    );
+}
+
+#[test]
+fn an_item_that_is_no_item_id_is_refused_with_the_readers_words() {
+    let event = json!({"ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "item-opened",
+        "item": "bogus", "kind": "request", "owes": "daniel", "waits": "team", "text": "t"});
+    assert!(reader_problem(&event).starts_with("a item-opened: 'bogus' is not an item id"));
+    assert_the_gate_refuses(
+        "teamd",
+        &event,
+        &format!("teamd could not read it back: {}", reader_problem(&event)),
+    );
+}
+
+#[test]
+fn messages_that_hold_no_reference_are_refused_with_the_readers_words() {
+    let event = json!({"ts": "2026-12-01T00:00:00Z", "task": "T2", "event": "item-surfaced",
+        "item": "request/T2/a0f3c9", "place": "coordinator", "messages": ["no reference"]});
+    assert!(reader_problem(&event).starts_with("a item-surfaced: "));
+    assert_the_gate_refuses(
+        "teamd",
+        &event,
+        &format!("teamd could not read it back: {}", reader_problem(&event)),
+    );
+}
+
+#[test]
+fn a_bare_message_id_in_messages_is_stored_as_a_door_reference() {
+    let home = Home::new();
+    home.append(
+        "teamd",
+        r#"{"ts":"2026-12-01T00:00:00Z","task":"T2","event":"item-surfaced","item":"request/T2/a0f3c9","place":"coordinator","messages":["1234567890123456",{"door":"discord","id":"22"}]}"#,
+    )
+    .expect("the event is appended");
+    let line: Value = serde_json::from_str(home.text().trim_end()).expect("a line of JSON");
+    assert_eq!(
+        line["messages"],
+        json!([{"door": "discord", "id": "1234567890123456"}, {"door": "discord", "id": "22"}])
+    );
+}
+
+fn reader_problem(event: &Value) -> String {
+    let mut stored = event.clone();
+    stored["v"] = json!(2);
+    match upcast(1, &stored)
+        .expect_err("the reader cannot read it")
+        .reason
+    {
+        Reason::UnreadableLine { problem, .. } => problem,
+        other => panic!("not a line the reader cannot read: {other:?}"),
+    }
 }
 
 #[test]
