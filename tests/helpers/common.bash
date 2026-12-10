@@ -713,6 +713,7 @@ remove_checkout_at_teardown() {
   local own
   own=$(declare -f teardown)
   eval "${own/#teardown/teardown_before_removal}"
+  # shellcheck disable=SC2329 # bats calls it when the test ends
   teardown() {
     local status=0
     teardown_before_removal || status=$?
