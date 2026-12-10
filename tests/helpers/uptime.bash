@@ -21,7 +21,8 @@
 #                          or as an unreachable host when it says unreachable, and runs the
 #                          machine's own curl for the rest with its --max-time and
 #                          --connect-timeout cut to 1 s, its argv still logged as every stub's
-#                          (stub_calls curl)
+#                          (stub_calls curl); while $STUB_FIXTURES/curl-held exists a check's
+#                          fetch waits, 10 s at most
 # uptime_known_good <status | unreachable>
 #                          what the stub curl's https://github.com/ answers from the next fetch on
 # uptime_posts             the text of each post teamd made in #coordinator, in order (a post of
@@ -88,6 +89,10 @@ uptime_curl() {
     echo '  printf %s "$known"'
     echo '  exit 0'
     echo 'fi'
+    echo 'for _ in $(seq 1 200); do'
+    echo '  [[ -e $STUB_FIXTURES/curl-held ]] || break'
+    echo '  sleep 0.05'
+    echo 'done'
     echo 'cut=() before='
     echo 'for arg in "$@"; do'
     echo '  [[ $before != --max-time && $before != --connect-timeout ]] || arg=1'

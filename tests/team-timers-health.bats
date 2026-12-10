@@ -1244,29 +1244,6 @@ log_event() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# Date every event of the ledger <minutes> ago, as if it had always been so: the lease's anchor
-# (on origin's lease branch and in probe.json) moves to the rewritten ledger, so teamd still
-# appends to it.
-date_ledger() {
-  local file=$TEAM_HOME/ledger.jsonl anchor origin blob tree commit
-  [[ -s $file ]] || return 0
-  jq -c --argjson m "$1" '.ts = (now - $m * 60 | floor | todate)' "$file" >"$file.new"
-  mv "$file.new" "$file"
-  anchor=$(jq -cn --argjson lines "$(grep -c '' "$file")" --arg head "$(tail -n 1 "$file" | tr -d '\n' | sha256sum | cut -d ' ' -f 1)" \
-    '{lines: $lines, head: $head}')
-  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
-  if lease_json | jq -e '.anchor | objects' >/dev/null; then
-    blob=$(lease_json | jq -c --argjson a "$anchor" '.anchor = $a' | git -C "${origin:?}" hash-object -w --stdin)
-    tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
-    commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: date the ledger")
-    git -C "${origin:?}" update-ref refs/heads/lease "$commit"
-  fi
-  if jq -e '.lease.anchor | objects' "$state/probe.json" >/dev/null 2>&1; then
-    jq --argjson a "$anchor" '.lease.anchor = $a' "$state/probe.json" >"$state/probe.json.new"
-    mv "$state/probe.json.new" "$state/probe.json"
-  fi
-}
-
 # The time of the ledger's last event that is not a denied or a notice's own line (teamd's lines of
 # a notice/ item, the alert's own).
 last_logged() {

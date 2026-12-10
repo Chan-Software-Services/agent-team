@@ -1499,6 +1499,29 @@ lease_json() {
   git -C "${origin:?}" show lease:lease.json
 }
 
+# date_ledger <minutes> [<filter>]: date every event of the ledger <minutes> ago, as if it had always
+# been so, with the jq <filter> applied to each, $at that time: the lease's anchor (on origin's lease
+# branch and in probe.json) moves to the rewritten ledger, so teamd still appends to it.
+date_ledger() {
+  local file=$TEAM_HOME/ledger.jsonl probe=$HOME/.local/state/agent-team/probe.json anchor origin blob tree commit
+  [[ -s $file ]] || return 0
+  jq -c --argjson m "$1" "(now - \$m * 60 | floor | todate) as \$at | .ts = \$at | ${2:-.}" "$file" >"$file.new"
+  mv "$file.new" "$file"
+  anchor=$(jq -cn --argjson lines "$(grep -c '' "$file")" --arg head "$(tail -n 1 "$file" | tr -d '\n' | sha256sum | cut -d ' ' -f 1)" \
+    '{lines: $lines, head: $head}')
+  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
+  if lease_json | jq -e '.anchor | objects' >/dev/null; then
+    blob=$(lease_json | jq -c --argjson a "$anchor" '.anchor = $a' | git -C "${origin:?}" hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+    commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: date the ledger")
+    git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+  fi
+  if jq -e '.lease.anchor | objects' "$probe" >/dev/null 2>&1; then
+    jq --argjson a "$anchor" '.lease.anchor = $a' "$probe" >"$probe.new"
+    mv "$probe.new" "$probe"
+  fi
+}
+
 # ledger_anchor <rev>: the anchor the lease takes from ledger.jsonl at <rev> on the team home's
 # origin (make_team_home), compact as lease.json holds it: {"lines":<its line count>,"head":<the
 # sha256 of its last line, without the newline>}.

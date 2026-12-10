@@ -11,8 +11,8 @@ use team_core::door_post;
 use team_core::effects::{self, Settle};
 use team_core::fence;
 use team_core::items::notices::{
-    self, Closed, Do, Judging, Notice, Plan, Wanted, Why, closed_line, effect_key, ended_line,
-    opened_line, reminded_line, surfaced_line,
+    self, Closed, Do, Judging, Notice, Plan, State, Wanted, Why, closed_line, effect_key,
+    ended_line, opened_line, reminded_line, surfaced_line,
 };
 use team_model::effect::EffectKey;
 use team_model::error::{Error, Reason};
@@ -83,6 +83,7 @@ pub struct Count {
     pub reason: Option<String>,
     pub failures: u32,
     pub since: Option<String>,
+    pub answered: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -230,6 +231,13 @@ pub fn count(
                 reason: None,
                 failures: 0,
                 since: None,
+                answered: before.and_then(|count| {
+                    if count.ok {
+                        count.answered.clone()
+                    } else {
+                        Some(now.to_owned())
+                    }
+                }),
             }
         } else {
             let streak = before.filter(|count| {
@@ -247,6 +255,7 @@ pub fn count(
                     .map(|reason| cut(reason, REASON_CUT)),
                 failures: streak.map_or(1, |count| count.failures + 1),
                 since: streak.map_or_else(|| Some(now.to_owned()), |count| count.since.clone()),
+                answered: None,
             }
         };
         counts.checks.insert(key, next);
@@ -256,6 +265,25 @@ pub fn count(
 
 fn minutes_gap(from: &str, to: &str) -> Option<i64> {
     Some(seconds(to)? - seconds(from)?)
+}
+
+#[must_use]
+pub fn resumed(mut standing: Vec<Notice>, counts: &Counts) -> Vec<Notice> {
+    for notice in &mut standing {
+        if notice.source != SOURCE || notice.state != State::Ended {
+            continue;
+        }
+        let Some(count) = counts.checks.get(&notice.key) else {
+            continue;
+        };
+        if !count.ok {
+            notice.state = State::Posted;
+            notice.ended = None;
+        } else if count.answered.is_some() {
+            notice.ended.clone_from(&count.answered);
+        }
+    }
+    standing
 }
 
 #[must_use]
@@ -748,12 +776,9 @@ fn standing(shared: &Shared) -> Vec<Notice> {
 pub async fn status_of(shared: Arc<Shared>) -> Result<UptimeStatusAnswer, Error> {
     let checks = registry(&shared).await?;
     drop(JUDGING.lock().await);
-    Ok(status(
-        &checks,
-        &counts(),
-        &standing(&shared),
-        fence::utc_offset(),
-    ))
+    let counts = counts();
+    let standing = resumed(standing(&shared), &counts);
+    Ok(status(&checks, &counts, &standing, fence::utc_offset()))
 }
 
 pub async fn run(shared: Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
@@ -855,7 +880,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
     let counted = count(&counts(), &checks, &results, &now);
     keep(counted.counts.clone());
     let row = row()?;
-    let held = standing(shared);
+    let held = resumed(standing(shared), &counted.counts);
     let taken_at = teamd_notices::taken_at(shared.platform.as_ref());
     let machine = shared
         .platform

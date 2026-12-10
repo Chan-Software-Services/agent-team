@@ -7,7 +7,7 @@ use team_model::ids::DoorRef;
 use team_model::item::notice_id;
 use teamd::uptime::{
     Check, Count, Counts, Fetched, PostKind, count, cut, dues, duration, fetched, gone, lines,
-    status, status_line, wanted,
+    resumed, status, status_line, wanted,
 };
 
 const TAKEN: &str = "2026-12-09T06:00:00Z";
@@ -246,6 +246,7 @@ fn a_round_posts_down_still_down_and_back_once_each_with_a_line_per_check_in_reg
                 reason: Some("HTTP 502".to_owned()),
                 failures: 3,
                 since: Some(since.to_owned()),
+                answered: None,
             },
         );
     }
@@ -275,6 +276,64 @@ fn a_round_posts_down_still_down_and_back_once_each_with_a_line_per_check_in_reg
         ]
     );
     assert_eq!(due[1].keys(), vec![site.key()]);
+}
+
+#[test]
+fn a_back_post_after_a_refused_one_and_a_failure_names_the_last_answer() {
+    let site = check("site");
+    let checks = [site.clone()];
+    let refused = Notice {
+        ended: Some("2026-12-09T10:10:00Z".to_owned()),
+        ..notice(&site.key(), State::Ended, "2026-12-09T10:00:00Z", TAKEN)
+    };
+    let down = count(
+        &Counts::default(),
+        &checks,
+        &results(&[(&site, bad("HTTP 502"))]),
+        "2026-12-09T11:55:00Z",
+    )
+    .counts;
+    let now = "2026-12-09T12:00:00Z";
+    let back = |previous: &Counts| {
+        let up = count(previous, &checks, &results(&[(&site, good())]), now).counts;
+        let held = resumed(vec![refused.clone()], &up);
+        let plan = planned(&held, &[], &[], now);
+        dues(&plan, &up, &checks, now, 0)
+            .iter()
+            .map(|due| due.text())
+            .collect::<Vec<String>>()
+    };
+    assert_eq!(
+        back(&down),
+        vec![
+            "Production back: proj site (<https://site.example/health>) answers again at 12:00, down since 10:00 (2 hours)."
+        ]
+    );
+    let refused_again = count(
+        &down,
+        &checks,
+        &results(&[(&site, good())]),
+        "2026-12-09T11:58:00Z",
+    )
+    .counts;
+    assert_eq!(
+        back(&refused_again),
+        vec![
+            "Production back: proj site (<https://site.example/health>) answers again at 11:58, down since 10:00 (1 hour 58 minutes)."
+        ]
+    );
+    let restarted = Counts::default();
+    assert_eq!(
+        back(&restarted),
+        vec![
+            "Production back: proj site (<https://site.example/health>) answers again at 10:10, down since 10:00 (10 minutes)."
+        ]
+    );
+    assert_eq!(
+        resumed(vec![refused.clone()], &down)[0].ended,
+        None,
+        "a check that fails again has not answered yet"
+    );
 }
 
 #[test]
@@ -369,6 +428,7 @@ fn the_status_names_each_checks_state_and_one_line_for_the_snapshot() {
                 reason: (!ok).then(|| "HTTP 500".to_owned()),
                 failures,
                 since: (!ok).then(|| "2026-12-09T09:00:00Z".to_owned()),
+                answered: None,
             },
         );
     };
@@ -404,6 +464,7 @@ fn the_status_names_each_checks_state_and_one_line_for_the_snapshot() {
             reason: None,
             failures: 0,
             since: None,
+            answered: None,
         },
     );
     let all = status(std::slice::from_ref(&site), &up, &[], 0);
