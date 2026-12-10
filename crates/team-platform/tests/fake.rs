@@ -4,7 +4,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, FileAction, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{
     Capabilities, Environment, FileIdentity, Notice, Peer, Platform, ProcessSpec, ServiceSpec,
@@ -37,6 +37,14 @@ fn the_fake_records_each_operation() {
     fake.read(&file).expect("a read");
     fake.read_tail(&file, 2).expect("a tail");
     fake.replace_atomically(&file, b"two\n").expect("a replace");
+    let directory = root.path().join("doors");
+    let token = directory.join("discord.token");
+    fake.file_state(&file).expect("a state");
+    fake.create_dir_all(&directory).expect("a directory");
+    fake.replace_private(&token, b"token\n")
+        .expect("a private replace");
+    fake.make_private(&token).expect("a private file");
+    fake.remove(&token).expect("a removal");
     drop(guard);
     fake.team_home().expect_err("no team home is named");
     fake.machine().expect_err("no machine is named");
@@ -93,9 +101,19 @@ fn the_fake_records_each_operation() {
                 max: 2
             },
             Operation::ReplaceAtomically {
-                path: file,
+                path: file.clone(),
                 bytes: b"two\n".to_vec()
             },
+            Operation::FileState { path: file },
+            Operation::CreateDirAll { path: directory },
+            Operation::ReplacePrivate {
+                path: token.clone(),
+                bytes: b"token\n".to_vec()
+            },
+            Operation::MakePrivate {
+                path: token.clone()
+            },
+            Operation::Remove { path: token },
             Operation::TeamHome,
             Operation::Machine,
             Operation::ConfigDir,
@@ -211,6 +229,31 @@ fn the_fake_keeps_a_service_table() {
     assert_eq!(
         refused.reason,
         Reason::InvalidServiceName("../teamd".to_owned())
+    );
+}
+
+#[test]
+fn the_fake_fails_the_next_file_state_alone_once_told_to() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let file = root.path().join("lease.json");
+    fake.append_line(&file, b"held").expect("an append");
+    fake.fail_next_file_state();
+    fake.read(&file).expect("a read is no state");
+    let failed = fake.file_state(&file).expect_err("a failed state");
+    assert_eq!(failed.class, Class::Unavailable);
+    assert_eq!(
+        failed.reason,
+        Reason::PathUnavailable {
+            action: FileAction::Read,
+            path: file.clone(),
+            cause: "the fake platform fails this read".to_owned()
+        }
+    );
+    assert!(fake.file_state(&file).expect("the next state").is_some());
+    assert_eq!(
+        fake.operations().last(),
+        Some(&Operation::FileState { path: file })
     );
 }
 
@@ -395,6 +438,12 @@ fn the_fake_refuses_a_path_outside_its_root() {
             fake.read(&path).expect_err("a read"),
             fake.read_tail(&path, 1).expect_err("a tail"),
             fake.replace_atomically(&path, b"x").expect_err("a replace"),
+            fake.file_state(&path).expect_err("a state"),
+            fake.remove(&path).expect_err("a removal"),
+            fake.create_dir_all(&path).expect_err("a directory"),
+            fake.make_private(&path).expect_err("a private path"),
+            fake.replace_private(&path, b"x")
+                .expect_err("a private replace"),
             fake.lock_exclusive(&path, None)
                 .map(drop)
                 .expect_err("a lock"),

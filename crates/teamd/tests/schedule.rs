@@ -580,6 +580,10 @@ fn the_scheduler_never_writes_the_ledger_or_any_file() {
                 Operation::AppendLine { .. }
                     | Operation::AppendLines { .. }
                     | Operation::ReplaceAtomically { .. }
+                    | Operation::ReplacePrivate { .. }
+                    | Operation::Remove { .. }
+                    | Operation::CreateDirAll { .. }
+                    | Operation::MakePrivate { .. }
             )
         })
         .collect();

@@ -52,6 +52,7 @@ impl Machine {
             .collect()
     }
 
+    #[cfg(target_os = "linux")]
     fn stub(&self, program: &str, body: &str) {
         let stub = self.at("bin").join(program);
         fs::write(&stub, format!("#!/bin/sh\n{body}\n")).expect("stub");

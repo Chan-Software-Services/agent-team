@@ -64,6 +64,28 @@
       ]
     },
     {
+      "name": "team-platform-macos",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-platform-macos#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-platform",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-platform"
+        },
+        {
+          "name": "team-model",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-model"
+        }
+      ]
+    },
+    {
       "name": "team-clock",
       "version": "0.1.0",
       "id": "path+file:///work/crates/team-clock#0.1.0",
@@ -202,6 +224,27 @@
       ]
     },
     {
+      "name": "team-guard",
+      "version": "0.1.0",
+      "id": "path+file:///work/crates/team-guard#0.1.0",
+      "source": null,
+      "dependencies": [
+        {
+          "name": "team-model",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-model"
+        },
+        {
+          "name": "serde_json",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "1",
+          "kind": null
+        }
+      ]
+    },
+    {
       "name": "team-api",
       "version": "0.1.0",
       "id": "path+file:///work/crates/team-api#0.1.0",
@@ -230,11 +273,46 @@
           "path": "/work/crates/team-api"
         },
         {
+          "name": "team-guard",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-guard"
+        },
+        {
           "name": "team-model",
           "source": null,
           "req": "*",
           "kind": null,
           "path": "/work/crates/team-model"
+        },
+        {
+          "name": "team-platform",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-platform"
+        },
+        {
+          "name": "harness-claude-code",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/harness-claude-code"
+        },
+        {
+          "name": "team-platform-linux",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-platform-linux"
+        },
+        {
+          "name": "team-platform-macos",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "path": "/work/crates/team-platform-macos"
         }
       ]
     },
@@ -306,12 +384,14 @@
     "path+file:///work/crates/team-model#0.1.0",
     "path+file:///work/crates/team-platform#0.1.0",
     "path+file:///work/crates/team-platform-linux#0.1.0",
+    "path+file:///work/crates/team-platform-macos#0.1.0",
     "path+file:///work/crates/team-clock#0.1.0",
     "path+file:///work/crates/team-vcs#0.1.0",
     "path+file:///work/crates/vcs-github#0.1.0",
     "path+file:///work/crates/team-harness#0.1.0",
     "path+file:///work/crates/harness-claude-code#0.1.0",
     "path+file:///work/crates/team-core#0.1.0",
+    "path+file:///work/crates/team-guard#0.1.0",
     "path+file:///work/crates/team-api#0.1.0",
     "path+file:///work/crates/team-cli#0.1.0",
     "path+file:///work/crates/door-discord#0.1.0",

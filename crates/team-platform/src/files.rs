@@ -1,9 +1,10 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use team_model::error::{Error, FileAction, Reason};
 
@@ -16,13 +17,36 @@ pub struct FileIdentity {
 impl FileIdentity {
     #[must_use]
     pub fn of(path: &Path) -> Option<FileIdentity> {
-        let metadata = fs::metadata(path).ok()?;
-        Some(FileIdentity {
+        fs::metadata(path)
+            .ok()
+            .map(|metadata| FileIdentity::in_metadata(&metadata))
+    }
+
+    fn in_metadata(metadata: &Metadata) -> FileIdentity {
+        FileIdentity {
             device: metadata.dev(),
             inode: metadata.ino(),
-        })
+        }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    File,
+    Directory,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileState {
+    pub identity: FileIdentity,
+    pub kind: FileKind,
+    pub length: u64,
+    pub modified: SystemTime,
+}
+
+pub const PRIVATE_FILE_MODE: u32 = 0o600;
+const PRIVATE_DIRECTORY_MODE: u32 = 0o700;
 
 static TEMPORARY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -84,7 +108,57 @@ pub fn read_tail(path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error> {
     Ok(Some(tail))
 }
 
-pub fn write_temporary_beside(path: &Path, bytes: &[u8]) -> Result<PathBuf, Error> {
+pub fn state(path: &Path) -> Result<Option<FileState>, Error> {
+    let fail = |error: io::Error| unavailable(FileAction::Read, path, &error);
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(fail(error)),
+    };
+    let kind = if metadata.is_file() {
+        FileKind::File
+    } else if metadata.is_dir() {
+        FileKind::Directory
+    } else {
+        FileKind::Other
+    };
+    Ok(Some(FileState {
+        identity: FileIdentity::in_metadata(&metadata),
+        kind,
+        length: metadata.len(),
+        modified: metadata.modified().map_err(fail)?,
+    }))
+}
+
+pub fn remove(path: &Path) -> Result<(), Error> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(unavailable(FileAction::Remove, path, &error)),
+    }
+}
+
+pub fn create_dir_all(path: &Path) -> Result<(), Error> {
+    fs::create_dir_all(path).map_err(|error| unavailable(FileAction::CreateDirectory, path, &error))
+}
+
+pub fn make_private(path: &Path) -> Result<(), Error> {
+    let metadata =
+        fs::metadata(path).map_err(|error| unavailable(FileAction::Replace, path, &error))?;
+    let (mode, action) = if metadata.is_dir() {
+        (PRIVATE_DIRECTORY_MODE, FileAction::CreateDirectory)
+    } else {
+        (PRIVATE_FILE_MODE, FileAction::Replace)
+    };
+    fs::set_permissions(path, Permissions::from_mode(mode))
+        .map_err(|error| unavailable(action, path, &error))
+}
+
+pub fn write_temporary_beside(
+    path: &Path,
+    bytes: &[u8],
+    mode: Option<u32>,
+) -> Result<PathBuf, Error> {
     let fail = |error: io::Error| unavailable(FileAction::Replace, path, &error);
     let name = path
         .file_name()
@@ -97,14 +171,15 @@ pub fn write_temporary_beside(path: &Path, bytes: &[u8]) -> Result<PathBuf, Erro
         TEMPORARY_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     let temporary = path.with_file_name(temporary_name);
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .and_then(|mut file| {
-            file.write_all(bytes)?;
-            file.sync_all()
-        });
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    if let Some(mode) = mode {
+        options.mode(mode);
+    }
+    let written = options.open(&temporary).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
     match written {
         Ok(()) => Ok(temporary),
         Err(error) => {
