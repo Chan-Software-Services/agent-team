@@ -1281,43 +1281,54 @@ SETTINGS=(coordinator.settings.json assistant.settings.json settings/worker.json
   assert_equal "$(jq -r '.packages["node_modules/chrome-devtools-axi"].version' "$REPO_ROOT/servers/package-lock.json")" "$pin"
 }
 
+# Fails unless servers/package-lock.json resolves <package> somewhere, and nowhere before <version>.
+lock_holds_none_before() { # <package> <version>
+  local versions version
+  versions=$(jq -r --arg key "node_modules/$1" '.packages | to_entries[]
+    | select(.key == $key or (.key | endswith("/" + $key))) | .value.version' "$REPO_ROOT/servers/package-lock.json")
+  [[ -n $versions ]]
+  for version in $versions; do
+    echo "$1 $version" >&2
+    assert_equal "$(printf '%s\n' "$2" "$version" | sort -V | head -n 1)" "$2"
+  done
+}
+
 # servers/ takes basic-ftp 6.2.1 or later (GHSA-c475-qrg2-pj4r), and get-uri (under
 # mongodb-mcp-server's proxy support) asks for ^5, so servers/package.json overrides it;
 # tests/toolkits/servers-ftp.test.mjs checks get-uri still fetches over ftp:// with it.
 @test "servers/package-lock.json holds no basic-ftp before 6.2.1" {
-  local versions version
-  versions=$(jq -r '.packages | to_entries[] | select(.key | test("(^|/)node_modules/basic-ftp$")) | .value.version' "$REPO_ROOT/servers/package-lock.json")
-  [[ -n $versions ]]
-  for version in $versions; do
-    echo "basic-ftp $version" >&2
-    assert_equal "$(printf '%s\n' 6.2.1 "$version" | sort -V | head -n 1)" 6.2.1
-  done
+  lock_holds_none_before basic-ftp 6.2.1
 }
 
 # servers/ takes @hono/node-server 2.1.6 or later (GHSA-rmxm-3fg6-px4f, GHSA-jpvv-r467-5p4w,
 # GHSA-qv5m-9pm6-hqp3), which @modelcontextprotocol/sdk and @modelcontextprotocol/node (under
 # mongodb-mcp-server) both allow; tests/toolkits/servers-hono.test.mjs checks both still serve with it.
 @test "servers/package-lock.json holds no @hono/node-server before 2.1.6" {
-  local versions version
-  versions=$(jq -r '.packages | to_entries[] | select(.key | test("(^|/)node_modules/@hono/node-server$")) | .value.version' "$REPO_ROOT/servers/package-lock.json")
-  [[ -n $versions ]]
-  for version in $versions; do
-    echo "@hono/node-server $version" >&2
-    assert_equal "$(printf '%s\n' 2.1.6 "$version" | sort -V | head -n 1)" 2.1.6
-  done
+  lock_holds_none_before @hono/node-server 2.1.6
 }
 
 # servers/ takes hono 4.13.16 or later (GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq,
 # GHSA-3gg2-335m-rxc6, GHSA-4m76-xfj5-7975, GHSA-46wx-v44x-9hh2), which the same two parents allow;
 # tests/toolkits/servers-hono.test.mjs checks both still serve with it.
 @test "servers/package-lock.json holds no hono before 4.13.16" {
-  local versions version
-  versions=$(jq -r '.packages | to_entries[] | select(.key | test("(^|/)node_modules/hono$")) | .value.version' "$REPO_ROOT/servers/package-lock.json")
-  [[ -n $versions ]]
-  for version in $versions; do
-    echo "hono $version" >&2
-    assert_equal "$(printf '%s\n' 4.13.16 "$version" | sort -V | head -n 1)" 4.13.16
-  done
+  lock_holds_none_before hono 4.13.16
+}
+
+# servers/ takes mongodb 7.8.0 or later (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm), the driver the
+# production MongoDB toolkits connect with.
+@test "servers/package-lock.json holds no mongodb before 7.8.0" {
+  lock_holds_none_before mongodb 7.8.0
+}
+
+# servers/ takes cross-spawn 7.1.1 or later (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
+# GHSA-w3gc-668g-rf8f), which @modelcontextprotocol/sdk allows.
+@test "servers/package-lock.json holds no cross-spawn before 7.1.1" {
+  lock_holds_none_before cross-spawn 7.1.1
+}
+
+# servers/ takes ws 8.23.0 or later (GHSA-37g9-w4hg-h9qr), which every package that asks for it allows.
+@test "servers/package-lock.json holds no ws before 8.23.0" {
+  lock_holds_none_before ws 8.23.0
 }
 
 # chrome-devtools-axi runs one bridge and browser per session name, and a session's Bash calls keep
