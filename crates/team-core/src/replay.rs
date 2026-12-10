@@ -145,11 +145,13 @@ impl Replay {
                 problems,
             });
         };
-        if let (Some(Value::String(_)), Some(Value::String(_))) =
-            (value.get("task"), value.get("event"))
-        {
+        if value.get("task").is_some_and(Value::is_string) {
             let state = self.lifecycles.entry(task.to_owned()).or_default();
-            let problems = TABLE.problems(state, value);
+            let problems = if value.get("event").is_some_and(Value::is_string) {
+                TABLE.problems(state, value)
+            } else {
+                Vec::new()
+            };
             TABLE.step(state, value);
             if !problems.is_empty() {
                 refusal(Machine::Lifecycle, problems);

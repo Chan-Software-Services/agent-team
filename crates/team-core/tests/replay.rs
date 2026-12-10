@@ -119,7 +119,7 @@ fn every_task_of_the_fixture_has_the_lifecycle_state_its_events_fold_to() {
             continue;
         };
         let event = wire_upcast(&value);
-        if let (Some(task), Some(_)) = (event["task"].as_str(), event["event"].as_str()) {
+        if let Some(task) = event["task"].as_str() {
             tasks.entry(task.to_owned()).or_default().push(event);
         }
     }

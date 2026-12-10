@@ -119,6 +119,7 @@ struct Tables {
     parents: BTreeMap<u32, u32>,
     next_pid: u32,
     service_notify_fails: bool,
+    failing_read: Option<PathBuf>,
     keep_running_on_stop: bool,
     capabilities: Option<Capabilities>,
 }
@@ -207,6 +208,10 @@ impl FakePlatform {
 
     pub fn fail_service_notify(&self) {
         self.tables().service_notify_fails = true;
+    }
+
+    pub fn fail_next_read(&self, path: &Path) {
+        self.tables().failing_read = Some(path.to_path_buf());
     }
 
     pub fn keep_running_on_stop(&self) {
@@ -346,6 +351,14 @@ impl Platform for FakePlatform {
             path: path.to_path_buf(),
         });
         self.inside(path)?;
+        let failing = self
+            .tables()
+            .failing_read
+            .take_if(|failing| failing.as_path() == path);
+        if failing.is_some() {
+            let error = io::Error::other("the fake platform fails this read");
+            return Err(unavailable(FileAction::Read, path, &error));
+        }
         files::read(path)
     }
 

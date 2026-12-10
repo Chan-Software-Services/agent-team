@@ -248,8 +248,8 @@ impl Writer {
             return Ok(());
         }
         let was = self.unextended.is_some();
-        self.checked = anchor.clone();
-        self.unextended = extending(platform, &self.home, anchor)?;
+        self.unextended = extending(platform, &self.home, anchor.clone())?;
+        self.checked = anchor;
         match &self.unextended {
             None => {
                 if was {

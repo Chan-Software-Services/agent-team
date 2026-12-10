@@ -441,6 +441,25 @@ fn teamds_lines_with_no_report_id_still_append_on_a_closed_task() {
 }
 
 #[test]
+fn a_task_whose_only_line_names_no_event_is_refused_as_one_the_ledger_knows() {
+    let home = Home::new();
+    let before = "{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T2\"}\n";
+    fs::write(home.ledger(), before).expect("the ledger");
+    let mut writer = home.open().expect("the writer");
+    let done = r#"{"ts":"2026-12-01T00:00:02Z","task":"T2","event":"done","role":"builder","session":"s1"}"#;
+    let refused = writer
+        .append(&home.platform, &request("team-log", done, None))
+        .expect_err("a done on a task never opened");
+    assert!(
+        refused
+            .to_string()
+            .contains("it takes only conversation, opened and closed before its opened, not done"),
+        "{refused}"
+    );
+    assert_eq!(home.text(), before);
+}
+
+#[test]
 fn a_report_id_in_the_ledger_at_start_is_a_key_already_held() {
     let home = Home::new();
     fs::write(home.ledger(), format!("{REPORTED}\n")).expect("the ledger");
@@ -764,6 +783,39 @@ fn a_ledger_rewritten_below_the_anchor_after_an_append_refuses_the_next_one() {
         }
     );
     assert_eq!(writer.unextended(), Some(&unextended));
+    assert_eq!(home.text(), one);
+}
+
+#[test]
+fn an_anchor_check_that_could_not_read_the_ledger_is_made_again_on_the_next_append() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let (one, two) = home.two_lines_then_one();
+    let anchor = Anchor::of(two.as_bytes());
+    fs::write(home.ledger(), &two).expect("the whole ledger");
+    home.probe(&held("box-1", anchor.clone()));
+    let mut writer = home.open().expect("the writer");
+
+    fs::write(home.ledger(), &one).expect("the ledger cut below the anchor");
+    writer
+        .refresh(&home.platform)
+        .expect("the replay of the cut ledger");
+    home.platform.fail_next_read(&home.ledger());
+    let unread = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("the ledger cannot be read");
+    assert_eq!(unread.class, Class::Unavailable);
+
+    let error = writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect_err("not extending");
+    assert_eq!(
+        error.reason,
+        Reason::LedgerNotExtending {
+            anchor,
+            ledger: Anchor::of(one.as_bytes())
+        }
+    );
     assert_eq!(home.text(), one);
 }
 
