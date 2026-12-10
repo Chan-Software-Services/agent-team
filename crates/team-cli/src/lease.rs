@@ -243,14 +243,29 @@ fn take(
             return answered(&answer, out);
         }
         let asking = if accept_ledger {
-            Some(answer.text.clone())
+            answer.lines.map(|lines| lines.to_string())
         } else {
             answer.holder.clone()
         };
-        if asking.is_none() || asking == asked {
+        let problem = if asking.is_none() {
+            let unnamed = if accept_ledger {
+                "line count"
+            } else {
+                "holder"
+            };
+            Some(format!(
+                "its ask names no {unnamed}, as a teamd of another build's may not: {}",
+                answer.text
+            ))
+        } else if asking == asked {
+            Some(format!("teamd asked again: {}", answer.text))
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
             return Err(Error::bug(Reason::TeamdAnswerUnreadable {
                 socket: client.socket().to_owned(),
-                problem: format!("teamd asked again: {}", answer.text),
+                problem,
             }));
         }
         let terminal = if accept_ledger {

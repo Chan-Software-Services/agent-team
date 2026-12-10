@@ -5,10 +5,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::chain::sha256_hex;
-use crate::error::{Class, Error, Reason};
+use crate::error::{Age, Class, Error, Reason};
 
 pub const TTL_MINUTES: u64 = 60;
 pub const PROBE_FRESH_SECONDS: i64 = 180;
+pub const CLOCK_SKEW_SECONDS: i64 = 60;
 pub const NO_NAME: &str = "this machine";
 pub const LOCK: &str = "lease.lock";
 pub const RECORD: &str = "lease.json";
@@ -30,6 +31,11 @@ impl Time {
     #[must_use]
     pub fn seconds(self) -> i64 {
         self.0
+    }
+
+    #[must_use]
+    pub fn ahead_of(self, now: Time) -> bool {
+        self.0 - now.0 > CLOCK_SKEW_SECONDS
     }
 
     #[must_use]
@@ -371,9 +377,19 @@ pub struct Seen {
 
 impl Seen {
     #[must_use]
+    pub fn renewed(&self) -> Option<Time> {
+        Time::parse(self.lease.renewed_at.as_deref()?)
+    }
+
+    #[must_use]
+    pub fn renewed_ahead(&self) -> bool {
+        self.renewed()
+            .is_some_and(|renewed| renewed.ahead_of(self.now))
+    }
+
+    #[must_use]
     pub fn age_seconds(&self) -> Option<i64> {
-        let renewed = Time::parse(self.lease.renewed_at.as_deref()?)?;
-        Some(self.now.seconds() - renewed.seconds())
+        Some(self.now.seconds() - self.renewed()?.seconds())
     }
 
     #[must_use]
@@ -389,7 +405,7 @@ impl Seen {
     #[must_use]
     pub fn stale(&self) -> bool {
         let ttl = i64::try_from(self.lease.ttl_minutes.saturating_mul(60)).unwrap_or(i64::MAX);
-        self.held() && self.age_seconds().is_some_and(|age| age > ttl)
+        self.held() && (self.renewed_ahead() || self.age_seconds().is_some_and(|age| age > ttl))
     }
 
     fn holder_is_me(&self) -> bool {
@@ -542,6 +558,69 @@ pub struct Typed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    Steal {
+        holder: String,
+        epoch: u64,
+        renewed_at: Option<String>,
+        age_minutes: Option<i64>,
+        stale: bool,
+    },
+    AcceptLedger {
+        lines: u64,
+        anchor: Anchor,
+    },
+}
+
+impl Ask {
+    #[must_use]
+    pub fn steal(seen: &Seen) -> Self {
+        Ask::Steal {
+            holder: seen.lease.holder_name(),
+            epoch: seen.lease.epoch,
+            renewed_at: seen.lease.renewed_at.clone(),
+            age_minutes: seen.age_minutes(),
+            stale: seen.stale(),
+        }
+    }
+
+    #[must_use]
+    pub fn accept_ledger(seen: &Seen, ledger: &[u8]) -> Self {
+        Ask::AcceptLedger {
+            lines: Anchor::of(ledger).lines,
+            anchor: seen.lease.anchor_or_unanchored(),
+        }
+    }
+
+    #[must_use]
+    pub fn prompt(&self) -> String {
+        match self {
+            Ask::Steal {
+                holder,
+                epoch,
+                renewed_at,
+                age_minutes,
+                stale,
+            } => format!(
+                "The lease: holder: {holder}, epoch {epoch}, renewed {} ({}, {}).\nType the holder's name to steal the lease: ",
+                renewed_at.as_deref().unwrap_or_default(),
+                Age(*age_minutes),
+                freshness(*stale)
+            ),
+            Ask::AcceptLedger { lines, anchor } => format!(
+                "The team home's ledger has {lines} lines and does not extend the lease's anchor (line {}, head {}).\nType its line count to accept it as the team's record: ",
+                anchor.lines,
+                short(&anchor.head)
+            ),
+        }
+    }
+}
+
+fn freshness(stale: bool) -> &'static str {
+    if stale { "stale" } else { "fresh" }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Write {
         lease: Lease,
@@ -554,11 +633,11 @@ pub enum Outcome {
         fenced: Fenced,
         seen: String,
     },
-    Ask(String),
+    Ask(Ask),
     FenceAndAsk {
         fenced: Fenced,
         seen: String,
-        prompt: String,
+        ask: Ask,
     },
 }
 
@@ -668,13 +747,9 @@ fn not_held(seen: &Seen) -> Result<(), Error> {
 fn fencing(seen: &Seen, result: Result<Outcome, Error>) -> Result<Outcome, Error> {
     match result {
         Ok(Outcome::Write { .. }) => result,
-        Ok(Outcome::Ask(prompt)) if seen.lost() => {
+        Ok(Outcome::Ask(ask)) if seen.lost() => {
             let (fenced, seen) = fenced_by(seen);
-            Ok(Outcome::FenceAndAsk {
-                fenced,
-                seen,
-                prompt,
-            })
+            Ok(Outcome::FenceAndAsk { fenced, seen, ask })
         }
         _ if seen.lost() => Ok(fence_of(seen)),
         _ => result,
@@ -779,23 +854,6 @@ fn take_read(seen: &Seen, ledger: &[u8]) -> Result<Outcome, Error> {
     })
 }
 
-#[must_use]
-pub fn steal_prompt(seen: &Seen) -> String {
-    format!(
-        "The lease: holder: {}, epoch {}, renewed {} ({} minutes ago, {}).\nType the holder's name to steal the lease: ",
-        seen.lease.holder_name(),
-        seen.lease.epoch,
-        seen.lease.renewed_at.clone().unwrap_or_default(),
-        seen.age_minutes()
-            .map_or_else(String::new, |age| age.to_string()),
-        freshness(seen.stale())
-    )
-}
-
-fn freshness(stale: bool) -> &'static str {
-    if stale { "stale" } else { "fresh" }
-}
-
 pub fn steal(seen: &Seen, ledger: &[u8], typed: Option<&Typed>) -> Result<Outcome, Error> {
     fencing(seen, steal_read(seen, ledger, typed))
 }
@@ -807,7 +865,7 @@ fn steal_read(seen: &Seen, ledger: &[u8], typed: Option<&Typed>) -> Result<Outco
     extends_check(seen, ledger)?;
     let holder = seen.lease.holder_name();
     let Some(typed) = typed.filter(|typed| typed.shown == holder) else {
-        return Ok(Outcome::Ask(steal_prompt(seen)));
+        return Ok(Outcome::Ask(Ask::steal(seen)));
     };
     if typed.typed != holder {
         return Err(Error::refused(Reason::StealMistyped {
@@ -920,19 +978,8 @@ fn anchor_read(seen: &Seen, commit: &str, ledger: &[u8]) -> Result<Outcome, Erro
     })
 }
 
-#[must_use]
-pub fn accept_ledger_prompt(seen: &Seen, ledger: &[u8]) -> String {
-    let anchor = seen.lease.anchor_or_unanchored();
-    format!(
-        "The team home's ledger has {} lines and does not extend the lease's anchor (line {}, head {}).\nType its line count to accept it as the team's record: ",
-        Anchor::of(ledger).lines,
-        anchor.lines,
-        short(&anchor.head)
-    )
-}
-
 pub fn accept_ledger_ask(seen: &Seen, ledger: &[u8]) -> Result<Outcome, Error> {
-    fencing(seen, Ok(Outcome::Ask(accept_ledger_prompt(seen, ledger))))
+    fencing(seen, Ok(Outcome::Ask(Ask::accept_ledger(seen, ledger))))
 }
 
 pub fn accept_ledger(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error> {
@@ -971,6 +1018,14 @@ fn accept_read(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error
 
 pub fn observe(seen: &Seen) -> Result<Outcome, Error> {
     fencing(seen, check(seen).map(Outcome::Nothing))
+}
+
+pub fn watch(seen: &Seen) -> Result<Outcome, Error> {
+    if seen.mine() && seen.renewed_ahead() {
+        renew(seen)
+    } else {
+        observe(seen)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1498,6 +1553,7 @@ pub enum Unread {
     ProbeAbsent(PathBuf),
     ProbeUnreadable(PathBuf),
     ProbeStale { path: PathBuf, checked: String },
+    ProbeAhead { path: PathBuf, checked: String },
     Unreachable { checked: String },
     LeaseUnreadable { tip: String },
     RecordUnreadable(PathBuf),
@@ -1512,6 +1568,7 @@ impl Unread {
             | Unread::ProbeAbsent(..)
             | Unread::ProbeUnreadable(..)
             | Unread::ProbeStale { .. }
+            | Unread::ProbeAhead { .. }
             | Unread::RecordUnreadable(..) => true,
             Unread::Unreachable { .. } | Unread::LeaseUnreadable { .. } => false,
         }
@@ -1527,6 +1584,7 @@ impl Unread {
             | Unread::ProbeAbsent(..)
             | Unread::ProbeUnreadable(..)
             | Unread::ProbeStale { .. }
+            | Unread::ProbeAhead { .. }
             | Unread::Unreachable { .. }
             | Unread::LeaseUnreadable { .. }
             | Unread::RecordUnreadable(..) => Reason::GuardLeaseUnread {
@@ -1556,6 +1614,11 @@ impl fmt::Display for Unread {
             Unread::ProbeStale { path, checked } => write!(
                 formatter,
                 "this machine's lease probe {} was last written at {checked}, over {PROBE_FRESH_SECONDS} seconds ago, so teamd's lease watch is not running",
+                path.display()
+            ),
+            Unread::ProbeAhead { path, checked } => write!(
+                formatter,
+                "this machine's lease probe {} was last written at {checked}, ahead of this machine's clock, so teamd's lease watch has not written it since the clock went back",
                 path.display()
             ),
             Unread::Unreachable { checked } => write!(
@@ -1659,6 +1722,12 @@ impl FenceInput<'_> {
         let Some(checked) = Time::parse(&probe.checked_at) else {
             return Err(Block::Unread(Unread::ProbeUnreadable(path)));
         };
+        if checked.ahead_of(self.now) {
+            return Err(Block::Unread(Unread::ProbeAhead {
+                path,
+                checked: probe.checked_at.clone(),
+            }));
+        }
         if self.now.seconds() - checked.seconds() > PROBE_FRESH_SECONDS {
             return Err(Block::Unread(Unread::ProbeStale {
                 path,
