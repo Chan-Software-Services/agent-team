@@ -44,13 +44,18 @@ impl Config {
             .chain(exclude)
             .chain(adr_dir)
             .find_map(|(key, entry)| {
-                let fault = path_fault(root, entry).or_else(|| {
-                    (key == "adr_dir" && !entry.ends_with('/'))
-                        .then_some("names a directory; end it with `/`")
-                })?;
+                let fault = path_fault(root, entry)
+                    .or_else(|| (key == "adr_dir").then(|| adr_dir_fault(root, entry))?)?;
                 Some(format!("{key}: `{entry}` {fault}"))
             })
     }
+}
+
+fn adr_dir_fault(root: &Path, entry: &str) -> Option<&'static str> {
+    if !entry.ends_with('/') {
+        return Some("names a directory; end it with `/`");
+    }
+    (!root.join(entry).is_dir()).then_some("is no directory")
 }
 
 fn path_fault(root: &Path, entry: &str) -> Option<&'static str> {

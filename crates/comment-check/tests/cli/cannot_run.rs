@@ -57,6 +57,14 @@ fn a_config_that_cannot_be_obeyed_is_refused_with_the_reason() {
             "include = [\"src/\"]\nadr_dir = \"../adr/\"\n",
             "adr_dir: `../adr/` holds a `..` segment",
         ),
+        (
+            "include = [\"src/\"]\nadr_dir = \"docs/adrs/\"\n",
+            "adr_dir: `docs/adrs/` is no directory",
+        ),
+        (
+            "include = [\"src/\"]\nadr_dir = \"outside.rs/\"\n",
+            "adr_dir: `outside.rs/` is no directory",
+        ),
     ] {
         let repository = repository_with_config(config);
 
@@ -71,6 +79,7 @@ fn a_path_with_brackets_that_names_a_file_is_not_a_glob() {
     let repository =
         repository_with_config("include = [\"app/[id]/page.rs\"]\nadr_dir = \"docs/adr/\"\n");
     repository.write("app/[id]/page.rs", "fn page() {}\n");
+    repository.write("docs/adr/README.md", "# Decisions\n");
 
     let run = repository.run(&["check"]);
 
