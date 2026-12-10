@@ -4,7 +4,7 @@ kind: adr
 describes: [bin/hooks/command-guard, bin/lib/confine.py, settings/]
 verified: 2026-12-03
 sources: [H271 Q1]
-status: accepted
+status: superseded by 0024
 ---
 
 # Confinement is the boundary: a guard reading a command's text is a speed bump

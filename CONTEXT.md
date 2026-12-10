@@ -91,6 +91,9 @@ A mark on a session that has read outside text, which narrows what it may do.
 **Guard**:
 A check run before a tool call or a git operation, which can refuse it.
 
+**Write set**:
+The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
+
 **Lease**:
 The record that says which machine holds the team, with its **epoch**.
 The **fence** is what stops a machine that no longer holds it.
