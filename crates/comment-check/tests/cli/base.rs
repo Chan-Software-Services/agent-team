@@ -112,6 +112,13 @@ fn a_renamed_file_takes_its_entry_with_it_only_against_the_base() {
         ])
     );
     assert_eq!(repository.read(BASELINE), committed);
+    assert_eq!(
+        repository.run(&["check", "--base", "base"]),
+        broken(&[
+            "comment-check-baseline.json: src/lib.rs is not checked (moved, deleted or excluded); lower it with comment-check baseline --base base",
+            "src/moved.rs: 2 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/moved.rs)",
+        ])
+    );
 
     assert_eq!(repository.run(&["baseline", "--base", "base"]), passed());
     repository.commit();
@@ -121,6 +128,19 @@ fn a_renamed_file_takes_its_entry_with_it_only_against_the_base() {
         baseline_of(&[("src/moved.rs", 2), ("src/other.rs", 1)])
     );
     assert_eq!(repository.run(&["check", "--base", "base"]), passed());
+}
+
+#[test]
+fn under_a_base_the_line_that_says_to_lower_names_the_base_with_the_command() {
+    let repository = repository_with_a_base();
+    repository.write("src/lib.rs", "// First.\nfn run() {}\n");
+
+    assert_eq!(
+        repository.run(&["check", "--base", "base"]),
+        broken(&[
+            "src/lib.rs: 1 comment lines, below its baseline of 2; lower it with comment-check baseline --base base",
+        ])
+    );
 }
 
 #[test]

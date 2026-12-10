@@ -100,10 +100,12 @@ impl Base {
     }
 
     pub(crate) fn blame_lag(&self, refusal: Violation) -> Violation {
-        match &refusal {
-            Violation::Above { path, lines, .. } => self.behind(path, *lines).unwrap_or(refusal),
-            _ => refusal,
+        if let Violation::Above { path, lines, .. } = &refusal
+            && let Some(behind) = self.behind(path, *lines)
+        {
+            return behind;
         }
+        refusal
     }
 
     fn behind(&self, path: &str, lines: usize) -> Option<Violation> {
@@ -126,9 +128,11 @@ pub enum Violation {
         path: String,
         lines: usize,
         allowed: usize,
+        base: Option<String>,
     },
     NotChecked {
         path: String,
+        base: Option<String>,
     },
     Raised {
         path: String,
@@ -176,7 +180,7 @@ impl Violation {
         match self {
             Self::Above { path, .. }
             | Self::Below { path, .. }
-            | Self::NotChecked { path }
+            | Self::NotChecked { path, .. }
             | Self::Raised { path, .. }
             | Self::Behind { path, .. }
             | Self::Unreadable { path, .. }
@@ -202,14 +206,21 @@ impl fmt::Display for Violation {
                 path,
                 lines,
                 allowed,
-            } => write!(
-                formatter,
-                "{path}: {lines} comment lines, below its baseline of {allowed}; lower it with comment-check baseline"
-            ),
-            Self::NotChecked { path } => write!(
-                formatter,
-                "{BASELINE_FILE}: {path} is not checked (moved, deleted or excluded); lower it with comment-check baseline"
-            ),
+                base,
+            } => {
+                write!(
+                    formatter,
+                    "{path}: {lines} comment lines, below its baseline of {allowed}; "
+                )?;
+                lower_it(formatter, base.as_deref())
+            }
+            Self::NotChecked { path, base } => {
+                write!(
+                    formatter,
+                    "{BASELINE_FILE}: {path} is not checked (moved, deleted or excluded); "
+                )?;
+                lower_it(formatter, base.as_deref())
+            }
             Self::Raised {
                 path,
                 entry,
@@ -251,14 +262,27 @@ impl fmt::Display for Violation {
     }
 }
 
-pub(crate) fn compare(counts: &Counts, baseline: &Baseline, base: Option<&Base>) -> Vec<Violation> {
+fn lower_it(formatter: &mut fmt::Formatter<'_>, base: Option<&str>) -> fmt::Result {
+    formatter.write_str("lower it with comment-check baseline")?;
+    match base {
+        Some(rev) => write!(formatter, " --base {rev}"),
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn compare(
+    counts: &Counts,
+    baseline: &Baseline,
+    named_base: Option<&str>,
+    base: Option<&Base>,
+) -> Vec<Violation> {
     let paths: BTreeSet<&String> = counts.keys().chain(baseline.files.keys()).collect();
     paths
         .into_iter()
         .flat_map(|path| {
             let allowed = baseline.allowed(path);
             [
-                count_violation(path, counts.get(path), allowed),
+                count_violation(path, counts.get(path), allowed, named_base),
                 base.and_then(|base| base.raised(path, allowed)),
             ]
         })
@@ -270,10 +294,12 @@ fn count_violation(
     path: &str,
     count: Option<&Result<usize, String>>,
     allowed: usize,
+    named_base: Option<&str>,
 ) -> Option<Violation> {
     let path = path.to_owned();
+    let base = named_base.map(str::to_owned);
     let lines = match count {
-        None => return Some(Violation::NotChecked { path }),
+        None => return Some(Violation::NotChecked { path, base }),
         Some(Err(why)) => {
             let why = why.clone();
             return Some(Violation::Unreadable { path, why });
@@ -290,6 +316,7 @@ fn count_violation(
             path,
             lines,
             allowed,
+            base,
         }),
         Ordering::Equal => None,
     }
@@ -319,7 +346,7 @@ mod tests {
             ("zero", 0),
         ]);
 
-        let found: Vec<(String, bool)> = compare(&counts, &baseline, None)
+        let found: Vec<(String, bool)> = compare(&counts, &baseline, None, None)
             .iter()
             .map(|violation| (violation.to_string(), violation.forbids_lowering()))
             .collect();

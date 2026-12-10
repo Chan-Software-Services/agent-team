@@ -26,8 +26,8 @@ use project::Project;
 pub fn check(directory: &Path, base: Option<&str>) -> Result<Vec<Violation>, Error> {
     let project = Project::discover(directory)?;
     let baseline = project.baseline()?;
-    let base = base_at(&project, base)?;
-    let mut violations = baseline::compare(&project.counts()?, &baseline, base.as_ref());
+    let bounds = base_at(&project, base)?;
+    let mut violations = baseline::compare(&project.counts()?, &baseline, base, bounds.as_ref());
     violations.extend(adr::check(&project)?);
     violations.sort_by(|one, other| one.path().cmp(other.path()));
     Ok(violations)
@@ -42,7 +42,7 @@ pub fn lower_baseline(directory: &Path, base: Option<&str>) -> Result<Vec<Violat
         Some(base) => base.bounds(counts.keys()),
         None => baseline,
     };
-    let refusals: Vec<Violation> = baseline::compare(&counts, &allowed, None)
+    let refusals: Vec<Violation> = baseline::compare(&counts, &allowed, None, None)
         .into_iter()
         .filter(Violation::forbids_lowering)
         .map(|refusal| match &base {
