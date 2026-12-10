@@ -266,9 +266,13 @@ ui-pick.md"
 @test "of a capture only page.png and element.png may leave; everything else under ui/ stays refused" {
   capture 1 "http://127.0.0.1:$OWN_PORT/"
   echo "words" >"$UI/capture-1/note.md"
-  png "$UI/capture-1/other.png"
   local name
+  for name in ui-page.md ui-pick.md page-snapshot.txt note.md; do
+    attach -1 "$UI/capture-1/$name"
+    assert_equal "$output" "cannot attach $UI/capture-1/$name: not a PNG, JPEG, WebP or GIF by its first bytes"
+  done
   for name in ui-page.md ui-pick.md page-snapshot.txt note.md other.png; do
+    png "$UI/capture-1/$name"
     attach -1 "$UI/capture-1/$name"
     assert_equal "$output" "cannot attach $UI/capture-1/$name: only page.png and element.png of a capture may be attached"
   done

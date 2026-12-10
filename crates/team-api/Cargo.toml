@@ -17,6 +17,7 @@ hyper.workspace = true
 hyper-util.workspace = true
 http-body-util.workspace = true
 schemars.workspace = true
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 tempfile.workspace = true

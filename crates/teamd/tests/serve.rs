@@ -2157,6 +2157,10 @@ fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
 }
 
 const CONVERSATION: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"500"}}"#;
+const IMAGE: &[u8] = b"\x89PNG\r\n\x1a\nnot really";
+const IMAGE_LIMIT: u64 = 20 * 1024 * 1024;
+const TEXT_LIMIT: usize = 256 * 1024;
+const IMAGES_LIMIT: u64 = 100 * 1024 * 1024;
 const INTERRUPTED: &str = "interrupted at teamd's start: the post may have gone";
 
 fn door_home() -> (Home, String) {
@@ -2290,12 +2294,14 @@ fn a_post_runs_the_doors_post_job_and_appends_its_settle_and_each_attachment_und
 
     let job = door_job(&door, &mut jobs);
     assert_eq!(job.kind, team_api::wire::DoorJobKind::Post);
+    let staged = job.fields["attachments"][0]["path"].clone();
+    assert_ne!(staged, json!(image));
     assert_eq!(
         Value::Object(job.fields.clone()),
         json!({
             "place": {"door": "discord", "id": "500"},
             "text": "the text",
-            "attachments": [{"path": image, "name": "shot.png"}],
+            "attachments": [{"path": staged, "name": "shot.png"}],
             "mentions": "users",
             "flags": 0,
         })
@@ -2392,6 +2398,191 @@ fn a_post_refused_before_the_door_logs_nothing_and_says_why() {
     );
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_post_naming_anything_but_a_regular_file_is_refused_while_teamd_answers() {
+    let (home, _token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let before = home.text();
+    let pipe = home.root.join("pipe.png");
+    let made = Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success());
+    let image = home.root.join("shot.png");
+    fs::write(&image, IMAGE).expect("the image");
+    let linked = home.root.join("linked.png");
+    std::os::unix::fs::symlink(&image, &linked).expect("the link");
+    let large = home.root.join("large.png");
+    fs::File::create(&large)
+        .and_then(|file| file.set_len(IMAGE_LIMIT + 1))
+        .expect("the large image");
+    let long = home.root.join("long.txt");
+    fs::write(&long, "a".repeat(TEXT_LIMIT + 1)).expect("the long text");
+    let full = home.root.join("full.png");
+    fs::write(&full, IMAGE)
+        .and_then(|()| fs::OpenOptions::new().write(true).open(&full))
+        .and_then(|file| file.set_len(IMAGE_LIMIT))
+        .expect("the full image");
+    let words = home.root.join("words.png");
+    fs::write(&words, "no image").expect("the words");
+
+    let text_at = |path: &Path| PostRequest {
+        file: Some(path.to_path_buf()),
+        ..post_to_t1(&home, "the text", Vec::new())
+    };
+    let image_at = |path: &Path| post_to_t1(&home, "the text", vec![path.to_path_buf()]);
+    let cases = [
+        (
+            text_at(&pipe),
+            format!("no file to post: {}", pipe.display()),
+        ),
+        (
+            text_at(&linked),
+            format!("cannot post {}: it is a link", linked.display()),
+        ),
+        (
+            text_at(&long),
+            format!(
+                "cannot post {}: over {TEXT_LIMIT} bytes is too long for one post",
+                long.display()
+            ),
+        ),
+        (
+            image_at(&pipe),
+            format!("no image to attach: {}", pipe.display()),
+        ),
+        (
+            image_at(&linked),
+            format!("cannot attach {}: it is a link", linked.display()),
+        ),
+        (
+            image_at(&large),
+            format!(
+                "cannot attach {}: {} bytes is over Discord's {IMAGE_LIMIT} on one file",
+                large.display(),
+                IMAGE_LIMIT + 1
+            ),
+        ),
+        (
+            image_at(&words),
+            format!(
+                "cannot attach {}: not a PNG, JPEG, WebP or GIF by its first bytes",
+                words.display()
+            ),
+        ),
+        (
+            post_to_t1(&home, "the text", vec![full; 6]),
+            format!("cannot attach 6 images: together they take over {IMAGES_LIMIT} bytes"),
+        ),
+    ];
+    for (request, why) in cases {
+        let (told, refusal) = std::sync::mpsc::channel();
+        let caller = post_in_thread(&home, request);
+        thread::spawn(move || told.send(caller.join()));
+        let Ok(answered) = refusal.recv_timeout(Duration::from_secs(20)) else {
+            service.kill().expect("teamd is killed");
+            let _status = service.wait();
+            panic!("teamd answered nothing where it should say: {why}");
+        };
+        let error = answered
+            .expect("the caller ends")
+            .expect_err("the post is refused");
+        assert_eq!((error.class, error.to_string()), (Class::Refused, why));
+        client.status().expect("teamd still answers");
+    }
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_posts_text_is_scanned_as_it_was_read_when_its_file_changes_meanwhile() {
+    let (home, _token) = door_home();
+    let details = home.root.join(".config/agent-team/owner-details.json");
+    fs::write(
+        &details,
+        r#"{"schema": "team-owner-details/1", "details": [{"id": "name", "kind": "text", "value": "Zed Quill"}]}"#,
+    )
+    .expect("the owner's details");
+    let bin = home.root.join("bin");
+    fs::create_dir_all(&bin).expect("the stub directory");
+    let next = home.root.join("next.txt");
+    let cat = bin.join("cat");
+    fs::write(
+        &cat,
+        format!(
+            "#!/bin/sh\n[ ! -e '{0}' ] || mv '{0}' '{1}'\nPATH=${{PATH#*:}}\nexec cat \"$@\"\n",
+            next.display(),
+            home.root.join("post.txt").display()
+        ),
+    )
+    .expect("the stub cat");
+    fs::set_permissions(&cat, fs::Permissions::from_mode(0o755)).expect("its mode");
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let before = home.text();
+    let request = post_to_t1(&home, "for Zed Quill", Vec::new());
+    fs::write(&next, "for nobody").expect("the file's next text");
+    let error = client
+        .post(&request)
+        .expect_err("the text that was read is refused");
+    assert_eq!(
+        fs::read_to_string(home.root.join("post.txt")).expect("the file"),
+        "for nobody"
+    );
+    assert_eq!(error.class, Class::Refused, "{error}");
+    assert!(error.to_string().contains("owner:name"), "{error}");
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_posts_image_reaches_the_door_as_it_was_read_and_its_copy_ends_with_the_post() {
+    let (home, token) = door_home();
+    let image = home.root.join("shot.png");
+    fs::write(&image, IMAGE).expect("the image");
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = post_in_thread(&home, post_to_t1(&home, "the text", vec![image.clone()]));
+    let job = door_job(&door, &mut jobs);
+    fs::write(&image, b"\x89PNG\r\n\x1a\nanother image").expect("the image changes");
+    let attached = &job.fields["attachments"][0];
+    assert_eq!(attached["name"], json!("shot.png"));
+    let staged = PathBuf::from(attached["path"].as_str().expect("a path"));
+    assert_eq!(fs::read(&staged).expect("the staged image"), IMAGE);
+    let directory = staged.parent().expect("the staging directory");
+    for (path, mode) in [(directory, 0o700), (staged.as_path(), 0o600)] {
+        let found = fs::metadata(path)
+            .expect("what is staged")
+            .permissions()
+            .mode();
+        assert_eq!(found & 0o777, mode, "{}", path.display());
+    }
+    door.door_result(
+        &job.id,
+        &team_api::wire::DoorJobResult(
+            json!({"messages": [{"door": "discord", "id": "601"}], "attachments": []})
+                .as_object()
+                .expect("an object")
+                .clone(),
+        ),
+    )
+    .expect("the result is taken");
+    caller.join().expect("the caller ends").expect("the post");
+    assert_eq!(fs::read_dir(directory).expect("the directory").count(), 0);
+    fs::write(directory.join("left.png"), IMAGE).expect("a file a stop left");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut again = serve_on_path(&home);
+    home.connect(&mut again);
+    assert_eq!(fs::read_dir(directory).expect("the directory").count(), 0);
+    assert_eq!(said(&terminate(&mut again)).0, Some(0));
 }
 
 #[test]

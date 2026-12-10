@@ -5,5 +5,6 @@ pub mod door;
 pub mod help;
 pub mod paths;
 pub mod schema;
+pub mod staging;
 pub mod verbs;
 pub mod wire;

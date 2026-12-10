@@ -309,7 +309,9 @@ module lease {
   }
 
   /// teamd's lease watch reads the lease: a reading that is not lost is written to probe.json; an
-  /// unreachable origin writes an unreachable probe and nothing else.
+  /// unreachable origin writes an unreachable probe and nothing else. An unfenced m's watch that
+  /// reads m's own lease renewed more than 60 seconds ahead of m's clock renews it, which is the
+  /// renew action here: no clock is modelled.
   action probeLease = {
     nondet m = MACHINES.oneOf()
     if (offline.get(m)) all {
