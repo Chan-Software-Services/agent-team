@@ -54,6 +54,14 @@ pub fn holds_here(platform: &dyn Platform) -> bool {
     held && lease_refusal(platform, "").is_none()
 }
 
+#[must_use]
+pub fn held_or_unleased(platform: &dyn Platform) -> bool {
+    match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
+        Reading::Absent => lease_refusal(platform, "").is_none(),
+        Reading::Read(_) | Reading::Unreadable => holds_here(platform),
+    }
+}
+
 fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {
     match platform.read(path) {
         Ok(bytes) => Reading::of(bytes.as_deref()),

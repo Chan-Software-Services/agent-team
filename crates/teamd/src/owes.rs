@@ -6,6 +6,7 @@ use team_api::wire::{
     OweAddAnswer, OweAddRequest, OweAdding, OweDoneAnswer, OweDoneRequest, OweEnd, OweRenewAnswer,
     OweRenewRequest,
 };
+use team_core::fence;
 use team_core::items::owes::{self, Adding, Ending, Kind, List, Opened, Owe, Places};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, Reason};
@@ -16,7 +17,7 @@ use team_vcs::types::PrState;
 use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
-use crate::posts::{APPEND_WAIT, WRITER, lease_refusal};
+use crate::posts::{self, APPEND_WAIT, WRITER, lease_refusal};
 
 #[derive(Debug)]
 pub enum Change {
@@ -181,6 +182,9 @@ pub async fn unasked(shared: &Arc<Shared>, key: &str) -> Result<(), Error> {
 }
 
 pub async fn merged(shared: Arc<Shared>) {
+    if !posts::on_lease(&shared, fence::holds_here).await {
+        return;
+    }
     let prs = match run(&shared, Change::Prs).await {
         Ok(Changed::Prs(prs)) => prs,
         Ok(other) => {

@@ -12,6 +12,7 @@ use team_api::wire::{
     AdoptInboxAnswer, AdoptedNumber, InboxAnswer, InboxItem, InboxLine, InboxPost, InboxShownItem,
     Unblocks,
 };
+use team_core::fence;
 use team_core::items::inbox::{self, Adoption, Candidate, Plan, Posted};
 use team_core::items::owes::Owe;
 use team_core::writer::{Batch, Writer};
@@ -119,6 +120,7 @@ pub struct Planning {
     candidates: Option<Vec<Candidate>>,
     adoption: Option<Adoption>,
     first: Vec<Value>,
+    asked: bool,
 }
 
 #[derive(Debug)]
@@ -127,6 +129,7 @@ pub struct Planned {
     posted: Option<Posted>,
     refused: Option<String>,
     owed: Vec<Owe>,
+    writes: bool,
 }
 
 pub fn planned(
@@ -134,8 +137,14 @@ pub fn planned(
     writer: &mut Writer,
     planning: Planning,
 ) -> Result<Planned, Error> {
-    let mut refused = owes::close_met(platform, writer)
-        .err()
+    let logs = if planning.asked {
+        fence::held_or_unleased(platform)
+    } else {
+        fence::holds_here(platform)
+    };
+    let mut refused = logs
+        .then(|| owes::close_met(platform, writer).err())
+        .flatten()
         .map(|error| error.to_string());
     let replay = writer.replay();
     let owed: Vec<Owe> = replay.owes.owed().into_iter().cloned().collect();
@@ -145,6 +154,7 @@ pub fn planned(
             posted: replay.inbox.posted().cloned(),
             refused,
             owed,
+            writes: logs || planning.asked,
         });
     };
     candidates.extend(replay.owes.asks());
@@ -162,7 +172,7 @@ pub fn planned(
         .chain(&plan.events)
         .map(Value::to_string)
         .collect();
-    if !events.is_empty() {
+    if logs && !events.is_empty() {
         let batch = Batch {
             writer: WRITER.to_owned(),
             events,
@@ -178,6 +188,7 @@ pub fn planned(
         posted: writer.replay().inbox.posted().cloned(),
         refused,
         owed,
+        writes: logs || planning.asked,
     })
 }
 
@@ -205,7 +216,7 @@ pub async fn keep(shared: Arc<Shared>, mut stopping: watch::Receiver<bool>) {
             if forced {
                 owes::merged(Arc::clone(&shared)).await;
             }
-            if let Err(error) = refreshed(&shared, forced).await {
+            if let Err(error) = refreshed(&shared, forced, false).await {
                 tracing::warn!("the inbox could not be kept: {error}");
             }
             last = Some(Instant::now());
@@ -220,13 +231,13 @@ pub async fn keep(shared: Arc<Shared>, mut stopping: watch::Receiver<bool>) {
 }
 
 pub async fn list(shared: Arc<Shared>) -> Result<InboxAnswer, Error> {
-    refreshed(&shared, false).await
+    refreshed(&shared, false, true).await
 }
 
-async fn refreshed(shared: &Arc<Shared>, force: bool) -> Result<InboxAnswer, Error> {
+async fn refreshed(shared: &Arc<Shared>, force: bool, asked: bool) -> Result<InboxAnswer, Error> {
     let mut kept = shared.inbox.kept.lock().await;
     run_rules(shared, &mut kept, force).await;
-    let planned = plan(shared, &kept, None, Vec::new()).await?;
+    let planned = plan(shared, &kept, None, Vec::new(), asked).await?;
     Ok(answer(shared, &mut kept, planned))
 }
 
@@ -244,6 +255,11 @@ pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
         Err(error) => return Err(refused(format!("{LEFT} cannot be read: {error}"))),
     };
     let left = left(&bytes)?;
+    if !posts::on_lease(&shared, fence::held_or_unleased).await {
+        return Err(refused(format!(
+            "{LEFT} is kept, since this machine does not hold the lease"
+        )));
+    }
     let mut kept = shared.inbox.kept.lock().await;
     run_rules(&shared, &mut kept, true).await;
     if let Some(why) = &kept.failure {
@@ -261,7 +277,7 @@ pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
         .map(|posted| posted_line(posted, candidates, &assistant_channel(&shared.code)))
         .into_iter()
         .collect();
-    let planned = plan(&shared, &kept, Some(left.adoption), first).await?;
+    let planned = plan(&shared, &kept, Some(left.adoption), first, true).await?;
     if let Some(why) = &planned.refused {
         return Err(refused(format!(
             "{LEFT} is kept, since its numbers could not be logged: {why}"
@@ -334,6 +350,7 @@ async fn plan(
     kept: &Kept,
     adoption: Option<Adoption>,
     first: Vec<Value>,
+    asked: bool,
 ) -> Result<Planned, Error> {
     let planning = Planning {
         candidates: kept
@@ -342,6 +359,7 @@ async fn plan(
             .map(|answered| answered.candidates.clone()),
         adoption,
         first,
+        asked,
     };
     let (reply, answered) = oneshot::channel();
     let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
@@ -359,13 +377,17 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
         posted,
         refused,
         owed,
+        writes,
     } = planned;
     for warning in &plan.warnings {
         tracing::warn!("the inbox leaves an item out: {warning}");
     }
     let shown: Vec<String> = owed.iter().map(Owe::owed).collect();
     let text = inbox::text(&plan.listed, &shown, &plan.withdrawals);
-    if kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
+    if !writes {
+        kept.written = None;
+    }
+    if writes && kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
         match shared.platform.team_home() {
             Ok(home) => match shared
                 .platform

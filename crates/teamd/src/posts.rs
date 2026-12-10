@@ -24,7 +24,7 @@ use team_model::effect::EffectKey;
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorKind, DoorRef, TaskId};
 use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
-use team_platform::{ProcessSpec, Stdio};
+use team_platform::{Platform, ProcessSpec, Stdio};
 use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
@@ -480,6 +480,13 @@ pub(crate) fn refused(why: &str) -> Error {
 
 fn conversation_refused(why: &str) -> Error {
     Error::refused(Reason::ConversationRefused(why.to_owned()))
+}
+
+pub(crate) async fn on_lease(shared: &Arc<Shared>, judge: fn(&dyn Platform) -> bool) -> bool {
+    let platform = Arc::clone(&shared.platform);
+    tokio::task::spawn_blocking(move || judge(platform.as_ref()))
+        .await
+        .unwrap_or(false)
 }
 
 pub(crate) async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> Result<(), Error> {

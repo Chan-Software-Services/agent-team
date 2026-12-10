@@ -693,7 +693,10 @@ struct Left {
 fn plan_left(shared: &Shared) -> Option<Left> {
     let directory = shared.platform.state_dir();
     let left = directory.join(LEFT);
-    if directory.join(MOVED).exists() || !left.exists() {
+    if directory.join(MOVED).exists()
+        || !left.exists()
+        || !fence::holds_here(shared.platform.as_ref())
+    {
         return None;
     }
     let record: Value = match shared.platform.read(&left) {
@@ -709,11 +712,7 @@ fn plan_left(shared: &Shared) -> Option<Left> {
         (snapshot.notices.clone(), snapshot.effects.clone())
     };
     let now = posts::now();
-    let taken = if fence::holds_here(shared.platform.as_ref()) {
-        taken_at(shared.platform.as_ref())
-    } else {
-        Some(now.clone())
-    };
+    let taken = taken_at(shared.platform.as_ref());
     let planned = notices::moved(&record, &standing, &mut effects, taken.as_deref(), &now);
     let planned = match planned {
         Ok(planned) => planned,
@@ -758,6 +757,13 @@ fn finish_left(shared: &Shared, left: &Left) {
 #[must_use]
 pub fn hold() -> Option<MutexGuard<'static, ()>> {
     JUDGING.try_lock().ok()
+}
+
+pub async fn beat(shared: Arc<Shared>) {
+    match hold() {
+        Some(held) => move_and_own(shared, Vec::new(), Some(held)).await,
+        None => own(shared, Vec::new()).await,
+    }
 }
 
 pub async fn move_and_own(

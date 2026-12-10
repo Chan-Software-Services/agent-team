@@ -62,6 +62,23 @@ impl Home {
         home
     }
 
+    fn lease(&self, state: &str) {
+        let at = format!("{:.0}", team_clock::Timestamp::now());
+        for (path, text) in [
+            (".config/agent-team/machine", "m1\n".to_owned()),
+            (
+                ".local/state/agent-team/lease.json",
+                json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": state,
+                    "taken_at": at, "written_at": at})
+                .to_string(),
+            ),
+        ] {
+            let path = self.root.join(path);
+            fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
+            fs::write(path, text).expect("the machine's record");
+        }
+    }
+
     fn stub(&self, path: &str, script: &str) {
         let path = self.root.join(path);
         fs::write(&path, script).expect("the stub");
@@ -457,8 +474,10 @@ fn an_imported_ask_is_a_numbered_item_an_imported_owe_is_owed_and_a_rerun_moves_
 }
 
 #[test]
-fn a_keeping_service_closes_done_an_owe_whose_pr_github_says_merged_at_its_start() {
+fn a_keeping_service_closes_done_an_owe_whose_pr_github_says_merged_at_its_start_and_on_the_lease_alone()
+ {
     let home = Home::new();
+    home.lease("held");
     let merged = json!({
         "html_url": PR_URL, "number": 12, "state": "closed",
         "merged_at": "2026-12-08T11:00:00Z",
@@ -485,6 +504,42 @@ fn a_keeping_service_closes_done_an_owe_whose_pr_github_says_merged_at_its_start
     assert_eq!(closes(&home), Vec::<Value>::new());
     stop(&mut service);
 
+    home.lease("released");
+    let shown = home.records().join("waiting.md");
+    let _ignored = fs::remove_file(&shown);
+    let before = home.events();
+    home.stub(
+        "code/bin/lib/inbox-rules",
+        &format!(
+            "#!/bin/sh\n# Triggers:\n#   ran\n#\nprintf '%s\\n' '{}'\necho ran >>'{}'\n",
+            json!([{"key": "interview T9 9999", "rule": "interview", "item": "request/interview/T9/9999",
+                "task": "T9", "text": "T9 Nine: interview under way", "link": "#9999",
+                "since": "2026-12-08T08:00:00Z", "unblocks": {"tasks": 1, "tickets": 0, "prs": 0},
+                "name": "interview T9 9999"}]),
+            home.root.join("rules-ran").display()
+        ),
+    );
+    let mut off = home.serve(true);
+    let client = home.connect(&mut off);
+    let started = Instant::now();
+    while !home.root.join("rules-ran").exists() {
+        assert!(started.elapsed() < START_WAIT, "the rules never ran");
+        thread::sleep(Duration::from_millis(50));
+    }
+    thread::sleep(Duration::from_millis(300));
+    assert!(!shown.exists());
+    let read = client.list_inbox().expect("the inbox reads off the lease");
+    assert_eq!(read.items.len(), 1, "{read:?}");
+    assert_eq!(read.failure, None);
+    assert_eq!(owed(&read).len(), 1);
+    assert_eq!(home.events(), before);
+    stop(&mut off);
+    home.stub(
+        "code/bin/lib/inbox-rules",
+        "#!/bin/sh\n# Triggers:\n#   ran\n#\nprintf '%s\\n' '[]'\n",
+    );
+
+    home.lease("held");
     let mut keeping = home.serve(true);
     home.connect(&mut keeping);
     let started = Instant::now();

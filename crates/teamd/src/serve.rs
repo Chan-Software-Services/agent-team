@@ -244,7 +244,7 @@ async fn listen(
                         watchdog.alive();
                         shared.rechecks.want(Recheck::Deferred);
                         shared.inbox.beat();
-                        tokio::spawn(teamd::notices::own(Arc::clone(&shared), Vec::new()));
+                        tokio::spawn(teamd::notices::beat(Arc::clone(&shared)));
                         tokio::spawn(teamd::uptime::beat(Arc::clone(&shared)));
                     }
                 }

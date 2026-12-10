@@ -356,7 +356,8 @@ fn a_takeover_reads_the_last_holders_notices_from_the_ledger_and_closes_them_as_
 }
 
 #[test]
-fn the_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_leaves_no_record() {
+fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_leaves_no_record()
+ {
     let home = Home::new();
     home.hold(FIRST, "2026-12-01T00:00:00Z");
     let record = json!({"schema": "team-notices/1", "written": "2026-12-02T00:00:00Z",
@@ -376,6 +377,16 @@ fn the_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_lea
             "posted": "2026-12-02T00:01:00Z", "message": "1561000000000001002"}
     }});
     fs::write(home.state().join("notices.json"), record.to_string()).expect("the left record");
+
+    home.hold(SECOND, "2026-12-02T00:00:00Z");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    assert!(listed(&client).is_empty());
+    assert!(home.events().is_empty(), "{:?}", home.events());
+    assert!(home.state().join("notices.json").exists());
+    stop(&mut service);
+
+    home.hold(FIRST, "2026-12-01T00:00:00Z");
     let mut service = home.serve();
     let client = home.connect(&mut service);
     let started = Instant::now();

@@ -69,6 +69,23 @@ impl Home {
         home
     }
 
+    fn lease(&self, state: &str) {
+        let at = format!("{:.0}", team_clock::Timestamp::now());
+        for (path, text) in [
+            (".config/agent-team/machine", "m1\n".to_owned()),
+            (
+                ".local/state/agent-team/lease.json",
+                json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": state,
+                    "taken_at": at, "written_at": at})
+                .to_string(),
+            ),
+        ] {
+            let path = self.root.join(path);
+            fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
+            fs::write(path, text).expect("the machine's record");
+        }
+    }
+
     fn stub(&self, path: &Path, script: &str) {
         fs::write(path, script).expect("the stub");
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("its mode");
@@ -358,6 +375,7 @@ fn a_failing_rules_program_keeps_the_derived_requests_teamd_had_and_says_as_of_w
 #[test]
 fn a_service_keeping_the_inbox_runs_the_rules_at_its_start_with_no_request() {
     let home = Home::new();
+    home.lease("held");
     home.rules(&json!([interview()]));
     let mut service = home.serve(true);
     home.connect(&mut service);
@@ -439,7 +457,7 @@ fn adopt_numbers_once_from_a_left_waiting_json_keeps_its_post_and_deletes_it() {
 }
 
 #[test]
-fn adopt_keeps_a_waiting_json_it_cannot_read_or_whose_rules_fail() {
+fn adopt_keeps_a_waiting_json_it_cannot_read_whose_rules_fail_or_that_is_off_the_lease() {
     let home = Home::new();
     let left = home.records().join("waiting.json");
     fs::write(
@@ -467,6 +485,13 @@ fn adopt_keeps_a_waiting_json_it_cannot_read_or_whose_rules_fail() {
     assert_eq!(
         error.to_string(),
         "waiting.json is kept, since bin/lib/inbox-rules failed: inbox-rules: no ledger"
+    );
+    home.rules(&json!([]));
+    home.lease("released");
+    let error = client.adopt_inbox().expect_err("refused");
+    assert_eq!(
+        error.to_string(),
+        "waiting.json is kept, since this machine does not hold the lease"
     );
     assert!(left.exists());
     assert_eq!(home.events(), Vec::<Value>::new());
