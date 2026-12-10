@@ -257,7 +257,7 @@ rust: cargo fmt --all --check"
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
-    bin/lib/repo-moves.json tests/crate-rules tests/rust-tree-rules; do
+    bin/lib/repo-moves.json tests/crate-rules tests/rust-tree-rules tests/fixtures/fold/ledger.jsonl; do
     mkdir -p "$copy/$(dirname "$path")"
     rm -f "${copy:?}/$path"
     echo x >"$copy/$path"
@@ -285,6 +285,7 @@ crates/new/Cargo.toml
 deny.toml
 rust-toolchain.toml
 tests/crate-rules
+tests/fixtures/fold/ledger.jsonl
 tests/fixtures/rust-deny/Cargo.toml
 tests/rust-tree-rules
 tests/toolkits/fixtures/rust-crate/src/lib.rs

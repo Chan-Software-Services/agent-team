@@ -236,23 +236,31 @@ fn an_unchanged_schema_or_one_that_only_adds_has_no_breaking_change() {
     assert_eq!(breaking_changes(&small(), &added), Vec::<String>::new());
 }
 
-#[test]
-fn a_removed_or_retyped_property_is_breaking_and_named() {
-    let removed = changed(|schema| {
+fn without_machine() -> Value {
+    changed(|schema| {
         if let Some(properties) = schema["$defs"]["Hello"]["properties"].as_object_mut() {
             properties.remove("machine");
         }
-    });
+    })
+}
+
+fn with_pid_as_a_string() -> Value {
+    changed(|schema| {
+        schema["$defs"]["Hello"]["properties"]["pid"] = json!({"type": "string"});
+    })
+}
+
+const PID_RETYPED: &str = r#"Hello.pid was retyped from {"type":"integer"} to {"type":"string"}"#;
+
+#[test]
+fn a_removed_or_retyped_property_is_breaking_and_named() {
     assert_eq!(
-        breaking_changes(&small(), &removed),
+        breaking_changes(&small(), &without_machine()),
         ["Hello.machine was removed"]
     );
-    let retyped = changed(|schema| {
-        schema["$defs"]["Hello"]["properties"]["pid"] = json!({"type": "string"});
-    });
     assert_eq!(
-        breaking_changes(&small(), &retyped),
-        [r#"Hello.pid was retyped from {"type":"integer"} to {"type":"string"}"#]
+        breaking_changes(&small(), &with_pid_as_a_string()),
+        [PID_RETYPED]
     );
 }
 
@@ -332,12 +340,16 @@ fn published_versions(repo: &Path) -> Vec<(String, String)> {
         eprintln!("not a git checkout: only the working tree's schema is compared");
         return Vec::new();
     };
-    let built_on = git(repo, &["merge-base", "HEAD", published]).map(|_| {
-        git(repo, &["rev-list", "HEAD"]).unwrap_or_else(|| panic!("git rev-list HEAD failed"))
-    });
-    let built_on: Option<HashSet<&str>> = built_on.as_deref().map(|shas| shas.lines().collect());
-    log.lines()
-        .filter(|sha| built_on.as_ref().is_none_or(|shas| shas.contains(sha)))
+    let mut shas: Vec<&str> = log.lines().collect();
+    let bases = git(repo, &["merge-base", "--all", "HEAD", published]);
+    if let Some(bases) = &bases {
+        let held =
+            git(repo, &["rev-list", "HEAD"]).unwrap_or_else(|| panic!("git rev-list HEAD failed"));
+        let held: HashSet<&str> = held.lines().collect();
+        shas.retain(|sha| held.contains(sha));
+        shas.extend(bases.lines());
+    }
+    shas.into_iter()
         .map(|sha| {
             let text = git(repo, &["show", &format!("{sha}:{SCHEMA_FILE}")])
                 .unwrap_or_else(|| panic!("git show {sha}:{SCHEMA_FILE} failed"));
@@ -396,11 +408,16 @@ fn with_user() -> Value {
     })
 }
 
-fn branch_behind_a_dev_that_added_a_field() -> tempfile::TempDir {
+fn scratch_dev() -> tempfile::TempDir {
     let scratch = tempfile::tempdir().unwrap_or_else(|error| panic!("no temp dir: {error}"));
+    git_in_scratch(scratch.path(), &["init", "--quiet", "--initial-branch=dev"]);
+    commit_schema(scratch.path(), &small());
+    scratch
+}
+
+fn branch_behind_a_dev_that_added_a_field() -> tempfile::TempDir {
+    let scratch = scratch_dev();
     let repo = scratch.path();
-    git_in_scratch(repo, &["init", "--quiet", "--initial-branch=dev"]);
-    commit_schema(repo, &small());
     git_in_scratch(repo, &["switch", "--quiet", "--create", "work"]);
     git_in_scratch(
         repo,
@@ -414,10 +431,13 @@ fn branch_behind_a_dev_that_added_a_field() -> tempfile::TempDir {
 }
 
 fn broken_in(repo: &Path, generated: &Value) -> Vec<String> {
-    published_versions(repo)
+    let mut problems: Vec<String> = published_versions(repo)
         .iter()
         .flat_map(|(_, text)| breaking_changes(&parse(text), generated))
-        .collect()
+        .collect();
+    problems.sort_unstable();
+    problems.dedup();
+    problems
 }
 
 #[test]
@@ -429,14 +449,13 @@ fn a_branch_behind_a_dev_that_added_a_field_breaks_nothing() {
 #[test]
 fn a_field_published_at_the_branchs_base_may_not_be_removed_or_retyped() {
     let scratch = branch_behind_a_dev_that_added_a_field();
-    let removed = changed(|schema| {
-        if let Some(properties) = schema["$defs"]["Hello"]["properties"].as_object_mut() {
-            properties.remove("machine");
-        }
-    });
     assert_eq!(
-        broken_in(scratch.path(), &removed),
+        broken_in(scratch.path(), &without_machine()),
         ["Hello.machine was removed"]
+    );
+    assert_eq!(
+        broken_in(scratch.path(), &with_pid_as_a_string()),
+        [PID_RETYPED]
     );
     git_in_scratch(
         scratch.path(),
@@ -446,6 +465,23 @@ fn a_field_published_at_the_branchs_base_may_not_be_removed_or_retyped() {
         broken_in(scratch.path(), &small()),
         ["Hello.user was removed"]
     );
+}
+
+#[test]
+fn a_field_of_a_commit_the_branch_is_stacked_on_binds_it_once_dev_merged_that_commit() {
+    let scratch = scratch_dev();
+    let repo = scratch.path();
+    git_in_scratch(repo, &["switch", "--quiet", "--create", "feature"]);
+    commit_schema(repo, &with_user());
+    git_in_scratch(repo, &["switch", "--quiet", "--create", "stacked"]);
+    git_in_scratch(repo, &["switch", "--quiet", "dev"]);
+    git_in_scratch(
+        repo,
+        &["merge", "--quiet", "--no-ff", "--no-edit", "feature"],
+    );
+    git_in_scratch(repo, &["update-ref", "refs/remotes/origin/dev", "dev"]);
+    git_in_scratch(repo, &["switch", "--quiet", "stacked"]);
+    assert_eq!(broken_in(repo, &small()), ["Hello.user was removed"]);
 }
 
 #[test]
