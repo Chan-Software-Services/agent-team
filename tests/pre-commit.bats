@@ -2,7 +2,9 @@
 # hooks/git/pre-commit and pre-merge-commit: with core.hooksPath set to bin/hooks/git, the code
 # repository changes only through pull requests and never takes records: every commit on dev or
 # main is refused, and on any other branch a commit that adds or changes a records path
-# (bin/lib/records). tests/pre-push.bats covers the commits that skip these hooks.
+# (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, and staged tests
+# that tests/guard-paths --check or tests/bound-kills refuses. tests/pre-push.bats covers the
+# commits that skip these hooks.
 
 load helpers/common
 
@@ -262,4 +264,149 @@ pre-commit: refused: gitleaks stopped with status 126 before judging the staged 
   git -C "${repo:?}" -c core.hooksPath= commit -q -m "chore: b"
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff -m "Merge feat/T1-a" feat/T1-a
   assert_contains "$stderr" "pre-merge-commit: refused: the staged change holds a secret-shaped line"
+}
+
+# Stage a file under the repo holding what stdin gives: stage_text <path>
+stage_text() {
+  mkdir -p "$(dirname "$repo/$1")"
+  cat >"$repo/$1"
+  git -C "${repo:?}" add -- "$1"
+}
+
+# What each of the tests' two static checks refuses with, ahead of its own lines.
+UNGUARDED="refused: a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> rewrites it:"
+UNBOUND="refused: a test may kill a process it did not start:"
+
+@test "a staged test that hands git an unguarded path variable is refused by file and line" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+look() {
+  git -C "$dir" status
+}
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNGUARDED
+  tests/a.bats:2:   git -C \"\$dir\" status"
+}
+
+@test "a staged test with an unbound pkill is refused by file and line" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/helpers/stop.bash <<'EOF'
+stop() {
+  pkill -f server
+}
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNBOUND
+  tests/helpers/stop.bash:2: pkill -f server: bound by neither its owner (-u or -U) nor the test's own temporary directory (\$BATS_TEST_TMPDIR or \$BATS_FILE_TMPDIR in a word of its pipeline), and its pids may reach the kill at tests/helpers/stop.bash:2"
+}
+
+@test "a shell script under tests/ with no extension is checked too, each of its findings named" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/tidy <<'EOF'
+#!/usr/bin/env bash
+rm -rf "$out"
+git -C "$dir" status
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNGUARDED
+  tests/tidy:2: rm -rf \"\$out\"
+  tests/tidy:3: git -C \"\$dir\" status"
+}
+
+@test "the staged content is what is judged, whatever the worktree holds" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bash <<'EOF'
+git -C "$dir" status
+EOF
+  printf 'git -C "${dir:?}" status\n' >"$repo/tests/a.bash"
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNGUARDED
+  tests/a.bash:1: git -C \"\$dir\" status"
+
+  git -C "${repo:?}" add tests/a.bash
+  printf 'git -C "$dir" status\n' >"$repo/tests/a.bash"
+  commit -0
+}
+
+@test "a commit by pathspec is judged by the files it names" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bash <<'EOF'
+git -C "$dir" status
+EOF
+  stage notes.txt
+  commit -0 -- notes.txt
+  commit -1 -- tests/a.bash
+  assert_equal "$stderr" "pre-commit: $UNGUARDED
+  tests/a.bash:1: git -C \"\$dir\" status"
+}
+
+@test "the same forms guarded and bound, and the same text where no test's shell runs it, commit" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+look() {
+  git -C "${dir:?}" status
+  rm -rf "${out:?}"
+}
+stop() {
+  pkill -u "$UID" -f "$BATS_TEST_TMPDIR/server"
+}
+quoted() {
+  echo 'git -C "$dir" status; pkill -f server'
+  cat >script <<'END'
+git -C "$dir" status
+pkill -f server
+END
+}
+EOF
+  # A planted fixture, vendored code and a file that is no shell script are not the checks' to read.
+  local path
+  for path in tests/fixtures/planted.sh tests/vendor/lib.sh tests/notes.md scripts/a.sh; do
+    stage_text "$path" <<'EOF'
+git -C "$dir" status
+pkill -f server
+EOF
+  done
+  commit -0
+}
+
+@test "a commit that touches no test commits over a bad one already there, and so does deleting it" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/old.bash <<'EOF'
+git -C "$dir" status
+EOF
+  git -C "${repo:?}" commit -q --no-verify -m "chore: an old test"
+  stage src/a.txt
+  commit -0
+  git -C "${repo:?}" rm -q tests/old.bash
+  commit -0
+}
+
+@test "a checkout without the two checks commits a test they would refuse" {
+  git -C "${repo:?}" config --unset core.hooksPath
+  cp -R "$REPO_ROOT/bin" "$repo/bin"
+  git -C "${repo:?}" add bin
+  git -C "${repo:?}" commit -q --no-verify -m "chore: the hooks"
+  git -C "${repo:?}" config core.hooksPath bin/hooks/git
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bash <<'EOF'
+git -C "$dir" status
+pkill -f server
+EOF
+  commit -0
+}
+
+@test "a merge commit that stops for nothing meets the tests' checks too" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage a.txt
+  commit -0
+  git -C "${repo:?}" checkout -q -b side dev
+  stage_text tests/a.bash <<'EOF'
+git -C "$dir" status
+EOF
+  git -C "${repo:?}" commit -q --no-verify -m "chore: side"
+  git -C "${repo:?}" checkout -q feat/T1-thing
+  run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
+  assert_contains "$stderr" "pre-merge-commit: $UNGUARDED
+  tests/a.bash:1: git -C \"\$dir\" status"
 }
