@@ -123,6 +123,18 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+pub const BASELINE: &str = "comment-check-baseline.json";
+
+pub const THREE_LINES: &str = "// First.\n// Second.\n// New.\nfn run() {}\n";
+
+pub fn baseline_of(entries: &[(&str, usize)]) -> String {
+    let entries: Vec<String> = entries
+        .iter()
+        .map(|(path, lines)| format!("    \"{path}\": {lines}"))
+        .collect();
+    format!("{{\n  \"files\": {{\n{}\n  }}\n}}\n", entries.join(",\n"))
+}
+
 pub fn assert_cannot_run(run: &Run, why: &str) {
     assert_eq!((run.code, run.stdout.as_str()), (2, ""), "{run:?}");
     assert!(

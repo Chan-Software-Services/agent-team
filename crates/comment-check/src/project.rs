@@ -73,13 +73,13 @@ impl Project {
         })?;
         let commit = text(resolved)?;
         let commit = commit.trim_end();
-        let held: BTreeSet<String> = nul_separated(&git(
+        let base_paths: BTreeSet<String> = nul_separated(&git(
             &self.root,
             &["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit],
         )?)
         .map(lossy)
         .collect();
-        if !held.contains(BASELINE_FILE) {
+        if !base_paths.contains(BASELINE_FILE) {
             return Ok(None);
         }
         let committed = text(git(
@@ -90,7 +90,7 @@ impl Project {
             rev: rev.to_owned(),
             baseline: Baseline::parse(&committed)
                 .map_err(|why| Error::new(format!("at {rev}, {why}")))?,
-            held,
+            base_paths,
             renamed_from: self.renamed_since(commit)?,
         }))
     }
@@ -101,6 +101,7 @@ impl Project {
             &[
                 "diff",
                 "-M",
+                "-l0",
                 "--name-status",
                 "--diff-filter=R",
                 "-z",
@@ -108,10 +109,16 @@ impl Project {
                 "--",
             ],
         )?;
+        let untracked = git(
+            &self.root,
+            &["ls-files", "-z", "--others", "--exclude-standard"],
+        )?;
+        let untracked: BTreeSet<&[u8]> = nul_separated(&untracked).collect();
         let fields: Vec<&[u8]> = nul_separated(&listed).collect();
         let (renames, _) = fields.as_chunks::<3>();
         Ok(renames
             .iter()
+            .filter(|[_status, old, _new]| !untracked.contains(old))
             .map(|[_status, old, new]| (lossy(new), lossy(old)))
             .collect())
     }

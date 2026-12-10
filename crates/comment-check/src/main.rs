@@ -28,7 +28,9 @@ enum Command {
         )]
         base: Option<String>,
     },
-    #[command(about = "Lower the baseline to the current counts; it never raises one")]
+    #[command(
+        about = "Rewrite the baseline to the current counts, refusing one above what is allowed"
+    )]
     Baseline {
         #[arg(
             long,

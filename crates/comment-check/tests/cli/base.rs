@@ -1,21 +1,11 @@
-use crate::support::{Repository, assert_cannot_run, broken, passed};
-
-const BASELINE: &str = "comment-check-baseline.json";
-
-const THREE_LINES: &str = "// First.\n// Second.\n// New.\nfn run() {}\n";
+use crate::support::{
+    BASELINE, Repository, THREE_LINES, assert_cannot_run, baseline_of, broken, passed,
+};
 
 fn repository_with_a_base() -> Repository {
     let repository = Repository::from_fixture("baseline");
     repository.git(&["tag", "base"]);
     repository
-}
-
-fn baseline_of(entries: &[(&str, usize)]) -> String {
-    let entries: Vec<String> = entries
-        .iter()
-        .map(|(path, lines)| format!("    \"{path}\": {lines}"))
-        .collect();
-    format!("{{\n  \"files\": {{\n{}\n  }}\n}}\n", entries.join(",\n"))
 }
 
 #[test]
@@ -131,6 +121,38 @@ fn a_renamed_file_takes_its_entry_with_it_only_against_the_base() {
         baseline_of(&[("src/moved.rs", 2), ("src/other.rs", 1)])
     );
     assert_eq!(repository.run(&["check", "--base", "base"]), passed());
+}
+
+#[test]
+fn an_edited_rename_is_followed_whatever_gits_rename_limit_says() {
+    let repository = repository_with_a_base();
+    repository.git(&["config", "diff.renameLimit", "1"]);
+    for (from, to) in [
+        ("src/lib.rs", "src/moved.rs"),
+        ("src/other.rs", "src/moved_too.rs"),
+    ] {
+        repository.git(&["mv", from, to]);
+        let edited = format!("{}fn added() {{}}\n", repository.read(to));
+        repository.write(to, &edited);
+    }
+    repository.git(&["add", "--all"]);
+
+    assert_eq!(repository.run(&["baseline", "--base", "base"]), passed());
+}
+
+#[test]
+fn a_file_put_back_at_its_old_path_keeps_the_entry_to_itself() {
+    let repository = repository_with_a_base();
+    let original = repository.read("src/lib.rs");
+    repository.git(&["mv", "src/lib.rs", "src/copy.rs"]);
+    repository.write("src/lib.rs", &original);
+
+    assert_eq!(
+        repository.run(&["baseline", "--base", "base"]),
+        broken(&[
+            "src/copy.rs: 2 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/copy.rs)",
+        ])
+    );
 }
 
 #[test]

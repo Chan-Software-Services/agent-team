@@ -57,7 +57,7 @@ impl Baseline {
 pub(crate) struct Base {
     pub(crate) rev: String,
     pub(crate) baseline: Baseline,
-    pub(crate) held: BTreeSet<String>,
+    pub(crate) base_paths: BTreeSet<String>,
     pub(crate) renamed_from: BTreeMap<String, String>,
 }
 
@@ -71,11 +71,11 @@ impl Base {
     }
 
     fn bound(&self, path: &str) -> Option<usize> {
-        let before = match self.renamed_from.get(path) {
+        let base_path = match self.renamed_from.get(path) {
             Some(old) => old.as_str(),
-            None => self.held.get(path)?.as_str(),
+            None => self.base_paths.get(path)?.as_str(),
         };
-        Some(self.baseline.allowed(before))
+        Some(self.baseline.allowed(base_path))
     }
 
     fn raised(&self, path: &str, entry: usize) -> Option<Violation> {
@@ -183,7 +183,7 @@ pub(crate) fn compare(counts: &Counts, baseline: &Baseline, base: Option<&Base>)
         .flat_map(|path| {
             let allowed = baseline.allowed(path);
             [
-                differing(path, counts.get(path), allowed),
+                count_violation(path, counts.get(path), allowed),
                 base.and_then(|base| base.raised(path, allowed)),
             ]
         })
@@ -191,7 +191,7 @@ pub(crate) fn compare(counts: &Counts, baseline: &Baseline, base: Option<&Base>)
         .collect()
 }
 
-fn differing(
+fn count_violation(
     path: &str,
     count: Option<&Result<usize, String>>,
     allowed: usize,

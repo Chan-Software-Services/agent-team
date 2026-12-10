@@ -1,11 +1,8 @@
-use crate::support::{Repository, Run, broken, passed};
-
-const BASELINE: &str = "comment-check-baseline.json";
+use crate::support::{BASELINE, Repository, Run, THREE_LINES, broken, passed};
 
 const AS_COMMITTED: &str =
     "{\n  \"files\": {\n    \"src/lib.rs\": 2,\n    \"src/other.rs\": 1\n  }\n}\n";
 
-const THREE_LINES: &str = "// First.\n// Second.\n// New.\nfn run() {}\n";
 const ONE_LINE: &str = "// First.\nfn run() {}\n";
 
 fn unchecked(path: &str) -> String {
