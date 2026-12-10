@@ -311,7 +311,7 @@ ledger_append() {
       die "refusing a ledger event: $append_refused, which the records never take and the append-only ledger could never drop; give it without the address"
   fi
   teamd_run "${append_build_wait[@]}" ledger append --writer "$append_writer" "${append_lock_wait[@]}" <<<"$1"
-  read -r append_push _ append_task append_kind <<<"$TEAMD_OUT"
+  read -r append_push append_task append_kind <<<"$TEAMD_OUT"
   [[ " ${LEDGER_TASKS[*]} " == *" $append_task "* ]] || LEDGER_TASKS+=("$append_task")
   [[ " ${LEDGER_KINDS[*]} " == *" $append_kind "* ]] || LEDGER_KINDS+=("$append_kind")
   [[ $append_push != true ]] || LEDGER_PUSH_DUE=1

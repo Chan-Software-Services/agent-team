@@ -1148,11 +1148,7 @@ fn an_append_in_flight_at_a_term_is_answered_or_never_written() {
     let (code, stdout, stderr) = said(&output);
     let lines = home.text().lines().count();
     if code == Some(0) {
-        assert_eq!(
-            (stdout.as_str(), lines),
-            ("true false T1 ran\n", 1),
-            "{stderr}"
-        );
+        assert_eq!((stdout.as_str(), lines), ("true T1 ran\n", 1), "{stderr}");
     } else {
         assert_eq!(
             lines, 0,
@@ -1220,7 +1216,7 @@ fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_wait
     let (code, stdout, stderr) = said(&finish(&mut client));
     assert_eq!(
         (code, stdout.as_str()),
-        (Some(0), "true false T1 ran\n"),
+        (Some(0), "true T1 ran\n"),
         "{stderr}"
     );
     assert!(

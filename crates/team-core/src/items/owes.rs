@@ -19,8 +19,6 @@ pub const MAX_LENGTH: usize = 300;
 pub const SHOWN: usize = 150;
 pub const NOTE: &str = "note";
 pub const GRAMMAR: &str = "handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind>, pr <GitHub PR URL> merged, or file <path>";
-pub const END_NEEDED: &str = "an item needs a close condition (--until) or a review date (--review, 3 days out, or --review-by, at most 7)";
-pub const NOT_LISTED: &str = "an ask is team ask, and an owe team owe add (T738 Q1)";
 const HANDOFFS: &str = "assistant/handoffs.jsonl";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
