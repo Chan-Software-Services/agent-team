@@ -2847,7 +2847,7 @@ There is no wait on the PR's GitHub checks in a review: read, and deliver on \`$
       -e 'CI section' -e 'roll-up:' -e 'infrastructure:' -e '--watch' -e 'Act on how the wait ended' "$output"
   done
   # The briefs say it, so the roles leave it to them, with nothing of the old wait left.
-  grep -qF "a whole suite runs only in CI, which is the coordinator's wait;" "$REPO_ROOT/roles/reviewer.md"
+  grep -qF "a PR's whole suite runs only in CI, which is the coordinator's wait;" "$REPO_ROOT/roles/reviewer.md"
   refute_grep -F 'GitHub checks' "$REPO_ROOT/roles/reviewer.md" "$REPO_ROOT/roles/builder.md"
   refute_grep -F -e team-ci-wait -e 'roll-up:' -e 'infrastructure:' -e 'verify` reviewer waits' "$REPO_ROOT/roles/reviewer.md" "$REPO_ROOT/roles/builder.md"
 }
