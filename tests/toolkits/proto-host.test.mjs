@@ -384,8 +384,8 @@ fs.statSync = (path, ...rest) => {
 };
 syncBuiltinESMExports();
 `);
-    // Preloaded in the other client alone: it releases its lock only once the late one has seen it,
-    // since on its own it holds the lock for a moment after its host binds, which a look can miss.
+    // Preloaded in the first client: it releases its lock only once the late client has seen it,
+    // or the lock could be gone again between two of the late client's looks.
     const hold = join(dir, "hold.mjs");
     writeFileSync(hold, `import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -399,14 +399,13 @@ fs.rmSync = (path, ...rest) => {
 };
 syncBuiltinESMExports();
 `);
-    const preload = (file) => ({ env: { NODE_OPTIONS: `--import=${pathToFileURL(file).href}` } });
-    const lateRun = proto.run(["targets"], preload(hook));
+    const lateRun = proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` } });
     const deadline = Date.now() + 20_000;
     while (!existsSync(read)) {
       assert.ok(Date.now() < deadline, "the late client read the lock");
       await sleep(20);
     }
-    const first = await proto.run(["targets"], preload(hold));
+    const first = await proto.run(["targets"], { env: { NODE_OPTIONS: `--import=${pathToFileURL(hold).href}` } });
     const late = await lateRun;
     const hosts = hostsOf(proto.dir);
     for (const pid of hosts) ownedPid(t, pid);

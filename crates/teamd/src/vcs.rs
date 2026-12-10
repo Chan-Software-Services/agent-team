@@ -1,14 +1,13 @@
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use team_api::paths::code_dir;
 use team_model::error::{Error, Reason};
 use team_vcs::vcs::Vcs;
 use vcs_github::gh::{GitHub, Settings};
 use vcs_github::git::SharedPlatform;
 
 use crate::{Streams, json_line, say};
-
-const WORKER_LOGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../bin/lib/worker-login");
 
 fn print(vcs: &impl Vcs, url: &str, streams: &mut Streams<'_>) -> Result<(), Error> {
     let pr = vcs.pr(url)?;
@@ -20,7 +19,8 @@ pub fn github(platform: SharedPlatform) -> Result<GitHub, Error> {
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
-    GitHub::new(&Settings::new(&home, Path::new(WORKER_LOGIN)), platform)
+    let worker_login = code_dir().join("bin/lib/worker-login");
+    GitHub::new(&Settings::new(&home, &worker_login), platform)
 }
 
 pub fn boxed(platform: SharedPlatform) -> Result<Box<dyn Vcs>, Error> {

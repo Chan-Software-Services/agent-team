@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
+use team_api::paths::code_dir;
 use team_model::error::Class;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
@@ -191,7 +192,7 @@ fn a_team_home_that_is_not_text_is_refused() {
 
 #[test]
 fn the_code_checkout_is_the_one_teamd_was_built_from() {
-    let code = service::code_dir();
+    let code = code_dir();
     assert!(code.join("bin/team-timers").is_file(), "{code:?}");
     assert!(code.join("crates/teamd/Cargo.toml").is_file(), "{code:?}");
 }

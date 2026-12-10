@@ -4,8 +4,9 @@
 # wt_git), and a worktree whose .git file names another git directory is refused
 # (worktree_git_refusal); the library's own worktree reads run through them.
 
+load helpers/common
+
 setup() {
-  load helpers/common
   sandbox
   home=$(make_repo home)
   site=$(make_repo site)

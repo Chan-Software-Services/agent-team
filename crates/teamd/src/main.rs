@@ -14,6 +14,7 @@ use std::time::Duration;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use team_api::help;
+use team_api::paths::code_dir;
 use team_api::schema::api_schema_json;
 use team_core::ledger;
 use team_model::contract::contract_json;
@@ -133,7 +134,7 @@ enum LedgerCommand {
     },
     #[command(
         about = "Replay the ledger through every typed machine, printing the events they refuse",
-        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout.\nRefuses a ledger it cannot read."
+        after_long_help = "Reads the ledger, by default the team home's.\nWrites nothing but stdout: one JSON line with the events the machines refuse, the chain's breaks and the unreadable lines.\nRefuses a ledger it cannot read."
     )]
     ReplayCheck {
         #[arg(help = "The ledger, by default the team home's")]
@@ -397,7 +398,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
             serve::Serving {
                 idle_exit: idle_exit.map(Duration::from_secs),
                 heartbeat: !no_heartbeat,
-                code: code.unwrap_or_else(service::code_dir),
+                code: code.unwrap_or_else(code_dir),
                 lease_watch: !no_lease_watch,
             },
         ),
@@ -441,7 +442,7 @@ fn run_service(
         service::spec(&platform.team_home()?, code, path)
     };
     let door_spec = |code: &Path| service::door_spec(&platform.team_home()?, code);
-    let built = service::code_dir();
+    let built = code_dir();
     let line = match command {
         ServiceCommand::Install => service::install(platform, &spec(&built)?)?,
         ServiceCommand::Uninstall => service::uninstall(platform)?,

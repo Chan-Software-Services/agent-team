@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
+use team_model::canonical::RepoMoves;
 use team_model::contract::{CONTRACT, FieldType};
 use team_model::lifecycle::{
     Approval, Cause, CauseRow, DefaultRow, Effect, GENERATED, KindRow, LaunchRule, LifecycleState,
@@ -101,6 +102,17 @@ fn merged(mut event: Value, fields: Value) -> Value {
     event
 }
 
+fn problems_after<'event>(
+    table: &Table,
+    events: impl IntoIterator<Item = &'event Value>,
+    event: &Value,
+) -> Vec<String> {
+    table.problems(
+        &table.fold(events),
+        &RepoMoves::embedded().canonical_event(event),
+    )
+}
+
 struct Ledger {
     events: Vec<Value>,
     from: i64,
@@ -175,7 +187,7 @@ impl Ledger {
             json!({"ts": self.next_ts(), "task": "T1", "event": kind}),
             fields,
         );
-        table.transition_problems(&self.events, &event)
+        problems_after(table, &self.events, &event)
     }
 
     fn refusal(&self, role: &str, past: &[&str]) -> Vec<String> {
@@ -1275,11 +1287,14 @@ fn a_new_task_takes_a_thread_and_then_its_opened_and_an_opened_task_no_second_op
 fn an_event_of_a_task_not_opened_is_refused_naming_what_its_status_takes() {
     let none: Vec<Value> = Vec::new();
     assert_eq!(
-        TABLE.transition_problems(
+        problems_after(
+            &TABLE,
             &none,
             &json!({"ts": "2026-11-01T00:00:00Z", "task": "T99", "event": "review", "verdict": "pass", "head": "a1b2c3d"})
         ),
-        ["T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"]
+        [
+            "T99 is not opened (no opened event), and it takes only conversation and opened before its opened, not review"
+        ]
     );
     let mut ledger = Ledger::new();
     ledger.on("launch", json!({"role": "builder", "session": "b1"}));
@@ -1453,7 +1468,7 @@ fn the_team_tasks_lines_are_no_tasks_and_the_table_neither_checks_nor_folds_them
     TABLE.step(&mut state, &accepted);
     assert_eq!(state, LifecycleState::default());
     assert_eq!(
-        TABLE.transition_problems([&accepted], &accepted),
+        problems_after(&TABLE, [&accepted], &accepted),
         Vec::<String>::new()
     );
     let as_task = json!({"ts": "2026-11-01T00:00:00Z", "task": "T9", "event": "ledger-accepted"});
@@ -2316,7 +2331,7 @@ fn the_fold_gives_jqs_state_problems_and_refusals_on_every_case_of_the_fixture()
         );
         for (i, want) in case.problems.iter().enumerate() {
             assert_eq!(
-                &TABLE.transition_problems(&case.events[..i], &case.events[i]),
+                &problems_after(&TABLE, &case.events[..i], &case.events[i]),
                 want,
                 "{}: event {i}",
                 case.name

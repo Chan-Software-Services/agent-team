@@ -22,7 +22,8 @@
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, LEDGER_INBOX_DUE for refresh_inbox, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path, teamd_build and teamd_stale;
+# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path, teamd_build, teamd_stale,
+# teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
@@ -1854,6 +1855,10 @@ in_the_way() {
   git -C "$1" -c core.quotePath=false status --porcelain --untracked-files=all -- "${their_paths[@]}" | cut -c4- | paste -sd ' '
 }
 
+_ff_merge() {
+  git -C "$1" merge -q --ff-only "$2"
+}
+
 # Fast-forward <branch>, the branch checked out in <checkout>, to origin's: fetch it, then move
 # the branch, index and working tree, local changes that are not in the way staying as they are.
 # FF_RESULT says what it did: "<branch> fast-forwarded to <sha>" or "<branch> is up to date at
@@ -1861,7 +1866,9 @@ in_the_way() {
 # failure FF_REASON says why, and it returns 75 when origin cannot be fetched, 1 when origin has no
 # <branch>, the branch has diverged from origin's or local changes are in the way. With --check it
 # fetches and checks the same, but moves nothing: FF_RESULT is then "<branch> can fast-forward to
-# <sha>" where it would have moved. The fetch goes through origin_git, so NET_ERR must name a file:
+# <sha>" where it would have moved. The fetch goes through origin_git, so NET_ERR must name a file.
+# FF_MOVE, when set, names the function that moves the checkout in place of git merge --ff-only, run
+# as <function> <checkout> <commit> (follow_code's, bin/lib/code-follow.sh):
 # fast_forward <checkout> <branch> [--check]
 # shellcheck disable=SC2034 # FF_RESULT, FF_REASON and FF_AHEAD are the caller's to read
 fast_forward() {
@@ -1895,7 +1902,7 @@ fast_forward() {
     FF_RESULT="$branch can fast-forward to ${theirs:0:7}"
     return 0
   fi
-  if ! git -C "$checkout" merge -q --ff-only "$theirs" >/dev/null 2>"$NET_ERR"; then
+  if ! "${FF_MOVE:-_ff_merge}" "$checkout" "$theirs" >/dev/null 2>"$NET_ERR"; then
     FF_REASON=$(grep -m1 . "$NET_ERR" | sed -E 's/^(fatal|error): //')
     return 1
   fi

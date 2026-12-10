@@ -4,7 +4,12 @@
 mod common;
 
 use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use team_core::reports::{Context, Sender, Unlogged, events};
@@ -188,6 +193,16 @@ impl World {
     }
 
     fn rust(&self, sender: &Sender, body: &Body, github: &Value) -> Result<Vec<Value>, Unlogged> {
+        self.rust_from(&code(), sender, body, github)
+    }
+
+    fn rust_from(
+        &self,
+        code: &Path,
+        sender: &Sender,
+        body: &Body,
+        github: &Value,
+    ) -> Result<Vec<Value>, Unlogged> {
         let prs = github
             .as_object()
             .map(|pr| {
@@ -200,12 +215,11 @@ impl World {
         let vcs = vcs(prs, github.as_str() != Some("unreachable"));
         let platform = LinuxPlatform::new(Environment::inside(&self.root));
         let home = self.home();
-        let code = code();
         events(
             &Context {
                 platform: &platform,
                 home: &home,
-                code: &code,
+                code,
                 vcs: &vcs,
             },
             &task(),
@@ -213,6 +227,74 @@ impl World {
             body,
         )
     }
+
+    fn pr(&self, code: &Path) -> Result<Vec<Value>, Unlogged> {
+        self.rust_from(
+            code,
+            &builder(),
+            &body("pr", &json!({"url": URL})),
+            &json!({"head": HEAD, "branch": "feat/T7-x"}),
+        )
+    }
+
+    fn code_listing(&self, tickets: &Value) -> PathBuf {
+        let code = self.root.join("code");
+        fs::create_dir_all(code.join("bin")).unwrap();
+        stub(&code.join("bin/team-project"), "echo owner/proj\n");
+        stub(
+            &code.join("bin/team-tickets"),
+            &format!("cat <<'LIST'\n{tickets}\nLIST\n"),
+        );
+        code
+    }
+
+    fn listed(&self, number: &str, state: &str) -> Value {
+        let file = self
+            .root
+            .join("w/proj/.scratch/task/tickets")
+            .join(format!("{number}-slug.md"));
+        json!({"ticket": number, "project": "proj", "file": file, "phase": 1, "state": state})
+    }
+
+    fn ledger(&self) -> String {
+        fs::read_to_string(self.home().join("ledger.jsonl")).unwrap()
+    }
+}
+
+fn stub(path: &Path, script: &str) {
+    fs::write(
+        path,
+        format!("#!/bin/sh\n[ \"$1\" = probe ] && exit 0\n{script}"),
+    )
+    .unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    for _ in 0..500 {
+        match Command::new(path).arg("probe").status() {
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            status => {
+                assert!(status.unwrap().success(), "the stub probes");
+                return;
+            }
+        }
+    }
+    panic!("{} stayed open for writing", path.display());
+}
+
+fn only_refusal(answer: Result<Vec<Value>, Unlogged>) -> String {
+    let Err(Unlogged::Refused(mut problems)) = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    problems.remove(0)
+}
+
+fn refuses_the_ticket_list(why: &str) -> bool {
+    why.starts_with("teamd cannot read T7's tickets (")
+        && why.ends_with(
+            "), so it cannot say which tickets the PR carries; fix them, or report blocked with this",
+        )
 }
 
 fn fixtures() -> Vec<(String, Value)> {
@@ -469,4 +551,108 @@ fn a_pr_whose_tickets_team_tickets_cannot_read_is_refused() {
             ),
         "{problems:?}"
     );
+}
+
+#[test]
+fn a_pr_with_a_ticket_whose_file_is_missing_is_refused() {
+    let world = World::new();
+    let ticket = world.listed("03", "ready");
+    let file = ticket["file"].as_str().unwrap().to_owned();
+    let why = only_refusal(world.pr(&world.code_listing(&json!([ticket]))));
+    assert!(
+        why.starts_with(&format!("teamd cannot read ticket 03's file {file} ("))
+            && why.ends_with(
+                "), so it cannot say whether its boxes are ticked; fix it, or report blocked with this"
+            ),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_pr_with_a_ticket_whose_file_cannot_be_read_is_refused() {
+    let world = World::new();
+    let ticket = world.listed("03", "blocked");
+    fs::create_dir(ticket["file"].as_str().unwrap()).unwrap();
+    let why = only_refusal(world.pr(&world.code_listing(&json!([ticket]))));
+    assert!(
+        why.starts_with("teamd cannot read ticket 03's file "),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_pr_whose_ticket_list_renames_the_state_key_is_refused() {
+    let world = World::new();
+    world.ticket("01-slug", &["- [x] done"]);
+    let mut ticket = world.listed("01", "done");
+    let fields = ticket.as_object_mut().unwrap();
+    let state = fields.remove("state").unwrap();
+    fields.insert("status".to_owned(), state);
+    let why = only_refusal(world.pr(&world.code_listing(&json!([ticket]))));
+    assert!(
+        refuses_the_ticket_list(&why) && why.contains("state"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_pr_whose_ticket_list_has_an_unknown_state_is_refused() {
+    let world = World::new();
+    world.ticket("01-slug", &["- [x] done"]);
+    let list = json!([world.listed("01", "merged")]);
+    let why = only_refusal(world.pr(&world.code_listing(&list)));
+    assert!(
+        refuses_the_ticket_list(&why) && why.contains("merged"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_pr_reads_no_file_of_a_ticket_it_would_not_carry() {
+    let world = World::new();
+    world.ticket("01-slug", &["- [x] done"]);
+    let mut later_phase = world.listed("05", "ready");
+    later_phase["phase"] = json!(2);
+    let mut other_project = world.listed("06", "ready");
+    other_project["project"] = json!("other");
+    let list = json!([
+        world.listed("01", "waiting"),
+        world.listed("02", "done"),
+        world.listed("03", "built"),
+        world.listed("04", "running"),
+        later_phase,
+        other_project,
+    ]);
+    let events = world.pr(&world.code_listing(&list)).unwrap();
+    let carried: Vec<&str> = events
+        .iter()
+        .filter(|event| event["event"] == "ticket-done")
+        .map(|event| event["ticket"].as_str().unwrap())
+        .collect();
+    assert_eq!(carried, ["01"]);
+}
+
+#[test]
+fn a_pr_with_no_script_to_start_is_answered_later_as_unavailable_and_logs_nothing() {
+    let world = World::new();
+    let before = world.ledger();
+    let answer = world.pr(&world.root.join("no-code"));
+    let Err(Unlogged::Later(error)) = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(error.class, Class::Unavailable, "{error}");
+    assert_eq!(world.ledger(), before);
+}
+
+#[test]
+fn a_pr_whose_ledger_cannot_be_read_is_answered_later_as_unavailable() {
+    let world = World::new();
+    let ledger = world.home().join("ledger.jsonl");
+    fs::remove_file(&ledger).unwrap();
+    fs::create_dir(&ledger).unwrap();
+    let answer = world.pr(&code());
+    let Err(Unlogged::Later(error)) = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(error.class, Class::Unavailable, "{error}");
 }

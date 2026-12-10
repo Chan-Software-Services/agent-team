@@ -2894,12 +2894,15 @@ current_lines() {
   git -C "${TEAM_HOME:?}" add -A
   git -C "${TEAM_HOME:?}" commit -qm "test: the list"
   # A GitHub that hangs on the PR's state, far past the step's limit, and answers every other call.
+  # The stopped step leaves that call running, so it also ends when the test says so.
   stub_script gh <<'EOF'
 [[ "$1 $2" == "pr view" ]] || exit 0
 exec 3>&-
-command -p sleep 20
+tries=0
+until [[ -e $STUB_FIXTURES/gh-release ]] || ((++tries > 200)); do command -p sleep 0.1; done
 EOF
   TEAM_TIMERS_CURRENT_SECONDS=8 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
+  touch "$STUB_FIXTURES/gh-release"
   local lines
   lines=$(current_lines "$output" | grep -v '^team home: ')
   assert_equal "$lines" "closed $(printf '%s' "$closing" | sha256sum | cut -c1-6): task T5 merged

@@ -36,6 +36,9 @@ RUN_CHECKOUT=$REPO_ROOT RUN_HOME=$HOME
 # The scripts' platform rules apply to the tests too: on macOS, .bats files get the GNU tools.
 # shellcheck source=bin/lib/platform.sh
 source "$REPO_ROOT/bin/lib/platform.sh"
+# The teardown_file of every bats file, which ends what its tests left running.
+# shellcheck source=tests/helpers/leftovers.bash
+source "$TESTS_DIR/helpers/leftovers.bash"
 PAUSE_SLEEP=$(type -P sleep)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
@@ -700,9 +703,9 @@ login_off_checkout() {
     rm -rf "${new:?}"
   fi
   export CODE_CHECKOUT=$BATS_TEST_TMPDIR/login-off
+  remove_checkout_at_teardown
   cp -Rl "$shared" "$CODE_CHECKOUT"
   REPO_ROOT=$CODE_CHECKOUT
-  remove_checkout_at_teardown
 }
 
 # remove_checkout_at_teardown: makes the file's teardown, or bats' empty one, remove the test's
@@ -715,10 +718,11 @@ remove_checkout_at_teardown() {
   eval "${own/#teardown/teardown_before_removal}"
   # shellcheck disable=SC2329 # bats calls it when the test ends
   teardown() {
-    local status=0
-    teardown_before_removal || status=$?
+    # Not `status`, which a `run` in the file's teardown would write.
+    local teardown_status=0
+    teardown_before_removal || teardown_status=$?
     [[ -z $BATS_TEMPDIR_CLEANUP ]] || rm -rf "${BATS_TEST_TMPDIR:?}/login-off"
-    return "$status"
+    return "$teardown_status"
   }
 }
 
@@ -1059,8 +1063,8 @@ fake_has_main() {
 # <state>/<name>.MainPID: teamd service ensure reads whether a service runs its unit's binary by
 # the identity of the file that process runs. The process is the program's own serve on a home of
 # its own under <state> (a program that is no binary, a test's stub, leaves a main process that is
-# gone), ending by itself after two minutes without a request, so a test that never stops it
-# leaves nothing behind.
+# gone), ending by itself after two minutes without a request, and a test that never stops it has it
+# ended with its file (leftovers.bash).
 fake_main_start() {
   local serving=() session=() setsid
   [[ -n $3 ]] || return 0
