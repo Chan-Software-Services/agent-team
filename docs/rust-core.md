@@ -104,6 +104,7 @@ A chained line holds its own `prev`, so the hash of the last line commits to the
 A line with no `v` after the first chained line was written outside the Rust append, and `team-log --check` names it; no line is rewritten to repair a break.
 A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
 The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
+`teamd` logs each chain break and each unreadable line by its line number when a replay first finds it, `team status` counts both and `teamd ledger replay-check` lists them; neither holds an append.
 The lease's anchor is the ledger's line count and chain head: each checkpoint that pushes the records writes it, as does each lease handoff's release, and each take checks that the ledger extends it.
 Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a ledger that does not, and `teamd` records it as a `ledger-accepted` line (T716 Q4).
 While a holding machine's ledger does not extend the anchor, its `teamd` refuses every append and `team status` shows the anchor.
@@ -574,7 +575,7 @@ The core is checked in layers, each with the steps it runs at:
 | Tables | Each machine's states and transitions are data, tested both ways against the code | Step 2 |
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
 | The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
-| Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
+| Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
 | The comment ban | `tests/rust-tree-rules`: no line of the Rust tree begins with a comment outside the allowlist, and every crate takes the workspace's lints ([Crates and their rules](#crates-and-their-rules)) | Step 3, until the comment checker deletes it |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5 on, in CI |
 | The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5 on, in CI |

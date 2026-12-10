@@ -478,9 +478,11 @@ fn log_to_files(platform: &dyn Platform) -> Result<(), Error> {
 fn log_replay(writer: &Writer) {
     let report = &writer.replay().report;
     tracing::info!(
-        "replayed {} lines: {} break a table",
+        "replayed {} lines: {} break a table, {} break the chain, {} are unreadable",
         report.total,
-        report.bad_lines()
+        report.bad_lines(),
+        report.breaks.len(),
+        report.unreadable.len()
     );
     for bad in &report.bad {
         tracing::info!(

@@ -85,8 +85,11 @@ pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
         (
             "replay",
             format!(
-                "{} events, {} bad, {versions}",
-                status.replay.total, status.replay.bad
+                "{} events, {} bad, {} chain breaks, {} unreadable, {versions}",
+                status.replay.total,
+                status.replay.bad,
+                status.replay.breaks,
+                status.replay.unreadable
             ),
         ),
         ("effects", format!("{} standing", status.effects.standing)),
@@ -140,6 +143,8 @@ mod tests {
                 versions: [("1".to_owned(), 2), ("2".to_owned(), 1)]
                     .into_iter()
                     .collect(),
+                breaks: 2,
+                unreadable: 5,
             },
             effects: EffectsStatus { standing: 4 },
             schedule: ScheduleStatus {
@@ -165,7 +170,7 @@ home:     /records
 socket:   /run/teamd-0123456789ab.sock
 fenced:   no
 ledger:   3 lines, chain head ab12
-replay:   3 events, 1 bad, versions 1: 2, 2: 1
+replay:   3 events, 1 bad, 2 chain breaks, 5 unreadable, versions 1: 2, 2: 1
 effects:  4 standing
 schedule: last run 2026-12-02T09:00:00Z, exit 0
 "
@@ -187,6 +192,8 @@ schedule: last run 2026-12-02T09:00:00Z, exit 0
             total: 0,
             bad: 0,
             versions: std::collections::BTreeMap::new(),
+            breaks: 0,
+            unreadable: 0,
         };
         status.schedule.last_run = None;
         let text = lines(&hello(), Path::new("/run/s.sock"), &status);
@@ -194,7 +201,7 @@ schedule: last run 2026-12-02T09:00:00Z, exit 0
             "teamd:    not serving, pid 7",
             "fenced:   since 2026-12-01T08:00:00Z\n",
             "ledger:   0 lines, no chain head\n",
-            "replay:   0 events, 0 bad, no versions\n",
+            "replay:   0 events, 0 bad, 0 chain breaks, 0 unreadable, no versions\n",
             "schedule: never run\n",
         ] {
             assert!(text.contains(line), "{line}: {text}");

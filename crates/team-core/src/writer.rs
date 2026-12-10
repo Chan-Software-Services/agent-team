@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::fs;
+use std::hash::Hash;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -12,7 +14,7 @@ use team_model::lease::{Anchor, PROBE, Probe, Reading, State};
 use team_platform::Platform;
 
 use crate::ledger::{self, Appended, Locked};
-use crate::replay::{self, Replay};
+use crate::replay::{self, Replay, Report};
 
 pub use team_model::lease::FENCE;
 
@@ -277,12 +279,30 @@ impl Writer {
         for (key, appended) in self.replay.keys.drain() {
             replayed.keys.entry(key).or_insert(appended);
         }
+        warn_of_new_lines(&self.replay.report, &replayed.report);
         self.replay = replayed;
         self.state = state;
         self.stale = false;
         self.checked = None;
         Ok(())
     }
+}
+
+fn warn_of_new_lines(held: &Report, found: &Report) {
+    for broken in not_held(&held.breaks, &found.breaks) {
+        tracing::warn!("line {} breaks the chain: {}", broken.line, broken.problem);
+    }
+    for skipped in not_held(&held.unreadable, &found.unreadable) {
+        tracing::warn!("line {} is unreadable: {}", skipped.line, skipped.problem);
+    }
+}
+
+fn not_held<'found, T: Eq + Hash>(
+    held: &'found [T],
+    found: &'found [T],
+) -> impl Iterator<Item = &'found T> {
+    let held: HashSet<&T> = held.iter().collect();
+    found.iter().filter(move |item| !held.contains(item))
 }
 
 pub fn unextended(platform: &dyn Platform, home: &Path) -> Result<Option<Unextended>, Error> {

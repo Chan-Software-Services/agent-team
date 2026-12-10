@@ -99,14 +99,15 @@ fn the_fixture_holds_every_schema_version_in_one_unbroken_chain() {
         .find(|(_, value)| value.get("v").is_some())
         .map(|(number, _)| *number)
         .expect("a chained line");
-    assert_eq!(replay.breaks, []);
+    assert_eq!(replay.report.breaks, []);
     assert!(
         replay
+            .report
             .unreadable
             .iter()
-            .all(|(number, _)| *number < first_chained),
+            .all(|skipped| skipped.line < first_chained),
         "{:?}",
-        replay.unreadable
+        replay.report.unreadable
     );
 }
 
@@ -246,7 +247,12 @@ fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
         "{:?}",
         replay.report.bad
     );
-    let lines: Vec<u64> = replay.unreadable.iter().map(|(line, _)| *line).collect();
+    let lines: Vec<u64> = replay
+        .report
+        .unreadable
+        .iter()
+        .map(|skipped| skipped.line)
+        .collect();
     assert_eq!(lines, [2, 3]);
 }
 

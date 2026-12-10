@@ -408,6 +408,18 @@
             "format": "uint64",
             "minimum": 0
           }
+        },
+        "breaks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        },
+        "unreadable": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
         }
       },
       "required": [

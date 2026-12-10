@@ -43,11 +43,19 @@ pub struct BadEvent {
     pub problems: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Unreadable {
+    pub line: u64,
+    pub problem: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     pub total: u64,
     pub versions: BTreeMap<String, u64>,
     pub bad: Vec<BadEvent>,
+    pub breaks: Vec<Break>,
+    pub unreadable: Vec<Unreadable>,
 }
 
 impl Report {
@@ -63,8 +71,6 @@ impl Report {
 pub struct Replay {
     pub report: Report,
     pub prev: String,
-    pub breaks: Vec<Break>,
-    pub unreadable: Vec<(u64, String)>,
     pub effects: Effects,
     pub effect_tasks: HashMap<EffectKey, String>,
     pub plans: HashMap<String, Plan>,
@@ -85,10 +91,10 @@ impl Replay {
                 total: 0,
                 versions: BTreeMap::new(),
                 bad: Vec::new(),
+                breaks: Vec::new(),
+                unreadable: Vec::new(),
             },
             prev: chain::prev(b""),
-            breaks: Vec::new(),
-            unreadable: Vec::new(),
             effects: Effects::new(),
             effect_tasks: HashMap::new(),
             plans: HashMap::new(),
@@ -115,9 +121,13 @@ impl Replay {
                 not_newer(usize::try_from(number).unwrap_or(usize::MAX), &value)?;
                 self.fold(number, &value);
             }
-            Err(_) => self.unreadable.push((number, NOT_JSON.to_owned())),
+            Err(_) => self.unreadable(number, NOT_JSON.to_owned()),
         }
         Ok(())
+    }
+
+    fn unreadable(&mut self, line: u64, problem: String) {
+        self.report.unreadable.push(Unreadable { line, problem });
     }
 
     fn fold(&mut self, number: u64, value: &Value) {
@@ -184,7 +194,7 @@ impl Replay {
                     refusal(Machine::Word, vec![error.to_string()]);
                 }
             }
-            Err(error) => self.unreadable.push((number, error.to_string())),
+            Err(error) => self.unreadable(number, error.to_string()),
         }
     }
 }
@@ -210,7 +220,7 @@ pub fn replay(ledger: &[u8]) -> Result<Replay, Error> {
     for line in chain::lines(ledger) {
         replayed.fold_line(line)?;
     }
-    replayed.breaks = chain::verify(ledger);
+    replayed.report.breaks = chain::verify(ledger);
     replayed.prev = chain::prev(ledger);
     Ok(replayed)
 }

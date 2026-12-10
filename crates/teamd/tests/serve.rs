@@ -339,7 +339,7 @@ fn distinct_bad_lines(report: &Value) -> u64 {
 }
 
 #[test]
-fn replay_check_prints_total_versions_and_bad_and_leaves_the_ledger_as_it_was() {
+fn replay_check_prints_the_report_and_leaves_the_ledger_as_it_was() {
     let home = Home::new();
     fs::write(home.ledger(), FIXTURE).expect("the ledger");
     let report = replay_check(&home, &home.ledger());
@@ -349,7 +349,7 @@ fn replay_check_prints_total_versions_and_bad_and_leaves_the_ledger_as_it_was() 
             .expect("an object")
             .keys()
             .collect::<Vec<_>>(),
-        ["total", "versions", "bad"]
+        ["total", "versions", "bad", "breaks", "unreadable"]
     );
     assert_eq!(report["total"], json!(FIXTURE.lines().count()));
     let lifecycle = report["bad"]
@@ -399,6 +399,8 @@ fn hello_status_and_append_answer_as_the_spec_says_and_a_term_exits_0() {
             total: FIXTURE.lines().count() as u64,
             bad: distinct_bad_lines(&report),
             versions: serde_json::from_value(report["versions"].clone()).expect("versions"),
+            breaks: report["breaks"].as_array().expect("breaks").len() as u64,
+            unreadable: report["unreadable"].as_array().expect("unreadable").len() as u64,
         }
     );
     assert_eq!(status.effects.standing, 0);
@@ -566,9 +568,21 @@ fn a_rewritten_line_and_one_that_is_not_json_are_counted_and_logged_and_hold_no_
     for event in [RAN, QUEUED, RAN] {
         home.append_outside(event);
     }
+    home.rewrite_outside(r#""head":"abc""#, r#""head":"abd""#);
     home.write_line_outside("not json");
     home.append_outside(RAN);
-    home.rewrite_outside(r#""head":"abc""#, r#""head":"abd""#);
+    let report = replay_check(&home, &home.ledger());
+    assert_eq!(
+        report["unreadable"],
+        json!([{"line": 4, "problem": "not JSON"}])
+    );
+    let broken: Vec<&Value> = report["breaks"]
+        .as_array()
+        .expect("breaks")
+        .iter()
+        .map(|found| &found["line"])
+        .collect();
+    assert_eq!(broken, [&json!(3), &json!(4)], "{report}");
     let mut service = home.serve(SAFETY_IDLE);
     let client = home.connect(&mut service);
 
@@ -588,10 +602,50 @@ fn a_rewritten_line_and_one_that_is_not_json_are_counted_and_logged_and_hold_no_
         "line 4 breaks the chain: carries no v after the chain began at line 1",
         "line 4 is unreadable: not JSON",
     ] {
-        let lines: Vec<&str> = log.lines().filter(|line| line.contains(named)).collect();
-        assert_eq!(lines.len(), 1, "{named}: {log}");
-        assert!(lines[0].contains(" WARN "), "{}", lines[0]);
+        assert_warned_once(&log, named);
     }
+}
+
+fn assert_warned_once(log: &str, named: &str) {
+    let lines: Vec<&str> = log.lines().filter(|line| line.contains(named)).collect();
+    assert_eq!(lines.len(), 1, "{named}: {log}");
+    assert!(lines[0].contains(" WARN "), "{}", lines[0]);
+}
+
+#[test]
+fn a_replay_after_an_outside_change_logs_only_the_breaks_and_unreadable_lines_new_to_it() {
+    let home = Home::new();
+    for event in [RAN, QUEUED, RAN] {
+        home.append_outside(event);
+    }
+    home.rewrite_outside(r#""head":"abc""#, r#""head":"abd""#);
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+
+    home.write_line_outside("not json");
+    client
+        .append(&append(RAN, None))
+        .expect("the append after the first change");
+    home.append_outside(QUEUED);
+    client
+        .append(&append(RAN, None))
+        .expect("the append after the second change");
+
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let log = home.log();
+    assert_eq!(
+        log.matches("the ledger changed outside teamd").count(),
+        2,
+        "{log}"
+    );
+    for named in [
+        "line 3 breaks the chain: ",
+        "line 4 breaks the chain: ",
+        "line 4 is unreadable: not JSON",
+    ] {
+        assert_warned_once(&log, named);
+    }
+    assert_eq!(log.matches(" breaks the chain: ").count(), 2, "{log}");
 }
 
 #[test]
