@@ -53,7 +53,7 @@ struct LocatedComment {
 pub(crate) struct Trees {
     pub(crate) file: Tree,
     pub(crate) blocks: Vec<(&'static Language, Tree)>,
-    unreadable: Option<String>,
+    pub(crate) unreadable: Option<String>,
 }
 
 pub(crate) fn trees(language: &Language, text: &str) -> Result<Trees, String> {

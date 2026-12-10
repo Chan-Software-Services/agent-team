@@ -20,10 +20,10 @@ pub(crate) fn check(project: &Project) -> Result<Vec<Violation>, Error> {
                 continue;
             }
         };
-        match described(&text) {
+        match describes_entries(&text) {
             Ok(entries) => violations.extend(entries.into_iter().filter_map(|entry| {
                 let unresolved = describes::resolve(project.root(), entry).err()?;
-                Some(Violation::Undescribed {
+                Some(Violation::UnresolvedDescribes {
                     path: path.clone(),
                     entry: entry.to_owned(),
                     unresolved,
@@ -45,7 +45,7 @@ fn is_adr_name(name: &str) -> bool {
         })
 }
 
-fn described(text: &str) -> Result<Vec<&str>, String> {
+fn describes_entries(text: &str) -> Result<Vec<&str>, String> {
     let lines = front_matter(text)?;
     let value_of = |key| {
         lines

@@ -204,6 +204,8 @@ fn a_dotted_symbol_finds_only_a_definition_nested_directly_in_the_one_before_it(
         ("src/kinds.py", "attribute"),
         ("src/kinds.py", "conditional"),
         ("src/kinds.py", "first"),
+        ("src/kinds.py", "outermost.innermost"),
+        ("src/kinds.py", "middlemost.innermost"),
         ("src/kinds.ts", "outer.loose"),
         ("src/kinds.ts", "AClass.inner"),
         ("src/kinds.ts", "destructured"),
@@ -226,6 +228,22 @@ fn a_dotted_symbol_finds_only_a_definition_nested_directly_in_the_one_before_it(
     assert_eq!(
         repository.run(&["check"]),
         broken(&lines.each_ref().map(String::as_str))
+    );
+}
+
+#[test]
+fn a_symbol_not_found_beside_a_block_that_cannot_be_read_names_the_block() {
+    let repository =
+        repository_with_adr("describes: [lib/Page.vue#save, lib/Page.vue#load, lib/Page.vue]");
+    repository.write(
+        "lib/Page.vue",
+        "<script setup>\nfunction load() {}\n</script>\n<script lang=\"coffee\">\nsave = ->\n</script>\n",
+    );
+    assert_eq!(
+        repository.run(&["check"]),
+        broken(&[
+            "docs/adr/0003-another.md: describes lib/Page.vue#save, but cannot read lib/Page.vue: no grammar for its <script lang=\"coffee\">"
+        ])
     );
 }
 

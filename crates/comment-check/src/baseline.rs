@@ -115,7 +115,7 @@ pub enum Violation {
         why: String,
     },
     BaselineExists,
-    Undescribed {
+    UnresolvedDescribes {
         path: String,
         entry: String,
         unresolved: Unresolved,
@@ -135,7 +135,7 @@ impl Violation {
             | Self::BaselineExists => true,
             Self::Below { .. }
             | Self::NotChecked { .. }
-            | Self::Undescribed { .. }
+            | Self::UnresolvedDescribes { .. }
             | Self::UnreadableDescribes { .. } => false,
         }
     }
@@ -147,7 +147,7 @@ impl Violation {
             | Self::NotChecked { path }
             | Self::Raised { path, .. }
             | Self::Unreadable { path, .. }
-            | Self::Undescribed { path, .. }
+            | Self::UnresolvedDescribes { path, .. }
             | Self::UnreadableDescribes { path, .. } => path,
             Self::BaselineExists => BASELINE_FILE,
         }
@@ -198,7 +198,7 @@ impl fmt::Display for Violation {
                 formatter,
                 "{BASELINE_FILE} already exists; lower it with comment-check baseline"
             ),
-            Self::Undescribed {
+            Self::UnresolvedDescribes {
                 path,
                 entry,
                 unresolved,

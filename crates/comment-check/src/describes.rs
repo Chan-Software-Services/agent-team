@@ -1,9 +1,9 @@
 use std::fmt;
 use std::path::Path;
 
-use tree_sitter::{Node, Tree};
+use tree_sitter::Tree;
 
-use crate::language::Language;
+use crate::language::{Language, scope_around};
 use crate::source;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -68,17 +68,21 @@ fn defines(file: &Path, path: &str, symbol: &str) -> Result<bool, String> {
     };
     let text = std::fs::read_to_string(file).map_err(|why| why.to_string())?;
     let trees = source::trees(language, &text)?;
-    Ok(tree_defines(language, &trees.file, &text, symbol)
+    let found = tree_defines(language, &trees.file, &text, symbol)
         || trees
             .blocks
             .iter()
-            .any(|(language, tree)| tree_defines(language, tree, &text, symbol)))
+            .any(|(language, tree)| tree_defines(language, tree, &text, symbol));
+    match trees.unreadable {
+        Some(why) if !found => Err(why),
+        _ => Ok(found),
+    }
 }
 
 fn tree_defines(language: &Language, tree: &Tree, text: &str, symbol: &str) -> bool {
     let mut pending = vec![tree.root_node()];
     while let Some(node) = pending.pop() {
-        let mut names_outwards = std::iter::successors(Some(node), Node::parent)
+        let mut names_outwards = std::iter::successors(Some(node), |inner| scope_around(*inner))
             .filter_map(|node| language.defined_name(node))
             .filter_map(|name| name.utf8_text(text.as_bytes()).ok());
         if symbol

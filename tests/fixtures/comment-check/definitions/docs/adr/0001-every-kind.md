@@ -20,6 +20,9 @@ describes:
   - src/kinds.rs#method
   - src/kinds.py#LIMIT
   - src/kinds.py#typed
+  - src/kinds.py#outermost
+  - src/kinds.py#middlemost
+  - src/kinds.py#innermost
   - src/kinds.py#a_function
   - src/kinds.py#Outer
   - src/kinds.py#Outer.nested

@@ -163,22 +163,26 @@ fn no_bound_names(_: Node<'_>) -> Option<Node<'_>> {
     None
 }
 
+pub(crate) fn scope_around(node: Node<'_>) -> Option<Node<'_>> {
+    std::iter::successors(node.parent(), Node::parent)
+        .find(|outer| !(node.kind() == "assignment" && outer.kind() == "assignment"))
+}
+
 fn script_variable(node: Node<'_>) -> Option<Node<'_>> {
-    (node.kind() == "variable_declarator")
-        .then(|| node.child_by_field_name("name"))
-        .flatten()
-        .filter(|name| name.kind() == "identifier")
+    identifier_field(node, "variable_declarator", "name")
 }
 
 fn python_module_variable(node: Node<'_>) -> Option<Node<'_>> {
-    let statement = node
-        .parent()
-        .filter(|parent| parent.kind() == "expression_statement")?;
+    let statement = scope_around(node).filter(|outer| outer.kind() == "expression_statement")?;
     let at_module_level = statement.parent()?.kind() == "module";
-    (node.kind() == "assignment" && at_module_level)
-        .then(|| node.child_by_field_name("left"))
+    identifier_field(node, "assignment", "left").filter(|_| at_module_level)
+}
+
+fn identifier_field<'tree>(node: Node<'tree>, kind: &str, field: &str) -> Option<Node<'tree>> {
+    (node.kind() == kind)
+        .then(|| node.child_by_field_name(field))
         .flatten()
-        .filter(|target| target.kind() == "identifier")
+        .filter(|name| name.kind() == "identifier")
 }
 
 fn no_blocks(_: Node<'_>, _: &str) -> Vec<Result<Block, String>> {

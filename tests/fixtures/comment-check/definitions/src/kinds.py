@@ -1,6 +1,7 @@
 LIMIT = 1
 typed: int = 2
 first, second = 1, 2
+outermost = middlemost = innermost = 3
 
 
 def a_function():
