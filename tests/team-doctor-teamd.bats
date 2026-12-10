@@ -3,8 +3,8 @@
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the teamd line, whether the code checkout's target/release/teamd is built and not
 # older than its sources, and whether the user service agent-team-teamd is installed, active, not
-# older than it and given a watchdog, and agent-team-door-discord built, installed, active and not
-# older than its binary; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
+# older than it, given a watchdog and running its current unit, and agent-team-door-discord built,
+# installed, active, not older than its binary and running its current unit; tests/teamd-build.bats covers bin/lib/teamd.sh itself, and
 # crates/teamd/tests/service.rs teamd service status.
 
 load helpers/common
@@ -162,6 +162,17 @@ pass="PASS teamd: target/release/teamd is not older than its sources, and agent-
     run_bin -0 team-doctor
     assert_equal "$output" "$pass"
   done
+}
+
+@test "the teamd line fails when either service's unit is not the checkout's or is newer than its process, naming teamd service ensure" {
+  built
+  local stale="has a unit that is not this checkout's, or is newer than its process"
+  service_is '{"installed":true,"active":true,"main_pid":4242,"since":"2026-12-03T09:00:00Z","unit_current":false,"binary_current":true,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-teamd $stale; fix: $ensure"
+  door_is '{"installed":true,"active":true,"main_pid":4343,"since":"2026-12-03T09:00:01Z","unit_current":false,"binary_current":true,"current":false}'
+  run_bin -1 team-doctor
+  assert_equal "$output" "FAIL teamd: the user service agent-team-door-discord $stale; fix: $ensure"
 }
 
 @test "a stale teamd fails on its build alone, reading no service" {

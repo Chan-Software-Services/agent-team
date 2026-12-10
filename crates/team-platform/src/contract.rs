@@ -39,11 +39,12 @@ const REPLACE_BYTES: usize = 256 * 1024;
 const REPLACE_ROUNDS: usize = 200;
 const CHILD_PATIENCE: Duration = Duration::from_secs(60);
 const SHORT_WAIT: Duration = Duration::from_millis(150);
+const PAST_A_WHOLE_SECOND: Duration = Duration::from_millis(1100);
 const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
 
 pub trait Subject {
     type Platform: Platform + Sync;
-    const INSTALL_STARTS: bool = false;
+    const RUNS_PROGRAMS: bool = true;
     fn platform(root: &Path, environment: Environment) -> Result<Self::Platform, Error>;
     fn service_platform(root: &Path) -> Result<Self::Platform, String>;
 }
@@ -1198,6 +1199,22 @@ pub fn a_notice_with_no_service_manager_does_nothing<S: Subject>() {
     }
 }
 
+fn running<P: Platform>(subject: &P, name: &str, replaced: Option<u32>) -> ServiceStatus {
+    until("the service runs a new process", || {
+        let status = subject.service_status(name).expect("the status");
+        let new = status.main_pid.is_some() && status.main_pid != replaced;
+        (status.installed && status.active && new).then_some(status)
+    })
+}
+
+fn wrote<S: Subject>(file: &Path, expected: &str) {
+    if S::RUNS_PROGRAMS {
+        until("the service's program writes its variable", || {
+            (fs::read_to_string(file).ok()? == expected).then_some(())
+        });
+    }
+}
+
 pub fn an_installed_service_reads_back<S: Subject>() {
     let root = root();
     let subject = match S::service_platform(root.path()) {
@@ -1220,7 +1237,10 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         name: name.clone(),
         description: "agent-team's contract suite, 100% temporary".to_owned(),
         program: PathBuf::from("/bin/sh"),
-        args: vec!["-c".to_owned(), "exec sleep 600".to_owned()],
+        args: vec![
+            "-c".to_owned(),
+            "echo \"$AGENT_TEAM_CONTRACT\" > ran; exec sleep 600".to_owned(),
+        ],
         environment: vec![
             ("AGENT_TEAM_CONTRACT".to_owned(), "1".to_owned()),
             (
@@ -1236,7 +1256,6 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         subject.service_environment(&name).expect("the environment"),
         None
     );
-    let before_install = SystemTime::now() - Duration::from_secs(2);
     subject.service_install(&spec).expect("the install");
     let installed = Installed {
         platform: &subject,
@@ -1252,37 +1271,35 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         ..spec.clone()
     };
     assert!(!subject.service_matches(&changed).expect("the match"));
-    let status = subject.service_status(&name).expect("the status");
-    let before = if S::INSTALL_STARTS {
-        assert!(
-            status.installed && status.active == status.main_pid.is_some(),
-            "{status:?}"
-        );
-        before_install
-    } else {
-        assert_eq!(
-            status,
-            ServiceStatus {
-                installed: true,
-                ..ServiceStatus::NOT_INSTALLED
-            }
-        );
-        SystemTime::now() - Duration::from_secs(2)
-    };
+    assert_eq!(
+        subject.service_status(&name).expect("the status"),
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+    let before = SystemTime::now() - Duration::from_secs(2);
     subject.service_start(&name).expect("the start");
-    let started = subject.service_status(&name).expect("the status");
-    assert!(started.installed && started.active, "{started:?}");
-    assert!(started.main_pid.is_some(), "{started:?}");
+    let started = running(&subject, &name, None);
     assert!(
         started.since.is_some_and(|since| since >= before),
         "{started:?}"
     );
+    assert!(subject.service_matches(&spec).expect("the match"));
+    let ran = root.path().join("ran");
+    wrote::<S>(&ran, "1\n");
+    subject.service_start(&name).expect("the second start");
+    assert_eq!(running(&subject, &name, None).main_pid, started.main_pid);
+    thread::sleep(PAST_A_WHOLE_SECOND);
+    subject
+        .service_install(&changed)
+        .expect("the changed install");
+    assert_eq!(running(&subject, &name, None).main_pid, started.main_pid);
+    assert!(!subject.service_matches(&changed).expect("the match"));
     subject.service_restart(&name).expect("the restart");
-    let restarted = subject.service_status(&name).expect("the status");
-    assert!(
-        restarted.active && restarted.main_pid.is_some(),
-        "{restarted:?}"
-    );
+    running(&subject, &name, started.main_pid);
+    assert!(subject.service_matches(&changed).expect("the match"));
+    wrote::<S>(&ran, "2\n");
     subject.service_stop(&name).expect("the stop");
     let stopped = subject.service_status(&name).expect("the status");
     assert_eq!(
@@ -1292,6 +1309,7 @@ pub fn an_installed_service_reads_back<S: Subject>() {
             ..ServiceStatus::NOT_INSTALLED
         }
     );
+    assert!(subject.service_matches(&changed).expect("the match"));
     drop(installed);
     assert_eq!(
         subject.service_status(&name).expect("the status"),

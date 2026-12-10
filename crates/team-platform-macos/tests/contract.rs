@@ -14,7 +14,6 @@ struct Mac;
 
 impl Subject for Mac {
     type Platform = MacPlatform;
-    const INSTALL_STARTS: bool = true;
 
     fn platform(_root: &Path, environment: Environment) -> Result<MacPlatform, Error> {
         Ok(MacPlatform::new(environment))

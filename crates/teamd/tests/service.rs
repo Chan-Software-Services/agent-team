@@ -296,6 +296,26 @@ fn ensure_rewrites_a_unit_that_differs_and_restarts_a_running_service() {
 }
 
 #[test]
+fn ensure_restarts_a_service_whose_new_unit_was_installed_and_never_restarted() {
+    let machine = Machine::new();
+    machine.built_at(SystemTime::now() - hours(1));
+    let mut old = machine.spec();
+    old.environment[0].1 = "/srv/another-home".to_owned();
+    machine.platform.service_install(&old).expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    machine
+        .platform
+        .service_install(&machine.spec())
+        .expect("installed again");
+    let first = machine.pid();
+    let report = machine.report();
+    assert!(!report.teamd.unit_current, "{report:?}");
+    assert_eq!(machine.ensure(), Ensured::Rewritten { restarted: true });
+    assert_ne!(machine.pid(), first);
+    assert_eq!(machine.ensure(), Ensured::Current);
+}
+
+#[test]
 fn ensure_gives_an_installed_unit_with_no_watchdog_one_and_restarts_the_service() {
     let machine = Machine::new();
     machine.built_at(SystemTime::now() - hours(1));
@@ -657,7 +677,7 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
     assert_eq!(
         text().lines().nth(2),
         Some(
-            "teamd current: no, its unit is not this checkout's (teamd service ensure rewrites it)"
+            "teamd current: no, its unit is not this checkout's, or is newer than its process (teamd service ensure rewrites it)"
         )
     );
 }

@@ -15,7 +15,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
 use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::{self, FileIdentity, unavailable};
-use team_platform::service::check_name;
+use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
     Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
     ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
@@ -247,9 +247,7 @@ impl Platform for LinuxPlatform {
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
         let path = self.unit(&spec.name)?;
         let wanted = systemd::unit_file(spec)?;
-        Ok(self
-            .read(&path)?
-            .is_some_and(|text| text == wanted.as_bytes()))
+        definition_is_current(&path, wanted.as_bytes(), || self.service_status(&spec.name))
     }
 
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {

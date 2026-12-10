@@ -108,6 +108,19 @@ pub enum Operation {
 pub struct FakeService {
     pub spec: ServiceSpec,
     pub status: ServiceStatus,
+    pub started_with: Option<ServiceSpec>,
+}
+
+impl FakeService {
+    fn start(&mut self, next_pid: &mut u32) {
+        self.status = started(next_pid, &self.spec);
+        self.started_with = Some(self.spec.clone());
+    }
+
+    fn stop(&mut self) {
+        self.status = stopped(self.spec.watchdog);
+        self.started_with = None;
+    }
 }
 
 #[derive(Debug, Default)]
@@ -404,11 +417,15 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceInstall { spec: spec.clone() });
         check_name(&spec.name)?;
         let mut tables = self.tables();
-        let status = tables.services.get(&spec.name).map_or_else(
-            || stopped(spec.watchdog),
-            |service| ServiceStatus {
-                watchdog: spec.watchdog,
-                ..service.status
+        let installed = tables.services.remove(&spec.name);
+        let (status, started_with) = installed.map_or_else(
+            || (stopped(spec.watchdog), None),
+            |service| {
+                let status = ServiceStatus {
+                    watchdog: spec.watchdog,
+                    ..service.status
+                };
+                (status, service.started_with)
             },
         );
         tables.services.insert(
@@ -416,6 +433,7 @@ impl Platform for FakePlatform {
             FakeService {
                 spec: spec.clone(),
                 status,
+                started_with,
             },
         );
         Ok(())
@@ -436,7 +454,7 @@ impl Platform for FakePlatform {
         });
         self.with_service(name, |service, next_pid| {
             if !service.status.active {
-                service.status = started(next_pid, &service.spec);
+                service.start(next_pid);
             }
         })
     }
@@ -448,7 +466,7 @@ impl Platform for FakePlatform {
         let keeps_running = self.tables().keep_running_on_stop;
         self.with_service(name, |service, _| {
             if !keeps_running {
-                service.status = stopped(service.spec.watchdog);
+                service.stop();
             }
         })
     }
@@ -457,9 +475,7 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceRestart {
             name: name.to_owned(),
         });
-        self.with_service(name, |service, next_pid| {
-            service.status = started(next_pid, &service.spec);
-        })
+        self.with_service(name, FakeService::start)
     }
 
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
@@ -481,7 +497,13 @@ impl Platform for FakePlatform {
             .tables()
             .services
             .get(&spec.name)
-            .is_some_and(|service| service.spec == *spec))
+            .is_some_and(|service| {
+                service.spec == *spec
+                    && service
+                        .started_with
+                        .as_ref()
+                        .is_none_or(|started_with| started_with == spec)
+            }))
     }
 
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
