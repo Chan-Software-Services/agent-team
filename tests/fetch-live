@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, and
+# say for each whether team fetch did what it should. It reaches Instagram, whose answers change
+# from day to day, so it never runs in tests/run; tests/fetch-live.bats dry-runs it on a stub team.
+#
+# Who and when: the coordinator, on the home PC, from the checkout a phase of the fetcher is to
+# merge, before that merge and after team fetch --install there; its output goes in the PR's body.
+# It needs the network, bubblewrap and curl, the tools team fetch --install puts in place (team
+# fetch --capabilities names what is missing), and a team home named, as every bin/team call does.
+#
+# Usage: tests/fetch-live [<reel link>]
+#   reel link  a public reel in which somebody speaks; without one no transcript is checked, which
+#              a line on stderr says
+# The checks, one PASS or FAIL line each, in this order:
+#   the public test reel of yt-dlp's own tests comes back with its caption, with or without sound;
+#   the reel it is given comes back with a transcript;
+#   http://127.0.0.1/ and http://192.168.1.1/ are refused as addresses of this machine or of a
+#   private network.
+# A line holds the check, what the record says is missing and the fetch's own failure, never the
+# given link or any fetched text, which stays in this machine's state as every fetch's does.
+# Refused, exit 1, before anything is fetched: a worker session (an AGENT_TEAM_ROLE but coordinator).
+# Exit 0 when every check passes, 1 when any fails, 2 on a malformed command line.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
+  exit 0
+fi
+if (($# > 1)) || [[ $# -eq 1 && ! $1 =~ ^https?://[^[:space:]]+$ ]]; then
+  echo 'usage: tests/fetch-live [<reel link>]' >&2
+  exit 2
+fi
+if [[ -n ${AGENT_TEAM_ROLE:-} && $AGENT_TEAM_ROLE != coordinator ]]; then
+  echo "fetch-live: a $AGENT_TEAM_ROLE session may not run the fetcher's live check: that is the coordinator's" >&2
+  exit 1
+fi
+
+test_reel=https://www.instagram.com/reel/Chunk8-jurw/
+private='is an address of this machine or a private network, which the fetcher never reads'
+failed=0 status=0 answer=''
+
+verdict() { # <PASS or FAIL> <check> <detail>
+  [[ $1 == PASS ]] || failed=1
+  echo "$1 $2: $3"
+}
+# Run team fetch on <link>: its exit status in status, and in answer the last line it printed on
+# either stream, which is the record when it worked and its failure when it did not.
+fetch() { # <link>
+  status=0
+  answer=$("$root/bin/team" fetch "$1" --json 2>&1 </dev/null | tail -n 1) || status=$?
+}
+of_record() { # <jq filter>: its answer on the record, nothing when the record does not read
+  jq -r "$1" <<<"$answer" 2>/dev/null || true
+}
+# A reel's check passes when the fetch worked and <test>, a function, holds.
+reel() { # <check> <link> <what it should have> <test>
+  local missing
+  fetch "$2"
+  if ((status != 0)); then
+    verdict FAIL "$1" "exit $status: $answer"
+    return
+  fi
+  missing=$(of_record '[.missing[].sentence] | join("; ")')
+  if [[ $(of_record .kind) == reel ]] && "$4"; then
+    verdict PASS "$1" "fetched with $3${missing:+; $missing}"
+  else
+    verdict FAIL "$1" "fetched without $3${missing:+; $missing}"
+  fi
+}
+# The text opens with the caption or, when there is none, with the transcript's heading.
+# shellcheck disable=SC2329 # reel calls it by its name
+has_caption() {
+  local file first=''
+  file=$(of_record .text_file)
+  [[ -f $file ]] || return 1
+  IFS= read -r first <"$file" || true
+  [[ -n $first && ! $first =~ ^Transcript(\ of\ video\ [0-9]+)?:$ ]]
+}
+# shellcheck disable=SC2329 # reel calls it by its name
+has_transcript() {
+  [[ $(of_record .source) == "yt-dlp audio" ]]
+}
+refused() { # <link>
+  fetch "$1"
+  if ((status == 0)); then
+    verdict FAIL "$1" "it was fetched"
+  elif [[ $status -eq 1 && $answer == *"$private" ]]; then
+    verdict PASS "$1" "refused as a private address"
+  else
+    verdict FAIL "$1" "not refused as a private address: exit $status: $answer"
+  fi
+}
+
+reel "yt-dlp's test reel" "$test_reel" "its caption" has_caption
+if (($#)); then
+  reel "the given reel" "$1" "a transcript" has_transcript
+else
+  echo "fetch-live: no reel with speech was given, so no transcript was checked" >&2
+fi
+refused http://127.0.0.1/
+refused http://192.168.1.1/
+exit "$failed"
