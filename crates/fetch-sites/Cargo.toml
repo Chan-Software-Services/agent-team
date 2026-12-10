@@ -1,0 +1,17 @@
+[package]
+name = "fetch-sites"
+version = "0.1.0"
+description = "The Fetchers adapter: each stage of a fetch, a program in a bubblewrap sandbox whose one way out is the egress proxy"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+team-fetch = { path = "../team-fetch", version = "0.1.0" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
