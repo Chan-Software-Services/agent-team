@@ -12,7 +12,7 @@ It states the design in the present tense, and what was decided when is in the [
   Each is generated from its source or checked against it (H262 Q2).
   From step 5 `team check` does both ([The order of work](#the-order-of-work)):
   - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the enum's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
-  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core; that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
+  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core, each of the three keeping a row for whatever macOS still runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
   - `steps`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
   - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `tests/rust-core-doc.bats` until step 5's `team check` takes it over.
   - Until step 5 the port map rule below holds the port map's tables by review, and `tests/rust-core-doc.bats` holds its four rules.
@@ -239,6 +239,38 @@ Four things are not taken (H259 not-taken):
 - single use for every word, which is wrong for the merge words;
 - an HMAC on approvals, since before confinement any process of the same user reads the key and after it no worker reaches the ledger;
 - a model fallback chain for the weekly allowance, since the allowance is shared across models and a cheaper model for one category is a `models.toml` line.
+
+## What the kernel cannot hold
+
+From step 8 no guard on Linux is to read a shell command to decide a verdict.
+What such a guard holds today is to have one of four homes: the kernel holds it, the capability is gone, the act is a typed verb `teamd` checks, or a check reads structured input.
+So `team-guard` is to carry no shell parsing, as [ADR 0014](adr/0014-guard-fixes-close-only-real-security-holes-until-step-8.md) has the architecture review check: what it reads is structured, such as a file tool's path, a verb's typed request or an outbound text.
+
+The kernel is to hold a session's files and its signals: what its shell and all it starts may write, read and delete, by its role's write set and read set, and which processes it may signal.
+It judges what a process does, however the command is spelled.
+
+The kernel cannot hold these, and step 8 needs the home of each:
+
+- **A broker**: Docker, the service manager, D-Bus, tmux, 1Password's command line and a harness's own daemon act for whoever reaches their socket, outside every confinement.
+  The confinement is to refuse a session's connection to each, which needs Landlock ABI 9, so step 8 needs Linux 7.1 or later and `team-doctor` is to fail below it (T779 Q2).
+  A session's containers are to come through a `stack` verb, which checks the config Docker would run, never the file the session wrote.
+- **A login**: whoever holds one acts with it.
+  No session is to hold a GitHub login (T779 Q1): its reads are to go through a `github_get` verb and its writes through `push`, `pr_open`, `pr_edit` and `review_post`, and `teamd` is never to run git in a repository a session can configure.
+- **A protected branch**: a git hook on the session's side is no boundary, since `git push --no-verify` skips it, so GitHub's rulesets are to hold `dev`, `main` and the team home's `lease` branch.
+- **Who is asking**: from step 5 `teamd` is to take a caller's session from the cgroup its process is in, never from its environment or its parents, and a caller it cannot place is to have no verbs.
+- **A harness's own file tools**: on Claude Code they run outside the shell's confinement, so `team-guard` is to check each file tool's path against the same sets.
+- **A production call**: the toolkit's server is to record it through `teamd`, with an `ops_record` verb, before it runs.
+
+These have no home at step 8, and are known gaps:
+
+- What a session sends out over the network: it can send its worktree's text to any host, since Landlock's network rules name ports and never hosts (T779 Q3); its read set is to keep every secret out of that reach.
+- A session can destroy what is in its own write set: its worktree, its task directory and the worktree's `.git` file.
+  Each report is to copy the task directory into the records, and `git worktree repair` rebuilds the `.git` file.
+- A planner's or a reviewer's shell can change the worktree's code, since the app and its tests write there; a launch is to refuse a worktree left with uncommitted changes.
+- A session can tell that a file exists outside its read set, since `stat` is no Landlock right.
+- A kernel refusal says "Permission denied" and, unlike a text guard's, names no allowed way; a hook that only informs may add one ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md)).
+
+On macOS the text guards, with what they run on, stay until how its workers are confined is decided ([Open](#open)).
 
 ## Effects and failure
 
@@ -589,6 +621,7 @@ The core is checked in layers, each with the steps it runs at:
 The property tests, the fold check and the replay hold the typed machines to their tables and to the jq fold they replace (H263 L4-5).
 The lease's spec is checked with Apalache and driven against `team-core`'s lease code (H263 Q3).
 The injection corpus built for today's hooks is `team-guard`'s acceptance suite (H257).
+Since `team-guard` reads no shell, each of its cases that is a shell command is on Linux to be met by the home [What the kernel cannot hold](#what-the-kernel-cannot-hold) gives it, or named a known gap.
 No property is to be proven for now, so Lean and Aeneas stay off the plan until Daniel names one (H263 Q5).
 
 The rule registry, the decision links and the doc tables' checks are designed into the core and built by its steps, never in bash first (T677 c).
@@ -654,8 +687,8 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 6 | The assistant's commands and researchers, hand-offs as items with their decision links, the decision check, interviews as lists, and `door-discord`'s second half (conversation through `send_to_session`, permission answers by buttons), which retires the channel plugin | 5 | `bin/team-thread` and `bin/lib/threads.sh` are deleted and no settings file loads the channel plugin | - |
 | 7a | Phases 1 and 2: the lease and the fence in `team-core` with their Quint spec, the hash chain anchored in the lease, the macOS platform adapter | 3's phase 1 | The lease and the fence in Rust, the anchor and the macOS adapter are merged | T716 |
 | 7b | Phase 3: `team handoff` and `team resume` in Rust, which call the stow step 5's launch moves; then the drills on both machines | 5, 7a | A handoff and a steal drill pass on the two machines, run again after the Rust handoff and resume | - |
-| 8a | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then the deny rules deleted | 5, 7a, 7b | `bin/hooks/command-guard` and `bin/lib/command_text.py` are deleted; how macOS workers are confined is [Open](#open)'s | - |
-| 8b | A fresh machine's setup, one binary once the bash is gone | 6, 8a | `bin/` holds no script a fresh machine needs | - |
+| 8a | Confinement as the boundary: the tiers and taint enforced by `team-guard` behind every harness's hook, each role's write and read rights, then on Linux the text guards turned off and the deny rules deleted ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | 5, 7a, 7b | On Linux no session runs `bin/hooks/command-guard` or reads a command through `bin/lib/command_text.py`, once all six hold: **1** no session reaches a broker's socket; **2** `teamd` takes a caller's session from its cgroup, and a caller it cannot place has no verbs; **3** every role has a write set, the builder's and the gate's agents' too; **4** every role has a read set; **5** the kernel holds a session's signals, with a `process_stop` verb or one confinement for the whole session; **6** step 5's verbs are in use and no session holds a GitHub login. macOS keeps its guards until how its workers are confined, [Open](#open)'s, is decided | - |
+| 8b | A fresh machine's setup, one binary once the bash is gone | 6, 8a | `bin/` holds no script a fresh Linux machine needs | - |
 
 <!-- /data: steps -->
 
@@ -674,7 +707,7 @@ Once the macOS adapter exists, a step that adds a platform operation adds it to 
 
 Step 3 builds the engine service, the append through `teamd`, workers' reports, the three ports and the replay check, and moves to step 5 the read model views, the `review` event of a reviewer's report (`teamd` takes a verdict as a `done` line today), the registry's reader, the health problems and the session machine's events, which its port map rows say (T703 Q1).
 
-A fresh machine's setup is step 8b's, which needs step 6 as well as 8a: `bin/team-assistant`, `bin/team-topic`, `bin/team-digest`, `bin/team-ui` and `bin/claude-assistant` source `bin/lib/team.sh`, whose port map row runs to step 8, so until step 6 has ported them a fresh machine needs every bash tool, and one binary is true only at the end.
+A fresh machine's setup is step 8b's, which needs step 6 as well as 8a: `bin/team-assistant`, `bin/team-topic`, `bin/team-digest`, `bin/team-ui` and `bin/claude-assistant` source `bin/lib/team.sh`, whose port map row runs to step 8, so until step 6 has ported them a fresh machine needs every bash tool, and one binary is true only at the end, and on Linux alone while macOS keeps its guards ([What the kernel cannot hold](#what-the-kernel-cannot-hold)).
 
 The rule registry and `team check` are step 5's, built beside its engine checks: each of the coordinator's mechanical rules becomes an engine check with a registry id, which the manual cites (T677 Q6).
 
@@ -776,7 +809,7 @@ The columns:
 
 A row added for a path or a kind the tables lack follows the first line of this section for a command, and these rules:
 
-- A guard is `team-guard`, seam `harness`, step 8.
+- A guard is `team-guard`, seam `harness`, step 8; what reads a shell command to decide its verdict is `retires` instead ([What the kernel cannot hold](#what-the-kernel-cannot-hold)).
 - A Claude Code hook that is not a guard is `harness-claude-code`, seam `harness`, at the step of what it shows or holds.
 - A script that runs `git` or `gh` reaches `vcs`; one that runs `claude` reaches `harness`; one that runs `docker` reaches `stacks`; one that posts to or reads Discord is `door-discord`, seam `api`.
 
@@ -861,19 +894,19 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/hooks/assistant-stop` | `retires` | `harness` | 6 | The assistant wakes on its items instead |
 | `bin/hooks/axi-banner` | `harness-claude-code` | `harness` | 5 | inject-context |
 | `bin/hooks/codegraph-sync` | `harness-claude-code` | `harness` | 5 | Brings a worker's CodeGraph index up to date before its launch, for `team-worker`, and at its start, and says when it is stale, through inject-context |
-| `bin/hooks/command-guard` | `team-guard` | `harness` | 8 | The rule table confinement does not hold |
+| `bin/hooks/command-guard` | `retires` | `harness` | 8 | On Linux, as [What the kernel cannot hold](#what-the-kernel-cannot-hold) says; macOS keeps it until its confinement is decided |
 | `bin/hooks/compact-hold` | `harness-claude-code` | `harness` | 5 | The compaction operation |
 | `bin/hooks/denial-log` | `harness-claude-code` | `harness` | 5 | Reports each denial, which `teamd` logs as `denied` |
 | `bin/hooks/git/pre-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/git/pre-merge-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/git/pre-push` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/ledger-relay` | `teamd` | `api` | 6 | Live today: it takes a write-confined session's spooled `walk-message` into `teamd`'s one append path, and the API's socket replaces it for a session once it reaches the socket |
-| `bin/hooks/ops-log` | `harness-claude-code` | `harness` | 5 | |
+| `bin/hooks/ops-log` | `retires` | `harness` | 5 | A toolkit's server is to record its own production call through `teamd`, with `ops_record`, before it runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) |
 | `bin/hooks/records-git/pre-commit` | `team-guard` | `vcs` | 8 | |
 | `bin/hooks/reply-scan` | `retires` | `harness` | 6 | Step 6 retires the channel plugin; the content scan is `teamd`'s check on its post verbs, run before the door's job is queued, since a door depends on `team-api` only and cannot link `team-guard` |
-| `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Confinement's roots take its place |
+| `bin/hooks/scratch-only-edits` | `team-guard` | `harness` | 8 | Its Bash half goes to confinement; its file-tool half stays as `team-guard`'s check of a file tool's structured path |
 | `bin/hooks/session-digest` | `harness-claude-code` | `harness` | 5 | inject-context, a read model view |
-| `bin/hooks/session-records-guard` | `team-guard` | `harness` | 8 | |
+| `bin/hooks/session-records-guard` | `team-guard` | `harness` | 8 | Its file-tool half stays as `team-guard`'s check of a file tool's structured path; its Bash half retires on Linux, and macOS keeps it until its confinement is decided |
 | `bin/hooks/stop-sweep` | `retires` | `harness` | 5 | A judgment session wakes on an attention item instead |
 
 <!-- /data: port-map-hooks -->
@@ -890,13 +923,13 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/architecture.jq` | `team-model` | `none` | 5 | The architecture review's due rule and numbers |
 | `bin/lib/autocompact-trial.sh` | `team-core` | `none` | 5 | The builders' autocompaction trial: which arm a task's builders compact in, and the team home's `autocompact-trial` switch; `bin/team-worker` reads it |
 | `bin/lib/branch-names.jq` | `team-core` | `none` | 5 | `team-open`'s and `team-queue`'s branch and file name checks |
-| `bin/lib/broker_rules.py` | `team-guard` | `harness` | 8 | What the kernel cannot hold: brokers |
+| `bin/lib/broker_rules.py` | `retires` | `harness` | 8 | On Linux, where the confinement is to refuse a broker's socket; macOS keeps it until its confinement is decided |
 | `bin/lib/capacity.jq` | `team-core` | `platform` | 5 | The admission rule and its readings |
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
 | `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
 | `bin/lib/code` | `team-guard` | `none` | 8 | Config: the code paths |
-| `bin/lib/command_rules.py` | `team-guard` | `harness` | 8 | Its `gate-delete` row passes plain push forms alone against a delete by refspec on the gate's remote, which no deny rule can spell; among what it does not see: a split `git -C` value, a push git's `-c` config names, a remote `xargs -I` substitutes |
-| `bin/lib/command_text.py` | `team-guard` | `none` | 8 | |
+| `bin/lib/command_rules.py` | `retires` | `harness` | 8 | On Linux; macOS keeps it until its confinement is decided. Its `gate-delete` row passes plain push forms alone against a delete by refspec on the gate's remote, which no deny rule can spell; among what it does not see: a split `git -C` value, a push git's `-c` config names, a remote `xargs -I` substitutes |
+| `bin/lib/command_text.py` | `retires` | `none` | 8 | On Linux; macOS keeps it until its confinement is decided |
 | `bin/lib/compact-hold.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/confine-roots` | `team-platform-linux` | `platform` | 5 | Config: the shared roots |
 | `bin/lib/confine-session` | `harness-claude-code` | `harness`, `platform` | 5 | How the adapter puts a session's shell in its confinement |
@@ -909,14 +942,14 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/context-mark` | `team-model` | `harness` | 5 | Config: the builders' context mark, their auto-compaction window and the fix round's mark |
 | `bin/lib/context-mark.sh` | `retires` | `none` | 5 | Its reader |
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
-| `bin/lib/delete_rules.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/delete_rules.py` | `retires` | `harness` | 8 | On Linux, where the write set is to hold a delete; macOS keeps it until its confinement is decided |
 | `bin/lib/discord-channels` | `door-discord` | `api` | 6 | Config: the door's channels, which `team.sh` reads too until step 6 |
 | `bin/lib/disk.sh` | `team-core` | `platform` | 5 | |
 | `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | 8 | One check per file, each a probe |
 | `bin/lib/drills.jq` | `team-model` | `none` | 7 | |
 | `bin/lib/drills.json` | `team-model` | `none` | 7 | Config: the drill registry |
 | `bin/lib/error-view.sh` | `team-cli` | `api` | 5 | |
-| `bin/lib/fence_rules.py` | `team-guard` | `none` | 8 | The command classes `team guard fence` reads ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md), which superseded ADR 0017) |
+| `bin/lib/fence_rules.py` | `retires` | `none` | 8 | On Linux, where each of `teamd`'s verbs is to read the lease itself; macOS keeps it until its confinement is decided. The command classes `team guard fence` reads ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md), which superseded ADR 0017) |
 | `bin/lib/gate-claude-settings.json` | `stays` | `none` | - | Config: the gate's Claude settings |
 | `bin/lib/gate-config.awk` | `team-cli` | `none` | 8 | |
 | `bin/lib/gate-rules.md` | `stays` | `none` | - | Text: the rules the gate's agents read |
@@ -927,7 +960,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/guarded` | `team-model` | `none` | 5 | Config: the short list |
 | `bin/lib/health.jq` | `team-model` | `none` | 5 | Health problems, their own machine |
 | `bin/lib/hook-paths` | `team-guard` | `vcs` | 8 | Holds a merge to leaving each script that running sessions' hooks run, or a shim in its place, and names the settings whose hooks a move changed |
-| `bin/lib/kill_rules.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/kill_rules.py` | `retires` | `harness` | 8 | On Linux, where the kernel is to hold a signal; macOS keeps it until its confinement is decided |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5 | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5 | `ledger_push` for the `team` commands, until the records' push moves into the engine |
@@ -939,7 +972,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
 | `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | 5 | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
 | `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | 5 | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
-| `bin/lib/outbound.py` | `team-guard` | `harness` | 8 | |
+| `bin/lib/outbound.py` | `retires` | `harness` | 8 | On Linux, where what a session sends out is a known gap; macOS keeps it until its confinement is decided |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
 | `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's place and address rules, which `teamd` runs until `team-guard` takes them |
 | `bin/lib/prices.json` | `team-model` | `provider` | 5 | Config: model prices |
@@ -955,7 +988,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/review_facts.py` | `team-core` | `vcs` | 5 | |
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5 | The launch's settings rendering, which the load check's start-up form takes too |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5 | The records operation |
-| `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s |
+| `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s, for a file tool's path; its reading of a shell command retires on Linux, and macOS keeps it until its confinement is decided |
 | `bin/lib/stack.jq` | `team-core` | `stacks` | 5 | |
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5 | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5 | |
@@ -1288,5 +1321,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
+| T779 Q1, T779 Q2, T779 Q3 | No session holds a GitHub login, step 8 needs Linux 7.1 or later, and what a session sends out over the network is a known gap at step 8 | T648 Q1's "eighteen sections" | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 
 <!-- /data: decisions -->
