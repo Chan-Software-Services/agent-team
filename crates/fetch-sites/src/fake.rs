@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use team_fetch::failure::Failure;
 use team_fetch::link::Host;
 
+use crate::install::Download;
 use crate::proxy::{Reason, Refusal, Traffic};
 use crate::stage::{Ending, Ran, Runner, Stage, not_started};
 
@@ -126,5 +127,66 @@ impl Runner for FakeRunner {
             fs::write(work.join(name), bytes).map_err(not_started)?;
         }
         recorded.ran.unless_private()
+    }
+}
+
+#[derive(Debug)]
+pub struct FakeDownload {
+    served: Vec<(String, Vec<u8>)>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl FakeDownload {
+    #[must_use]
+    pub fn new<'a>(served: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Self {
+        Self {
+            served: served
+                .into_iter()
+                .map(|(address, bytes)| (address.to_owned(), bytes.to_vec()))
+                .collect(),
+            asked: Mutex::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn cut_short(self, address: &str, length: usize) -> Self {
+        self.altered(address, |bytes| bytes.truncate(length))
+    }
+
+    #[must_use]
+    pub fn changed(self, address: &str) -> Self {
+        self.altered(address, |bytes| {
+            if let Some(last) = bytes.last_mut() {
+                *last ^= 1;
+            }
+        })
+    }
+
+    #[must_use]
+    pub fn asked(&self) -> Vec<String> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn altered(mut self, address: &str, alter: impl Fn(&mut Vec<u8>)) -> Self {
+        self.served
+            .iter_mut()
+            .filter(|(at, _)| at == address)
+            .for_each(|(_, bytes)| alter(bytes));
+        self
+    }
+}
+
+impl Download for FakeDownload {
+    fn download(&self, address: &str, _most: u64, to: &Path) -> Result<(), String> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(address.to_owned());
+        let served = self.served.iter().find(|(at, _)| at == address);
+        let (_, bytes) = served.ok_or("the fake serves nothing there")?;
+        fs::write(to, bytes).map_err(|error| error.to_string())
     }
 }

@@ -479,6 +479,7 @@ name = "fetch-sites"
 version = "0.1.0"
 dependencies = [
  "rustix",
+ "sha2",
  "team-fetch",
  "team-model",
  "team-platform",
