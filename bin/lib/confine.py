@@ -15,8 +15,9 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
   --abi             print the kernel's Landlock ABI version, 0 when it has none, and exit
 
 On Linux (macOS is below, under "Seatbelt") it enters a Landlock domain and then runs the command
-in its place, so the command, and every process it starts, removes or renames a directory entry only under a root: the kernel refuses
-the unlink, rmdir or rename itself, with EACCES or EXDEV, whatever program asks and however the command was spelled. Nothing here reads the command.
+in its place, so the command, and every process it starts, removes or renames a directory entry
+only under a root: the kernel refuses the unlink, rmdir or rename itself, with EACCES or EXDEV,
+whatever program asks and however the command was spelled. Nothing here reads the command.
 This is the remove-only domain, which every session file but one naming a write set (the write
 domain, below) and every --root alone gets.
 The handled rights are REMOVE_DIR, REMOVE_FILE and REFER only, so reads, writes, creates and
@@ -143,13 +144,14 @@ A path holding a control character ("cannot build the Seatbelt profile: the path
 control character"), a command word sandbox-exec would read as its option, a system without
 sandbox_check or with no /usr/bin/sandbox-exec is refused (exit 3); a profile sandbox-exec cannot
 enter ends with its own message and status. In each the command does not run.
-Not held, beside what each domain leaves: whatever the drill has not shown yet, a write through a
-hard link made inside to a file outside among it.
+Not held, beside what each domain leaves: Docker's daemon, whose socket no profile denies, and
+whatever the drill has not shown yet, a write through a hard link made inside to a file outside
+among it.
 
 Where the kernel has no Landlock, or only ABI 1 (no REFER), and on macOS with the switch off or
 no --session, the command runs unconfined, and stderr says so: "confine: this machine has no
-Landlock (ABI <n>), so this command runs unconfined; the text guard alone holds it", once per session tmp (the marker file
-.confine-unconfined in it), and every time when there is no session tmp.
+Landlock (ABI <n>), so this command runs unconfined; the text guard alone holds it", once per
+session tmp (the marker file .confine-unconfined in it), and every time when there is no session tmp.
 Any other failure to set up the domain (a rule that cannot be added, no_new_privs, entering the
 domain) exits 3 with "confine: <what failed>: <the error>" and never runs the command.
 
@@ -545,7 +547,7 @@ def seatbelt_profile(roots, rules=None):
     return "\n".join(lines) + "\n"
 
 
-def _in_seatbelt(command, roots, rules):
+def _seatbelt_command(command, roots, rules):
     """The command as it runs in its profile: by sandbox-exec, or as it is where this process is
     already in one; Refused when the profile cannot be built or entered."""
     if _sandboxed():
@@ -620,7 +622,7 @@ def main(argv):
         if entry:
             os.environ[ENTRIES[entry]] = "1"
         if seatbelt:
-            command = _in_seatbelt(command, roots, rules)
+            command = _seatbelt_command(command, roots, rules)
         elif version < NEEDED_ABI:
             _unconfined_notice(version, tmp)
         elif rules is not None and version >= WRITES_ABI:
