@@ -216,6 +216,29 @@ Nothing waits on you."
   jq -e '.problems[0].key == "checkpoint" and .problems[0].alerting' <<<"$output"
 }
 
+@test "a renewal stamped ahead reads as ahead of this machine's clock, never as a negative age" {
+  run_bin -0 team-timers run
+  date_record '.lease_renewed = ago(-8)'
+  view
+  assert_equal "$view_status" 0
+  assert_contains "$(jq -r .text <<<"$view")" "lease renewed $(jq -r .lease_renewed "$record") (8 minutes ahead of this machine's clock)"
+
+  # Under a minute ahead is two clocks that agree.
+  date_record '.lease_renewed = ago(-0.9)'
+  view
+  assert_contains "$(jq -r .text <<<"$view")" "lease renewed $(jq -r .lease_renewed "$record") (0 minutes ago)"
+}
+
+@test "a lease record written ahead of the clock does not hide a heartbeat that stopped" {
+  run_bin -0 team-timers run
+  date_record '.last_run.start = ago(20) | .written = ago(20) | .last_checkpoint = ago(20)'
+  date_lease_record -480
+  view
+  assert_equal "$view_status" 1
+  jq -e --arg start "$(jq -r .last_run.start "$record")" \
+    '[.problems[].key] == ["heartbeat"] and .problems[0].since == $start' <<<"$view"
+}
+
 @test "a heartbeat whose last run and lease record are both over 15 minutes old is the heartbeat problem and no checkpoint problem; a lease record written just now is neither" {
   run_bin -0 team-timers run
   date_record '.last_run.start = ago(20) | .written = ago(20) | .last_checkpoint = ago(20)'

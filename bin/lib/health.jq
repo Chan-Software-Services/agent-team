@@ -177,7 +177,11 @@ def health_age($now): ($now - health_epoch) / 60 | floor;
 # A UTC time in Discord's markup, relative or as a clock time, and in plain text.
 def health_rel: "<t:\(health_epoch):R>";
 def health_at: "<t:\(health_epoch):t>";
-def health_plain_rel($now): "\(.) (\(health_age($now)) minutes ago)";
+# A time more than a minute ahead of $now, as a clock since put back leaves one, says so; one
+# less far ahead is 0 minutes ago.
+def health_plain_rel($now):
+  health_age($now) as $age
+  | "\(.) (\(if $age < -1 then "\(-$age) minutes ahead of this machine's clock" else "\([$age, 0] | max) minutes ago" end))";
 
 def health_runs: "\(.) run\(if . == 1 then "" else "s" end)";
 
@@ -208,7 +212,11 @@ def health_problems($lease; $now; $limits):
   . as $rec
   | ($limits.stale_minutes * 60) as $stale
   | ($rec.steps // {}) as $steps
-  | ([$rec.last_run.start, $lease.written_at] | map(strings) | max) as $seen
+  # When the heartbeat was last seen: its last run's start, or the lease record's later write. A
+  # write stamped more than a minute ahead of $now is no sighting: it would hide a heartbeat that
+  # stopped until the clock caught up.
+  | ([$rec.last_run.start, ($lease.written_at | strings | select(health_epoch - $now <= 60))]
+      | map(strings) | max) as $seen
   # A run of this holding whose record has no end yet is still going, or was killed before it
   # could say so; the record is first written after the lease step, so a renewal in that run
   # may be later than its start.
