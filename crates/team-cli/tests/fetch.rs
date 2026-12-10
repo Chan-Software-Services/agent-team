@@ -1,0 +1,414 @@
+#![cfg(test)]
+#![cfg(unix)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed expectation is the test's report"
+)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+const REEL: &str = "https://www.instagram.com/reel/C0ffee12345/?igsh=tracker";
+
+struct Machine {
+    dir: tempfile::TempDir,
+    role: Option<&'static str>,
+}
+
+impl Machine {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for sub in ["home", "bin"] {
+            fs::create_dir(dir.path().join(sub)).expect("directory");
+        }
+        Self { dir, role: None }
+    }
+
+    fn acting_as(self, role: &'static str) -> Self {
+        Self {
+            role: Some(role),
+            ..self
+        }
+    }
+
+    fn at(&self, place: &str) -> PathBuf {
+        self.dir.path().join(place)
+    }
+
+    fn fetches(&self) -> PathBuf {
+        self.at("home/.local/state/agent-team/fetches")
+    }
+
+    fn logged(&self) -> Vec<Value> {
+        fs::read_to_string(self.fetches().join("log.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("a JSON line"))
+            .collect()
+    }
+
+    fn stub(&self, program: &str, body: &str) {
+        let stub = self.at("bin").join(program);
+        fs::write(&stub, format!("#!/bin/sh\n{body}\n")).expect("stub");
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("mode");
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.run_with_path(args, self.at("bin"))
+    }
+
+    fn run_with_path(&self, args: &[&str], path: impl AsRef<std::ffi::OsStr>) -> Output {
+        let mut team = Command::new(env!("CARGO_BIN_EXE_team"));
+        team.arg("fetch")
+            .args(args)
+            .env_clear()
+            .env("HOME", self.at("home"))
+            .env("PATH", path);
+        if let Some(role) = self.role {
+            team.env("AGENT_TEAM_ROLE", role);
+        }
+        team.output().expect("team runs")
+    }
+}
+
+fn said(output: &Output) -> (Option<i32>, String, String) {
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout.clone()).expect("utf-8"),
+        String::from_utf8(output.stderr.clone()).expect("utf-8"),
+    )
+}
+
+fn refused(code: i32, words: &str) -> (Option<i32>, String, String) {
+    (Some(code), String::new(), format!("{words}\n"))
+}
+
+fn entries(directory: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(directory)
+        .map(|entries| {
+            entries
+                .map(|entry| entry.expect("entry").file_name())
+                .map(|name| name.into_string().expect("utf-8"))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_work_session_fetches_no_link_and_the_rest_do() {
+    for role in ["planner", "builder", "reviewer", "ops", "topic", "x"] {
+        let machine = Machine::new().acting_as(role);
+        for line in [
+            &[REEL][..],
+            &["--capabilities"],
+            &["--install"],
+            &["--stats"],
+        ] {
+            assert_eq!(
+                said(&machine.run(line)),
+                refused(
+                    1,
+                    &format!("a {role} session fetches no link: send it to the coordinator")
+                ),
+                "{role} {line:?}"
+            );
+        }
+        assert_eq!(entries(&machine.at("home")), [""; 0], "{role}");
+    }
+    for machine in [
+        Machine::new(),
+        Machine::new().acting_as(""),
+        Machine::new().acting_as("assistant"),
+        Machine::new().acting_as("coordinator"),
+    ] {
+        let (code, stdout, stderr) = said(&machine.run(&["--stats"]));
+        assert_eq!(
+            (code, stdout.as_str(), stderr.as_str()),
+            (Some(0), "no fetch is logged yet\n", ""),
+            "{:?}",
+            machine.role
+        );
+    }
+}
+
+#[test]
+fn a_link_the_fetcher_never_reads_is_refused_before_anything_starts() {
+    for (link, words) in [
+        (
+            "file:///etc/passwd",
+            "this is no web link: give one http or https address",
+        ),
+        (
+            "reel",
+            "this is no web link: give one http or https address",
+        ),
+        (
+            "http://127.0.0.1/",
+            "127.0.0.1 is an address of this machine or a private network, which the fetcher never reads",
+        ),
+        (
+            "http://192.168.1.1/",
+            "192.168.1.1 is an address of this machine or a private network, which the fetcher never reads",
+        ),
+    ] {
+        let machine = Machine::new();
+        assert_eq!(said(&machine.run(&[link])), refused(1, words));
+        assert_eq!(entries(&machine.fetches()), [""; 0], "{link}");
+    }
+}
+
+#[test]
+fn a_kind_with_no_adapter_yet_is_refused_and_logged() {
+    for (link, words, kind) in [
+        ("https://arxiv.org/abs/2401.00001", "paper", "paper"),
+        ("https://example.com/a-post", "web page", "web"),
+    ] {
+        let machine = Machine::new();
+        assert_eq!(
+            said(&machine.run(&[link])),
+            refused(1, &format!("the fetcher reads no {words} yet"))
+        );
+        assert_eq!(entries(&machine.fetches()), ["log.jsonl"]);
+        let [logged] = &machine.logged()[..] else {
+            panic!("{:?}", machine.logged());
+        };
+        assert_eq!(logged["kind"], json!(kind));
+        assert_eq!(logged["result"], json!("kind_not_read"));
+    }
+}
+
+#[test]
+fn a_fetch_that_fails_leaves_one_log_line_and_nothing_else() {
+    let machine = Machine::new();
+    assert_eq!(
+        said(&machine.run(&[REEL, "--json"])),
+        refused(
+            75,
+            "the sandbox does not start here, so nothing was fetched: bubblewrap (bwrap) is not on PATH"
+        )
+    );
+    assert_eq!(entries(&machine.fetches()), ["log.jsonl"]);
+    let [logged] = &machine.logged()[..] else {
+        panic!("{:?}", machine.logged());
+    };
+    let mut logged = logged.clone();
+    assert!(logged["fetched_at"].take().is_string());
+    assert!(logged["milliseconds"].take().is_u64());
+    assert_eq!(
+        logged,
+        json!({
+            "fetched_at": null,
+            "kind": "reel",
+            "host": "www.instagram.com",
+            "way": null,
+            "result": "sandbox_not_started",
+            "milliseconds": null,
+            "yt_dlp": fetch_sites::pins::YT_DLP.version,
+        })
+    );
+    let mode = |path: &Path| fs::metadata(path).expect("there").permissions().mode() & 0o777;
+    assert_eq!(mode(&machine.fetches()), 0o700);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_sandbox_starts_this_program_as_fetch_inside() {
+    let machine = Machine::new();
+    let args = machine.at("args");
+    machine.stub(
+        "bwrap",
+        &format!("printf '%s\\n' \"$@\" >>'{}'", args.display()),
+    );
+    std::os::unix::fs::symlink("/bin/bash", machine.at("bin/bash")).expect("bash");
+    let (code, _, stderr) = said(&machine.run(&[REEL]));
+    assert_eq!(code, Some(75), "{stderr}");
+    assert!(stderr.contains("run team fetch --install"), "{stderr}");
+    let args = fs::read_to_string(args).expect("bwrap started");
+    let words: Vec<&str> = args.lines().collect();
+    let bound = words
+        .windows(2)
+        .find(|pair| pair.last() == Some(&"/inside/fetch"))
+        .expect("the program is bound");
+    assert_eq!(
+        fs::canonicalize(bound.first().expect("from")).expect("there"),
+        fs::canonicalize(env!("CARGO_BIN_EXE_team")).expect("there")
+    );
+    assert!(
+        words
+            .windows(4)
+            .any(|four| four == ["--", "/inside/fetch", "fetch-inside", "--"]),
+        "{words:?}"
+    );
+}
+
+#[test]
+fn fetch_inside_runs_the_program_it_is_given_and_ends_as_it_does() {
+    let inside = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_team"))
+            .args(["fetch-inside", "--"])
+            .args(args)
+            .env("AGENT_TEAM_ROLE", "builder")
+            .output()
+            .expect("team runs")
+    };
+    assert_eq!(
+        said(&inside(&[
+            "/bin/sh",
+            "-c",
+            "echo \"$1\"; exit 7",
+            "sh",
+            "--help"
+        ])),
+        (Some(7), "--help\n".to_owned(), String::new())
+    );
+    assert_eq!(inside(&["/nonexistent/program"]).status.code(), Some(127));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_sandbox_starts_with_this_program_in_it() {
+    let starts = Command::new("bwrap")
+        .args(["--ro-bind", "/", "/", "--unshare-all", "/usr/bin/true"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !starts {
+        assert!(std::env::var_os("CI").is_none(), "bubblewrap starts in CI");
+        println!("skipped: bubblewrap does not start here");
+        return;
+    }
+    let machine = Machine::new();
+    let path = std::env::var_os("PATH").expect("PATH");
+    let (code, stdout, stderr) = said(&machine.run_with_path(&["--capabilities"], path));
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert!(!stdout.contains("sandbox"), "{stdout}");
+    assert!(stdout.contains("yt-dlp"), "{stdout}");
+}
+
+#[test]
+fn the_capabilities_name_what_each_kind_lacks() {
+    let machine = Machine::new();
+    let (code, stdout, stderr) = said(&machine.run(&["--capabilities"]));
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    let lines: Vec<&str> = stdout.lines().collect();
+    let reel = lines.first().expect("a line");
+    assert!(
+        reel.starts_with("reel: cannot be fetched, for lack of bubblewrap"),
+        "{reel}"
+    );
+    assert_eq!(
+        lines.get(1..).expect("the rest"),
+        [
+            "video: not read yet",
+            "paper: not read yet",
+            "repository: not read yet",
+            "web: not read yet",
+            "team fetch --install puts in place: yt-dlp, whisper-cli, the speech model, the voice detection model",
+        ]
+    );
+    let (code, stdout, _) = said(&machine.run(&["--capabilities", "--json"]));
+    assert_eq!(code, Some(0));
+    let answer: Value = serde_json::from_str(&stdout).expect("JSON");
+    assert_eq!(answer["kinds"][0]["kind"], json!("reel"));
+    assert_eq!(answer["kinds"][0]["read"], json!(true));
+    assert_eq!(answer["kinds"][0]["extent"], json!("none"));
+    assert_eq!(
+        answer["kinds"][0]["missing"][0],
+        json!({"name": "bubblewrap", "installable": false})
+    );
+    assert_eq!(
+        answer["kinds"][4],
+        json!({"kind": "web", "read": false, "extent": "none", "missing": []})
+    );
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn the_install_says_what_stopped_it() {
+    let machine = Machine::new();
+    machine.stub(
+        "curl",
+        "echo 'curl: (6) Could not resolve host' >&2; exit 6",
+    );
+    let (code, stdout, stderr) = said(&machine.run(&["--install"]));
+    assert_eq!((code, stdout.as_str()), (Some(75), ""));
+    assert!(stderr.contains("Could not resolve host"), "{stderr}");
+}
+
+#[test]
+fn the_stats_count_by_week_kind_and_way() {
+    let machine = Machine::new();
+    fs::create_dir_all(machine.fetches()).expect("directory");
+    let line = |at: &str, kind: &str, way: Option<&str>, result: &str| {
+        let way = json!(way);
+        format!(
+            "{}\n",
+            json!({"fetched_at": at, "kind": kind, "host": "example.com", "way": way, "result": result, "milliseconds": 5, "yt_dlp": "1"})
+        )
+    };
+    let log = [
+        line(
+            "2026-12-06T23:59:59Z",
+            "reel",
+            Some("yt-dlp audio"),
+            "whole",
+        ),
+        line(
+            "2026-12-07T00:00:00Z",
+            "reel",
+            Some("yt-dlp audio"),
+            "whole",
+        ),
+        line(
+            "2026-12-08T00:00:00Z",
+            "reel",
+            Some("yt-dlp caption"),
+            "partial",
+        ),
+        line(
+            "2026-12-09T00:00:00Z",
+            "reel",
+            Some("yt-dlp audio"),
+            "whole",
+        ),
+        line("2026-12-09T00:00:01Z", "reel", None, "login_wall"),
+        line("2026-12-09T00:00:02Z", "reel", None, "login_wall"),
+        line("2026-12-09T00:00:03Z", "web", None, "kind_not_read"),
+        line("2026-13-09T00:00:03Z", "web", None, "kind_not_read"),
+        "{\"fetched_at\":\"2026-12-0".to_owned(),
+    ]
+    .concat();
+    fs::write(machine.fetches().join("log.jsonl"), log).expect("log");
+    assert_eq!(
+        said(&machine.run(&["--stats"])),
+        (
+            Some(0),
+            "2026-W49 reel: 1 of 1 fetched (yt-dlp audio 1)\n\
+             2026-W50 reel: 3 of 5 fetched (yt-dlp audio 2, yt-dlp caption 1), 2 not (login_wall 2)\n\
+             2026-W50 web: 0 of 1 fetched, 1 not (kind_not_read 1)\n\
+             2 lines of the log could not be read\n"
+                .to_owned(),
+            String::new()
+        )
+    );
+    let (_, stdout, _) = said(&machine.run(&["--stats", "--json"]));
+    let answer: Value = serde_json::from_str(&stdout).expect("JSON");
+    assert_eq!(answer["unread_lines"], json!(2));
+    assert_eq!(
+        answer["weeks"][1],
+        json!({
+            "week": "2026-W50",
+            "kind": "reel",
+            "fetches": 5,
+            "fetched": 3,
+            "ways": {"yt-dlp audio": 2, "yt-dlp caption": 1},
+            "failures": {"login_wall": 2},
+        })
+    );
+}

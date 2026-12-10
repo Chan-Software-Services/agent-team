@@ -120,3 +120,56 @@ fn each_failure_says_its_sentence_in_its_class() {
         assert_eq!(error.reason, Reason::FetchUnavailable(sentence.to_owned()));
     }
 }
+
+#[test]
+fn each_failure_has_its_own_name_for_the_log() {
+    let named = [
+        (Failure::NotALink, "not_a_link"),
+        (Failure::PrivateAddress { host: host() }, "private_address"),
+        (Failure::LoginWall { host: host() }, "login_wall"),
+        (
+            Failure::NothingThere {
+                host: host(),
+                status: 404,
+            },
+            "nothing_there",
+        ),
+        (
+            Failure::UnreadableFile { file_type: "zip" },
+            "unreadable_file",
+        ),
+        (Failure::KindNotRead(Kind::Reel), "kind_not_read"),
+        (Failure::RateLimit { host: host() }, "rate_limit"),
+        (
+            Failure::MissingTool {
+                kind: Kind::Reel,
+                tool: YT_DLP,
+            },
+            "missing_tool",
+        ),
+        (
+            Failure::SandboxNotStarted { line: None },
+            "sandbox_not_started",
+        ),
+        (Failure::NoSandboxHere { os: "macos" }, "no_sandbox_here"),
+        (
+            Failure::TookTooLong {
+                host: host(),
+                seconds: 60,
+            },
+            "took_too_long",
+        ),
+        (
+            Failure::NoUsableAnswer {
+                host: host(),
+                tool: "yt-dlp",
+                code: 1,
+            },
+            "no_usable_answer",
+        ),
+        (Failure::NothingReadable, "nothing_readable"),
+    ];
+    for (failure, name) in named {
+        assert_eq!(failure.name(), name);
+    }
+}

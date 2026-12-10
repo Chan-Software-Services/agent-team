@@ -142,3 +142,25 @@ fn each_missing_part_has_its_name_and_its_sentence() {
         );
     }
 }
+
+#[test]
+fn an_ids_time_is_read_back_and_no_other_name_has_one() {
+    let at = Ts::new("2026-12-10T07:45:01Z").unwrap();
+    let id = RecordId::new(&at, [0x0a, 0x1b, 0x2c]);
+    assert_eq!(RecordId::time_in(id.as_str()), Some(at));
+    for name in [
+        "",
+        "log.jsonl",
+        "20261210T074501Z",
+        "20261210T074501Z-",
+        "20261210T074501Z-0a1b2",
+        "20261210T074501Z-0a1b2c3",
+        "20261210T074501Z-0A1B2C",
+        "20261210T074501Z-0a1b2g",
+        "2026x210T074501Z-0a1b2c",
+        "2026-12-10T07:45:01Z-0a1b2c",
+        "2026121\u{e9}T07450Z-0a1b2c",
+    ] {
+        assert_eq!(RecordId::time_in(name), None, "{name}");
+    }
+}

@@ -73,6 +73,25 @@ impl Failure {
             | Failure::NothingReadable => Class::Unavailable,
         }
     }
+
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Failure::NotALink => "not_a_link",
+            Failure::PrivateAddress { .. } => "private_address",
+            Failure::LoginWall { .. } => "login_wall",
+            Failure::NothingThere { .. } => "nothing_there",
+            Failure::UnreadableFile { .. } => "unreadable_file",
+            Failure::KindNotRead(_) => "kind_not_read",
+            Failure::RateLimit { .. } => "rate_limit",
+            Failure::MissingTool { .. } => "missing_tool",
+            Failure::SandboxNotStarted { .. } => "sandbox_not_started",
+            Failure::NoSandboxHere { .. } => "no_sandbox_here",
+            Failure::TookTooLong { .. } => "took_too_long",
+            Failure::NoUsableAnswer { .. } => "no_usable_answer",
+            Failure::NothingReadable => "nothing_readable",
+        }
+    }
 }
 
 impl fmt::Display for Failure {

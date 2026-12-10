@@ -104,6 +104,27 @@ impl RecordId {
     }
 
     #[must_use]
+    pub fn time_in(name: &str) -> Option<Ts> {
+        let (time, random) = name.split_once('-')?;
+        let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+        if random.len() != 6 || !random.bytes().all(hex) {
+            return None;
+        }
+        let part = |range: std::ops::Range<usize>| time.get(range);
+        let at = Ts::new(format!(
+            "{}-{}-{}T{}:{}:{}Z",
+            part(0..4)?,
+            part(4..6)?,
+            part(6..8)?,
+            part(9..11)?,
+            part(11..13)?,
+            part(13..15)?,
+        ))
+        .ok()?;
+        (at.as_str().replace(['-', ':'], "") == time).then_some(at)
+    }
+
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
