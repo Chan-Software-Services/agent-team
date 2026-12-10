@@ -198,7 +198,7 @@ records_helper() {
   assert_equal "$(stat -c %a "$file")" 600
 }
 
-@test "the records login's helper gives nothing and names the file when it is missing, empty or holds anything but one fine-grained token" {
+@test "the records login's helper ends git's asking and names the file when it is missing, empty or holds anything but one fine-grained token" {
   local file=$HOME/.config/agent-team/records-token token case
   token=$(records_token)
   worker_login_off
@@ -210,7 +210,7 @@ records_helper() {
     if [[ $case == missing ]]; then rm "$file"; else printf '%s\n' "$case" >"$file"; fi
     records_helper get
     # shellcheck disable=SC2088 # ~ is part of the line as the helper prints it
-    [[ -z $output && $stderr == "records login: ~/.config/agent-team/records-token holds no fine-grained token" ]] ||
+    [[ $output == quit=1 && $stderr == "error: records login: ~/.config/agent-team/records-token holds no fine-grained token" ]] ||
       { printf 'case %q: stdout %s, stderr %s\n' "$case" "$output" "$stderr" >&2; return 1; }
   done
 }
@@ -237,6 +237,7 @@ records_helper() {
   for line in "fatal: Authentication failed for '$url'" \
     "fatal: could not read Username for 'https://github.com': terminal prompts disabled" \
     "fatal: could not read Password for 'https://github.com': terminal prompts disabled" \
+    "fatal: credential helper 'fixture' told us to quit" \
     "remote: Invalid username or password." \
     "github.com: Permission denied (publickey)." \
     "fatal: unable to access '$url': The requested URL returned error: 403" \

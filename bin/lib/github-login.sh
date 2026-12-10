@@ -62,12 +62,15 @@
 #                          empty one, which drops every helper set before it, then inline sh that
 #                          answers get with the token in HOME's records login file. It reads that
 #                          file at each call and no login variable, so it answers the same in every
-#                          session and from any checkout of the code; it gives nothing, with a line
-#                          naming the file on stderr, when the file is missing or holds anything
-#                          but one fine-grained token, and leaves the file alone on store and erase.
+#                          session and from any checkout of the code; when the file is missing or
+#                          holds anything but one fine-grained token, it gives no login, names the
+#                          file in an error line on stderr and answers quit=1, on which git stops
+#                          there and asks no askpass and no terminal for one; on store and erase it
+#                          prints nothing and leaves the file alone.
 #   login_refused_by <file>
 #                          succeeds exactly when git's stderr, in <file>, says that the login it
-#                          ran on was refused, or that it had none to give, and not that the
+#                          ran on was refused, or that it had none to give (a credential helper
+#                          that told git to quit, as the records login's does), and not that the
 #                          repository's host did not answer; it prints nothing.
 #   team_home_helper_key   prints the key the team home's own config gives those values,
 #                          credential.<team_home_url, bin/lib/team.sh's>.helper, so the records
@@ -341,15 +344,17 @@ records_login_problem() {
 
 # The credential helpers on the records login: records_git_helpers
 # The second value is one line of POSIX sh with no single quote in it, since team-bootstrap prints
-# it quoted, and its printf is the shell's own, so the token is no process's argument.
+# it quoted, and its printf is the shell's own, so the token is no process's argument. On its
+# quit=1 git dies repeating the whole helper, so a script that shows git's reason takes the helper's
+# own line before it, an error: line like git's.
 records_git_helpers() {
   # shellcheck disable=SC2016 # the helper's own expansions, left to the sh git runs it with
-  printf '%s\n' '' '!f() { [ "$1" = get ] || return 0; t=$(cat "$HOME/.config/agent-team/records-token" 2>/dev/null); case $t in *[!A-Za-z0-9_]*) ;; github_pat_?*) printf "username=x-access-token\npassword=%s\n" "$t"; return 0 ;; esac; echo "records login: ~/.config/agent-team/records-token holds no fine-grained token" >&2; }; f'
+  printf '%s\n' '' '!f() { [ "$1" = get ] || return 0; t=$(cat "$HOME/.config/agent-team/records-token" 2>/dev/null); case $t in *[!A-Za-z0-9_]*) ;; github_pat_?*) printf "username=x-access-token\npassword=%s\n" "$t"; return 0 ;; esac; echo quit=1; echo "error: records login: ~/.config/agent-team/records-token holds no fine-grained token" >&2; }; f'
 }
 
 # Whether git's stderr in <file> says the login was refused: login_refused_by <file>
 login_refused_by() {
-  grep -qiE 'authentication failed|could not read (username|password)|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$1"
+  grep -qiE 'authentication failed|could not read (username|password)|told us to quit|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$1"
 }
 
 # The team home's key for those helpers, the records repository's own URL: team_home_helper_key

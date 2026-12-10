@@ -73,8 +73,8 @@ team_home_login_check() {
   expires=$(records_login_expiry)
   today=$(date -u +%F)
   if ((rc)); then
-    if why=$(grep -m1 '^records login: ' "$err"); then
-      report "team home login" FAIL "${why#records login: }" "$RECORDS_LOGIN_RENEW"
+    if why=$(grep -m1 '^error: records login: ' "$err"); then
+      report "team home login" FAIL "${why#error: records login: }" "$RECORDS_LOGIN_RENEW"
       return
     fi
     # The reason is git's own last word, with no login a URL in it may hold.

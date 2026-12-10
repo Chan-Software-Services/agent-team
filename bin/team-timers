@@ -961,13 +961,14 @@ fence_step() {
 }
 
 # Ask origin for its lease branch once: 0 it answered; 1 a network failure, 2 GitHub refused the
-# login, 3 anything else, each with the reason in PROBE_REASON (credentials in a URL cut out).
+# login, 3 anything else, each with the reason in PROBE_REASON (credentials in a URL cut out): the
+# records login's helper's own line when it has no login to give, else git's last.
 probe_once() {
   local rc=0
   GIT_TERMINAL_PROMPT=0 timeout "$PROBE_TIMEOUT" git -C "$TEAM_HOME" ls-remote origin refs/heads/lease \
     >/dev/null 2>"$err" </dev/null {run_fd}>&- || rc=$?
   ((rc)) || return 0
-  PROBE_REASON=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1 | sed -E 's/^(fatal|error|remote): //; s#//[^/@[:space:]]*@#//#g')
+  PROBE_REASON=$({ grep '^error: records login: ' "$err" || grep -v '^[[:space:]]*$' "$err"; } | tail -n 1 | sed -E 's/^(fatal|error|remote): //; s#//[^/@[:space:]]*@#//#g')
   if ((rc == 124)); then
     PROBE_REASON="no answer in ${PROBE_TIMEOUT}s"
     return 1

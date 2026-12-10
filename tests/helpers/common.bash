@@ -818,17 +818,14 @@ case ${!i:-} in
           break
         done
       done
-      said=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill 2>&1)
+      said=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill)
       case $said in
         *password=github_pat_*) login=records-login ;;
         *password=*) login=${said##*password=} ;;
         *) login=none ;;
       esac
       echo "${!i} $login ${branches:--}" >>"$STUB_CALLS/records-logins"
-      if [[ $login == none ]]; then
-        printf '%s\n' "$said" >&2
-        exit 128
-      fi
+      [[ $login != none ]] || exit 128
       if [[ -e $STUB_FIXTURES/git.records-answer ]]; then
         cat "$STUB_FIXTURES/git.records-answer" >&2
         exit 128
@@ -860,6 +857,22 @@ records_answer() {
 
 records_logins() {
   sort -u "$STUB_CALLS/records-logins"
+}
+
+# An askpass that answers askpass-login and logs each question (stub_calls askpass), named to git
+# in <way> and in no other: GIT_ASKPASS or SSH_ASKPASS, exported, or core.askPass, in git's global
+# config: askpass_named <way>
+askpass_named() {
+  local askpass=$BATS_TEST_TMPDIR/stubs/askpass
+  stub_command askpass
+  stub_script askpass <<<'echo askpass-login'
+  unset GIT_ASKPASS SSH_ASKPASS
+  git config --global --unset-all core.askPass || true
+  case $1 in
+    GIT_ASKPASS | SSH_ASKPASS) export "$1=$askpass" ;;
+    core.askPass) git config --global core.askPass "$askpass" ;;
+    *) echo "askpass_named: git takes no askpass from $1" >&2; return 1 ;;
+  esac
 }
 
 # plan_md T<n> [<text>]: write the task's plan, tasks/T<n>/plan.md in the sandbox's team home,

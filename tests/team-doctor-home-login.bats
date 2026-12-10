@@ -352,3 +352,24 @@ password=$(records_token)"
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(wc -l <"$STUB_CALLS/global-helper.log")" 4
 }
+
+@test "with those values and no fine-grained token in the file, git asks no askpass for the records repository's login, and says it has none" {
+  local way held said=$BATS_TEST_TMPDIR/git.err
+  for way in GIT_ASKPASS SSH_ASKPASS core.askPass; do
+    askpass_named "$way"
+    # Another repository's login is the askpass's to give, so this way does name it to git.
+    run -0 git -C "${TEAM_HOME:?}" credential fill <<<"url=https://example.com/other.git"$'\n'
+    assert_contains "$output" password=askpass-login
+    for held in missing fixture; do
+      if [[ $held == missing ]]; then rm "$HOME/$TOKEN_FILE"; else echo "$held" >"$HOME/$TOKEN_FILE"; fi
+      : >"$STUB_CALLS/askpass.log"
+      run -128 --separate-stderr git -C "${TEAM_HOME:?}" credential fill <<<"url=https://github.com/$RECORDS"$'\n'
+      [[ -z $output && -z $(stub_calls askpass) ]] ||
+        { printf '%s, %s: stdout %s, asked %s\n' "$way" "$held" "$output" "$(stub_calls askpass)" >&2; return 1; }
+      # shellcheck disable=SC2154 # stderr is run --separate-stderr's
+      printf '%s\n' "$stderr" >"$said"
+      bash -c 'source "$1/bin/lib/team.sh"; login_refused_by "$2"' bash "$REPO_ROOT" "$said"
+    done
+    records_login_on
+  done
+}
