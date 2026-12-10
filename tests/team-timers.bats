@@ -2310,6 +2310,107 @@ SH
   assert_equal "$(cat "$failures")" "$(grep ' lease: not renewed: ' "$log")"
 }
 
+# A session list that cannot be read: claude agents --json exits 1. In place of its answer it runs
+# <script> first, read from stdin, may be empty.
+unreadable_session_list() {
+  {
+    cat
+    printf '%s\n' 'echo "claude: the session list is down" >&2' 'exit 1'
+  } | stub_script claude
+}
+
+# A checkpoint due: the last one was made 6 minutes ago.
+checkpoint_due() {
+  mkdir -p "$HOME/.local/state/agent-team"
+  touch -d '-6 minutes' "$HOME/.local/state/agent-team/last-checkpoint"
+}
+
+@test "a renewal refused for an unreadable session list leaves the holder's checkpoint and later steps running" {
+  local tip why="not renewed: claude agents --json failed: exit 1: claude: the session list is down"
+  age_lease 20
+  checkpoint_due
+  unreadable_session_list </dev/null
+  tip=$(lease_tip)
+  run_bin -1 team-timers run
+  assert_equal "$(lease_tip)" "$tip"
+  assert_contains "$(head -n 1 <<<"$output")" " lease: $why"
+  assert_contains "$(sed -n 2p <<<"$output")" " checkpoint: "
+  assert_contains "$output" " coordinator: failed: cannot read the live session list (claude agents --json): claude: the session list is down"
+  jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
+}
+
+@test "a renewal refused for an unreadable session list ends the run when origin cannot say who holds the lease" {
+  age_lease 20
+  checkpoint_due
+  # The origin goes while the list is read, so the check that follows the refusal has no answer.
+  unreadable_session_list <<SH
+git -C '${TEAM_HOME:?}' remote set-url origin https://127.0.0.1:9/agent-team.git
+SH
+  run_bin -75 team-timers run
+  assert_contains "$output" " lease: not renewed: claude agents --json failed: exit 1: claude: the session list is down"
+  assert_equal "$(wc -l <<<"$output")" 1
+}
+
+@test "GitHub back while the session list cannot be read: the holder clears the hold, tells #coordinator and checkpoints, its lease step failed" {
+  local tip since back why="not renewed: claude agents --json failed: exit 1: claude: the session list is down"
+  stub_sleep </dev/null
+  discord_answers
+  stub_reply claude "$COORDINATOR"
+  cut_origin
+  run_bin -75 team-timers run
+  since=$(jq -r .since "$HOME/.local/state/agent-team/offline")
+
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  checkpoint_due
+  unreadable_session_list </dev/null
+  tip=$(lease_tip)
+  run_bin -1 team-timers run
+  assert_equal "$(lease_tip)" "$tip"
+  [[ ! -e $HOME/.local/state/agent-team/offline ]]
+  jq -e '.notices.offline == null' "$notices"
+  back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
+  assert_contains "$(sed -n 1p <<<"$output")" " back: GitHub answers; $why"
+  assert_equal "$(sed -n 2p <<<"$output" | cut -d' ' -f2-)" "back: the lease is not renewed; GitHub back at $back (unreachable from $since); #coordinator is told"
+  assert_equal "$(posts | sed -n 2p)" "$(jq -n --arg t "GitHub back at $(clock "$back") (unreachable from $(clock "$since")); resuming the held tasks (the live session list could not be read)" '$t')"
+  assert_contains "$(sed -n 3p <<<"$output")" " checkpoint: "
+  jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
+}
+
+@test "GitHub back while the session list cannot be read: the hold stays when another machine took the lease, or origin cannot say who holds it" {
+  local offline=$HOME/.local/state/agent-team/offline
+  local refused=" back: GitHub answers, but the renew did not: claude agents --json failed: exit 1: claude: the session list is down; the team is still holding"
+  stub_sleep </dev/null
+  discord_answers
+  stub_reply claude "$COORDINATOR"
+  cut_origin
+  run_bin -75 team-timers run
+  checkpoint_due
+  : >"$STUB_CALLS/curl.log"
+
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  unreadable_session_list <<SH
+git -C '${TEAM_HOME:?}' remote set-url origin https://127.0.0.1:9/agent-team.git
+SH
+  run_bin -75 team-timers run
+  assert_contains "$output" "$refused"
+  assert_equal "$(wc -l <<<"$output")" 1
+  [[ -e $offline ]]
+
+  # Daniel steals from a machine whose session list answers.
+  make_machine laptop
+  stub_script claude <<<"echo '$COORDINATOR'"
+  steal_lease laptop home-pc
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  unreadable_session_list </dev/null
+  run_bin -75 team-timers run
+  assert_contains "$output" "$refused"
+  assert_equal "$(wc -l <<<"$output")" 1
+  [[ -e $offline ]]
+  # The check that found the theft fenced this machine, as every lease command's read does.
+  [[ -e $HOME/.local/state/agent-team/fenced ]]
+  assert_equal "$(posts)" ""
+}
+
 @test "the failures log keeps 30 days: a line 31 days old is gone after the next run, one 29 days old stays" {
   mkdir -p "${log%/*}"
   {

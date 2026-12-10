@@ -129,11 +129,19 @@
 #                     notice whether the post went through or not; a machine another took the
 #                     lease from meanwhile is fenced by the renew instead, and a renew that fails
 #                     otherwise clears the flag too, both closing the notice and posting nothing.
+#                     A renew that exits 75 keeps the flag and ends the run, unless it was refused
+#                     for the session list alone, as the lease step says: then the flag goes and
+#                     #coordinator is told, as after a renewal, and the lease step and the run fail.
 #              lease  team lease status; on the holder, team lease renew once the last renewal is
 #                     15 minutes old (less a minute for the timer's slack), or is stamped more
 #                     than a minute ahead of this clock; on a machine that lost the lease, the
 #                     status itself fences it (stops its team sessions and disables this
-#                     heartbeat) and its fence line is logged; otherwise nothing.
+#                     heartbeat) and its fence line is logged; otherwise nothing. A renewal
+#                     refused since claude agents --json cannot be read ("lease: not renewed:
+#                     claude agents --json failed: ...") fails the step and the run, which goes
+#                     on to the checkpoint and the later steps while team lease check finds that
+#                     this machine still holds the lease; one that exits 75 otherwise ends the
+#                     run.
 #              checkpoint  On the holder, right after the lease or back step, so no slower step
 #                     widens the window of records not yet on origin: team-checkpoint, which
 #                     makes one once the last is 5 minutes old (less the same minute), so each run
@@ -1088,7 +1096,10 @@ login_accepted() {
 # The back step, on the first probe that answers while offline: renew at once; renewed, clear
 # the flag and tell #coordinator, the offline notice's end (bin/lib/notice.jq), with the outage
 # line when the notice was never posted; a machine that lost the lease meanwhile is fenced by the
-# renew, and a renew that fails clears the flag too, both closing the notice with no post.
+# renew, and a renew that fails clears the flag too, both closing the notice with no post. A renew
+# refused for an unreadable session list fails the lease step and the run, which goes on as after a
+# renewal while this machine holds the lease (unlisted_holder); one that exits 75 otherwise keeps
+# the flag.
 back_step() {
   local since back rc=0 out text why told=false ended='' ok
   since=$(jq -r '.since // empty' "$offline" 2>/dev/null) || since=''
@@ -1096,9 +1107,16 @@ back_step() {
   case $rc in
     0) ;;
     75)
-      problem back "GitHub answers, but the renew did not: $(first_error); the team is still holding"
-      step_fail lease "GitHub answers, but the renew did not: $(first_error)"
-      exit 75
+      why=$(first_error)
+      if ! unlisted_holder; then
+        problem back "GitHub answers, but the renew did not: $why; the team is still holding"
+        step_fail lease "GitHub answers, but the renew did not: $why"
+        exit 75
+      fi
+      problem back "GitHub answers; not renewed: $why"
+      step_fail lease "not renewed: $why"
+      failed=1
+      out="the lease is not renewed"
       ;;
     *)
       why=$(first_error)
@@ -1116,8 +1134,10 @@ back_step() {
   esac
   rm -f "$offline"
   back=$(date -u +%FT%TZ)
-  step_ok lease
-  run_fact "$(jq -cn --arg at "$back" '{lease_renewed: $at}')"
+  if ((rc == 0)); then
+    step_ok lease
+    run_fact "$(jq -cn --arg at "$back" '{lease_renewed: $at}')"
+  fi
   if notices_judge back notice 'notice_plan("offline"; []; $taken_at; now; null)' --argjson taken_at "$(notices_taken_at)"; then
     ended=$(jq -r 'first(.actions[] | select(.do == "end") | .id) // empty' <<<"$NOTICE_PLAN")
     told=$(jq -r '[(.actions[], .closed[]) | select(.id == "offline") | .notice.posted | strings] | length > 0' <<<"$NOTICE_PLAN")
@@ -1992,7 +2012,15 @@ sweep_findings() {
   run_fact "$(jq -c --arg at "$at" '{findings: {at: $at, list: [.[] | objects | {task, kind, session, text}]}}' <<<"$out")"
 }
 
-# team lease renew, logged; a renew that fenced this machine did its job.
+# Whether a renewal that exited 75 failed on the session list alone, its reason in $err, while
+# origin still names this machine as the lease's holder: teamd reads claude agents --json to tell
+# who renews, and refuses every caller while it cannot.
+unlisted_holder() {
+  [[ $(first_error) == "claude agents --json "* ]] && team team lease check >/dev/null 2>"$err"
+}
+
+# team lease renew, logged; a renew that fenced this machine did its job, and one refused for an
+# unreadable session list fails its step and the run, which goes on while this machine holds.
 renew() {
   local rc=0 out
   out=$(team team lease renew 2>"$err") || rc=$?
@@ -2005,7 +2033,8 @@ renew() {
     75)
       problem lease "not renewed: $(first_error)"
       step_fail lease "not renewed: $(first_error)"
-      exit 75
+      unlisted_holder || exit 75
+      failed=1
       ;;
     *)
       if [[ -e $state/fenced ]]; then
