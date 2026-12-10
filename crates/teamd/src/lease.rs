@@ -9,12 +9,10 @@ use team_api::wire::{
 use team_core::lease::{Done, Leases, Place, Ports, Shown};
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
-use team_model::lease::{Accepted, Anchor, Typed};
+use team_model::lease::{Accepted, Anchor, Ask, Typed};
 
 pub const ACCEPTED_KIND: &str = "ledger-accepted";
 pub const WRITER: &str = "teamd";
-const STEAL_SHOWN: &str = "The lease: holder: ";
-const STEAL_EPOCH: &str = ", epoch ";
 
 pub trait LeasePorts {
     fn ports(&self) -> Ports<'_>;
@@ -160,6 +158,7 @@ fn answer(done: Done) -> (LeaseAnswer, Option<Box<Accepted>>) {
                 outcome: LeaseOutcome::Written,
                 text: done,
                 holder: None,
+                lines: None,
                 warnings: Vec::new(),
             },
             accepted,
@@ -169,19 +168,27 @@ fn answer(done: Done) -> (LeaseAnswer, Option<Box<Accepted>>) {
                 outcome: LeaseOutcome::Nothing,
                 text,
                 holder: None,
+                lines: None,
                 warnings: Vec::new(),
             },
             None,
         ),
-        Done::Ask { prompt, .. } => (
-            LeaseAnswer {
-                outcome: LeaseOutcome::Ask,
-                holder: steal_holder(&prompt),
-                text: prompt,
-                warnings: Vec::new(),
-            },
-            None,
-        ),
+        Done::Ask { ask, prompt, .. } => {
+            let (holder, lines) = match ask {
+                Ask::Steal { holder, .. } => (Some(holder), None),
+                Ask::AcceptLedger { lines, .. } => (None, Some(lines)),
+            };
+            (
+                LeaseAnswer {
+                    outcome: LeaseOutcome::Ask,
+                    text: prompt,
+                    holder,
+                    lines,
+                    warnings: Vec::new(),
+                },
+                None,
+            )
+        }
     }
 }
 
@@ -189,14 +196,6 @@ fn warn_fenced(fence: Option<&str>) {
     if let Some(fence) = fence {
         tracing::warn!("a lease read fenced this machine: {fence}");
     }
-}
-
-fn steal_holder(prompt: &str) -> Option<String> {
-    let shown = prompt
-        .lines()
-        .find_map(|line| line.strip_prefix(STEAL_SHOWN))?;
-    let (holder, _) = shown.rsplit_once(STEAL_EPOCH)?;
-    Some(holder.to_owned())
 }
 
 fn status_answer(shown: &Shown) -> LeaseStatusAnswer {
@@ -209,5 +208,44 @@ fn status_answer(shown: &Shown) -> LeaseStatusAnswer {
             .unconfirmed
             .as_ref()
             .map(|error| ErrorEnvelope::from(error).error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ask_answers_its_holder_or_its_line_count_whatever_the_prompts_words() {
+        let anchor = Anchor {
+            lines: 3,
+            head: "ab12".to_owned(),
+        };
+        for (ask, holder, lines) in [
+            (
+                Ask::Steal {
+                    holder: "laptop".to_owned(),
+                    epoch: 3,
+                    renewed_at: None,
+                    age_minutes: None,
+                    stale: true,
+                },
+                Some("laptop"),
+                None,
+            ),
+            (Ask::AcceptLedger { lines: 12, anchor }, None, Some(12)),
+        ] {
+            let (answer, accepted) = answer(Done::Ask {
+                ask,
+                prompt: "Reworded: what do you type? ".to_owned(),
+                fenced_now: None,
+            });
+            assert_eq!(
+                (answer.outcome, answer.holder.as_deref(), answer.lines),
+                (LeaseOutcome::Ask, holder, lines)
+            );
+            assert_eq!(answer.text, "Reworded: what do you type? ");
+            assert_eq!(accepted, None);
+        }
     }
 }

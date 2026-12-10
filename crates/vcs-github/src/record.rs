@@ -96,11 +96,11 @@ pub fn write(
     let push = ["push", "--porcelain", remote, &format!("{commit}:{branch}")];
     let pushed = call.run(&push, Stdio::Null, Stdio::Capture)?;
     if let Some(GitOutput { code: Some(0), .. }) = pushed {
-        call.local(&[
+        let _moved_by_the_next_read = call.local(&[
             "update-ref",
             &format!("refs/remotes/{remote}/{ref_name}"),
             &commit,
-        ])?;
+        ]);
         return Ok(RecordWrite::Written(commit));
     }
     let refused = pushed.as_ref().and_then(|output| {
