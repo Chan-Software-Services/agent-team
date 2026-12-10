@@ -1642,10 +1642,10 @@ mod tests {
             ),
             (
                 Reason::SpawnFailed {
-                    program: PathBuf::from("/usr/bin/claude"),
+                    program: PathBuf::from("claude"),
                     cause: "No such file or directory (os error 2)".to_owned(),
                 },
-                "could not start /usr/bin/claude: No such file or directory (os error 2)",
+                "could not start claude: No such file or directory (os error 2)",
             ),
             (
                 Reason::SignalFailed {

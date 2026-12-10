@@ -2339,6 +2339,24 @@ checkpoint_due() {
   jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
 }
 
+@test "a renewal refused since teamd cannot start claude leaves the holder's checkpoint and later steps running" {
+  local tip bare=$BATS_TEST_TMPDIR/bare why="not renewed: could not start claude: No such file or directory (os error 2)"
+  age_lease 20
+  checkpoint_due
+  # The test's service runs with a PATH that holds git and no claude.
+  teamd_test_stop
+  mkdir "$bare"
+  ln -s "$(command -v git)" "$bare/git"
+  printf '#!%s\nif [[ $1 == serve ]]; then PATH=%q; fi\nexec %q "$@"\n' "$(command -v bash)" "$bare" "$TEAMD_FOR_TESTS" >"$bare/teamd"
+  chmod +x "$bare/teamd"
+  tip=$(lease_tip)
+  TEAMD_FOR_TESTS=$bare/teamd run_bin -1 team-timers run
+  assert_equal "$(lease_tip)" "$tip"
+  assert_contains "$(head -n 1 <<<"$output")" " lease: $why"
+  assert_contains "$(sed -n 2p <<<"$output")" " checkpoint: "
+  jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
+}
+
 # run_listing <answer>: the heartbeat on the holder, its renewal and its checkpoint due, while claude
 # agents --json answers <answer>. One answer a test: teamd gives a list it read in the last 10
 # seconds again, a failed reading too.

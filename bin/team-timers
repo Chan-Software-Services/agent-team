@@ -142,10 +142,10 @@
 #                     status itself fences it (stops its team sessions and disables this
 #                     heartbeat) and its fence line is logged; otherwise nothing. A renewal
 #                     refused since claude agents --json cannot be read ("lease: not renewed:
-#                     claude agents --json failed: ...") fails the step and the run, which goes
-#                     on to the checkpoint and the later steps while team lease check finds that
-#                     this machine still holds the lease; one that exits 75 otherwise ends the
-#                     run.
+#                     claude agents --json failed: ...", or "could not start claude: ..." when
+#                     claude cannot be started at all) fails the step and the run, which goes on
+#                     to the checkpoint and the later steps while team lease check finds that this
+#                     machine still holds the lease; one that exits 75 otherwise ends the run.
 #              checkpoint  On the holder, right after the lease or back step, so no slower step
 #                     widens the window of records not yet on origin: team-checkpoint, which
 #                     makes one once the last is 5 minutes old (less the same minute) or is stamped
@@ -2024,9 +2024,10 @@ sweep_findings() {
 
 # Whether a renewal that exited 75 failed on the session list alone, its reason in $err, while
 # origin still names this machine as the lease's holder: teamd reads claude agents --json to tell
-# who renews, and refuses every caller while it cannot.
+# who renews, and refuses every caller while it cannot, whether the command or its answer fails or
+# claude cannot be started at all.
 unlisted_holder() {
-  [[ $(first_error) == @("claude agents --json "|"the session list from claude agents --json ")* ]] &&
+  [[ $(first_error) == @("claude agents --json "|"the session list from claude agents --json "|"could not start claude: ")* ]] &&
     team team lease check >/dev/null 2>"$err"
 }
 
