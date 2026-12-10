@@ -3248,8 +3248,8 @@ comment-check-release.yml release-publish'
 
 # The macOS Rust job runs the rust job's check, on a pull request only what reaches a Rust path
 # since its base, and by hand the whole workspace, with tools.lock's macOS cargo-nextest and
-# cargo-deny, each archive checked by the lock's SHA-256, and Homebrew's Bash and GNU tools, which
-# the team's scripts run on there.
+# cargo-deny, each archive checked by the lock's SHA-256, comment-check installed by the lock's own
+# command, and Homebrew's Bash and GNU tools, which the team's scripts run on there.
 @test "the macOS Rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's macOS cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local file=$REPO_ROOT/.github/workflows/rust-macos.yml block tool key version sha source
   [[ -f $file ]] || { echo "rust-macos.yml is missing" >&2; return 1; }

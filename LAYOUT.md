@@ -265,7 +265,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
   - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name (`CONTEXT.md`'s `_Avoid_` entries) outside the index or those lines, each decision cited once where it lands or in its ADR's sources, each port in the template's seven parts, each step needing earlier ones.
-  - `tests/rust-tree-rules`: holds every crate of the Rust tree to `docs/rust-core.md`'s crate-root rules, the workspace's lints and `#![forbid(unsafe_code)]`, as a step of `tests/run rust`.
+  - `tests/rust-tree-rules`: holds every crate of the Rust tree to taking the workspace's lints in its `Cargo.toml` and `#![forbid(unsafe_code)]` in its root, as a step of `tests/run rust`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
   - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/task-life.bats`: a whole task's life across the scripts.
