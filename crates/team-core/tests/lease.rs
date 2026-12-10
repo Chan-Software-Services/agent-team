@@ -7,14 +7,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use team_clock::{Clock, FakeClock, Timestamp};
+use team_core::fence;
 use team_core::lease::{Done, LOCK, LOCK_WAIT, Leases, Place, Ports};
 use team_harness::fake::FakeHarness;
 use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls};
 use team_harness::listing::{Activity, SessionListing};
 use team_model::error::{Class, Error, Reason};
 use team_model::lease::{Accepted, Anchor, Lease, LocalLease, Probe, State, Time, Typed};
-use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
+use team_platform::{Environment, Platform};
 use team_vcs::fake::{FakeVcs, STALE, ScriptedGithub, UNREACHABLE};
 use team_vcs::types::{Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
@@ -1325,6 +1326,51 @@ fn a_take_clears_the_fence() {
         written("home-pc holds the lease, epoch 4")
     );
     assert!(!world.fenced());
+}
+
+#[test]
+fn the_state_directory_is_made_and_a_cleared_fence_removed_through_the_port() {
+    let world = World::new();
+    lost(&world);
+    world.leases().probe().expect_err("fenced");
+    world.origin(&released("laptop", 3));
+    world.leases().take().expect("taken");
+    let operations = world.platform.operations();
+    let made = Operation::CreateDirAll {
+        path: world.platform.state_dir(),
+    };
+    let first = |wanted: &dyn Fn(&Operation) -> bool| operations.iter().position(wanted);
+    let made_at = first(&|operation| *operation == made).expect("the state directory is made");
+    let locked_at = first(&|operation| matches!(operation, Operation::LockExclusive { .. }))
+        .expect("the lock is taken");
+    assert!(made_at < locked_at, "{operations:?}");
+    let mark = world.state("fenced");
+    for wanted in [
+        Operation::FileState { path: mark.clone() },
+        Operation::Remove { path: mark },
+    ] {
+        assert!(operations.contains(&wanted), "{wanted:?}");
+    }
+    assert!(!world.fenced());
+}
+
+#[test]
+fn the_fence_reads_the_team_home_and_a_marks_time_through_the_port() {
+    let world = World::new();
+    lost(&world);
+    world.leases().probe().expect_err("fenced");
+    let root = world.root.path();
+    let environment = Environment {
+        team_home: Some(world.home.clone().into_os_string()),
+        ..Environment::inside(root)
+    };
+    let platform = FakePlatform::with_environment(root, environment).expect("the fake platform");
+    assert!(fence::lease_refusal(&platform, "posts nothing").is_some());
+    let operations = platform.operations();
+    for path in [world.home.clone(), world.state("fenced")] {
+        let wanted = Operation::FileState { path };
+        assert!(operations.contains(&wanted), "{wanted:?}");
+    }
 }
 
 #[test]
