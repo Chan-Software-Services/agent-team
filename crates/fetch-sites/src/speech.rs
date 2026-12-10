@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -8,8 +7,8 @@ use team_platform::Platform;
 
 use crate::install;
 use crate::pins::{SPEECH_MODEL, VOICE_MODEL, WHISPER};
-use crate::stage::{Ending, ReadOnly, Runner, Stage, not_started};
-use crate::work;
+use crate::stage::{Ending, ReadOnly, Runner, Stage};
+use crate::{state, work};
 
 const LOCK: &str = "speech.lock";
 const MOST_SECONDS: u64 = 60 * 60;
@@ -81,12 +80,7 @@ impl<'a> Speech<'a> {
         if files.is_empty() {
             return Ok(Said::Each(Vec::new()));
         }
-        let state = self.platform.state_dir().join("fetch");
-        fs::create_dir_all(&state).map_err(not_started)?;
-        let _held = self
-            .platform
-            .lock_exclusive(&state.join(LOCK), None)
-            .map_err(not_started)?;
+        let _held = state::hold(self.platform, LOCK)?;
         let mut left = MOST_SECONDS * BYTES_A_SECOND;
         let mut sounds = Vec::new();
         for file in files {

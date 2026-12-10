@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
@@ -7,6 +6,7 @@ use team_fetch::failure::Failure;
 use team_platform::Platform;
 
 use crate::stage::not_started;
+use crate::state;
 
 const LOCK: &str = "instagram.lock";
 const LAST: &str = "instagram.last";
@@ -24,13 +24,8 @@ impl<'a> Spacing<'a> {
     }
 
     pub fn asked<T>(&self, ask: impl FnOnce() -> Result<T, Failure>) -> Result<T, Failure> {
-        let state = self.platform.state_dir().join("fetch");
-        fs::create_dir_all(&state).map_err(not_started)?;
-        let _held = self
-            .platform
-            .lock_exclusive(&state.join(LOCK), None)
-            .map_err(not_started)?;
-        let last = state.join(LAST);
+        let held = state::hold(self.platform, LOCK)?;
+        let last = held.state.join(LAST);
         if let Some(at) = self.last(&last)? {
             let from = at.min(self.clock.now());
             self.clock

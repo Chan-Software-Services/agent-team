@@ -68,7 +68,7 @@ impl<'a> Reel<'a> {
         }
     }
 
-    fn led_to(&self, share: &Link, hosts: &mut Vec<Host>) -> Result<Link, Failure> {
+    fn reel_shared(&self, share: &Link, hosts: &mut Vec<Host>) -> Result<Link, Failure> {
         let stage = curl::stage(
             Reach::of(Kind::Reel),
             SHARE_LIMIT,
@@ -127,51 +127,45 @@ impl<'a> Reel<'a> {
         })
     }
 
-    fn heard(&self, post: &Post, link: &Link, hosts: &mut Vec<Host>) -> Result<Heard, Failure> {
+    fn audios(&self, post: &Post, link: &Link, hosts: &mut Vec<Host>) -> Result<Audios, Failure> {
         let speech = Speech::new(self.platform, self.runner, &self.work);
-        let mut audios = Vec::new();
-        let mut lost = false;
-        let mut failed = None;
+        let mut audios = Audios::default();
         let mut bytes_left = MOST_AUDIO_BYTES;
         for (index, video) in post.videos.iter().enumerate() {
-            if !may_hold_sound(video) {
+            if !may_hold_sound(&video.answer) {
                 continue;
             }
-            let audio = Audio {
-                number: index + 1,
-                file: format!("audio-{}", index + 1),
-            };
-            match self.download(video, &audio.file, bytes_left, link, hosts)? {
-                Had::Audio(bytes) => bytes_left = bytes_left.saturating_sub(bytes),
-                Had::Nothing(why) => {
-                    lost = true;
-                    let turned_away = matches!(
-                        why,
-                        Some(Failure::RateLimit { .. } | Failure::LoginWall { .. })
-                    );
-                    if turned_away || failed.is_none() {
-                        failed = why;
-                    }
-                    if turned_away {
+            let number = index + 1;
+            let file = format!("audio-{number}");
+            match self.download(video, &file, bytes_left, link, hosts)? {
+                Download::Done(bytes) => bytes_left = bytes_left.saturating_sub(bytes),
+                Download::Nothing(why) => {
+                    if audios.lose(why) {
                         break;
                     }
                     continue;
                 }
             }
-            match speech.sound(&audio.file)? {
-                Sound::Present => audios.push(audio),
+            match speech.sound(&file)? {
+                Sound::Present => audios.had.push(Audio { number, file }),
                 Sound::Absent => {}
-                Sound::Unknown => lost = true,
+                Sound::Unknown => audios.lost = true,
             }
         }
-        let files = audios.iter().map(|audio| audio.file.clone());
+        Ok(audios)
+    }
+
+    fn heard(&self, post: &Post, link: &Link, hosts: &mut Vec<Host>) -> Result<Heard, Failure> {
+        let Audios { had, lost, failed } = self.audios(post, link, hosts)?;
+        let files = had.iter().map(|audio| audio.file.clone());
+        let speech = Speech::new(self.platform, self.runner, &self.work);
         let each = match speech.of(&files.collect::<Vec<_>>())? {
             Said::TooLong => return Ok(Heard::nothing(NoTranscript::TooLong)),
             Said::Each(each) => each,
         };
-        lost |= each.iter().any(Option::is_none);
+        let lost = lost || each.iter().any(Option::is_none);
         let transcribed = each.iter().any(Option::is_some);
-        let said = audios
+        let said = had
             .iter()
             .zip(each)
             .filter_map(|(audio, words)| {
@@ -186,7 +180,7 @@ impl<'a> Reel<'a> {
         Ok(Heard {
             missing: if lost {
                 Some(Missing::Transcript(NoTranscript::NoAudio))
-            } else if audios.is_empty() {
+            } else if had.is_empty() {
                 Some(Missing::Transcript(NoTranscript::NoSound))
             } else if said.is_empty() {
                 Some(Missing::Speech)
@@ -201,18 +195,24 @@ impl<'a> Reel<'a> {
 
     fn download(
         &self,
-        video: &Value,
+        video: &Video,
         file: &str,
         most: u64,
         link: &Link,
         hosts: &mut Vec<Host>,
-    ) -> Result<Had, Failure> {
+    ) -> Result<Download, Failure> {
         if most == 0 {
-            return Ok(Had::Nothing(None));
+            return Ok(Download::Nothing(None));
+        }
+        let mut answer = video.answer.clone();
+        if let Some(answer) = answer.as_object_mut() {
+            answer.remove("original_url");
+            answer.insert("webpage_url".to_owned(), link.address().into());
         }
         let most_bytes = most.to_string();
+        let place = video.place.to_string();
         let stage = Stage {
-            input: video.to_string().into_bytes(),
+            input: answer.to_string().into_bytes(),
             ..yt_dlp::stage(
                 &install::tools(self.platform),
                 Reach::of(Kind::Reel),
@@ -222,6 +222,9 @@ impl<'a> Reel<'a> {
                     "-",
                     "-f",
                     "ba/b[acodec!=?none]",
+                    "--abort-on-error",
+                    "--playlist-items",
+                    &place,
                     "--max-filesize",
                     &most_bytes,
                     "--fixup",
@@ -234,11 +237,11 @@ impl<'a> Reel<'a> {
         let ran = self.ask(&stage, hosts)?;
         if let Err(why) = ran.ended_well(&stage, link.host(), YT_DLP.name) {
             let why = turned_away(&ran, link.host()).unwrap_or(why);
-            return Ok(Had::Nothing(Some(why)));
+            return Ok(Download::Nothing(Some(why)));
         }
         Ok(match work::length(&self.work, Path::new(file)) {
-            Ok(bytes) if bytes <= most => Had::Audio(bytes),
-            _ => Had::Nothing(None),
+            Ok(bytes) if bytes <= most => Download::Done(bytes),
+            _ => Download::Nothing(None),
         })
     }
 
@@ -277,14 +280,18 @@ impl Fetcher for Reel<'_> {
         }
         let mut hosts = Vec::new();
         let link = &if *link.place() == Place::ReelShare {
-            self.led_to(link, &mut hosts)?
+            self.reel_shared(link, &mut hosts)?
         } else {
             link.clone()
         };
         let post = self.post(link, &mut hosts)?;
         let heard = if post.videos.is_empty() && link.address().starts_with(A_POST) {
             Heard::default()
-        } else if !post.videos.iter().any(may_hold_sound) {
+        } else if !post
+            .videos
+            .iter()
+            .any(|video| may_hold_sound(&video.answer))
+        {
             Heard::nothing(NoTranscript::NoSound)
         } else if capability.extent == Extent::Whole {
             self.heard(&post, link, &mut hosts)?
@@ -345,9 +352,30 @@ impl Heard {
     }
 }
 
-enum Had {
-    Audio(u64),
+enum Download {
+    Done(u64),
     Nothing(Option<Failure>),
+}
+
+#[derive(Default)]
+struct Audios {
+    had: Vec<Audio>,
+    lost: bool,
+    failed: Option<Failure>,
+}
+
+impl Audios {
+    fn lose(&mut self, why: Option<Failure>) -> bool {
+        self.lost = true;
+        let turned_away = matches!(
+            why,
+            Some(Failure::RateLimit { .. } | Failure::LoginWall { .. })
+        );
+        if turned_away || self.failed.is_none() {
+            self.failed = why;
+        }
+        turned_away
+    }
 }
 
 struct Audio {
@@ -360,7 +388,12 @@ struct Post {
     author: Option<Line>,
     published: Option<Line>,
     caption: String,
-    videos: Vec<Value>,
+    videos: Vec<Video>,
+}
+
+struct Video {
+    place: usize,
+    answer: Value,
 }
 
 impl Post {
@@ -413,16 +446,14 @@ fn nothing_there(ran: &Ran, host: &Host) -> Option<Failure> {
     })
 }
 
-fn videos(mut answer: Value) -> Vec<Value> {
+fn videos(mut answer: Value) -> Vec<Video> {
     let entries = answer.get_mut("entries").and_then(Value::as_array_mut);
     let entries = entries.map(mem::take);
-    let mut entries = entries.unwrap_or_else(|| vec![answer]);
-    entries.retain(|entry| !formats(entry).is_empty() || lasts(entry));
-    for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
-        entry.remove("webpage_url");
-        entry.remove("original_url");
-    }
-    entries
+    (1..)
+        .zip(entries.unwrap_or_else(|| vec![answer]))
+        .filter(|(_, entry)| !formats(entry).is_empty() || has_length(entry))
+        .map(|(place, answer)| Video { place, answer })
+        .collect()
 }
 
 fn formats(video: &Value) -> &[Value] {
@@ -432,7 +463,7 @@ fn formats(video: &Value) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-fn lasts(entry: &Value) -> bool {
+fn has_length(entry: &Value) -> bool {
     let seconds = entry.get("duration").and_then(Value::as_f64);
     seconds.is_some_and(|seconds| seconds > 0.0)
 }

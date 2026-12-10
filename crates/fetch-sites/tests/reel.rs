@@ -96,6 +96,11 @@ fn arguments(stage: &Stage) -> Vec<&str> {
     stage.args.iter().map(|arg| arg.to_str().unwrap()).collect()
 }
 
+fn value_of<'a>(stage: &'a Stage, flag: &str) -> &'a str {
+    let args = arguments(stage);
+    args[args.iter().position(|arg| *arg == flag).unwrap() + 1]
+}
+
 fn programs(stages: &[Stage]) -> Vec<&str> {
     stages
         .iter()
@@ -105,26 +110,6 @@ fn programs(stages: &[Stage]) -> Vec<&str> {
 
 fn missing(fetched: &Fetched) -> Vec<&'static str> {
     fetched.missing.iter().map(|part| part.sentence()).collect()
-}
-
-#[test]
-fn a_reel_whose_formats_all_say_no_sound_is_the_caption_alone_and_nothing_is_downloaded() {
-    let visit = Visit::new([answer("silent.json")]);
-
-    let fetched = visit.fetch(REEL).unwrap();
-
-    assert_eq!(fetched.text.as_str(), CAPTION);
-    assert_eq!(
-        missing(&fetched),
-        ["no transcript: the site gave no sound, so this is the caption alone"]
-    );
-    assert_eq!(fetched.source, "yt-dlp caption");
-    assert_eq!(fetched.title.unwrap().as_str(), "Video by lantern.kitchen");
-    assert_eq!(fetched.author.unwrap().as_str(), "lantern.kitchen");
-    assert_eq!(fetched.published.unwrap().as_str(), "2026-09-21");
-    assert_eq!(fetched.hosts.len(), 1);
-    assert_eq!(fetched.tools["yt-dlp"].as_str(), "2026.12.06");
-    assert_eq!(programs(&visit.stages()), ["yt-dlp"]);
 }
 
 const SPOKEN: &str = " Start with a square sheet.\n Fold it in half.\n";
@@ -156,6 +141,40 @@ fn converted(number: usize, seconds: u64) -> Recorded {
 
 fn spoken(words: &str) -> Recorded {
     Recorded::printing(words)
+}
+
+const NO_SOUND: &str = "no transcript: the site gave no sound, so this is the caption alone";
+const TOO_LONG: &str = "no transcript: it is longer than 60 minutes";
+const NO_AUDIO: &str = "no transcript: the audio could not be had";
+
+fn caption_alone(visit: &Visit, link: &str, why: &str, ran: &[&str]) {
+    let fetched = visit.fetch(link).unwrap();
+    assert_eq!(fetched.text.as_str(), CAPTION, "{why}");
+    assert_eq!(missing(&fetched), [why]);
+    assert_eq!(fetched.source, "yt-dlp caption");
+    assert_eq!(programs(&visit.stages()), ran, "{why}");
+}
+
+const AN_HOUR: u64 = 60 * 60;
+
+#[test]
+fn a_reel_whose_formats_all_say_no_sound_is_the_caption_alone_and_nothing_is_downloaded() {
+    let visit = Visit::new([answer("silent.json")]);
+
+    let fetched = visit.fetch(REEL).unwrap();
+
+    assert_eq!(fetched.text.as_str(), CAPTION);
+    assert_eq!(
+        missing(&fetched),
+        ["no transcript: the site gave no sound, so this is the caption alone"]
+    );
+    assert_eq!(fetched.source, "yt-dlp caption");
+    assert_eq!(fetched.title.unwrap().as_str(), "Video by lantern.kitchen");
+    assert_eq!(fetched.author.unwrap().as_str(), "lantern.kitchen");
+    assert_eq!(fetched.published.unwrap().as_str(), "2026-09-21");
+    assert_eq!(fetched.hosts.len(), 1);
+    assert_eq!(fetched.tools["yt-dlp"].as_str(), "2026.12.06");
+    assert_eq!(programs(&visit.stages()), ["yt-dlp"]);
 }
 
 #[test]
@@ -235,6 +254,9 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
                 "-",
                 "-f",
                 "ba/b[acodec!=?none]",
+                "--abort-on-error",
+                "--playlist-items",
+                "1",
                 "--max-filesize",
                 "104857600",
                 "--fixup",
@@ -248,7 +270,10 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
     let given: Value = serde_json::from_slice(&stages[1].input).unwrap();
     let first: Value = serde_json::from_str(&recorded("reel.json")).unwrap();
     assert_eq!(given["formats"], first["formats"]);
-    assert_eq!(given.get("webpage_url"), None);
+    assert_eq!(
+        given["webpage_url"],
+        "https://www.instagram.com/reel/Cinvented01/"
+    );
     assert_eq!(given.get("original_url"), None);
     assert_eq!(
         stages
@@ -257,18 +282,6 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
             .collect::<Vec<_>>(),
         [true, true, false, false, false]
     );
-}
-
-const NO_SOUND: &str = "no transcript: the site gave no sound, so this is the caption alone";
-const TOO_LONG: &str = "no transcript: it is longer than 60 minutes";
-const NO_AUDIO: &str = "no transcript: the audio could not be had";
-
-fn caption_alone(visit: &Visit, link: &str, why: &str, ran: &[&str]) {
-    let fetched = visit.fetch(link).unwrap();
-    assert_eq!(fetched.text.as_str(), CAPTION, "{why}");
-    assert_eq!(missing(&fetched), [why]);
-    assert_eq!(fetched.source, "yt-dlp caption");
-    assert_eq!(programs(&visit.stages()), ran, "{why}");
 }
 
 #[test]
@@ -336,8 +349,6 @@ fn a_file_no_tool_can_read_leaves_the_caption() {
     }
 }
 
-const AN_HOUR: u64 = 60 * 60;
-
 #[test]
 fn an_answer_with_no_length_is_measured_by_its_converted_sound() {
     let visit = Visit::new([
@@ -352,9 +363,7 @@ fn an_answer_with_no_length_is_measured_by_its_converted_sound() {
 
     assert_eq!(fetched.source, "yt-dlp audio");
     let stages = visit.stages();
-    let ffmpeg = arguments(&stages[3]);
-    let stop = ffmpeg.iter().position(|arg| *arg == "-t").unwrap() + 1;
-    assert_eq!(ffmpeg[stop], "3601");
+    assert_eq!(value_of(&stages[3], "-t"), "3601");
     assert_eq!(stages[4].limit.as_secs(), 120 + 2 * AN_HOUR);
 }
 
@@ -558,13 +567,36 @@ fn a_post_of_several_videos_gives_each_ones_speech_in_order() {
     );
     assert_eq!(missing(&fetched), [""; 0]);
     let stages = visit.stages();
-    let most = |stage: &Stage| {
-        let args = arguments(stage);
-        let flag = args.iter().position(|arg| *arg == "--max-filesize");
-        args[flag.unwrap() + 1].to_owned()
-    };
+    let most = |stage| value_of(stage, "--max-filesize");
     assert_eq!(most(&stages[1]), "104857600");
     assert_eq!(most(&stages[3]), "41943040");
+}
+
+#[test]
+fn a_second_ask_for_a_posts_video_is_for_that_video_at_the_links_own_address() {
+    let elsewhere = "https://www.instagram.com/accounts/login/";
+    let visit = Visit::new([
+        altered("several.json", |answer| {
+            for entry in answer["entries"].as_array_mut().unwrap() {
+                entry["webpage_url"] = elsewhere.into();
+                entry["original_url"] = elsewhere.into();
+            }
+        }),
+        audio(1),
+        Recorded::printing(""),
+        audio(2),
+        Recorded::printing(""),
+    ]);
+
+    visit.fetch(POST).unwrap();
+
+    let stages = visit.stages();
+    for (stage, place) in [(&stages[1], "1"), (&stages[3], "3")] {
+        assert_eq!(value_of(stage, "--playlist-items"), place);
+        let given: Value = serde_json::from_slice(&stage.input).unwrap();
+        assert_eq!(given["webpage_url"], POST);
+        assert_eq!(given.get("original_url"), None);
+    }
 }
 
 #[test]
@@ -611,7 +643,7 @@ fn the_limits_count_a_posts_videos_together() {
         ],
     );
     let stages = too_long.stages();
-    assert!(arguments(&stages[6]).contains(&"11"));
+    assert_eq!(value_of(&stages[6], "-t"), "11");
 }
 
 const RATE_LIMITS: [&str; 2] = [
