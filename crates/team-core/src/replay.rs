@@ -126,7 +126,7 @@ impl Replay {
         {
             *self.report.versions.entry(version.to_string()).or_default() += 1;
         }
-        let value = &wire_upcast(value);
+        let value = &RepoMoves::embedded().canonical_event(&wire_upcast(value));
         let task = text(value, "task");
         let kind = text(value, "event");
         if let Some(report) = value.get("report_id").and_then(Value::as_str) {
@@ -158,10 +158,7 @@ impl Replay {
         if PlanEvent::from_name(kind).is_some() && !task.is_empty() {
             let plan = self.plans.entry(task.to_owned()).or_default();
             let from = plan.state;
-            if plan
-                .step(&RepoMoves::embedded().canonical_event(value))
-                .is_none()
-            {
+            if plan.step(value).is_none() {
                 refusal(
                     Machine::Plan,
                     vec![format!("{kind} has no row from plan state {}", from.name())],
