@@ -15,10 +15,12 @@
 #               run confined, or that none does. Warns, with no fix, at ABI 2, where the first run
 #               passes but the kernel cannot hold writes, so topic, planner and reviewer sessions
 #               run on the text guard for writes; and on macOS or an ABI below 2, where both forms
-#               are off and the workers run on the text guard alone. Fails when confine-session or
-#               a program cannot run where Landlock is (no bash or python3 where they look, a
-#               domain that cannot be entered), with the last stderr line, or when the planner's
-#               shell wrote outside its write set.
+#               are off and the workers run on the text guard alone, once the shell of a planner's
+#               session directory, made the same way, has run true, since each command of a
+#               write-confined session goes through the wrapper there too. Fails when
+#               confine-session or a program cannot run (no bash or python3 where they look, a
+#               session file the wrapper refuses, a domain that cannot be entered), with the last
+#               stderr line, or when the planner's shell wrote outside its write set.
 # reads state from: 010-os.sh
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # os, scratch, err and TEAM_LIB, the doctor's
@@ -33,35 +35,40 @@ if ((confine_rc != 0)) || [[ ! $confine_abi =~ ^[0-9]+$ ]]; then
   confine_line=$(grep . "$err" | tail -n 1 || true)
   report confine FAIL "confine.py --abi exited $confine_rc${confine_line:+: $confine_line}" \
     "bin/lib/confine-session's, bin/lib/confine-shell's and bin/lib/confine.py's own --help say what each needs"
-elif ((confine_abi < 2)); then
-  report confine WARN "this machine has no Landlock (ABI $confine_abi), so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py)"
 else
-  # The real pair on a session directory of the doctor's own: confine-session writes it under the
-  # scratch, with a home there too, so the run makes nothing under ~/.config or /tmp, and its
-  # program runs true as a session's prefix and as its shell, the two forms a session's commands
-  # reach it by, with the interpreter and the shell they get.
+  # The real pair on session directories of the doctor's own: confine-session writes them under
+  # the scratch, with a home there too, so the run makes nothing under ~/.config or /tmp.
   confine_home=$scratch/confine-home
   mkdir -p "$confine_home/worktree" "$confine_home/git" "$confine_home/records"
-  confine_program=$("$TEAM_LIB/confine-session" write --dir "$confine_home/.config/agent-team/confine/doctor/doctor" \
-    --task doctor --worktree "$confine_home/worktree" --git-dir "$confine_home/git" --team-home "$TEAM_HOME" \
-    --home "$confine_home" --session-tmp "$confine_home/tmp" 2>"$err") || confine_rc=$?
-  if ((confine_rc == 0)); then
-    "$confine_program" true >/dev/null 2>"$err" || confine_rc=$?
+  confine_write=("$TEAM_LIB/confine-session" write --task doctor --worktree "$confine_home/worktree"
+    --git-dir "$confine_home/git" --home "$confine_home" --session-tmp "$confine_home/tmp")
+  # Where the kernel can hold removes: a builder's session directory, whose program runs true as a
+  # session's prefix and as its shell, the two forms a session's commands reach it by, with the
+  # interpreter and the shell they get.
+  if ((confine_abi >= 2)); then
+    confine_program=$("${confine_write[@]}" --dir "$confine_home/.config/agent-team/confine/doctor/doctor" \
+      --team-home "$TEAM_HOME" 2>"$err") || confine_rc=$?
+    if ((confine_rc == 0)); then
+      "$confine_program" true >/dev/null 2>"$err" || confine_rc=$?
+    fi
+    if ((confine_rc == 0)); then
+      "$confine_program" -c true >/dev/null 2>"$err" || confine_rc=$?
+    fi
   fi
-  if ((confine_rc == 0)); then
-    "$confine_program" -c true >/dev/null 2>"$err" || confine_rc=$?
-  fi
-  # The write domain, where the kernel can hold writes: a planner's session directory, its team
-  # home and its images under the scratch too, whose shell writes in its session tmp and is
-  # refused a file beside the worktree, in no row of its write set. The Chrome server it names is
-  # never started.
-  if ((confine_rc == 0 && confine_abi >= 3)); then
-    confine_program=$("$TEAM_LIB/confine-session" write --dir "$confine_home/.config/agent-team/confine/doctor/planner" \
-      --task doctor --worktree "$confine_home/worktree" --git-dir "$confine_home/git" \
-      --team-home "$confine_home/records" --home "$confine_home" --session-tmp "$confine_home/tmp" \
-      --role planner --chrome-mcp "$confine_home/chrome-devtools-mcp.js" \
+  # A planner's session directory, its team home and its images under the scratch too, at every
+  # ABI but 2, which cannot hold its writes. The Chrome server it names is never started.
+  if ((confine_rc == 0 && confine_abi != 2)); then
+    confine_program=$("${confine_write[@]}" --dir "$confine_home/.config/agent-team/confine/doctor/planner" \
+      --team-home "$confine_home/records" --role planner --chrome-mcp "$confine_home/chrome-devtools-mcp.js" \
       --axi-session doctor --ui "$confine_home/records/tasks/doctor/ui" 2>"$err") || confine_rc=$?
   fi
+  # With no Landlock the wrapper still reads the session's write set, and runs nothing when it
+  # refuses it, so the planner's shell must run.
+  if ((confine_rc == 0 && confine_abi < 2)); then
+    "$confine_program" -c true >/dev/null 2>"$err" || confine_rc=$?
+  fi
+  # The write domain, where the kernel can hold writes: the planner's shell writes in its session
+  # tmp and is refused a file beside the worktree, in no row of its write set.
   if ((confine_rc == 0 && confine_abi >= 3)); then
     "$confine_program" -c "echo inside >$(printf %q "$confine_home/tmp/inside")" >/dev/null 2>"$err" || confine_rc=$?
   fi
@@ -72,7 +79,15 @@ else
     fi
   fi
   rm -rf -- "${confine_home:?}"
-  if ((confine_rc == 0)) && [[ -z $confine_fail ]]; then
+  if ((confine_rc != 0)) || [[ -n $confine_fail ]]; then
+    confine_line=$confine_fail
+    [[ -n $confine_line ]] || confine_line=$(grep . "$err" | tail -n 1 || true)
+    [[ -n $confine_line ]] || confine_line="a session's shell could not run true (exit $confine_rc)"
+    report confine FAIL "$confine_line" \
+      "bin/lib/confine-session's, bin/lib/confine-shell's and bin/lib/confine.py's own --help say what each needs"
+  elif ((confine_abi < 2)); then
+    report confine WARN "this machine has no Landlock (ABI $confine_abi), so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py); a planner's shell ran true, unconfined"
+  else
     # What ran proves the builders' layer works here, never that a builder has it: only the
     # projects whose registry entry says confine = "on" do, so the line names them.
     if confine_on=$(team_project --find confine on 2>/dev/null </dev/null); then
@@ -87,11 +102,5 @@ else
     else
       report confine WARN "Landlock ABI $confine_abi cannot hold writes: topic, planner and reviewer sessions run on the text guard for writes, the kernel holding only their removes and renames; a builder's shell commands can run confined (a session's shell and prefix ran true in a sandbox worktree); $confine_on"
     fi
-  else
-    confine_line=$confine_fail
-    [[ -n $confine_line ]] || confine_line=$(grep . "$err" | tail -n 1 || true)
-    [[ -n $confine_line ]] || confine_line="a session's shell and prefix could not run true (exit $confine_rc)"
-    report confine FAIL "$confine_line" \
-      "bin/lib/confine-session's, bin/lib/confine-shell's and bin/lib/confine.py's own --help say what each needs"
   fi
 fi

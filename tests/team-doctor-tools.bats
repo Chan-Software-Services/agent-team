@@ -176,7 +176,7 @@ lock_has_its_shape() {
   tools_at macos
   run_bin -0 team-doctor
   # macOS has no Landlock, so its workers have no kernel layer (T265 decides macOS).
-  assert_equal "$(unpassed)" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py)"
+  assert_equal "$(unpassed)" "WARN confine: this machine has no Landlock (ABI 0), so its workers run on the text guard alone: the kernel holds neither a builder's removes nor a topic, planner or reviewer session's writes (bin/lib/confine.py); a planner's shell ran true, unconfined"
   local expected
   expected=$(printf '%s\n' os homebrew; lock_tools macos | cut -f1 | sed 's/^/tool /'
     printf '%s\n' docker chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password

@@ -1397,6 +1397,38 @@ $SFILE"
   assert_equal "${#lines[@]}" 13
 }
 
+# A copy of the writer and its wrapper as they meet a Mac: the write sets' /proc row names
+# NO_PROC, which is not there, as /proc is not on macOS, and the wrapper reads no Landlock:
+# on_no_proc
+on_no_proc() {
+  NO_PROC=$BOX/no-proc
+  mkdir -p "$BOX/lib"
+  cp "$REPO_ROOT/bin/lib/confine-session" "$REPO_ROOT/bin/lib/temp-files.sh" "$REPO_ROOT/bin/lib/confine-shell" \
+    "$REPO_ROOT/bin/lib/confine-roots" "$BOX/lib/"
+  cp "$BATS_TEST_DIRNAME/helpers/confine-seams.py" "$BOX/lib/confine.py"
+  sed "s| tree /proc\$| tree $NO_PROC|" "$ROLE_FILE" >"$BOX/lib/confine-writes"
+  run -0 grep -c " tree $NO_PROC\$" "$BOX/lib/confine-writes"
+  with CONFINE_REAL="$CONFINE" CONFINE_TEST_ABI=0
+  WRITE=$BOX/lib/confine-session
+}
+
+@test "a machine with no /proc, as macOS is: a topic, planner or reviewer session leaves the tree row out, saying so, and its Bash call runs" {
+  local role written
+  role_box
+  on_no_proc
+  for role in topic planner reviewer; do
+    role_write "$role"
+    assert_equal "$status" 0
+    written=$stderr
+    bash_call 'echo the command ran'
+    # Shown when the call fails: the wrapper's refusal.
+    echo "$stderr"
+    assert_equal "$role: $status: $output" "$role: 0: the command ran"
+    assert_equal "$written" "confine-session: left $NO_PROC out of the $role's write set, since it is missing"
+    assert_equal "$(jq -c '[.writes[] | select(.kind == "tree")]' "$SFILE")" "[]"
+  done
+}
+
 @test "confine-session write --role reviewer: a home with no team state gets its stack, admission and heavy-run paths made, so none is left out" {
   local state=$HOME/.local/state/agent-team
   role_box
