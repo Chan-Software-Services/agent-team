@@ -7,6 +7,9 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 ## What holds them
 
 - On Linux with Landlock ABI 3 or more the kernel holds your shell's writes whatever their spelling: it refuses with "Permission denied" any write, create, remove or rename by your commands, and every program they start, outside your write set.
+- On macOS the kernel holds the same write set by Seatbelt once that Mac's switch is on (the file `~/.config/agent-team/confine/seatbelt-on`, which Daniel makes after the drill has passed there), and it refuses with "Operation not permitted", a mode, owner or time change outside included.
+  It lets you write `/dev/fd/<n>`, `/dev/tty`, `/dev/zero` and `/dev/dtracehelper` too.
+  It also refuses opening an app and an Apple Event.
 - Your write set is fixed at your launch from `~/agent-team/bin/lib/confine-writes`, one row per place under the comment that says why:
   - a topic session: its task directory, its session and job tmps, the task's `ui/` and Chrome's session state;
   - a planner: its task directory and those of its task's other worktrees, the worktree, its session and job tmps, what `team-stack` writes, the task's `ui/` and Chrome's session state;
@@ -16,7 +19,7 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 - The file tools are held by the scratch hook, not by the kernel.
 - A broker that would write for you outside your confinement runs outside it, so the kernel cannot hold it: `command-guard`'s broker row refuses `systemd-run`, a `systemctl` start, a D-Bus call naming systemd, a Docker run, create or compose run mounting a host path, a `docker volume create` binding one or naming a device, and a `docker cp` to the host, and a topic session's settings deny `docker`, `team-stack` and `systemctl` too.
 - Your scripts' ledger events go through a relay: the hook appends the walk notes once their writer, kind and task hold; every other ledger write is refused.
-- On Landlock ABI 2 the kernel holds only your removes and renames, and on macOS or an older kernel nothing but the text guard holds you, so write nowhere else.
+- On Landlock ABI 2 the kernel holds only your removes and renames, and on an older kernel, or on macOS with the switch off, nothing but the text guard holds you, so write nowhere else.
 
 ## What none of them holds
 
@@ -24,6 +27,8 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 - The worktree's `.git` file, which is in a planner's and a reviewer's write set: the team's scripts never read it to find the git directory, but take it from the repository's `worktrees/<id>/gitdir` record, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose `.git` file names another.
 - A `.git` file changed after such a check and before a session's git, as by a planner or reviewer still busy in the same worktree when a builder starts: `team-worker` stops idle sessions whose work is handed on and waits up to 60 s for a busy one whose work is handed on, and the next check refuses.
 - treehouse's pool-wide reads (`treehouse status`) of a leased slot whose `.git` file changed.
+- On macOS, until the drill shows otherwise, a write through a hard link made inside your write set to a file outside it, which Landlock refuses.
+- On macOS with the switch on, a command that some other sandbox already holds: a sandbox cannot be entered twice, so it gets no profile of the team's and no notice, though `AGENT_TEAM_CONFINE_WRITES` is set for it as if its writes were held.
 
 ## What you do
 

@@ -402,7 +402,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
   Step 3's entries are `service_lifecycle`, `peer_credentials`, `process_trees` and `service_survives_logout`, the last true on Linux when the user lingers and false on macOS, where a LaunchAgent runs only while the user is logged in.
   T734 adds `service_watchdog`, true on Linux and false on macOS, where launchd keeps no watchdog and `teamd` runs its own stall guard.
-- **Known gaps**: a macOS worker runs on the text guards alone, with no confinement, until step 8 researches and decides how it is confined (T716 Q5); the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built; the macOS stall guard is a thread in `teamd`, so it cannot catch a process stopped whole (`SIGSTOP`), which systemd's watchdog does, T734.
+- **Known gaps**: a macOS worker runs on the text guards alone until its drill passes on a Mac and the switch of the Seatbelt backend in `bin/lib/confine.py` goes on (T716 Q5); no hard memory limit holds the team on macOS, only admission, stow, Docker Desktop's own cap and, from step 8, a watcher; the macOS adapter runs in no required check ([Verification](#verification)); Windows is not built; the macOS stall guard is a thread in `teamd`, so it cannot catch a process stopped whole (`SIGSTOP`), which systemd's watchdog does, T734.
 
 ### Vcs
 
@@ -796,7 +796,7 @@ Each choice still open, with the step that needs it and who decides:
 | Whether a ticket's identity includes its text | 5 | Daniel |
 | Whether the engine bounds a builder's relaunches | 5 | Daniel |
 | Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
-| How macOS workers are confined; the write sets are platform-neutral data, so its backend enforces the same sets | 8 | Daniel, after research |
+| How macOS workers are confined: Seatbelt (`/usr/bin/sandbox-exec`), entered by the wrapper Linux uses and from the same write sets, is T781's proposal and is built there behind a switch that is off; open until its drill passes on a Mac, and since Apple does not support custom profiles | 8 | Daniel, on T781's report and its drill |
 | How the sessions with no task (the coordinator and the assistant) are confined | 8 | Daniel |
 | Whether a harness can run on the Claude subscription | 5, once its launch is in the engine | The reviewer pilot's result |
 | Which of the 16 interface proposals Daniel keeps | after the core | Daniel |
