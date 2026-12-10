@@ -553,9 +553,37 @@ team-doctor-trust-home"
   before=$(laptop_state)
 
   on_machine laptop run_bin -75 --separate-stderr team-resume
-  assert_contains "$stderr" "team-resume: GitHub unreachable; no resume while offline"
+  assert_contains "$stderr" "team-resume: GitHub is unreachable ("
+  assert_contains "$stderr" "; no resume while the lease is unconfirmed"
   [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
   assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
+@test "with no teamd serving, the resume exits 75 in the lease command's own words, changing nothing" {
+  hand_off
+  local before
+  before=$(laptop_state)
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  on_machine laptop teamd_test_stop
+
+  on_machine laptop run_bin -75 --separate-stderr team-resume
+  assert_equal "$stderr" "team-resume: teamd is not running for $laptop/team: teamd service start, or team-timers enable to install it; showing the last known lease, unconfirmed; no resume while the lease is unconfirmed"
+  [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
+  assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
+@test "a take that exits 75 stops the resume with the command's own words" {
+  hand_off
+  printf '%s\n' '#!/usr/bin/env bash' '[[ "${1-} ${2-}" != "lease take" ]] || exit 75' \
+    "exec '$REPO_ROOT/tests/helpers/team-for-tests' \"\$@\"" >"$BATS_TEST_TMPDIR/team-silent"
+  chmod +x "$BATS_TEST_TMPDIR/team-silent"
+
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-silent on_machine laptop run_bin -75 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: team lease take exited 75 and said nothing; no resume while the lease is unconfirmed"
+  assert_equal "$(lease_json | jq -r .state)" released
   assert_equal "$(coordinator_launches)" ""
 }
 

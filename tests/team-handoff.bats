@@ -667,6 +667,14 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
 @test "interrupted after step 7, a run again finishes the handoff once" { interrupt_after 7; }
 @test "interrupted after step 8, a run again finishes the handoff once" { interrupt_after 8; }
 
+# A team command, $BATS_TEST_TMPDIR/team-silent, that answers 75 to `team lease <verb>` and says
+# nothing, and runs every other command as the test's own does.
+silent_lease() { # <verb>
+  printf '%s\n' '#!/usr/bin/env bash' "[[ \"\${1-} \${2-}\" != 'lease $1' ]] || exit 75" \
+    "exec '$REPO_ROOT/tests/helpers/team-for-tests' \"\$@\"" >"$BATS_TEST_TMPDIR/team-silent"
+  chmod +x "$BATS_TEST_TMPDIR/team-silent"
+}
+
 @test "a machine that does not hold the lease, or cannot reach GitHub, refuses and changes nothing" {
   local before
   before=$(untouched_state)
@@ -693,12 +701,41 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   before=$(untouched_state)
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-handoff --check
-  assert_contains "$stderr" "team-handoff: GitHub unreachable; no handoff while offline"
+  assert_contains "$stderr" "team-handoff: GitHub is unreachable ("
+  assert_contains "$stderr" "; no handoff while the lease is unconfirmed"
   run_bin -75 --separate-stderr team-handoff
-  assert_contains "$stderr" "team-handoff: GitHub unreachable; no handoff while offline"
+  assert_contains "$stderr" "team-handoff: GitHub is unreachable ("
+  assert_contains "$stderr" "; no handoff while the lease is unconfirmed"
   git -C "${TEAM_HOME:?}" remote set-url origin "$team_origin"
   assert_equal "$(untouched_state)" "$before"
   assert_equal "$(stops_and_removes)" ""
+}
+
+@test "with no teamd serving it refuses in the lease command's own words, and changes nothing" {
+  local before why
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+  before=$(untouched_state)
+  why="teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it"
+  run_bin -75 --separate-stderr team-handoff --check
+  assert_equal "$stderr" "team-handoff: $why; no handoff while the lease is unconfirmed"
+  run_bin -75 --separate-stderr team-handoff
+  assert_equal "$stderr" "team-handoff: $why; no handoff while the lease is unconfirmed"
+  assert_equal "$(untouched_state)" "$before"
+  assert_equal "$(stops_and_removes)" ""
+}
+
+@test "a lease command that exits 75 and says nothing is named by its verb" {
+  local verb
+  for verb in check status; do
+    silent_lease "$verb"
+    TEAM_CLI=$BATS_TEST_TMPDIR/team-silent run_bin -75 --separate-stderr team-handoff --check
+    assert_equal "$stderr" "team-handoff: team lease $verb exited 75 and said nothing; no handoff while the lease is unconfirmed"
+  done
+  silent_lease release
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-silent run_bin -75 --separate-stderr team-handoff
+  assert_contains "$stderr" "team-handoff: release: team lease release exited 75 and said nothing; run team-handoff again"
 }
 
 @test "--retire returns at once, then stops and removes the coordinator's session" {

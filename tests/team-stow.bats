@@ -507,8 +507,21 @@ $wt2 axi"
 
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-stow T1
-  assert_contains "$stderr" "team-stow: GitHub unreachable; no stow while offline"
+  assert_contains "$stderr" "team-stow: GitHub is unreachable ("
+  assert_contains "$stderr" "; no stow while the lease is unconfirmed"
   git -C "${TEAM_HOME:?}" remote set-url origin "$team_origin"
+  assert_equal "$(untouched_state)" "$before"
+  assert_equal "$(stops_and_removes)" ""
+}
+
+@test "with no teamd serving it refuses in the lease command's own words, and changes nothing" {
+  local before
+  before=$(untouched_state)
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+  run_bin -75 --separate-stderr team-stow T1
+  assert_equal "$stderr" "team-stow: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; no stow while the lease is unconfirmed"
   assert_equal "$(untouched_state)" "$before"
   assert_equal "$(stops_and_removes)" ""
 }

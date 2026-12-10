@@ -12,7 +12,7 @@
 # the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
-# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
+# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, verdict_facts, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
@@ -1100,16 +1100,25 @@ lease_origin_tip() {
   LEASE_ORIGIN=$(jq -c '.lease | objects' "$1" 2>/dev/null) || LEASE_ORIGIN=''
 }
 
+# Why team lease <verb> answered 75, from its <stderr>: the first line, without its program's
+# name, or a sentence naming the verb when it said nothing. The command answers 75 both with
+# GitHub unreachable and with no teamd serving, so a caller prints this and names neither.
+lease_reason() { # <verb> <stderr>
+  local line
+  line=$(grep -m1 . <<<"$2" | sed -E 's/^team(-[a-z-]+)?: //') || true
+  printf '%s\n' "${line:-team lease $1 exited 75 and said nothing}"
+}
+
 # Refuse to start <what> ("a coordinator", "a worker") unless this machine holds the lease,
-# confirmed against origin by team lease check, whose reason comes first on stderr: the team runs
-# on the lease holder alone, and never starts offline.
+# confirmed against origin by team lease check: the team runs on the lease holder alone, and
+# never starts while the lease is unconfirmed. An exit 75 refuses in the check's own words; on
+# any other exit its stderr is printed as it is.
 lease_gate() {
-  local cli=$TEAM_LIB/../team rc=0 holder
-  TEAM_HOME=$TEAM_HOME "$cli" lease check >/dev/null || rc=$?
-  case $rc in
-    0) return 0 ;;
-    75) die "GitHub unreachable; $1 never starts offline" ;;
-  esac
+  local cli=$TEAM_LIB/../team rc=0 holder err
+  err=$(TEAM_HOME=$TEAM_HOME "$cli" lease check 2>&1 >/dev/null) || rc=$?
+  ((rc != 75)) || die "$(lease_reason check "$err"); $1 never starts while the lease is unconfirmed"
+  [[ -z $err ]] || printf '%s\n' "$err" >&2
+  ((rc != 0)) || return 0
   holder=$(TEAM_HOME=$TEAM_HOME "$cli" lease status --json 2>/dev/null |
     jq -r 'select(.confirmed and .state == "held" and (.mine | not)) | .holder') || holder=''
   [[ -z $holder ]] || die "$holder holds the lease: run team-resume --wait here, then hand off there once it says this machine is ready"

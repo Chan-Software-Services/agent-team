@@ -589,8 +589,18 @@ JSON
 @test "with GitHub unreachable it refuses: a coordinator never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-coordinator
-  assert_contains "$stderr" "GitHub is unreachable"
-  assert_contains "$stderr" "claude-coordinator: GitHub unreachable; a coordinator never starts offline"
+  assert_contains "$stderr" "claude-coordinator: GitHub is unreachable ("
+  assert_contains "$stderr" "; a coordinator never starts while the lease is unconfirmed"
+  assert_equal "$(grep -c 'GitHub is unreachable' <<<"$stderr")" 1
+  assert_not_launched
+}
+
+@test "with no teamd serving it refuses once, in the lease command's own words" {
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+  run_bin -1 --separate-stderr claude-coordinator
+  assert_equal "$stderr" "claude-coordinator: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; a coordinator never starts while the lease is unconfirmed"
   assert_not_launched
 }
 

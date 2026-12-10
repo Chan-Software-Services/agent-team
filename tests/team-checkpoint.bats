@@ -1353,9 +1353,27 @@ chore: ledger T1 plan-approved"
   run -0 "$REPO_ROOT/bin/team" lease take
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-checkpoint --force
-  assert_contains "$stderr" "team-checkpoint: GitHub unreachable; no checkpoint while offline"
+  assert_contains "$stderr" "team-checkpoint: GitHub is unreachable ("
+  assert_contains "$stderr" "; no checkpoint while the lease is unconfirmed"
 
   [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
+  assert_equal "$(team_tip)" "$tip"
+  [[ ! -e $state/last-checkpoint ]]
+}
+
+@test "with no teamd serving it exits 75 in the lease command's own words, changing nothing" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "new" >"$HOME/slots/home/1/new.txt"
+  local tip head
+  tip=$(team_tip) head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+
+  run_bin -75 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" "team-checkpoint: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; no checkpoint while the lease is unconfirmed"
   run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   assert_equal "$(team_tip)" "$tip"
