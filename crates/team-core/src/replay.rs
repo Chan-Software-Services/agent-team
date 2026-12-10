@@ -17,7 +17,7 @@ use team_platform::Platform;
 
 use crate::conversations::Conversations;
 use crate::items::Items;
-use crate::ledger::{Appended, not_newer, read_ledger, torn};
+use crate::ledger::{Appended, not_newer, read_ledger, reader_problem, torn};
 use crate::reports::recorded::{self, Recorded};
 use crate::words::Words;
 
@@ -121,12 +121,12 @@ impl Replay {
                 not_newer(usize::try_from(number).unwrap_or(usize::MAX), &value)?;
                 self.fold(number, &value);
             }
-            Err(_) => self.unreadable(number, NOT_JSON.to_owned()),
+            Err(_) => self.note_unreadable(number, NOT_JSON.to_owned()),
         }
         Ok(())
     }
 
-    fn unreadable(&mut self, line: u64, problem: String) {
+    fn note_unreadable(&mut self, line: u64, problem: String) {
         self.report.unreadable.push(Unreadable { line, problem });
     }
 
@@ -194,7 +194,7 @@ impl Replay {
                     refusal(Machine::Word, vec![error.to_string()]);
                 }
             }
-            Err(error) => self.unreadable(number, error.to_string()),
+            Err(error) => self.note_unreadable(number, reader_problem(&error)),
         }
     }
 }

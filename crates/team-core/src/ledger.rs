@@ -305,14 +305,18 @@ fn reads_back(event: &Value) -> Result<(), Error> {
     let Err(error) = upcast(1, &stored) else {
         return Ok(());
     };
-    let problem = if let Reason::UnreadableLine { problem, .. } = &error.reason {
+    Err(Error::refused(Reason::EventRefused(vec![format!(
+        "teamd could not read it back: {}",
+        reader_problem(&error)
+    )])))
+}
+
+pub(crate) fn reader_problem(error: &Error) -> String {
+    if let Reason::UnreadableLine { problem, .. } = &error.reason {
         problem.clone()
     } else {
         error.to_string()
-    };
-    Err(Error::refused(Reason::EventRefused(vec![format!(
-        "teamd could not read it back: {problem}"
-    )])))
+    }
 }
 
 pub(crate) fn lifecycle_warnings(

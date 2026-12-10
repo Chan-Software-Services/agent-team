@@ -279,7 +279,7 @@ impl Writer {
         for (key, appended) in self.replay.keys.drain() {
             replayed.keys.entry(key).or_insert(appended);
         }
-        warn_of_new_lines(&self.replay.report, &replayed.report);
+        warn_of_new_breaks_and_unreadable(&self.replay.report, &replayed.report);
         self.replay = replayed;
         self.state = state;
         self.stale = false;
@@ -288,7 +288,7 @@ impl Writer {
     }
 }
 
-fn warn_of_new_lines(held: &Report, found: &Report) {
+fn warn_of_new_breaks_and_unreadable(held: &Report, found: &Report) {
     for broken in not_held(&held.breaks, &found.breaks) {
         tracing::warn!("line {} breaks the chain: {}", broken.line, broken.problem);
     }

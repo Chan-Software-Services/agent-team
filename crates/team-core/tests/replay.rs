@@ -233,11 +233,12 @@ fn the_report_serialises_with_the_machine_named() {
 #[test]
 fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
     let ledger = format!(
-        "{OPENED}\nnot json\n{}\n",
-        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed"})
+        "{OPENED}\nnot json\n{}\n{}\n",
+        json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed"}),
+        json!({"ts": "2026-12-01T00:00:02Z", "event": "thread"})
     );
     let replay = replayed(&ledger);
-    assert_eq!(replay.report.total, 3);
+    assert_eq!(replay.report.total, 4);
     assert!(
         replay
             .report
@@ -247,13 +248,20 @@ fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
         "{:?}",
         replay.report.bad
     );
-    let lines: Vec<u64> = replay
+    let skipped: Vec<(u64, &str)> = replay
         .report
         .unreadable
         .iter()
-        .map(|skipped| skipped.line)
+        .map(|skipped| (skipped.line, skipped.problem.as_str()))
         .collect();
-    assert_eq!(lines, [2, 3]);
+    assert_eq!(skipped.len(), 3, "{skipped:?}");
+    assert_eq!(skipped[0], (2, "not JSON"));
+    assert_eq!(skipped[1].0, 3);
+    assert!(
+        skipped[1].1.starts_with("a effect-claimed: "),
+        "{skipped:?}"
+    );
+    assert_eq!(skipped[2], (4, "missing task"));
 }
 
 #[test]
