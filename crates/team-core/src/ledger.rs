@@ -302,9 +302,9 @@ pub(crate) fn lifecycle_warnings(
     events: &[Map<String, Value>],
     lifecycle_from: Option<&str>,
 ) -> Result<Vec<Vec<String>>, Error> {
-    let held = TABLE.refusing_writers.contains(&writer)
+    let held_to_lifecycle = TABLE.refusing_writers.contains(&writer)
         || events.iter().any(|event| event.contains_key("report_id"));
-    if !held {
+    if !held_to_lifecycle {
         return Ok(vec![Vec::new(); events.len()]);
     }
     let moves = RepoMoves::embedded();

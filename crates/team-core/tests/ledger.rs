@@ -623,7 +623,7 @@ fn a_newer_version_last_line_is_unavailable_and_appends_nothing() {
 }
 
 #[test]
-fn a_newer_version_line_of_the_task_refuses_a_refusing_writer() {
+fn a_newer_version_line_above_the_last_one_refuses_the_append() {
     let home = Home::new();
     let text = "{\"ts\":\"2026-12-01T00:00:00Z\",\"task\":\"T1\",\"event\":\"opened\",\"v\":3}\n{\"task\":\"T2\"}\n";
     let mut writer = home.open(TABLE.lifecycle_from);
