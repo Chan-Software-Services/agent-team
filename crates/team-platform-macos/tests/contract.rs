@@ -1,5 +1,7 @@
+#![cfg(test)]
 #![cfg(target_os = "macos")]
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::thread;
@@ -59,6 +61,54 @@ impl Drop for Installed<'_> {
     }
 }
 
+fn job_name(case: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .subsec_nanos();
+    format!("agent-team-contract-{case}-{}-{nanos}", process::id())
+}
+
+fn await_new_process(platform: &MacPlatform, name: &str, old: Option<u32>) -> u32 {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let status = platform.service_status(name).expect("the status");
+        if let Some(pid) = status.main_pid.filter(|pid| Some(*pid) != old) {
+            assert!(status.installed && status.active, "{status:?}");
+            return pid;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no process other than {old:?} came: {status:?}"
+        );
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn await_line(file: &Path) -> String {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let written = fs::read_to_string(file).unwrap_or_default();
+        if written.ends_with('\n') {
+            return written;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "nothing wrote {}",
+            file.display()
+        );
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn kill(pid: u32) {
+    let killed = Command::new("/bin/kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(killed.success(), "{killed}");
+}
+
 #[test]
 fn a_killed_service_comes_back() {
     let root = tempfile::tempdir().expect("a temporary directory");
@@ -69,11 +119,7 @@ fn a_killed_service_comes_back() {
             return;
         }
     };
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("a clock after 1970")
-        .subsec_nanos();
-    let name = format!("agent-team-contract-killed-{}-{nanos}", process::id());
+    let name = job_name("killed");
     platform
         .service_install(&ServiceSpec {
             name: name.clone(),
@@ -90,31 +136,65 @@ fn a_killed_service_comes_back() {
         name: name.clone(),
     };
     platform.service_start(&name).expect("the start");
-    let await_new_process = |old: Option<u32>| {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let status = platform.service_status(&name).expect("the status");
-            if let Some(pid) = status.main_pid.filter(|pid| Some(*pid) != old) {
-                assert!(status.installed && status.active, "{status:?}");
-                return pid;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "no process other than {old:?} came: {status:?}"
-            );
-            thread::sleep(Duration::from_millis(200));
-        }
-    };
-    let first = await_new_process(None);
-    let killed = Command::new("/bin/kill")
-        .args(["-KILL", &first.to_string()])
-        .status()
-        .expect("kill runs");
-    assert!(killed.success(), "{killed}");
-    await_new_process(Some(first));
+    let first = await_new_process(&platform, &name, None);
+    kill(first);
+    await_new_process(&platform, &name, Some(first));
     drop(installed);
     assert_eq!(
         platform.service_status(&name).expect("the status"),
         ServiceStatus::NOT_INSTALLED
     );
+}
+
+#[test]
+fn a_job_started_again_on_its_loaded_definition_does_not_match_a_newer_one() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let platform = match Mac::service_platform(root.path()) {
+        Ok(platform) => platform,
+        Err(reason) => {
+            eprintln!("skipped: {reason}");
+            return;
+        }
+    };
+    let name = job_name("loaded");
+    let defined = |value: &str| ServiceSpec {
+        name: name.clone(),
+        description: "agent-team's contract suite, 100% temporary".to_owned(),
+        program: PathBuf::from("/bin/sh"),
+        args: vec![
+            "-c".to_owned(),
+            "echo \"$AGENT_TEAM_CONTRACT\" > ran; exec sleep 600".to_owned(),
+        ],
+        environment: vec![("AGENT_TEAM_CONTRACT".to_owned(), value.to_owned())],
+        working_directory: Some(root.path().to_path_buf()),
+        watchdog: None,
+    };
+    let (older, newer) = (defined("1"), defined("2"));
+    platform.service_install(&older).expect("the install");
+    let _installed = Installed {
+        platform: &platform,
+        name: name.clone(),
+    };
+    platform.service_start(&name).expect("the start");
+    let first = await_new_process(&platform, &name, None);
+    let ran = root.path().join("ran");
+    assert_eq!(await_line(&ran), "1\n");
+    assert!(platform.service_matches(&older).expect("the match"));
+    thread::sleep(Duration::from_millis(1100));
+    platform
+        .service_install(&newer)
+        .expect("the changed install");
+    fs::remove_file(&ran).expect("ran removed");
+    kill(first);
+    let again = await_new_process(&platform, &name, Some(first));
+    assert_eq!(await_line(&ran), "1\n", "launchd ran the file's definition");
+    assert!(
+        !platform.service_matches(&newer).expect("the match"),
+        "a job running the older definition matches the newer one"
+    );
+    fs::remove_file(&ran).expect("ran removed");
+    platform.service_restart(&name).expect("the restart");
+    await_new_process(&platform, &name, Some(again));
+    assert_eq!(await_line(&ran), "2\n");
+    assert!(platform.service_matches(&newer).expect("the match"));
 }
