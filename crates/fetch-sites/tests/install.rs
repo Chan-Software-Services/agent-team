@@ -385,9 +385,11 @@ fn an_archive_that_does_not_hold_its_program_is_refused() {
     }
     let no_archive = unpacked(contents("whisper-cli", WHISPER), b"no archive at all");
     assert!(
-        no_archive.starts_with("whisper-cli was not unpacked: ") && no_archive.contains("gzip"),
+        no_archive.starts_with("whisper-cli was not unpacked: "),
         "{no_archive}"
     );
+    #[cfg(target_os = "linux")]
+    assert!(no_archive.contains("gzip"), "{no_archive}");
 }
 
 #[test]

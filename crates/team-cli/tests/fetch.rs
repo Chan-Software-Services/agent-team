@@ -7,6 +7,7 @@
 )]
 
 use std::fs;
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -186,6 +187,7 @@ fn a_kind_with_no_adapter_yet_is_refused_and_logged() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn a_fetch_that_fails_leaves_one_log_line_and_nothing_else() {
     let machine = Machine::new();
     assert_eq!(
@@ -250,6 +252,7 @@ fn the_sandbox_starts_this_program_as_fetch_inside() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn fetch_inside_runs_the_program_it_is_given_and_ends_as_it_does() {
     let inside = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_team"))

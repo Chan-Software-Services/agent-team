@@ -1,4 +1,5 @@
 #![cfg(test)]
+#![cfg(target_os = "linux")]
 
 use std::process::{Command, Output};
 
@@ -32,7 +33,6 @@ fn a_tool_that_is_not_there_is_127_and_said() {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn the_tool_has_no_core_dump_and_bounded_files_and_data() {
     let ran = inside(&[

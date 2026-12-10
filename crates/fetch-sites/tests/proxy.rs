@@ -89,7 +89,7 @@ impl Desk {
 
     fn connect(&self) -> UnixStream {
         let stream = UnixStream::connect(&self.socket).unwrap();
-        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let _ = stream.set_read_timeout(Some(PATIENCE));
         stream
     }
 
