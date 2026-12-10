@@ -17,8 +17,8 @@ use crate::stage::{Ending, Ran, Runner, Stage, not_started};
 pub const WORK: &str = "/work";
 pub const MOST_OUTPUT: u64 = 32 * 1024 * 1024;
 
-const BUBBLEWRAP: &str = "bwrap";
-const BASH: &str = "bash";
+pub(crate) const BUBBLEWRAP: &str = "bwrap";
+pub(crate) const BASH: &str = "bash";
 const WITHOUT_DESCRIPTORS: &str =
     r#"for fd in /proc/self/fd/*; do fd=${fd##*/}; ((fd > 2)) && exec {fd}>&- ; done; exec "$@""#;
 const INSIDE: &str = "/inside/fetch";

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod capability;
 pub mod fake;
 pub mod hosts;
 pub mod inside;
