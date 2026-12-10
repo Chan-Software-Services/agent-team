@@ -919,6 +919,24 @@ reader_is() {
   ((SECONDS < 25))
 }
 
+unknown_class_refusal() {
+  assert_equal "$stderr" "Blocked: team guard fence could not read the command (fence_rules.py named a class this team does not know, \"force_push\", so the team binary and bin/lib are not of one version); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
+  assert_equal "$checks" "team guard fence checks: arguments, input, command, triggers, classes; could not decide at classes."
+}
+
+@test "a fenced machine refuses a command whose reader names only a class this team does not know" {
+  fence
+  reader_is 'print("force_push")'
+  bash_call -2 "git push"
+  unknown_class_refusal
+}
+
+@test "the machine holding the lease refuses a class this team does not know, beside one it does" {
+  reader_is 'print("push"); print("force_push")'
+  coordinator_call -2 "git push"
+  unknown_class_refusal
+}
+
 @test "a team it cannot run is refused at once, could not decide at arguments, for every role, and reported" {
   local role
   touch "$BATS_TEST_TMPDIR/team-not-run"
