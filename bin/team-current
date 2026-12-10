@@ -84,8 +84,8 @@
 # commit for the list, "chore: current moved <n> item(s) to requests", printing "moved <id>" each;
 # a line already a request is removed too, so a rerun after a commit that failed finishes, and a
 # rerun once they are gone moves nothing. A line teamd refuses keeps its place, named on stderr as
-# "team-current: kept <id>: <why>"; it exits 0 then, and 1 only when a commit fails. team-merge
-# runs it once, while a list holds an ask or owe line.
+# "team-current: kept <id>: <why>"; it exits 0 then, and 1 only when a commit fails. The code
+# checkout's follow (bin/lib/code-follow.sh) runs it once, while a list holds an ask or owe line.
 # add refuses: a kind other than next or watch (queued work is a file in tasks/queued/,
 # with front matter, which team-queue index lists, and a queued line is refused saying so); a task
 # that is not T<n> or -; text holding " | " or a newline; a line over 300 characters, counted up to

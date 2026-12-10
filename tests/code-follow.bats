@@ -232,6 +232,31 @@ SH
   assert_contains "$stderr" "team guard fence cannot run team (team is stale: target/release/team is not built;"
 }
 
+@test "a team-open whose follow ensures teamd moves the current lists' asks and owes into requests, then adopts a left waiting.json, once" {
+  mkdir -p "$TEAM_HOME/tasks"
+  local ask="ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z" id
+  id=$(printf '%s' "$ask" | sha256sum | cut -c1-6)
+  printf '%s\n' "# Current items" "- $ask" >"$TEAM_HOME/tasks/current.md"
+  jq -nc --arg key "note $id" '{schema: "team-waiting/1", items: [{n: 4, key: $key, line: "- **4** T3 which way"}],
+    withdrawn: [], owed: [], posted: null}' >"$TEAM_HOME/waiting.json"
+  printf 'ledger.jsonl.lock\n' >>"$TEAM_HOME/.gitignore"
+  make_team_home >/dev/null
+  advance crates/teamd/src/main.rs >/dev/null
+  run_bin -0 --separate-stderr team-open proj feature feat late "Late"
+  assert_contains "$stderr" "team-open: door-discord installed and started as agent-team-door-discord
+team-open: the current lists' asks and owes moved into requests
+team-open: the inbox adopted waiting.json's numbers"
+  assert_equal "$(<"$TEAM_HOME/tasks/current.md")" "# Current items"
+  [[ ! -e $TEAM_HOME/waiting.json ]]
+  run_bin -0 team inbox --item 4
+  assert_equal "$output" "note T3 $id"
+  # Once: the next follow that ensures teamd finds neither.
+  advance crates/teamd/src/main.rs >/dev/null
+  run_bin -0 --separate-stderr team-open proj feature feat later "Later"
+  assert_contains "$stderr" "team-open: teamd built at"
+  [[ $stderr != *requests* && $stderr != *adopt* ]]
+}
+
 @test "while another run holds the code checkout's lock, team-open leaves the checkout, saying so, with the follow due" {
   local before ahead lock=$HOME/.local/state/agent-team/merge/code-follow.lock held
   before=$(git -C "${code:?}" rev-parse HEAD)

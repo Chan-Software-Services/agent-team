@@ -136,6 +136,7 @@ _ensure_teamd() {
       lists_left=1
       [[ ! -e $TEAM_HOME/waiting.json ]] || then=', then team inbox --adopt'
       said=$(grep . "$dir/migrate-error" | tail -n 1) || said='team-current reconcile --migrate-requests failed'
+      said=${said%.}
       echo "$say: the current lists' asks and owes did not all move into requests: ${said#team-current: }; run team-current reconcile --migrate-requests$then" >&2
     fi
   fi

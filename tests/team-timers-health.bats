@@ -1676,7 +1676,7 @@ SH
 
 @test "a finding first seen ahead of the clock is dated anew, and an event logged ahead of it is not one logged since" {
   stub_reply claude "$STRAY"
-  log_event 0 note
+  log_event 0 ran
   run_bin -0 team-timers run
   # The clock was put back 8 hours since: the finding's first sighting, the last look, the last run
   # and the ledger's last event are all ahead of it.
@@ -1700,7 +1700,7 @@ SH
 
 @test "a clock put back dates every finding anew, one first seen before the new time too, so nothing logged before the step reads as left unattended" {
   stub_reply claude "$STRAY"
-  log_event 0 note
+  log_event 0 ran
   run_bin -0 team-timers run
   # The finding was first seen 10 hours before the clock was put back 8 hours, so it is 2 hours old
   # on the new clock, while the last look, the last run and the ledger's last event are ahead of it.
@@ -1717,7 +1717,7 @@ SH
 
 @test "a newly read event stamped ahead dates every finding anew, though the last look is not ahead, and they age again from there" {
   stub_reply claude "$STRAY"
-  log_event 0 note
+  log_event 0 ran
   run_bin -0 team-timers run
   # An event was logged after the last look, then the clock was put back by less than the time since
   # that look: the look and the last run stay behind the new time, and the event is 3 minutes ahead.

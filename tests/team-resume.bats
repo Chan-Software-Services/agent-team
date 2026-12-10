@@ -559,6 +559,32 @@ team-resume: teamd is running and current
   assert_equal "$(stub_calls cargo | wc -l)" 1
 }
 
+@test "a follow before the lease is taken moves no ask and adopts no waiting.json, says what to run, and the resume goes on" {
+  mkdir -p "$TEAM_HOME/tasks"
+  local ask="- ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z"
+  printf '%s\n' "# Current items" "$ask" >"$TEAM_HOME/tasks/current.md"
+  hand_off
+  push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs >/dev/null
+  stub_command cargo
+  stub_script cargo <<'SH'
+mkdir -p target/release
+for binary in teamd team door-discord; do
+  printf '#!/bin/sh\n' >"target/release/$binary"
+  chmod +x "target/release/$binary"
+done
+SH
+  echo '{"schema": "team-waiting/1", "items": [], "withdrawn": [], "owed": [], "posted": null}' >"$laptop/team/waiting.json"
+
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: the current lists' asks and owes did not all move into requests: "
+  assert_contains "$stderr" "laptop no longer holds the lease: "
+  assert_contains "$stderr" "on the holder keep them; run team-current reconcile --migrate-requests, then team inbox --adopt"
+  assert_equal "$(<"$laptop/team/tasks/current.md")" "# Current items
+$ask"
+  [[ -e $laptop/team/waiting.json ]]
+  assert_contains "$output" "lease: laptop holds the lease, epoch 2"
+}
+
 @test "the code checkout's lock held past the wait refuses the resume at the code step, moving nothing" {
   hand_off
   push_to_dev "$CODE_ORIGIN" README.md >/dev/null
