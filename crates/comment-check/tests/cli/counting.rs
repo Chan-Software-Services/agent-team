@@ -1,4 +1,4 @@
-use crate::support::{Repository, broken};
+use crate::support::{Repository, broken, passed};
 
 #[test]
 fn a_license_header_and_a_generated_file_are_exempt_and_a_mention_of_them_is_counted() {
@@ -15,6 +15,11 @@ fn a_license_header_and_a_generated_file_are_exempt_and_a_mention_of_them_is_cou
             "src/mentions_generated.rs: 2 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/mentions_generated.rs)",
             "src/mentions_license.rs: 3 comment lines, above the 0 the baseline allows; delete the new ones (/delete-comment src/mentions_license.rs)",
         ])
+    );
+    assert_eq!(
+        repository.run(&["list", "src/mentions_generated_at_the_top.rs"]),
+        passed(),
+        "prose that names the marker in the first five lines skips the whole file"
     );
 }
 
