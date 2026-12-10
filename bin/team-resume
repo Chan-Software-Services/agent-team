@@ -28,7 +28,11 @@
 #                   "lease: home-pc holds the lease; this machine is ready: say 'hand off' to the
 #                   coordinator there now", then read again every 30 s until it is released (or
 #                   goes stale, which refuses as below). Held elsewhere and stale: refused, naming
-#                   --steal. After the doctor, so --wait started before the handoff is a preflight
+#                   --steal. A lease renewed more than a minute ahead of this machine's clock says
+#                   that the two clocks disagree, not that its holder is gone: refused, saying by
+#                   how many minutes and to check both clocks, and never naming --steal; with
+#                   --wait that is said once, and the wait goes on as on a fresh lease.
+#                   After the doctor, so --wait started before the handoff is a preflight
 #                   whose FAIL refuses while the old machine still runs the team; before the pull,
 #                   so a refusal changes nothing, unless a lease read fenced this machine, and a
 #                   wait ends before the handoff's records are pulled. Before its ready line --wait
@@ -173,10 +177,13 @@ read_lease() {
   printf '%s\n' "$out"
 }
 
-# What a lease held by another machine is: fresh, stale or not (held here, or released).
+# What a lease held by another machine is: fresh, stale, ahead (renewed more than a minute ahead
+# of this machine's clock, which team lease status reads as stale, with a negative age) or no (not
+# held by another machine: held here, or released).
 elsewhere() {
   jq -r 'if .state == "held" and (.mine | not) and .holder != $machine then
-      if .stale then "stale" else "fresh" end else "no" end' --arg machine "$machine" <<<"$1"
+      if (.stale | not) then "fresh" elif .age_minutes < 0 then "ahead" else "stale" end
+    else "no" end' --arg machine "$machine" <<<"$1"
 }
 
 # A crashed task's facts <task json> with its crash filled in: the machine it crashed on (its
@@ -240,17 +247,27 @@ main() {
   echo "doctor: $(jq -r --argjson own "$OWN_CHECKS" '"\(map(select(.verdict == "PASS")) | length) passed, \(map(select(.verdict == "WARN")) | length) warned"
     + ([.[] | select(.verdict == "FAIL") | .check] | if . == [] then "" else ", \(join(" and ")) left to the resume" end)' <<<"$out")"
 
-  # 4. The lease, read again: another machine's fresh lease refuses, or is waited for.
+  # 4. The lease, read again: another machine's fresh lease refuses, or is waited for. So does one
+  # renewed ahead of this clock, whose holder may well be running the team.
   code=$(cd "$bin/.." && pwd -P)
-  local said=''
+  local said='' warned='' clocks
   while true; do
     lease=$(read_lease)
     where=$(elsewhere "$lease")
     holder=$(jq -r .holder <<<"$lease") age=$(jq -r .age_minutes <<<"$lease")
     case $where in
-      fresh)
+      fresh | ahead)
         [[ -z $steal ]] || break
-        [[ -n $wait ]] || die "$holder holds the lease (renewed $age min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+        clocks=''
+        [[ $where != ahead ]] || clocks="clock is ahead of this machine's (its last renewal is stamped $((-age)) min ahead): check both clocks"
+        if [[ -z $wait ]]; then
+          [[ -z $clocks ]] || die "$holder holds the lease, and its $clocks, then run \`team-resume --wait\` here and say 'hand off' to the coordinator there once it says this machine is ready"
+          die "$holder holds the lease (renewed $((age > 0 ? age : 0)) min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+        fi
+        if [[ -n $clocks && -z $warned ]]; then
+          echo "lease: $holder's $clocks"
+          warned=1
+        fi
         if [[ -z $said ]]; then
           again="run \`team-resume --wait\` again (checked before the wait: nothing changed, unless a lease read fenced this machine, and $holder still runs the team)"
           level "team home" "$TEAM_HOME" it "$again" --check
