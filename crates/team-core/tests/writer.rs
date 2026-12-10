@@ -522,7 +522,8 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_appends_nothing_with_the_tak
         error.reason,
         Reason::LedgerNotExtending {
             anchor: unextended.anchor.clone(),
-            ledger: unextended.ledger.clone()
+            ledger: unextended.ledger.clone(),
+            stealing: false,
         }
     );
     assert_eq!(

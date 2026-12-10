@@ -100,6 +100,7 @@ impl Writer {
                 Error::refused(Reason::LedgerNotExtending {
                     anchor: held.anchor.clone(),
                     ledger: held.ledger.clone(),
+                    stealing: false,
                 })
             );
         }
@@ -256,6 +257,7 @@ impl Writer {
                 let refusal = Error::refused(Reason::LedgerNotExtending {
                     anchor: held.anchor.clone(),
                     ledger: held.ledger.clone(),
+                    stealing: false,
                 });
                 if !was {
                     tracing::warn!("{refusal}");

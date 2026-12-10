@@ -33,7 +33,10 @@ module lease {
   type Probe = { reachable: bool, holder: str, epoch: int, held: bool }
   // Ghost history, read only by the invariants.
   type Effect = { machine: str, kind: str, epoch: int, fenced: bool, read: int }
-  type Take = { machine: str, epoch: int, how: str, extends: bool, heldByOther: bool, released: bool }
+  type Take = {
+    machine: str, epoch: int, how: str, extends: bool, heldByOther: bool, released: bool,
+    anchor: Anchor
+  }
 
   pure val MACHINES: Set[Machine] = Set("A", "B")
   pure val NOBODY: str = ""
@@ -112,15 +115,16 @@ module lease {
   // Each action keeps origin's epoch history for the first invariant.
   action keepEpoch = prevEpoch' = lease.epoch
 
-  /// A take that writes: m's ledger extends the anchor, and the lease is released or m's own. A
-  /// released lease whose last holder is m keeps its epoch, another's takes the next; m's own held
-  /// lease renews and keeps it. The take clears m's fence.
-  action takeWrite(m: Machine, how: str): bool = {
+  /// A take that writes, with the anchor it leaves on the lease: the lease's own for a take and a
+  /// steal, that of m's ledger for one that accepts the ledger. A released lease whose last holder
+  /// is m keeps its epoch, another's takes the next, as a steal does; m's own held lease renews and
+  /// keeps it. The take clears m's fence.
+  action takeWrite(m: Machine, how: str, anchor: Anchor): bool = {
     val epoch = if (lease.held and lease.holder == m) lease.epoch
                 else if (not(lease.held) and lease.holder == m) lease.epoch
                 else lease.epoch + 1
     all {
-      lease' = { holder: m, epoch: epoch, held: true, anchor: lease.anchor },
+      lease' = { holder: m, epoch: epoch, held: true, anchor: anchor },
       record' = record.set(m, { holder: m, epoch: epoch, held: true }),
       fenced' = fenced.set(m, false),
       probe' = probe.set(m, { reachable: true, holder: m, epoch: epoch, held: true }),
@@ -129,6 +133,7 @@ module lease {
       takes' = takes.union(Set({
         machine: m, epoch: epoch, how: how, extends: extends(ledger.get(m), lease.anchor),
         heldByOther: lease.held and lease.holder != m, released: not(lease.held),
+        anchor: anchor,
       })),
       keepEpoch,
       originLedger' = originLedger, offline' = offline, ledger' = ledger, nextLine' = nextLine,
@@ -170,7 +175,7 @@ module lease {
     all {
       not(offline.get(m)),
       if ((not(lease.held) or lease.holder == m) and extends(ledger.get(m), lease.anchor))
-        takeWrite(m, "take")
+        takeWrite(m, "take", lease.anchor)
       else
         readOrFence(m),
     }
@@ -185,7 +190,21 @@ module lease {
       not(offline.get(m)),
       lease.held,
       lease.holder != m,
-      if (extends(ledger.get(m), lease.anchor)) takeWrite(m, "steal") else readOrFence(m),
+      if (extends(ledger.get(m), lease.anchor)) takeWrite(m, "steal", lease.anchor)
+      else readOrFence(m),
+    }
+  }
+
+  /// team lease take --steal --accept-ledger on Daniel's terminal, the holder's name and the count
+  /// of m's ledger's lines both typed right: written whether or not m's ledger extends the anchor,
+  /// which moves to that ledger's end. With no other machine holding the lease it is
+  /// team lease take --accept-ledger.
+  action stealAccepting = {
+    nondet m = MACHINES.oneOf()
+    all {
+      not(offline.get(m)),
+      takeWrite(m, if (lease.held and lease.holder != m) "steal accepting" else "accept",
+        anchorOf(ledger.get(m))),
     }
   }
 
@@ -365,6 +384,7 @@ module lease {
   action step = any {
     take,
     steal,
+    stealAccepting,
     renew,
     release,
     checkpoint,
@@ -376,6 +396,9 @@ module lease {
     comeBack,
     successorRetry,
   }
+
+  /// Whether a take moved the anchor to the taker's ledger, on Daniel's word.
+  pure def accepts(t: Take): bool = t.how.in(Set("accept", "steal accepting"))
 
   // The invariants.
 
@@ -392,14 +415,18 @@ module lease {
   /// A machine that has read a higher epoch makes no effect at the lower one.
   val noEffectBelowReadEpoch: bool = effects.forall(e => e.read <= e.epoch)
 
-  /// The anchor never names a line that origin's ledger lacks.
-  val anchorOnOrigin: bool = extends(originLedger, lease.anchor)
+  /// The anchor never names a line that origin's ledger lacks, but one that an accepting take put
+  /// there.
+  val anchorOnOrigin: bool =
+    extends(originLedger, lease.anchor)
+      or takes.exists(t => accepts(t) and t.anchor == lease.anchor)
 
-  /// A take succeeds only on a ledger that extends the anchor.
-  val takeExtendsAnchor: bool = takes.forall(t => t.extends)
+  /// A take succeeds only on a ledger that extends the anchor, or by accepting the ledger.
+  val takeExtendsAnchor: bool = takes.forall(t => t.extends or accepts(t))
 
-  /// A successor takes a held lease only after its release or by a steal.
-  val successorWaitsOrSteals: bool = takes.forall(t => t.heldByOther implies t.how == "steal")
+  /// A successor takes a held lease only after its release or by a steal, accepting or not.
+  val successorWaitsOrSteals: bool =
+    takes.forall(t => t.heldByOther implies t.how.in(Set("steal", "steal accepting")))
 
   val allInvariants: bool = and {
     epochNeverDecreases,

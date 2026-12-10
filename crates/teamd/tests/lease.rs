@@ -503,6 +503,16 @@ fn accept(lines: Option<&str>) -> LeaseTakeRequest {
     }
 }
 
+fn both(holder: Option<&str>, lines: Option<&str>) -> LeaseTakeRequest {
+    LeaseTakeRequest {
+        steal: Some(LeaseSteal {
+            shown: holder.map(str::to_owned),
+            holder: holder.map(str::to_owned),
+        }),
+        ..accept(lines)
+    }
+}
+
 fn anchor_json(text: &str) -> Value {
     let anchor = Anchor::of(text.as_bytes());
     json!({"lines": anchor.lines, "head": anchor.head})
@@ -734,47 +744,87 @@ fn a_take_with_accept_ledger_asks_for_the_count_then_takes_and_appends_ledger_ac
 }
 
 #[test]
-fn a_take_with_accept_ledger_whose_line_is_not_appended_is_taken_with_a_warning_naming_the_line() {
-    let teamd = Teamd::start();
-    teamd.origin(&anchored(released("laptop", 3), LEDGER_THREE));
-    teamd.ledger_on_disk(LEDGER_ONE);
-    teamd.refuse_appends.store(true, Ordering::SeqCst);
-    let answer = teamd
-        .client()
-        .lease_take(&accept(Some("1")))
-        .expect("taken");
-    assert_eq!(answer.outcome, LeaseOutcome::Written);
-    assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
-    let warning = &answer.warnings[0];
-    assert!(
-        warning
-            .starts_with("the lease is taken, but teamd did not append its ledger-accepted line: "),
-        "{warning}"
-    );
-    assert!(
-        warning.contains("the test refuses appends; append it by hand: {"),
-        "{warning}"
-    );
-    assert!(
-        warning.contains("\"event\":\"ledger-accepted\""),
-        "{warning}"
-    );
-    assert_eq!(teamd.on_origin().holder.as_deref(), Some(MACHINE));
+fn a_take_whose_ledger_accepted_line_is_not_appended_is_taken_with_a_warning_naming_the_line() {
+    for (lease, request) in [
+        (released("laptop", 3), accept(Some("1"))),
+        (held("laptop", 3, FRESH), both(Some("laptop"), Some("1"))),
+    ] {
+        let teamd = Teamd::start();
+        teamd.origin(&anchored(lease, LEDGER_THREE));
+        teamd.ledger_on_disk(LEDGER_ONE);
+        teamd.refuse_appends.store(true, Ordering::SeqCst);
+        let answer = teamd.client().lease_take(&request).expect("taken");
+        assert_eq!(answer.outcome, LeaseOutcome::Written);
+        assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
+        let warning = &answer.warnings[0];
+        assert!(
+            warning.starts_with(
+                "the lease is taken, but teamd did not append its ledger-accepted line: "
+            ),
+            "{warning}"
+        );
+        assert!(
+            warning.contains("the test refuses appends; append it by hand: {"),
+            "{warning}"
+        );
+        assert!(
+            warning.contains("\"event\":\"ledger-accepted\""),
+            "{warning}"
+        );
+        assert_eq!(teamd.on_origin().holder.as_deref(), Some(MACHINE));
+    }
 }
 
 #[test]
-fn a_take_asking_for_both_steal_and_accept_ledger_is_refused() {
+fn a_take_with_both_asks_for_the_holder_then_the_count_and_appends_ledger_accepted_on_both() {
     let teamd = Teamd::start();
-    let tip = teamd.origin(&held("laptop", 3, FRESH));
-    let error = teamd
-        .client()
-        .lease_take(&LeaseTakeRequest {
-            steal: Some(LeaseSteal::default()),
-            ..accept(Some("1"))
-        })
-        .expect_err("refused");
-    assert_eq!(refused(&error), (Class::Refused, "request_unreadable"));
+    let tip = teamd.origin(&anchored(held("laptop", 3, FRESH), LEDGER_THREE));
+    teamd.ledger_on_disk(LEDGER_ONE);
+    let client = teamd.client();
+    let asked = client.lease_take(&both(None, None)).expect("asked");
+    assert_eq!(
+        (asked.outcome, asked.holder.as_deref(), asked.lines),
+        (LeaseOutcome::Ask, Some("laptop"), None)
+    );
+    let asked = client
+        .lease_take(&both(Some("laptop"), None))
+        .expect("asked again");
+    assert_eq!(
+        (asked.outcome, asked.holder.as_deref(), asked.lines),
+        (LeaseOutcome::Ask, None, Some(1))
+    );
+    let error = client
+        .lease_take(&both(Some("laptop"), Some("2")))
+        .expect_err("a wrong count");
+    assert_eq!(error.class, Class::Refused);
     assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
+    assert_eq!(teamd.appended(), Vec::new());
+    assert_eq!(
+        client
+            .lease_take(&both(Some("laptop"), Some("1")))
+            .expect("taken"),
+        written(
+            "home-pc holds the lease, epoch 4, stolen from laptop, accepting the ledger at line 1"
+        )
+    );
+    let lease = teamd.on_origin();
+    assert_eq!(lease.stolen_from.as_deref(), Some("laptop"));
+    assert_eq!(lease.anchor, Some(Anchor::of(LEDGER_ONE.as_bytes())));
+    assert_eq!(
+        teamd.appended(),
+        vec![(
+            "teamd".to_owned(),
+            json!({
+                "ts": NOW,
+                "task": "team",
+                "event": "ledger-accepted",
+                "machine": MACHINE,
+                "epoch": 4,
+                "anchor": anchor_json(LEDGER_THREE),
+                "ledger": anchor_json(LEDGER_ONE),
+            })
+        )]
+    );
 }
 
 #[test]

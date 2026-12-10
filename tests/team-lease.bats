@@ -5,6 +5,9 @@
 
 load helpers/common
 
+# What --accept-ledger asks on the terminal: typed's <expect> for one.
+ACCEPT_PROMPT="Type its line count to accept it as the team's record: "
+
 setup() {
   sandbox
   origin=$(make_team_home home-pc)
@@ -51,6 +54,26 @@ typed_lease() {
 # steal's terminal as Daniel would: steal_on <name> <holder>
 steal_on() {
   on_machine "$1" typed_lease "$STEAL_PROMPT" "$2" -0 take --steal
+}
+
+# typed_lease for a steal that accepts the ledger: types <name> at the steal's prompt, then <count> at
+# the acceptance's: typed_both <name> <count> [<run option>...]
+typed_both() {
+  local steps=("$STEAL_PROMPT" "$1" "$ACCEPT_PROMPT" "$2")
+  shift 2
+  start_teamd
+  run "$@" typed "${steps[@]}" -- "${TEAM_CLI_FOR_TESTS:?}" lease take --steal --accept-ledger
+}
+
+# home-pc holds the lease, anchored at two ledger lines that laptop, whose one line is another, never
+# pulled: no plain take or steal of laptop's passes the anchor.
+lose_home_pc() {
+  team_lease -0 take
+  printf '%s\n' '{"a": 1}' '{"b": 2}' >>"$TEAM_HOME/ledger.jsonl"
+  git -C "${TEAM_HOME:?}" commit -q -am "test: two ledger lines"
+  team_lease -0 anchor --commit "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
+  laptop_ledger=$BATS_TEST_TMPDIR/machines/laptop/team/ledger.jsonl
+  echo '{"c": 3}' >"$laptop_ledger"
 }
 
 # What the team home <dir> shows a user: its branch, HEAD, raw index, staged and unstaged changes,
@@ -208,6 +231,8 @@ checkout_state() {
   echo home-pc >"$tty"
   TEAM_LEASE_TTY=$tty on_machine laptop run -1 --separate-stderr setsid --wait "${TEAM_CLI_FOR_TESTS:?}" lease take --steal
   assert_contains "$stderr" "no terminal to confirm the steal on (/dev/tty)"
+  TEAM_LEASE_TTY=$tty on_machine laptop run -1 --separate-stderr setsid --wait "${TEAM_CLI_FOR_TESTS:?}" lease take --steal --accept-ledger
+  assert_contains "$stderr" "no terminal to confirm the steal on (/dev/tty)"
   lease_json | jq -e '.holder == "home-pc" and .epoch == 1'
 
   echo '{"a": 1}' >>"$TEAM_HOME/ledger.jsonl"
@@ -348,7 +373,6 @@ checkout_state() {
 }
 
 @test "a take on a ledger that does not extend the anchor is refused; --accept-ledger takes on its line count typed" {
-  local prompt="Type its line count to accept it as the team's record: "
   team_lease -0 take
   printf '%s\n' '{"a": 1}' '{"b": 2}' >>"$TEAM_HOME/ledger.jsonl"
   git -C "${TEAM_HOME:?}" commit -q -am "test: two ledger lines"
@@ -358,15 +382,65 @@ checkout_state() {
   on_machine laptop team_lease -1 --separate-stderr take
   assert_contains "$stderr" "the team home's ledger does not extend the lease's anchor (line 2, head"
   assert_contains "$stderr" "team lease take --accept-ledger on Daniel's terminal"
-  on_machine laptop typed_lease "$prompt" 2 -1 --separate-stderr take --accept-ledger
+  on_machine laptop typed_lease "$ACCEPT_PROMPT" 2 -1 --separate-stderr take --accept-ledger
   lease_json | jq -e '.holder == "home-pc" and .state == "released"'
 
-  on_machine laptop typed_lease "$prompt" 0 -0 take --accept-ledger
+  on_machine laptop typed_lease "$ACCEPT_PROMPT" 0 -0 take --accept-ledger
   assert_contains "$output" "laptop holds the lease, epoch 2"
   lease_json | jq -e '.holder == "laptop" and .epoch == 2 and .state == "held"'
   # The pass is a ledger event of the team's own, which teamd appends.
   jq -e 'select(.event == "ledger-accepted") | .task == "team" and .anchor.lines == 2 and .ledger.lines == 0' \
     "$BATS_TEST_TMPDIR/machines/laptop/team/ledger.jsonl"
+}
+
+@test "a lost machine's lease is taken on a ledger that does not extend the anchor by its holder's name and the line count typed" {
+  local shown
+  lose_home_pc
+
+  # Each way alone is refused, and the two that meet what the other passes name both together.
+  on_machine laptop team_lease -75 --separate-stderr take
+  assert_contains "$stderr" "steal it with team lease take --steal in your own terminal"
+  on_machine laptop team_lease -1 --separate-stderr take --steal
+  assert_contains "$stderr" "or pass it with team lease take --steal --accept-ledger on Daniel's terminal"
+  on_machine laptop typed_lease "$ACCEPT_PROMPT" 1 -75 --separate-stderr take --accept-ledger
+  assert_contains "$stderr" "or steal it with team lease take --steal --accept-ledger in your own terminal"
+  lease_json | jq -e '.holder == "home-pc" and .epoch == 1'
+
+  on_machine laptop typed_both home-pc 1 -0 --separate-stderr
+  assert_equal "$output" "laptop holds the lease, epoch 2, stolen from home-pc, accepting the ledger at line 1"
+  lease_json | jq -e '.holder == "laptop" and .epoch == 2 and .state == "held" and .stolen_from == "home-pc"
+    and .anchor.lines == 1'
+  assert_equal "$(lease_json | jq -r .anchor.head)" "$(head -n 1 "$laptop_ledger" | tr -d '\n' | sha256sum | cut -d' ' -f1)"
+  shown=$(cat "$BATS_TEST_TMPDIR/terminal")
+  assert_contains "$shown" "holder: home-pc, epoch 1, renewed"
+  assert_contains "$shown" "The team home's ledger has 1 lines and does not extend the lease's anchor (line 2, head"
+  assert_equal "$(jq -c 'select(.event == "ledger-accepted") | [.task, .epoch, .anchor.lines, .ledger.lines]' "$laptop_ledger")" \
+    '["team",2,2,1]'
+}
+
+@test "a steal that accepts the ledger stops at a wrong name, and a wrong or empty count writes nothing" {
+  local tip count
+  lose_home_pc
+  tip=$(git -C "${origin:?}" rev-parse lease)
+
+  on_machine laptop typed_lease "$STEAL_PROMPT" laptop -1 --separate-stderr take --steal --accept-ledger
+  assert_contains "$stderr" "'laptop' is not the holder's name, home-pc; nothing stolen"
+  [[ $(<"$BATS_TEST_TMPDIR/terminal") != *"line count"* ]]
+  for count in 2 ""; do
+    on_machine laptop typed_both home-pc "$count" -1 --separate-stderr
+    assert_contains "$stderr" "'$count' is not the ledger's line count, 1; nothing taken"
+  done
+  assert_equal "$(git -C "${origin:?}" rev-parse lease)" "$tip"
+  assert_equal "$(cat "$laptop_ledger")" '{"c": 3}'
+}
+
+@test "a steal that accepts the ledger asks for the line count alone when no other machine holds the lease" {
+  lose_home_pc
+  team_lease -0 release
+  on_machine laptop typed_lease "$ACCEPT_PROMPT" 1 -0 --separate-stderr take --steal --accept-ledger
+  assert_equal "$output" "laptop holds the lease, epoch 2, accepting the ledger at line 1"
+  [[ $(<"$BATS_TEST_TMPDIR/terminal") != *"$STEAL_PROMPT"* ]]
+  lease_json | jq -e '.holder == "laptop" and .epoch == 2 and .stolen_from == null and .anchor.lines == 1'
 }
 
 @test "a fenced machine fails check and renew until its take clears the fence" {
@@ -620,7 +694,6 @@ stop aaaaaaaa"
   assert_contains "$stderr" "Usage: team lease <COMMAND>"
   team_lease -2 frob
   team_lease -2 take --steal --again
-  team_lease -2 take --steal --accept-ledger
   team_lease -2 status --steal
   team_lease -2 renew --json
   team_lease -2 release --commit
@@ -637,7 +710,7 @@ stop aaaaaaaa"
   team_lease -0 take
   local tip command
   tip=$(git -C "${origin:?}" rev-parse lease)
-  for command in take "take --steal" renew release "release --commit $tip"; do
+  for command in take "take --steal" "take --steal --accept-ledger" renew release "release --commit $tip"; do
     # shellcheck disable=SC2086 # the words of each command
     AGENT_TEAM_ROLE=assistant team_lease -1 --separate-stderr $command
     assert_equal "$stderr" "an assistant session runs no team lease ${command%% *}: that is the coordinator's; send it your message"
@@ -659,7 +732,7 @@ stop aaaaaaaa"
   git -C "${TEAM_HOME:?}" commit -q -am "test: a builder's launch"
   team_lease -0 take
   tip=$(git -C "${origin:?}" rev-parse lease)
-  for words in take "take --steal" renew release "anchor --commit $(git -C "${TEAM_HOME:?}" rev-parse HEAD)"; do
+  for words in take "take --steal" "take --steal --accept-ledger" renew release "anchor --commit $(git -C "${TEAM_HOME:?}" rev-parse HEAD)"; do
     start_teamd
     # shellcheck disable=SC2086 # the words of each command
     run --separate-stderr as_launch c0000007 "${TEAM_CLI_FOR_TESTS:?}" lease $words
@@ -700,7 +773,8 @@ as_coordinator() {
   local file command
   for command in "team lease take --steal" "$REPO_ROOT/bin/team lease take --steal" \
     "TEAM_LEASE_TTY=/tmp/x team lease take --steal" "cd ~/agent-team && bin/team lease take --steal" \
-    "team lease take --accept-ledger" "$REPO_ROOT/bin/team lease take --accept-ledger"; do
+    "team lease take --accept-ledger" "$REPO_ROOT/bin/team lease take --accept-ledger" \
+    "team lease take --steal --accept-ledger" "team lease take --accept-ledger --steal"; do
     denied_in "$REPO_ROOT/coordinator.settings.json" "$command" || { echo "coordinator.settings.json allows: $command" >&2; return 1; }
     run_bin -2 --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$command" '{tool_name: "Bash", tool_input: {command: $c}}')"
     assert_contains "$stderr" "Blocked by command-guard: a lease steal is Daniel's word, through the coordinator"

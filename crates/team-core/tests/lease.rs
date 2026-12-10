@@ -12,7 +12,7 @@ use team_harness::fake::FakeHarness;
 use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls};
 use team_harness::listing::{Activity, SessionListing};
 use team_model::error::{Class, Error, Reason};
-use team_model::lease::{Accepted, Anchor, Lease, LocalLease, Probe, State, Time, Typed};
+use team_model::lease::{Accepted, Anchor, Ask, Lease, LocalLease, Probe, State, Time, Typed};
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use team_vcs::fake::{FakeVcs, STALE, ScriptedGithub, UNREACHABLE};
@@ -386,6 +386,7 @@ fn a_take_of_a_fresh_lease_held_elsewhere_is_a_conflict_and_writes_nothing() {
                 epoch: 3,
                 stale: false,
                 age_minutes: Some(10),
+                accepting: false,
             }
         )
     );
@@ -605,6 +606,7 @@ fn a_take_on_a_ledger_that_does_not_extend_the_anchor_is_refused_with_both_ends(
             &Reason::LedgerNotExtending {
                 anchor: Anchor::of(LEDGER_THREE.as_bytes()),
                 ledger: Anchor::of(other.as_bytes()),
+                stealing: false,
             }
         )
     );
@@ -671,6 +673,121 @@ fn accept_ledger_with_a_wrong_count_is_refused_and_writes_nothing() {
         )
     );
     assert_eq!(world.tip("lease"), Some(tip));
+}
+
+#[test]
+fn an_accepting_steal_asks_for_the_holder_then_the_count_and_takes_the_lease_on_both() {
+    let world = World::new();
+    let tip = world.origin(&anchored(held("laptop", 3, FRESH), LEDGER_THREE));
+    world.ledger_on_disk(LEDGER_ONE);
+    let typed = Typed {
+        shown: "laptop".to_owned(),
+        typed: "laptop".to_owned(),
+    };
+    let Done::Ask { ask, .. } = world.leases().steal_accepting(None, None).expect("asked") else {
+        panic!("the accepting steal did not ask for the holder");
+    };
+    assert!(
+        matches!(&ask, Ask::Steal { holder, .. } if holder == "laptop"),
+        "{ask:?}"
+    );
+    let Done::Ask { ask, .. } = world
+        .leases()
+        .steal_accepting(Some(&typed), None)
+        .expect("asked")
+    else {
+        panic!("the accepting steal did not ask for the count");
+    };
+    assert_eq!(
+        ask,
+        Ask::AcceptLedger {
+            lines: 1,
+            anchor: Anchor::of(LEDGER_THREE.as_bytes()),
+        }
+    );
+    assert_eq!(
+        refused_with(world.leases().steal_accepting(Some(&typed), Some("3"))),
+        (
+            Class::Refused,
+            Reason::AcceptLedgerMiscount {
+                typed: "3".to_owned(),
+                lines: 1,
+            }
+        )
+    );
+    assert_eq!(world.tip("lease"), Some(tip));
+    assert_eq!(
+        world
+            .leases()
+            .steal_accepting(Some(&typed), Some("1"))
+            .expect("taken"),
+        Done::Written {
+            done: "home-pc holds the lease, epoch 4, stolen from laptop, accepting the ledger at line 1"
+                .to_owned(),
+            accepted: Some(Box::new(Accepted {
+                machine: MACHINE.to_owned(),
+                epoch: 4,
+                anchor: Anchor::of(LEDGER_THREE.as_bytes()),
+                ledger: Anchor::of(LEDGER_ONE.as_bytes()),
+            })),
+        }
+    );
+    let lease = world.on_origin();
+    assert_eq!(
+        (
+            lease.holder.as_deref(),
+            lease.epoch,
+            lease.stolen_from.as_deref(),
+            lease.anchor
+        ),
+        (
+            Some(MACHINE),
+            4,
+            Some("laptop"),
+            Some(Anchor::of(LEDGER_ONE.as_bytes()))
+        )
+    );
+}
+
+#[test]
+fn an_accepting_steal_whose_holder_released_the_lease_asks_for_the_count_and_steals_from_nobody() {
+    let world = World::new();
+    world.origin(&anchored(released("laptop", 3), LEDGER_THREE));
+    world.ledger_on_disk(LEDGER_ONE);
+    let typed = Typed {
+        shown: "laptop".to_owned(),
+        typed: "laptop".to_owned(),
+    };
+    let Done::Ask { ask, .. } = world
+        .leases()
+        .steal_accepting(Some(&typed), None)
+        .expect("asked")
+    else {
+        panic!("the accepting steal did not ask for the count");
+    };
+    assert!(
+        matches!(&ask, Ask::AcceptLedger { lines: 1, .. }),
+        "{ask:?}"
+    );
+    world
+        .leases()
+        .steal_accepting(Some(&typed), Some("1"))
+        .expect("taken");
+    let lease = world.on_origin();
+    assert_eq!(
+        (
+            lease.holder.as_deref(),
+            lease.epoch,
+            lease.stolen_from,
+            lease.anchor
+        ),
+        (
+            Some(MACHINE),
+            4,
+            None,
+            Some(Anchor::of(LEDGER_ONE.as_bytes()))
+        )
+    );
 }
 
 #[test]

@@ -208,6 +208,7 @@ pub enum Reason {
         epoch: u64,
         stale: bool,
         age_minutes: Option<i64>,
+        accepting: bool,
     },
     StealMistyped {
         typed: String,
@@ -254,6 +255,7 @@ pub enum Reason {
     LedgerNotExtending {
         anchor: Anchor,
         ledger: Anchor,
+        stealing: bool,
     },
     AcceptLedgerMiscount {
         typed: String,
@@ -401,6 +403,7 @@ impl fmt::Display for FileAction {
 
 const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
 const MACHINE_FIX: &str = "write one with: echo <name> > ~/.config/agent-team/machine";
+const STEAL_ACCEPTING: &str = "team lease take --steal --accept-ledger";
 
 struct Wait(Duration);
 
@@ -923,11 +926,17 @@ impl fmt::Display for Reason {
                 epoch,
                 stale,
                 age_minutes,
+                accepting,
             } => write!(
                 formatter,
-                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}; release it there first (team lease release, or a handoff), or steal it with {} in your own terminal",
                 if *stale { "stale" } else { "fresh" },
-                Age(*age_minutes)
+                Age(*age_minutes),
+                if *accepting {
+                    STEAL_ACCEPTING
+                } else {
+                    "team lease take --steal"
+                }
             ),
             Reason::StealMistyped { typed, holder } => write!(
                 formatter,
@@ -1003,13 +1012,22 @@ impl fmt::Display for Reason {
                 "the ledger at {} does not extend the lease's anchor, line {line}",
                 Short(commit)
             ),
-            Reason::LedgerNotExtending { anchor, ledger } => write!(
+            Reason::LedgerNotExtending {
+                anchor,
+                ledger,
+                stealing,
+            } => write!(
                 formatter,
-                "the team home's ledger does not extend the lease's anchor (line {}, head {}): it has {} lines, the last with head {}; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal",
+                "the team home's ledger does not extend the lease's anchor (line {}, head {}): it has {} lines, the last with head {}; pull the team home, or pass it with {} on Daniel's terminal",
                 anchor.lines,
                 Short(&anchor.head),
                 ledger.lines,
-                Short(&ledger.head)
+                Short(&ledger.head),
+                if *stealing {
+                    STEAL_ACCEPTING
+                } else {
+                    "team lease take --accept-ledger"
+                }
             ),
             Reason::AcceptLedgerMiscount { typed, lines } => write!(
                 formatter,
@@ -1792,8 +1810,19 @@ mod tests {
                     epoch: 4,
                     stale: false,
                     age_minutes: Some(3),
+                    accepting: false,
                 },
                 "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+            ),
+            (
+                Reason::LeaseHeld {
+                    holder: "mac".to_owned(),
+                    epoch: 4,
+                    stale: true,
+                    age_minutes: Some(90),
+                    accepting: true,
+                },
+                "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal",
             ),
             (
                 Reason::StealMistyped {
@@ -1886,8 +1915,23 @@ mod tests {
                         lines: 2,
                         head: "bbbbbbbbbbbbbbbb".to_owned(),
                     },
+                    stealing: false,
                 },
                 "the team home's ledger does not extend the lease's anchor (line 3, head aaaaaaaaaaaa): it has 2 lines, the last with head bbbbbbbbbbbb; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal",
+            ),
+            (
+                Reason::LedgerNotExtending {
+                    anchor: Anchor {
+                        lines: 3,
+                        head: "aaaaaaaaaaaaaaaa".to_owned(),
+                    },
+                    ledger: Anchor {
+                        lines: 2,
+                        head: "bbbbbbbbbbbbbbbb".to_owned(),
+                    },
+                    stealing: true,
+                },
+                "the team home's ledger does not extend the lease's anchor (line 3, head aaaaaaaaaaaa): it has 2 lines, the last with head bbbbbbbbbbbb; pull the team home, or pass it with team lease take --steal --accept-ledger on Daniel's terminal",
             ),
             (
                 Reason::AcceptLedgerMiscount {

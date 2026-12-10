@@ -66,6 +66,7 @@ pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
             Error::refused(Reason::LedgerNotExtending {
                 anchor: anchor(&held.anchor),
                 ledger: anchor(&held.ledger),
+                stealing: false,
             })
             .to_string(),
         )
