@@ -133,14 +133,14 @@ fake_slow_service() {
     exec 9>"$1"
     flock -n 9
     echo $$ >&9
-    trap "exec 9>&- ; \"\$2\" 1 ; exit 0" TERM
+    trap "exec 9>&- ; \"\$2\" 1 ; kill \$! ; exit 0" TERM
     "$2" 30 9>&- 3>&- &
     while :; do wait; done
   ' fake-service "$1" "$2" 3>&- &
 }
 
 @test "teamd_test_stop returns once a service that lets its lock go before it exits has exited" {
-  local instance pid tick
+  local instance pid tick sleeper
   instance=$(teamd_test_instance)
   mkdir -p "$(dirname "$instance")"
   fake_slow_service "$instance" "$PAUSE_SLEEP"
@@ -150,9 +150,16 @@ fake_slow_service() {
   done
   read -r pid <"$instance"
   kill -0 "$pid"
+  for ((tick = 0; tick < 100; tick++)); do
+    sleeper=$(pgrep -P "$pid" -x sleep) && break
+    pause 0.05
+  done
+  [[ -n $sleeper ]]
   teamd_test_stop
   run kill -0 "$pid"
   assert_equal "$status" 1
+  # The stand-in ends the sleep it started, so the test leaves nothing running.
+  gone_or_zombie "$sleeper"
 }
 
 @test "with_lifecycle_from stops the service, so the next append's service reads the cutover" {
