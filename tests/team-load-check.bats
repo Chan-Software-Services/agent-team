@@ -72,6 +72,8 @@ case $1 in
       printf '%s\n' "markers: ${markers:-none}" "heading: ${heading:-none}" "memory: $memory" "cwd: $cwd" >.scratch/isolation.txt
     fi
     cp "$STUB_FIXTURES/inventory.txt" .scratch/inventory.txt
+    # An index the session's own hook finished after the launch had chosen its servers.
+    [[ ! -e $STUB_FIXTURES/session-indexes ]] || { mkdir -p .codegraph && : >.codegraph/codegraph.db; }
     if [[ -f $STUB_FIXTURES/planner.jsonl ]]; then
       mkdir -p "$HOME/.claude/projects/-wt"
       cp "$STUB_FIXTURES/planner.jsonl" "$HOME/.claude/projects/-wt/4f2a9c1e-0000-4000-8000-000000000001.jsonl"
@@ -1835,6 +1837,7 @@ case $1 in
     mkdir -p "$(dirname "$transcript")"
     if [[ -e $STUB_FIXTURES/silent-$role ]]; then echo '{}' >"$transcript"; else cp "$CONTEXT_FIXTURES/$role.jsonl" "$transcript"; fi
     touch "$STUB_FIXTURES/launched-$role"
+    [[ ! -e $STUB_FIXTURES/session-indexes ]] || { mkdir -p .codegraph && : >.codegraph/codegraph.db; }
     mkdir -p "$HOME/.claude/jobs/$id/tmp"
     echo "Started background session $id ($2). Attach with: claude attach $id"
     ;;
@@ -2376,11 +2379,45 @@ $(going_on 'moved origin site')"
   assert_equal "$(stub_calls claude-assistant-read)" ""
 }
 
+# tracks_codegraph: the checkout tracks .codegraph/.gitignore, as a project that chose CodeGraph does.
+tracks_codegraph() {
+  mkdir "$code/.codegraph"
+  printf '%s\n' '*' '!.gitignore' >"$code/.codegraph/.gitignore"
+  git -C "${code:?}" add .codegraph
+  git -C "${code:?}" commit -q -m "chore: choose CodeGraph"
+  git -C "${code:?}" push -q origin main
+}
+
+@test "without --codegraph a checkout that tracks .codegraph/ is launched unindexed, and an index built after the launch adds no server to what is expected" {
+  tracks_codegraph
+  codegraph_stub
+  touch "$STUB_FIXTURES/session-indexes"
+  inventory --- tdd
+  run_bin -0 team-load-check
+  assert_equal "${lines[-1]}" PASS
+  assert_equal "$(stub_calls codegraph)" ""
+  [[ $(cat "$BATS_TEST_TMPDIR/launch") != *.codegraph* ]]
+  left_nothing
+
+  context_setup
+  run_bin -0 team-load-check --context --role reviewer
+  [[ $output != *FAIL* ]]
+  assert_equal "${lines[-1]}" PASS
+  assert_equal "$(stub_calls codegraph)" ""
+  left_nothing
+}
+
 # codegraph_stub: a codegraph whose init notes its environment's telemetry switches and whether its
-# stdin was /dev/null, then makes the index in the worktree it was given.
+# stdin was /dev/null, then makes the index in the worktree it was given, and whose status answers
+# for that worktree.
 codegraph_stub() {
   stub_command codegraph
   stub_script codegraph <<'SH'
+if [[ $1 == status ]]; then
+  jq -cn --arg dir "${!#}" --argjson indexed "$([[ -f ${!#}/.codegraph/codegraph.db ]] && echo true || echo false)" \
+    '{initialized: $indexed, projectPath: $dir}'
+fi
+[[ $1 == init ]] || exit 0
 echo "$CODEGRAPH_TELEMETRY $DO_NOT_TRACK" >"$BATS_TEST_TMPDIR/codegraph-env"
 if [[ /dev/stdin -ef /dev/null ]]; then echo null >"$BATS_TEST_TMPDIR/codegraph-stdin"; else echo other >"$BATS_TEST_TMPDIR/codegraph-stdin"; fi
 touch "${!#}/.codegraph/codegraph.db"
@@ -2391,7 +2428,9 @@ SH
   codegraph_stub
   inventory mcp__codegraph__codegraph_explore --- tdd
   run_bin -0 team-load-check --codegraph
-  assert_equal "$(stub_calls codegraph)" "[\"init\",\"$wt\"]"
+  # The load check's build comes first; each launch then only syncs it.
+  assert_equal "$(stub_calls codegraph | head -n 1)" "[\"init\",\"$wt\"]"
+  assert_equal "$(stub_calls codegraph | jq -r '.[0]' | sort | uniq -c | awk '$2 == "init" { print $1 }')" 1
   assert_equal "$(cat "$BATS_TEST_TMPDIR/codegraph-env")" "0 1"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/codegraph-stdin")" null
   assert_contains "$(cat "$BATS_TEST_TMPDIR/launch")" .codegraph
@@ -2496,7 +2535,9 @@ SH
       "$fixtures/$role.jsonl"
   done
   run_bin -0 team-load-check --context --codegraph
-  assert_equal "$(stub_calls codegraph)" "[\"init\",\"$wt\"]"
+  # The load check's build comes first; each launch then only syncs it.
+  assert_equal "$(stub_calls codegraph | head -n 1)" "[\"init\",\"$wt\"]"
+  assert_equal "$(stub_calls codegraph | jq -r '.[0]' | sort | uniq -c | awk '$2 == "init" { print $1 }')" 1
   [[ $output != *FAIL* ]]
   assert_equal "${lines[-1]}" PASS
   left_nothing
