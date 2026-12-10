@@ -83,6 +83,16 @@ fn each_failure_says_its_sentence_in_its_class() {
             "the sandbox does not start here, so nothing was fetched",
         ),
         (
+            Failure::LocalError {
+                line: Line::read("No space left on device (os error 28)"),
+            },
+            "the fetcher's own work failed on this machine, so the fetch ended: No space left on device (os error 28)",
+        ),
+        (
+            Failure::LocalError { line: None },
+            "the fetcher's own work failed on this machine, so the fetch ended",
+        ),
+        (
             Failure::NoSandboxHere { os: "macos" },
             "no sandbox on macos yet, so nothing was fetched",
         ),
@@ -151,6 +161,7 @@ fn each_failure_has_its_own_name_for_the_log() {
             Failure::SandboxNotStarted { line: None },
             "sandbox_not_started",
         ),
+        (Failure::LocalError { line: None }, "local_error"),
         (Failure::NoSandboxHere { os: "macos" }, "no_sandbox_here"),
         (
             Failure::TookTooLong {

@@ -111,6 +111,7 @@ mod with_a_stand_in {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use rustix::io::{FdFlags, fcntl_setfd};
+    use team_fetch::failure::Failure;
 
     use super::*;
 
@@ -136,6 +137,21 @@ mod with_a_stand_in {
             "the sandbox does not start here, so nothing was fetched: bwrap: No permissions to create new namespace",
         );
         assert_eq!(started(&platform), 1);
+    }
+
+    #[test]
+    fn a_temporary_directory_that_is_gone_is_not_called_a_sandbox_that_does_not_start() {
+        let root = tempfile::tempdir().unwrap();
+        let platform = platform(root.path());
+        stand_in(root.path(), "exit 0");
+        fs::remove_dir(root.path().join("tmp")).unwrap();
+        let sandbox = Sandbox::new(&platform, inside()).on("linux");
+        let failure = sandbox.ready().unwrap_err();
+        assert!(
+            matches!(failure, Failure::LocalError { line: Some(_) }),
+            "{failure}"
+        );
+        assert_eq!(started(&platform), 0);
     }
 
     #[test]

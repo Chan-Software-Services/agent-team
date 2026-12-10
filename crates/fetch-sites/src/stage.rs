@@ -101,6 +101,12 @@ pub trait Runner {
     fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure>;
 }
 
+pub(crate) fn local_error(reason: impl Display) -> Failure {
+    Failure::LocalError {
+        line: Line::read(&reason.to_string()),
+    }
+}
+
 pub(crate) fn not_started(reason: impl Display) -> Failure {
     Failure::SandboxNotStarted {
         line: Line::read(&reason.to_string()),

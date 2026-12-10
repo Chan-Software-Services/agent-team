@@ -39,6 +39,9 @@ pub enum Failure {
     SandboxNotStarted {
         line: Option<Line>,
     },
+    LocalError {
+        line: Option<Line>,
+    },
     NoSandboxHere {
         os: &'static str,
     },
@@ -67,6 +70,7 @@ impl Failure {
             Failure::RateLimit { .. }
             | Failure::MissingTool { .. }
             | Failure::SandboxNotStarted { .. }
+            | Failure::LocalError { .. }
             | Failure::NoSandboxHere { .. }
             | Failure::TookTooLong { .. }
             | Failure::NoUsableAnswer { .. }
@@ -86,6 +90,7 @@ impl Failure {
             Failure::RateLimit { .. } => "rate_limit",
             Failure::MissingTool { .. } => "missing_tool",
             Failure::SandboxNotStarted { .. } => "sandbox_not_started",
+            Failure::LocalError { .. } => "local_error",
             Failure::NoSandboxHere { .. } => "no_sandbox_here",
             Failure::TookTooLong { .. } => "took_too_long",
             Failure::NoUsableAnswer { .. } => "no_usable_answer",
@@ -139,10 +144,13 @@ impl fmt::Display for Failure {
             }
             Failure::SandboxNotStarted { line } => {
                 formatter.write_str("the sandbox does not start here, so nothing was fetched")?;
-                match line {
-                    Some(line) => write!(formatter, ": {line}"),
-                    None => Ok(()),
-                }
+                because(formatter, line.as_ref())
+            }
+            Failure::LocalError { line } => {
+                formatter.write_str(
+                    "the fetcher's own work failed on this machine, so the fetch ended",
+                )?;
+                because(formatter, line.as_ref())
             }
             Failure::NoSandboxHere { os } => {
                 write!(formatter, "no sandbox on {os} yet, so nothing was fetched")
@@ -160,6 +168,13 @@ impl fmt::Display for Failure {
                 formatter.write_str("nothing readable was found at this link")
             }
         }
+    }
+}
+
+fn because(formatter: &mut fmt::Formatter<'_>, line: Option<&Line>) -> fmt::Result {
+    match line {
+        Some(line) => write!(formatter, ": {line}"),
+        None => Ok(()),
     }
 }
 

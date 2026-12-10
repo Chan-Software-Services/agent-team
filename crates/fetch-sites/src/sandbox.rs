@@ -13,7 +13,7 @@ use team_platform::{Child, Platform, ProcessSpec, Stdio};
 use crate::inside::{self, SOCKET, code};
 use crate::proxy::{Proxy, WayOut};
 use crate::scratch::{self, Scratch};
-use crate::stage::{Ending, Ran, Runner, Stage, not_started};
+use crate::stage::{Ending, Ran, Runner, Stage, local_error, not_started};
 
 pub const WORK: &str = "/work";
 pub const MOST_OUTPUT: u64 = 32 * 1024 * 1024;
@@ -112,11 +112,11 @@ impl<'a> Sandbox<'a> {
             .network
             .map(|reach| Proxy::start(&at("way-out"), reach, &self.way_out))
             .transpose()
-            .map_err(not_started)?;
+            .map_err(local_error)?;
         let stdin = if stage.input.is_empty() {
             Stdio::Null
         } else {
-            fs::write(at("input"), &stage.input).map_err(not_started)?;
+            fs::write(at("input"), &stage.input).map_err(local_error)?;
             Stdio::File(at("input"))
         };
         let spec = ProcessSpec {
@@ -135,8 +135,8 @@ impl<'a> Sandbox<'a> {
         let child = self.platform.spawn(&spec).map_err(not_started)?;
         let ending = self
             .watch(child, stage.limit, proxy.as_ref())
-            .map_err(not_started)?;
-        let read = |name| read_back(&at(name)).map_err(not_started);
+            .map_err(local_error)?;
+        let read = |name| read_back(&at(name)).map_err(local_error);
         Ok(Ran {
             ending,
             output: read("output")?,
@@ -218,7 +218,7 @@ impl<'a> Sandbox<'a> {
     }
 
     fn scratch(&self) -> Result<Scratch, Failure> {
-        Scratch::within(&self.platform.temp_dir()).map_err(not_started)
+        Scratch::within(&self.platform.temp_dir()).map_err(local_error)
     }
 }
 

@@ -20,6 +20,7 @@ use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
 use team_fetch::record::Fetched;
+use team_platform::Platform;
 
 const REEL: &str = "https://www.instagram.com/reel/Cinvented01/?igsh=abc";
 const POST: &str = "https://www.instagram.com/p/Cinvented04/";
@@ -826,6 +827,22 @@ fn nothing_is_asked_without_the_sandbox_or_yt_dlp() {
     };
     assert_eq!(visit.fetch(REEL).unwrap_err(), missing_tool);
     assert_eq!(visit.stages().len(), 0);
+}
+
+#[test]
+fn a_state_directory_that_cannot_be_made_is_not_called_a_sandbox_that_does_not_start() {
+    let visit = Visit::new([answer("silent.json")]);
+    let state = visit.machine.platform.state_dir();
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("fetch"), "a file in its place").unwrap();
+
+    let failure = visit.fetch(REEL).unwrap_err();
+
+    assert!(
+        matches!(failure, Failure::LocalError { line: Some(_) }),
+        "{failure}"
+    );
+    assert_eq!(visit.stages(), []);
 }
 
 const SHARE: &str = "https://www.instagram.com/share/reel/Binvented09/";
