@@ -191,16 +191,16 @@ impl Writer {
                 already: true,
             });
         }
+        let warnings = ledger::lifecycle_warnings(
+            &self.replay.lifecycles,
+            &batch.writer,
+            &events,
+            self.lifecycle_from.as_deref(),
+        )?;
         if gone() {
             return Err(Error::conflict(Reason::CallerGone));
         }
-        let written = locked.write(
-            platform,
-            &batch.writer,
-            events,
-            self.replay.prev.clone(),
-            self.lifecycle_from.as_deref(),
-        )?;
+        let written = locked.write(platform, events, warnings, self.replay.prev.clone())?;
         self.settle(file_state(&self.ledger()), &written.lines);
         if let (Some(key), Some(first)) = (&batch.key, written.appended.first()) {
             self.replay

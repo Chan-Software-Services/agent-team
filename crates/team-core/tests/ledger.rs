@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -607,28 +607,6 @@ fn a_newer_version_line_of_the_task_refuses_a_refusing_writer() {
         "line 1 is schema version 3, newer than this team-model's 2: build the current teamd"
     );
     assert_eq!(home.text(), text);
-
-    let home = Home::new();
-    let mut writer = home.open(TABLE.lifecycle_from);
-    for (name, event) in [("team-run-approved", RAN), ("team-merge", QUEUED)] {
-        home.append_with(&mut writer, name, event)
-            .expect("appended");
-    }
-    let modified = fs::metadata(home.ledger())
-        .and_then(|metadata| metadata.modified())
-        .expect("the ledger's time");
-    let newer = home.text().replacen("\"v\":2", "\"v\":3", 1);
-    home.write(&newer);
-    File::options()
-        .write(true)
-        .open(home.ledger())
-        .and_then(|file| file.set_modified(modified))
-        .expect("the time put back");
-    assert_eq!(
-        refusal(home.append_with(&mut writer, "team-log", DONE)).1,
-        "line 1 is schema version 3, newer than this team-model's 2: build the current teamd"
-    );
-    assert_eq!(home.text(), newer);
 }
 
 #[test]

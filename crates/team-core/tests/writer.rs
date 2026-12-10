@@ -234,6 +234,8 @@ fn a_key_already_held_answers_already_and_writes_nothing() {
 #[test]
 fn a_batch_lands_under_its_one_key_and_a_retry_appends_none_of_it_twice() {
     let home = Home::new();
+    let opened = ["T2", "T3", "T4"].map(|task| OPENED.replace("T1", task) + "\n");
+    fs::write(home.ledger(), opened.concat()).expect("the ledger");
     let mut writer = home.open().expect("the writer");
     let events = [
         QUEUED,
@@ -259,7 +261,7 @@ fn a_batch_lands_under_its_one_key_and_a_retry_appends_none_of_it_twice() {
             .collect::<Vec<_>>(),
         vec!["T2", "T3", "T4"]
     );
-    assert_eq!(home.text().lines().count(), 3);
+    assert_eq!(home.text().lines().count(), 6);
     assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
     assert_folded_as_a_full_replay(&home, &writer);
     let again = writer
@@ -267,13 +269,13 @@ fn a_batch_lands_under_its_one_key_and_a_retry_appends_none_of_it_twice() {
         .expect("the retry");
     assert!(again.already);
     assert_eq!(again.appended, vec![first.appended[0].clone()]);
-    assert_eq!(home.text().lines().count(), 3);
+    assert_eq!(home.text().lines().count(), 6);
     let mut restarted = home.open().expect("the writer after a restart");
     let after_restart = restarted
         .append_all_unless_gone(&home.platform, &batch, &|| false)
         .expect("the retry after a restart");
     assert!(after_restart.already);
-    assert_eq!(home.text().lines().count(), 3);
+    assert_eq!(home.text().lines().count(), 6);
 }
 
 #[test]

@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::ser::Formatter;
 use serde_json::{Map, Value};
+use team_model::canonical::RepoMoves;
 use team_model::chain::{self, lines};
 use team_model::contract::CONTRACT;
 use team_model::error::{Error, FileAction, Reason};
-use team_model::lifecycle::{LifecycleReport, TABLE};
+use team_model::lifecycle::{LifecycleReport, LifecycleState, TABLE};
 use team_model::plan::Plan;
 use team_model::rename::{version_1_names, wire_upcast};
 use team_model::upcast::CURRENT_VERSION;
@@ -239,34 +240,18 @@ impl Locked {
     pub(crate) fn write(
         &self,
         platform: &dyn Platform,
-        writer: &str,
         events: Vec<Map<String, Value>>,
+        warnings: Vec<Vec<String>>,
         mut prev: String,
-        lifecycle_from: Option<&str>,
     ) -> Result<Written, Error> {
-        let failed = under_lock(&self.lock, self.wait);
-        let mut whole = if TABLE.refusing_writers.contains(&writer) {
-            let bytes = platform.read(&self.ledger).map_err(&failed)?;
-            Some(bytes.unwrap_or_default())
-        } else {
-            None
-        };
         let mut appended = Vec::with_capacity(events.len());
         let mut lines = Vec::with_capacity(events.len());
-        for object in events {
-            let warnings = match &whole {
-                Some(bytes) => lifecycle_warnings(bytes, &object, writer, lifecycle_from)?,
-                None => Vec::new(),
-            };
+        for (object, warnings) in events.into_iter().zip(warnings) {
             let task = text_of(&object, "task").to_owned();
             let kind = text_of(&object, "event").to_owned();
             let spec = CONTRACT.kind(&kind);
             let line = chained_line(object, prev);
             prev = chain::sha256_hex(line.as_bytes());
-            if let Some(bytes) = &mut whole {
-                bytes.extend_from_slice(line.as_bytes());
-                bytes.push(b'\n');
-            }
             lines.push(line);
             appended.push(Appended {
                 push: spec.is_some_and(|spec| spec.push),
@@ -279,7 +264,7 @@ impl Locked {
         let bytes: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
         platform
             .append_lines(&self.ledger, &bytes)
-            .map_err(&failed)?;
+            .map_err(under_lock(&self.lock, self.wait))?;
         Ok(Written { lines, appended })
     }
 }
@@ -305,14 +290,40 @@ pub fn written(event: Value, writer: &str) -> Result<Value, Error> {
     Ok(event)
 }
 
-fn lifecycle_warnings(
-    ledger: &[u8],
-    object: &Map<String, Value>,
+pub(crate) fn lifecycle_warnings(
+    lifecycles: &HashMap<String, LifecycleState>,
     writer: &str,
+    events: &[Map<String, Value>],
+    lifecycle_from: Option<&str>,
+) -> Result<Vec<Vec<String>>, Error> {
+    let held = TABLE.refusing_writers.contains(&writer)
+        || events.iter().any(|event| event.contains_key("report_id"));
+    if !held {
+        return Ok(vec![Vec::new(); events.len()]);
+    }
+    let moves = RepoMoves::embedded();
+    let mut states: HashMap<&str, LifecycleState> = HashMap::new();
+    events
+        .iter()
+        .map(|object| {
+            let task = text_of(object, "task");
+            let state = states
+                .entry(task)
+                .or_insert_with(|| lifecycles.get(task).cloned().unwrap_or_default());
+            let event = moves.canonical_event(&Value::Object(object.clone()));
+            let problems = TABLE.problems(state, &event);
+            TABLE.step(state, &event);
+            refused_or_warned(writer, text_of(object, "ts"), problems, lifecycle_from)
+        })
+        .collect()
+}
+
+fn refused_or_warned(
+    writer: &str,
+    ts: &str,
+    problems: Vec<String>,
     lifecycle_from: Option<&str>,
 ) -> Result<Vec<String>, Error> {
-    let problems = lifecycle_problems(ledger, object)?;
-    let ts = text_of(object, "ts");
     match lifecycle_from {
         Some(from) if !problems.is_empty() && ts >= from => {
             Err(Error::refused(Reason::LifecycleRefused(problems)))
@@ -335,25 +346,6 @@ fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
     object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
     object.insert("prev".to_owned(), Value::from(prev));
     compact(&Value::Object(object))
-}
-
-fn lifecycle_problems(ledger: &[u8], object: &Map<String, Value>) -> Result<Vec<String>, Error> {
-    let task = text_of(object, "task");
-    let mut events = Vec::new();
-    for (index, line) in lines(ledger).enumerate() {
-        if !holds(line, task.as_bytes()) {
-            continue;
-        }
-        let Ok(value) = serde_json::from_slice::<Value>(line) else {
-            continue;
-        };
-        if value.get("task").and_then(Value::as_str) != Some(task) {
-            continue;
-        }
-        not_newer(index + 1, &value)?;
-        events.push(wire_upcast(&value));
-    }
-    Ok(TABLE.transition_problems(&events, &Value::Object(object.clone())))
 }
 
 pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {

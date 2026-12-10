@@ -1347,6 +1347,23 @@ fn launch(task: &str, ticket: &str, session: &str, worktree: &Path) -> String {
     .to_string()
 }
 
+fn opened(worktree: &Path) -> String {
+    json!({
+        "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+        "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+        "base_sha": "0123456", "worktree": worktree.to_string_lossy(),
+    })
+    .to_string()
+}
+
+fn opened_and_launched(worktree: &Path) -> String {
+    format!(
+        "{}\n{}\n",
+        opened(worktree),
+        launch("T1", "01", "aaaa1111", worktree)
+    )
+}
+
 fn listed(pid: u32) -> Value {
     json!([
         {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": pid},
@@ -1440,11 +1457,7 @@ fn last_line(home: &Home) -> Value {
 fn a_report_from_a_process_in_its_launchs_tree_is_recorded_in_the_ledger_alone_and_shown() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let mut service = serve_with(&home, &bin);
     let client = home.connect(&mut service);
@@ -1524,11 +1537,7 @@ fn a_report_from_a_process_in_its_launchs_tree_is_recorded_in_the_ledger_alone_a
 fn a_report_whose_id_is_not_the_shape_team_mcp_makes_is_refused_and_kept_nowhere() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let before = home.text();
     let mut service = serve_with(&home, &bin);
@@ -1553,11 +1562,7 @@ fn a_report_whose_id_is_not_the_shape_team_mcp_makes_is_refused_and_kept_nowhere
 fn a_report_whose_lines_a_killed_service_appended_is_answered_from_them_with_nothing_appended() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     home.append_outside(
         &json!({
             "ts": "2026-12-02T21:33:01Z",
@@ -1635,11 +1640,7 @@ fn report_lines(home: &Home) -> Vec<Value> {
 fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_when_sent_again() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let mut service = serve_with(&home, &bin);
     let client = home.connect(&mut service);
@@ -1676,11 +1677,7 @@ fn a_report_whose_sender_closed_while_its_append_waited_on_the_lock_is_dropped_a
  {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let mut service = serve_with(&home, &bin);
     let _ready = home.connect(&mut service);
@@ -1731,7 +1728,8 @@ fn an_id_the_ledger_holds_for_another_launch_or_another_kind_is_refused_as_taken
     fs::write(
         home.ledger(),
         format!(
-            "{}\n{}\n",
+            "{}\n{}\n{}\n",
+            opened(&mine),
             launch("T1", "01", "aaaa1111", &mine),
             launch("T1", "02", "bbbb2222", &theirs)
         ),
@@ -1842,16 +1840,7 @@ fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_rec
         ),
     )
     .expect("the registry");
-    let opened = json!({
-        "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-        "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-        "base_sha": "0123456", "worktree": worktree.to_string_lossy(),
-    });
-    fs::write(
-        home.ledger(),
-        format!("{opened}\n{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let down = stub_gh(&home, &bin);
     link_jq(&bin);
@@ -1909,14 +1898,49 @@ fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_rec
 }
 
 #[test]
+fn a_report_on_a_task_that_has_closed_is_refused_naming_it_and_appends_nothing() {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(home.ledger(), format!("{}\n", opened(&worktree))).expect("the ledger");
+    home.append_outside(
+        &json!({
+            "ts": "2026-12-02T21:00:00Z", "task": "T1", "event": "closed",
+            "archive": [], "returned": [], "kept": [],
+        })
+        .to_string(),
+    );
+    home.append_outside(&launch("T1", "01", "aaaa1111", &worktree));
+    let before = home.text();
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+
+    let answered = home
+        .connect(&mut service)
+        .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
+        .expect("the verdict");
+    assert_eq!(
+        serde_json::to_value(&answered).expect("the verdict"),
+        json!({
+            "id": REPORT_ID,
+            "outcome": "refused",
+            "events": [],
+            "pending": [],
+            "problems": ["refusing a ledger event: lifecycle: T1 is closed, and a closed task takes no failed"],
+            "next": format!("team-next T1 --report {REPORT_ID}"),
+        })
+    );
+    assert_eq!(home.text(), before);
+    assert_no_report_file(&home, &[&worktree]);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
 fn a_report_from_a_process_outside_every_launchs_tree_is_refused_and_kept_nowhere() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let mut stranger = Command::new("sleep")
         .arg("60")
         .spawn()
@@ -1953,7 +1977,8 @@ fn a_report_claiming_another_launch_is_refused_and_logs_nothing() {
     fs::write(
         home.ledger(),
         format!(
-            "{}\n{}\n",
+            "{}\n{}\n{}\n",
+            opened(&mine),
             launch("T1", "01", "aaaa1111", &mine),
             launch("T1", "02", "bbbb2222", &theirs)
         ),
@@ -1993,11 +2018,7 @@ fn a_report_claiming_another_launch_is_refused_and_logs_nothing() {
 fn a_report_recorded_before_a_restart_with_no_coordinator_is_shown_and_noticed_after_it() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let builder = json!([
         {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": std::process::id()},
     ]);
