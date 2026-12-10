@@ -247,9 +247,9 @@ describe("the rust-core skill", () => {
       [comments, ["`.rs` file under `crates/`", "(`///`, `//!`)",
         "a constant's source goes into its name or a named constant", "`docs/adr/NNNN-slug.md`",
         "in Conventioner's format", "team queue item", "a fixed allowlist `comment-check` holds",
-        "never one made by judgment", "lint directives, license headers", "generated-file markers",
+        "never one made by judgment", "license headers", "files with a generated-file marker",
         "`comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero",
-        "`tests/run rust` runs the release `bin/lib/tools.lock` pins, trailing comments included"]],
+        "`tests/run rust` runs the `comment-check` on `PATH`, trailing comments included"]],
       [root, ["crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises",
         "a crate that someday needs `unsafe` is decided then"]],
     ]) {

@@ -135,7 +135,7 @@ rust: the crate rules hold failed"
   [[ $output != *"rust: the comment checker"* ]]
 }
 
-# The eighth step runs comment-check, the release tools.lock pins, and its refusal fails the check.
+# The eighth step runs the comment-check on PATH, and its refusal fails the check.
 @test "tests/run rust fails the comment checker's step when comment-check refuses the tree, and runs no step after it" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"

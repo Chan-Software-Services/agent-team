@@ -603,14 +603,15 @@ Rust is installed under the home directory with rustup, the toolchain and its ru
 The Rust tree is every `.rs` file under `crates/`, and it is born under a ban on code comments (H289 Q8).
 No code comment is written in it, doc comments (`///`, `//!`) included (H289 Q3).
 Test files fall under the same rule, while the fixtures under the repository's `tests/` are not part of the Rust tree (H290 Q14).
-The only exemptions are a fixed allowlist `comment-check` holds, never one made by judgment: lint directives, license headers and generated-file markers (H289 Q2).
+The only exemptions are a fixed allowlist `comment-check` holds, never one made by judgment: in the Rust tree, license headers and files with a generated-file marker (H289 Q2).
 
 There is no tag that excuses a comment: a constant's source goes into its name or a named constant, and a non-obvious decision goes into an ADR (H289 Q4).
 An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which `tests/adr.bats` verifies still exist (H289 Q7).
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
 `comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero (H289 Q6).
-`tests/run rust` runs the release `bin/lib/tools.lock` pins, trailing comments included.
+`tests/run rust` runs the `comment-check` on `PATH`, trailing comments included.
+CI installs the release `bin/lib/tools.lock` pins.
 From step 3 `tests/rust-tree-rules`, a step of `tests/run rust`, holds that every crate takes the workspace's lints, which forbid `unsafe` code (T677 Q9).
 
 The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).

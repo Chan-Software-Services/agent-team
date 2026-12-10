@@ -106,11 +106,11 @@
 # policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
 # which passes only when it fails naming refused-license and GPL-3.0-only; "the crate rules
 # hold", tests/crate-rules on the workspace's dependency graph; "the comment checker holds the Rust
-# tree", comment-check check, the release bin/lib/tools.lock pins (not the build of crates/), by
-# comment-check.toml and comment-check-baseline.json at the root, with --base <base> under
-# --changed, so a baseline raised since <base> fails; and "every crate takes the workspace's
-# lints", tests/rust-tree-rules. It first names each of cargo, cargo-nextest, cargo-deny and
-# comment-check missing from PATH, and team-doctor, and fails. It sets
+# tree", comment-check check with the comment-check on PATH (CI installs the release
+# bin/lib/tools.lock pins), by comment-check.toml and comment-check-baseline.json at the root, with
+# --base <base> under --changed, so a baseline raised since <base> fails; and "every crate takes
+# the workspace's lints", tests/rust-tree-rules. It first names each of cargo, cargo-nextest,
+# cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home is
 # found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
 # sccache when it is unset and sccache is on PATH. Alone, it takes no heavy-run lock: the whole
