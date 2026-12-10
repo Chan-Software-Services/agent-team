@@ -124,7 +124,7 @@ async fn listen(
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| signal_failed(&error))?;
     let mut hangup = signal(SignalKind::hangup()).map_err(|error| signal_failed(&error))?;
-    let doors = Doors::new()?;
+    let doors = Doors::new();
     log_tokens(&doors, platform.as_ref(), "at its start");
     let socket = socket_path(&platform.runtime_dir(), home)?;
     let listener = platform.listen(&socket)?.into_tokio()?;

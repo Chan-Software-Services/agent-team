@@ -505,6 +505,38 @@ fn serve_notifies_ready_and_stopping_and_a_second_start_keeps_the_ledger_whole()
 }
 
 #[test]
+fn a_caller_that_names_itself_teamd_is_refused_a_granting_word_and_the_ledger_is_unchanged() {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let word = json!({
+        "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "plan-approved", "by": "Daniel",
+        "ask": "plan", "plan": {"tasks/T1/plan.md": "ab12"}, "scope": ["src/"],
+        "message": {"door": "discord", "id": PLAN_WORD},
+    })
+    .to_string();
+    let checked = said(&home.one_shot(&["ledger", "check", "--writer", "teamd"], &word));
+    assert_eq!(
+        checked.0,
+        Some(0),
+        "the contract takes the line: {}",
+        checked.2
+    );
+    let refused = said(&home.one_shot(&["ledger", "append", "--writer", "teamd"], &word));
+    assert_eq!(
+        refused,
+        (
+            Some(1),
+            String::new(),
+            "teamd writes its own lines: no caller appends as teamd\n".to_owned()
+        )
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn a_second_service_for_the_same_home_exits_75_naming_the_first() {
     let home = Home::new();
     let mut first = home.serve(SAFETY_IDLE);

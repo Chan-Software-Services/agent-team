@@ -199,7 +199,7 @@ fn serve_teamd(
             intake: tokio::sync::Mutex::new(()),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
-            doors: Doors::new().expect("the doors"),
+            doors: Doors::new(),
             keep_alive: Duration::from_secs(15),
             rechecks: teamd::words::Rechecks::channel().0,
         });

@@ -4,7 +4,6 @@ use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -20,16 +19,16 @@ use team_platform::files::unavailable;
 use tokio::sync::{mpsc, oneshot};
 
 const TOKEN_BYTES: usize = 32;
+const JOB_ID_BYTES: usize = 16;
 const DIRECTORY_MODE: u32 = 0o700;
 const TOKEN_MODE: u32 = 0o600;
 
 pub type JobSender = mpsc::UnboundedSender<DoorJob>;
 
+#[derive(Default)]
 pub struct Doors {
     state: Mutex<State>,
     tokens: RwLock<Vec<(DoorKind, Vec<u8>)>>,
-    prefix: String,
-    count: AtomicU64,
 }
 
 #[derive(Default)]
@@ -54,19 +53,9 @@ pub struct Request {
 }
 
 impl Doors {
-    pub fn new() -> Result<Doors, Error> {
-        let mut bytes = [0_u8; 4];
-        getrandom::fill(&mut bytes).map_err(|error| {
-            Error::unavailable(Reason::RuntimeFailed(format!(
-                "no random bytes for the door jobs' ids: {error}"
-            )))
-        })?;
-        Ok(Doors {
-            state: Mutex::new(State::default()),
-            tokens: RwLock::new(Vec::new()),
-            prefix: hex(&bytes),
-            count: AtomicU64::new(0),
-        })
+    #[must_use]
+    pub fn new() -> Doors {
+        Doors::default()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -132,8 +121,7 @@ impl Doors {
     }
 
     pub async fn run(&self, request: Request) -> Result<DoorJobResult, Error> {
-        let number = self.count.fetch_add(1, Ordering::Relaxed) + 1;
-        let id = format!("job-{}-{number}", self.prefix);
+        let id = job_id()?;
         let now = SystemClock.now();
         let deadline = now.saturating_add(request.wait).unwrap_or(now);
         let job = Job {
@@ -166,7 +154,7 @@ impl Doors {
 
     pub fn answer(
         &self,
-        door: Option<DoorKind>,
+        door: DoorKind,
         id: &str,
         result: DoorJobResult,
     ) -> Result<DoorResultAnswer, Error> {
@@ -240,6 +228,16 @@ fn same(known: &[u8], given: &[u8]) -> bool {
         .zip(given)
         .fold(0_u8, |differ, (left, right)| differ | (left ^ right))
         == 0
+}
+
+fn job_id() -> Result<String, Error> {
+    let mut bytes = [0_u8; JOB_ID_BYTES];
+    getrandom::fill(&mut bytes).map_err(|error| {
+        Error::unavailable(Reason::RuntimeFailed(format!(
+            "no random bytes for a door job's id: {error}"
+        )))
+    })?;
+    Ok(format!("job-{}", hex(&bytes)))
 }
 
 fn hex(bytes: &[u8]) -> String {

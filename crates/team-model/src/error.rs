@@ -357,6 +357,7 @@ pub enum Reason {
     },
     NoSuchDoorJob(String),
     TokenNamesNoDoor,
+    WriterIsTeamd,
     EventsPastTheLedger {
         after: u64,
         lines: u64,
@@ -552,6 +553,7 @@ impl Reason {
             Reason::DoorDidNotAnswer { .. } => "door_did_not_answer",
             Reason::NoSuchDoorJob(_) => "no_such_door_job",
             Reason::TokenNamesNoDoor => "token_names_no_door",
+            Reason::WriterIsTeamd => "writer_is_teamd",
             Reason::PostRefused(_) => "post_refused",
             Reason::ConversationRefused(_) => "conversation_refused",
             Reason::AskRefused(_) => "ask_refused",
@@ -1167,6 +1169,9 @@ impl fmt::Display for Reason {
                 "no door job {id} waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since"
             ),
             Reason::TokenNamesNoDoor => formatter.write_str("the token names no door"),
+            Reason::WriterIsTeamd => {
+                formatter.write_str("teamd writes its own lines: no caller appends as teamd")
+            }
             Reason::EventsPastTheLedger { after, lines } => write!(
                 formatter,
                 "the ledger has {lines} lines, so there is no line {after} to stream after"
@@ -2103,10 +2108,14 @@ mod tests {
                 "door-discord took the post to T1's conversation but did not answer within 30 seconds, so it may or may not be done",
             ),
             (
-                Reason::NoSuchDoorJob("job-0a1b2c3d-7".to_owned()),
-                "no door job job-0a1b2c3d-7 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
+                Reason::NoSuchDoorJob("job-0a1b2c3d4e5f60718293a4b5c6d7e8f9".to_owned()),
+                "no door job job-0a1b2c3d4e5f60718293a4b5c6d7e8f9 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
             ),
             (Reason::TokenNamesNoDoor, "the token names no door"),
+            (
+                Reason::WriterIsTeamd,
+                "teamd writes its own lines: no caller appends as teamd",
+            ),
             (
                 Reason::EventsPastTheLedger { after: 9, lines: 4 },
                 "the ledger has 4 lines, so there is no line 9 to stream after",

@@ -42,8 +42,13 @@ fn the_engine_holds_every_verb() {
 }
 
 #[test]
-fn daniel_at_the_command_line_holds_every_verb() {
-    assert_eq!(verbs(&Principal::DanielAtCommandLine), Verb::ALL);
+fn daniel_at_the_command_line_holds_every_verb_but_door_result() {
+    let but_door_result: Vec<Verb> = Verb::ALL
+        .iter()
+        .copied()
+        .filter(|verb| *verb != Verb::DoorResult)
+        .collect();
+    assert_eq!(verbs(&Principal::DanielAtCommandLine), but_door_result);
 }
 
 #[test]

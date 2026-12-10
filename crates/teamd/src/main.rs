@@ -83,7 +83,7 @@ enum Group {
 enum LedgerCommand {
     #[command(
         about = "Append the event on stdin, printing <push> <inbox> <task> <kind>, its lifecycle warnings on stderr",
-        after_long_help = "Reads one JSON event on stdin.\nAsks the running teamd serve of the team home to write it as one line of its ledger.\nRefuses an event the ledger's contract refuses, a writer it does not name, a ledger whose lock is held past --wait, and a service that does not answer within --wait, or 30 seconds with none."
+        after_long_help = "Reads one JSON event on stdin.\nAsks the running teamd serve of the team home to write it as one line of its ledger.\nRefuses an event the ledger's contract refuses, a writer it does not name, the writer teamd, whose lines teamd alone writes, a ledger whose lock is held past --wait, and a service that does not answer within --wait, or 30 seconds with none."
     )]
     Append {
         #[arg(long, value_name = "SCRIPT", help = "The script appending it")]
