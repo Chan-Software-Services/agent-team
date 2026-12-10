@@ -505,13 +505,66 @@ fn door_notice(wanted: &team_core::items::notices::Wanted) -> Value {
     })
 }
 
+fn opened_t5() -> Value {
+    json!({"ts": "2026-12-09T09:00:00Z", "task": "T5", "event": "opened", "path": "small",
+        "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev",
+        "base_sha": "s", "worktree": "w"})
+}
+
+#[test]
+fn only_a_post_claimed_after_the_interruption_was_recorded_ends_its_door_notice() {
+    use team_core::effects::Claim;
+    use team_model::effect::EffectKey;
+    let at = "2026-12-09T10:00:00Z";
+    let first = ("coordinator", "ask-0a1b");
+    let second = ("coordinator", "ask-3e4f");
+    let claim = Claim {
+        task: "T5".to_owned(),
+        key: EffectKey {
+            effect: "door-post".to_owned(),
+            target: first.0.to_owned(),
+            key: first.1.to_owned(),
+        },
+    };
+    let claimed = |post| door_post(at, post, None);
+    let done = |post| door_post(at, post, Some("done"));
+    let failed = |post| door_post(at, post, Some("failed"));
+    let wanted = |posts: &[Value]| {
+        let mut lines = vec![opened_t5()];
+        lines.extend_from_slice(posts);
+        let replay = replayed(&lines);
+        teamd::notices::door_wanted(
+            &replay.notices,
+            &replay.effects,
+            &replay.over(),
+            std::slice::from_ref(&claim),
+        )
+        .len()
+    };
+    let overtaken = [claimed(first), claimed(second), done(second), failed(first)];
+    assert_eq!(wanted(&overtaken), 1, "the second went out before the stop");
+    let settled_after = [claimed(first), claimed(second), failed(first), done(second)];
+    assert_eq!(
+        wanted(&settled_after),
+        1,
+        "the second was claimed before the stop"
+    );
+    let claimed_after = [claimed(first), failed(first), claimed(second), done(second)];
+    assert_eq!(wanted(&claimed_after), 0, "the second made the first again");
+    let unsent = [
+        claimed(first),
+        failed(first),
+        claimed(second),
+        failed(second),
+    ];
+    assert_eq!(wanted(&unsent), 1, "the second never went out");
+}
+
 #[test]
 fn an_interrupted_door_post_wants_a_door_notice_until_a_later_one_of_its_kind_goes_out_there() {
     use team_core::effects::Claim;
     use team_model::effect::EffectKey;
-    let opened = json!({"ts": "2026-12-09T09:00:00Z", "task": "T5", "event": "opened", "path": "small",
-        "project": "p", "type": "feature", "title": "t", "branch": "b", "base": "dev",
-        "base_sha": "s", "worktree": "w"});
+    let opened = opened_t5();
     for (interrupted, others, again) in [
         (
             ("coordinator", "inbox-0a1b"),
@@ -578,7 +631,7 @@ fn an_interrupted_door_post_wants_a_door_notice_until_a_later_one_of_its_kind_go
         assert_eq!(
             wanted[0].text,
             format!(
-                "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later post of its kind goes out there, or once its task closes.",
+                "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later one of its kind goes out there, claimed after the interruption was recorded, or once its task closes.",
                 interrupted.0, interrupted.1
             )
         );

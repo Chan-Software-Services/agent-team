@@ -618,7 +618,7 @@ fn door_text(Claim { task, key }: &Claim) -> String {
         ", or once its task closes"
     };
     format!(
-        "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later post of its kind goes out there{ends}.",
+        "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later one of its kind goes out there, claimed after the interruption was recorded{ends}.",
         key.target, key.key
     )
 }
@@ -634,7 +634,7 @@ pub fn door_wanted(
     let still = |Claim { task, key }: &Claim| {
         effects.state(key) == Some(EffectState::Failed)
             && !over.contains(task)
-            && !effects.done_since(key, |later| made_again(key, later))
+            && !effects.done_since_settled(key, |later| made_again(key, later))
     };
     for notice in standing.standing() {
         if notice.source != DOOR_SOURCE {
