@@ -572,18 +572,6 @@ impl Table {
         state
     }
 
-    #[must_use]
-    pub fn transition_problems<'event>(
-        &self,
-        events: impl IntoIterator<Item = &'event Value>,
-        event: &Value,
-    ) -> Vec<String> {
-        self.problems(
-            &self.fold(events),
-            &RepoMoves::embedded().canonical_event(event),
-        )
-    }
-
     pub fn step(&self, state: &mut LifecycleState, event: &Value) {
         if team_line(event) {
             return;

@@ -208,11 +208,22 @@ impl Home {
             serde_json::from_str(event).expect("an event");
         object.insert("v".to_owned(), Value::from(CURRENT_VERSION));
         object.insert("prev".to_owned(), Value::from(chain::prev(text.as_bytes())));
+        self.write_line_outside(&Value::Object(object).to_string());
+    }
+
+    fn write_line_outside(&self, line: &str) {
         let mut file = fs::OpenOptions::new()
+            .create(true)
             .append(true)
             .open(self.ledger())
             .expect("the ledger opens");
-        writeln!(file, "{}", Value::Object(object)).expect("the outside line is written");
+        writeln!(file, "{line}").expect("the outside line is written");
+    }
+
+    fn rewrite_outside(&self, from: &str, to: &str) {
+        let text = self.text();
+        assert_eq!(text.matches(from).count(), 1, "{text}");
+        fs::write(self.ledger(), text.replace(from, to)).expect("the rewritten ledger");
     }
 
     fn log(&self) -> String {
@@ -328,7 +339,7 @@ fn distinct_bad_lines(report: &Value) -> u64 {
 }
 
 #[test]
-fn replay_check_prints_total_versions_and_bad_and_leaves_the_ledger_as_it_was() {
+fn replay_check_prints_the_report_and_leaves_the_ledger_as_it_was() {
     let home = Home::new();
     fs::write(home.ledger(), FIXTURE).expect("the ledger");
     let report = replay_check(&home, &home.ledger());
@@ -338,7 +349,7 @@ fn replay_check_prints_total_versions_and_bad_and_leaves_the_ledger_as_it_was() 
             .expect("an object")
             .keys()
             .collect::<Vec<_>>(),
-        ["total", "versions", "bad"]
+        ["total", "versions", "bad", "breaks", "unreadable"]
     );
     assert_eq!(report["total"], json!(FIXTURE.lines().count()));
     let lifecycle = report["bad"]
@@ -388,6 +399,8 @@ fn hello_status_and_append_answer_as_the_spec_says_and_a_term_exits_0() {
             total: FIXTURE.lines().count() as u64,
             bad: distinct_bad_lines(&report),
             versions: serde_json::from_value(report["versions"].clone()).expect("versions"),
+            breaks: report["breaks"].as_array().expect("breaks").len() as u64,
+            unreadable: report["unreadable"].as_array().expect("unreadable").len() as u64,
         }
     );
     assert_eq!(status.effects.standing, 0);
@@ -547,6 +560,92 @@ fn an_outside_append_between_two_service_appends_is_replayed_first() {
         log.contains("the ledger changed outside teamd: replayed 2 lines"),
         "{log}"
     );
+}
+
+#[test]
+fn a_rewritten_line_and_one_that_is_not_json_are_counted_and_logged_and_hold_no_append() {
+    let home = Home::new();
+    for event in [RAN, QUEUED, RAN] {
+        home.append_outside(event);
+    }
+    home.rewrite_outside(r#""head":"abc""#, r#""head":"abd""#);
+    home.write_line_outside("not json");
+    home.append_outside(RAN);
+    let report = replay_check(&home, &home.ledger());
+    assert_eq!(
+        report["unreadable"],
+        json!([{"line": 4, "problem": "not JSON"}])
+    );
+    let broken: Vec<&Value> = report["breaks"]
+        .as_array()
+        .expect("breaks")
+        .iter()
+        .map(|found| &found["line"])
+        .collect();
+    assert_eq!(broken, [&json!(3), &json!(4)], "{report}");
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+
+    let (code, status) =
+        home.raw("GET /v1/status HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\n\r\n");
+    assert_eq!(code, 200, "{status}");
+    assert_eq!(status["replay"]["breaks"], json!(2), "{status}");
+    assert_eq!(status["replay"]["unreadable"], json!(1), "{status}");
+    client.append(&append(RAN, None)).expect("the append");
+    assert_eq!(home.text().lines().count(), 6);
+
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let log = home.log();
+    assert!(log.contains("2 break the chain, 1 are unreadable"), "{log}");
+    for named in [
+        "line 3 breaks the chain: prev is ",
+        "line 4 breaks the chain: carries no v after the chain began at line 1",
+        "line 4 is unreadable: not JSON",
+    ] {
+        assert_warned_once(&log, named);
+    }
+}
+
+fn assert_warned_once(log: &str, named: &str) {
+    let lines: Vec<&str> = log.lines().filter(|line| line.contains(named)).collect();
+    assert_eq!(lines.len(), 1, "{named}: {log}");
+    assert!(lines[0].contains(" WARN "), "{}", lines[0]);
+}
+
+#[test]
+fn a_replay_after_an_outside_change_logs_only_the_breaks_and_unreadable_lines_new_to_it() {
+    let home = Home::new();
+    for event in [RAN, QUEUED, RAN] {
+        home.append_outside(event);
+    }
+    home.rewrite_outside(r#""head":"abc""#, r#""head":"abd""#);
+    let mut service = home.serve(SAFETY_IDLE);
+    let client = home.connect(&mut service);
+
+    home.write_line_outside("not json");
+    client
+        .append(&append(RAN, None))
+        .expect("the append after the first change");
+    home.append_outside(QUEUED);
+    client
+        .append(&append(RAN, None))
+        .expect("the append after the second change");
+
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    let log = home.log();
+    assert_eq!(
+        log.matches("the ledger changed outside teamd").count(),
+        2,
+        "{log}"
+    );
+    for named in [
+        "line 3 breaks the chain: ",
+        "line 4 breaks the chain: ",
+        "line 4 is unreadable: not JSON",
+    ] {
+        assert_warned_once(&log, named);
+    }
+    assert_eq!(log.matches(" breaks the chain: ").count(), 2, "{log}");
 }
 
 #[test]
@@ -1362,6 +1461,23 @@ fn launch(task: &str, ticket: &str, session: &str, worktree: &Path) -> String {
     .to_string()
 }
 
+fn opened(worktree: &Path) -> String {
+    json!({
+        "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
+        "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
+        "base_sha": "0123456", "worktree": worktree.to_string_lossy(),
+    })
+    .to_string()
+}
+
+fn opened_and_launched(worktree: &Path) -> String {
+    format!(
+        "{}\n{}\n",
+        opened(worktree),
+        launch("T1", "01", "aaaa1111", worktree)
+    )
+}
+
 fn listed(pid: u32) -> Value {
     json!([
         {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": pid},
@@ -1455,11 +1571,7 @@ fn last_line(home: &Home) -> Value {
 fn a_report_from_a_process_in_its_launchs_tree_is_recorded_in_the_ledger_alone_and_shown() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let mut service = serve_with(&home, &bin);
     let client = home.connect(&mut service);
@@ -1539,11 +1651,7 @@ fn a_report_from_a_process_in_its_launchs_tree_is_recorded_in_the_ledger_alone_a
 fn a_report_whose_id_is_not_the_shape_team_mcp_makes_is_refused_and_kept_nowhere() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let before = home.text();
     let mut service = serve_with(&home, &bin);
@@ -1568,11 +1676,7 @@ fn a_report_whose_id_is_not_the_shape_team_mcp_makes_is_refused_and_kept_nowhere
 fn a_report_whose_lines_a_killed_service_appended_is_answered_from_them_with_nothing_appended() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     home.append_outside(
         &json!({
             "ts": "2026-12-02T21:33:01Z",
@@ -1650,11 +1754,7 @@ fn report_lines(home: &Home) -> Vec<Value> {
 fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_when_sent_again() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let mut service = serve_with(&home, &bin);
     let client = home.connect(&mut service);
@@ -1691,11 +1791,7 @@ fn a_report_whose_sender_closed_while_its_append_waited_on_the_lock_is_dropped_a
  {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let mut service = serve_with(&home, &bin);
     let _ready = home.connect(&mut service);
@@ -1746,7 +1842,8 @@ fn an_id_the_ledger_holds_for_another_launch_or_another_kind_is_refused_as_taken
     fs::write(
         home.ledger(),
         format!(
-            "{}\n{}\n",
+            "{}\n{}\n{}\n",
+            opened(&mine),
             launch("T1", "01", "aaaa1111", &mine),
             launch("T1", "02", "bbbb2222", &theirs)
         ),
@@ -1857,16 +1954,7 @@ fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_rec
         ),
     )
     .expect("the registry");
-    let opened = json!({
-        "ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "opened", "project": "proj",
-        "path": "feature", "type": "feat", "title": "X", "branch": "feat/T1-x", "base": "dev",
-        "base_sha": "0123456", "worktree": worktree.to_string_lossy(),
-    });
-    fs::write(
-        home.ledger(),
-        format!("{opened}\n{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let down = stub_gh(&home, &bin);
     link_jq(&bin);
@@ -1924,14 +2012,49 @@ fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_rec
 }
 
 #[test]
+fn a_report_on_a_task_that_has_closed_is_refused_naming_it_and_appends_nothing() {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(home.ledger(), format!("{}\n", opened(&worktree))).expect("the ledger");
+    home.append_outside(
+        &json!({
+            "ts": "2026-12-02T21:00:00Z", "task": "T1", "event": "closed",
+            "archive": [], "returned": [], "kept": [],
+        })
+        .to_string(),
+    );
+    home.append_outside(&launch("T1", "01", "aaaa1111", &worktree));
+    let before = home.text();
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+
+    let answered = home
+        .connect(&mut service)
+        .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
+        .expect("the verdict");
+    assert_eq!(
+        serde_json::to_value(&answered).expect("the verdict"),
+        json!({
+            "id": REPORT_ID,
+            "outcome": "refused",
+            "events": [],
+            "pending": [],
+            "problems": ["refusing a ledger event: lifecycle: T1 is closed, and a closed task takes no failed"],
+            "next": format!("team-next T1 --report {REPORT_ID}"),
+        })
+    );
+    assert_eq!(home.text(), before);
+    assert_no_report_file(&home, &[&worktree]);
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
 fn a_report_from_a_process_outside_every_launchs_tree_is_refused_and_kept_nowhere() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let mut stranger = Command::new("sleep")
         .arg("60")
         .spawn()
@@ -1968,7 +2091,8 @@ fn a_report_claiming_another_launch_is_refused_and_logs_nothing() {
     fs::write(
         home.ledger(),
         format!(
-            "{}\n{}\n",
+            "{}\n{}\n{}\n",
+            opened(&mine),
             launch("T1", "01", "aaaa1111", &mine),
             launch("T1", "02", "bbbb2222", &theirs)
         ),
@@ -2008,11 +2132,7 @@ fn a_report_claiming_another_launch_is_refused_and_logs_nothing() {
 fn a_report_recorded_before_a_restart_with_no_coordinator_is_shown_and_noticed_after_it() {
     let home = Home::new();
     let worktree = home.root.join("work/T1-01");
-    fs::write(
-        home.ledger(),
-        format!("{}\n", launch("T1", "01", "aaaa1111", &worktree)),
-    )
-    .expect("the ledger");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let builder = json!([
         {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": std::process::id()},
     ]);

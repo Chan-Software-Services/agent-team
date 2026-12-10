@@ -480,7 +480,11 @@ fn replayed(lines: &[Value]) -> Vec<Notice> {
     }
     let replay = replay::replay(bytes.as_bytes()).expect("the ledger replays");
     assert!(replay.report.bad.is_empty(), "{:?}", replay.report.bad);
-    assert!(replay.unreadable.is_empty(), "{:?}", replay.unreadable);
+    assert!(
+        replay.report.unreadable.is_empty(),
+        "{:?}",
+        replay.report.unreadable
+    );
     replay.notices.standing().to_vec()
 }
 

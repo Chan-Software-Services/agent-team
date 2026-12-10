@@ -351,7 +351,8 @@ impl Contract {
             }
         }
         for (name, want) in kind.field_types() {
-            if let Some(value) = field(line, name).filter(|value| present(Some(value)))
+            let required = kind.required.iter().any(|(held, _)| *held == name);
+            if let Some(value) = field(line, name).filter(|value| !required || present(Some(value)))
                 && let Some(problem) = type_problems(name, want, value, legacy)
             {
                 problems.push(problem);
@@ -418,7 +419,7 @@ impl Contract {
             return basic;
         }
         match field(line, "ts").and_then(Value::as_str) {
-            Some(ts) if ts >= self.strict_from => self.kind_problems(line, true),
+            Some(ts) if ts >= self.strict_from => self.kind_problems(line, line.get("v").is_none()),
             Some(_) | None => Vec::new(),
         }
     }
@@ -443,7 +444,7 @@ pub fn line_problems(line: &Value) -> Vec<String> {
     let team_kind = event.is_some_and(|event| TEAM_KINDS.contains(&event));
     let either_kind = event.is_some_and(|event| TEAM_OR_TASK_KINDS.contains(&event));
     if let Some(task) = object.get("task") {
-        let text = task.as_str().map(jq_line_end);
+        let text = task.as_str();
         if text == Some(TEAM_TASK) {
             if !team_kind && !either_kind {
                 problems.push(format!(
@@ -518,9 +519,8 @@ pub fn type_problems(name: &str, want: FieldType, value: &Value, legacy: bool) -
         FieldType::Digits => {
             let words = "must be a whole number written in digits, got";
             match value {
-                Value::String(text) => {
-                    (!digits(text)).then(|| format!("{name} {words} a string that is not one"))
-                }
+                Value::String(text) => (!crate::ids::digits(text))
+                    .then(|| format!("{name} {words} a string that is not one")),
                 Value::Null
                 | Value::Bool(_)
                 | Value::Number(_)
@@ -577,17 +577,14 @@ impl JqType {
 
 #[must_use]
 pub fn whole_number(value: &Value) -> bool {
-    value
-        .as_number()
-        .and_then(serde_json::Number::as_f64)
-        .is_some_and(|number| number >= 0.0 && number == number.floor())
+    value.as_u64().is_some()
 }
 
 #[must_use]
 pub fn whole_number_string(value: &Value) -> bool {
-    value.as_str().map(jq_line_end).is_some_and(|text| {
-        (1..=15).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
-    })
+    value
+        .as_str()
+        .is_some_and(|text| text.len() <= 15 && crate::ids::digits(text))
 }
 
 fn field<'line>(line: &'line Value, name: &str) -> Option<&'line Value> {
@@ -615,17 +612,9 @@ fn jq_text(value: &Value) -> String {
     }
 }
 
-fn jq_line_end(text: &str) -> &str {
-    text.strip_suffix('\n').unwrap_or(text)
-}
-
-fn digits(text: &str) -> bool {
-    crate::ids::digits(jq_line_end(text))
-}
-
 fn utc_time(text: &str) -> bool {
     const SHAPE: &[u8] = b"0000-00-00T00:00:00Z";
-    let text = jq_line_end(text).as_bytes();
+    let text = text.as_bytes();
     text.len() == SHAPE.len()
         && text.iter().zip(SHAPE).all(|(byte, shape)| {
             if *shape == b'0' {
@@ -637,7 +626,6 @@ fn utc_time(text: &str) -> bool {
 }
 
 fn task_id(text: &str) -> bool {
-    let text = jq_line_end(text);
     text.strip_prefix('T').is_some_and(|number| {
         number.starts_with(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
             && number.bytes().all(|byte| byte.is_ascii_digit())

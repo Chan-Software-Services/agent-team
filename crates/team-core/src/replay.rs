@@ -20,7 +20,7 @@ use crate::items::Items;
 use crate::items::inbox::Inbox;
 use crate::items::notices::Notices;
 use crate::items::owes::Owes;
-use crate::ledger::{Appended, not_newer, read_ledger, torn};
+use crate::ledger::{Appended, not_newer, read_ledger, reader_problem, torn};
 use crate::reports::recorded::{self, Recorded};
 use crate::words::Words;
 
@@ -46,11 +46,19 @@ pub struct BadEvent {
     pub problems: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Unreadable {
+    pub line: u64,
+    pub problem: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     pub total: u64,
     pub versions: BTreeMap<String, u64>,
     pub bad: Vec<BadEvent>,
+    pub breaks: Vec<Break>,
+    pub unreadable: Vec<Unreadable>,
 }
 
 impl Report {
@@ -66,8 +74,6 @@ impl Report {
 pub struct Replay {
     pub report: Report,
     pub prev: String,
-    pub breaks: Vec<Break>,
-    pub unreadable: Vec<(u64, String)>,
     pub effects: Effects,
     pub effect_tasks: HashMap<EffectKey, String>,
     pub plans: HashMap<String, Plan>,
@@ -100,10 +106,10 @@ impl Replay {
                 total: 0,
                 versions: BTreeMap::new(),
                 bad: Vec::new(),
+                breaks: Vec::new(),
+                unreadable: Vec::new(),
             },
             prev: chain::prev(b""),
-            breaks: Vec::new(),
-            unreadable: Vec::new(),
             effects: Effects::new(),
             effect_tasks: HashMap::new(),
             plans: HashMap::new(),
@@ -133,9 +139,13 @@ impl Replay {
                 not_newer(usize::try_from(number).unwrap_or(usize::MAX), &value)?;
                 self.fold(number, &value);
             }
-            Err(_) => self.unreadable.push((number, NOT_JSON.to_owned())),
+            Err(_) => self.note_unreadable(number, NOT_JSON.to_owned()),
         }
         Ok(())
+    }
+
+    fn note_unreadable(&mut self, line: u64, problem: String) {
+        self.report.unreadable.push(Unreadable { line, problem });
     }
 
     fn fold(&mut self, number: u64, value: &Value) {
@@ -144,7 +154,7 @@ impl Replay {
         {
             *self.report.versions.entry(version.to_string()).or_default() += 1;
         }
-        let value = &wire_upcast(value);
+        let value = &RepoMoves::embedded().canonical_event(&wire_upcast(value));
         let task = text(value, "task");
         let kind = text(value, "event");
         if !kind.is_empty() {
@@ -166,11 +176,13 @@ impl Replay {
                 problems,
             });
         };
-        if let (Some(Value::String(_)), Some(Value::String(_))) =
-            (value.get("task"), value.get("event"))
-        {
+        if value.get("task").is_some_and(Value::is_string) {
             let state = self.lifecycles.entry(task.to_owned()).or_default();
-            let problems = TABLE.problems(state, value);
+            let problems = if value.get("event").is_some_and(Value::is_string) {
+                TABLE.problems(state, value)
+            } else {
+                Vec::new()
+            };
             TABLE.step(state, value);
             if !problems.is_empty() {
                 refusal(Machine::Lifecycle, problems);
@@ -179,10 +191,7 @@ impl Replay {
         if PlanEvent::from_name(kind).is_some() && !task.is_empty() {
             let plan = self.plans.entry(task.to_owned()).or_default();
             let from = plan.state;
-            if plan
-                .step(&RepoMoves::embedded().canonical_event(value))
-                .is_none()
-            {
+            if plan.step(value).is_none() {
                 refusal(
                     Machine::Plan,
                     vec![format!("{kind} has no row from plan state {}", from.name())],
@@ -209,7 +218,7 @@ impl Replay {
                     refusal(Machine::Word, vec![error.to_string()]);
                 }
             }
-            Err(error) => self.unreadable.push((number, error.to_string())),
+            Err(error) => self.note_unreadable(number, reader_problem(&error)),
         }
     }
 }
@@ -235,7 +244,7 @@ pub fn replay(ledger: &[u8]) -> Result<Replay, Error> {
     for line in chain::lines(ledger) {
         replayed.fold_line(line)?;
     }
-    replayed.breaks = chain::verify(ledger);
+    replayed.report.breaks = chain::verify(ledger);
     replayed.prev = chain::prev(ledger);
     Ok(replayed)
 }
