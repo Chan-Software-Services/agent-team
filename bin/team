@@ -27,9 +27,10 @@
 # itself, for every command; the launcher reads the line only to let a help request through with
 # no team home named.
 # team guard is a hook's (the settings' PreToolUse lease fence): it runs with no team home named,
-# which the guard judges itself, with TEAM_LIB exported for bin/lib/fence_rules.py, and a missing
-# or stale team is refused at once, never built (team_cli_path 5), since a hook never waits on a
-# build.
+# which the guard judges itself, with TEAM_LIB exported for bin/lib/fence_rules.py. A missing or
+# stale team is never built (team_cli_path 5), since a hook never runs a build: while another
+# process holds the build lock (a build, or a follow moving the code checkout) it waits at most 5
+# seconds for it, and a team still missing or stale is refused.
 # team hook is a hook's too (the workers' PreToolUse reminder) that only informs and never blocks:
 # it runs with no team home named and is never built (team_cli_path 5), as team guard is, but a
 # missing or stale team, or any failure of the launcher's or of team's, exits 0 with nothing on

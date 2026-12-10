@@ -19,7 +19,9 @@
 # ledger, but for the hash chain teamd adds, is skipped. Then it removes the taken file. A taken
 # file a killed run left is processed first, the oldest first, so a rerun appends nothing twice; one
 # run at a time per task, on a lock of the spool's directory waited on 20 s at most, and the
-# ledger's lock 20 s at most, within the hook's 30.
+# ledger's lock 20 s at most, within the hook's 30. A teamd that is being built is waited for
+# until 20 s from the run's start, for all its lines together; a line that finds it still stale
+# then is refused.
 # A line that fails a check, or that ledger_append refuses, is not appended: it prints
 # "ledger-relay: refused a relayed event: <why>" on stderr for each and keeps the line in
 # ledger-relay.refused.jsonl beside the spool.
@@ -28,7 +30,8 @@
 # task, it does nothing and exits 0, so builders, ops and the coordinator never relay a spool and
 # are never told of a line they did not spool, which waits for a session of the three roles of its
 # task; 2 on any argument but --help or -h.
-# Test seam: TEAM_SYSTEM_ROOT stands for / in /tmp.
+# Test seams: TEAM_SYSTEM_ROOT stands for / in /tmp; TEAM_RELAY_BUILD_WAIT for the 20 s of the
+# wait on a build.
 set -euo pipefail
 # It runs after every Bash call of every worker, so the usual case, nothing spooled, ends before
 # the library loads.

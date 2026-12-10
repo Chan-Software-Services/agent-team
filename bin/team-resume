@@ -45,7 +45,11 @@
 #   5. team home    The team home's branch fast-forwarded to origin's (fetch, then merge
 #                   --ff-only); a branch that has diverged, or local changes in the way, refuses.
 #   6. code         The code checkout (the directory above this script's bin/) the same way, so
-#                   the later steps run origin's code.
+#                   the later steps run origin's code, under the code checkout's lock, which a
+#                   running team-merge holds: one held past 300 seconds refuses, as does one that
+#                   cannot be opened. A move that changes a build source builds the binaries and
+#                   ensures teamd's service
+#                   (follow_code, whose lines bin/lib/code-follow.sh's header gives).
 #   7. config       team-config apply: the team's Claude config and each project's auto memory.
 #   8. lease        team lease take; with --steal, team lease take --steal on a lease another
 #                   machine holds, which asks for the holder's name typed on this terminal.
@@ -114,6 +118,8 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 why=$(assistant_refusal "runs no team-resume") && die "$why"
+# shellcheck source=bin/lib/code-follow.sh
+source "$TEAM_LIB/code-follow.sh"
 
 # Seconds: the most one call to an origin may take, and --wait's interval.
 NET_TIMEOUT=60
@@ -289,8 +295,25 @@ main() {
   # 5. The team home, up to date with origin's.
   level "team home" "$TEAM_HOME" it "run team-resume again"
 
-  # 6. The code checkout, up to date with origin's.
-  level code "$code" "$code" "run team-resume again"
+  # 6. The code checkout, up to date with origin's, its binaries with it.
+  rc=0
+  code_follow_lock "$CODE_FOLLOW_WAIT" || rc=$?
+  ((rc != 2)) || die "code: cannot open the lock $CODE_FOLLOW_LOCK; fix it, then run team-resume again"
+  ((rc == 0)) ||
+    die "code: another run held $CODE_FOLLOW_LOCK past a wait of $CODE_FOLLOW_WAIT seconds; run team-resume again once it ends"
+  # A refused or offline follow ends its subshell, whose exit is read here so the lock is let go
+  # first.
+  set +e
+  (
+    set -e
+    # A process the build leaves behind holds no resume lock.
+    exec {lock_fd}>&-
+    follow_code moved level code "$code" "$code" "run team-resume again"
+  )
+  rc=$?
+  set -e
+  code_follow_unlock
+  ((rc == 0)) || exit "$rc"
 
   # 7. The team's Claude config.
   rc=0
