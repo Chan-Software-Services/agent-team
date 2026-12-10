@@ -1,3 +1,5 @@
+use std::os::unix::fs::symlink;
+
 use comment_check::{Unresolved, resolve};
 
 use crate::support::{Repository, broken, passed};
@@ -70,6 +72,41 @@ fn an_entry_with_a_leading_slash_or_a_parent_segment_is_outside_the_repository()
         let line = format!("docs/adr/0003-another.md: describes {entry}, outside the repository");
         assert_eq!(repository.run(&["check"]), broken(&[&line]), "{entry:?}");
     }
+}
+
+#[test]
+fn an_entry_that_a_symbolic_link_takes_out_of_the_repository_is_outside_it() {
+    let elsewhere = tempfile::tempdir().expect("tempdir");
+    std::fs::write(elsewhere.path().join("store.rs"), "struct Store;\n").expect("write a file");
+
+    for entry in [
+        "src/linked/",
+        "src/linked/store.rs",
+        "src/linked/store.rs#Store",
+        "src/linked.rs",
+    ] {
+        let repository = repository_with_adr(&format!("describes: [{entry}]"));
+        symlink(elsewhere.path(), repository.path("src/linked")).expect("link a directory");
+        symlink(
+            elsewhere.path().join("store.rs"),
+            repository.path("src/linked.rs"),
+        )
+        .expect("link a file");
+
+        let line = format!("docs/adr/0003-another.md: describes {entry}, outside the repository");
+        assert_eq!(repository.run(&["check"]), broken(&[&line]), "{entry:?}");
+    }
+}
+
+#[test]
+fn an_entry_through_a_symbolic_link_that_stays_in_the_repository_resolves() {
+    let repository = repository_with_adr(
+        "describes: [src/linked/, src/linked/server.py#Server, src/linked.rs#Store]",
+    );
+    symlink("app", repository.path("src/linked")).expect("link a directory");
+    symlink("store.rs", repository.path("src/linked.rs")).expect("link a file");
+
+    assert_eq!(repository.run(&["check"]), passed());
 }
 
 #[test]

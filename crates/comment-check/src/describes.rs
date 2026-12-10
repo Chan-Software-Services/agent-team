@@ -46,6 +46,9 @@ pub fn resolve(root: &Path, entry: &str) -> Result<(), Unresolved> {
     if !exists {
         return Err(Unresolved::Missing);
     }
+    if !really_within(root, &named) {
+        return Err(Unresolved::Outside);
+    }
     let Some(symbol) = symbol else {
         return Ok(());
     };
@@ -59,6 +62,13 @@ pub fn resolve(root: &Path, entry: &str) -> Result<(), Unresolved> {
             file: path.to_owned(),
             why,
         }),
+    }
+}
+
+fn really_within(root: &Path, named: &Path) -> bool {
+    match (root.canonicalize(), named.canonicalize()) {
+        (Ok(root), Ok(named)) => named.starts_with(root),
+        _ => false,
     }
 }
 
