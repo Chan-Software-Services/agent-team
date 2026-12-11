@@ -352,7 +352,7 @@ fn as_before_rounds(generated: &mut Value, origin: &Value) {
     let about = &mut generated["kinds"]["stowed"]["about"];
     assert!(
         about.as_str().is_some_and(
-            |text| text.contains("and the builder handed a round since its launch ended")
+            |text| text.contains("and the builder a round brought back after its launch ended")
         ),
         "{about}"
     );

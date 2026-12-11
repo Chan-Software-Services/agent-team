@@ -928,7 +928,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | The engine launches a builder of one ticket at most three times, then opens an attention item for the coordinator's recovery judgment (T767 Q5) | New |
 | 5c | A session has a team id, minted by its launch, with its mapping to the harness's own reference (T767 Q26) | New |
 | 5c | The launch's rendered config and the search reminder hook are operations of the Harness port, in its trait, its fake and its suite, before a second adapter is built (T767 Q27) | New |
-| 5c | A stow counts as unfinished a builder that holds a fix round sent by message, until its next `pr`, `done` or `review-ready`, so a handoff's stowed roles and the resume relaunch it | Kept: T807, in both folds |
+| 5c | A stow counts as unfinished a builder that holds a round sent by message for a review's findings or a merge of the base, until its next `pr`, `done` or `review-ready`, so a handoff's stowed roles and the resume relaunch it | Kept: T807, in both folds; a round for failed CI checks is not counted |
 | 5c | A reviewer's notes are typed parts of its report, so no note is read back from free Markdown | New: T725's review notes |
 | 5c | A builder is told its context use and the mark at which it is replaced, as a trial whose arms, measures and end 5c's plan sets; the review rounds and the guards stay as they are | New: a small trial, after parity |
 | 5c | `teamd` takes a caller's session from its process's cgroup, and a caller it cannot place has no verbs; Daniel's own shell, the coordinator, the assistant and the team's services and timers are placed by name first | New: T779 |

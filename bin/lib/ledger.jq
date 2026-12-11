@@ -462,9 +462,9 @@ def ends_launch($launch):
 #           again from a round handed to it with no launch, findings a review sends back or a
 #           resumed naming a brief (a merge of the base), until an event ends its launch again.
 #   ended_builder the entry of running, not stowed, of the builder whose launch with no ticket an
-#           event ended last, which holds the task's next round (team-next hands none to a ticket
-#           builder), or null: none ended, a round brought it back, or a builder was launched
-#           with no ticket since.
+#           event ended last, taken as the holder of the task's next round (team-next hands none
+#           to a ticket builder; in a task of two projects it is the last of either), or null:
+#           none ended, a round brought it back, or a builder was launched with no ticket since.
 #   ticket_worktrees the tickets whose ticket worktree is open (a worktree-added with ticket and
 #           no worktree-returned of that ticket since), in the order added.
 #   counts  each park kind's events so far, and the asked events that parked (asked), for the
@@ -987,8 +987,8 @@ def snapshot_due($project; $machine): snapshot_due($project; null; $machine);
 
 # The task's unfinished work: the role of each of the fold's running launches no stowed has
 # followed (the launches since its latest stowed that no later event ends, and the builder handed
-# a round by message after its launch ended, lifecycle_round), named once, in the order of those
-# launches. The roles a handoff's stowed records and a crash relaunches. Never ops:
+# a round after its launch ended, lifecycle_round), named once, in the order of those launches and
+# rounds. The roles a handoff's stowed records and a crash relaunches. Never ops:
 # an ops session runs only on Daniel's request, so on the other machine Daniel asks again.
 def unfinished_roles:
   lifecycle
