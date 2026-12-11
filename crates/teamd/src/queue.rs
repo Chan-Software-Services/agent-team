@@ -1,8 +1,256 @@
-use team_model::authority::Verb;
-use team_model::error::Error;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
-use crate::api::{Reply, Shared, not_built};
+use team_api::wire::{QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueWait};
+use team_core::bodies::{self, Changed, STORE};
+use team_core::fence::{self, Holds};
+use team_core::queue::{self, FILE, Item, Outside, View};
+use team_core::replay::Replay;
+use team_model::error::{Error, Reason};
+use team_model::event::{
+    ProposalAmended, ProposalApproved, ProposalDropped, ProposalExpired, ProposalOpened,
+    ProposalProposed,
+};
+use team_model::proposal::Readiness;
+use team_platform::Platform;
+use tokio::sync::{Notify, oneshot, watch};
 
-pub fn list(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::Queue))
+use crate::api::{Job, Shared, Snapshot};
+use crate::posts;
+
+const KINDS: [&str; 6] = [
+    ProposalProposed::KIND,
+    ProposalAmended::KIND,
+    ProposalApproved::KIND,
+    ProposalOpened::KIND,
+    ProposalDropped::KIND,
+    ProposalExpired::KIND,
+];
+const PROJECT: &str = "bin/team-project";
+const LIST: &str = "--list";
+const REGISTRY_LIMIT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    Read,
+    Keep,
+    Beat,
+}
+
+#[derive(Debug)]
+pub struct Reading {
+    pub projects: Result<Vec<String>, String>,
+    pub pass: Pass,
+    pub now: SystemTime,
+}
+
+#[derive(Debug)]
+pub struct Seen {
+    pub view: View,
+    pub changed: Vec<Changed>,
+}
+
+pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Result<Seen, Error> {
+    let home = platform.team_home()?;
+    let Reading {
+        projects,
+        pass,
+        now,
+    } = reading;
+    let keeps = pass != Pass::Read && fence::holds_here(platform) == Holds::Here;
+    if keeps && pass == Pass::Beat {
+        let mut said = |removed: &str| {
+            tracing::info!("{removed} was removed: no event names it, and it is over 24 hours old");
+        };
+        if let Err(error) = bodies::sweep(platform, &home, replay.queue.named(), now, &mut said) {
+            tracing::warn!("{STORE} was not swept of the bodies no event names: {error}");
+        }
+    }
+    let mut cites = Vec::new();
+    for task in queue::open_tasks(replay) {
+        let plan = home.join(format!("tasks/{task}/plan.md"));
+        if let Some(plan) = platform.read(&plan)? {
+            let cited = queue::cited(&String::from_utf8_lossy(&plan));
+            cites.extend(cited.into_iter().map(|proposal| (task.clone(), proposal)));
+        }
+    }
+    let file = home.join(FILE);
+    let written = platform.read(&file)?;
+    let store = bodies::check(platform, &home)?;
+    let outside = Outside {
+        projects,
+        cites,
+        listed: written
+            .as_ref()
+            .map(|text| queue::listed(&String::from_utf8_lossy(text)))
+            .unwrap_or_default(),
+        store,
+        now,
+    };
+    let view = queue::view(replay, &outside);
+    let text = view.text();
+    let wanted = written.is_some() || !replay.queue.proposals().proposals().is_empty();
+    if keeps && wanted && written.as_deref() != Some(text.as_bytes()) {
+        platform.create_dir_all(&home.join("tasks"))?;
+        platform.replace_atomically(&file, text.as_bytes())?;
+    }
+    Ok(Seen {
+        view,
+        changed: outside.store.changed,
+    })
+}
+
+fn mark(snapshot: &Snapshot) -> Option<u64> {
+    KINDS
+        .iter()
+        .filter_map(|kind| snapshot.kinds.get(*kind))
+        .max()
+        .copied()
+}
+
+pub async fn keep(shared: Arc<Shared>, beat: Arc<Notify>, mut stopping: watch::Receiver<bool>) {
+    let mut appended = shared.snapshot.clone();
+    let mut warned = Vec::new();
+    let mut pass = Some(Pass::Keep);
+    let mut kept = None;
+    loop {
+        if *stopping.borrow() {
+            break;
+        }
+        let last = mark(&Arc::clone(&appended.borrow_and_update()));
+        if last != kept {
+            pass = pass.or(Some(Pass::Keep));
+        }
+        if let Some(pass) = pass.take() {
+            kept = last;
+            match seen(&shared, pass).await {
+                Ok(seen) => said(seen, &mut warned),
+                Err(error) => tracing::warn!("{FILE} could not be kept: {error}"),
+            }
+        }
+        tokio::select! {
+            changed = appended.changed() => if changed.is_err() { break },
+            () = beat.notified() => pass = Some(Pass::Beat),
+            _ = stopping.changed() => break,
+        }
+    }
+}
+
+fn said(seen: Seen, warned: &mut Vec<Changed>) {
+    for changed in &seen.changed {
+        if !warned.contains(changed) {
+            tracing::warn!("{changed}");
+        }
+    }
+    *warned = seen.changed;
+}
+
+async fn seen(shared: &Arc<Shared>, pass: Pass) -> Result<Seen, Error> {
+    let proposed = mark(&Arc::clone(&shared.snapshot.borrow())).is_some();
+    let reading = Reading {
+        projects: if proposed {
+            projects(shared).await
+        } else {
+            Ok(Vec::new())
+        },
+        pass,
+        now: SystemTime::now(),
+    };
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    shared
+        .jobs
+        .send(Job::Queue(reading, reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
+}
+
+async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String> {
+    let shown = format!("{PROJECT} {LIST}");
+    let listed = posts::bounded(shared, PROJECT, vec![LIST.into()], (shown, REGISTRY_LIMIT))
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()))?;
+    Ok(listed.split_whitespace().map(str::to_owned).collect())
+}
+
+pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {
+    let seen = seen(&shared, Pass::Read).await?;
+    Ok(answer(&seen.view, SystemTime::now()))
+}
+
+fn answer(view: &View, now: SystemTime) -> QueueAnswer {
+    QueueAnswer {
+        items: view
+            .items()
+            .map(|item| {
+                let rank = view
+                    .ready
+                    .iter()
+                    .position(|ready| ready.id == item.id)
+                    .filter(|_| item.readiness == Readiness::Ready);
+                shown(item, rank.map(|index| index + 1), now)
+            })
+            .collect(),
+        left: view
+            .left
+            .iter()
+            .map(|(proposal, end)| QueueLeft {
+                proposal: proposal.to_string(),
+                task: end.task.to_string(),
+                event: end.event.to_owned(),
+                ts: end.ts.clone(),
+            })
+            .collect(),
+        problems: view
+            .problems
+            .iter()
+            .map(|found| QueueProblem {
+                proposal: found.proposal.as_ref().map(ToString::to_string),
+                problem: found.problem.clone(),
+            })
+            .collect(),
+        text: view.text(),
+    }
+}
+
+fn texts<T: ToString>(values: &[T]) -> Vec<String> {
+    values.iter().map(ToString::to_string).collect()
+}
+
+fn shown(item: &Item, rank: Option<usize>, now: SystemTime) -> QueueItem {
+    QueueItem {
+        proposal: item.id.to_string(),
+        kind: item.kind.as_str().to_owned(),
+        state: item.state.name().to_owned(),
+        readiness: item.readiness.name().to_owned(),
+        rank,
+        body: item.body.to_string(),
+        project: item.project.clone(),
+        summary: item.summary.clone(),
+        priority: item.priority.clone(),
+        size: item.size.as_str().to_owned(),
+        after: item
+            .after
+            .iter()
+            .map(|after| QueueAfter {
+                condition: after.condition.clone(),
+                met: after.met,
+            })
+            .collect(),
+        waits: item.waits.as_ref().map(|wait| QueueWait {
+            text: wait.text.clone(),
+            since: wait.since.as_str().to_owned(),
+            days: wait.days(now),
+        }),
+        from: texts(&item.from),
+        opened: item.opened.as_ref().map(ToString::to_string),
+        takes: texts(&item.takes),
+        alone: item.alone,
+        guarded: item.guarded.clone(),
+        citing: texts(&item.citing),
+        unblocks: item.unblocks,
+        reasons: item.reasons.clone(),
+        problems: item.problems.clone(),
+    }
 }

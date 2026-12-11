@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Number;
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::lease::{LeaseView, State};
@@ -917,6 +918,71 @@ pub struct AdoptInboxAnswer {
     pub adopted: Vec<AdoptedNumber>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inbox: Option<InboxAnswer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueAfter {
+    pub condition: String,
+    pub met: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueWait {
+    pub text: String,
+    pub since: String,
+    pub days: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueItem {
+    pub proposal: String,
+    pub kind: String,
+    pub state: String,
+    pub readiness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<usize>,
+    pub body: String,
+    pub project: String,
+    pub summary: String,
+    pub priority: Number,
+    pub size: String,
+    pub after: Vec<QueueAfter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<QueueWait>,
+    pub from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<String>,
+    pub takes: Vec<String>,
+    pub alone: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guarded: Option<String>,
+    pub citing: Vec<String>,
+    pub unblocks: usize,
+    pub reasons: Vec<String>,
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueLeft {
+    pub proposal: String,
+    pub task: String,
+    pub event: String,
+    pub ts: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueProblem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<String>,
+    pub problem: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueAnswer {
+    pub items: Vec<QueueItem>,
+    pub left: Vec<QueueLeft>,
+    pub problems: Vec<QueueProblem>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

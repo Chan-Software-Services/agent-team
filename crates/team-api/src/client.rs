@@ -22,9 +22,9 @@ use crate::wire::{
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
     LeaseTakeRequest, LogWordAnswer, LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
     NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
-    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
+    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAnswer,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -33,6 +33,7 @@ const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+const QUEUE_WAIT: Duration = Duration::from_secs(30 + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
@@ -207,6 +208,10 @@ impl Client {
 
     pub fn list_inbox(&self) -> Result<InboxAnswer, Error> {
         self.call(&Target::ListInbox, None, INBOX_WAIT)
+    }
+
+    pub fn queue(&self) -> Result<QueueAnswer, Error> {
+        self.call(&Target::Queue, None, QUEUE_WAIT)
     }
 
     pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, Error> {

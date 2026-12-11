@@ -1,7 +1,896 @@
-use team_model::error::{Error, Reason};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub fn ranked() -> Result<Vec<String>, Error> {
-    Err(Error::bug(Reason::NotBuiltYet(
-        "team_core's queue".to_owned(),
-    )))
+use jiff::Timestamp;
+use jiff::civil::Date;
+use serde_json::{Number, Value};
+use team_model::error::Error;
+use team_model::event::{Event, EventKind, ProposalKind, ProposalSize};
+use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
+use team_model::lifecycle::{LifecycleState, Phase, Status};
+use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
+
+use crate::bodies::Store;
+use crate::replay::Replay;
+
+pub const FILE: &str = "tasks/queue.md";
+pub const GRACE: Duration = Duration::from_secs(900);
+const CITED: &str = "From the queue: `";
+const CITED_FILE: &str = "tasks/queued/";
+const BUILT_BY_MERGING: &[&str] = &["feature", "bug", "small"];
+const HEADER: &str = "# Queued work\n\nWritten by `teamd` from the ledger, after each proposal event and at each heartbeat mark; change a proposal with `team queue`, never this file.\n";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wait {
+    pub text: String,
+    pub since: Ts,
+}
+
+impl Wait {
+    #[must_use]
+    pub fn days(&self, now: SystemTime) -> u64 {
+        elapsed(self.since.as_str(), now).map_or(0, |since| since.as_secs() / (24 * 60 * 60))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Fields {
+    project: String,
+    summary: String,
+    priority: Number,
+    size: ProposalSize,
+    after: Vec<String>,
+    waits: Option<Wait>,
+    from: Vec<TaskId>,
+    guarded: Option<String>,
+    alone: bool,
+    takes: Vec<ProposalId>,
+    opened: Option<TaskId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct TaskFacts {
+    projects: BTreeSet<String>,
+    merged: Option<String>,
+    merged_with_none_left: bool,
+    left: Vec<Vec<u64>>,
+    closed: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct End {
+    pub task: TaskId,
+    pub event: &'static str,
+    pub ts: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Queue {
+    proposals: Proposals,
+    fields: HashMap<ProposalId, Fields>,
+    named: HashSet<BodyHash>,
+    tasks: HashMap<String, TaskFacts>,
+}
+
+fn said(text: &str) -> Option<String> {
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+impl Queue {
+    #[must_use]
+    pub fn new() -> Queue {
+        Queue::default()
+    }
+
+    #[must_use]
+    pub fn proposals(&self) -> &Proposals {
+        &self.proposals
+    }
+
+    #[must_use]
+    pub fn named(&self) -> &HashSet<BodyHash> {
+        &self.named
+    }
+
+    pub(crate) fn name(&mut self, line: &Value) {
+        if let Some(body) = line.get("body").and_then(Value::as_str)
+            && let Ok(hash) = BodyHash::new(body)
+        {
+            self.named.insert(hash);
+        }
+    }
+
+    pub(crate) fn step(&mut self, task: &str, line: &Value, state: &LifecycleState) {
+        let text = |key: &str| line.get(key).and_then(Value::as_str).unwrap_or_default();
+        let kind = text("event");
+        if !matches!(kind, "opened" | "worktree-added" | "merged" | "closed") {
+            return;
+        }
+        let facts = self.tasks.entry(task.to_owned()).or_default();
+        let ts = text("ts").to_owned();
+        match kind {
+            "merged" => {
+                let left = line.get("phases_left").and_then(Value::as_array);
+                facts.merged = Some(ts);
+                facts.merged_with_none_left |= left.is_none_or(Vec::is_empty);
+                if let Some(left) = left
+                    && state.prs.iter().all(|pr| pr.merged)
+                {
+                    facts
+                        .left
+                        .push(left.iter().filter_map(Value::as_u64).collect());
+                }
+            }
+            "closed" => facts.closed.push(ts),
+            _ => facts.projects.extend(said(text("project"))),
+        }
+    }
+
+    pub(crate) fn apply(&mut self, event: &Event) -> Option<Result<ProposalState, Error>> {
+        let applied = self.proposals.apply(event)?;
+        if applied.is_ok() {
+            self.take(event);
+        }
+        Some(applied)
+    }
+
+    fn take(&mut self, event: &Event) {
+        let wait = |text: &str| {
+            Some(Wait {
+                text: said(text)?,
+                since: event.ts.clone(),
+            })
+        };
+        if let EventKind::ProposalProposed(proposed) = &event.kind {
+            self.fields.insert(
+                proposed.proposal.clone(),
+                Fields {
+                    project: proposed.project.clone(),
+                    summary: proposed.summary.clone(),
+                    priority: proposed.priority.clone(),
+                    size: proposed.size,
+                    after: proposed.after.clone().unwrap_or_default(),
+                    waits: proposed.waits.as_deref().and_then(wait),
+                    from: proposed.from.clone().unwrap_or_default(),
+                    guarded: proposed.guarded.as_deref().and_then(said),
+                    alone: proposed.alone.unwrap_or_default(),
+                    takes: proposed.takes.clone().unwrap_or_default(),
+                    opened: None,
+                },
+            );
+        }
+        if let EventKind::ProposalAmended(amended) = &event.kind
+            && let Some(fields) = self.fields.get_mut(&amended.proposal)
+        {
+            set(&mut fields.project, amended.project.as_ref());
+            set(&mut fields.summary, amended.summary.as_ref());
+            set(&mut fields.priority, amended.priority.as_ref());
+            set(&mut fields.size, amended.size.as_ref());
+            set(&mut fields.after, amended.after.as_ref());
+            set(&mut fields.from, amended.from.as_ref());
+            set(&mut fields.alone, amended.alone.as_ref());
+            set(&mut fields.takes, amended.takes.as_ref());
+            if let Some(guarded) = &amended.guarded {
+                fields.guarded = said(guarded);
+            }
+            if let Some(waits) = &amended.waits
+                && fields.waits.as_ref().map(|wait| &wait.text) != Some(waits)
+            {
+                fields.waits = wait(waits);
+            }
+        }
+        if let EventKind::ProposalOpened(opened) = &event.kind
+            && let Some(fields) = self.fields.get_mut(&opened.proposal)
+        {
+            fields.opened = Some(event.task.clone());
+        }
+    }
+}
+
+fn set<T: Clone>(field: &mut T, given: Option<&T>) {
+    if let Some(given) = given {
+        field.clone_from(given);
+    }
+}
+
+fn elapsed(ts: &str, now: SystemTime) -> Option<Duration> {
+    let then: Timestamp = ts.parse().ok()?;
+    let since_epoch = Duration::from_secs(u64::try_from(then.as_second()).ok()?);
+    now.duration_since(UNIX_EPOCH + since_epoch).ok()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Condition {
+    Merged(String),
+    Phase(String, u64),
+    Closed(String),
+    Date(String),
+    Left(ProposalId),
+    Malformed,
+}
+
+fn dated(text: &str) -> bool {
+    let shape = b"0000-00-00";
+    text.len() == shape.len()
+        && text.bytes().zip(shape).all(|(byte, shape)| match shape {
+            b'0' => byte.is_ascii_digit(),
+            _ => byte == *shape,
+        })
+}
+
+impl Condition {
+    fn of(text: &str) -> Condition {
+        if dated(text) {
+            return match text.parse::<Date>() {
+                Ok(_) => Condition::Date(text.to_owned()),
+                Err(_) => Condition::Malformed,
+            };
+        }
+        let words: Vec<&str> = text.split(' ').collect();
+        let task = |task: &str| {
+            TaskId::new(task)
+                .ok()
+                .filter(|task| !task.is_team())
+                .map(String::from)
+        };
+        let phase = |phase: &str| {
+            (!phase.starts_with('0') && phase.bytes().all(|byte| byte.is_ascii_digit()))
+                .then(|| phase.parse().ok())
+                .flatten()
+        };
+        let parsed = match words.as_slice() {
+            [named, "merged"] => task(named).map(Condition::Merged),
+            [named, "closed"] => task(named).map(Condition::Closed),
+            [named, "phase", number, "merged"] => task(named)
+                .zip(phase(number))
+                .map(|(task, phase)| Condition::Phase(task, phase)),
+            [id] => ProposalId::new(*id).ok().map(Condition::Left),
+            _ => None,
+        };
+        parsed.unwrap_or(Condition::Malformed)
+    }
+
+    fn task(&self) -> Option<&str> {
+        match self {
+            Condition::Merged(task) | Condition::Phase(task, _) | Condition::Closed(task) => {
+                Some(task)
+            }
+            Condition::Date(_) | Condition::Left(_) | Condition::Malformed => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outside {
+    pub projects: Result<Vec<String>, String>,
+    pub cites: Vec<(TaskId, ProposalId)>,
+    pub listed: HashSet<ProposalId>,
+    pub store: Store,
+    pub now: SystemTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct After {
+    pub condition: String,
+    pub met: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub id: ProposalId,
+    pub kind: ProposalKind,
+    pub state: ProposalState,
+    pub body: BodyHash,
+    pub project: String,
+    pub summary: String,
+    pub priority: Number,
+    pub size: ProposalSize,
+    pub after: Vec<After>,
+    pub waits: Option<Wait>,
+    pub from: Vec<TaskId>,
+    pub opened: Option<TaskId>,
+    pub takes: Vec<ProposalId>,
+    pub alone: bool,
+    pub guarded: Option<String>,
+    pub citing: Vec<TaskId>,
+    pub unblocks: usize,
+    pub reasons: Vec<String>,
+    pub problems: Vec<String>,
+    pub readiness: Readiness,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub proposal: Option<ProposalId>,
+    pub problem: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub ready: Vec<Item>,
+    pub waiting: Vec<Item>,
+    pub opened: Vec<Item>,
+    pub unranked: Vec<Item>,
+    pub taken: Vec<Item>,
+    pub left: BTreeMap<ProposalId, End>,
+    pub problems: Vec<Problem>,
+}
+
+#[must_use]
+pub fn cited(plan: &str) -> Vec<ProposalId> {
+    plan.lines()
+        .filter_map(|line| line.strip_prefix(CITED)?.split_once('`'))
+        .filter_map(|(named, _)| {
+            let id = match named.strip_prefix(CITED_FILE) {
+                Some(file) => file.strip_suffix(".md")?,
+                None => named,
+            };
+            ProposalId::new(id).ok()
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn listed(view: &str) -> HashSet<ProposalId> {
+    view.lines()
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let item = line.strip_prefix("- ").or_else(|| {
+                line.trim_start_matches(|digit: char| digit.is_ascii_digit())
+                    .strip_prefix(". ")
+            })?;
+            let item = item.strip_prefix("takes ").unwrap_or(item);
+            let id = item.split([' ', ':']).next()?;
+            ProposalId::new(id).ok()
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn open_tasks(replay: &Replay) -> Vec<TaskId> {
+    replay
+        .lifecycles
+        .iter()
+        .filter(|(_, state)| matches!(state.status, Status::Open | Status::Legacy))
+        .filter_map(|(task, _)| TaskId::new(task.as_str()).ok())
+        .filter(|task| !task.is_team())
+        .collect()
+}
+
+struct Standing<'fold> {
+    proposal: &'fold Proposal,
+    fields: &'fold Fields,
+}
+
+struct Fold<'fold> {
+    replay: &'fold Replay,
+    outside: &'fold Outside,
+    today: String,
+    open: HashSet<TaskId>,
+    queued: BTreeMap<&'fold ProposalId, Standing<'fold>>,
+    left: HashMap<&'fold ProposalId, End>,
+}
+
+#[must_use]
+pub fn view(replay: &Replay, outside: &Outside) -> View {
+    let fold = Fold::new(replay, outside);
+    let mut items: Vec<Item> = fold
+        .queued
+        .values()
+        .map(|standing| fold.item(standing))
+        .collect();
+    let problems = fold.problems(&items);
+    let mut of = |wanted: Readiness| -> Vec<Item> {
+        items
+            .extract_if(.., |item| item.readiness == wanted)
+            .collect()
+    };
+    let mut view = View {
+        ready: of(Readiness::Ready),
+        waiting: of(Readiness::Waiting),
+        opened: of(Readiness::Opened),
+        unranked: of(Readiness::Unranked),
+        taken: of(Readiness::Taken),
+        left: fold
+            .left
+            .iter()
+            .map(|(id, end)| ((*id).clone(), end.clone()))
+            .collect(),
+        problems,
+    };
+    view.ready.sort_by_key(Item::rank);
+    view.waiting.sort_by_key(Item::rank);
+    view.opened.sort_by(by_opener);
+    view
+}
+
+fn by_opener(one: &Item, other: &Item) -> Ordering {
+    let number = |item: &Item| item.opened.as_ref().map(number);
+    number(one)
+        .cmp(&number(other))
+        .then_with(|| one.id.cmp(&other.id))
+}
+
+fn number(task: &TaskId) -> u64 {
+    task.as_str()
+        .trim_start_matches('T')
+        .parse()
+        .unwrap_or(u64::MAX)
+}
+
+impl<'fold> Fold<'fold> {
+    fn new(replay: &'fold Replay, outside: &'fold Outside) -> Fold<'fold> {
+        let mut fold = Fold {
+            replay,
+            outside,
+            today: Ts::at(outside.now).as_str().chars().take(10).collect(),
+            open: open_tasks(replay).into_iter().collect(),
+            queued: BTreeMap::new(),
+            left: HashMap::new(),
+        };
+        for proposal in replay.queue.proposals.proposals() {
+            if matches!(
+                proposal.state,
+                ProposalState::Dropped | ProposalState::Expired
+            ) {
+                continue;
+            }
+            let Some(fields) = replay.queue.fields.get(&proposal.id) else {
+                continue;
+            };
+            if let Some(end) = fields.opened.as_ref().and_then(|task| fold.end(task)) {
+                fold.left.insert(&proposal.id, end.clone());
+                for taken in &fields.takes {
+                    fold.left.entry(taken).or_insert_with(|| end.clone());
+                }
+            }
+            fold.queued
+                .insert(&proposal.id, Standing { proposal, fields });
+        }
+        let left = &fold.left;
+        fold.queued.retain(|id, _| !left.contains_key(id));
+        fold
+    }
+
+    fn facts(&self, task: &str) -> Option<(&TaskFacts, &LifecycleState)> {
+        self.replay
+            .queue
+            .tasks
+            .get(task)
+            .zip(self.replay.lifecycles.get(task))
+    }
+
+    fn whole(&self, task: &str) -> bool {
+        self.facts(task).is_some_and(|(facts, state)| {
+            state.phase == Phase::Merged
+                || (!facts.closed.is_empty() && facts.merged_with_none_left)
+        })
+    }
+
+    fn unbuilt(&self, task: &str) -> Option<&str> {
+        let (facts, state) = self.facts(task)?;
+        let merges = state
+            .path
+            .as_str()
+            .is_some_and(|path| BUILT_BY_MERGING.contains(&path));
+        (merges && !self.whole(task))
+            .then(|| facts.closed.last().map(String::as_str))
+            .flatten()
+    }
+
+    fn end(&self, task: &TaskId) -> Option<End> {
+        let name = task.as_str();
+        let (facts, _) = self.facts(name)?;
+        if self.unbuilt(name).is_some() {
+            return None;
+        }
+        let end = |event: &'static str, ts: &String| End {
+            task: task.clone(),
+            event,
+            ts: ts.clone(),
+        };
+        let merged = facts
+            .merged
+            .as_ref()
+            .filter(|_| self.whole(name))
+            .map(|ts| end("merged", ts));
+        let closed = facts.closed.iter().map(|ts| end("closed", ts));
+        merged
+            .into_iter()
+            .chain(closed)
+            .min_by(|one, other| one.ts.cmp(&other.ts))
+    }
+
+    fn met(&self, condition: &Condition) -> bool {
+        match condition {
+            Condition::Merged(task) => self.whole(task),
+            Condition::Phase(task, phase) => {
+                self.whole(task)
+                    || self.facts(task).is_some_and(|(facts, _)| {
+                        facts.left.iter().any(|left| !left.contains(phase))
+                    })
+            }
+            Condition::Closed(task) => self
+                .facts(task)
+                .is_some_and(|(facts, _)| !facts.closed.is_empty()),
+            Condition::Date(date) => self.today >= *date,
+            Condition::Left(id) => self.left.contains_key(id),
+            Condition::Malformed => false,
+        }
+    }
+
+    fn item(&self, standing: &Standing<'_>) -> Item {
+        let Standing { proposal, fields } = standing;
+        let conditions: Vec<(&String, Condition)> = fields
+            .after
+            .iter()
+            .map(|text| (text, Condition::of(text)))
+            .collect();
+        let after: Vec<After> = conditions
+            .iter()
+            .map(|(text, condition)| After {
+                condition: (*text).clone(),
+                met: self.met(condition),
+            })
+            .collect();
+        let taken = self
+            .queued
+            .iter()
+            .any(|(id, taker)| **id != proposal.id && taker.fields.takes.contains(&proposal.id));
+        let citing = self.citing(&proposal.id, fields);
+        let mut problems = self.malformed(proposal, fields, &conditions);
+        problems.extend(self.mistaken_takes(proposal, fields));
+        if citing.len() > 1
+            && fields.opened.is_none()
+            && !taken
+            && fields.waits.is_none()
+            && after.iter().all(|after| after.met)
+        {
+            let plans: Vec<String> = citing.iter().map(|task| format!("{task}'s")).collect();
+            problems.push(format!(
+                "cited by {} plans: link it to one with team queue take and give the other --part",
+                listing(&plans)
+            ));
+        }
+        let mut reasons: Vec<String> = fields.waits.iter().map(|wait| wait.text.clone()).collect();
+        reasons.extend(
+            after
+                .iter()
+                .filter(|after| !after.met)
+                .map(|after| after.condition.clone()),
+        );
+        let waits = !reasons.is_empty();
+        if proposal.state == ProposalState::Proposed {
+            reasons.push(
+                match proposal.kind {
+                    ProposalKind::ReviewNotes => "the next architecture review's triage",
+                    ProposalKind::Rule => "the next architecture review",
+                    ProposalKind::Work | ProposalKind::Redesign | ProposalKind::Fact => {
+                        "its approval"
+                    }
+                }
+                .to_owned(),
+            );
+        }
+        let facts: Vec<Fact> = [
+            (!problems.is_empty(), Fact::Problem),
+            (taken, Fact::Taken),
+            (waits, Fact::Waits),
+        ]
+        .into_iter()
+        .filter_map(|(holds, fact)| holds.then_some(fact))
+        .collect();
+        Item {
+            id: proposal.id.clone(),
+            kind: proposal.kind,
+            state: proposal.state,
+            body: proposal.body.clone(),
+            project: fields.project.clone(),
+            summary: fields.summary.clone(),
+            priority: fields.priority.clone(),
+            size: fields.size,
+            after,
+            waits: fields.waits.clone(),
+            from: fields.from.clone(),
+            opened: fields.opened.clone(),
+            takes: fields.takes.clone(),
+            alone: fields.alone,
+            guarded: fields.guarded.clone(),
+            citing,
+            unblocks: self.unblocks(&proposal.id),
+            reasons,
+            problems,
+            readiness: readiness(proposal.state, &facts).unwrap_or(Readiness::Unranked),
+        }
+    }
+
+    fn unblocks(&self, id: &ProposalId) -> usize {
+        self.queued
+            .values()
+            .filter(|other| other.fields.after.iter().any(|after| after == id.as_str()))
+            .count()
+    }
+
+    fn citing(&self, id: &ProposalId, fields: &Fields) -> Vec<TaskId> {
+        let mut citing: Vec<TaskId> = self
+            .outside
+            .cites
+            .iter()
+            .filter(|(task, cited)| {
+                cited == id
+                    && self.open.contains(task)
+                    && !fields.from.contains(task)
+                    && self
+                        .facts(task.as_str())
+                        .is_some_and(|(facts, _)| facts.projects.contains(&fields.project))
+            })
+            .map(|(task, _)| task.clone())
+            .collect();
+        citing.sort_by_key(number);
+        citing.dedup();
+        citing
+    }
+
+    fn unknown(&self, key: &str, task: &str) -> Option<String> {
+        (!self.replay.lifecycles.contains_key(task))
+            .then(|| format!("{key} names {task}, which the ledger does not hold"))
+    }
+
+    fn malformed(
+        &self,
+        proposal: &Proposal,
+        fields: &Fields,
+        conditions: &[(&String, Condition)],
+    ) -> Vec<String> {
+        let mut problems = Vec::new();
+        if fields.summary.is_empty() {
+            problems.push("its summary is empty".to_owned());
+        }
+        for (name, text) in [
+            ("summary", Some(&fields.summary)),
+            ("waits", fields.waits.as_ref().map(|wait| &wait.text)),
+            ("guarded", fields.guarded.as_ref()),
+        ] {
+            if text.is_some_and(|text| text.contains(['\n', '\r'])) {
+                problems.push(format!("its {name} is more than one line"));
+            }
+        }
+        if let Ok(projects) = &self.outside.projects
+            && !projects.contains(&fields.project)
+        {
+            problems.push(format!(
+                "project {} is not in projects.toml",
+                quoted(&fields.project)
+            ));
+        }
+        if !matches!(fields.priority.as_u64(), Some(1..=4)) {
+            problems.push(format!("priority {} is not 1, 2, 3 or 4", fields.priority));
+        }
+        for (text, condition) in conditions {
+            problems.extend(self.unmeetable(text, condition));
+        }
+        for task in &fields.from {
+            problems.extend(self.unknown("from", task.as_str()));
+        }
+        if let Some(task) = &fields.opened {
+            let name = task.as_str();
+            let opened = self
+                .replay
+                .lifecycles
+                .get(name)
+                .is_some_and(|state| !state.opened_at.is_null());
+            if !opened {
+                problems.push(format!("opened names {task}, which was never opened"));
+            }
+            if let Some(ts) = self.unbuilt(name) {
+                problems.push(format!(
+                    "opened names {task}, which closed at {ts} with no whole merge: propose its work again under a new id"
+                ));
+            }
+        } else {
+            problems.extend(self.outside.store.fault(&proposal.body));
+        }
+        problems
+    }
+
+    fn unmeetable(&self, text: &str, condition: &Condition) -> Option<String> {
+        if let Some(task) = condition.task() {
+            return self.unknown("after", task);
+        }
+        match condition {
+            Condition::Merged(_)
+            | Condition::Phase(..)
+            | Condition::Closed(_)
+            | Condition::Date(_) => None,
+            Condition::Malformed => Some(format!(
+                "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
+                quoted(text)
+            )),
+            Condition::Left(id) if self.queued.contains_key(id) || self.left.contains_key(id) => {
+                None
+            }
+            Condition::Left(id) => Some(format!(
+                "after names {id}, which {}",
+                match self.replay.queue.proposals.state(id) {
+                    Some(ProposalState::Dropped) => "was dropped",
+                    Some(ProposalState::Expired) => "has expired",
+                    _ => "was never proposed",
+                }
+            )),
+        }
+    }
+
+    fn mistaken_takes(&self, proposal: &Proposal, fields: &Fields) -> Vec<String> {
+        fields
+            .takes
+            .iter()
+            .filter_map(|taken| {
+                let Some(standing) = self.queued.get(taken) else {
+                    return Some(format!("takes {taken}, which is not queued"));
+                };
+                if *taken == proposal.id {
+                    Some("takes itself".to_owned())
+                } else if !standing.fields.takes.is_empty() {
+                    Some(format!("takes {taken}, which takes others"))
+                } else {
+                    let task = standing.fields.opened.as_ref()?;
+                    Some(format!("takes {taken}, which {task} opened"))
+                }
+            })
+            .collect()
+    }
+
+    fn problems(&self, items: &[Item]) -> Vec<Problem> {
+        let of_queue = |problem: String| Problem {
+            proposal: None,
+            problem,
+        };
+        let mut problems = Vec::new();
+        if let Err(why) = &self.outside.projects {
+            problems.push(of_queue(format!("projects not checked: {why}")));
+        }
+        for changed in &self.outside.store.changed {
+            let named = items
+                .iter()
+                .any(|item| item.opened.is_none() && item.body == changed.named);
+            if !named {
+                problems.push(of_queue(changed.to_string()));
+            }
+        }
+        for item in items {
+            problems.extend(item.problems.iter().map(|problem| Problem {
+                proposal: Some(item.id.clone()),
+                problem: problem.clone(),
+            }));
+        }
+        let mut stale: Vec<(&&ProposalId, &End)> = self
+            .left
+            .iter()
+            .filter(|(id, end)| {
+                self.outside.listed.contains(**id)
+                    && elapsed(&end.ts, self.outside.now).is_some_and(|since| since > GRACE)
+            })
+            .collect();
+        stale.sort_by_key(|(id, _)| **id);
+        problems.extend(stale.into_iter().map(|(id, end)| Problem {
+            proposal: Some((*id).clone()),
+            problem: format!(
+                "{} {} at {} but {FILE} still lists it; teamd rewrites it at each heartbeat mark",
+                end.task, end.event, end.ts
+            ),
+        }));
+        problems
+    }
+}
+
+fn quoted(text: &str) -> String {
+    Value::from(text).to_string()
+}
+
+fn listing(words: &[String]) -> String {
+    match words.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+impl Item {
+    fn rank(&self) -> Rank {
+        Rank::new(
+            self.priority.as_u64().unwrap_or(u64::MAX),
+            self.unblocks,
+            self.size,
+            self.id.clone(),
+        )
+    }
+
+    fn label(&self) -> String {
+        let guarded = self
+            .guarded
+            .as_ref()
+            .map_or(String::new(), |guarded| format!(", guarded: {guarded}"));
+        let alone = if self.alone { ", alone" } else { "" };
+        format!(
+            "({}, priority {}, {}{guarded}{alone})",
+            self.project,
+            self.priority,
+            self.size.as_str()
+        )
+    }
+}
+
+impl View {
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        [
+            &self.ready,
+            &self.waiting,
+            &self.opened,
+            &self.unranked,
+            &self.taken,
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    #[must_use]
+    pub fn text(&self) -> String {
+        let mut text = HEADER.to_owned();
+        self.section(&mut text, "Ready, ranked", &self.ready, &|index, item| {
+            format!(
+                "{}. {} {}: {}",
+                index + 1,
+                item.id,
+                item.label(),
+                item.summary
+            )
+        });
+        self.section(&mut text, "Waiting", &self.waiting, &|_, item| {
+            format!(
+                "- {} {}: {}; waits for {}",
+                item.id,
+                item.label(),
+                item.summary,
+                item.reasons.join(", ")
+            )
+        });
+        self.section(&mut text, "Opened", &self.opened, &|_, item| {
+            let task = item.opened.as_ref().map(ToString::to_string);
+            format!(
+                "- {} ({}, {}): {}",
+                item.id,
+                item.project,
+                task.unwrap_or_default(),
+                item.summary
+            )
+        });
+        self.section(&mut text, "Unranked", &self.unranked, &|_, item| {
+            format!("- {}: {}", item.id, item.problems.join("; "))
+        });
+        text
+    }
+
+    fn section(
+        &self,
+        text: &mut String,
+        title: &str,
+        items: &[Item],
+        line: &dyn Fn(usize, &Item) -> String,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        text.push_str(&format!("\n## {title}\n\n"));
+        for (index, item) in items.iter().enumerate() {
+            text.push_str(&line(index, item));
+            text.push('\n');
+            for taken in &item.takes {
+                if let Some(taken) = self.items().find(|known| known.id == *taken) {
+                    let summary = taken.summary.lines().next().unwrap_or_default();
+                    text.push_str(&format!("   - takes {}: {summary}\n", taken.id));
+                }
+            }
+        }
+    }
 }

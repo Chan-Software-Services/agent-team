@@ -1,0 +1,868 @@
+#![cfg(test)]
+
+use std::collections::HashSet;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+use team_core::bodies::{Changed, Store};
+use team_core::queue::{self, Item, Outside, View, cited, listed, open_tasks};
+use team_core::replay::{Machine, Replay};
+use team_model::ids::{BodyHash, ProposalId, TaskId};
+use team_model::proposal::Readiness;
+
+const START: &str = "2026-01-01T00:00:00Z";
+const HEADER: &str = "# Queued work
+
+Written by `teamd` from the ledger, after each proposal event and at each heartbeat mark; change a proposal with `team queue`, never this file.
+";
+
+fn id(text: &str) -> ProposalId {
+    ProposalId::new(text).expect("a proposal id")
+}
+
+fn task(text: &str) -> TaskId {
+    TaskId::new(text).expect("a task id")
+}
+
+fn at(ts: &str) -> SystemTime {
+    let ts: jiff::Timestamp = ts.parse().expect("a time");
+    UNIX_EPOCH + Duration::from_secs(u64::try_from(ts.as_second()).expect("after the epoch"))
+}
+
+fn body_of(proposal: &str) -> BodyHash {
+    BodyHash::of(proposal.as_bytes())
+}
+
+struct Ledger {
+    replay: Replay,
+    outside: Outside,
+}
+
+impl Ledger {
+    fn new() -> Ledger {
+        Ledger {
+            replay: Replay::empty(),
+            outside: Outside {
+                projects: Ok(vec!["proj".to_owned(), "other".to_owned()]),
+                cites: Vec::new(),
+                listed: HashSet::new(),
+                store: Store::default(),
+                now: at("2026-11-13T12:00:00Z"),
+            },
+        }
+    }
+
+    fn line(&mut self, line: &Value) {
+        self.replay
+            .fold_line(line.to_string().as_bytes())
+            .expect("the line folds");
+    }
+
+    fn event(&mut self, task: &str, event: &str, ts: &str, fields: &Value) {
+        let mut line = json!({"ts": ts, "task": task, "event": event});
+        let object = line.as_object_mut().expect("an object");
+        object.extend(fields.as_object().expect("the fields").clone());
+        self.line(&line);
+    }
+
+    fn task_of(&mut self, task: &str, path: &str) {
+        self.event(
+            task,
+            "opened",
+            START,
+            &json!({
+                "project": "proj", "path": path, "type": "feat", "title": "X",
+                "branch": format!("feat/{task}-x"), "base": "dev", "base_sha": "0".repeat(40),
+                "worktree": format!("/w/{task}"),
+            }),
+        );
+    }
+
+    fn opened(&mut self, tasks: &[&str]) {
+        for task in tasks {
+            self.task_of(task, "feature");
+        }
+    }
+
+    fn merged(&mut self, task: &str, ts: &str, left: &Value) {
+        let mut fields = json!({"url": "https://github.com/owner/proj/pull/1"});
+        if !left.is_null() {
+            fields["phases_left"] = left.clone();
+        }
+        self.event(task, "merged", ts, &fields);
+    }
+
+    fn closed(&mut self, task: &str, ts: &str) {
+        self.event(task, "closed", ts, &json!({}));
+    }
+
+    fn propose(&mut self, proposal: &str, fields: &Value) {
+        let mut whole = json!({
+            "proposal": proposal, "kind": "work", "project": "proj",
+            "summary": proposal, "priority": 2, "size": "S", "body": body_of(proposal),
+        });
+        whole
+            .as_object_mut()
+            .expect("an object")
+            .extend(fields.as_object().expect("the fields").clone());
+        self.event("team", "proposal-proposed", START, &whole);
+        self.outside.store.whole.insert(body_of(proposal));
+    }
+
+    fn approve(&mut self, proposal: &str) {
+        self.event(
+            "team",
+            "proposal-approved",
+            START,
+            &json!({"proposal": proposal, "by": "rule"}),
+        );
+    }
+
+    fn queued(&mut self, proposal: &str, fields: &Value) {
+        self.propose(proposal, fields);
+        self.approve(proposal);
+    }
+
+    fn ready(&mut self, proposal: &str, priority: u64, size: &str, after: &[&str]) {
+        self.queued(
+            proposal,
+            &json!({"priority": priority, "size": size, "after": after}),
+        );
+    }
+
+    fn amend(&mut self, proposal: &str, ts: &str, fields: &Value) {
+        let mut fields = fields.clone();
+        fields["proposal"] = json!(proposal);
+        self.event("team", "proposal-amended", ts, &fields);
+    }
+
+    fn open(&mut self, proposal: &str, task: &str) {
+        self.event(
+            task,
+            "proposal-opened",
+            START,
+            &json!({"proposal": proposal}),
+        );
+    }
+
+    fn cites(&mut self, task_id: &str, proposals: &[&str]) {
+        self.outside.cites.extend(
+            proposals
+                .iter()
+                .map(|proposal| (task(task_id), id(proposal))),
+        );
+    }
+
+    fn refused(&self) -> usize {
+        let bad = &self.replay.report.bad;
+        bad.iter()
+            .filter(|bad| bad.machine == Machine::Proposal)
+            .count()
+    }
+
+    fn view(&self) -> View {
+        assert_eq!(self.refused(), 0, "the table refuses no line");
+        let unreadable = &self.replay.report.unreadable;
+        assert!(
+            !unreadable
+                .iter()
+                .any(|bad| bad.problem.contains("proposal")),
+            "every proposal's line is read: {unreadable:?}"
+        );
+        queue::view(&self.replay, &self.outside)
+    }
+
+    fn sections(&self) -> String {
+        self.view()
+            .text()
+            .strip_prefix(HEADER)
+            .expect("the header")
+            .to_owned()
+    }
+
+    fn item(&self, proposal: &str) -> Item {
+        self.view()
+            .items()
+            .find(|item| item.id == id(proposal))
+            .expect("the proposal is queued")
+            .clone()
+    }
+
+    fn problems(&self) -> Vec<String> {
+        self.view()
+            .problems
+            .iter()
+            .map(|found| match &found.proposal {
+                Some(proposal) => format!("{proposal}: {}", found.problem),
+                None => found.problem.clone(),
+            })
+            .collect()
+    }
+}
+
+fn names(items: &[Item]) -> Vec<&str> {
+    items.iter().map(|item| item.id.as_str()).collect()
+}
+
+#[test]
+fn the_ready_ones_are_ranked_and_the_waiting_opened_unranked_and_taken_ones_shown() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5", "T7"]);
+    ledger.queued("a-three", &json!({"priority": 3, "summary": "the third"}));
+    ledger.queued(
+        "b-one",
+        &json!({"priority": 1, "size": "M", "summary": "the first", "takes": ["c-taken"]}),
+    );
+    ledger.queued("c-taken", &json!({"summary": "carried with the first"}));
+    ledger.queued(
+        "d-two",
+        &json!({"size": "L", "summary": "the second", "guarded": "ci, deploy"}),
+    );
+    ledger.queued(
+        "e-wait",
+        &json!({
+            "priority": 1, "summary": "a later one", "after": ["T7 merged"],
+            "waits": "Daniel's word on baselines", "alone": true,
+        }),
+    );
+    ledger.queued("f-opened", &json!({"summary": "in the building"}));
+    ledger.open("f-opened", "T5");
+    ledger.queued("g-bad", &json!({"priority": 5, "summary": "a bad one"}));
+
+    let view = ledger.view();
+    assert_eq!(
+        view.text(),
+        format!(
+            "{HEADER}
+## Ready, ranked
+
+1. b-one (proj, priority 1, M): the first
+   - takes c-taken: carried with the first
+2. d-two (proj, priority 2, L, guarded: ci, deploy): the second
+3. a-three (proj, priority 3, S): the third
+
+## Waiting
+
+- e-wait (proj, priority 1, S, alone): a later one; waits for Daniel's word on baselines, T7 merged
+
+## Opened
+
+- f-opened (proj, T5): in the building
+
+## Unranked
+
+- g-bad: priority 5 is not 1, 2, 3 or 4
+"
+        )
+    );
+    assert_eq!(names(&view.taken), ["c-taken"]);
+    assert_eq!(
+        listed(&view.text()),
+        [
+            "a-three", "b-one", "c-taken", "d-two", "e-wait", "f-opened", "g-bad"
+        ]
+        .map(id)
+        .into()
+    );
+}
+
+#[test]
+fn an_empty_queue_is_its_header_alone() {
+    assert_eq!(Ledger::new().view().text(), HEADER);
+}
+
+#[test]
+fn one_priority_ranks_by_how_many_wait_on_it_then_size_then_id() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T9"]);
+    ledger.ready("x-small", 2, "S", &[]);
+    ledger.ready("y-medium", 2, "M", &[]);
+    ledger.ready("w-small", 2, "S", &[]);
+    ledger.ready("z-large", 2, "L", &[]);
+    ledger.ready("v-later", 3, "S", &["z-large"]);
+    ledger.ready("u-later", 3, "S", &["z-large", "T9 merged"]);
+    ledger.ready("t-later", 3, "M", &["T9 merged"]);
+    ledger.ready("s-first", 1, "L", &[]);
+    let view = ledger.view();
+    assert_eq!(
+        names(&view.ready),
+        ["s-first", "z-large", "w-small", "x-small", "y-medium"]
+    );
+    assert_eq!(names(&view.waiting), ["u-later", "v-later", "t-later"]);
+    assert_eq!(view.ready[1].unblocks, 2);
+    assert_eq!(view.waiting[0].reasons, ["z-large", "T9 merged"]);
+}
+
+#[test]
+fn each_after_condition_is_met_and_unmet() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1", "T2", "T3", "T4"]);
+    ledger.ready("gone", 2, "S", &[]);
+    ledger.open("gone", "T1");
+    ledger.merged("T1", START, &json!([]));
+    ledger.merged("T2", START, &json!([2, 3]));
+    ledger.closed("T4", START);
+    ledger.ready("a-merged", 2, "S", &["T1 merged"]);
+    ledger.ready("b-unmerged", 2, "S", &["T3 merged"]);
+    ledger.ready("c-part-merged", 2, "S", &["T2 merged"]);
+    ledger.ready("d-phase-met", 2, "S", &["T2 phase 1 merged"]);
+    ledger.ready("e-phase-unmet", 2, "S", &["T2 phase 2 merged"]);
+    ledger.ready("f-phase-whole", 2, "S", &["T1 phase 4 merged"]);
+    ledger.ready("g-closed", 2, "S", &["T4 closed"]);
+    ledger.ready("h-open", 2, "S", &["T3 closed"]);
+    ledger.ready("i-today", 2, "S", &["2026-11-13"]);
+    ledger.ready("j-tomorrow", 2, "S", &["2026-11-14"]);
+    ledger.ready("k-left", 2, "S", &["gone"]);
+    ledger.ready("l-still", 2, "S", &["a-merged"]);
+    ledger.ready(
+        "m-all",
+        2,
+        "S",
+        &["T1 merged", "T4 closed", "2026-11-12", "gone"],
+    );
+    let view = ledger.view();
+    assert_eq!(
+        names(&view.ready),
+        [
+            "a-merged",
+            "d-phase-met",
+            "f-phase-whole",
+            "g-closed",
+            "i-today",
+            "k-left",
+            "m-all"
+        ]
+    );
+    let waiting: Vec<(&str, String)> = view
+        .waiting
+        .iter()
+        .map(|item| (item.id.as_str(), item.reasons.join(", ")))
+        .collect();
+    assert_eq!(
+        waiting,
+        [
+            ("b-unmerged", "T3 merged"),
+            ("c-part-merged", "T2 merged"),
+            ("e-phase-unmet", "T2 phase 2 merged"),
+            ("h-open", "T3 closed"),
+            ("j-tomorrow", "2026-11-14"),
+            ("l-still", "a-merged"),
+        ]
+        .map(|(proposal, reason)| (proposal, reason.to_owned()))
+    );
+    assert_eq!(view.problems, []);
+
+    ledger.outside.now = at("2026-11-14T00:00:00Z");
+    assert_eq!(ledger.item("j-tomorrow").readiness, Readiness::Ready);
+}
+
+#[test]
+fn a_taken_proposal_leaves_the_queue_with_its_taker() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1"]);
+    ledger.ready("carried", 2, "S", &[]);
+    ledger.queued("taker", &json!({"takes": ["carried"]}));
+    ledger.ready("later", 2, "S", &["carried"]);
+    ledger.open("taker", "T1");
+    assert_eq!(ledger.item("carried").readiness, Readiness::Taken);
+    assert_eq!(ledger.item("later").readiness, Readiness::Waiting);
+
+    ledger.merged("T1", START, &json!([]));
+    let view = ledger.view();
+    assert_eq!(names(&view.ready), ["later"]);
+    assert_eq!(view.items().count(), 1);
+    let left: Vec<&str> = view.left.keys().map(ProposalId::as_str).collect();
+    assert_eq!(left, ["carried", "taker"]);
+}
+
+#[test]
+fn a_phase_of_two_repositories_is_merged_once_no_pr_of_the_task_is_open() {
+    let (other, own) = (
+        "https://github.com/owner/other/pull/2",
+        "https://github.com/owner/proj/pull/3",
+    );
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5"]);
+    ledger.event("T5", "pr", START, &json!({"url": other, "head": "aaa1111"}));
+    ledger.event("T5", "pr", START, &json!({"url": own, "head": "bbb2222"}));
+    ledger.ready("a-phase", 2, "S", &["T5 phase 1 merged"]);
+    ledger.event(
+        "T5",
+        "merged",
+        START,
+        &json!({"project": "other", "url": other, "phases_left": [2]}),
+    );
+    assert_eq!(ledger.item("a-phase").readiness, Readiness::Waiting);
+    ledger.event(
+        "T5",
+        "merged",
+        START,
+        &json!({"project": "proj", "url": own, "phases_left": [2]}),
+    );
+    assert_eq!(ledger.item("a-phase").readiness, Readiness::Ready);
+}
+
+#[test]
+fn a_merge_with_no_phases_left_that_a_launch_or_a_merged_part_follows_is_not_whole() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1", "T2", "T3"]);
+    ledger.merged("T1", START, &Value::Null);
+    ledger.merged("T2", START, &Value::Null);
+    ledger.event(
+        "T2",
+        "launch",
+        START,
+        &json!({"role": "builder", "session": "b2"}),
+    );
+    ledger.merged("T3", START, &Value::Null);
+    ledger.merged("T3", START, &json!([3]));
+    for (proposal, task) in [("a-done", "T1"), ("b-going", "T2"), ("c-part", "T3")] {
+        ledger.ready(proposal, 2, "S", &[]);
+        ledger.open(proposal, task);
+    }
+    ledger.ready("d-whole", 2, "S", &["T1 merged"]);
+    ledger.ready("e-going", 2, "S", &["T2 merged"]);
+    ledger.ready("f-part", 2, "S", &["T3 merged"]);
+    ledger.ready("g-phase-met", 2, "S", &["T3 phase 2 merged"]);
+    ledger.ready("h-phase-left", 2, "S", &["T3 phase 3 merged"]);
+    ledger.ready("i-phase-unknown", 2, "S", &["T2 phase 2 merged"]);
+    ledger.ready("j-phase-whole", 2, "S", &["T1 phase 2 merged"]);
+    let view = ledger.view();
+    assert_eq!(
+        names(&view.ready),
+        ["d-whole", "g-phase-met", "j-phase-whole"]
+    );
+    assert_eq!(
+        names(&view.waiting),
+        ["e-going", "f-part", "h-phase-left", "i-phase-unknown"]
+    );
+    assert_eq!(names(&view.opened), ["b-going", "c-part"]);
+    assert!(view.left.contains_key(&id("a-done")));
+}
+
+#[test]
+fn a_task_closed_after_a_whole_merge_is_merged_and_one_closed_after_a_part_is_not() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1", "T2", "T3"]);
+    ledger.merged("T1", START, &json!([]));
+    ledger.event(
+        "T1",
+        "pr",
+        "2026-01-01T00:01:00Z",
+        &json!({"url": "https://github.com/owner/proj/pull/2"}),
+    );
+    ledger.merged("T2", START, &json!([]));
+    ledger.event(
+        "T2",
+        "launch",
+        "2026-01-01T00:01:00Z",
+        &json!({"role": "builder", "session": "b2"}),
+    );
+    ledger.merged("T3", START, &json!([2]));
+    for closed in ["T1", "T2", "T3"] {
+        ledger.closed(closed, "2026-01-01T00:02:00Z");
+    }
+    ledger.ready("a-after-pr", 2, "S", &["T1 merged"]);
+    ledger.ready("b-after-launch", 2, "S", &["T2 merged"]);
+    ledger.ready("c-after-part", 2, "S", &["T3 merged"]);
+    let view = ledger.view();
+    assert_eq!(names(&view.ready), ["a-after-pr", "b-after-launch"]);
+    assert_eq!(names(&view.waiting), ["c-after-part"]);
+}
+
+#[test]
+fn each_malformed_field_is_a_problem_and_its_proposal_unranked() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5"]);
+    ledger.ready("node-pin", 2, "S", &[]);
+    ledger.queued("d-values", &json!({"project": "nope", "priority": 5}));
+    ledger.ready(
+        "e-after",
+        2,
+        "S",
+        &[
+            "T99 merged",
+            "T5 phase 0 merged",
+            "T5 merged soon",
+            "2026-02-30",
+            "nowhere",
+        ],
+    );
+    ledger.queued("f-links", &json!({"from": ["T98"]}));
+    ledger.open("f-links", "T97");
+    ledger.queued(
+        "g-takes",
+        &json!({"takes": ["nowhere", "g-takes", "h-taker", "i-built"]}),
+    );
+    ledger.queued("h-taker", &json!({"takes": ["node-pin"]}));
+    ledger.ready("i-built", 2, "S", &[]);
+    ledger.open("i-built", "T5");
+    ledger.queued("j-empty", &json!({"summary": ""}));
+    ledger.queued(
+        "k-lines",
+        &json!({"summary": "a\nb", "waits": "c\nd", "guarded": "e\nf"}),
+    );
+    let malformed = "is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id";
+    assert_eq!(
+        ledger.problems(),
+        [
+            "d-values: project \"nope\" is not in projects.toml".to_owned(),
+            "d-values: priority 5 is not 1, 2, 3 or 4".to_owned(),
+            "e-after: after names T99, which the ledger does not hold".to_owned(),
+            format!("e-after: after \"T5 phase 0 merged\" {malformed}"),
+            format!("e-after: after \"T5 merged soon\" {malformed}"),
+            format!("e-after: after \"2026-02-30\" {malformed}"),
+            "e-after: after names nowhere, which was never proposed".to_owned(),
+            "f-links: from names T98, which the ledger does not hold".to_owned(),
+            "f-links: opened names T97, which was never opened".to_owned(),
+            "g-takes: takes nowhere, which is not queued".to_owned(),
+            "g-takes: takes itself".to_owned(),
+            "g-takes: takes h-taker, which takes others".to_owned(),
+            "g-takes: takes i-built, which T5 opened".to_owned(),
+            "j-empty: its summary is empty".to_owned(),
+            "k-lines: its summary is more than one line".to_owned(),
+            "k-lines: its waits is more than one line".to_owned(),
+            "k-lines: its guarded is more than one line".to_owned(),
+        ]
+    );
+    assert_eq!(
+        names(&ledger.view().unranked),
+        [
+            "d-values", "e-after", "f-links", "g-takes", "j-empty", "k-lines"
+        ]
+    );
+}
+
+#[test]
+fn after_a_proposal_that_was_dropped_or_expired_is_a_problem() {
+    let mut ledger = Ledger::new();
+    ledger.propose("dropped", &json!({}));
+    ledger.propose("expired", &json!({}));
+    ledger.event(
+        "team",
+        "proposal-dropped",
+        START,
+        &json!({"proposal": "dropped", "reason": "no need"}),
+    );
+    ledger.event(
+        "team",
+        "proposal-expired",
+        START,
+        &json!({"proposal": "expired"}),
+    );
+    ledger.ready("later", 2, "S", &["dropped", "expired"]);
+    assert_eq!(
+        ledger.problems(),
+        [
+            "later: after names dropped, which was dropped",
+            "later: after names expired, which has expired"
+        ]
+    );
+    assert_eq!(ledger.view().items().count(), 1);
+}
+
+#[test]
+fn a_finished_one_the_view_still_lists_after_900_seconds_is_a_problem_and_in_its_grace_is_none() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5", "T7", "T8"]);
+    ledger.task_of("T6", "research");
+    for (proposal, task) in [
+        ("a-merged", "T5"),
+        ("b-closed", "T6"),
+        ("c-part", "T7"),
+        ("d-grace", "T8"),
+    ] {
+        ledger.ready(proposal, 2, "S", &[]);
+        ledger.open(proposal, task);
+    }
+    ledger.outside.listed = listed(&ledger.view().text());
+    ledger.merged("T5", START, &json!([]));
+    ledger.closed("T6", "2026-01-02T03:04:05Z");
+    ledger.merged("T7", START, &json!([2]));
+    ledger.merged("T8", "2026-11-13T11:45:00Z", &json!([]));
+    let stale = [
+        "a-merged: T5 merged at 2026-01-01T00:00:00Z but tasks/queue.md still lists it; teamd rewrites it at each heartbeat mark",
+        "b-closed: T6 closed at 2026-01-02T03:04:05Z but tasks/queue.md still lists it; teamd rewrites it at each heartbeat mark",
+    ];
+    assert_eq!(ledger.problems(), stale);
+    assert_eq!(names(&ledger.view().opened), ["c-part"]);
+
+    ledger.outside.now = at("2026-11-13T12:00:01Z");
+    assert_eq!(ledger.problems().len(), 3);
+    ledger.outside.listed = listed(&ledger.view().text());
+    assert_eq!(ledger.problems(), Vec::<String>::new());
+}
+
+#[test]
+fn an_opened_one_whose_task_closed_with_no_whole_merge_stays_a_problem() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5"]);
+    ledger.ready("a-part", 2, "S", &[]);
+    ledger.open("a-part", "T5");
+    ledger.merged("T5", START, &json!([2]));
+    ledger.closed("T5", "2026-01-02T00:00:00Z");
+    assert_eq!(
+        ledger.problems(),
+        [
+            "a-part: opened names T5, which closed at 2026-01-02T00:00:00Z with no whole merge: propose its work again under a new id"
+        ]
+    );
+    assert_eq!(names(&ledger.view().unranked), ["a-part"]);
+}
+
+#[test]
+fn a_proposal_two_open_tasks_plans_cite_is_a_problem() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T2", "T5", "T10"]);
+    ledger.ready("drill", 2, "S", &[]);
+    ledger.cites("T5", &["drill"]);
+    assert_eq!(ledger.problems(), Vec::<String>::new());
+    ledger.cites("T2", &["drill"]);
+    let said = |plans: &str| {
+        format!(
+            "drill: cited by {plans} plans: link it to one with team queue take and give the other --part"
+        )
+    };
+    assert_eq!(ledger.problems(), [said("T2's and T5's")]);
+    assert_eq!(names(&ledger.view().unranked), ["drill"]);
+    ledger.cites("T10", &["drill", "drill"]);
+    assert_eq!(ledger.problems(), [said("T2's, T5's and T10's")]);
+    assert_eq!(ledger.item("drill").citing, ["T2", "T5", "T10"].map(task));
+}
+
+#[test]
+fn a_cite_counts_only_from_an_open_task_of_its_project_that_its_from_does_not_name() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T2", "T5", "T6"]);
+    ledger.closed("T6", START);
+    ledger.queued("notes", &json!({"from": ["T2"]}));
+    ledger.queued("elsewhere", &json!({"project": "other"}));
+    for task in ["T2", "T5", "T6", "T7"] {
+        ledger.cites(task, &["notes", "elsewhere"]);
+    }
+    assert_eq!(ledger.problems(), Vec::<String>::new());
+    assert_eq!(ledger.item("notes").citing, [task("T5")]);
+    assert_eq!(ledger.item("elsewhere").citing, []);
+
+    ledger.event(
+        "T2",
+        "worktree-added",
+        START,
+        &json!({"project": "other", "worktree": "/w/other", "branch": "feat/T2-x", "base": "dev", "base_sha": "0".repeat(40)}),
+    );
+    assert_eq!(ledger.item("elsewhere").citing, [task("T2")]);
+}
+
+#[test]
+fn two_plans_citing_one_that_waits_is_taken_or_opened_is_no_problem() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T2", "T5"]);
+    ledger.queued("ideas", &json!({"waits": "each idea's own incident"}));
+    ledger.ready("later", 2, "S", &["T5 merged"]);
+    ledger.ready("carried", 2, "S", &[]);
+    ledger.queued("bundle", &json!({"takes": ["carried"]}));
+    ledger.ready("built", 2, "S", &[]);
+    ledger.open("built", "T5");
+    for task in ["T2", "T5"] {
+        ledger.cites(task, &["ideas", "later", "carried", "built"]);
+    }
+    assert_eq!(ledger.problems(), Vec::<String>::new());
+}
+
+#[test]
+fn a_plan_cites_by_its_from_the_queue_line_alone_in_its_new_and_its_old_form() {
+    let plan = "# T5 plan
+
+## Why
+
+From the queue: `cache-plans`: read each plan once
+From the queue: `tasks/queued/bootstrap-drill.md`: drill the bootstrap
+
+## Scope
+
+- It lands before tasks/queued/node-pin.md and `node-pin`.
+- The queue's line, From the queue: `node-pin`, quoted mid-line.
+ From the queue: `node-pin`: indented
+- From the queue: `node-pin`: a list item
+From the queue: node-pin: no code span
+From the queue: `tasks/queued/node-pin`: a file with no ending
+From the queue: `Not An Id`: no id
+From the queue: `node-pin
+
+## Not in scope
+
+- `tasks/queued/node-pin.md`, which a later task builds.
+";
+    assert_eq!(cited(plan), ["cache-plans", "bootstrap-drill"].map(id));
+}
+
+#[test]
+fn the_registry_unread_is_one_problem_of_no_proposal_and_no_project_is_checked() {
+    let mut ledger = Ledger::new();
+    ledger.queued("a-one", &json!({"project": "nope"}));
+    ledger.outside.projects = Err("projects.toml is not there".to_owned());
+    assert_eq!(
+        ledger.problems(),
+        ["projects not checked: projects.toml is not there"]
+    );
+    assert_eq!(names(&ledger.view().ready), ["a-one"]);
+}
+
+#[test]
+fn a_proposed_one_waits_on_what_approves_it_and_is_never_ready() {
+    let mut ledger = Ledger::new();
+    let kinds = ["review-notes", "rule", "work", "redesign"];
+    for kind in kinds {
+        ledger.propose(&format!("a-{kind}"), &json!({"kind": kind}));
+    }
+    let view = ledger.view();
+    assert_eq!(names(&view.ready), Vec::<&str>::new());
+    let reasons = kinds.map(|kind| ledger.item(&format!("a-{kind}")).reasons.join(", "));
+    assert_eq!(
+        reasons,
+        [
+            "the next architecture review's triage",
+            "the next architecture review",
+            "its approval",
+            "its approval"
+        ]
+    );
+    ledger.approve("a-review-notes");
+    assert_eq!(names(&ledger.view().ready), ["a-review-notes"]);
+}
+
+#[test]
+fn a_waits_age_is_from_the_event_that_set_it_and_never_in_the_view() {
+    let mut ledger = Ledger::new();
+    ledger.queued("a-kept", &json!({"waits": "Daniel's word"}));
+    ledger.queued("b-changed", &json!({"waits": "the vendor's reply"}));
+    ledger.queued("c-cleared", &json!({"waits": "the vendor's reply"}));
+    ledger.amend(
+        "a-kept",
+        "2026-11-10T12:00:00Z",
+        &json!({"summary": "reworded", "waits": "Daniel's word"}),
+    );
+    ledger.amend(
+        "b-changed",
+        "2026-11-10T12:00:01Z",
+        &json!({"waits": "the vendor's second reply"}),
+    );
+    ledger.amend("c-cleared", "2026-11-10T12:00:00Z", &json!({"waits": ""}));
+    let days = |ledger: &Ledger, proposal: &str| {
+        ledger.item(proposal).waits.map(|wait| {
+            (
+                wait.since.as_str().to_owned(),
+                wait.days(ledger.outside.now),
+            )
+        })
+    };
+    assert_eq!(days(&ledger, "a-kept"), Some((START.to_owned(), 316)));
+    assert_eq!(
+        days(&ledger, "b-changed"),
+        Some(("2026-11-10T12:00:01Z".to_owned(), 2))
+    );
+    assert_eq!(days(&ledger, "c-cleared"), None);
+    let text = ledger.view().text();
+    ledger.outside.now = at("2026-12-25T00:00:00Z");
+    assert_eq!(ledger.view().text(), text);
+}
+
+#[test]
+fn an_amendment_changes_only_the_fields_it_names_and_an_empty_one_clears() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T7"]);
+    ledger.queued(
+        "a-one",
+        &json!({"after": ["T7 merged"], "from": ["T7"], "guarded": "ci", "alone": true}),
+    );
+    ledger.amend("a-one", START, &json!({"priority": 1, "size": "L"}));
+    assert_eq!(
+        ledger.sections(),
+        "\n## Waiting\n\n- a-one (proj, priority 1, L, guarded: ci, alone): a-one; waits for T7 merged\n"
+    );
+    ledger.amend(
+        "a-one",
+        START,
+        &json!({"after": [], "from": [], "guarded": "", "alone": false, "project": "other", "summary": "new"}),
+    );
+    assert_eq!(
+        ledger.sections(),
+        "\n## Ready, ranked\n\n1. a-one (other, priority 1, L): new\n"
+    );
+    assert_eq!(ledger.item("a-one").from, []);
+    ledger.amend("a-one", START, &json!({"waits": "Daniel's word"}));
+    assert_eq!(ledger.item("a-one").readiness, Readiness::Waiting);
+    ledger.amend("a-one", START, &json!({"waits": ""}));
+    assert_eq!(ledger.item("a-one").readiness, Readiness::Ready);
+    ledger.queued("b-two", &json!({"waits": ""}));
+    assert_eq!(ledger.item("b-two").readiness, Readiness::Ready);
+}
+
+#[test]
+fn a_body_changed_by_hand_or_gone_is_a_problem_of_its_proposal_and_any_other_of_none() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5"]);
+    for proposal in ["a-changed", "b-gone", "c-built", "d-amended"] {
+        ledger.ready(proposal, 2, "S", &[]);
+    }
+    ledger.open("c-built", "T5");
+    let newer = BodyHash::of(b"newer");
+    ledger.amend("d-amended", START, &json!({"body": newer}));
+    let holds = BodyHash::of(b"other");
+    let changed = |proposal: &str| Changed {
+        named: body_of(proposal),
+        holds: holds.clone(),
+    };
+    ledger.outside.store = Store {
+        whole: HashSet::from([newer]),
+        changed: vec![changed("a-changed"), changed("d-amended")],
+    };
+    let said = |proposal: &str| {
+        format!(
+            "proposals/{}.md was changed by hand: its bytes hash to {holds}",
+            body_of(proposal)
+        )
+    };
+    assert_eq!(
+        ledger.problems(),
+        [
+            said("d-amended"),
+            format!("a-changed: {}", said("a-changed")),
+            format!("b-gone: proposals/{}.md is missing", body_of("b-gone")),
+        ]
+    );
+    let view = ledger.view();
+    assert_eq!(names(&view.unranked), ["a-changed", "b-gone"]);
+    assert_eq!(names(&view.ready), ["d-amended"]);
+    assert_eq!(names(&view.opened), ["c-built"]);
+}
+
+#[test]
+fn a_line_the_table_refuses_changes_no_proposal_yet_its_body_stays_named() {
+    let mut ledger = Ledger::new();
+    ledger.propose("a-one", &json!({}));
+    let refused = BodyHash::of(b"refused");
+    ledger.event(
+        "team",
+        "proposal-proposed",
+        START,
+        &json!({
+            "proposal": "a-one", "kind": "work", "project": "other", "summary": "again",
+            "priority": 1, "size": "L", "body": refused,
+        }),
+    );
+    assert_eq!(ledger.refused(), 1);
+    assert!(ledger.replay.queue.named().contains(&refused));
+    let view = queue::view(&ledger.replay, &ledger.outside);
+    assert_eq!(view.waiting[0].project, "proj");
+    assert_eq!(view.waiting[0].body, body_of("a-one"));
+}
+
+#[test]
+fn the_open_tasks_are_those_whose_plans_may_cite() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T2", "T5"]);
+    ledger.closed("T5", START);
+    ledger.propose("a-one", &json!({}));
+    assert_eq!(open_tasks(&ledger.replay), [task("T2")]);
+}

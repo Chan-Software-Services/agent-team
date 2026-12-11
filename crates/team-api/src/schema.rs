@@ -13,7 +13,7 @@ use crate::wire::{
     LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
     LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
     OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
-    PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer, ReadWordRequest,
+    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAnswer, ReadWordAnswer, ReadWordRequest,
     ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
     UptimeRunAnswer, UptimeStatusAnswer,
 };
@@ -201,8 +201,11 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<OweRenewRequest>().to_value()),
             Some(generator.subschema_for::<OweRenewAnswer>().to_value()),
         ),
-        Verb::Queue
-        | Verb::QueuePropose
+        Verb::Queue => (
+            None,
+            Some(generator.subschema_for::<QueueAnswer>().to_value()),
+        ),
+        Verb::QueuePropose
         | Verb::QueueAmend
         | Verb::QueueApprove
         | Verb::QueueDrop

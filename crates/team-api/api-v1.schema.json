@@ -290,7 +290,10 @@
     },
     "queue": {
       "method": "GET",
-      "path": "/v1/queue"
+      "path": "/v1/queue",
+      "answer": {
+        "$ref": "#/$defs/QueueAnswer"
+      }
     },
     "queue_propose": {
       "method": "POST",
@@ -3633,6 +3636,239 @@
         "kind",
         "keys",
         "ok"
+      ]
+    },
+    "QueueAnswer": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueItem"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueLeft"
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueProblem"
+          }
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "left",
+        "problems",
+        "text"
+      ]
+    },
+    "QueueItem": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "readiness": {
+          "type": "string"
+        },
+        "rank": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "body": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "number"
+        },
+        "size": {
+          "type": "string"
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueAfter"
+          }
+        },
+        "waits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueWait"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "opened": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "takes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "alone": {
+          "type": "boolean"
+        },
+        "guarded": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "citing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unblocks": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "proposal",
+        "kind",
+        "state",
+        "readiness",
+        "body",
+        "project",
+        "summary",
+        "priority",
+        "size",
+        "after",
+        "from",
+        "takes",
+        "alone",
+        "citing",
+        "unblocks",
+        "reasons",
+        "problems"
+      ]
+    },
+    "QueueAfter": {
+      "type": "object",
+      "properties": {
+        "condition": {
+          "type": "string"
+        },
+        "met": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "condition",
+        "met"
+      ]
+    },
+    "QueueWait": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "text",
+        "since",
+        "days"
+      ]
+    },
+    "QueueLeft": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "ts": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal",
+        "task",
+        "event",
+        "ts"
+      ]
+    },
+    "QueueProblem": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "problem"
       ]
     },
     "ErrorEnvelope": {

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
-use crate::ids::{Adapter, DoorKind};
+use crate::ids::{Adapter, BodyHash, DoorKind};
 use crate::lease::{Anchor, NotHolding};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -355,6 +355,10 @@ pub enum Reason {
     FindingTriagedAlready(String),
     FindingExpiredAlready(String),
     FindingWentBack(String),
+    BodyChanged {
+        named: BodyHash,
+        holds: BodyHash,
+    },
     NotBuiltYet(String),
     InvalidItemId(String),
     InvalidWordId(String),
@@ -608,6 +612,7 @@ impl Reason {
             Reason::FindingTriagedAlready(..) => "finding_triaged_already",
             Reason::FindingExpiredAlready(..) => "finding_expired_already",
             Reason::FindingWentBack(..) => "finding_went_back",
+            Reason::BodyChanged { .. } => "body_changed",
             Reason::NotBuiltYet(..) => "not_built_yet",
             Reason::InvalidItemId(..) => "invalid_item_id",
             Reason::InvalidWordId(..) => "invalid_word_id",
@@ -1269,6 +1274,7 @@ impl fmt::Display for Reason {
             Reason::FindingTriagedAlready(text) => write!(formatter, "finding {text} has its fate already"),
             Reason::FindingExpiredAlready(text) => write!(formatter, "finding {text} has expired"),
             Reason::FindingWentBack(text) => write!(formatter, "finding {text} was sent back to the builder, so it waits on no triage"),
+            Reason::BodyChanged { named, holds } => write!(formatter, "proposals/{named}.md was changed by hand: its bytes hash to {holds}"),
             Reason::NotBuiltYet(text) => write!(formatter, "{text} is not built yet"),
             Reason::InvalidItemId(id) => write!(
                 formatter,

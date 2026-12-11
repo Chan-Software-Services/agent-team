@@ -307,6 +307,10 @@ impl Platform for MacPlatform {
         files::real(path)
     }
 
+    fn files_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        files::files_in(directory)
+    }
+
     fn remove(&self, path: &Path) -> Result<(), Error> {
         files::remove(path)
     }

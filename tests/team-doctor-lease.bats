@@ -322,11 +322,13 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   assert_equal "$(line_of "salvage records")" "PASS salvage records: the team home holds no records that neither origin's dev nor a salvage branch keeps"
 }
 
-@test "on a fenced machine, a waiting list written since the last commit needs no salvage, since the new holder writes it from the ledger" {
+@test "on a fenced machine, a waiting list or a view of the queue written since the last commit needs no salvage, since the new holder writes them from the ledger" {
   only_checks 230-salvage.sh
   tools_at arch
   local team_origin
   team_origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  mkdir -p "$TEAM_HOME/tasks/T1"
+  echo "# Plan" >"$TEAM_HOME/tasks/T1/plan.md"
   git -C "${TEAM_HOME:?}" add -A
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the machine"
   git -C "${TEAM_HOME:?}" push -q origin dev
@@ -334,15 +336,18 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
   steal_lease laptop home-pc
   "$REPO_ROOT/bin/team-timers" disable >/dev/null
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
-  # waiting.md and waiting.json, new and then changed since a commit, are all it holds: it passes.
+  # waiting.md, waiting.json and tasks/queue.md, new and then changed since a commit, are all it
+  # holds: it passes.
   echo "**Waiting on you**" >"$TEAM_HOME/waiting.md"
+  echo "# Queued work" >"$TEAM_HOME/tasks/queue.md"
   echo '{"schema": "team-waiting/1", "items": [], "standing": [], "posted": null}' >"$TEAM_HOME/waiting.json"
   run_bin -1 team-doctor
   assert_equal "$(line_of "salvage records")" "PASS salvage records: the team home holds no records that neither origin's dev nor a salvage branch keeps"
-  git -C "${TEAM_HOME:?}" add waiting.md waiting.json
+  git -C "${TEAM_HOME:?}" add waiting.md waiting.json tasks/queue.md
   git -C "${TEAM_HOME:?}" commit -q -m "chore: waiting"
   git -C "${TEAM_HOME:?}" push -q origin dev
   echo "Nothing waits on you." >>"$TEAM_HOME/waiting.md"
+  echo "Nothing is queued." >>"$TEAM_HOME/tasks/queue.md"
   echo '{}' >"$TEAM_HOME/waiting.json"
   run_bin -1 team-doctor
   assert_equal "$(line_of "salvage records")" "PASS salvage records: the team home holds no records that neither origin's dev nor a salvage branch keeps"

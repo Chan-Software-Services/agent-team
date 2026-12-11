@@ -138,6 +138,27 @@ pub fn real(path: &Path) -> Result<Option<PathBuf>, Error> {
     }
 }
 
+pub fn files_in(directory: &Path) -> Result<Vec<PathBuf>, Error> {
+    let fail = |error: io::Error| unavailable(FileAction::Read, directory, &error);
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(fail(error)),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(fail)?;
+        match entry.file_type() {
+            Ok(kind) if kind.is_file() => files.push(entry.path()),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(fail(error)),
+        }
+    }
+    files.sort_unstable();
+    Ok(files)
+}
+
 pub fn remove(path: &Path) -> Result<(), Error> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),

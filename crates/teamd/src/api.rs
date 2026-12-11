@@ -87,6 +87,7 @@ pub enum Job {
         oneshot::Sender<Result<inbox::Planned, Error>>,
     ),
     Owes(owes::Change, oneshot::Sender<Result<owes::Changed, Error>>),
+    Queue(queue::Reading, oneshot::Sender<Result<queue::Seen, Error>>),
     Stop,
 }
 
@@ -462,7 +463,7 @@ async fn answer(
         Target::NoticeList => json(&detached(shared, notices::list).await?),
         Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
         Target::UptimeRun => json(&detached(shared, uptime::run).await?),
-        Target::Queue => queue::list(shared),
+        Target::Queue => json(&detached(shared, queue::list).await?),
         Target::QueuePropose => queue_verbs::propose(shared),
         Target::QueueAmend => queue_verbs::amend(shared),
         Target::QueueApprove => queue_verbs::approve(shared),

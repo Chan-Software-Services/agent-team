@@ -1,7 +1,168 @@
-use team_model::error::{Error, Reason};
+use std::collections::HashSet;
+use std::fmt;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
-pub fn read() -> Result<Vec<String>, Error> {
-    Err(Error::bug(Reason::NotBuiltYet(
-        "team_core's bodies".to_owned(),
-    )))
+use team_model::error::{Error, Reason};
+use team_model::ids::BodyHash;
+use team_platform::Platform;
+
+use crate::writer::{self, Batch, Batched, Writer};
+
+pub const STORE: &str = "proposals";
+const ORPHAN_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    pub named: BodyHash,
+    pub holds: BodyHash,
+}
+
+impl Changed {
+    fn reason(&self) -> Reason {
+        Reason::BodyChanged {
+            named: self.named.clone(),
+            holds: self.holds.clone(),
+        }
+    }
+}
+
+impl fmt::Display for Changed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.reason().fmt(formatter)
+    }
+}
+
+enum Found {
+    Nothing,
+    Whole(Vec<u8>),
+    Changed(Changed),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Store {
+    pub whole: HashSet<BodyHash>,
+    pub changed: Vec<Changed>,
+}
+
+impl Store {
+    #[must_use]
+    pub fn fault(&self, body: &BodyHash) -> Option<String> {
+        if self.whole.contains(body) {
+            return None;
+        }
+        Some(
+            self.changed
+                .iter()
+                .find(|changed| changed.named == *body)
+                .map_or_else(|| format!("{} is missing", name(body)), ToString::to_string),
+        )
+    }
+}
+
+#[must_use]
+pub fn name(hash: &BodyHash) -> String {
+    format!("{STORE}/{hash}.md")
+}
+
+fn named(file: &Path) -> Option<BodyHash> {
+    let name = file.file_name()?.to_str()?.strip_suffix(".md")?;
+    BodyHash::new(name).ok()
+}
+
+fn find(platform: &dyn Platform, home: &Path, hash: &BodyHash) -> Result<Found, Error> {
+    Ok(match platform.read(&home.join(name(hash)))? {
+        None => Found::Nothing,
+        Some(bytes) => {
+            let holds = BodyHash::of(&bytes);
+            if holds == *hash {
+                Found::Whole(bytes)
+            } else {
+                Found::Changed(Changed {
+                    named: hash.clone(),
+                    holds,
+                })
+            }
+        }
+    })
+}
+
+pub fn read(
+    platform: &dyn Platform,
+    home: &Path,
+    hash: &BodyHash,
+) -> Result<Option<Vec<u8>>, Error> {
+    Ok(match find(platform, home, hash)? {
+        Found::Whole(bytes) => Some(bytes),
+        Found::Nothing | Found::Changed(_) => None,
+    })
+}
+
+pub fn write(platform: &dyn Platform, home: &Path, body: &[u8]) -> Result<BodyHash, Error> {
+    let hash = BodyHash::of(body);
+    match find(platform, home, &hash)? {
+        Found::Whole(_) => {}
+        Found::Changed(changed) => return Err(Error::refused(changed.reason())),
+        Found::Nothing => {
+            platform.create_dir_all(&home.join(STORE))?;
+            platform.replace_atomically(&home.join(name(&hash)), body)?;
+        }
+    }
+    Ok(hash)
+}
+
+pub fn append(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    body: &[u8],
+    batch: &Batch,
+    gone: &dyn Fn() -> bool,
+) -> Result<Batched, Error> {
+    writer::holding(platform)?;
+    write(platform, writer.home(), body)?;
+    writer.append_all_unless_gone(platform, batch, gone)
+}
+
+pub fn check(platform: &dyn Platform, home: &Path) -> Result<Store, Error> {
+    let mut store = Store::default();
+    for hash in platform
+        .files_in(&home.join(STORE))?
+        .iter()
+        .filter_map(|file| named(file))
+    {
+        match find(platform, home, &hash)? {
+            Found::Whole(_) => {
+                store.whole.insert(hash);
+            }
+            Found::Changed(changed) => store.changed.push(changed),
+            Found::Nothing => {}
+        }
+    }
+    Ok(store)
+}
+
+pub fn sweep(
+    platform: &dyn Platform,
+    home: &Path,
+    kept: &HashSet<BodyHash>,
+    now: SystemTime,
+    removed: &mut dyn FnMut(&str),
+) -> Result<(), Error> {
+    for file in platform.files_in(&home.join(STORE))? {
+        if named(&file).is_some_and(|hash| kept.contains(&hash)) {
+            continue;
+        }
+        let old = platform.file_state(&file)?.is_some_and(|state| {
+            now.duration_since(state.modified)
+                .is_ok_and(|age| age > ORPHAN_KEPT)
+        });
+        if old {
+            platform.remove(&file)?;
+            removed(&format!(
+                "{STORE}/{}",
+                file.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
+    }
+    Ok(())
 }

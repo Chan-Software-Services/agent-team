@@ -1268,7 +1268,6 @@ fn each_route_of_phase_four_answers_that_it_is_not_built_yet() {
     let mut service = serve_with(&home, &home.stub_claude(&json!([])));
     home.connect(&mut service);
     for (method, path, verb) in [
-        ("GET", "/v1/queue", "queue"),
         ("POST", "/v1/queue/propose", "queue_propose"),
         ("POST", "/v1/queue/amend", "queue_amend"),
         ("POST", "/v1/queue/approve", "queue_approve"),

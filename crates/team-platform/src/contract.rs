@@ -128,6 +128,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_directorys_files_are_listed_in_name_order_without_its_links_and_directories() {
+            $crate::contract::a_directorys_files_are_listed_in_name_order_without_its_links_and_directories::<$subject>();
+        }
+
+        #[test]
         fn missing_directories_are_created_and_present_ones_kept() {
             $crate::contract::missing_directories_are_created_and_present_ones_kept::<$subject>();
         }
@@ -696,6 +701,30 @@ pub fn a_removed_file_is_gone_and_an_absent_one_is_no_error<S: Subject>() {
         .expect_err("a directory is not removed");
     refused_at(refused, FileAction::Remove, root.path());
     assert!(root.path().is_dir(), "the directory stays");
+}
+
+pub fn a_directorys_files_are_listed_in_name_order_without_its_links_and_directories<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let store = root.path().join("proposals");
+    assert_eq!(
+        subject.files_in(&store).expect("an absent directory"),
+        Vec::<PathBuf>::new()
+    );
+    fs::create_dir(&store).expect("the directory");
+    fs::create_dir(store.join("nested")).expect("a directory in it");
+    for name in ["b.md", "a.md", ".a.md.1.tmp"] {
+        fs::write(store.join(name), name).expect("a file in it");
+    }
+    symlink(store.join("a.md"), store.join("link.md")).expect("a link in it");
+    assert_eq!(
+        subject.files_in(&store).expect("its files"),
+        [".a.md.1.tmp", "a.md", "b.md"].map(|name| store.join(name))
+    );
+
+    let file = store.join("a.md");
+    let refused = subject.files_in(&file).expect_err("a file holds no files");
+    refused_at(refused, FileAction::Read, &file);
 }
 
 pub fn missing_directories_are_created_and_present_ones_kept<S: Subject>() {

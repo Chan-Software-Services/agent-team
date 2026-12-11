@@ -268,6 +268,9 @@ fn serve(
                     Job::Owes(_, reply) => {
                         let _ignored = reply.send(Err(unserved("an owe")));
                     }
+                    Job::Queue(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a read of the queue")));
+                    }
                 }
             }
         });
