@@ -11,16 +11,16 @@ use std::time::Duration;
 
 use serde_json::Value;
 use team_clock::FakeClock;
-use team_fetch::failure::Failure;
+use team_fetch::failure::{Failure, Tool};
 use team_fetch::fake::{Canned, FakeFetcher};
-use team_fetch::fetcher::Fetcher;
+use team_fetch::fetcher::{Capability, Extent, Fetcher};
 use team_fetch::link::{Kind, Link};
 use team_fetch::record::{Fetched, Record};
 use team_fetch::text::{Line, Text};
 use team_model::error::{Class, Error};
 use team_platform::fake::FakePlatform;
 
-use super::{MOST_PRINTED, fetch, json_line, printed};
+use super::{Can, CanRead, Looked, MOST_PRINTED, fetch, json_line, printed};
 
 const LINK: &str = "https://www.instagram.com/reel/C0ffee12345/?igsh=tracker";
 const TITLE: &str = "A kettle, boiled";
@@ -393,4 +393,41 @@ fn a_long_text_is_printed_to_its_20_000th_character_with_the_path_of_the_rest() 
     assert!(printed(&record, &text, [0, 0, 1]).ends_with(&end));
     let kept = fs::read_to_string(&record.text_file).expect("text");
     assert_eq!(kept.chars().count(), MOST_PRINTED + 1);
+}
+
+#[test]
+fn a_kind_that_lacks_a_tool_for_some_links_is_not_called_whole() {
+    let can_read = |kind, missing: &[&'static str]| CanRead {
+        kind,
+        capability: Capability {
+            extent: Extent::Whole,
+            missing: missing
+                .iter()
+                .map(|name| Tool {
+                    name,
+                    installable: false,
+                })
+                .collect(),
+        },
+    };
+    let can = Can {
+        kinds: vec![
+            can_read(Kind::Video, &["ffmpeg", "ffprobe"]),
+            can_read(Kind::Web, &["Chrome"]),
+            can_read(Kind::Repository, &[]),
+        ],
+        yt_dlp: Looked {
+            version: None,
+            looked_for: None,
+        },
+    };
+
+    assert_eq!(
+        can.to_string().lines().take(3).collect::<Vec<_>>(),
+        [
+            "video: can be fetched, but some of it cannot, for lack of ffmpeg, ffprobe",
+            "web: can be fetched, but some of it cannot, for lack of Chrome",
+            "repository: can be fetched whole",
+        ]
+    );
 }

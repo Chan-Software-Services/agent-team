@@ -11,7 +11,7 @@ use crate::stage::{Ending, ReadOnly, Runner, Stage};
 use crate::{state, work};
 
 const LOCK: &str = "speech.lock";
-const MOST_SECONDS: u64 = 60 * 60;
+pub const MOST_SECONDS: u64 = 60 * 60;
 const BYTES_A_SECOND: u64 = 32_000;
 const HEADER_BYTES: u64 = 44;
 const MOST_THREADS: usize = 8;

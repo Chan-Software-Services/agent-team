@@ -120,6 +120,63 @@ and an image or a node_modules/ directory stays out of git; take each out, then 
   assert_contains "$stderr" "docs/new.md: 1 email address outside the fixture domains"
 }
 
+# yt-dlp's public key names its signer's published address, which gpgv needs there: the one file
+# excepted, at its one path and as committed. The address is read from the key, never written here.
+@test "code: yt-dlp's public key passes at its own path as committed, and nothing else with its address does" {
+  local key=crates/fetch-sites/src/yt-dlp.gpg address path before
+  address=$(LC_ALL=C grep -aoE '[a-z0-9]+@[a-z0-9.]+' "$REPO_ROOT/$key")
+  mkdir -p "$(dirname "$key")"
+  cp "$REPO_ROOT/$key" "$key"
+  git add "$key"
+  commit
+  check -0 code HEAD~1 HEAD
+  assert_equal "$stderr" ""
+  before=$(git rev-parse HEAD)
+
+  # The same bytes at any other path, and the address in any other file.
+  for path in crates/fetch-sites/src/yt-dlp-2.gpg crates/fetch-sites/src/yt-dlp.gpg.old \
+    crates/fetch-sites/yt-dlp.gpg "docs/$key"; do
+    mkdir -p "$(dirname "$path")"
+    cp "$REPO_ROOT/$key" "$path"
+    git add "$path"
+  done
+  put crates/fetch-sites/src/update.rs "// $address"
+  commit
+  check -1 code "$before" HEAD
+  assert_equal "${stderr#*commit again:}" "
+  crates/fetch-sites/src/update.rs: 1 email address outside the fixture domains
+  crates/fetch-sites/src/yt-dlp-2.gpg: 1 email address outside the fixture domains
+  crates/fetch-sites/src/yt-dlp.gpg.old: 1 email address outside the fixture domains
+  crates/fetch-sites/yt-dlp.gpg: 1 email address outside the fixture domains
+  docs/$key: 1 email address outside the fixture domains"
+  [[ $stderr != *"$address"* ]]
+
+  # The key's own path holding anything but the committed key: made executable, one byte more, another
+  # address with it, the address as text, an image.
+  git checkout -q "$before"
+  chmod +x "$key"
+  git commit -q -a -m "feat: change"
+  check -1 code "$before~1" HEAD
+  assert_contains "$stderr" "$key: 1 email address outside the fixture domains"
+  git checkout -q "$before"
+  printf '\n' >>"$key"
+  git commit -q -a -m "feat: change"
+  check -1 code "$before" HEAD
+  assert_contains "$stderr" "$key: 1 email address outside the fixture domains"
+  printf 'ann@%s\n' "$provider" >>"$key"
+  git commit -q -a -m "feat: change"
+  check -1 code "$before" HEAD
+  assert_contains "$stderr" "$key: 1 email address at a public provider"
+  put "$key" "$address"
+  commit
+  check -1 code "$before" HEAD
+  assert_contains "$stderr" "$key: 1 email address outside the fixture domains"
+  put_png "$key"
+  commit
+  check -1 code "$before" HEAD
+  assert_contains "$stderr" "$key: an image"
+}
+
 @test "code: the range is what the head adds since its merge base with the base" {
   local head
   put docs/mine.md "ok@example.com"
