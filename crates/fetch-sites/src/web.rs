@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Extent, Fetcher};
 use team_fetch::link::{Kind, Link};
-use team_fetch::record::{Fetched, Missing};
+use team_fetch::record::Fetched;
 
 use crate::capability::Capabilities;
 use crate::page::Reader;
@@ -49,21 +49,6 @@ impl Fetcher for Web<'_> {
         }
         let mut reader = Reader::new(self.runner, &self.capabilities, &self.work);
         let page = reader.read(link)?;
-        Ok(Fetched {
-            link: link.clone(),
-            kind: Kind::Web,
-            title: page.title,
-            author: page.author,
-            published: page.published,
-            text: page.text,
-            source: page.source,
-            missing: page
-                .subscribers
-                .then_some(Missing::Subscribers)
-                .into_iter()
-                .collect(),
-            hosts: reader.into_hosts(),
-            tools: page.tools,
-        })
+        Ok(reader.fetched(link, page))
     }
 }

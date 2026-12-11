@@ -10,6 +10,7 @@ use team_fetch::text::Line;
 use team_platform::{Platform, paths};
 
 use crate::install;
+use crate::pdf;
 use crate::pins::{PINS, Pin, SPEECH_MODEL, VOICE_MODEL, WHISPER, YT_DLP};
 use crate::sandbox::{BASH, BUBBLEWRAP};
 use crate::stage::Runner;
@@ -44,6 +45,8 @@ const NODE: Need = Need::OnPath {
     name: "Node",
     programs: &[NODE_PROGRAM],
 };
+
+const PDFTOTEXT: Need = Need::System(pdf::NAME);
 
 #[derive(Debug, Clone, Copy)]
 enum Need {
@@ -137,6 +140,11 @@ impl<'a> Capabilities<'a> {
     }
 
     #[must_use]
+    pub fn has_pdftotext(&self) -> bool {
+        self.has(PDFTOTEXT)
+    }
+
+    #[must_use]
     pub fn servers(&self) -> &Path {
         &self.servers
     }
@@ -224,11 +232,7 @@ fn needs(kind: Kind) -> (Vec<Need>, Vec<Need>, Extent) {
             SPEECH.to_vec(),
             Extent::Whole,
         ),
-        Kind::Paper => (
-            [page, vec![Need::System("pdftotext")]].concat(),
-            Vec::new(),
-            Extent::Whole,
-        ),
+        Kind::Paper => ([page, vec![PDFTOTEXT]].concat(), Vec::new(), Extent::Whole),
         Kind::Repository => (vec![curl], Vec::new(), Extent::Whole),
         Kind::Web => (
             page,

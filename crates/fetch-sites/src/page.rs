@@ -5,14 +5,15 @@ use std::time::Duration;
 
 use serde_json::Value;
 use team_fetch::failure::Failure;
-use team_fetch::link::{Host, Link};
+use team_fetch::link::{Host, Kind, Link, Place};
+use team_fetch::record::{Fetched, Missing};
 use team_fetch::text::{Line, Text};
 
 use crate::capability::{Capabilities, NODE_PROGRAM};
 use crate::hosts::Reach;
 use crate::inside::PROXY;
 use crate::stage::{Ending, Ran, ReadOnly, Runner, Stage, local_error};
-use crate::{curl, work};
+use crate::{curl, pdf, work};
 
 const PAGE_LIMIT: Duration = Duration::from_secs(60);
 const BROWSER_LIMIT: Duration = Duration::from_secs(120);
@@ -78,12 +79,13 @@ const LOGIN_HOSTS: [&str; 5] = ["accounts", "auth", "login", "signin", "sso"];
 
 #[derive(Debug)]
 pub struct Page {
+    pub kind: Kind,
     pub title: Option<Line>,
     pub author: Option<Line>,
     pub published: Option<Line>,
     pub text: Text,
-    pub subscribers: bool,
     pub source: &'static str,
+    pub missing: Vec<Missing>,
     pub tools: BTreeMap<&'static str, Line>,
 }
 
@@ -106,8 +108,19 @@ impl<'a> Reader<'a> {
     }
 
     #[must_use]
-    pub fn into_hosts(self) -> Vec<Host> {
-        self.hosts
+    pub fn fetched(self, link: &Link, page: Page) -> Fetched {
+        Fetched {
+            link: link.clone(),
+            kind: page.kind,
+            title: page.title,
+            author: page.author,
+            published: page.published,
+            text: page.text,
+            source: page.source,
+            missing: page.missing,
+            hosts: self.hosts,
+            tools: page.tools,
+        }
     }
 
     pub fn read(&mut self, link: &Link) -> Result<Page, Failure> {
@@ -123,18 +136,19 @@ impl<'a> Reader<'a> {
             (Err(why), None) => return Err(why),
             (first, _) => first.unwrap_or_default(),
         };
-        if answer.refused.is_none() && first.characters() >= ENOUGH_CHARACTERS {
-            return first.page(BY_CURL, self.capabilities);
+        if answer.refused.is_none() && first.is_enough() {
+            return self.page(first, BY_CURL);
         }
         let browsed = self.browse(link, &answer.at)?.unwrap_or_default();
         let asks_for_a_password = first.password || browsed.password;
-        if browsed.characters() > first.characters()
-            && (answer.refused.is_none() || browsed.characters() >= ENOUGH_CHARACTERS)
+        if browsed.tells_a_paper()
+            || browsed.characters() > first.characters()
+                && (answer.refused.is_none() || browsed.is_enough())
         {
-            return browsed.page(BY_CHROME, self.capabilities);
+            return self.page(browsed, BY_CHROME);
         }
         if first.text.is_some() && answer.refused.is_none() {
-            return first.page(BY_CURL, self.capabilities);
+            return self.page(first, BY_CURL);
         }
         Err(if asks_for_a_password {
             login_wall(&answer.at)
@@ -143,11 +157,59 @@ impl<'a> Reader<'a> {
         })
     }
 
+    fn page(&mut self, said: Extracted, source: &'static str) -> Result<Page, Failure> {
+        let body = match &said.pdf {
+            Some(pdf) if said.is_paper => if_had(self.pdf(pdf))?.flatten(),
+            _ => None,
+        };
+        let for_subscribers = said.subscribers.then_some(Missing::Subscribers);
+        let page_text = said.text.filter(|text| !said.is_paper || is_long(text));
+        let (kind, text, source, missing) = match (said.is_paper, body) {
+            (false, _) => (
+                Kind::Web,
+                page_text,
+                source,
+                for_subscribers.into_iter().collect(),
+            ),
+            (true, None) => (
+                Kind::Paper,
+                said.summary.or(page_text),
+                source,
+                [Missing::Body].into_iter().chain(for_subscribers).collect(),
+            ),
+            (true, Some(body)) => {
+                let parts = [said.summary.as_ref(), Some(&body)].into_iter().flatten();
+                let whole = parts.map(Text::as_str).collect::<Vec<_>>().join("\n\n");
+                (Kind::Paper, Text::read(&whole), pdf::NAME, Vec::new())
+            }
+        };
+        Ok(Page {
+            kind,
+            title: said.title,
+            author: said.author,
+            published: said.published,
+            text: text.ok_or(Failure::NothingReadable)?,
+            source,
+            missing,
+            tools: self.capabilities.package_versions(),
+        })
+    }
+
+    fn pdf(&mut self, link: &Link) -> Result<Option<Text>, Failure> {
+        let stage = pdf::download(link);
+        self.run(&stage)?
+            .ended_well(&stage, link.host(), curl::NAME)?;
+        let stage = pdf::text_of(pdf::DOWNLOAD);
+        let ran = self.run(&stage)?;
+        ran.ended_well(&stage, link.host(), pdf::NAME)?;
+        Ok(Text::read(&String::from_utf8_lossy(&ran.output)))
+    }
+
     fn ask(&mut self, link: &Link) -> Result<Answer, Failure> {
         let stage = curl::stage(
             Reach::AnyPublicHost,
             PAGE_LIMIT,
-            curl::AS_CHROME,
+            curl::user_agent(link),
             [
                 "--proxytunnel",
                 "--location",
@@ -271,7 +333,7 @@ impl<'a> Reader<'a> {
                     code: 0,
                 })
             })
-            .map(|answer| Extracted::read(&answer)))
+            .map(|answer| Extracted::read(&answer, at)))
     }
 
     fn browse(&mut self, link: &Link, at: &Link) -> Result<Option<Extracted>, Failure> {
@@ -279,7 +341,7 @@ impl<'a> Reader<'a> {
             return Ok(None);
         };
         let proxy = format!("--proxy-server={PROXY}");
-        let user_agent = format!("--user-agent={}", curl::AS_CHROME);
+        let user_agent = format!("--user-agent={}", curl::user_agent(link));
         let own = PathBuf::from(CHROMES_OWN_FILES);
         let stage = Stage {
             args: [
@@ -404,28 +466,35 @@ struct Extracted {
     title: Option<Line>,
     author: Option<Line>,
     published: Option<Line>,
+    summary: Option<Text>,
+    pdf: Option<Link>,
     text: Option<Text>,
+    is_paper: bool,
     subscribers: bool,
     password: bool,
 }
 
 impl Extracted {
-    fn read(answer: &Value) -> Self {
-        let line = |name| {
-            answer
-                .get(name)
-                .and_then(Value::as_str)
-                .and_then(Line::read)
-        };
+    fn read(answer: &Value, at: &Link) -> Self {
+        let words = |name| answer.get(name).and_then(Value::as_str);
+        let line = |name| words(name).and_then(Line::read);
+        let cited = answer
+            .pointer("/citation/citation_title/0")
+            .and_then(Value::as_str)
+            .and_then(Line::read);
         let says = |name| answer.get(name).and_then(Value::as_bool).unwrap_or(false);
         Self {
-            title: line("title"),
+            is_paper: cited.is_some(),
+            title: cited.or_else(|| line("title")),
             author: line("author"),
             published: line("published"),
-            text: answer
-                .get("text")
-                .and_then(Value::as_str)
-                .and_then(Text::read),
+            summary: words("abstract").and_then(Text::read),
+            pdf: if let Place::Arxiv { .. } = at.place() {
+                Some(at.clone())
+            } else {
+                words("pdf").and_then(|pdf| Link::parse(pdf).ok())
+            },
+            text: words("text").and_then(Text::read),
             subscribers: says("subscribers"),
             password: says("password"),
         }
@@ -435,27 +504,41 @@ impl Extracted {
         self.text.as_ref().map_or(0, Text::characters)
     }
 
-    fn page(self, source: &'static str, capabilities: &Capabilities<'_>) -> Result<Page, Failure> {
-        Ok(Page {
-            title: self.title,
-            author: self.author,
-            published: self.published,
-            text: self.text.ok_or(Failure::NothingReadable)?,
-            subscribers: self.subscribers,
-            source,
-            tools: capabilities.package_versions(),
-        })
+    fn is_enough(&self) -> bool {
+        self.tells_a_paper() || self.text.as_ref().is_some_and(is_long)
+    }
+
+    fn tells_a_paper(&self) -> bool {
+        self.is_paper && (self.summary.is_some() || self.pdf.is_some())
+    }
+}
+
+fn is_long(text: &Text) -> bool {
+    text.characters() >= ENOUGH_CHARACTERS
+}
+
+fn if_had<T>(got: Result<T, Failure>) -> Result<Option<T>, Failure> {
+    match got {
+        Ok(got) => Ok(Some(got)),
+        Err(
+            why @ (Failure::PrivateAddress { .. }
+            | Failure::SandboxNotStarted { .. }
+            | Failure::LocalError { .. }
+            | Failure::NoSandboxHere { .. }),
+        ) => Err(why),
+        Err(_) => Ok(None),
     }
 }
 
 fn plain(text: &str) -> Result<Page, Failure> {
     Ok(Page {
+        kind: Kind::Web,
         title: None,
         author: None,
         published: None,
         text: Text::read(text).ok_or(Failure::NothingReadable)?,
-        subscribers: false,
         source: BY_CURL,
+        missing: Vec::new(),
         tools: BTreeMap::new(),
     })
 }

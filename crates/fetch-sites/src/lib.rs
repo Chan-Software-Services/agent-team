@@ -8,6 +8,8 @@ pub mod in_use;
 pub mod inside;
 pub mod install;
 pub mod page;
+pub mod paper;
+pub mod pdf;
 pub mod pins;
 pub mod proxy;
 pub mod reel;
