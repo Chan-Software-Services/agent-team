@@ -1,5 +1,5 @@
 // servers/fetch-extract.mjs, the reader of a page's text that `team fetch` runs in a stage with no
-// network: small pages written here go in on stdin, as the page reader gives it a page, and what it
+// network: pages written here go in on stdin, as the page reader gives it a page, and what it
 // prints is read back. It is no MCP server, so the tests run the script itself.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
