@@ -124,6 +124,14 @@ fn a_video_gives_its_words_its_chapters_and_the_captions_a_person_made() {
     assert_eq!(hosts.collect::<Vec<_>>(), ["www.youtube.com"]);
     let tools = fetched.tools.keys().copied();
     assert_eq!(tools.collect::<Vec<_>>(), ["yt-dlp"]);
+
+    let no_speech_tool = Visit::on(
+        Machine::without_pin(&WHISPER),
+        [answer(), captions("by-hand.json3")],
+    );
+    let fetched = no_speech_tool.fetch(LINK).unwrap();
+    assert_eq!(fetched.source, "yt-dlp captions, made by a person");
+    assert_eq!(missing(&fetched), [""; 0]);
 }
 
 #[test]
@@ -637,6 +645,16 @@ fn a_video_with_no_words_at_all_says_why_there_is_no_text() {
     let rows = [
         (Visit::new(limited), Failure::RateLimit { host: youtube() }),
         (Visit::new(no_speech), Failure::NothingReadable),
+        (
+            Visit::on(Machine::without_pin(&WHISPER), [wordless()]),
+            Failure::MissingTool {
+                kind: Kind::Video,
+                tool: Tool {
+                    name: "whisper-cli",
+                    installable: true,
+                },
+            },
+        ),
     ];
     for (visit, why) in rows {
         assert_eq!(visit.fetch(LINK).unwrap_err(), why);
