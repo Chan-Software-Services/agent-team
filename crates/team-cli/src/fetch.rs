@@ -12,6 +12,7 @@ use fetch_sites::capability::Capabilities;
 use fetch_sites::install::{Curl, Installer};
 use fetch_sites::reel::Reel;
 use fetch_sites::sandbox::{self, Inside, Sandbox};
+use fetch_sites::web::Web;
 use serde::Serialize;
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_fetch::failure::{Failure, Tool};
@@ -38,7 +39,7 @@ const KINDS: [Kind; 5] = [
     Kind::Repository,
     Kind::Web,
 ];
-const READ: [Kind; 1] = [Kind::Reel];
+const READ: [Kind; 2] = [Kind::Reel, Kind::Web];
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Asked {
@@ -140,9 +141,19 @@ pub(crate) fn run(
         return write_out(out, &text);
     };
     let clock = SystemClock;
-    let (record, text) = fetch(platform, &clock, link, out.stderr, |link, work| {
-        Reel::new(platform, &sandbox, &clock, capabilities, work).fetch(link)
-    })?;
+    let (record, text) = fetch(
+        platform,
+        &clock,
+        link,
+        out.stderr,
+        |link, work| match link.kind() {
+            Kind::Reel => Reel::new(platform, &sandbox, &clock, capabilities, work).fetch(link),
+            Kind::Web => Web::new(&sandbox, capabilities, work).fetch(link),
+            unread @ (Kind::Video | Kind::Paper | Kind::Repository) => {
+                Err(Failure::KindNotRead(unread))
+            }
+        },
+    )?;
     let printed = if asked.json {
         json_line(&record)?
     } else {

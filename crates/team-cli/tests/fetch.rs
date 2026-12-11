@@ -170,7 +170,11 @@ fn a_link_the_fetcher_never_reads_is_refused_before_anything_starts() {
 fn a_kind_with_no_adapter_yet_is_refused_and_logged() {
     for (link, words, kind) in [
         ("https://arxiv.org/abs/2401.00001", "paper", "paper"),
-        ("https://example.com/a-post", "web page", "web"),
+        (
+            "https://github.com/example/kettles",
+            "repository",
+            "repository",
+        ),
     ] {
         let machine = Machine::new();
         assert_eq!(
@@ -304,34 +308,41 @@ fn the_capabilities_name_what_each_kind_lacks() {
     let (code, stdout, stderr) = said(&machine.run(&["--capabilities"]));
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
     let lines: Vec<&str> = stdout.lines().collect();
-    let reel = lines.first().expect("a line");
-    assert!(
-        reel.starts_with("reel: cannot be fetched, for lack of bubblewrap"),
-        "{reel}"
-    );
+    let [reel, unread @ .., web, installable] = &lines[..] else {
+        panic!("{lines:?}");
+    };
+    for (line, kind) in [(reel, "reel"), (web, "web")] {
+        let start = format!("{kind}: cannot be fetched, for lack of bubblewrap");
+        assert!(line.starts_with(&start), "{line}");
+    }
     assert_eq!(
-        lines.get(1..).expect("the rest"),
+        unread,
         [
             "video: not read yet",
             "paper: not read yet",
             "repository: not read yet",
-            "web: not read yet",
-            "team fetch --install puts in place: yt-dlp, whisper-cli, the speech model, the voice detection model",
         ]
+    );
+    assert_eq!(
+        *installable,
+        "team fetch --install puts in place: yt-dlp, whisper-cli, the speech model, the voice detection model"
     );
     let (code, stdout, _) = said(&machine.run(&["--capabilities", "--json"]));
     assert_eq!(code, Some(0));
     let answer: Value = serde_json::from_str(&stdout).expect("JSON");
-    assert_eq!(answer["kinds"][0]["kind"], json!("reel"));
-    assert_eq!(answer["kinds"][0]["read"], json!(true));
-    assert_eq!(answer["kinds"][0]["extent"], json!("none"));
+    for (place, kind) in [(0, "reel"), (4, "web")] {
+        let can = &answer["kinds"][place];
+        assert_eq!(can["kind"], json!(kind));
+        assert_eq!(can["read"], json!(true));
+        assert_eq!(can["extent"], json!("none"));
+        assert_eq!(
+            can["missing"][0],
+            json!({"name": "bubblewrap", "installable": false})
+        );
+    }
     assert_eq!(
-        answer["kinds"][0]["missing"][0],
-        json!({"name": "bubblewrap", "installable": false})
-    );
-    assert_eq!(
-        answer["kinds"][4],
-        json!({"kind": "web", "read": false, "extent": "none", "missing": []})
+        answer["kinds"][3],
+        json!({"kind": "repository", "read": false, "extent": "none", "missing": []})
     );
 }
 
