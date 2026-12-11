@@ -112,6 +112,16 @@ crates/beta/blob.bin:2: $long"
   assert_equal "$stderr" ""
 }
 
+@test "a raw string's closing brace in column 1 does not end the test module that holds it" {
+  listed_copy
+  printf '%s\n' '#[cfg(test)]' 'mod tests {' '    const LINE: &str = r#"{' '  "a": 1' '}"#;' '' \
+    '    #[test]' '    fn reaches_the_machine() {' '        let _ = std::fs::read("x");' '    }' '}' \
+    >"$tree/crates/team-core/src/raw.rs"
+  run -0 --separate-stderr "$REPO_ROOT/tests/rust-tree-rules" "$tree"
+  assert_equal "$output" ""
+  assert_equal "$stderr" ""
+}
+
 @test "a tree with no list is held to an empty one, and the code after a test module is read" {
   listed_copy
   rm "${tree:?}/$list"
@@ -217,6 +227,11 @@ mod support;'
 ) -> bool {
     path.exists()
 }'
+    [table]='const CASES: &[Case] = &[
+    Case {
+        name: "a case with a long name",
+    },
+];'
     [value]='const PROBE: Probe = Probe {
     read: std::fs::read,
 };'
@@ -231,7 +246,7 @@ where
   )
   mkdir "$tree/crates/team-core/src/after"
   local name path expected=""
-  for name in attributes declaration empty_function empty_module empty_struct signature value where_clause wrapped; do
+  for name in attributes declaration empty_function empty_module empty_struct signature table value where_clause wrapped; do
     path=crates/team-core/src/after/$name.rs
     printf '%s\n' '#[cfg(test)]' "${items[$name]}" '' 'pub fn real() {' '    std::fs::read("x");' '}' >"$tree/$path"
     expected+="$path: 1 lines of files, 0 in $list: $port"$'\n'"  $path:$(($(wc -l <"$tree/$path") - 1))"$'\n'

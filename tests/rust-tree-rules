@@ -26,9 +26,14 @@
 # system, and a word that starts with a dot or ::, counts anywhere). team-core is held for every
 # kind, team-model for every kind but names, and teamd, which is the process, for files alone.
 # Test code is not read: a file named tests.rs, and the item under a #[cfg(test)] in column 1, to
-# the next } in column 1 when it opens a block, else to the line that its ; or {} ends.
+# the next ] in column 1 when a line of it in column 1 ends in [ (a table), to the next } in
+# column 1 when it opens a block, else to the line that its ; or {} ends. A line that starts or
+# ends inside a raw string closes no block or table.
 # It misses a module imported under another name, a macro that hides the call, a call through
-# another crate, and a path that only a grouped import holds (use std::{os::fd::AsFd};).
+# another crate, a path that only a grouped import holds (use std::{os::fd::AsFd};), and a call of
+# a function imported by its own name (use std::fs::read;), counted at its use line alone. Nor does
+# it compare the list with the base's, so a raised count or a new line passes it. Those are
+# review's to catch.
 # The tree's tests/rust-tree-exceptions, empty when the tree has none, says how many such lines
 # each file may keep: "<path> <kind> <count>", one a line, sorted by path then kind in the C
 # locale, under # lines at its top. A file with more of a kind than the list says is named with
@@ -118,17 +123,44 @@ counted_lines() {
       names = "discord|claude|github|opencode|systemd|launchd|macos|linux"
     }
     function count(kind) { print FILENAME, kind, FNR }
+    # Reads a line for raw strings, leaving in raw what closes the one still open after it, else "".
+    # A whole string or a quote character is passed over, so that an r" inside one opens nothing.
+    function read_raw_strings(line,    at, token) {
+      for (;;) {
+        if (raw != "") {
+          at = index(line, raw)
+          if (!at) return
+          line = substr(line, at + length(raw))
+          raw = ""
+        }
+        if (!match(line, /\047\\?"\047|"(\\.|[^"\\])*"|(^|[^A-Za-z0-9_])[bc]?r#*"/)) return
+        token = substr(line, RSTART, RLENGTH)
+        line = substr(line, RSTART + RLENGTH)
+        if (token !~ /^["\047]/) {
+          gsub(/[^#]/, "", token)
+          raw = "\"" token
+        }
+      }
+    }
     FNR == 1 {
-      skipping = ""
+      skipping = raw = ""
       daemon = FILENAME ~ /^crates\/teamd\//
       core = FILENAME ~ /^crates\/team-core\//
     }
+    skipping != "" {
+      began_in_raw = raw != ""
+      read_raw_strings($0)
+      if (raw != "") next
+      # So that what the string holds in column 1 closes nothing.
+      if (began_in_raw) $0 = "\"" $0
+    }
     skipping == "to its block" {
-      if (/\{$/) skipping = "to its close"
+      if (/^[^ ].*\[$/) { skipping = "to its close"; closer = "^]" }
+      else if (/\{$/) { skipping = "to its close"; closer = "^}" }
       else if (/(;|\{\})$/) skipping = ""
       next
     }
-    skipping == "to its close" { if (/^}/) skipping = ""; next }
+    skipping == "to its close" { if ($0 ~ closer) skipping = ""; next }
     /^#\[cfg\(test\)\]/ { skipping = "to its block"; next }
     $0 ~ files { count("files") }
     daemon { next }
