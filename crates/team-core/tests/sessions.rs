@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+use std::cell::RefCell;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -9,7 +10,7 @@ use team_core::sessions::{
     self, ASSISTANT, COORDINATOR, Listed, NamedView, POLL_EVERY, Poll, SessionView, View,
 };
 use team_harness::fake::{FakeHarness, ScriptedCall, ScriptedTranscript};
-use team_harness::harness::Harness;
+use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls};
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
 use team_model::error::{Error, Reason};
 use team_model::event::{Event, EventKind};
@@ -357,6 +358,63 @@ fn the_coordinator_and_the_assistant_are_listed_by_name_with_no_life() {
     let view = view_of(&[], &harness);
     assert_eq!(view.assistant.session.as_deref(), Some("4d5e6f70"));
     assert_eq!(view.assistant.activity, SessionActivity::Busy);
+}
+
+struct ListOnly {
+    limits: RefCell<Vec<Option<Duration>>>,
+}
+
+impl Harness for ListOnly {
+    fn launch(&self, _: &LaunchSpec, _: Option<Duration>) -> Result<Launched, Error> {
+        unreachable!("observe launches nothing")
+    }
+
+    fn list(&self, _: bool, limit: Option<Duration>) -> Result<Vec<SessionListing>, Error> {
+        self.limits.borrow_mut().push(limit);
+        Ok(Vec::new())
+    }
+
+    fn stop(&self, _: &str, _: Option<Duration>) -> Result<(), Error> {
+        unreachable!("observe stops nothing")
+    }
+
+    fn remove(&self, _: &str, _: Option<Duration>) -> Result<(), Error> {
+        unreachable!("observe removes nothing")
+    }
+
+    fn logs(&self, _: &str, _: Option<Duration>) -> Result<String, Error> {
+        unreachable!("observe reads no logs")
+    }
+
+    fn send(&self, _: &str, _: &str, _: Option<Duration>) -> Result<(), Error> {
+        unreachable!("observe sends nothing")
+    }
+
+    fn read_transcript(
+        &self,
+        _: &SessionListing,
+        _: Duration,
+        _: Option<Duration>,
+    ) -> Result<Option<Activity>, Error> {
+        unreachable!("an empty list has no transcript")
+    }
+
+    fn tool_calls(&self, _: &str, _: Option<Duration>) -> Result<Option<SessionCalls>, Error> {
+        unreachable!("observe reads no calls")
+    }
+
+    fn capabilities(&self) -> HarnessCapabilities {
+        unreachable!("observe asks no capabilities")
+    }
+}
+
+#[test]
+fn the_session_list_is_asked_for_with_a_30_second_limit() {
+    let harness = ListOnly {
+        limits: RefCell::new(Vec::new()),
+    };
+    sessions::observe(&harness).expect("an empty list");
+    assert_eq!(harness.limits.into_inner(), [Some(Duration::from_secs(30))]);
 }
 
 #[test]

@@ -45,7 +45,7 @@ pub async fn launch_under(shared: &Shared, pid: u32) -> Result<Option<Launch>, E
 pub async fn sender(shared: &Shared, pid: Option<u32>) -> Result<Principal, Error> {
     let Some(pid) = pid else {
         return Err(Error::refused(Reason::PostRefused(
-            "teamd cannot tell who sends the post: the socket names no process".to_owned(),
+            "teamd cannot tell who calls: the socket names no process".to_owned(),
         )));
     };
     Ok(match launch_under(shared, pid).await? {

@@ -391,12 +391,11 @@ enum LeaseCommand {
     Check,
     #[command(
         about = "Take a released lease, or take again one this machine holds",
-        after_long_help = "Writes the lease through teamd: epoch + 1 when the holder changes.\nA lease another machine holds is refused, saying stale or fresh and its age.\nWith --steal it prints the lease on the controlling terminal, or the file TEAM_LEASE_TTY names, reads the holder's name typed there, and takes the lease with stolen_from; no terminal, no steal.\nWith --accept-ledger it prints the ledger's line count and head on that terminal, takes the lease only on that count typed, and teamd appends ledger-accepted.\nOn a machine that lost the lease either prompt fences it first and still prints, so the holder's name typed at the steal's prompt takes the lease and clears the fence.\nAn assistant session is refused.\nExits 1 refused, 75 when no teamd serves the team home, GitHub is unreachable or the lease kept moving."
+        after_long_help = "Writes the lease through teamd: epoch + 1 when the holder changes.\nA lease another machine holds is refused, saying stale or fresh and its age.\nWith --steal it prints the lease on the controlling terminal, reads the holder's name typed there, and takes the lease with stolen_from; no terminal, no steal.\nWith --accept-ledger it prints the ledger's line count and the anchor's line and head on that terminal, takes the lease only on that count typed, and teamd appends ledger-accepted.\nWith both it asks for the holder's name, then the line count, and takes another machine's lease on a ledger that does not extend the anchor; when no other machine holds the lease it asks for the count alone.\nOn a machine that lost the lease either prompt fences it first and still prints, so the holder's name typed at the steal's prompt, and with both flags the line count typed after it, takes the lease and clears the fence.\nAn assistant session and a work session are refused.\nExits 1 refused, 75 when another machine's lease is fresh, no teamd serves the team home, teamd cannot list the sessions to tell who calls, GitHub is unreachable or the lease kept moving."
     )]
     Take {
         #[arg(
             long,
-            conflicts_with = "accept_ledger",
             help = "Steal the lease another machine holds, confirmed on your terminal"
         )]
         steal: bool,
@@ -408,12 +407,12 @@ enum LeaseCommand {
     },
     #[command(
         about = "Renew the lease this machine holds",
-        after_long_help = "Writes a new renewed_at through teamd.\nOn a machine that lost the lease teamd fences it instead and this exits 1.\nAn assistant session is refused.\nExits 75 when no teamd serves the team home or GitHub is unreachable."
+        after_long_help = "Writes a new renewed_at through teamd.\nOn a machine that lost the lease teamd fences it instead and this exits 1.\nAn assistant session and a work session are refused.\nExits 75 when no teamd serves the team home, teamd cannot list the sessions to tell who calls or GitHub is unreachable."
     )]
     Renew,
     #[command(
         about = "Release the lease this machine holds",
-        after_long_help = "Writes state released through teamd, with the anchor at --commit when given.\nA released lease is left as it is, exiting 0, unless this machine's record shows it held the lease and lost it, when teamd fences it and this exits 1.\nAn assistant session is refused.\nExits 75 when no teamd serves the team home or GitHub is unreachable."
+        after_long_help = "Writes state released through teamd, with the anchor at --commit when given.\nA released lease is left as it is, exiting 0, unless this machine's record shows it held the lease and lost it, when teamd fences it and this exits 1.\nAn assistant session and a work session are refused.\nExits 75 when no teamd serves the team home, teamd cannot list the sessions to tell who calls or GitHub is unreachable."
     )]
     Release {
         #[arg(
@@ -425,7 +424,7 @@ enum LeaseCommand {
     },
     #[command(
         about = "Record the ledger's line count and head at a team home commit as the lease's anchor",
-        after_long_help = "Writes the anchor through teamd; the holder only.\nExits 1 refused, 75 when no teamd serves the team home or GitHub is unreachable."
+        after_long_help = "Writes the anchor through teamd; the holder only.\nA work session is refused.\nExits 1 refused, 75 when no teamd serves the team home, teamd cannot list the sessions to tell who calls or GitHub is unreachable."
     )]
     Anchor {
         #[arg(
@@ -1101,7 +1100,6 @@ mod tests {
             ],
             &["team", "help"],
             &["team", "lease"],
-            &["team", "lease", "take", "--steal", "--accept-ledger"],
             &["team", "lease", "anchor"],
             &["team", "lease", "status", "--steal"],
             &["team", "lease", "renew", "--json"],

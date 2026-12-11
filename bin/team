@@ -3,7 +3,7 @@
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
-#   team lease take [--steal | --accept-ledger] | release [--commit <sha>]
+#   team lease take [--steal] [--accept-ledger] | release [--commit <sha>]
 #   team post [T<n> | --coordinator | --assistant | --interview T<n>] --file <text> [--attach <image>]...
 #   team post --interview T<n> --retract <message id>
 #   team conversation open T<n> --name <name> [--interview | --topic]
