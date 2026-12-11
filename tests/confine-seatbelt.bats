@@ -14,7 +14,7 @@ load helpers/common
 setup() {
   sandbox
   unset AGENT_TEAM_WORKTREE AGENT_TEAM_GIT_DIR CLAUDE_PROJECT_DIR CLAUDE_JOB_DIR CLAUDE_CODE_SHELL BASH_ENV ENV
-  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_CONFINE_SHELL AGENT_TEAM_CONFINE_PREFIX AGENT_TEAM_LEDGER_RELAY MAC_CHROMIUM_TMPDIR
+  unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_CONFINE_SHELL AGENT_TEAM_CONFINE_PREFIX AGENT_TEAM_LEDGER_RELAY MAC_CHROMIUM_TMPDIR CHROME_DEVTOOLS_AXI_CHROME_ARGS
   unset CONFINE_TEST_ABI CONFINE_TEST_FAIL CONFINE_TEST_SANDBOXED CONFINE_TEST_PLATFORM
   BOX=$(realpath "$BATS_TEST_TMPDIR")/box
   HOME=$(realpath "$HOME") TEAM_HOME=$(realpath "$TEAM_HOME")
@@ -86,7 +86,7 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
   for role in planner builder; do
     session "$role"
     rm -rf "${STMP:?}"
-    bash_call 'echo "$TMPDIR [${AGENT_TEAM_CONFINE_WRITES-}${AGENT_TEAM_LEDGER_RELAY-}${MAC_CHROMIUM_TMPDIR-}${CARGO_HOME-}]"; touch "$HOME/outside"'
+    bash_call 'echo "$TMPDIR [${AGENT_TEAM_CONFINE_WRITES-}${AGENT_TEAM_LEDGER_RELAY-}${MAC_CHROMIUM_TMPDIR-}${CARGO_HOME-}${CHROME_DEVTOOLS_AXI_CHROME_ARGS-}]"; touch "$HOME/outside"'
     assert_equal "$role: $status: $output" "$role: 0: $STMP []"
     assert_equal "$stderr" "$UNCONFINED"
     rm "$HOME/outside"
@@ -98,8 +98,8 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
   session planner
   touch "$SWITCH"
   # Linux's name whatever machine runs this, with the stand-in still where a Mac has sandbox-exec.
-  CONFINE_TEST_PLATFORM=linux CONFINE_TEST_ABI=0 run --separate-stderr "$PROGRAM" -c 'echo ran'
-  assert_equal "$status: $output: $stderr" "0: ran: $UNCONFINED"
+  CONFINE_TEST_PLATFORM=linux CONFINE_TEST_ABI=0 run --separate-stderr "$PROGRAM" -c 'echo "ran ${CHROME_DEVTOOLS_AXI_CHROME_ARGS-unset}"'
+  assert_equal "$status: $output: $stderr" "0: ran unset: $UNCONFINED"
   assert_equal "$(entries)" 0
 }
 
@@ -129,6 +129,29 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
   session builder
   run --separate-stderr "$PROGRAM" 'echo "${AGENT_TEAM_CONFINE_WRITES-none}|$TMPDIR|$MAC_CHROMIUM_TMPDIR|${CARGO_HOME-none}"'
   assert_equal "$status: $output: $stderr" "0: none|$STMP|$STMP|none: "
+}
+
+@test "the switch on: Chrome is told to start no sandbox of its own only by the command that enters a write domain's profile" {
+  local role chrome_args='echo "${CHROME_DEVTOOLS_AXI_CHROME_ARGS-unset}"'
+  mkdir -p "$HOME/.config/agent-team/confine"
+  touch "$SWITCH"
+  for role in topic planner reviewer; do
+    session "$role"
+    bash_call "$chrome_args"
+    assert_equal "$role: $status: $output: $stderr" "$role: 0: --no-sandbox: "
+  done
+  # Beside what the command already has, and once.
+  CHROME_DEVTOOLS_AXI_CHROME_ARGS='--mute-audio --no-sandbox-and-elevated' bash_call "$chrome_args"
+  assert_equal "$status: $output: $stderr" "0: --mute-audio --no-sandbox-and-elevated --no-sandbox: "
+  CHROME_DEVTOOLS_AXI_CHROME_ARGS='--no-sandbox --mute-audio' bash_call "$chrome_args"
+  assert_equal "$status: $output: $stderr" "0: --no-sandbox --mute-audio: "
+  # A command some other sandbox holds is not known to be in this profile.
+  CONFINE_TEST_SANDBOXED=1 bash_call "$chrome_args"
+  assert_equal "$status: $output: $stderr" "0: unset: "
+  # A builder's profile bounds no write of Chrome's but a removal.
+  session builder
+  bash_call "$chrome_args"
+  assert_equal "$status: $output: $stderr" "0: unset: "
 }
 
 # What the write domain's profile holds after its own paths.
