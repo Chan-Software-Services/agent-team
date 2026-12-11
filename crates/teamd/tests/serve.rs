@@ -16,10 +16,10 @@ use serde_json::{Value, json};
 use team_api::client::{Client, Events};
 use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
-    ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAnchor,
-    LogWordRequest, NamedSession, PostRequest, PostTo, ReadWordAnswer, ReadWordRequest,
-    ReplayStatus, StreamFrame, Unextended, UptakeQuery, UptakeStopRule, UptakeTool, WordMessage,
-    canonical_home, socket_path,
+    ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
+    LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordRequest, NamedSession, PostRequest, PostTo,
+    ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame, Unextended, UptakeQuery,
+    UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
 };
 use team_model::chain;
 use team_model::error::{Class, Error};
@@ -122,6 +122,19 @@ impl Home {
             serde_json::to_vec(&probe).expect("the probe's bytes"),
         )
         .expect("the probe");
+    }
+
+    fn lease_record(&self, holder: &str, state: State) {
+        fs::create_dir_all(self.state()).expect("the state directory");
+        fs::write(
+            self.state().join(RECORD),
+            json!({
+                "commit": "c1", "holder": holder, "epoch": 3, "state": state,
+                "taken_at": "2026-12-01T09:00:00Z", "written_at": "2026-12-01T09:00:00Z",
+            })
+            .to_string(),
+        )
+        .expect("the lease record");
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -962,6 +975,7 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
 {
     let home = Home::new();
     home.name_machine("box-1");
+    home.lease_record("box-1", State::Held);
     let head = "a".repeat(64);
     home.probe(Anchor {
         lines: 2,
@@ -1032,6 +1046,12 @@ fn lease_on_origin(home: &Home, lease: &Lease) {
     git(&origin, &["init", "-q", "--bare"], None);
     let records = home.records();
     git(&records, &["init", "-q", "-b", "dev"], None);
+    git(&records, &["config", "user.name", "test"], None);
+    git(
+        &records,
+        &["config", "user.email", "test@example.invalid"],
+        None,
+    );
     git(
         &records,
         &["remote", "add", "origin", &origin.to_string_lossy()],
@@ -1057,38 +1077,26 @@ fn lease_on_origin(home: &Home, lease: &Lease) {
     );
 }
 
-#[test]
-fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_not_extend_refuses_appends()
- {
-    let home = Home::new();
-    home.name_machine("box-1");
-    fs::write(home.ledger(), "").expect("the ledger");
-    for event in [RAN, QUEUED, NEWER] {
-        home.append_outside(event);
+fn held_on_origin(holder: &str, anchor: Anchor) -> Lease {
+    Lease {
+        holder: Some(holder.to_owned()),
+        epoch: 3,
+        state: State::Held,
+        taken_at: Some("2026-12-01T09:00:00Z".to_owned()),
+        renewed_at: Some("2026-12-01T09:00:00Z".to_owned()),
+        anchor: Some(anchor),
+        ..Lease::released()
     }
-    let head = "b".repeat(64);
-    lease_on_origin(
-        &home,
-        &Lease {
-            holder: Some("box-1".to_owned()),
-            epoch: 3,
-            state: State::Held,
-            taken_at: Some("2026-12-01T09:00:00Z".to_owned()),
-            renewed_at: Some("2026-12-01T09:00:00Z".to_owned()),
-            anchor: Some(Anchor {
-                lines: 5,
-                head: head.clone(),
-            }),
-            ..Lease::released()
-        },
-    );
-    assert!(!home.state().join(PROBE).exists());
+}
+
+fn serve_until_the_watch_read_origin(home: &Home) -> (Child, Client) {
+    let probe = home.state().join(PROBE);
+    assert!(!probe.exists());
     let mut service = watched(
-        &home,
+        home,
         &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
     );
     let client = home.connect(&mut service);
-    let probe = home.state().join(PROBE);
     let started = Instant::now();
     while !probe.exists() {
         assert!(started.elapsed() < START_WAIT, "no probe: {}", home.log());
@@ -1097,6 +1105,26 @@ fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_n
     let read: Probe =
         serde_json::from_slice(&fs::read(&probe).expect("the probe")).expect("a probe");
     assert!(read.reachable, "{}", home.log());
+    (service, client)
+}
+
+#[test]
+fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_not_extend_refuses_appends()
+ {
+    let home = Home::new();
+    home.name_machine("box-1");
+    fs::write(home.ledger(), "").expect("the ledger");
+    home.lease_record("box-1", State::Held);
+    for event in [RAN, QUEUED, NEWER] {
+        home.append_outside(event);
+    }
+    let head = "b".repeat(64);
+    let anchor = Anchor {
+        lines: 5,
+        head: head.clone(),
+    };
+    lease_on_origin(&home, &held_on_origin("box-1", anchor));
+    let (mut service, client) = serve_until_the_watch_read_origin(&home);
     let error: Error = client
         .append(&append(RAN, None))
         .expect_err("not extending");
@@ -1114,6 +1142,23 @@ fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_n
     );
     assert_eq!(home.text().lines().count(), 3);
     assert!(!home.state().join("fenced").exists());
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_machine_that_never_took_the_lease_is_refused_once_its_watch_has_read_anothers() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    fs::write(home.ledger(), "").expect("the ledger");
+    lease_on_origin(&home, &held_on_origin("box-2", Anchor::of(b"")));
+    let (mut service, client) = serve_until_the_watch_read_origin(&home);
+    let error = client.append(&append(RAN, None)).expect_err("never taken");
+    assert_eq!(error.class, Class::Refused, "{error}\n{}", home.log());
+    assert_eq!(
+        error.to_string(),
+        "box-1 has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it"
+    );
+    assert_eq!(home.text(), "");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -2927,6 +2972,140 @@ fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_
     assert_eq!(said(&terminate(&mut again)).0, Some(0));
 }
 
+const CLAIMED: &str = r#"{"ts":"2026-12-07T10:01:00Z","task":"T1","event":"effect-claimed","effect":"door-post","target":"500","key":"post-0a1b2c3d"}"#;
+
+#[test]
+fn a_machine_that_released_the_lease_settles_no_claim_and_appends_nothing() {
+    let (home, _token) = door_home();
+    home.append_outside(CLAIMED);
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    let before = home.text();
+    let mut service = serve_holding(&home);
+    let client = home.connect(&mut service);
+    assert_eq!(home.text(), before, "the start changed the ledger");
+    let error = client.append(&append(RAN, None)).expect_err("released");
+    assert_eq!(error.class, Class::Refused);
+    assert_eq!(
+        error.to_string(),
+        "box-1 released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again"
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const OWES_NO_NOTICE: &str = r#"{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-claimed","effect":"session-send","target":"coordinator","key":"20261207T100200Z-0a1b2c"}"#;
+
+fn released_on_origin(anchor: Anchor) -> Lease {
+    Lease {
+        state: State::Released,
+        ..held_on_origin("box-2", anchor)
+    }
+}
+
+fn wait_for_lines(home: &Home, lines: usize) {
+    let started = Instant::now();
+    while home.text().lines().count() < lines {
+        assert!(
+            started.elapsed() < NOTICE_WAIT,
+            "no {lines} lines in {NOTICE_WAIT:?}: {}\n{}",
+            home.text(),
+            home.log()
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_it() {
+    let (home, _token) = door_home();
+    home.append_outside(CLAIMED);
+    home.append_outside(OWES_NO_NOTICE);
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    lease_on_origin(
+        &home,
+        &released_on_origin(Anchor::of(home.text().as_bytes())),
+    );
+    let before = home.text();
+    let mut service = serve_holding_beside(&home, &listed(1));
+    let client = home.connect(&mut service);
+    assert_eq!(home.text(), before, "the start changed the ledger");
+    let waits = "the reconciler waits for the lease: box-1 released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again";
+    assert!(home.log().contains(waits), "{}", home.log());
+
+    client
+        .lease_take(&LeaseTakeRequest::default())
+        .expect("the take");
+    wait_for_lines(&home, 5);
+    let settled: Vec<Value> = ledger_lines(&home).split_off(3);
+    for (effect, key, detail) in [
+        ("door-post", "post-0a1b2c3d", INTERRUPTED),
+        (
+            "session-send",
+            "20261207T100200Z-0a1b2c",
+            "the report 20261207T100200Z-0a1b2c owes no notice the ledger records",
+        ),
+    ] {
+        let lines: Vec<&Value> = settled.iter().filter(|line| line["key"] == key).collect();
+        assert_eq!(lines.len(), 1, "{settled:?}");
+        assert_eq!(lines[0]["event"], "effect-settled");
+        assert_eq!(lines[0]["effect"], effect);
+        assert_eq!(lines[0]["outcome"], "failed");
+        assert_eq!(lines[0]["detail"], detail);
+    }
+
+    home.append_outside(RAN);
+    let started = Instant::now();
+    while client.status().expect("the status").ledger.lines < 6 {
+        assert!(started.elapsed() < NOTICE_WAIT, "no second poll");
+        thread::sleep(Duration::from_millis(100));
+    }
+    client
+        .append(&append(RAN, None))
+        .expect("the append after the second poll");
+    assert_eq!(home.text().lines().count(), 7, "{}", home.text());
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_take_that_accepts_the_ledger_on_a_released_machine_appends_its_own_line() {
+    let home = Home::new();
+    fs::write(home.ledger(), "").expect("the ledger");
+    home.append_outside(RAN);
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    lease_on_origin(
+        &home,
+        &released_on_origin(Anchor {
+            lines: 5,
+            head: "b".repeat(64),
+        }),
+    );
+    let mut service = serve_holding(&home);
+    let client = home.connect(&mut service);
+    let accepting = |lines: Option<&str>| LeaseTakeRequest {
+        steal: None,
+        accept_ledger: Some(LeaseAccept {
+            lines: lines.map(str::to_owned),
+        }),
+    };
+    let asked = client.lease_take(&accepting(None)).expect("asked");
+    assert_eq!((asked.outcome, asked.lines), (LeaseOutcome::Ask, Some(1)));
+    assert_eq!(home.text().lines().count(), 1);
+    let taken = client.lease_take(&accepting(Some("1"))).expect("the take");
+    assert_eq!(
+        (taken.outcome, taken.warnings),
+        (LeaseOutcome::Written, Vec::new())
+    );
+    let lines = ledger_lines(&home);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[1]["event"], "ledger-accepted");
+    assert_eq!(lines[1]["machine"], "box-1");
+    assert_eq!(lines[1]["epoch"], 4);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
 #[test]
 fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_archives() {
     let (home, token) = door_home();
@@ -3471,33 +3650,8 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
 
 fn hold_here(home: &Home) {
     home.name_machine("box-1");
-    fs::create_dir_all(home.state()).expect("the state directory");
-    let lease = Lease {
-        holder: Some("box-1".to_owned()),
-        epoch: 3,
-        state: State::Held,
-        ..Lease::released()
-    };
-    fs::write(
-        home.state().join(RECORD),
-        json!({
-            "commit": "c1", "holder": "box-1", "epoch": 3, "state": "held",
-            "taken_at": "2026-12-07T09:00:00Z", "written_at": "2026-12-07T09:00:00Z",
-        })
-        .to_string(),
-    )
-    .expect("the lease record");
-    fs::write(
-        home.state().join(PROBE),
-        serde_json::to_vec(&Probe {
-            checked_at: "2026-12-07T09:30:00Z".to_owned(),
-            reachable: true,
-            tip: Some("c1".to_owned()),
-            lease: Some(lease),
-        })
-        .expect("the probe's bytes"),
-    )
-    .expect("the probe");
+    home.lease_record("box-1", State::Held);
+    home.probe(Anchor::unanchored());
 }
 
 fn word_lines(home: &Home) -> Vec<Value> {
@@ -3519,7 +3673,11 @@ fn word_lines(home: &Home) -> Vec<Value> {
 }
 
 fn serve_holding(home: &Home) -> Child {
-    let bin = home.stub_claude(&json!([]));
+    serve_holding_beside(home, &json!([]))
+}
+
+fn serve_holding_beside(home: &Home, sessions: &Value) -> Child {
+    let bin = home.stub_claude(sessions);
     let mut command = home.command(&[
         "serve",
         "--idle-exit",

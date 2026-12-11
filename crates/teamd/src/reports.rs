@@ -4,13 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
-use team_core::notice::Owed;
 use team_core::reports::Context;
 use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::sessions::POLL_EVERY;
 use team_core::writer::{Batch, Request};
-use team_model::effect::Effects;
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
@@ -20,7 +18,7 @@ use team_vcs::types::{Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::api::{self, Found, Job, Shared, SharedPlatform};
+use crate::api::{self, Found, Job, OwedRead, Shared, SharedPlatform};
 use crate::post_sender;
 use crate::schedule::Notices;
 
@@ -314,7 +312,7 @@ pub async fn send_notices(
             _ = stopping.wait_for(|stop| *stop) => return,
             _ = poll.tick() => {}
         }
-        let (owed, effects) = match owed(&shared.jobs).await {
+        let (owed, effects, late) = match owed(&shared.jobs).await {
             None => {
                 tracing::warn!("the notices to the coordinator stopped: the ledger writer stopped");
                 return;
@@ -325,6 +323,7 @@ pub async fn send_notices(
             }
             Some(Ok(read)) => read,
         };
+        notices.resend_too(late);
         for left_out in owed.left_out {
             if left_out_logged.insert((left_out.task.clone(), left_out.id.clone())) {
                 tracing::info!(
@@ -379,7 +378,7 @@ pub async fn send_notices(
     }
 }
 
-async fn owed(jobs: &mpsc::Sender<Job>) -> Option<Result<(Owed, Effects), Error>> {
+async fn owed(jobs: &mpsc::Sender<Job>) -> Option<Result<OwedRead, Error>> {
     let (reply, answer) = oneshot::channel();
     jobs.send(Job::Owed(reply)).await.ok()?;
     answer.await.ok()

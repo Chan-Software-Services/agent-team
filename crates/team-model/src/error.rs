@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
 use crate::ids::{Adapter, DoorKind};
-use crate::lease::Anchor;
+use crate::lease::{Anchor, NotHolding};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
@@ -104,6 +104,10 @@ pub enum Reason {
     MachineFenced {
         machine: String,
         since: String,
+    },
+    AppendWithoutLease {
+        machine: String,
+        why: NotHolding,
     },
     PeerNotTeamdUser(String),
     TeamdServesOtherHome {
@@ -467,6 +471,7 @@ impl Reason {
             Reason::TeamdNotRunning(..) => "teamd_not_running",
             Reason::TeamdAlreadyServes { .. } => "teamd_already_serves",
             Reason::MachineFenced { .. } => "machine_fenced",
+            Reason::AppendWithoutLease { .. } => "append_without_lease",
             Reason::PeerNotTeamdUser(..) => "peer_not_teamd_user",
             Reason::TeamdServesOtherHome { .. } => "teamd_serves_other_home",
             Reason::TeamdUnreachable { .. } => "teamd_unreachable",
@@ -752,6 +757,28 @@ impl fmt::Display for Reason {
                 formatter,
                 "{machine} is fenced since {since}: teamd appends nothing until a take clears the fence"
             ),
+            Reason::AppendWithoutLease { machine, why } => match why {
+                NotHolding::Elsewhere { holder } => write!(
+                    formatter,
+                    "{machine} does not hold the lease: its lease record names {holder}; teamd appends nothing here until team-resume takes the lease on {machine}"
+                ),
+                NotHolding::Released => write!(
+                    formatter,
+                    "{machine} released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again"
+                ),
+                NotHolding::Unreadable(path) => write!(
+                    formatter,
+                    "{machine} cannot tell whether it holds the lease: {} cannot be read; teamd appends nothing until team lease take writes it again",
+                    path.display()
+                ),
+                NotHolding::Unnamed => formatter.write_str(
+                    "this machine has a lease record and no team name, so teamd cannot tell whether it holds the lease; write its name with: echo <name> > ~/.config/agent-team/machine",
+                ),
+                NotHolding::NeverTaken => write!(
+                    formatter,
+                    "{machine} has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it"
+                ),
+            },
             Reason::PeerNotTeamdUser(user) => {
                 write!(formatter, "the teamd API answers only {user}")
             }
@@ -1587,6 +1614,43 @@ mod tests {
                     since: "2026-12-01T00:00:00Z".to_owned(),
                 },
                 "laptop is fenced since 2026-12-01T00:00:00Z: teamd appends nothing until a take clears the fence",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Elsewhere {
+                        holder: "box".to_owned(),
+                    },
+                },
+                "laptop does not hold the lease: its lease record names box; teamd appends nothing here until team-resume takes the lease on laptop",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Released,
+                },
+                "laptop released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Unreadable(PathBuf::from("/s/lease.json")),
+                },
+                "laptop cannot tell whether it holds the lease: /s/lease.json cannot be read; teamd appends nothing until team lease take writes it again",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "this machine".to_owned(),
+                    why: NotHolding::Unnamed,
+                },
+                "this machine has a lease record and no team name, so teamd cannot tell whether it holds the lease; write its name with: echo <name> > ~/.config/agent-team/machine",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::NeverTaken,
+                },
+                "laptop has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it",
             ),
             (
                 Reason::PeerNotTeamdUser("daniel".to_owned()),

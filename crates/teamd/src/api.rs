@@ -22,6 +22,7 @@ use team_api::wire::{
     http_status,
 };
 use team_core::conversations::TaskConversations;
+use team_core::effects::Claim;
 use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
@@ -56,6 +57,8 @@ const EVENT_STREAM: &str = "text/event-stream";
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 
+pub type OwedRead = (Owed, Effects, Vec<Claim>);
+
 #[derive(Debug)]
 pub enum Job {
     Append(
@@ -68,7 +71,7 @@ pub enum Job {
         id: String,
         reply: oneshot::Sender<Result<Option<Found>, Error>>,
     },
-    Owed(oneshot::Sender<Result<(Owed, Effects), Error>>),
+    Owed(oneshot::Sender<Result<OwedRead, Error>>),
     Conversations {
         task: String,
         reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
