@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use door_discord::config::{Channels, Discord};
 use door_discord::discord::Api;
-use door_discord::jobs::Door;
+use door_discord::jobs::{DISCORD_EPOCH_MS, Door};
 use fake::{FakeDiscord, limited, ok, slow, status};
 use serde_json::{Map, Value, json};
 use team_api::door::DoorChannel;
@@ -93,7 +93,7 @@ impl Fixture {
 }
 
 const fn message_id(milliseconds: u64, sequence: u64) -> u64 {
-    ((milliseconds - 1_420_070_400_000) << 22) + sequence
+    ((milliseconds - DISCORD_EPOCH_MS.unsigned_abs()) << 22) + sequence
 }
 
 fn discord(id: impl ToString) -> Value {

@@ -689,7 +689,7 @@ mod tests {
     use super::*;
 
     fn message_id(milliseconds: u64, sequence: u64) -> String {
-        (((milliseconds - 1_420_070_400_000) << 22) + sequence).to_string()
+        (((milliseconds - DISCORD_EPOCH_MS.unsigned_abs()) << 22) + sequence).to_string()
     }
 
     #[test]

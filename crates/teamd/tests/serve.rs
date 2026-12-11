@@ -3365,8 +3365,10 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
 }
 
 const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
+const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
+
 const fn message_id(milliseconds: u64, sequence: u64) -> u64 {
-    ((milliseconds - 1_420_070_400_000) << 22) + sequence
+    ((milliseconds - DISCORD_EPOCH_MS) << 22) + sequence
 }
 
 const QUESTION: u64 = message_id(1_793_195_476_293, 5);
