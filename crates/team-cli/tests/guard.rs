@@ -1,5 +1,5 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
