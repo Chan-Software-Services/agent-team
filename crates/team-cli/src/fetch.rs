@@ -359,7 +359,8 @@ impl std::fmt::Display for Can {
         let mut installable: Vec<&str> = Vec::new();
         for CanRead { kind, capability } in &self.kinds {
             let extent = match capability.extent {
-                Extent::Whole => "can be fetched whole",
+                Extent::Whole if capability.missing.is_empty() => "can be fetched whole",
+                Extent::Whole => "can be fetched, but some of it cannot",
                 Extent::CaptionAlone => "its caption alone can be fetched",
                 Extent::None => "cannot be fetched",
             };
