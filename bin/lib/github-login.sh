@@ -11,7 +11,11 @@
 # before. On a machine it is gh's own login file, hosts.yml, in a gh configuration directory of
 # its own, ~/.config/agent-team/gh-worker (mode 700, the file mode 600), which team-secrets
 # restores as the secret worker-github-login. The owner login is the machine's own gh login, which
-# team-merge runs on. It provides:
+# team-merge runs on. The records login is the team home's git's own, limited to one repository: a
+# fine-grained token alone on one line of ~/.config/agent-team/records-token (mode 600), which
+# team-secrets restores as the secret records-token. The credential helper in the team home's git
+# config reads that file and team-secrets save hands it to op; no other script reads it. It
+# provides:
 #   worker_login           prints the constant's login, or nothing, succeeding, when there is no
 #                          bin/lib/worker-login (off); fails, printing nothing and naming the file
 #                          on stderr, when the file is anything but one login=<a GitHub login>
@@ -21,6 +25,11 @@
 #                          worker when GH_CONFIG_DIR, its trailing slashes cut, is
 #                          worker_login_dir, else owner; it reads no file and runs no gh, and
 #                          tells no token in GH_TOKEN or GITHUB_TOKEN apart.
+#   login_file_problem <file>
+#                          prints why a login's file, an absolute path under HOME, is not usable
+#                          (missing, not a file, empty, or not mode 600), with ~ for the home
+#                          directory, from its type, size and mode alone, never a byte of it;
+#                          fails, printing nothing, when it is usable.
 #   worker_login_problem   prints why the worker login is not usable on this machine (its
 #                          directory or hosts.yml missing, hosts.yml not a file, empty or not mode
 #                          600), with ~ for the home directory, reading no byte of the file;
@@ -47,15 +56,30 @@
 #   owner_gh <arg>...      runs gh with those names unset.
 #   use_owner_login        unsets them in the calling shell, for a script that is the owner's
 #                          throughout (team-merge).
-#   owner_git_helpers <gh> prints the two values of a credential helper key that put a
-#                          checkout's git on the owner login for the URL the key names, one per
-#                          line: an empty one, which drops every helper set before it, then gh
-#                          <gh>'s git-credential with those names unset.
-#   owner_git_helper_start prints what that second value begins with, whatever its gh.
+#   records_login_file     prints the records login's file.
+#   records_login_problem  prints why that file is not usable, as login_file_problem does.
+#   records_git_helpers    prints the two values of a credential helper key that put a checkout's
+#                          git on the records login for the URL the key names, one per line: an
+#                          empty one, which drops every helper set before it, then inline sh that
+#                          answers get with the token in HOME's records login file. It reads that
+#                          file at each call and no login variable, so it answers the same in every
+#                          session and from any checkout of the code; when the file is missing or
+#                          holds anything but one fine-grained token, it gives no login, names the
+#                          file in an error line on stderr and answers quit=1, on which git stops
+#                          there and asks no askpass and no terminal for one; on store and erase it
+#                          prints nothing and leaves the file alone.
+#   login_refused_by <file>
+#                          succeeds exactly when git's stderr, in <file>, says that the login it
+#                          ran on was refused, or that it had none to give (a credential helper
+#                          that told git to quit, as the records login's does), and not that the
+#                          repository's host did not answer; it prints nothing.
 #   team_home_helper_key   prints the key the team home's own config gives those values,
-#                          credential.<team_home_url, bin/lib/team.sh's>.helper, so the owner
+#                          credential.<team_home_url, bin/lib/team.sh's>.helper, so the records
 #                          login answers for the records repository's URL; team-bootstrap sets
 #                          it and the doctor's team home login line holds it.
+#   team_home_login_set    succeeds exactly when the team home's own config (--local) gives that
+#                          key those two values and nothing more, sets credential.useHttpPath to
+#                          true, and gives credential.https://github.com.helper no value.
 #   records_git_options    sets RECORDS_GIT_OPTIONS to the git -c options that give one call the
 #                          team home's own values of that key, with credential.useHttpPath, or to
 #                          none while it has none, for a call to the records repository that must
@@ -95,6 +119,11 @@
 #                          --with-token refuses a classic token without read:org.
 #   WORKER_LOGIN_RESTORE   the doctor's worker login fix while the login's file is not usable
 #                          here, by which team-bootstrap puts that line in Daniel's secrets step.
+#   RECORDS_LOGIN_RESTORE  the doctor's team home login fix while the records login's file is
+#                          missing, empty or off its mode here, by which team-bootstrap puts that
+#                          line in the same step.
+#   RECORDS_LOGIN_RENEW    the doctor's team home login fix once that file's token does not let the
+#                          team home's git push, or is about to expire.
 #   LOGIN_VARIABLES        an array of the names that choose a session's GitHub login, which
 #                          command-guard's login rows list too.
 # shellcheck shell=bash
@@ -102,6 +131,8 @@
 # shellcheck disable=SC2034 # read by the scripts that source the library
 WORKER_TOKEN_SCOPES=(repo workflow read:org)
 WORKER_LOGIN_RESTORE="Daniel's own terminal: team-secrets restore"
+RECORDS_LOGIN_RESTORE="Daniel's own terminal: team-secrets restore, then team-bootstrap --stage machine"
+RECORDS_LOGIN_RENEW="Daniel writes a token again, as the team home's machine/secrets.md says"
 LOGIN_VARIABLES=(GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN)
 
 # The worker login's account, from this checkout's bin/lib/worker-login: worker_login
@@ -130,30 +161,36 @@ session_login() {
   if [[ -n $login_dir && $login_dir == "$(worker_login_dir)" ]]; then echo worker; else echo owner; fi
 }
 
-# Why the worker login is not usable on this machine, from the file's type, size and mode alone:
-# worker_login_problem
+# Why a login's file, an absolute path under HOME, is not usable, from its type, size and mode
+# alone, or fails, printing nothing, when it is usable: login_file_problem <file>
+login_file_problem() {
+  local file_shown=\~/${1#"$HOME"/} file_mode
+  if [[ ! -e $1 && ! -L $1 ]]; then
+    echo "$file_shown is missing"
+  elif [[ ! -f $1 ]]; then
+    echo "$file_shown is not a file"
+  elif [[ ! -s $1 ]]; then
+    echo "$file_shown is empty"
+  elif ! file_mode=$(stat -L -c %a -- "$1" 2>/dev/null); then
+    echo "$file_shown has no mode stat can read"
+  elif [[ $file_mode != 600 ]]; then
+    echo "$file_shown is mode $file_mode, not 600"
+  else
+    return 1
+  fi
+}
+
+# Why the worker login is not usable on this machine: worker_login_problem
 worker_login_problem() {
-  local login_dir login_file login_shown login_mode
+  local login_dir login_shown
   login_dir=$(worker_login_dir)
-  login_file=$login_dir/hosts.yml
-  login_shown=$login_dir
-  [[ $login_shown != "$HOME"/* ]] || login_shown=\~/${login_shown#"$HOME"/}
+  login_shown=\~/${login_dir#"$HOME"/}
   if [[ ! -e $login_dir && ! -L $login_dir ]]; then
     echo "$login_shown is missing"
   elif [[ ! -d $login_dir ]]; then
     echo "$login_shown is not a directory"
-  elif [[ ! -e $login_file && ! -L $login_file ]]; then
-    echo "$login_shown/hosts.yml is missing"
-  elif [[ ! -f $login_file ]]; then
-    echo "$login_shown/hosts.yml is not a file"
-  elif [[ ! -s $login_file ]]; then
-    echo "$login_shown/hosts.yml is empty"
-  elif ! login_mode=$(stat -L -c %a -- "$login_file" 2>/dev/null); then
-    echo "$login_shown/hosts.yml has no mode stat can read"
-  elif [[ $login_mode != 600 ]]; then
-    echo "$login_shown/hosts.yml is mode $login_mode, not 600"
   else
-    return 1
+    login_file_problem "$login_dir/hosts.yml"
   fi
 }
 
@@ -296,17 +333,29 @@ use_owner_login() {
   unset "${login_names[@]}"
 }
 
-# The credential helpers on the owner login: owner_git_helpers <gh>
-owner_git_helpers() {
-  printf '%s\n' '' "$(owner_git_helper_start)$(printf %q "$1") auth git-credential"
+# The records login's file: records_login_file
+records_login_file() {
+  printf '%s\n' "$HOME/.config/agent-team/records-token"
 }
 
-# The words before gh's path in the owner login's helper: owner_git_helper_start
-owner_git_helper_start() {
-  local login_names=() login_words=''
-  mapfile -t login_names < <(owner_login_env)
-  login_words=$(printf ' -u %s' "${login_names[@]}")
-  printf '!env%s \n' "$login_words"
+# Why the records login is not usable on this machine: records_login_problem
+records_login_problem() {
+  login_file_problem "$(records_login_file)"
+}
+
+# The credential helpers on the records login: records_git_helpers
+# The second value is one line of POSIX sh with no single quote in it, since team-bootstrap prints
+# it quoted, and its printf is the shell's own, so the token is no process's argument. On its
+# quit=1 git dies repeating the whole helper, so a script that shows git's reason takes the helper's
+# own line before it, an error: line like git's.
+records_git_helpers() {
+  # shellcheck disable=SC2016 # the helper's own expansions, left to the sh git runs it with
+  printf '%s\n' '' '!f() { [ "$1" = get ] || return 0; t=$(cat "$HOME/.config/agent-team/records-token" 2>/dev/null); case $t in *[!A-Za-z0-9_]*) ;; github_pat_?*) printf "username=x-access-token\npassword=%s\n" "$t"; return 0 ;; esac; echo quit=1; echo "error: records login: ~/.config/agent-team/records-token holds no fine-grained token" >&2; }; f'
+}
+
+# Whether git's stderr in <file> says the login was refused: login_refused_by <file>
+login_refused_by() {
+  grep -qiE 'authentication failed|could not read (username|password)|told us to quit|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$1"
 }
 
 # The team home's key for those helpers, the records repository's own URL: team_home_helper_key
@@ -314,6 +363,20 @@ team_home_helper_key() {
   local helper_url
   helper_url=$(team_home_url) || return 1
   printf 'credential.%s.helper\n' "$helper_url"
+}
+
+# Whether the team home's own config puts its git on the records login for that URL alone:
+# team_home_login_set
+team_home_login_set() {
+  local set_key set_path set_values=()
+  set_key=$(team_home_helper_key) || return 1
+  mapfile -t set_values < <(git -C "$TEAM_HOME" config --local --get-all "$set_key" || true)
+  # Counted first, since $(...) drops the newline a third, empty value would add.
+  ((${#set_values[@]} == 2)) || return 1
+  [[ $(printf '%s\n' "${set_values[@]}") == "$(records_git_helpers)" ]] || return 1
+  set_path=$(git -C "$TEAM_HOME" config --local --bool --get credential.useHttpPath) || return 1
+  [[ $set_path == true ]] || return 1
+  ! git -C "$TEAM_HOME" config --local --get-all credential.https://github.com.helper >/dev/null
 }
 
 # RECORDS_GIT_OPTIONS set to the git -c options that give one call the team home's own values of

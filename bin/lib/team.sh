@@ -272,19 +272,20 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # logs, so its event is appended unchecked, saying nothing, and team-log --check-lifecycle names
 # it. With <seconds>, the lock is waited on at most that long (teamd's --wait), and a missing or
 # stale teamd is refused, never built; a lock still held then is a refusal, before any lifecycle
-# check, and so is a lock or ledger that cannot be written, or a torn last line, nothing appended,
-# whatever the caller's set -e. teamd's one writer takes appends in turn, and an append waits for
-# its answer 30 seconds plus any <seconds>, so a lock held that long, with no <seconds> too, or
-# held while appends queue behind it, ends one "could not reach the teamd at <socket>: no answer
-# within <n> seconds", nothing appended. Every refusal of teamd's, and a build of it that fails,
-# dies with its last line on stderr, exit 1, whatever teamd's exit (teamd_run). An
-# event of a kind the contract marks push (Daniel's word, or an outside fact) makes a push due,
-# which the script's ledger_push makes, and one of a kind it marks inbox sets LEDGER_INBOX_DUE.
-# The writer is the calling script's name, but in bin/hooks/ledger-relay itself, which appends each
-# relayed event as the script that spooled it, LEDGER_WRITER, so no other caller names another
-# writer. In a write-confined session (AGENT_TEAM_CONFINE_WRITES=1, which confine.py sets) it
-# appends nothing: ledger_relay_spool (bin/lib/ledger-relay.sh) checks the event as above, before
-# the lock, and spools it for that hook, or refuses it: ledger_append <event> [<seconds>]
+# check, and so is a lock or ledger that cannot be written, or a last line torn since teamd started
+# (its next start cuts it and keeps the bytes), nothing appended, whatever the caller's set -e.
+# teamd's one writer takes appends in turn, and an append waits for its answer 30 seconds plus any
+# <seconds>, so a lock held that long, with no <seconds> too, or held while appends queue behind it,
+# ends one "could not reach the teamd at <socket>: no answer within <n> seconds", nothing appended.
+# Every refusal of teamd's, and a build of it that fails, dies with its last line on stderr, exit 1,
+# whatever teamd's exit (teamd_run). An event of a kind the contract marks push (Daniel's word, or
+# an outside fact) makes a push due, which the script's ledger_push makes, and one of a kind it
+# marks inbox sets LEDGER_INBOX_DUE. The writer is the calling script's name, but in
+# bin/hooks/ledger-relay itself, which appends each relayed event as the script that spooled it,
+# LEDGER_WRITER, so no other caller names another writer. In a write-confined session
+# (AGENT_TEAM_CONFINE_WRITES=1, which confine.py sets) it appends nothing: ledger_relay_spool
+# (bin/lib/ledger-relay.sh) checks the event as above, before the lock, and spools it for that hook,
+# or refuses it: ledger_append <event> [<seconds>]
 ledger_append() {
   if [[ ${AGENT_TEAM_CONFINE_WRITES:-} == 1 ]]; then
     # shellcheck source=bin/lib/ledger-relay.sh

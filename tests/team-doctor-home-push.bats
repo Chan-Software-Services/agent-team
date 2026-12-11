@@ -159,7 +159,7 @@ api --paginate repos/$RECORDS/keys --jq .[] $owner"
 @test "with the worker login off the team home push line warns, still judging the App and the deploy keys" {
   worker_login_off
   run_bin -0 team-doctor
-  assert_equal "$(line_of 'team home push')" "WARN team home push: the worker login is off, so every session runs on the machine's own GitHub login, the owner's, which the team home's own pushes need; fix: Daniel sets up the worker login, as $DOC says"
+  assert_equal "$(line_of 'team home push')" "WARN team home push: the worker login is off, so every session runs on the machine's own GitHub login, the owner's; fix: Daniel sets up the worker login, as $DOC says"
   assert_equal "$(grep -c "^api repos/$RECORDS " "$STUB_CALLS/gh.env")" 0
   echo '[{"id": 8, "title": "laptop", "read_only": false}]' >"$STUB_FIXTURES/keys.json"
   fails_with "the deploy key laptop (8) may push to $RECORDS" "Daniel removes that deploy key of $RECORDS on GitHub"

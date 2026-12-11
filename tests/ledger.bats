@@ -24,6 +24,12 @@ SCRIPT
   run "$script" "${@:2}"
 }
 
+# What the contract says of <event> from teamd, whose lines no caller appends:
+# check_as_teamd <event>
+check_as_teamd() {
+  run "$TEAM_TEAMD" ledger check --writer teamd <<<"$1"
+}
+
 # The ledger's lines after the thread and opened of opened_task.
 after_opened() {
   tail -n +3 "$TEAM_HOME/ledger.jsonl"
@@ -200,7 +206,7 @@ $mine"
   append_as team-log "{$at,\"event\":\"done\",\"role\":\"builder\",\"session\":\"b0000001\",\"relay\":\"1564000000000000001\"}"
   assert_equal "$status" "1"
   assert_contains "$output" 'a done'"'"'s relay is only for role ops, not "builder"'
-  append_as teamd "{$at,\"event\":\"question\",\"role\":\"ops\",\"chars\":812,\"message\":\"1564000000000000002\"}"
+  check_as_teamd "{$at,\"event\":\"question\",\"role\":\"ops\",\"chars\":812,\"message\":\"1564000000000000002\"}"
   assert_equal "$status" "0"
   append_as team-log "{$at,\"event\":\"question\",\"role\":\"builder\",\"text\":\"which store?\"}"
   assert_equal "$status" "0"
@@ -217,12 +223,11 @@ $mine"
   assert_equal "$status" "1"
   assert_contains "$output" 'a question'"'"'s chars is only for role ops, not "builder"'
   assert_equal "$(after_opened | jq -c '{event, role}')" '{"event":"done","role":"ops"}
-{"event":"question","role":"ops"}
 {"event":"question","role":"builder"}'
   # team-log --check holds the ledger's lines to the same, from strict_from on.
   echo "{$at,\"event\":\"question\",\"role\":\"ops\"}" >>"$TEAM_HOME/ledger.jsonl"
   run_bin -1 team-log --check
-  assert_contains "$output" "ledger.jsonl:6: a question needs text or chars"
+  assert_contains "$output" "ledger.jsonl:5: a question needs text or chars"
 }
 
 @test "an address at a public provider in a list's item is refused, naming the item and never the value" {
@@ -288,19 +293,18 @@ merged"
   # Daniel's carries their message, which teamd appends for team word log once it read it back.
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":\"1563\",$plan}"
   assert_equal "$output" "team-log: refusing a ledger event: a plan-approved's message is written by teamd, not team-log"
-  append_as teamd "{$at,\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":\"1563\",$plan}"
+  check_as_teamd "{$at,\"event\":\"plan-approved\",\"by\":\"Daniel\",\"ask\":\"plan\",\"message\":\"1563\",$plan}"
   assert_equal "$status" "0"
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",$plan}"
   assert_equal "$status" "0"
   append_as team-log "{$at,\"event\":\"plan-approval-withdrawn\",\"message\":\"1564\"}"
   assert_equal "$status" "0"
   assert_equal "$(after_opened | jq -r .event)" "plan-approved
-plan-approved
 plan-approval-withdrawn"
 
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"daniel\"}"
   assert_contains "$output" "by must be one of Daniel, coordinator"
-  append_as teamd "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\",\"message\":\"1563\"}"
+  check_as_teamd "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\",\"message\":\"1563\"}"
   assert_contains "$output" "ask"
   assert_contains "$output" "message"
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\"}"
@@ -311,7 +315,7 @@ plan-approval-withdrawn"
   assert_contains "$output" "plan-approval-withdrawn needs message"
   append_as team-merge "{$at,\"event\":\"plan-approval-withdrawn\",\"message\":\"1564\"}"
   assert_contains "$output" "plan-approval-withdrawn events are written by team-log, not team-merge"
-  assert_equal "$(after_opened | wc -l)" "3"
+  assert_equal "$(after_opened | wc -l)" "2"
 }
 
 # plan_approval and the phase over the events read from stdin, one JSON object per line, each of
@@ -711,11 +715,24 @@ merge-standing-withdrawn"
   assert_equal "$(after_opened | wc -l)" "2"
 }
 
-@test "a kind with several writers is appended by each of them, and refused from any other" {
+@test "no caller appends under teamd's own name, even a line the contract takes from teamd" {
+  opened_task T7
+  local word='{"ts":"2026-11-11T02:00:00Z","task":"T7","event":"plan-approved","by":"Daniel","ask":"plan","message":"1563","plan":{"tasks/T7/plan.md":"ab12"},"scope":["src/"]}'
+  check_as_teamd "$word"
+  assert_equal "$status" "0"
+  append_as teamd "$word"
+  assert_equal "$status" "1"
+  assert_equal "$output" "teamd: teamd writes its own lines: no caller appends as teamd"
+  assert_equal "$(after_opened)" ""
+}
+
+@test "a kind with several writers is taken from each of them, and refused from any other" {
   opened_task T7
   append_as team-log '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"asked","id":"q1","text":"Which?"}'
   assert_equal "$status" "0"
-  append_as teamd '{"ts":"2026-10-22T02:00:01Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
+  check_as_teamd '{"ts":"2026-10-22T02:00:01Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
+  assert_equal "$status" "0"
+  append_as team-log '{"ts":"2026-10-22T02:00:01Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
   assert_equal "$status" "0"
   append_as team-thread '{"ts":"2026-10-22T02:00:02Z","task":"T7","event":"answered","id":"q1","answer":"That one"}'
   assert_equal "$status" "1"
@@ -1009,15 +1026,14 @@ awaiting() {
   assert_equal "$(jq -c '.kinds.asked.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"script":"teamd","sha256":"teamd"}'
   local hash at='"ts":"2026-10-22T02:00:00Z","task":"T7","event":"asked","id":"fix","text":"Run it?"'
   hash=$(printf '%064d' 0 | tr 0 a)
-  append_as teamd "{$at,\"script\":\"/w/7/fix.sh\",\"sha256\":\"$hash\"}"
+  check_as_teamd "{$at,\"script\":\"/w/7/fix.sh\",\"sha256\":\"$hash\"}"
   assert_equal "$status" "0"
   append_as team-log "{$at,\"script\":\"/w/7/fix.sh\",\"sha256\":\"$hash\"}"
   assert_equal "$status" "1"
   assert_contains "$output" "an asked's script is written by teamd, not team-log; an asked's sha256 is written by teamd, not team-log"
   append_as team-log "{$at}"
   assert_equal "$status" "0"
-  assert_equal "$(after_opened | jq -c '[.id, .script != null]')" '["fix",true]
-["fix",false]'
+  assert_equal "$(after_opened | jq -c '[.id, .script != null]')" '["fix",false]'
   # An answered's item, the waiting list's number, and its message, the word teamd read back, are
   # teamd's alone.
   assert_equal "$(jq -c '.kinds.answered.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"item":"teamd","message":"teamd"}'
@@ -1030,7 +1046,7 @@ awaiting() {
   assert_contains "$output" "an answered's message is written by teamd, not team-log"
   append_as team-log "{$at}"
   assert_equal "$status" "0"
-  append_as teamd "{$at,\"message\":\"1564000000000000001\",\"item\":3}"
+  check_as_teamd "{$at,\"message\":\"1564000000000000001\",\"item\":3}"
   assert_equal "$status" "0"
 }
 
@@ -1240,14 +1256,27 @@ sha256_of() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
-@test "a torn last line refuses every append with exit 1, naming its byte, and appends nothing" {
-  printf '%s\n%s' '{"ts":"2026-10-22T01:00:00Z","task":"T7","event":"conversation","conversation":"1562"}' \
-    '{"ts":"2026-10-22T01:10:00Z","task":"T8","ev' >"$TEAM_HOME/ledger.jsonl"
-  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
-  append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}'
+@test "a line torn under a running service refuses every append with exit 1, naming its byte, until a restart cuts it" {
+  local event='{"ts":"2026-10-22T02:00:00Z","task":"T9","event":"walk-message","message":"1564"}' torn whole
+  append_as team-thread '{"ts":"2026-10-22T01:00:00Z","task":"T7","event":"walk-message","message":"1562"}'
+  assert_equal "$status" "0"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/whole.jsonl"
+  whole=$(wc -c <"$TEAM_HOME/ledger.jsonl" | tr -d ' ')
+  torn='{"ts":"2026-10-22T01:10:00Z","task":"T8","ev'
+  printf %s "$torn" >>"$TEAM_HOME/ledger.jsonl"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/torn.jsonl"
+  append_as team-thread "$event"
   assert_equal "$status" "1"
-  assert_equal "$output" "team-thread: the ledger's last line is torn at byte 87: append nothing until it is mended by hand"
-  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
+  assert_equal "$output" "team-thread: the ledger's last line is torn at byte $whole: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
+  cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/torn.jsonl"
+
+  teamd_test_stop
+  append_as team-thread "$event"
+  assert_equal "$status" "0"
+  head -n 1 "$TEAM_HOME/ledger.jsonl" | cmp - "$BATS_TEST_TMPDIR/whole.jsonl"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl" | tr -d ' ')" "2"
+  assert_equal "$(cat "$HOME/.local/state/agent-team/ledger-torn-$whole-"*)" "$torn"
+  run_bin -0 team-log --check
 }
 
 @test "team-log --check names a line written by >> after a chained one" {

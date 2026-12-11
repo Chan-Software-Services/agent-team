@@ -373,7 +373,7 @@ fn serve(
             intake: tokio::sync::Mutex::new(()),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
-            doors: Doors::new().expect("the doors"),
+            doors: Doors::new(),
             staging: home.join("staged"),
             keep_alive: KEEP_ALIVE,
             rechecks,
@@ -746,7 +746,8 @@ fn a_take_with_accept_ledger_asks_for_the_count_then_takes_and_appends_ledger_ac
 }
 
 #[test]
-fn a_take_whose_ledger_accepted_line_is_not_appended_is_taken_with_a_warning_naming_the_line() {
+fn a_take_with_accept_ledger_whose_line_is_not_appended_is_taken_with_a_warning_and_the_whole_line_in_the_log()
+ {
     for (lease, request) in [
         (released("laptop", 3), accept(Some("1"))),
         (held("laptop", 3, FRESH), both(Some("laptop"), Some("1"))),
@@ -766,12 +767,27 @@ fn a_take_whose_ledger_accepted_line_is_not_appended_is_taken_with_a_warning_nam
             "{warning}"
         );
         assert!(
-            warning.contains("the test refuses appends; append it by hand: {"),
+            warning.ends_with("the test refuses appends; its log holds the line"),
             "{warning}"
         );
-        assert!(
-            warning.contains("\"event\":\"ledger-accepted\""),
-            "{warning}"
+        let log = teamd.log.text();
+        let warned: Vec<&str> = log
+            .lines()
+            .filter(|line| line.contains(" WARN ") && line.contains("ledger-accepted"))
+            .collect();
+        assert_eq!(warned.len(), 1, "{log}");
+        let at = warned[0].find('{').expect("the line in the log");
+        assert_eq!(
+            serde_json::from_str::<Value>(&warned[0][at..]).expect("the whole line"),
+            json!({
+                "ts": NOW,
+                "task": "team",
+                "event": "ledger-accepted",
+                "machine": MACHINE,
+                "epoch": 4,
+                "anchor": anchor_json(LEDGER_THREE),
+                "ledger": anchor_json(LEDGER_ONE),
+            })
         );
         assert_eq!(teamd.on_origin().holder.as_deref(), Some(MACHINE));
     }

@@ -292,6 +292,34 @@ $channel-x86_64-unknown-linux-gnu (active)"
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing; worker-github-login: ~/.config/agent-team/gh-worker/hosts.yml is missing)"
 }
 
+@test "check puts a records login whose file is not usable in the secrets step, named once, and no other FAIL of its line" {
+  tools_at arch
+  local token=$HOME/.config/agent-team/records-token manifest=$TEAM_HOME/machine/secrets.json step
+  step="Daniel 1: secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $CODE_CHECKOUT/bin/team-secrets restore"
+  rm "$token"
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "$step (records-token: missing)"
+  assert_equal "$(stage_lines check | tail -n1)" "summary: not set up yet: only Daniel's steps above are left; then team-bootstrap again"
+  # The secrets line finds an empty file too, so the step still names it once.
+  : >"$token"
+  chmod 600 "$token"
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "$step (records-token: empty)"
+  # A manifest with no entry of that name yet has no such line: the reason is the login line's.
+  rm "$token"
+  jq '.secrets |= map(select(.id != "records-token"))' "$manifest" >"$BATS_TEST_TMPDIR/manifest"
+  cp "$BATS_TEST_TMPDIR/manifest" "$manifest"
+  run_bin -1 team-bootstrap --stage check
+  # shellcheck disable=SC2088 # ~ is part of the step as the script prints it
+  assert_contains "$(stage_lines check | grep '^Daniel')" "records-token: the records login is not usable here: ~/.config/agent-team/records-token is missing)"
+  # A config that is not the records login's is the machine stage's, not Daniel's.
+  records_login_on
+  git -C "${TEAM_HOME:?}" config --local --unset credential.useHttpPath
+  run_bin -1 team-bootstrap --stage check
+  [[ $(stage_lines check | grep '^Daniel') != *records-token* ]]
+  assert_contains "$output" "check: doctor: FAIL team home login: "
+}
+
 @test "check leaves any other FAIL of the worker login line out of the secrets step, and names it with the other failures" {
   tools_at arch
   worker_login_on team-bot
@@ -528,14 +556,14 @@ could not fetch the team home (fatal: '$gone' does not appear to be a git reposi
 Daniel: $(history_fix) ($(history_reason)); then team-bootstrap again"
 }
 
-@test "machine: the team home's own helpers for the records repository's URL are set to the owner login's for this gh, worker login on or off, and a second run says nothing of them" {
+@test "machine: the team home's own helpers for the records repository's URL are set to the records login's, worker login on or off, and a second run says nothing of them" {
   tools_at arch
   local home=$TEAM_HOME key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper
-  local host=credential.https://github.com.helper
-  local helper="!env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN $TOOL_STUBS/gh auth git-credential"
-  local set_them="{ git -C $home config --local --unset-all $host || [ \$? = 5 ]; } && { git -C $home config --local --unset-all $key || [ \$? = 5 ]; } && git -C $home config --local --add $key '' && git -C $home config --local --add $key '$helper' && git -C $home config --local credential.useHttpPath true"
-  # A team home with the owner helpers for github.com as a whole and a helper of its own for the
-  # URL, and the global config's, which stays.
+  local host=credential.https://github.com.helper helper set_them
+  helper=$(git -C "${home:?}" config --local --get-all "$key" | tail -n1)
+  set_them="{ git -C $home config --local --unset-all $host || [ \$? = 5 ]; } && { git -C $home config --local --unset-all $key || [ \$? = 5 ]; } && git -C $home config --local --add $key '' && git -C $home config --local --add $key ${helper@Q} && git -C $home config --local credential.useHttpPath true"
+  # A team home with helpers of its own for github.com as a whole and one for the URL, and the
+  # global config's, which stays.
   git -C "${home:?}" config --local --unset-all "$key"
   git -C "${home:?}" config --local --unset credential.useHttpPath
   git -C "${home:?}" config --local --add "$host" ''
@@ -563,6 +591,21 @@ $helper"
   assert_equal "$(stage_lines machine | grep -F "$key")" "running: $set_them"
   assert_equal "$(git -C "${home:?}" config --local --get-all "$key")" "
 $helper"
+  run_bin -0 team-bootstrap --stage machine
+  [[ $output != *"$key"* ]]
+  # A half-set config: the two values there, but a host-wide helper of its own, then no
+  # credential.useHttpPath, then a third value.
+  local half
+  for half in "--add $host store" "--unset credential.useHttpPath" "--add $key store"; do
+    # shellcheck disable=SC2086 # the words of a git config call
+    git -C "${home:?}" config --local $half
+    run_bin -0 team-bootstrap --stage machine
+    assert_equal "$(stage_lines machine | grep -F "$key")" "running: $set_them"
+    assert_equal "$(git -C "${home:?}" config --local --get-all "$key")" "
+$helper"
+    run -1 git -C "${home:?}" config --local --get-all "$host"
+    assert_equal "$(git -C "${home:?}" config --local --get credential.useHttpPath)" true
+  done
   run_bin -0 team-bootstrap --stage machine
   [[ $output != *"$key"* ]]
   # A push URL of origin that spells the records repository's URL another way is set to that URL.
@@ -597,4 +640,37 @@ $helper"
   git config --file "$HOME/.gitconfig" --fixed-value --unset "url.${scp}.insteadOf" https://github.com/
   run_bin -0 team-bootstrap --stage machine
   [[ $output != *'Daniel:'* ]]
+}
+
+@test "machine: with the records login's file not usable, the team home's git login is left as it is and the stage says why" {
+  tools_at arch
+  local home=$TEAM_HOME key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper
+  local host=credential.https://github.com.helper token=$HOME/.config/agent-team/records-token before
+  local restore="Daniel's own terminal: team-secrets restore, then team-bootstrap --stage machine"
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git
+  git -C "${home:?}" config --local --unset-all "$key"
+  git -C "${home:?}" config --local --add "$key" store
+  git -C "${home:?}" config --local --add "$host" store
+  git -C "${home:?}" config --local --unset credential.useHttpPath
+  before=$(git -C "${home:?}" config --local --list)
+  chmod 644 "$token"
+  run_bin -0 team-bootstrap --stage machine
+  # shellcheck disable=SC2088 # ~ is part of the line as the script prints it
+  assert_equal "$(stage_lines machine | grep -F 'git login')" "the team home's git login is left as it is: ~/.config/agent-team/records-token is mode 644, not 600; $restore"
+  assert_equal "$(git -C "${home:?}" config --local --list)" "$before"
+  # An origin spelled another way is set all the same.
+  rm "$token"
+  git -C "${home:?}" remote set-url --push origin "${url%.git}"
+  run_bin -0 team-bootstrap --stage machine
+  # shellcheck disable=SC2088 # ~ is part of the line as the script prints it
+  assert_equal "$(stage_lines machine | grep -F -e 'git login' -e set-url)" "the team home's git login is left as it is: ~/.config/agent-team/records-token is missing; $restore
+running: git -C $home remote set-url --push origin $url"
+  assert_equal "$(git -C "${home:?}" config --local --get-all "$key")" store
+  assert_equal "$(git -C "${home:?}" config --local --get-all "$host")" store
+  # With the two values there already and the file gone, the stage has nothing to say of them.
+  records_login_on
+  run_bin -0 team-bootstrap --stage machine
+  rm "$token"
+  run_bin -0 team-bootstrap --stage machine
+  [[ $output != *"git login is left"* && $output != *"$key"* ]]
 }

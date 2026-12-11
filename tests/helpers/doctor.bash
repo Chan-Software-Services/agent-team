@@ -276,10 +276,10 @@ EOF
   tool_stub treehouse
   echo 'cat "$STUB_FIXTURES/pool.json"' >"$TOOL_ANSWERS/treehouse/status_--json.sh"
   tool_stub no-mistakes
-  # The team home's git asks gh on the owner login for the records repository's URL, as
-  # team-bootstrap sets it, with the gh version stub the doctor's command -v gh finds.
   tool_stub gh
-  team_home_login "$TOOL_STUBS/gh"
+  # The team home's git takes the records login for the records repository's URL, as
+  # team-bootstrap sets it.
+  team_home_login
   cat >"$TOOL_ANSWERS/no-mistakes/status.sh" <<'EOF'
 if grep -qxF "$PWD" "$STUB_FIXTURES/gates"; then
   printf '    repo:  %s\n  remote:  %s\n    gate:  %s\n  daemon:  ● running\n\n  no active run\n' \

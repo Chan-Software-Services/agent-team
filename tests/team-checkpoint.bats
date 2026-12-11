@@ -139,10 +139,13 @@ usage: read 0 of 0 transcripts; no day file changed
 team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: checkpoint and pushed dev
 lease: home-pc anchored the lease at line $(lease_json | jq .anchor.lines), epoch 1"
   assert_equal "$stderr" ""
-  # Each call to the team home's origin, the wip ref's read and push among them, is answered the
-  # owner login.
-  assert_equal "$(records_logins)" "ls-remote owner-login
-push owner-login"
+  # Each call to the team home's origin, the wip ref's read and push and the lease's among them,
+  # takes the records login.
+  assert_equal "$(records_logins)" "ls-remote records-login lease
+ls-remote records-login wip
+push records-login dev
+push records-login lease
+push records-login wip"
 
   # The worktree is untouched, its stash included.
   assert_equal "$(worktree_state "$wt")" "$before"
@@ -179,6 +182,70 @@ sessions.jsonl"
 tasks/T1/scratch/spec.md"
   assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
   [[ -f $state/last-checkpoint ]]
+}
+
+@test "a checkpoint whose records login goes missing fails its push, names that file and asks no other login; the next, the file back, pushes the commits left" {
+  records_over_https
+  local before token_file=$HOME/.config/agent-team/records-token hook=$TEAM_HOME/.git/hooks/post-commit
+  before=$(team_tip)
+  echo '{"ts":"2026-11-01T14:05:00Z","mode":"manual","level":"minor","by":"Daniel","machine":"home-pc"}' >"$TEAM_HOME/level.jsonl"
+
+  # Gone once the lease is checked: the commit is made, and its push has no login.
+  printf '#!/bin/sh\nrm -f "%s"\n' "$token_file" >"$hook"
+  chmod +x "$hook"
+  run_bin -1 --separate-stderr team-checkpoint
+  rm "$hook"
+  local no_login="records login: ~/.config/agent-team/records-token holds no fine-grained token"
+  assert_contains "$stderr" "committed $(git -C "${TEAM_HOME:?}" log -1 --format=%h) chore: checkpoint ledger; cannot push dev: $no_login"
+  assert_equal "$(records_logins)" "ls-remote records-login lease
+push none dev"
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(team_tip)" "$before"
+
+  # Gone from the start: origin cannot be asked for the lease, and nothing changes.
+  local head
+  head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  rm "$STUB_CALLS/records-logins"
+  run_bin -75 --separate-stderr team-checkpoint --force
+  assert_contains "$stderr" "$no_login"
+  assert_equal "$(records_logins)" "ls-remote none lease"
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
+
+  records_login_on
+  rm "$STUB_CALLS/records-logins"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$(records_logins)" "ls-remote records-login lease
+push records-login dev"
+  assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
+  assert_equal "$(git -C "${team_origin:?}" show dev:level.jsonl)" "$(cat "$TEAM_HOME/level.jsonl")"
+}
+
+@test "a checkpoint whose records login's file is missing asks no askpass for one, whichever way git is given it" {
+  records_over_https
+  local way token_file=$HOME/.config/agent-team/records-token hook=$TEAM_HOME/.git/hooks/post-commit level
+  local no_login="records login: ~/.config/agent-team/records-token holds no fine-grained token"
+  for way in GIT_ASKPASS SSH_ASKPASS core.askPass; do
+    askpass_named "$way"
+    records_login_on
+    rm -f "$STUB_CALLS/records-logins"
+    level=$(jq -cn --arg by "$way" '{ts: "2026-11-01T14:05:00Z", mode: "manual", level: "minor", by: $by, machine: "home-pc"}')
+    echo "$level" >"$TEAM_HOME/level.jsonl"
+    # Gone once the lease is checked, so the push is the call with no login.
+    printf '#!/bin/sh\nrm -f "%s"\n' "$token_file" >"$hook"
+    chmod +x "$hook"
+    run_bin -1 --separate-stderr team-checkpoint --force
+    rm "$hook"
+    assert_contains "$stderr" "cannot push dev: $no_login"
+    assert_equal "$(records_logins)" "ls-remote records-login lease
+push none dev"
+    # Gone from the start, so the lease check is.
+    rm "$STUB_CALLS/records-logins"
+    run_bin -75 --separate-stderr team-checkpoint --force
+    assert_contains "$stderr" "$no_login"
+    assert_equal "$(records_logins)" "ls-remote none lease"
+    assert_equal "$(stub_calls askpass)" ""
+  done
 }
 
 @test "untracked files that may hold a secret are left out of the snapshot, each named" {
