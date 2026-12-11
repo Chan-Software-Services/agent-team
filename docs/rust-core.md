@@ -991,7 +991,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
 | 8 | A write-confined session's git read that makes objects keeps them in a fresh directory of its own tmp, never in the shared git directory | Kept: T745's `bin/lib/git-tmp-objects` |
 | 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |
-| 8 | One command starts a headless turn under each role's rendered permissions, running no hook of the checkout, and fails on any permission-rule warning Claude Code gives at start | Kept: T732's `team-load-check --startup` |
+| 8 | One command starts a headless turn under each role's rendered permissions but the worker's, running no hook of the checkout, and fails on any permission-rule warning Claude Code gives at start | Kept: T732's `team-load-check --startup` |
 | 8a | A grant's secret reach is part of the launch's confinement, and render-config writes toolkits from their manifests | T764 ticket 06 |
 
 A proposal (H280):
