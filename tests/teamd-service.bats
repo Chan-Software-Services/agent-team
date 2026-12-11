@@ -95,11 +95,16 @@ service_pid() {
   age=$(jq -r 'now - (.checked_at | fromdate) | floor' "$probe")
   ((age >= 65 && age < 95))
 
+  assert_equal "$(state_but_teamd)" ""
+  [[ $(home_files) != *probe.json* ]]
+
   echo laptop >"$name"
   echo '{"checked_at": "2026-10-22T14:00:00Z", "reachable": false}' >"$probe"
   run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$(<"$name")" laptop
   assert_equal "$(<"$probe")" '{"checked_at": "2026-10-22T14:00:00Z", "reachable": false}'
+  assert_equal "$(state_but_teamd)" probe.json
+  [[ $(home_files) == *probe.json* ]]
 }
 
 @test "two team homes in one test get two services, each appending to its own ledger" {
