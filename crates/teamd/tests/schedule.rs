@@ -777,7 +777,7 @@ fn a_claim_handed_over_after_the_start_is_settled_once_beside_the_starts_own() {
     let mut machine = Coordinated::resuming("2026-12-03T12:01:00Z", vec![claimed(at_start)]);
     machine.coordinator();
     machine.ledger.push(claimed(later));
-    machine.notices.resend_too(vec![Claim {
+    machine.notices.resend_late(vec![Claim {
         task: "T7".to_owned(),
         key: notice(later).key(),
     }]);

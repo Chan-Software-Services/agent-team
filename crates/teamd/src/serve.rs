@@ -383,25 +383,25 @@ fn write(
 ) {
     let mut late = Vec::new();
     while let Some(job) = queue.blocking_recv() {
-        if !reconciled
-            && writer::holding(platform.as_ref()).is_ok()
-            && refreshed(platform, &mut writer, published).is_ok()
-        {
-            tracing::info!("this machine holds the lease now: the reconciler runs");
-            late = reconcile(platform, &mut writer);
-            published.send_replace(Arc::new(Snapshot::of(&writer)));
-            reconciled = true;
-        }
+        let ready = if reconciled {
+            Ok(())
+        } else {
+            reconcile_once_held(platform, &mut writer, published).map(|resend| late = resend)
+        };
+        reconciled = ready.is_ok();
         match job {
             Job::Append(request, hangup, reply) => {
-                let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| {
-                    reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
+                let answer = ready.and_then(|()| {
+                    writer.append_unless_gone(platform.as_ref(), &request, &|| {
+                        reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
+                    })
                 });
                 answered(&writer, published, &request.writer, answer, reply);
             }
             Job::AppendAll(batch, reply) => {
-                let answer =
-                    writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed());
+                let answer = ready.and_then(|()| {
+                    writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed())
+                });
                 answered(&writer, published, &batch.writer, answer, reply);
             }
             Job::Recorded { id, reply } => {
@@ -438,6 +438,19 @@ fn write(
             Job::Stop => break,
         }
     }
+}
+
+fn reconcile_once_held(
+    platform: &SharedPlatform,
+    writer: &mut Writer,
+    published: &watch::Sender<Arc<Snapshot>>,
+) -> Result<Vec<Claim>, Error> {
+    writer::holding(platform.as_ref())?;
+    refreshed(platform, writer, published)?;
+    tracing::info!("this machine holds the lease now: the reconciler runs");
+    let resend = reconcile(platform, writer);
+    published.send_replace(Arc::new(Snapshot::of(writer)));
+    Ok(resend)
 }
 
 fn refreshed<'writer>(

@@ -323,7 +323,7 @@ pub async fn send_notices(
             }
             Some(Ok(read)) => read,
         };
-        notices.resend_too(late);
+        notices.resend_late(late);
         for left_out in owed.left_out {
             if left_out_logged.insert((left_out.task.clone(), left_out.id.clone())) {
                 tracing::info!(

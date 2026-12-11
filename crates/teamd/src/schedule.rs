@@ -255,7 +255,7 @@ impl Notices {
         }
     }
 
-    pub fn resend_too(&mut self, claims: Vec<Claim>) {
+    pub fn resend_late(&mut self, claims: Vec<Claim>) {
         self.resend.extend(claims);
     }
 

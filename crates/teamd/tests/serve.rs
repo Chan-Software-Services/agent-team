@@ -3069,6 +3069,42 @@ fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_
 }
 
 #[test]
+fn a_post_whose_claim_was_asked_for_as_the_lease_was_taken_is_never_settled_as_an_old_one() {
+    let (home, token) = door_home();
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    let mut service = serve_holding(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let _jobs = door.events(None).expect("the door's stream");
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
+    thread::sleep(Duration::from_secs(1));
+    home.lease_record("box-1", State::Held);
+    drop(lock);
+    client
+        .append(&append(RAN, None))
+        .expect("an append after the take");
+    let events: Vec<Value> = ledger_lines(&home)
+        .into_iter()
+        .map(|mut line| line["event"].take())
+        .collect();
+    assert_eq!(events, ["conversation", "ran"], "{}", home.text());
+    let refused = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the post was asked for before the take");
+    assert_eq!(refused.reason.id(), "append_without_lease", "{refused}");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn a_take_that_accepts_the_ledger_on_a_released_machine_appends_its_own_line() {
     let home = Home::new();
     fs::write(home.ledger(), "").expect("the ledger");
