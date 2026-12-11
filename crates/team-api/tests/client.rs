@@ -1,18 +1,21 @@
 #![cfg(test)]
 
 use std::convert::Infallible;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
-use team_api::client::{Client, UPTAKE_WAIT};
+use team_api::client::{Client, Events, UPTAKE_WAIT};
 use team_api::wire::{
     API_VERSION, Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello,
     LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer,
-    Status, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
+    Status, StreamFrame, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
 };
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
@@ -305,6 +308,104 @@ fn append_posts_the_request_and_reads_the_answer() {
         serde_json::from_str::<AppendRequest>(&posted.2).expect("posted"),
         request
     );
+}
+
+fn serve_stream(fixture: &Fixture, chunks: Vec<Vec<u8>>) {
+    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
+    let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
+    std::thread::spawn(move || {
+        let request = || -> UnixStream {
+            let (stream, _) = listener.accept().expect("a connection");
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            while reader.read_line(&mut line).expect("a request line") > 2 {
+                line.clear();
+            }
+            reader.into_inner()
+        };
+        let mut greeted = request();
+        write!(
+            greeted,
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{hello}",
+            hello.len()
+        )
+        .expect("hello");
+        let mut streamed = request();
+        streamed
+            .write_all(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
+            .expect("the head");
+        for chunk in chunks {
+            write!(streamed, "{:x}\r\n", chunk.len()).expect("a chunk's size");
+            streamed.write_all(&chunk).expect("a chunk");
+            streamed.write_all(b"\r\n").expect("a chunk's end");
+        }
+        streamed.write_all(b"0\r\n\r\n").expect("the end");
+    });
+}
+
+fn stream_of(fixture: &Fixture, chunks: Vec<Vec<u8>>) -> (Client, Events) {
+    serve_stream(fixture, chunks);
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+    let events = client.events(None).expect("the stream opens");
+    (client, events)
+}
+
+const FRAME_WAIT: Duration = Duration::from_secs(20);
+
+#[test]
+fn a_frame_cut_inside_its_characters_and_its_blank_line_is_read_whole() {
+    let frame = StreamFrame::Ledger {
+        id: 4,
+        data: serde_json::json!({"text": "café 🎉 done"}),
+    };
+    let sent = frame.to_sse().into_bytes();
+    let inside = |character: &str, bytes: usize| {
+        let character = character.as_bytes();
+        sent.windows(character.len())
+            .position(|window| window == character)
+            .expect("the character")
+            + bytes
+    };
+    let cuts = [inside("é", 1), inside("🎉", 2), sent.len() - 1];
+    let mut chunks = Vec::new();
+    let mut from = 0;
+    for cut in cuts {
+        chunks.push(sent[from..cut].to_vec());
+        from = cut;
+    }
+    chunks.push(sent[from..].to_vec());
+    let fixture = fixture();
+    let (client, mut events) = stream_of(&fixture, chunks);
+
+    assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(Some(frame)));
+    assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(None));
+}
+
+#[test]
+fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
+    let after = StreamFrame::Ledger {
+        id: 5,
+        data: serde_json::json!({"text": "whole"}),
+    };
+    let fixture = fixture();
+    let (client, mut events) = stream_of(
+        &fixture,
+        vec![
+            b"event: ledger\nid: 4\ndata: {\"text\":\"caf\xc3\"}\n\n".to_vec(),
+            after.to_sse().into_bytes(),
+        ],
+    );
+
+    let error = client
+        .next_frame(&mut events, FRAME_WAIT)
+        .expect_err("unreadable");
+
+    assert_eq!(error.class, Class::Bug);
+    assert_eq!(error.reason.id(), "teamd_answer_unreadable");
+    assert!(error.to_string().contains("not UTF-8"), "{error}");
+    assert!(!error.to_string().contains('\u{fffd}'), "{error}");
+    assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(Some(after)));
 }
 
 #[test]

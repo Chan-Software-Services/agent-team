@@ -20,6 +20,9 @@ pub const API: &str = "https://discord.com/api/v10";
 pub const API_VARIABLE: &str = "TEAM_DISCORD_API";
 pub const CALL: Duration = Duration::from_secs(10);
 pub const UPLOAD: Duration = Duration::from_secs(120);
+const UNNAMED_WAIT: f64 = 1.0;
+const LEAST_WAIT: f64 = 0.1;
+const MOST_WAIT: f64 = 3_600.0;
 pub const USER_AGENT: &str = "DiscordBot (door-discord, 0.1.0)";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -143,8 +146,7 @@ impl Api {
             }
             let said = said(&bytes);
             if status == StatusCode::TOO_MANY_REQUESTS {
-                let wait = retry.or_else(|| retry_in_body(&bytes)).unwrap_or(1.0);
-                let pause = Duration::from_secs_f64(wait.clamp(0.0, 3_600.0));
+                let pause = asked_wait(retry, &bytes);
                 let after = Timestamp::now().checked_add(pause).ok();
                 if after.is_some_and(|after| after < deadline) {
                     std::thread::sleep(pause);
@@ -153,7 +155,8 @@ impl Api {
                 return Err(DoorFailure::new(
                     DoorFailureClass::Unavailable,
                     format!(
-                        "Discord is rate-limiting the bot (429) on {what}: try again in {wait} s, past the job's deadline"
+                        "Discord is rate-limiting the bot (429) on {what}: try again in {} s, past the job's deadline",
+                        pause.as_secs_f64()
                     ),
                 ));
             }
@@ -273,6 +276,15 @@ fn said(bytes: &Bytes) -> String {
         })
         .map(|message| format!(": {message}"))
         .unwrap_or_default()
+}
+
+fn asked_wait(header: Option<f64>, body: &Bytes) -> Duration {
+    let usable = |wait: &f64| wait.is_finite() && *wait >= 0.0;
+    let wait = header
+        .filter(usable)
+        .or_else(|| retry_in_body(body).filter(usable))
+        .unwrap_or(UNNAMED_WAIT);
+    Duration::from_secs_f64(wait.clamp(LEAST_WAIT, MOST_WAIT))
 }
 
 fn retry_in_body(bytes: &Bytes) -> Option<f64> {

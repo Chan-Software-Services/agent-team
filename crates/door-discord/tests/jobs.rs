@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use door_discord::config::{Channels, Discord};
 use door_discord::discord::Api;
 use door_discord::jobs::Door;
-use fake::{FakeDiscord, limited, ok, slow, status};
+use fake::{Answer, FakeDiscord, limited, ok, slow, status};
 use serde_json::{Map, Value, json};
 use team_api::door::DoorChannel;
 use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult};
@@ -504,6 +504,83 @@ fn post_answers_unavailable_on_a_429_past_its_deadline() {
         "{reason}"
     );
     assert_eq!(fixture.discord.calls().len(), 1);
+}
+
+fn limited_saying(header: &str, body: Value) -> Answer {
+    Answer {
+        headers: vec![("retry-after".to_owned(), header.to_owned())],
+        ..status(429, body)
+    }
+}
+
+#[test]
+fn post_after_a_429_whose_header_is_no_number_waits_what_the_body_says_or_one_second() {
+    for (body, least) in [
+        (json!({"retry_after": 1.2}), Duration::from_millis(1200)),
+        (json!({"retry_after": -1}), Duration::from_secs(1)),
+        (json!({}), Duration::from_secs(1)),
+    ] {
+        let fixture = Fixture::new();
+        fixture.discord.on(
+            &format!("POST channels/{COORDINATOR}/messages"),
+            vec![
+                limited_saying("nan", body.clone()),
+                ok(json!({"id": "906"})),
+            ],
+        );
+        let started = Instant::now();
+        let answer = fixture.post(json!({"place": "coordinator", "text": "hello"}));
+        assert_eq!(answer["messages"], json!([discord("906")]), "{body}");
+        assert!(started.elapsed() >= least, "{body}");
+        assert_eq!(fixture.discord.calls().len(), 2, "{body}");
+    }
+}
+
+#[test]
+fn a_429s_wait_is_the_first_usable_one_and_at_most_an_hour() {
+    for (header, wait) in [
+        ("nan", 30),
+        ("inf", 30),
+        ("-5", 30),
+        ("soon", 30),
+        ("40", 40),
+        ("7200", 3600),
+    ] {
+        let fixture = Fixture::new();
+        fixture.discord.on(
+            &format!("POST channels/{COORDINATOR}/messages"),
+            vec![
+                limited_saying(header, json!({"retry_after": 30})),
+                ok(json!({"id": "907"})),
+            ],
+        );
+        let answer = fixture.run(
+            DoorJobKind::Post,
+            json!({"place": "coordinator", "text": "hello"}),
+            Duration::from_secs(5),
+        );
+        let (class, reason) = failure(&answer);
+        assert_eq!(class, "unavailable", "{header}");
+        assert!(
+            reason.contains(&format!("try again in {wait} s, past the job's deadline")),
+            "{header}: {reason}"
+        );
+        assert_eq!(fixture.discord.calls().len(), 1, "{header}");
+    }
+}
+
+#[test]
+fn a_429_that_asks_for_no_wait_is_waited_out_a_tenth_of_a_second() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![limited("0"), ok(json!({"id": "908"}))],
+    );
+    let started = Instant::now();
+    let answer = fixture.post(json!({"place": "coordinator", "text": "hello"}));
+    assert_eq!(answer["messages"], json!([discord("908")]));
+    assert!(started.elapsed() >= Duration::from_millis(100));
+    assert_eq!(fixture.discord.calls().len(), 2);
 }
 
 #[test]
