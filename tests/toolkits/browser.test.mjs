@@ -6,8 +6,9 @@
 // of its own; it fails when the skill names a command it does not run, or when its budget table's
 // token figures do not match its image sizes. A bridge that never becomes ready fails the suite
 // once, in the test of its start, and skips every step after it.
-// And the same client in a planner's session that Seatbelt confines, on tests/confine-seatbelt.bats'
-// stand-ins for a Mac: its Chrome opens a page there, and keeps its own sandbox where the switch is off.
+// And the same client in a planner's session on a stand-in for a Mac (tests/helpers/confine-seams.py,
+// with a sandbox-exec and a Chrome script of this file's own): its Chrome opens a page inside the
+// Seatbelt confinement, and keeps its own sandbox where the switch is off.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
