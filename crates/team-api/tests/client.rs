@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -19,6 +19,7 @@ use team_api::wire::{
 };
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
+use team_model::report::Report;
 
 type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
 type Answer = fn(&str, &str, &str, &Path) -> (u16, String);
@@ -571,4 +572,42 @@ fn a_home_that_does_not_exist_is_unavailable_before_any_connection() {
 
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(error.reason.id(), "path_unavailable");
+}
+
+#[test]
+fn a_report_waits_for_its_answer_only_as_long_as_it_is_given() {
+    fn held(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        if (method, path) == ("POST", "/v1/reports") {
+            loop {
+                std::thread::park();
+            }
+        }
+        healthy(method, path, body, home)
+    }
+    let fixture = fixture();
+    serve(&fixture, held);
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+    let report: Report = serde_json::from_value(serde_json::json!({
+        "id": REPORT_ID, "task": "T1", "session": "T1-builder-01",
+        "kind": "paused", "fields": {"why": "the base moved"}, "at": "2026-12-02T21:33:00Z",
+    }))
+    .expect("a report");
+    let began = Instant::now();
+
+    let error = client
+        .report(&report, Duration::from_millis(1_500))
+        .expect_err("no answer");
+
+    let took = began.elapsed();
+    assert!(
+        took >= Duration::from_millis(1_500) && took < Duration::from_secs(3),
+        "{took:?}"
+    );
+    assert_eq!(error.class, Class::Unavailable);
+    assert!(
+        error
+            .to_string()
+            .ends_with(": no answer within 1.500 seconds"),
+        "{error}"
+    );
 }
