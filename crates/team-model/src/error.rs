@@ -374,6 +374,8 @@ pub enum Reason {
         lines: u64,
     },
     PostRefused(String),
+    LinkRefused(String),
+    FetchUnavailable(String),
     ConversationRefused(String),
     AskRefused(String),
     AskNotLogged(String),
@@ -567,6 +569,8 @@ impl Reason {
             Reason::NoSuchDoorJob(_) => "no_such_door_job",
             Reason::TokenNamesNoDoor => "token_names_no_door",
             Reason::PostRefused(_) => "post_refused",
+            Reason::LinkRefused(_) => "link_refused",
+            Reason::FetchUnavailable(_) => "fetch_unavailable",
             Reason::ConversationRefused(_) => "conversation_refused",
             Reason::AskRefused(_) => "ask_refused",
             Reason::AskNotLogged(_) => "ask_not_logged",
@@ -1214,6 +1218,8 @@ impl fmt::Display for Reason {
                 "the ledger has {lines} lines, so there is no line {after} to stream after"
             ),
             Reason::PostRefused(why)
+            | Reason::LinkRefused(why)
+            | Reason::FetchUnavailable(why)
             | Reason::ConversationRefused(why)
             | Reason::AskRefused(why)
             | Reason::AskNotLogged(why)
@@ -2196,6 +2202,14 @@ mod tests {
             (
                 Reason::PostRefused("nothing to post: /t/post is blank".to_owned()),
                 "nothing to post: /t/post is blank",
+            ),
+            (
+                Reason::LinkRefused("example.org has nothing public at this link (404)".to_owned()),
+                "example.org has nothing public at this link (404)",
+            ),
+            (
+                Reason::FetchUnavailable("example.org took longer than 60 seconds".to_owned()),
+                "example.org took longer than 60 seconds",
             ),
             (
                 Reason::ConversationRefused("T7 has no interview conversation".to_owned()),
