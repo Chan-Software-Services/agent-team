@@ -313,6 +313,7 @@ describe("the rust-core skill", () => {
     assert.match(text, /from the machine's config/);
     assert.match(text, /never from a literal or a default in the source/);
     assert.match(text, /A test's id is a made-up number of at most 16 digits, such as `1001`/);
+    assert.match(text, /`tests\/rust-tree-rules` holds this in `crates\/` and root `\.toml`s/);
     assert.match(text, /head under review/);
     assert.doesNotMatch(skill, /[0-9](_?[0-9]){16}/, "the skill writes a number as long as an id");
 

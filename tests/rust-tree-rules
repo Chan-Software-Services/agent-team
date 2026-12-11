@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Holds every crate of the Rust tree to the crate rules of docs/rust-core.md ("Comments and
-# unsafe"); the section's comment ban is comment-check's to hold. It reads the checkout's root, or
-# <tree>, a directory holding a crates/ directory as the root does (the tests' fixtures). In it, it
-# reads each crate, a directory under crates/ holding a Cargo.toml, and names one whose Cargo.toml
-# has no [lints] table with workspace = true, and one whose root (src/lib.rs, else src/main.rs)
-# does not have #![forbid(unsafe_code)] as its first inner attribute, or that has no root.
-# Each broken rule is one line, the crates by name; paths are relative to the tree; exit 1 on any,
-# 0 with no output when every rule holds. tests/run rust runs it as its ninth step.
+# Holds the Rust tree to the rules of docs/rust-core.md that its text can show. It reads the
+# checkout's root, or <tree>, a directory holding a crates/ directory as the root does (the tests'
+# fixtures).
+# Of "Comments and unsafe" (the section's comment ban is comment-check's to hold), it reads each
+# crate, a directory under crates/ holding a Cargo.toml, and names one whose Cargo.toml has no
+# [lints] table with workspace = true, and one whose root (src/lib.rs, else src/main.rs) does not
+# have #![forbid(unsafe_code)] as its first inner attribute, or that has no root.
+# Of "Crates and their rules", it names each line holding a number of 17 digits or more, single
+# underscores between digits allowed, since such a number could be a real id, in any file under
+# crates/ and any .toml file at the tree's root (not Cargo.lock, whose checksums can hold such
+# runs). It has no exceptions, and its line never quotes the number.
+# Each broken rule is one line, naming the crate, the file or the file and line; paths are relative
+# to the tree; exit 1 on any, 0 with no output when every rule holds. tests/run rust runs it as its
+# ninth step.
 #
 # Usage: tests/rust-tree-rules [<tree>]
 set -euo pipefail
@@ -52,6 +58,19 @@ for manifest in "${manifests[@]}"; do
   ' "$crate_root" ||
     broken+=("$crate_root: #![forbid(unsafe_code)] is not its first inner attribute, which every crate's root has $why")
 done
+
+shopt -s nullglob
+root_toml=(*.toml)
+shopt -u nullglob
+status=0
+numbered=$(LC_ALL=C grep -rnaE -- '[0-9](_?[0-9]){16}' crates "${root_toml[@]}" |
+  cut -d: -f1,2 | LC_ALL=C sort -t: -k1,1 -k2,2n) || status=$?
+# grep exits 1 when no line matches, and above 1 when it could not read a file.
+((status <= 1)) || die "could not read every file of $tree for long numbers"
+while IFS= read -r place; do
+  [[ -z $place ]] ||
+    broken+=("$place: a number of 17 digits or more, which could be a real id (docs/rust-core.md, Crates and their rules)")
+done <<<"$numbered"
 
 ((${#broken[@]} == 0)) || {
   printf '%s\n' "${broken[@]}"
