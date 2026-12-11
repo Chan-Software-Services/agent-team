@@ -6,7 +6,8 @@
 //   title, author   one line each, or null
 //   published       YYYY-MM-DD, or the date as the page words it, or null
 //   text            the article Readability finds, or the whole page when it finds none, as simple
-//                   Markdown with each link's whole address; empty when the page holds none
+//                   Markdown with the whole address of each http, https or mailto link that leaves
+//                   the page; empty when the page holds none
 //   abstract        the abstract its tags give, as one line, or null
 //   pdf             the whole address of the PDF its citation_pdf_url names, or null
 //   citation        the page's citation_* tags, each name with the list of its values
