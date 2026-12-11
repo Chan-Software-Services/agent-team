@@ -9,7 +9,7 @@ The high-level plan: `{{plan}}`.
 ## Read, in this order
 
 1. First, the facts of this review's window, in both forms: `{{team_bin}}/lib/architecture digest {{task}}` and `{{team_bin}}/lib/architecture digest {{task}} --json`.
-   It reads the team home's live ledger and queue and the history, port map and ADRs of the team's code checkout, the one `{{team_bin}}` is in, not your worktree: the four numbers against their baselines, the hot spots, the review notes and redesign items waiting on this review's triage, the design pauses, the merged PRs, the ADRs, the guard family's commits and the previous review.
+   It reads the team home's live ledger and queue and the history, port map and ADRs of the team's code checkout, the one `{{team_bin}}` is in, not your worktree: the four numbers against their baselines, the hot spots, the pending findings and the redesign and rule proposals waiting on this review's triage, the findings that expired since the last one, the design pauses, the merged PRs, the ADRs, the guard family's commits and the previous review.
 2. The previous review, when the digest names one (`previous`): its report, `{{team_home}}/tasks/T<m>/scratch/report.md`, and Daniel's answer to it, T<m>'s `answered` event with `id` `architecture` in `{{team_home}}/ledger.jsonl`.
    A candidate Daniel rejected there is not proposed again unless there is new evidence, which you name.
 3. The design as written, in your worktree: `CONTEXT.md`, the glossary whose words every candidate uses; `docs/adr/`, the decisions a candidate does not reopen without cause; and `docs/rust-core.md`, the port's principles, steps and port map.
@@ -32,7 +32,7 @@ When the digest names no previous review, the first candidate checks step 8's pl
 1. `report.md`, in six parts, in this order:
    - **The numbers**: the digest's table of the four numbers against their baselines, each with a sentence on what moved it.
    - **Candidates**: at most six, numbered from 1, each with its title, files, problem, solution, benefits in locality and leverage and what tests improve, strength `Strong`, `Worth exploring` or `Speculative`, the inputs that pointed at it (hot spots, notes, pauses, the guard's fixes), and any ADR it contradicts, with why it is worth reopening.
-   - **Notes triage**: each waiting item's notes, each `patch`, `design (candidate <n>)` or `drop`, with a reason; and each redesign item, `candidate <n>` or why not.
+   - **Notes triage**: each pending finding by its id, `patch`, `design (candidate <n>)` or `drop`, with a reason; each redesign proposal, `candidate <n>` or why not; and each rule proposal, `file`, `ticket (<the script or hook that holds it>)` or `drop`, with a reason.
    - **Pauses**: what each paused task says about the design.
    - **ADR drift**: each merged PR in the digest that bends or contradicts an ADR, naming both, or `none`.
    - **Top recommendation**: which candidate to take first, and why.

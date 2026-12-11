@@ -130,6 +130,9 @@ Each side store becomes ledger events, a projection, a declared metric or text, 
 | `waiting.json` | Gone: its numbers ledger events (`item-numbered`, `inbox-posted`), the list the `waiting.md` projection |
 | `waiting.md` | A projection |
 | `notices.json` | Ledger events (step 4) |
+| `tasks/queued/` | Gone: proposals, ledger events (step 4) |
+| `proposals/` | Write-once body files, named by the sha256 the ledger's events carry ([ADR 0030](adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md)) |
+| `tasks/queue.md` | A projection |
 | `level.jsonl` | A declared metric |
 | `usage/` | A declared metric |
 | `manual-steps.md` | Text |
@@ -169,6 +172,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 
 Requests, attention items, notices and hand-offs are four kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
 Current items retire into requests at step 4, and health problems stay their own machine, since nobody answers one (H273 Q11).
+The asks and owes of `tasks/current.md` and `assistant/current.md` are requests from step 4, `team ask` and `team owe`, and `team-current` refuses them, keeping only `next` and `watch` until step 5b's attention items take those too (T738 Q1).
 
 A hand-off that records a decision carries two links: `supersedes`, the decisions it overrides, each by its id, and `lands_in`, where it lands, a section of this doc by its anchor, a rule's id, a task or a path, or `nowhere` with a reason.
 The links are set when the item opens and changed only by an event.
@@ -183,8 +187,11 @@ What the core observes of a session, without asking it: its harness's list (stat
 
 A workspace type and a deliverable type, each deliverable with its own check, are the route to work other than code, and a playbook's run fits them directly (H259 r10).
 
+A proposal still proposed 30 days after it was proposed expires at a heartbeat mark, and an approved one never does, so approved work stays Daniel's to drop (T738 Q7).
+A finding the architecture review's triage has not reached 14 days after its review expires at a heartbeat mark too, and the next review's digest lists it once; a proposed review-notes proposal left with no finding pending or kept is dropped (T738 Q6).
+
 A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).
-From step 4, `team-close` runs `team memory collect`, which opens one proposal per memory of the task's `memory.md` files, `rule` for a `feedback` memory and `fact` otherwise; the coordinator's `team memory approve` content-scans a memory and files it as `memory/<project>/<name>.md` with its `MEMORY.md` line, a `rule` only with `--rule`, the architecture review's word, and `team memory ticket` turns a `rule` into a `work` proposal.
+From step 4, `team-close` runs `team memory collect`, which opens one proposal per memory of the task's `memory.md` files, `rule` for a `feedback` memory and `fact` otherwise; the coordinator approves a fact at the close, and a rule waits for the weekly architecture review (T738 Q8); the coordinator's `team memory approve` content-scans a memory and files it as `memory/<project>/<name>.md` with its `MEMORY.md` line, a `rule` only with `--rule`, the architecture review's word, and `team memory ticket` turns a `rule` into a `work` proposal.
 `teamd` stages the memory's text under the team home's ignored `.scratch/memory-filing/` before it logs `proposal-approved`, writes the line and the file, then removes the staged copy, and at each start on the holder it finishes a staged copy whose proposal is approved and removes one whose proposal is not.
 It finishes only what it staged and never refiles an approved memory from the ledger alone, though the spec's letter has the start file each approved memory not yet filed, since a wrong memory Daniel or the coordinator deleted by hand must stay deleted.
 
@@ -866,7 +873,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 1 | The Rust toolkit, the build setup, CI | 0 | A builder with the toolkit passes its evals | T370 |
 | 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append | T674 |
 | 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message | T703 |
-| 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | - |
+| 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | T738 |
 | 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no `bin/lib/verdict-facts`, `tests/rust-core-doc.bats` is deleted, and the port map holds no script row of step 5a | - |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
 | 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, and the port map holds no script row of step 5c | - |
@@ -940,11 +947,11 @@ Each row names the requirement and the step that builds it, and its note names t
 | 2 | The hashes of `plan.md`, `spec.md` and `scope.txt` at a plan's approval are in the record, so a later edit can be named; built: `plan-approved`'s `plan` field, typed as the plan machine's approved version; its tickets' hashes join them at step 5b | Paused: T653, with step 5b |
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
 | 3, 5c | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
-| 4 | A task's plan links a queued proposal to the task only by a "From the queue:" line naming it, never by another mention | Kept: T723 |
-| 4 | In a project whose registry key `design_watch` is true, a review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate; other projects' notes do not wait | Kept: T713, as `team findings record`'s Proposed review-notes proposal, which waits for `team findings triage` |
-| 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723 |
-| 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723 |
-| 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733 |
+| 4 | A task's plan links a queued proposal to the task only by a "From the queue:" line naming it, never by another mention | Kept: T723, tested by `tests/team-queue-tidy.bats` |
+| 4 | In a project whose registry key `design_watch` is true, a review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate; other projects' notes do not wait | Kept: T713, as `team findings record`'s Proposed review-notes proposal, which waits for `team findings triage`, tested by `tests/team-queue-notes.bats` |
+| 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723, tested by `tests/team-open.bats` |
+| 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723, tested by `tests/team-merge.bats` |
+| 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
 | 5a | Every checkable rule has one registry entry, prose cites it, and `team check` holds rules, citations and the doc's tables | Paused: T677's bash registry and table generator |
 | 5a | A registry or model config key a reader does not know is ignored by every reader but `team project --check` and `team models --check`, which refuse it, so a key a merge adds never breaks an older checkout | New: the queued item that a new registry key breaks older code |
 | 5a | Only a builder's session reports a PR or a gate run | New |
@@ -1057,6 +1064,7 @@ Each choice still open, with the step that needs it and who decides:
 | How macOS workers are confined: Seatbelt (`/usr/bin/sandbox-exec`), entered by the wrapper Linux uses and from the same write sets, is T781's proposal and is built there behind a switch that is off; open until its drill passes on a Mac, and since Apple does not support custom profiles | 8 | Daniel, on T781's report and its drill |
 | Whether a harness can run on the Claude subscription | after 5c | The reviewer pilot's result |
 | Which of the 16 interface proposals Daniel keeps, a shortlist they give before step 6 is planned | 6 | Daniel |
+| How the ledger is split by time, or read without a whole scan, at its growth of about 6 MB a month | after 4 | Daniel |
 
 ## The port map
 
@@ -1401,7 +1409,9 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `drills.jsonl` | the team home | `team-model` | `none` | 5b | Becomes ledger events |
 | `waiting.md` | the team home | `team-core` | `api` | 4 | A projection: the inbox, which `teamd` writes; `waiting.json` is gone, a left one adopted once by `team inbox --adopt` |
 | `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | 4, 5b | Their asks and owes are requests from step 4; their `next` and `watch` retire with step 5b's attention items |
-| `tasks/queued/` | the team home | `team-core` | `none` | 4 | Gone: `team queue import`, which `team-merge` runs once at phase 4's merge, makes each file a proposal and removes it |
+| `proposals/` | the team home | `team-core` | `none` | 4 | Write-once body files, each named by the sha256 the ledger's proposal events carry, written by `teamd` alone ([ADR 0030](adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md)) |
+| `tasks/queue.md` | the team home | `team-core` | `none` | 4 | A projection: the queue, which `teamd` writes after each proposal event and at each heartbeat mark |
+| `tasks/queued/` | the team home | `team-core` | `none` | 4 | Gone: proposals from step 4; `team queue import`, which `team-merge` runs once at phase 4's merge, makes each file a proposal and removes it |
 | `machine/secrets.json` | the team home | `team-platform` | `platform` | 8 | Config: `SecretStore`'s manifest |
 | `machine/claude/` | the team home | `team-cli` | `harness` | 8 | Config: `team-config` |
 | `projects/<project>/review-rules.md` | the team home | `team-core` | `none` | 5c | Text: a review brief's standing lines |
@@ -1598,9 +1608,14 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T716 team-guard | `team-guard` is a library crate, run as `team guard`, a subcommand of the `team` binary, and not a binary of its own | - | [ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md) |
 | T734 | `teamd` runs the heartbeat at wall-clock five-minute marks waited for on a monotonic clock, each mark an alive notice to the service manager; its service is restarted by `SIGTERM` when marks stop for 15 minutes (macOS: `teamd`'s own stall guard) and when its process does not run the built file, told by device and inode | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T737 | `team-cli` depends on `harness-claude-code`, and finding a program on `PATH` is a Platform operation in both adapters and the fake | - | [Ports and adapters](#ports-and-adapters) |
+| T738 Q1 | `team-current` keeps only `next` and `watch` until step 5's attention items, and refuses an ask or an owe, which are requests | - | [The machines](#the-machines) |
+| T738 Q2 | The ledger holds a proposal's state, fields and the sha256 of its body, and the body is a write-once file named by that hash, written only by `teamd` | - | [ADR 0030](adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md) |
 | T738 Q3 | `agent-team-door-discord` is a user service of its own, with its own token, installed and restarted by `teamd service ensure` and `team-merge` without asking | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T738 Q4 | An edited message voids every word | - | [Authority](#authority) |
 | T738 Q5 | `team-merge` reads its words at every merge, through the verifier, until step 5 | - | [Authority](#authority) |
+| T738 Q6 | A finding the triage has not reached 14 days after its review expires, listed once in the next architecture review's digest | - | [The machines](#the-machines) |
+| T738 Q7 | A proposed proposal not approved in 30 days expires; an approved one never does | - | [The machines](#the-machines) |
+| T738 Q8 | The coordinator approves memory facts at the close, and rules go to the weekly architecture review | - | [The machines](#the-machines) |
 | T738 spec | Step 4's crate, `door-discord`, and its dependencies `hyper-rustls`, `rustls`, `rustls-native-certs` and `getrandom` | - | [Crates and their rules](#crates-and-their-rules) |
 | T738 door-jobs | `teamd` never calls a door: a door takes its jobs from the event stream, and a word counts only as the door read it back | - | [ADR 0021](adr/0021-teamd-never-calls-a-door.md) |
 | T763 spec | The comment checker's crate, `comment-check`, and its dependencies | - | [Crates and their rules](#crates-and-their-rules) |
