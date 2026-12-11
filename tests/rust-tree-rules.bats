@@ -40,6 +40,7 @@ clean_copy() {
 list=tests/rust-tree-exceptions
 cite="(docs/rust-core.md, Crates and their rules)"
 port="reach the machine through a port $cite"
+outside="the core names no outside system $cite"
 
 # A copy of the listed fixture, at $tree, whose crates hold just what its list says.
 listed_copy() {
@@ -118,7 +119,7 @@ crates/beta/blob.bin:2: $long"
   crates/team-core/src/ledger.rs:20
 crates/team-core/src/ledger.rs: 1 lines of files, 0 in $list: $port
   crates/team-core/src/ledger.rs:2
-crates/team-core/src/lib.rs: 1 lines of names, 0 in $list: the core names no outside system $cite
+crates/team-core/src/lib.rs: 1 lines of names, 0 in $list: $outside
   crates/team-core/src/lib.rs:9
 crates/teamd/src/main.rs: 2 lines of files, 0 in $list: $port
   crates/teamd/src/main.rs:11
@@ -156,6 +157,7 @@ path.canonicalize();
 path.read_dir();
 path.read_link();
 Path::is_dir(path);
+let check = std::path::Path::is_dir;
 paths.filter(Path::exists);
 paths.map_or(Path::is_file, other);
 std::fs::File::open(std::fs::canonicalize(path));'
@@ -188,12 +190,51 @@ Command::new(program);'
       echo "${words[$kind]}" >"$tree/$path"
       [[ $crate != team-model || $kind != names ]] || continue
       [[ $crate != teamd || $kind == files ]] || continue
-      local count why=$port
-      [[ $kind != names ]] || why="the core names no outside system $cite"
+      local count reason=$port
+      [[ $kind != names ]] || reason=$outside
       count=$(wc -l <"$tree/$path")
-      expected+="$path: $((count)) lines of $kind, 0 in $list: $why"$'\n'
+      expected+="$path: $((count)) lines of $kind, 0 in $list: $reason"$'\n'
       for ((number = 1; number <= count; number++)); do expected+="  $path:$number"$'\n'; done
     done
+  done
+  named "${expected%$'\n'}"
+}
+
+@test "a test item is skipped to its own end, whatever its shape, and the code after it is read" {
+  listed_copy
+  local -A items=(
+    [attributes]='#[expect(
+    dead_code,
+    reason = "only some tests use it"
+)]
+mod support;'
+    [declaration]='mod tests;'
+    [empty_function]='fn helper() {}'
+    [empty_module]='mod tests {}'
+    [empty_struct]='struct Probe {}'
+    [signature]='fn helper(
+    path: &Path,
+) -> bool {
+    path.exists()
+}'
+    [value]='const PROBE: Probe = Probe {
+    read: std::fs::read,
+};'
+    [where_clause]='fn helper<T>()
+where
+    T: Copy,
+{
+    std::fs::read("x");
+}'
+    [wrapped]='const LONG: &str =
+    "a constant too long for one line";'
+  )
+  mkdir "$tree/crates/team-core/src/after"
+  local name path expected=""
+  for name in attributes declaration empty_function empty_module empty_struct signature value where_clause wrapped; do
+    path=crates/team-core/src/after/$name.rs
+    printf '%s\n' '#[cfg(test)]' "${items[$name]}" '' 'pub fn real() {' '    std::fs::read("x");' '}' >"$tree/$path"
+    expected+="$path: 1 lines of files, 0 in $list: $port"$'\n'"  $path:$(($(wc -l <"$tree/$path") - 1))"$'\n'
   done
   named "${expected%$'\n'}"
 }
@@ -212,7 +253,7 @@ Command::new(program);'
   echo 'pub fn home() { std::env::var("HOME"); }' >"$tree/crates/team-core/src/home.rs"
   named "crates/team-core/src/home.rs: 1 lines of env, 0 in $list: $port
   crates/team-core/src/home.rs:1
-crates/team-core/src/host.rs: 1 lines of names, 0 in $list: the core names no outside system $cite
+crates/team-core/src/host.rs: 1 lines of names, 0 in $list: $outside
   crates/team-core/src/host.rs:1"
 }
 

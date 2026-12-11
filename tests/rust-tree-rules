@@ -25,10 +25,10 @@
 # A word counts only when no letter, digit or underscore stands before it (a name of an outside
 # system, and a word that starts with a dot or ::, counts anywhere). team-core is held for every
 # kind, team-model for every kind but names, and teamd, which is the process, for files alone.
-# Test code is not read: a file named tests.rs, and the lines from a #[cfg(test)] in column 1 to
-# the next } in column 1, or to the ; that ends the declaration under it (mod tests;).
-# It misses a module imported under another name, a macro that hides the call, and a call through
-# another crate.
+# Test code is not read: a file named tests.rs, and the item under a #[cfg(test)] in column 1, to
+# the next } in column 1 when it opens a block, else to the line that its ; or {} ends.
+# It misses a module imported under another name, a macro that hides the call, a call through
+# another crate, and a path that only a grouped import holds (use std::{os::fd::AsFd};).
 # The tree's tests/rust-tree-exceptions, empty when the tree has none, says how many such lines
 # each file may keep: "<path> <kind> <count>", one a line, sorted by path then kind in the C
 # locale, under # lines at its top. A file with more of a kind than the list says is named with
@@ -58,6 +58,7 @@ tree=${1:-$root}
 cd "$tree"
 
 why="(docs/rust-core.md, Comments and unsafe)"
+cite="(docs/rust-core.md, Crates and their rules)"
 broken=()
 
 mapfile -d '' manifests < <(find crates -mindepth 2 -maxdepth 2 -type f -name Cargo.toml -print0 | LC_ALL=C sort -z)
@@ -94,41 +95,41 @@ numbered=$(LC_ALL=C grep -rnaE -- '[0-9](_?[0-9]){16}' crates "${root_toml[@]}" 
 ((status <= 1)) || die "could not read every file of $tree for long numbers"
 while IFS= read -r place; do
   [[ -z $place ]] ||
-    broken+=("$place: a number of 17 digits or more, which could be a real id (docs/rust-core.md, Crates and their rules)")
+    broken+=("$place: a number of 17 digits or more, which could be a real id $cite")
 done <<<"$numbered"
 
 list=tests/rust-tree-exceptions
-cite="(docs/rust-core.md, Crates and their rules)"
 
 # "<path> <kind> <line>" for each line of the sources given that holds a word of a kind its crate
 # is held for (see the header).
 counted_lines() {
   LC_ALL=C awk '
     BEGIN {
-      word = "(^|[^A-Za-z0-9_])"
-      asks = "(is_dir|is_file|is_symlink|exists|try_exists|metadata|symlink_metadata|canonicalize|read_dir|read_link)"
-      files = word "(std::fs|fs::|File::open|File::create|File::options|OpenOptions|DirBuilder)"
-      files = files "|(\\.|::)" asks "\\(|::" asks "[),]"
-      process = word "(std::process|process::|Command::new)"
-      env = word "(std::env|env::)"
-      net = word "(std::net|net::|UnixStream|UnixListener|UnixDatagram|TcpStream|TcpListener)"
-      os = word "(std::os::|rustix::)"
-      clock = word "((SystemTime|Instant|Timestamp|Zoned)::now([^A-Za-z0-9_]|$)|TimeZone::system|SystemClock)"
+      start = "(^|[^A-Za-z0-9_])"
+      query = "(is_dir|is_file|is_symlink|exists|try_exists|metadata|symlink_metadata|canonicalize|read_dir|read_link)"
+      files = start "(std::fs|fs::|File::open|File::create|File::options|OpenOptions|DirBuilder)"
+      files = files "|\\." query "\\(|::" query "([^A-Za-z0-9_:]|$)"
+      process = start "(std::process|process::|Command::new)"
+      env = start "(std::env|env::)"
+      net = start "(std::net|net::|UnixStream|UnixListener|UnixDatagram|TcpStream|TcpListener)"
+      os = start "(std::os::|rustix::)"
+      clock = start "((SystemTime|Instant|Timestamp|Zoned)::now([^A-Za-z0-9_]|$)|TimeZone::system|SystemClock)"
       clock = clock "|\\.elapsed\\(\\)"
       names = "discord|claude|github|opencode|systemd|launchd|macos|linux"
     }
     function count(kind) { print FILENAME, kind, FNR }
     FNR == 1 {
-      test = ""
+      skipping = ""
       daemon = FILENAME ~ /^crates\/teamd\//
       core = FILENAME ~ /^crates\/team-core\//
     }
-    test == "under the attribute" {
-      if (!/^#/) test = /;$/ ? "" : "in its block"
+    skipping == "to its block" {
+      if (/\{$/) skipping = "to its close"
+      else if (/(;|\{\})$/) skipping = ""
       next
     }
-    test == "in its block" { if (/^}/) test = ""; next }
-    /^#\[cfg\(test\)\]/ { test = "under the attribute"; next }
+    skipping == "to its close" { if (/^}/) skipping = ""; next }
+    /^#\[cfg\(test\)\]/ { skipping = "to its block"; next }
     $0 ~ files { count("files") }
     daemon { next }
     $0 ~ process { count("process") }

@@ -6,6 +6,7 @@ pub fn near_misses(lease: &Lease, entry: &Entry) {
     lease.metadata_of(1);
     lease.exists_in(entry);
     describe(entry.metadata);
+    config::metadata::name();
     MyCommand::new();
     LockFile::open(lease);
     FakeInstant::now();
