@@ -4,9 +4,10 @@
 # the workspace's lints and one whose root lacks #![forbid(unsafe_code)] as its first inner
 # attribute, or has no root, are named; a number of 17 digits or more under crates/ or in a .toml
 # file of the root is named by its path and line, never quoted; the direct calls and outside names
-# of team-model, team-core and teamd, tests apart, are held to the tree's list of exceptions, both
-# ways, and a bad line of that list is named; with no argument it reads the checkout's own tree,
-# which passes; and a missing tree and a malformed command line are refused.
+# of team-core, the direct calls of team-model and the direct file calls of teamd, tests apart, are
+# held to the tree's list of exceptions, both ways, and a bad line of that list is named; with no
+# argument it reads the checkout's own tree, which passes; and a missing tree and a malformed command
+# line are refused.
 # Each long number is built as its test runs, so no file of the repository holds one.
 
 load helpers/common
