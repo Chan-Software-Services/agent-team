@@ -1840,7 +1840,6 @@ dependencies = [
  "team-harness",
  "team-model",
  "team-platform",
- "team-platform-linux",
  "team-vcs",
  "tempfile",
  "tracing",
