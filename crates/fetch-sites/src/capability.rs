@@ -13,7 +13,7 @@ use crate::install;
 use crate::pdf;
 use crate::pins::{PINS, Pin, SPEECH_MODEL, VOICE_MODEL, WHISPER, YT_DLP};
 use crate::sandbox::{BASH, BUBBLEWRAP};
-use crate::stage::Runner;
+use crate::stage::{ReadOnly, Runner};
 
 pub const CHROME: [&str; 4] = [
     "google-chrome-stable",
@@ -41,6 +41,7 @@ const SPEECH: [Need; 5] = [
     Need::Pinned(VOICE_MODEL),
 ];
 pub const NODE_PROGRAM: &str = "node";
+pub(crate) const NODE_INSIDE: &str = "/opt/node";
 const NODE: Need = Need::OnPath {
     name: "Node",
     programs: &[NODE_PROGRAM],
@@ -127,17 +128,25 @@ impl<'a> Capabilities<'a> {
         Capability { extent, missing }
     }
 
-    pub(crate) fn suffice_for(&self, kind: Kind) -> Result<(), Failure> {
+    pub(crate) fn suffice_for(&self, kind: Kind) -> Result<Option<Failure>, Failure> {
         let Capability { extent, missing } = self.of(kind);
-        match (extent, missing.first()) {
-            (Extent::None, Some(tool)) => Err(Failure::MissingTool { kind, tool: *tool }),
-            _ => Ok(()),
+        let lacking = missing
+            .first()
+            .map(|tool| Failure::MissingTool { kind, tool: *tool });
+        match (extent, lacking) {
+            (Extent::None, Some(why)) => Err(why),
+            (_, lacking) => Ok(lacking),
         }
     }
 
-    #[must_use]
-    pub fn node(&self) -> Option<PathBuf> {
-        self.platform.find_program(NODE_PROGRAM)
+    pub(crate) fn node(&self) -> ReadOnly {
+        ReadOnly {
+            from: self
+                .platform
+                .find_program(NODE_PROGRAM)
+                .unwrap_or_else(|| NODE_PROGRAM.into()),
+            to: NODE_INSIDE.into(),
+        }
     }
 
     #[must_use]

@@ -5,14 +5,14 @@ use std::time::Duration;
 
 use serde_json::Value;
 use team_fetch::failure::Failure;
-use team_fetch::link::{Host, Kind, Link, Place};
+use team_fetch::link::{Kind, Link, Place};
 use team_fetch::record::{Fetched, Missing};
 use team_fetch::text::{Line, Text};
 
-use crate::capability::{Capabilities, NODE_PROGRAM};
+use crate::capability::{Capabilities, NODE_INSIDE, NODE_PROGRAM};
 use crate::hosts::Reach;
 use crate::inside::PROXY;
-use crate::stage::{Ending, Ran, ReadOnly, Runner, Stage, local_error};
+use crate::stage::{Ending, Ran, ReadOnly, Runner, Runs, Stage, local_error};
 use crate::{curl, pdf, work};
 
 const PAGE_LIMIT: Duration = Duration::from_secs(60);
@@ -25,7 +25,6 @@ const ENOUGH_CHARACTERS: usize = 500;
 const PAGE: &str = "page";
 const BY_CURL: &str = "curl";
 const BY_CHROME: &str = "Chrome";
-const NODE_INSIDE: &str = "/opt/node";
 const READER: &str = "fetch-extract.mjs";
 const PACKAGES: &str = "node_modules";
 const SERVERS_INSIDE: &str = "/servers";
@@ -107,20 +106,18 @@ impl Page {
 }
 
 pub struct Reader<'a> {
-    runner: &'a dyn Runner,
+    runs: Runs<'a>,
     capabilities: &'a Capabilities<'a>,
     work: &'a Path,
-    hosts: Vec<Host>,
 }
 
 impl<'a> Reader<'a> {
     #[must_use]
     pub fn new(runner: &'a dyn Runner, capabilities: &'a Capabilities<'a>, work: &'a Path) -> Self {
         Self {
-            runner,
+            runs: Runs::new(runner, work),
             capabilities,
             work,
-            hosts: Vec::new(),
         }
     }
 
@@ -135,7 +132,7 @@ impl<'a> Reader<'a> {
             text: page.text,
             source: page.source,
             missing: page.missing,
-            hosts: self.hosts,
+            hosts: self.runs.hosts,
             tools: page.tools,
         }
     }
@@ -330,18 +327,11 @@ impl<'a> Reader<'a> {
         }
         let servers = self.capabilities.servers();
         let inside = Path::new(SERVERS_INSIDE);
-        let node = self
-            .capabilities
-            .node()
-            .unwrap_or_else(|| NODE_PROGRAM.into());
         let args = [inside.join(READER).into_os_string(), at.address().into()];
         let stage = Stage {
             args: args.into_iter().chain(charset.map(Into::into)).collect(),
             read_only: vec![
-                ReadOnly {
-                    from: node,
-                    to: NODE_INSIDE.into(),
-                },
+                self.capabilities.node(),
                 ReadOnly {
                     from: servers.join(READER),
                     to: inside.join(READER),
@@ -422,13 +412,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn run(&mut self, stage: &Stage) -> Result<Ran, Failure> {
-        let ran = self.runner.run(stage, self.work)?;
-        for host in &ran.traffic.hosts {
-            if !self.hosts.contains(host) {
-                self.hosts.push(host.clone());
-            }
-        }
-        Ok(ran)
+        self.runs.run(stage)
     }
 }
 

@@ -5,7 +5,7 @@ use team_clock::{Clock, Timestamp};
 use team_fetch::failure::Failure;
 use team_platform::Platform;
 
-use crate::stage::local_error;
+use crate::stage::{Ran, Runner, Stage, local_error};
 use crate::state;
 
 const LOCK: &str = "instagram.lock";
@@ -47,5 +47,20 @@ impl<'a> Spacing<'a> {
         self.platform
             .replace_atomically(place, now.as_bytes())
             .map_err(local_error)
+    }
+}
+
+pub(crate) struct Spaced<'a> {
+    pub(crate) spacing: &'a Spacing<'a>,
+    pub(crate) runner: &'a dyn Runner,
+}
+
+impl Runner for Spaced<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.runner.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        self.spacing.asked(|| self.runner.run(stage, work))
     }
 }
