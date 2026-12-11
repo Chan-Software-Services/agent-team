@@ -277,16 +277,10 @@ impl<'a> Reader<'a> {
         }
         let is_a_bigger_pdf =
             ran.ending == Ending::Exited(OVER_MOST_BYTES) && content_type.is_pdf();
-        let host = || at.host().clone();
+        if let Some(refusal) = status.and_then(|status| curl::refusal(status, at.host())) {
+            return Err(refusal);
+        }
         let refused = match status {
-            Some(401 | 407) => return Err(login_wall(&at)),
-            Some(429) => return Err(Failure::RateLimit { host: host() }),
-            Some(status @ (404 | 410)) => {
-                return Err(Failure::NothingThere {
-                    host: host(),
-                    status,
-                });
-            }
             Some(403) => ended.err(),
             _ if is_a_bigger_pdf => None,
             _ => {

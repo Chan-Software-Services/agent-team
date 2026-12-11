@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use team_fetch::failure::Failure;
-use team_fetch::link::{Link, Place};
+use team_fetch::link::{Host, Link, Place};
 
 use crate::hosts::Reach;
 use crate::inside::PROXY;
@@ -81,21 +81,23 @@ pub fn redirect(reach: Reach, limit: Duration, user_agent: &str, link: &Link) ->
     )
 }
 
+#[must_use]
+pub fn refusal(status: u16, host: &Host) -> Option<Failure> {
+    let host = host.clone();
+    match status {
+        401 | 407 => Some(Failure::LoginWall { host }),
+        404 | 410 => Some(Failure::NothingThere { host, status }),
+        429 => Some(Failure::RateLimit { host }),
+        _ => None,
+    }
+}
+
 pub fn redirected(ran: &Ran, stage: &Stage, link: &Link) -> Result<Option<Link>, Failure> {
     ran.ended_well(stage, link.host(), NAME)?;
-    let host = || link.host().clone();
     let answer = String::from_utf8_lossy(&ran.output);
     let (status, address) = answer.split_once(' ').unwrap_or_default();
-    match status.parse() {
-        Ok(401 | 407) => return Err(Failure::LoginWall { host: host() }),
-        Ok(429) => return Err(Failure::RateLimit { host: host() }),
-        Ok(status @ (404 | 410)) => {
-            return Err(Failure::NothingThere {
-                host: host(),
-                status,
-            });
-        }
-        _ => {}
+    if let Some(refusal) = status.parse().ok().and_then(|it| refusal(it, link.host())) {
+        return Err(refusal);
     }
     match Link::parse(address) {
         Err(why @ Failure::PrivateAddress { .. }) => Err(why),
