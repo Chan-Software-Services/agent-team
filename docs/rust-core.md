@@ -243,6 +243,7 @@ A withdrawal and a hold only narrow, so they are no words: they are logged at on
 Action tiers are to be one table in `team-model`, of three tiers: free, approve each time, and banned even when approved; `Tier` holds the three names today and no table.
 The table gathers today's scattered deny rules and hooks, and `team-guard` enforces it, for `teamd`'s own actions at step 5e and for sessions at step 8 (H259 r6).
 On Linux `team-guard` is to enforce the table for a session without reading a shell command: what today's rules and hooks hold of one goes where [What the kernel cannot hold](#what-the-kernel-cannot-hold) says.
+The tiers stay the team's own types and do not move to Cedar's policy language, which is looked at again only if they outgrow a `match` (T767 Q6).
 
 Taint narrows and never escalates: a session that has read outside text keeps its work in its workspace but loses free-text posting and commenting, except through a typed command `teamd` checks (H259 r7).
 
@@ -283,6 +284,14 @@ So `team-guard` is to carry no shell parsing, as [ADR 0014](adr/0014-guard-fixes
 From step 8 the kernel is to hold a session's files and its signals: what its shell and all it starts may write, read and delete, by its role's write set and read set, and which processes it may signal.
 It judges what a process does, however the command is spelled.
 
+On Linux a session's whole process, and not its shell alone, is to enter its domain from step 8a, through the launcher Claude Code starts its sessions with ([Harness](#harness)):
+
+- The domain is to hold the role's write set and, as a list of its own, the paths the harness writes.
+- The launcher is to pass a session that is not the team's untouched, to refuse a team session with no session file, and to refuse a warm standby.
+- A launch whose session is not in its domain is to end `failed`.
+- Before the launcher is turned on, every role is to have a write set and no hook is to write the team home by itself.
+- The file tools' path check stays beside it, and reads the role's write set alone, never the harness's paths.
+
 The kernel cannot hold these, and step 8 needs the home of each:
 
 - **A broker**: Docker, the service manager, D-Bus, tmux, 1Password's command line and a harness's own daemon act for whoever reaches their socket, outside every confinement.
@@ -295,7 +304,7 @@ The kernel cannot hold these, and step 8 needs the home of each:
   A git command there, `git status` included, can run a program that the repository's config or hooks name, so from step 8 no session's write set is to hold the config or hooks git reads there.
 - **A protected branch**: a git hook on the session's side is no boundary, since `git push --no-verify` skips it, so GitHub's rulesets are to hold `dev`, `main` and the team home's `lease` branch.
 - **Who is asking**: which session a caller is, which from step 5c `teamd` is to read from the cgroup the caller's process is in, as [Authority](#authority) says.
-- **A harness's own file tools**: on Claude Code they run outside the shell's confinement, so `team-guard` is to check each file tool's path against the same sets.
+- **A harness's own file tools**: on Claude Code they run outside the shell's confinement, and the whole session's domain of step 8a must leave `~/.claude` writable, so `team-guard` is to check each file tool's path against the role's sets.
 - **A production call**: the toolkit's server is to record it through `teamd`, with an `ops_record` verb that step 5c builds, before it runs.
 
 These have no home at step 8, and are known gaps:
@@ -423,7 +432,7 @@ Five kinds of process make up the running team:
 | `teamd` | The engine, the only writer | One on the machine that holds the lease, a service the platform keeps running |
 | `team` | The command line, a client of the API | One run per command; it reads the records itself only when `teamd` is down |
 | A door | A client of the API with its own token | A separate process |
-| A session | A model's run, started by `teamd` through a harness's adapter | Under its harness's own process tree, its shell inside its confinement and the whole in its task's slice of the team's limit |
+| A session | A model's run, started by `teamd` through a harness's adapter | Under its harness's own process tree, its shell inside its confinement (on Linux from step 8a the whole of it) and the whole in its task's slice of the team's limit |
 | A guard | A check of one tool call | A short process a harness's hook starts for that call |
 
 `teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`), the writer's queued appends and the keys of appends that carry no `report_id` in memory, and what it must keep across a restart is in the records; a stop loses a job not yet answered, and for a post or an ask, whose effect's claim then has no settle, the next start settles it failed as interrupted.
@@ -453,7 +462,7 @@ A harness's adapter owns how that harness's sessions map onto processes, one pro
 So the platform offers a session three things, each in the mechanism's terms:
 
 - adopting a running process tree into a limit: the team's slice, with each task a slice inside it, and the limit set on the team's slice alone;
-- a confinement as a wrapper program, which a harness's adapter names as its shell;
+- a confinement as a wrapper program, which a harness's adapter names as its shell and, on Linux from step 8a, as the launcher of its processes too;
 - for an adapter that spawns its sessions itself, as OpenCode's server per task does, spawning a process tree in a confinement and a limit.
 
 `team-core` owns one typed session machine, keyed today by the task and the harness's own session id, a string, with a team session id of its own at step 5c, and the task is the unit of confinement (H272 Q7).
@@ -508,7 +517,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 ### Platform
 
 - **Purpose**: everything the operating system does for the team, so no command asks which system it runs on.
-- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); adopt a running process tree into a limit; a confinement's wrapper program, which runs a command inside the confinement; confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status, with the identity (device and inode) of the file the service's process runs, read from `/proc/<pid>/exe` on Linux and lsof on macOS, and its notices to the service manager (ready, alive at each heartbeat mark, stopping)); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
+- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); adopt a running process tree into a limit; a confinement's wrapper program, which runs a command inside the confinement and serves as a harness's process launcher as well as its shell; confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status, with the identity (device and inode) of the file the service's process runs, read from `/proc/<pid>/exe` on Linux and lsof on macOS, and its notices to the service manager (ready, alive at each heartbeat mark, stopping)); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
   Built beyond that list: appending several lines at once (`append_lines`), the service reads `service_matches` and `service_environment`, `unset_environment` on a spawn and the `Hangup` signal.
   The service lifecycle has one contract on every adapter: install writes the definition and never starts or stops, restart runs the installed definition, and a running service matches only when it started no earlier than the whole second its definition was written.
   launchd keeps the definition it loaded and starts a job that dies from that copy, so on macOS a running service also matches only when `launchctl print` shows the installed plist's `AGENT_TEAM_DEFINITION`, a digest of the plist that the adapter writes among its environment variables.
@@ -534,7 +543,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
   T734 adds `service_watchdog`, true on Linux and false on macOS, where launchd keeps no watchdog and `teamd` runs its own stall guard.
   T802 adds `service_command_goes_on`, whether a start or restart whose command is cut goes on alone: true on Linux, where systemd has the job, and false on macOS, where `teamd` itself makes the `launchctl` calls one after another.
   Step 5c adds `adopts_into_limit` and `confinement_wrapper`, each false on macOS until step 8 decides how its workers are confined.
-- **Known gaps**: a macOS worker runs on the text guards alone until its drill passes on a Mac and the switch of the Seatbelt backend in `bin/lib/confine.py` goes on (T716 Q5); no hard memory limit holds the team on macOS, only admission, stow, Docker Desktop's own cap and, from step 8, a watcher; the macOS adapter runs in `rust-macos`, which reports on every PR and trial commit and which Daniel may require ([Verification](#verification)); Windows is not built; the macOS stall guard is a thread in `teamd`, so it cannot catch a process stopped whole (`SIGSTOP`), which systemd's watchdog does, T734; while the Mac sleeps (its lid closed, its battery flat, or idle with the heartbeat off) nothing runs: no mark, checkpoint, lease renewal or post, and nothing says so on wake until step 7's phase 3 names the gap, T780.
+- **Known gaps**: a macOS worker runs on the text guards alone until its drill passes on a Mac and the switch of the Seatbelt backend in `bin/lib/confine.py` goes on (T716 Q5); no hard memory limit holds the team on macOS, only admission, stow, Docker Desktop's own cap and, from step 8, a watcher; the macOS adapter runs in `rust-macos`, which reports on every PR and trial commit and which Daniel may require ([Verification](#verification)); Windows is not built, and until it is planned the workspace is unix-only ([ADR 0028](adr/0028-the-workspace-is-unix-only-until-windows-is-planned.md)); the macOS stall guard is a thread in `teamd`, so it cannot catch a process stopped whole (`SIGSTOP`), which systemd's watchdog does, T734; while the Mac sleeps (its lid closed, its battery flat, or idle with the heartbeat off) nothing runs: no mark, checkpoint, lease renewal or post, and nothing says so on wake until step 7's phase 3 names the gap, T780.
 
 ### Vcs
 
@@ -608,6 +617,7 @@ At each start on a machine that holds the lease or has read none yet, and otherw
 - **The capabilities report**: whether a pending permission can be answered from outside, whether a compaction can be held, whether the pre-tool hook covers every tool, whether a session is its own process, whether text can be sent to an idle session, whether every part of a toolkit (its skills, plugin directory and MCP servers) can be taken into a running session by a text `send`.
   `harness-claude-code` reports: a pending permission cannot be answered from outside until step 6, a compaction can be held by the hook, the pre-tool hook covers every tool, a session is its own process, text can be sent to an idle session while it has a process, and a toolkit cannot be loaded lazily: Claude Code 2.1.336 reads a `send` text off its messaging socket as a peer message with slash commands skipped, so `/reload-plugins`, which activates pending plugin changes, and `/reload-skills` do not run from it, and a skill written into `~/.claude/skills` is the one part that reaches a running session without them, so a mid-task toolkit request loads by relaunch.
   Step 5c adds `session_process_confined` and `file_tools_confined`, and `harness-claude-code` reports both false: on Claude Code the session's process is the supervisor's child, its Bash calls, hook lines and stdio MCP servers run through the confinement's wrapper as its shell and shell prefix, and its file tools, its own git and the team's exec-form hooks run outside it.
+  Claude Code can start its supervisor and each background session through a launcher (`processWrapper`), so a session's whole process can enter a domain on Linux, which a probe with a real session showed on 2026-12-11; until step 8a builds it, both stay false, and the file tools' path check stays after it, since the domain must leave `~/.claude` writable (T785).
 - **Known gaps**: what a switch from Claude Code loses outright: auto mode's classifier, which the judged check stands in for; Remote Control and the claude.ai session view, whose one kept use is the permission answer; the Discord channel plugin, until `door-discord` carries conversation; the subscription's quota windows and their economics; auto memory's writing; `claude plugin eval` for the skills' evals; a pre-compaction hold a hook can block.
   Guard coverage differs per harness, so confinement stays the boundary.
   A session killed while its report call waits, and then resumed, may send again under a new id a report `teamd` appended without answering, which is then logged twice.
@@ -673,12 +683,14 @@ The design's other names have a step: `approve_plan` and `withdraw_approval` at 
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
 A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
+Until step 6 the core itself composes the text of an ask's ping and sends the door a finished post ([Crates and their rules](#crates-and-their-rules)).
 A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
 
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
 The API is versioned from its first release (`/v1`), and its generated schema is what a check holds against a breaking change.
 
-From Daniel's interface requirements, the API carries from the start a list of sessions and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the words; the interfaces themselves are built after the core (H178 req).
+From Daniel's interface requirements, the API is to carry a list of sessions and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the words; the interfaces themselves are built after the core (H178 req).
+The list of sessions (`sessions`) and the event push (`events`) are built; Daniel's verified message and file transfer are step 6's, and a session's stream and signed actions come with the interfaces after the core (T767 Q10).
 
 ## Crates and their rules
 
@@ -716,6 +728,11 @@ T782 confirms `team-fetch` and its adapter crate `fetch-sites`, built ahead of t
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
 An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
+That rule means that no behaviour of theirs is keyed on which adapter runs (T767 Q9).
+A text check in `tests/rust-tree-rules`, locked to today's exceptions so that their list can only shrink, is to hold it, and is not built.
+One exception is step 4's shape: the core composes an ask's ping in Discord's markup and sends the door a finished post, and `teamd` reads who to mention from the channel plugin's `access.json` and takes a time out of a Discord message id.
+Step 6 moves the rendering, the mention and that time into the door, step 5c moves the harness's words out of the core and step 5d the reading of a PR's address.
+Three small parts are to come before step 6, and none is built: the post job says to mention Daniel and the door fills in the ids, a word's time bound comes from the door's own read, and the fence's `Call::Discord` is renamed `Call::DoorPost`.
 A door depends on `team-api` only.
 `teamd` alone wires adapters to the core.
 The table above is what `tests/crate-rules`, a step of `tests/run rust`, holds the workspace to: each member's normal and build dependencies on other members stay within its row.
@@ -806,7 +823,7 @@ The jq lifecycle fold stays the readers' fold and, with its problems and `check_
 
 Each step deletes the bash it replaces in the same step, so no part has two paths for good.
 Three engine handlers wait for a confirmation before they act ([The engine's handlers](#the-engines-handlers)); the rest act from the day they land.
-No new feature goes into a bash file the next step replaces.
+[The order of work](#the-order-of-work) says what may still change in a bash file a later step replaces.
 The retro judges each step by the measures taken before step 1 (H1 rules).
 
 From step 3 `teamd` is the one scheduler: it runs `team-timers run` at each five-minute mark while the machine's `heartbeat-enabled` flag exists, so each step of today's heartbeat that is still bash runs from it until the step that ports it.
@@ -881,17 +898,22 @@ Step 7's phases 1 and 2 (row 7a) need step 3's phase 1 alone, for 2026-12-18, th
 Phase 3 is row 7b, and 7b needs 5c, which holds the launch and the stow, since the handoff and resume it ports call that stow.
 The drills take two sittings at the Mac: T258's bash drills once step 7's phase 1 merges, then step 7's own after step 3's phase 2 and its cutover (T716 Q6).
 Step 7's phase 2 is the lease and the fence in Rust, and its phase 3, `team handoff` and `team resume` in Rust, runs after 2026-12-18 as a task of its own (row 7b), with the drills again after it; until then the drills run on the Rust lease and fence under the bash handoff and resume (T716 Q1).
+Until phase 3 reworks the handoff, the fence guard keeps passing a lease this machine released, as the bash does (T767 Q23).
+The guard's own reading of a lease as lost, which differs from the lease machine's, is to get a name of its own before then, and has none yet.
+After the drills the lease's module in `team-model` is to be split into files by its concerns, and step 8 is to move the fence's verdict into `team-guard` (T767 Q33).
 Until step 5c `teamd` runs today's bash stow in a lease handoff, as it runs every step still in bash ([Migration](#migration)).
 Once the macOS adapter exists, a step that adds a platform operation adds it to both adapters, and the drills run again after step 5c changes what a lease handoff stows.
 
 Step 3 builds the engine service, the append through `teamd`, workers' reports, the three ports and the replay check, and moves the read model views, the health problems and the session machine's events to step 5b, the `review` event of a reviewer's report (`teamd` takes a verdict as a `done` line today) to step 5c and the registry's reader to step 5a, which its port map rows say (T703 Q1).
 
 A fresh machine's setup is step 8b's, which needs step 6 as well as 8a: `bin/team-assistant`, `bin/team-topic`, `bin/team-digest`, `bin/team-ui` and `bin/claude-assistant` source `bin/lib/team.sh`, whose port map row runs to step 8, so until step 6 has ported them a fresh machine needs every bash tool, and one binary is true only at the end, and on Linux alone while macOS keeps its guards ([What the kernel cannot hold](#what-the-kernel-cannot-hold)).
+Until step 8 the engine's binary keeps the name `teamd`, which libteam's `/usr/bin/teamd` on the home PC has too, so whatever runs it is to name it by its absolute path, as its service's unit does (T767 Q35).
 
 The rule registry and `team check` are step 5a's, and by step 5e each of the coordinator's mechanical rules is an engine check with a registry id, which the manual cites (T677 Q6).
 
 Bash work that a step replaces is not fixed: its note becomes a requirement of the step that replaces the code (H329), and a kept bash change that adds behaviour has a line naming its requirement and its step too.
 A task starts before that step only if the code it changes survives the core and it touches nothing the step being built is changing.
+From the approval of a sub-step's plan, the scripts that sub-step replaces are frozen, but for a defect that loses work or hides a red check (T767 Q8).
 Each row names the requirement and the step that builds it, and its note names the bash work it covers; a requirement that is built has no row, its section says it (the Harness port's operations, the API's help levels, the comment ban and CodeGraph's server for workers):
 
 | Step | The requirement it builds | Note |
@@ -912,7 +934,6 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5a | `team check` refuses two toolkits shipping one skill, agent or server name | T764 ticket 03 |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
-| 5b | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite` |
 | 5b | A plan's approval records the sha256 of each ticket file beside `plan.md`'s, `spec.md`'s and `scope.txt`'s, and a done ticket whose file changed since opens an attention item naming it and the tickets it blocks; the engine never undoes a done ticket (T767 Q4) | New |
 | 5b | An event kind the enum does not name is refused at every schema version but the two historical kinds of version 0, which are named (T767 Q19) | New |
 | 5b | With `teamd` down, `team` reads the records through a `teamd` one-shot, as `teamd ledger fold` is, never by a replay of its own (T767 Q25) | New |
@@ -936,6 +957,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | The launch takes its toolkits from their manifests and its grants from the grant table, both data, and records them apart | T764 ticket 02 |
 | 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
 | 5c | `need-toolkit` opens an attention item, of the kind 5b builds, that the engine checks first; a built-in server never replaces a toolkit's in silence | T764 ticket 03 |
+| 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, and the code checkout follows the base only when no merge is landing | Kept: T729 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
@@ -944,6 +966,8 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | A checks wait ends early at a job failed as the branch's own, only on a failure whose log was read | Kept: T745's early end in `team-ci-wait` |
 | 5d | `teamd` alone follows the code checkout, and "a merge is due" is derived from the ledger's `merged` events, so no script follows the checkout it runs from | Kept: T729's behaviour in `team-merge`, whose lock protocol this replaces |
 | 5d | A move of the code checkout to a commit that changes a build source puts that commit's binaries in place with it, when they build and no source has a local change, so a command hooked meanwhile meets no stale binary, and then ensures the services unless the machine is fenced | Kept: T789's `follow_code` |
+| 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check while the project keeps its own default word | Kept: T687's `bin/lib/review-app-repos` |
+| 5d | A change that would leave a script the running sessions' hooks run gone or unable to run, with no shim in its place, is refused on its pull request and at its merge, and a merge that changed a session's hooks names the sessions to relaunch | Kept: T736's `bin/lib/hook-paths` and `team-merge` |
 | 5d | The gate is reached through the Vcs port, as a git remote and a status read, with no port of its own (T767 Q7) | Ported |
 | 5d | No session holds a GitHub login: it reads through `github_get` (GET alone, a REST path under a registered repository, no GraphQL, the answer marked as outside text) and writes through `push`, `pr_open`, `pr_edit` and `review_post`, each held to the caller's own task and the content scan; a script still in bash reads through the same verb | New: T779 |
 | 5d | `push` sends the task's own branch to the origin or to the gate, fast-forward only, and refuses on a fenced machine or while offline; `fetch` brings a branch or a pull request of the task's repository | New: T779 |
@@ -959,10 +983,14 @@ Each row names the requirement and the step that builds it, and its note names t
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
 | 6 | A session can post only to #coordinator, #assistant or a thread under them, never a DM channel: the door refuses any other target, with no hook on the plugin | Paused: the queued chat-id guard item, a requirement of this step's door, with no bash fix |
 | 6 | A grant request and a proposed step's draft are answered by the door's buttons, and the assistant's read session takes its production access as grants | T764 ticket 05 |
+| 6 | The API carries Daniel's verified message as a kind of its own, and files to and from a session | New |
+| 6 | The door renders what Daniel reads: the mention, Discord's markup and the time a message id holds are `door-discord`'s, and the core sends it typed jobs | New |
+| 6 | A Discord id is a type of its own in the door, a `Snowflake`, and the door's job dispatch, id arithmetic and multipart framing are split apart, as Discord's specifics move into it (T767 Q34) | New |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
 | 8 | A write-confined session's git read that makes objects keeps them in a fresh directory of its own tmp, never in the shared git directory | Kept: T745's `bin/lib/git-tmp-objects` |
 | 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |
+| 8 | One command starts a headless turn under each role's rendered permissions, running no hook of the checkout, and fails on any permission-rule warning Claude Code gives at start | Kept: T732's `team-load-check --startup` |
 | 8a | A grant's secret reach is part of the launch's confinement, and render-config writes toolkits from their manifests | T764 ticket 06 |
 
 A proposal (H280):
@@ -1008,10 +1036,9 @@ Each choice still open, with the step that needs it and who decides:
 
 | Open | Step | Who decides |
 | - | - | - |
-| Whether the tiers move to Cedar | 5 | Daniel, only if they outgrow a `match` |
 | How macOS workers are confined: Seatbelt (`/usr/bin/sandbox-exec`), entered by the wrapper Linux uses and from the same write sets, is T781's proposal and is built there behind a switch that is off; open until its drill passes on a Mac, and since Apple does not support custom profiles | 8 | Daniel, on T781's report and its drill |
 | Whether a harness can run on the Claude subscription | after 5c | The reviewer pilot's result |
-| Which of the 16 interface proposals Daniel keeps | after the core | Daniel |
+| Which of the 16 interface proposals Daniel keeps, a shortlist they give before step 6 is planned | 6 | Daniel |
 
 ## The port map
 
@@ -1092,7 +1119,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |
-| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, the inbox, `team-current`, `team-queue`, `team-uptime` and `team-thread archive` at 4 (its reading of a conversation at 6), the health alert and `lib/nightly-suite` steps at 5b, the checkpoint and GitHub steps at 5d, and the quota, `team-capacity`, `team-level`, `team-stack` and `team-janitor` steps at 5c, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5c with the launch and the janitor; the `ledger` step (the ledger scan), which runs no script of its own, and the `coordinator` step, whose live-session look runs none and whose findings run `team-sweep --json` (that half has `team-sweep`'s steps), are not placed yet |
+| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, the inbox, `team-current`, `team-queue`, `team-uptime` and `team-thread archive` at 4 (its reading of a conversation at 6), the health alert step at 5b, the checkpoint and GitHub steps at 5d, and the quota, `team-capacity`, `team-level`, `team-stack`, `team-janitor` and `lib/nightly-suite` steps at 5c, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5c with the launch and the janitor; the `ledger` step (the ledger scan), which runs no script of its own, and the `coordinator` step, whose live-session look runs none and whose findings run `team-sweep --json` (that half has `team-sweep`'s steps), are not placed yet |
 | `bin/team-tokens` | `team-cli` | `harness` | 5c | Reads each session's transcript into the usage record |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
@@ -1186,7 +1213,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5b | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
-| `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5b | The MacBook's nightly bats run and its item |
+| `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
 | `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
 | `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
@@ -1378,7 +1405,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/records-token` | the machine | `vcs-github` | `vcs` | 5d | A secret: the records login, which the team home's git reads through its credential helper |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5c | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log, the torn ledger lines it cut (`ledger-torn-*`) and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
-| `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5b | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
+| `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5c | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
 | `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, kept 90 days; its `log.jsonl` is a declared metric, with no title and no text |
 | `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock` and `speech.lock`, and `instagram.last`, the time of the last request to Instagram |
 | `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place |
@@ -1569,21 +1596,31 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T767 Q3 | A judgment or a conversation session writes only named text roots of the team home, and reaches everything else through its role's verbs | - | [Authority](#authority) |
 | T767 Q4 | A ticket's identity includes its text: each ticket file is hashed at the plan's approval, and the engine opens an attention item for a done ticket whose file changed, never undoing it by itself | - | [The order of work](#the-order-of-work) |
 | T767 Q5 | The engine launches one ticket's builder at most three times, then the coordinator's `recover-worker` judgment takes it | - | [The order of work](#the-order-of-work) |
+| T767 Q6 | The tiers do not move to Cedar, unless they outgrow a `match` | - | [Authority](#authority) |
 | T767 Q7 | The gate gets no port of its own: 5d's plan says how it is reached through the Vcs port, as a git remote and a status read | - | [The order of work](#the-order-of-work) |
+| T767 Q8 | A bash change that is kept and adds behaviour has a requirement row, and a sub-step's scripts are frozen from its plan's approval but for a defect that loses work or hides a red check | H329's "with no bash fix", for such a defect | [The order of work](#the-order-of-work) |
+| T767 Q9 | That the core names no OS, harness, door or host means no behaviour keyed on an adapter; the rendering moves to the door at step 6, the harness's words and the PR addresses at step 5 | - | [Crates and their rules](#crates-and-their-rules) |
+| T767 Q10 | Daniel's verified message and file transfer are step 6's, and a session's stream and signed actions come with the interfaces after the core | H178 req's "from the start", for those four | [Ports and adapters](#ports-and-adapters) |
 | T767 Q13 | `team lease take --steal --accept-ledger` takes a lost holder's lease on a ledger that does not extend the anchor, on the holder's name and then the line count typed on Daniel's terminal | - | [The record](#the-record) |
 | T767 Q16 | `teamd` refuses the lease's writing verbs to a process under a launch, by the caller's ancestry, until sessions hold tokens | - | [Authority](#authority) |
 | T767 Q18 | The bash suite runs each night on the MacBook while it holds the team, and its failures are an item for the coordinator | T370 d1's "No macOS test run on a Mac" | [Verification](#verification) |
 | T767 Q19 | The open `Unknown` kind becomes a closed legacy kind naming the two historical kinds | - | [The order of work](#the-order-of-work) |
+| T767 Q23 | A lease this machine released keeps passing the fence guard until step 7's phase 3 reworks the handoff | - | [The order of work](#the-order-of-work) |
 | T767 Q24 | The drill is step 5's, beside the health probes | - | [The order of work](#the-order-of-work) |
 | T767 Q25 | With `teamd` down, `team` reads the records through a `teamd` one-shot, which keeps one replay | - | [The order of work](#the-order-of-work) |
 | T767 Q26 | The team's session id is built with the launch | - | [The order of work](#the-order-of-work) |
 | T767 Q27 | The launch's rendered config and the search reminder hook join the Harness trait, its fake and its suite, at step 5c, before a second harness | - | [The order of work](#the-order-of-work) |
 | T767 Q29 | A client's answered error is a type of its own, and the schema lists the reason ids as an enum | - | [The order of work](#the-order-of-work) |
+| T767 Q31 | The workspace is unix-only until Windows is planned, with `teamd`'s `main.rs` as its one composition root | - | [ADR 0028](adr/0028-the-workspace-is-unix-only-until-windows-is-planned.md) |
+| T767 Q33 | The lease's module is split into files after the drills, and the fence's verdict moves to `team-guard` at step 8 | - | [The order of work](#the-order-of-work) |
+| T767 Q34 | A Discord id becomes a type of its own in the door at step 6 | - | [The order of work](#the-order-of-work) |
+| T767 Q35 | The binary keeps the name `teamd` until step 8, and is called by its absolute path | - | [The order of work](#the-order-of-work) |
 | T768 handlers | The engine's handlers are level-triggered rules over the read model, and an action is an ordered list of effects and recorded waits under one id | - | [ADR 0025](adr/0025-the-engines-handlers-are-level-triggered-rules.md) |
 | T768 Q1 | The kernel bounds what a session runs, and a harness's file tools that run outside the domain are bounded by a check of their structured paths | - | [ADR 0026](adr/0026-the-kernel-bounds-what-a-session-runs.md) |
 | T768 confinement | A session's process is its harness's own: Platform adopts it into a limit and gives its shell a confinement as a wrapper program, and each harness reports whether the session's process and its file tools are confined | - | [Ports and adapters](#ports-and-adapters) |
 | T779 Q1, T779 Q2, T779 Q3 | No session holds a GitHub login, step 8 needs Linux 7.1 or later, and what a session sends out over the network is a known gap at step 8 | T648 Q1's "eighteen sections"; H322's walk of the peer's parents, on Linux from step 5 | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 | T782 spec | The fetchers' crates, `team-fetch` and `fetch-sites`, and the dependency `url` | - | [Crates and their rules](#crates-and-their-rules) |
+| T785 | A Linux session's whole process enters its domain through Claude Code's launcher at step 8a, and the file tools' path check stays beside it | - | [Ports and adapters](#ports-and-adapters) |
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
 
 <!-- /data: decisions -->
