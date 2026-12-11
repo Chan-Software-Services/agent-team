@@ -1,5 +1,7 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
+
+mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixListener;
@@ -15,19 +17,17 @@ use team_api::wire::{
 use team_model::error::{Error, Reason};
 
 struct Fixture {
-    _root: tempfile::TempDir,
+    _root: common::Home,
     user: PathBuf,
-    xdg_runtime: PathBuf,
     runtime: PathBuf,
     home: PathBuf,
     tty: PathBuf,
 }
 
 fn fixture() -> Fixture {
-    let root = tempfile::tempdir().expect("tempdir");
+    let root = common::home();
     let user = root.path().join("user");
-    let xdg_runtime = root.path().join("run");
-    let runtime = xdg_runtime.join("agent-team");
+    let runtime = common::runtime_dir(&user);
     let home = root.path().join("records");
     let config = user.join(".config/agent-team");
     for dir in [&user, &runtime, &home, &config] {
@@ -38,7 +38,6 @@ fn fixture() -> Fixture {
         tty: root.path().join("tty"),
         _root: root,
         user,
-        xdg_runtime,
         runtime,
         home,
     }
@@ -52,7 +51,7 @@ fn team_as(fixture: &Fixture, words: &[&str], role: Option<&str>) -> Output {
         .env_clear()
         .env("HOME", &fixture.user)
         .env("TEAM_HOME", &fixture.home)
-        .env("XDG_RUNTIME_DIR", &fixture.xdg_runtime)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
         .env("TEAM_LEASE_TTY", &fixture.tty);
     if let Some(role) = role {
         command.env("AGENT_TEAM_ROLE", role);
@@ -1013,7 +1012,7 @@ fn the_terminal_defaults_to_dev_tty() {
         .env_clear()
         .env("HOME", &fixture.user)
         .env("TEAM_HOME", &fixture.home)
-        .env("XDG_RUNTIME_DIR", &fixture.xdg_runtime)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
         .stdin(std::process::Stdio::null())
         .output()
         .expect("team runs");
