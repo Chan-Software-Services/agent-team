@@ -28,7 +28,7 @@ use crate::wire::{
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
-const REPORT_WAIT: Duration = Duration::from_secs(150);
+pub const REPORT_WAIT: Duration = Duration::from_secs(150);
 const DOOR_JOB: u64 = 30 + 5;
 const POST_JOB: u64 = 30 + 120 + 5;
 const POST_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + 30);
@@ -160,12 +160,8 @@ impl Client {
         )
     }
 
-    pub fn report(&self, report: &Report) -> Result<Verdict, Error> {
-        self.call(
-            &Target::Report,
-            Some(body(report, &self.socket)?),
-            REPORT_WAIT,
-        )
+    pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, Error> {
+        self.call(&Target::Report, Some(body(report, &self.socket)?), wait)
     }
 
     pub fn lease_status(&self) -> Result<LeaseStatusAnswer, Error> {
@@ -503,7 +499,15 @@ async fn exchange<T: DeserializeOwned>(
 }
 
 fn no_answer(wait: Duration) -> Failure {
-    Failure::Unreachable(format!("no answer within {} seconds", wait.as_secs()))
+    Failure::Unreachable(format!("no answer within {} seconds", seconds(wait)))
+}
+
+fn seconds(wait: Duration) -> String {
+    if wait.subsec_millis() == 0 {
+        wait.as_secs().to_string()
+    } else {
+        format!("{:.3}", wait.as_secs_f64())
+    }
 }
 
 async fn round_trip(
@@ -595,7 +599,16 @@ fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASK_WAIT, CONVERSATION_WAIT, POST_WAIT, WORD_WAIT};
+    use std::time::Duration;
+
+    use super::{ASK_WAIT, CONVERSATION_WAIT, POST_WAIT, WORD_WAIT, seconds};
+
+    #[test]
+    fn a_wait_is_named_in_whole_seconds_or_to_the_millisecond() {
+        assert_eq!(seconds(Duration::from_secs(30)), "30");
+        assert_eq!(seconds(Duration::from_micros(30_000_400)), "30");
+        assert_eq!(seconds(Duration::from_millis(2_996)), "2.996");
+    }
 
     #[test]
     fn a_wait_that_holds_door_jobs_gives_each_its_deadline_and_5_seconds_more() {

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::wire::{API_VERSION, ErrorEnvelope, Hello, http_status, socket_path};
-use team_cli::mcp::{Clock, Server, Sleeper};
+use team_cli::mcp::{Clock, Server, Sleeper, SystemClock, ThreadSleeper};
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Verdict};
@@ -20,6 +20,8 @@ use team_platform::paths::Environment;
 
 type Posts = Arc<Mutex<Vec<Value>>>;
 type Answer = fn(usize, &Value) -> (u16, String);
+
+const HOLD: u16 = 0;
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -63,6 +65,7 @@ fn serve(platform: &FakePlatform, home: &Path, answer: Answer) -> Posts {
     let posts: Posts = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&posts);
     std::thread::spawn(move || {
+        let mut held = Vec::new();
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { return };
             let mut reader = BufReader::new(stream.try_clone().expect("clone"));
@@ -89,6 +92,10 @@ fn serve(platform: &FakePlatform, home: &Path, answer: Answer) -> Posts {
                 }
                 _ => (404, String::new()),
             };
+            if code == HOLD {
+                held.push(stream);
+                continue;
+            }
             let _ = write!(
                 stream,
                 "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
@@ -247,7 +254,7 @@ fn a_refused_answer_is_not_sent_again() {
 }
 
 #[test]
-fn the_give_up_answer_names_the_id_and_a_same_fields_call_sends_it_again() {
+fn the_give_up_answer_names_the_id_and_the_true_seconds_and_a_same_fields_call_sends_it_again() {
     let fixture = fixture(|count, report| {
         if count < 10 {
             envelope(&unavailable())
@@ -263,12 +270,12 @@ fn the_give_up_answer_names_the_id_and_a_same_fields_call_sends_it_again() {
     let id = sent[0]["id"].as_str().expect("id").to_owned();
     assert_eq!(sent.len(), 5, "{sent:?}");
     assert!(sent.iter().all(|post| identity(post) == identity(&sent[0])));
-    assert_eq!(time.waits(), [1, 2, 4, 8]);
+    assert_eq!(time.waits(), [1, 2, 4, 3]);
     assert_eq!(
         (first, first_error),
         (
             format!(
-                "teamd has not answered report {id} in 15s: {}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
+                "teamd has not answered report {id} in 10s: {}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
                 Error::from(
                     serde_json::from_str::<ErrorEnvelope>(&envelope(&unavailable()).1)
                         .expect("envelope")
@@ -288,10 +295,10 @@ fn the_give_up_answer_names_the_id_and_a_same_fields_call_sends_it_again() {
             .iter()
             .all(|post| identity(post) == identity(&sent[5]))
     );
-    assert_eq!(time.waits(), [1, 2, 4, 8]);
+    assert_eq!(time.waits(), [1, 2, 4, 3]);
     assert!(
         other.starts_with(&format!(
-            "teamd has not answered report {} in 15s: ",
+            "teamd has not answered report {} in 10s: ",
             sent[5]["id"].as_str().expect("id")
         )),
         "{other}"
@@ -355,7 +362,7 @@ fn a_cancelled_call_teamd_answered_is_sent_again_under_a_new_id_by_a_same_fields
 }
 
 #[test]
-fn no_socket_at_all_is_resent_on_the_schedule_then_given_up() {
+fn no_socket_at_all_is_resent_on_the_schedule_cut_to_the_window_then_given_up() {
     let root = tempfile::tempdir().expect("tempdir");
     let home: PathBuf = root.path().join("records");
     std::fs::create_dir_all(&home).expect("home");
@@ -378,11 +385,11 @@ fn no_socket_at_all_is_resent_on_the_schedule_then_given_up() {
 
     let (said, error) = call(&mut server, "paused", json!({"why": "the base moved"}));
 
-    assert_eq!(time.waits(), [1, 2, 4, 8, 15, 15]);
+    assert_eq!(time.waits(), [1, 2, 4, 8, 15, 10]);
     let id = &server.unanswered[0].id;
     assert!(
         said.starts_with(&format!(
-            "teamd has not answered report {id} in 45s: teamd is not running for "
+            "teamd has not answered report {id} in 40s: teamd is not running for "
         )),
         "{said}"
     );
@@ -406,4 +413,51 @@ fn a_report_under_the_load_checks_task_is_refused_and_none_reaches_teamd() {
         )
     );
     assert!(posts(&fixture).is_empty());
+}
+
+#[test]
+fn a_report_teamd_takes_and_never_answers_ends_by_its_window_and_goes_again_under_its_id() {
+    let fixture = fixture(|count, report| match count {
+        0 => (HOLD, String::new()),
+        _ => recorded(report),
+    });
+    let mut server = Server {
+        platform: &fixture.platform,
+        task: Some(TaskId::new("T1").expect("task")),
+        session: "T1-builder-01".to_owned(),
+        session_id: None,
+        resend_for: Duration::from_secs(3),
+        clock: &SystemClock,
+        sleeper: &ThreadSleeper,
+        unanswered: Vec::new(),
+    };
+    let began = Instant::now();
+
+    let (said, error) = call(&mut server, "paused", json!({"why": "the base moved"}));
+
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    let sent = posts(&fixture);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let id = sent[0]["id"].as_str().expect("id").to_owned();
+    assert!(
+        said.starts_with(&format!(
+            "teamd has not answered report {id} in 3s: could not reach the teamd at "
+        )),
+        "{said}"
+    );
+    assert!(error);
+
+    let (again, again_error) = call(&mut server, "paused", json!({"why": "the base moved"}));
+    let sent = posts(&fixture);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(identity(&sent[1]), identity(&sent[0]));
+    assert_eq!(
+        (again, again_error),
+        (
+            format!("recorded: {{\"kind\":\"paused\",\"report_id\":\"{id}\"}}"),
+            false
+        )
+    );
+    assert!(server.unanswered.is_empty());
 }

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
-use team_api::client::Client;
+use team_api::client::{Client, REPORT_WAIT};
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::ids::{TaskId, Ts};
 use team_model::report::{Body, Outcome, Report, Verdict, report_id, tool_schema};
@@ -22,6 +22,8 @@ const LOAD_CHECK_REFUSAL: &str =
 const RESEND_WAITS: [u64; 5] = [1, 2, 4, 8, 15];
 
 const LAST_RESEND_WAIT: u64 = 15;
+
+const SEND_AT_LEAST: Duration = Duration::from_secs(1);
 
 const TOOL_DESCRIPTION: &str = "Send the coordinator a report: its kind and that kind's fields. The answer says what was recorded, or each problem that refused it.";
 
@@ -157,7 +159,10 @@ impl Server<'_> {
             .into_iter()
             .chain(std::iter::repeat(LAST_RESEND_WAIT));
         loop {
-            let error = match self.send(&report) {
+            let left = self
+                .resend_for
+                .saturating_sub(self.clock.now().saturating_duration_since(began));
+            let error = match self.send(&report, left.clamp(SEND_AT_LEAST, REPORT_WAIT)) {
                 Ok(verdict) => {
                     self.answered(&report);
                     return said(&verdict);
@@ -171,7 +176,8 @@ impl Server<'_> {
             let passed = self.clock.now().saturating_duration_since(began);
             match waits.next() {
                 Some(wait) if passed < self.resend_for => {
-                    self.sleeper.sleep(Duration::from_secs(wait));
+                    self.sleeper
+                        .sleep(Duration::from_secs(wait).min(self.resend_for - passed));
                 }
                 Some(_) | None => {
                     return text(
@@ -213,8 +219,15 @@ impl Server<'_> {
         }
     }
 
-    fn send(&self, report: &Report) -> Result<Verdict, Error> {
-        Client::connect(&self.platform.runtime_dir(), &self.platform.team_home()?)?.report(report)
+    fn send(&self, report: &Report, wait: Duration) -> Result<Verdict, Error> {
+        let began = self.clock.now();
+        let client = Client::connect_within(
+            &self.platform.runtime_dir(),
+            &self.platform.team_home()?,
+            wait,
+        )?;
+        let spent = self.clock.now().saturating_duration_since(began);
+        client.report(report, wait.saturating_sub(spent).max(SEND_AT_LEAST))
     }
 }
 
