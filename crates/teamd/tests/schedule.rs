@@ -1,5 +1,4 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
 
 use std::ffi::OsString;
 use std::fs;
