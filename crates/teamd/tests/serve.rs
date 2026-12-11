@@ -1908,12 +1908,12 @@ fn stub_gh(home: &Home, bin: &Path) -> PathBuf {
     down
 }
 
-fn link_jq(bin: &Path) {
-    let jq = std::env::split_paths(&std::env::var_os("PATH").expect("the tests' PATH"))
-        .map(|directory| directory.join("jq"))
-        .find(|jq| jq.is_file())
-        .expect("jq on the tests' PATH");
-    std::os::unix::fs::symlink(jq, bin.join("jq")).expect("jq beside the stubs");
+fn link_tool(bin: &Path, name: &str) {
+    let tool = std::env::split_paths(&std::env::var_os("PATH").expect("the tests' PATH"))
+        .map(|directory| directory.join(name))
+        .find(|tool| tool.is_file())
+        .expect("the tool on the tests' PATH");
+    std::os::unix::fs::symlink(tool, bin.join(name)).expect("the tool beside the stubs");
 }
 
 #[test]
@@ -1942,7 +1942,9 @@ fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_rec
     fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
     let bin = home.stub_claude(&listed(std::process::id()));
     let down = stub_gh(&home, &bin);
-    link_jq(&bin);
+    for tool in ["bash", "jq", "python3"] {
+        link_tool(&bin, tool);
+    }
     let before = home.text();
     let mut service = serve_with(&home, &bin);
     let client = home.connect(&mut service);
@@ -2329,7 +2331,7 @@ fn door_home() -> (Home, String) {
 fn serve_on_path(home: &Home) -> Child {
     let bin = home.stub_claude(&json!([]));
     let mut command = home.serving(SAFETY_IDLE);
-    command.env(
+    command.env("TEAM_PATH_FIRST", &bin).env(
         "PATH",
         format!(
             "{}:{}",
