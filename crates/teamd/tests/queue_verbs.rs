@@ -639,6 +639,39 @@ fn import_logs_each_file_once_under_its_key_records_the_notes_and_removes_the_fi
         ]
     );
     assert_eq!(local.ledger().len(), ledger.len());
+
+    let mut restarted = local.writer();
+    local.queued("a-work.md", WORK);
+    local.queued("proj-t9-review-notes.md", NOTES);
+    let again = local.change(&mut restarted, Change::Import, &clock);
+    assert_eq!(
+        again.lines,
+        [
+            "tasks/queued/a-work.md was imported already",
+            "tasks/queued/proj-t9-review-notes.md was imported already",
+            "removed 2 files from tasks/queued/",
+        ]
+    );
+    assert!(again.problems.is_empty(), "{:?}", again.problems);
+    assert_eq!(local.ledger().len(), ledger.len());
+}
+
+#[test]
+fn import_after_a_restart_refuses_a_file_whose_id_another_proposal_took() {
+    let local = Local::new(&[]);
+    let mut writer = local.writer();
+    let clock = clock();
+    propose(&local, &mut writer, "a-work", &clock);
+    let mut restarted = local.writer();
+    local.queued("a-work.md", WORK);
+    let imported = local.change(&mut restarted, Change::Import, &clock);
+    assert_eq!(
+        imported.problems,
+        [
+            "tasks/queued/a-work.md: proposal a-work was proposed already; its id is taken for good; remove or rename the file, so it is not imported: fix it and run team queue import again"
+        ]
+    );
+    assert!(local.home.join("tasks/queued/a-work.md").exists());
 }
 
 #[test]

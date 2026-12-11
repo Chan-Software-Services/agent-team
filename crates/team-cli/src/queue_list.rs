@@ -1,6 +1,3 @@
-//! `team queue list`, `waits` and `check`: teamd's queue answer, with the room for one more task
-//! read from team-capacity, the ready items' worktree pools and the sweep's findings.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -46,19 +43,13 @@ pub struct Finding {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Unranked {
-    pub proposal: String,
-    pub problems: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Listed {
     pub schema: &'static str,
     pub room: Room,
     pub ready: Vec<QueueItem>,
     pub waiting: Vec<QueueItem>,
     pub opened: Vec<QueueItem>,
-    pub unranked: Vec<Unranked>,
+    pub unranked: Vec<QueueItem>,
     pub problems: Vec<QueueProblem>,
     pub findings: Vec<Finding>,
 }
@@ -80,8 +71,6 @@ pub struct Waits {
     pub waits: Vec<Wait>,
 }
 
-/// What `team queue list` reads from outside teamd: the plan and the costs, each a JSON object
-/// or the reason it could not be had.
 pub struct Capacity {
     pub plan: Result<Value, String>,
     pub costs: Result<Value, String>,
@@ -127,7 +116,6 @@ fn waiting_to(plan: &Value, list: &str) -> Option<String> {
         })
 }
 
-/// Whether the level has room for one more task, the first fact that fails saying why.
 #[must_use]
 pub fn room(capacity: &Capacity, tasks: &[QueueTask], today: &str) -> Room {
     let no = |why: String| Room {
@@ -205,7 +193,6 @@ pub fn room(capacity: &Capacity, tasks: &[QueueTask], today: &str) -> Room {
     }
 }
 
-/// The ready items' projects, each once, in the order its first ready item ranks.
 #[must_use]
 pub fn pool_order(answer: &QueueAnswer) -> Vec<String> {
     let mut order: Vec<String> = Vec::new();
@@ -308,7 +295,6 @@ fn findings(room: &Room, answer: &QueueAnswer, pools: &[Pool]) -> Vec<Finding> {
     found
 }
 
-/// The list's object from teamd's answer, the room and the pools read with no free tree.
 #[must_use]
 pub fn listed(answer: &QueueAnswer, room: Room, pools: &[Pool]) -> Listed {
     let mut room = room;
@@ -323,13 +309,7 @@ pub fn listed(answer: &QueueAnswer, room: Room, pools: &[Pool]) -> Listed {
         ready: of("ready", answer),
         waiting: of("waiting", answer),
         opened: of("opened", answer),
-        unranked: of("unranked", answer)
-            .into_iter()
-            .map(|item| Unranked {
-                proposal: item.proposal,
-                problems: item.problems,
-            })
-            .collect(),
+        unranked: of("unranked", answer),
         problems: answer.problems.clone(),
     }
 }
@@ -366,7 +346,6 @@ fn reasons(item: &QueueItem) -> String {
         .join(", ")
 }
 
-/// The list's text: the room's line, then the view's sections, each wait's age after it.
 #[must_use]
 pub fn text(listed: &Listed, answer: &QueueAnswer) -> String {
     let mut lines = vec![listed.room.says.clone()];
@@ -421,8 +400,6 @@ pub fn text(listed: &Listed, answer: &QueueAnswer) -> String {
     lines.join("\n") + "\n"
 }
 
-/// The waits older than `days` days of each proposal with a waits line no task opened, oldest
-/// first, then by id.
 #[must_use]
 pub fn waits(answer: &QueueAnswer, days: u32, now: Timestamp) -> Waits {
     let bound = i64::from(days) * 86_400;
@@ -467,7 +444,6 @@ pub fn waits_text(waits: &Waits) -> String {
     lines.join("\n") + "\n"
 }
 
-/// `team queue check`'s lines: each problem, as "<proposal>: <problem>" or alone.
 #[must_use]
 pub fn check_text(answer: &QueueAnswer) -> String {
     answer
@@ -480,9 +456,9 @@ pub fn check_text(answer: &QueueAnswer) -> String {
 fn ran(
     platform: &dyn Platform,
     spec: ProcessSpec,
+    name: &str,
     limit: Duration,
 ) -> Result<Result<String, String>, Error> {
-    let shown = spec.program.display().to_string();
     let child = match platform.spawn(&spec) {
         Ok(child) => child,
         Err(error) => return Ok(Err(error.to_string())),
@@ -490,16 +466,16 @@ fn ran(
     let finished = platform.finish(child, Some(limit))?;
     Ok(match finished.status {
         None => Err(format!(
-            "{shown} did not answer in {} seconds",
+            "{name} did not answer in {} seconds",
             limit.as_secs()
         )),
         Some(status) if status.success() => Ok(finished.stdout),
-        Some(status) => Err(finished
+        Some(_) => Err(finished
             .stderr
             .lines()
             .rfind(|line| !line.trim().is_empty())
             .map_or_else(
-                || format!("{shown} exited {status} with no reason given"),
+                || format!("{name} failed with no reason given"),
                 str::to_owned,
             )),
     })
@@ -529,8 +505,6 @@ fn script(bin: &Path, name: &str, arguments: &[&str]) -> ProcessSpec {
     spec
 }
 
-/// team-capacity plan --json (or the file `plan` names) and costs --json, each read as its
-/// object or why it could not be.
 pub fn capacity(
     platform: &dyn Platform,
     bin: &Path,
@@ -547,6 +521,7 @@ pub fn capacity(
             match ran(
                 platform,
                 script(bin, "team-capacity", &[sub, "--json"]),
+                &format!("team-capacity {sub}"),
                 CAPACITY_LIMIT,
             )? {
                 Ok(text) => object(&text, &name, schema),
@@ -609,15 +584,13 @@ fn slots(text: &str) -> Option<(u64, u64)> {
     Some((slots.len() as u64, free as u64))
 }
 
-/// The pools with no free tree among `projects`, read in order until one has a free tree: a git
-/// pool always has one, a treehouse pool when it reports a slot available or fewer slots than
-/// its max_trees; one that does not answer ends the walk, named.
 pub fn pools(platform: &dyn Platform, bin: &Path, projects: &[String]) -> Result<Vec<Pool>, Error> {
     let mut full = Vec::new();
     for project in projects {
         let Ok(facts) = ran(
             platform,
             script(bin, "team-project", &[project]),
+            "team-project",
             PROGRAM_LIMIT,
         )?
         else {
@@ -634,7 +607,7 @@ pub fn pools(platform: &dyn Platform, bin: &Path, projects: &[String]) -> Result
         spec.directory = Some(primary.clone());
         spec.stdout = Stdio::Capture;
         spec.stderr = Stdio::Capture;
-        let Some((count, free)) = ran(platform, spec, PROGRAM_LIMIT)?
+        let Some((count, free)) = ran(platform, spec, "treehouse status", PROGRAM_LIMIT)?
             .ok()
             .and_then(|text| slots(&text))
         else {
@@ -663,8 +636,6 @@ pub fn pools(platform: &dyn Platform, bin: &Path, projects: &[String]) -> Result
     Ok(full)
 }
 
-/// Each ready or waiting proposal no task opened whose branch a worker deny rule matches, as a
-/// warning line, or the one line saying the rules could not be read.
 pub fn warnings(
     platform: &dyn Platform,
     lib: &Path,
@@ -698,13 +669,23 @@ pub fn warnings(
         })
         .unwrap_or_default();
     files.sort();
+    let unchecked = || {
+        format!(
+            "team queue: cannot check the queued names against the workers' deny rules in {}",
+            settings.display()
+        )
+    };
+    if files.is_empty() {
+        return Ok(vec![unchecked()]);
+    }
     let program = r#"include "branch-names";
 deny_rules(false) as $rules
 | $ARGS.positional[] | split("\t") as [$id, $size]
 | (if $size == "S" then "fix" else "feat" end) as $type
-| refusing_slug($rules; $type; "T<n>"; $id) // empty
+| proposal_slug($id) as $slug
+| refusing_slug($rules; $type; "T<n>"; $slug) // empty
 | "team queue: warning: proposal \($id): \(rule_label) matches the branch team-open --queued makes of it, so workers would be refused calls naming it; propose it again under another id"
-  + (suggested_slug($rules; $type; "T<n>"; $id) | if . == null then "" else ", such as \(.)" end)"#;
+  + (suggested_slug($rules; $type; "T<n>"; $slug) | if . == null then "" else ", such as \(.)" end)"#;
     let mut arguments: Vec<OsString> = ["-rn", "-L"].map(OsString::from).to_vec();
     arguments.push(lib.as_os_str().to_owned());
     arguments.push(program.into());
@@ -714,12 +695,9 @@ deny_rules(false) as $rules
     let mut spec = ProcessSpec::new("jq").args(arguments);
     spec.stdout = Stdio::Capture;
     spec.stderr = Stdio::Capture;
-    Ok(match ran(platform, spec, PROGRAM_LIMIT)? {
+    Ok(match ran(platform, spec, "jq", PROGRAM_LIMIT)? {
         Ok(text) => text.lines().map(str::to_owned).collect(),
-        Err(_) => vec![format!(
-            "team queue: cannot check the proposals' ids against the workers' deny rules in {}",
-            settings.display()
-        )],
+        Err(_) => vec![unchecked()],
     })
 }
 

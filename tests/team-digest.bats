@@ -189,9 +189,9 @@ write_schedule() {
 }
 
 # The draft's sources, each a stub: team-digest runs from a code checkout of the test's own whose
-# team (for team inbox, team notice and team uptime), team-sweep, team-quota and team-queue are the
+# team (for team inbox, team notice, team uptime and team queue), team-sweep and team-quota are the
 # logging stub, answering with nothing waiting, no finding, production up (production_reply), the
-# week 62% used and no queue; the live session
+# week 62% used and no queue, as no proposal in the ledger asks for one; the live session
 # list is empty and Discord answers GET channels/<id> from $STUB_FIXTURES/threads/<id>.json, any
 # other call failing as a 404 does.
 draft_views() {
@@ -203,12 +203,17 @@ draft_views() {
   copy_bin "$CODE_CHECKOUT/bin"
   shared_make stub "$REPO_ROOT/tests/helpers/stub"
   local view
-  for view in team team-sweep team-quota team-queue; do
+  for view in team team-sweep team-quota; do
     ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/$view"
   done
   # team answers team notice list --digest --json from team-notices.json, no notices without one,
-  # team uptime --json from production.json and team inbox --lines from its reply.
+  # team uptime --json from production.json, team queue list --json from queue.json and team inbox
+  # --lines from its reply.
   stub_script team <<'SH'
+if [[ $1 == queue ]]; then
+  print_file "$STUB_FIXTURES/queue.json"
+  exit 0
+fi
 if [[ $1 == uptime ]]; then
   print_file "$STUB_FIXTURES/production.json"
   exit 0
@@ -288,9 +293,10 @@ $RANKED
   thread_last 2020 $((3 * 3600 + 120))
   stub_reply claude '[{"name": "T21-topic", "status": "idle", "id": "21212121"}]'
   stub_reply team-sweep '[{"task": "T5", "kind": "silent", "text": "T5 silent: T5-builder quiet for 40 min"}]' 1
-  mkdir -p "$TEAM_HOME/tasks/queued"
-  stub_reply team-queue '{"schema": "team-queue/1", "ready": [{"file": "top.md", "project": "proj", "priority": 1, "size": "S", "summary": "the fix"},
-    {"file": "next.md", "project": "proj", "priority": 2, "size": "M", "summary": "later"}], "waiting": [], "opened": []}'
+  event 2026-11-24T14:02:00Z team proposal-proposed '{proposal: "top"}'
+  printf '%s\n' '{"schema": "team-queue/2", "ready": [{"proposal": "top", "project": "proj", "priority": 1, "size": "S", "summary": "the fix"},
+    {"proposal": "next", "project": "proj", "priority": 2, "size": "M", "summary": "later"}], "waiting": [], "opened": []}' \
+    >"$STUB_FIXTURES/queue.json"
   run_bin -0 --separate-stderr team-digest draft
   assert_equal "$stderr" ""
   assert_equal "$output" "**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei
@@ -309,7 +315,7 @@ $FOOT
 - T12 Twelve (feature)
 - T20 Cache design (topic)
 - T21 Toolkits (topic)
-- Queue: 2 ready; next: top.md (proj, priority 1, S): the fix
+- Queue: 2 ready; next: top (proj, priority 1, S): the fix
 
 **Stuck**
 - T5 silent: T5-builder quiet for 40 min
@@ -326,10 +332,10 @@ Production: all 2 checks up, last checked 05:55
   # Each source was asked as the spec says, and each topic's thread once.
   assert_equal "$(stub_calls team | sort)" '["inbox","--lines"]
 ["notice","list","--digest","--json"]
+["queue","list","--json"]
 ["uptime","--json"]'
   assert_equal "$(stub_calls team-sweep)" '["--json"]'
   assert_equal "$(stub_calls team-quota)" '["status","--json"]'
-  assert_equal "$(stub_calls team-queue)" '["list","--json"]'
   assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/2020
 https://discord.com/api/v10/channels/2121"
 }
@@ -458,9 +464,11 @@ $(for i in $(seq 39 46); do echo "- T$i Task $i: <https://github.com/owner/proj/
   draft_views
   opened 2026-11-24T13:00:00Z T20 "Cache design" topic
   event 2026-11-24T13:01:00Z T20 interview-thread '{conversation: "2020"}'
-  mkdir -p "$TEAM_HOME/tasks/queued"
+  event 2026-11-24T13:02:00Z team proposal-proposed '{proposal: "top"}'
   stub_script team <<'SH'
-if [[ $1 == uptime ]]; then
+if [[ $1 == queue ]]; then
+  echo "team queue: cannot read the queue" >&2
+elif [[ $1 == uptime ]]; then
   echo "something first" >&2
   echo "the production checks cannot be read: bin/team-project failed" >&2
 elif [[ $1 == notice ]]; then
@@ -472,7 +480,6 @@ exit 1
 SH
   stub_script team-sweep <<<'echo "team-sweep: cannot read the live session list" >&2; exit 1'
   stub_reply team-quota 'not json'
-  stub_script team-queue <<<'echo "team-queue: cannot read the queue" >&2; exit 1'
   stub_reply claude 'not json' 1
   run_bin -0 --separate-stderr team-digest draft
   assert_equal "$stderr" ""

@@ -163,7 +163,7 @@ $(id_of "$third") ${third#- }"
     assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
   }
   check_refusal "kind 'todo' is not next or watch" todo - a thing --where tasks/queued/node-pin.md
-  check_refusal "queued work is a file in tasks/queued/ with front matter, which team-queue index lists, never a current item" \
+  check_refusal "queued work is a proposal, which team queue propose makes, never a current item" \
     queued - the Node pin --where tasks/queued/node-pin.md
   check_refusal "task 'T4a' is not T<n> or -" next T4a a thing --where tasks/queued/node-pin.md
   check_refusal "task '-:' is not T<n> or -" next -: a thing --where tasks/queued/node-pin.md

@@ -944,6 +944,8 @@ pub struct QueueItem {
     pub body: String,
     pub project: String,
     pub summary: String,
+    #[serde(default)]
+    pub proposed: String,
     pub priority: Number,
     pub size: String,
     pub after: Vec<QueueAfter>,

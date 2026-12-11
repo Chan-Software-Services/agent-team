@@ -155,18 +155,23 @@ def architecture_lines($base):
 # A frontmatter list as written in an ADR ([a, "b"]), as its entries.
 def architecture_list: ltrimstr("[") | rtrimstr("]") | split(",") | map(trim | ltrimstr("\"") | rtrimstr("\"")) | map(select(. != ""));
 
-# The ADRs and queue items read, each {kind, file, task, keys, lines}, from $files ({path: [line]}),
-# the code checkout $code and the team home $home, front reading an item's lines into its front
-# matter keys with from as an array of tasks (team-queue's reading): kind adr for
-# <code>/docs/adr/<file>, queued for <home>/tasks/queued/<file> but index.md, and taken, with its
-# task, for <home>/tasks/T<n>/queued/<file>; sorted by kind and file.
-def architecture_cards($files; $code; $home; front):
+# A file's front matter keys, over its lines, as {key: value}: of the lines between a first line
+# "---" and the next, or the file's end with none closing, the first of a key given twice; from,
+# a comma-joined list of tasks, as an array.
+def architecture_front:
+  (if .[0] == "---" then .[1:] | .[:index("---") // length] else [] end)
+  | [.[] | capture("^(?<key>[a-z_]+): *(?<value>.*)$")] | reverse | from_entries
+  | .from = (.from // null | if . == null then [] else split(",") | map(trim) end);
+
+# The ADRs and the queue items of the files before proposals read, each {kind, file, task, keys,
+# lines}, from $files ({path: [line]}), the code checkout $code and the team home $home, keys being
+# architecture_front's: kind adr for <code>/docs/adr/<file>, and taken, with its task, for
+# <home>/tasks/T<n>/queued/<file>; sorted by kind and file.
+def architecture_cards($files; $code; $home):
   [$files | to_entries[] | .key as $path | .value as $lines
    | if ($path | startswith("\($code)/docs/adr/")) then {kind: "adr", file: ($path | ltrimstr("\($code)/docs/adr/")), task: null}
-     elif ($path | startswith("\($home)/tasks/queued/")) then {kind: "queued", file: ($path | ltrimstr("\($home)/tasks/queued/")), task: null}
      else $path | ltrimstr("\($home)/tasks/") | capture("^(?<task>T[1-9][0-9]*)/queued/(?<file>[^/]+)$") | {kind: "taken", file, task} end
-   | select(.file != "index.md")
-   | . + {keys: ($lines | front), lines: $lines}]
+   | . + {keys: ($lines | architecture_front), lines: $lines}]
   | sort_by(.kind, .file);
 
 # Whether an asked event is a design pause's: its id design-<head8>, as team-next asks it, which
@@ -188,28 +193,41 @@ def architecture_findings($listed; $from; $to):
      | select((.ended | fromdate) > $from and (.ended | fromdate) <= $to)
      | {finding, task, n: .number, scope: .note, ended, proposal: (.proposal // .recorded_in)}]};
 
-# The open proposals of kind rule, from the ledger's lines, the team's own proposal events among
-# them: each proposed or approved, never opened, dropped or expired, whose kind, as proposed or
-# last amended, is rule, as {proposal, project, summary, state}, in the order proposed.
-def architecture_rules:
-  reduce (.[] | select(.event | tostring | startswith("proposal-"))) as $e ({order: [], by: {}};
-    if $e.event == "proposal-proposed" then
-      .order += [$e.proposal] | .by[$e.proposal] = {proposal: $e.proposal, kind: $e.kind, project: $e.project, summary: $e.summary, state: "proposed"}
-    elif .by[$e.proposal] == null then .
-    elif $e.event == "proposal-amended" then
-      .by[$e.proposal] += ($e | with_entries(select(.key | IN("kind", "project", "summary"))))
-    elif $e.event == "proposal-approved" then .by[$e.proposal].state = "approved"
-    elif $e.event | IN("proposal-opened", "proposal-dropped", "proposal-expired") then .by[$e.proposal].state = "closed"
-    else . end)
-  | [.order[] as $p | .by[$p] | select(.kind == "rule" and .state != "closed") | del(.kind)];
+# The open proposals of team queue list --json's answer, ready, waiting or unranked, in the order
+# proposed: each of kind rule, as {proposal, project, summary, state}, and each of kind redesign
+# whose waits names the architecture review, as {proposal, from, summary}; each null when the queue
+# was not read.
+def architecture_rules($queue):
+  if $queue == null then null
+  else [($queue.ready + $queue.waiting + $queue.unranked)[] | select(.kind == "rule")]
+    | sort_by(.proposed) | map({proposal, project, summary, state}) end;
+def architecture_redesigns($queue):
+  if $queue == null then null
+  else [($queue.ready + $queue.waiting + $queue.unranked)[]
+      | select(.kind == "redesign" and (.waits.text // "" | test("architecture review")))]
+    | sort_by(.proposed) | map({proposal, from, summary}) end;
 
-# Each task's parents in a fix chain, from architecture_cards: the from: tasks of each review-notes
-# item it opened, an item queued with its opened: or one in its tasks/T<n>/queued/, as {T<n>: [T<m>]}.
-def architecture_parents($cards):
-  reduce ($cards[] | select(.kind != "adr" and (.file | test("review-notes")))
-      | {task: (if .kind == "taken" then .task else .keys.opened // null end),
-         from: [.keys.from[] | select(test("^T[1-9][0-9]*$"))]}
-      | select(.task != null and (.task | test("^T[1-9][0-9]*$")))) as $item
+# The review-notes proposals a task opened, over the ledger's proposal-proposed, proposal-amended
+# and proposal-opened lines as one text (the team's own among them, which ledger_events leaves
+# out): each {task, from}, its kind and from as proposed or last amended.
+def architecture_opened_notes($lines):
+  reduce ($lines | split("\n")[] | fromjson? | objects) as $e ({};
+    if $e.event == "proposal-proposed" then .[$e.proposal] = {kind: $e.kind, from: ($e.from // [])}
+    elif .[$e.proposal] == null then .
+    elif $e.event == "proposal-amended" then
+      .[$e.proposal] += ($e | with_entries(select(.key | IN("kind", "from"))) | .from //= [])
+    elif $e.event == "proposal-opened" then .[$e.proposal].task = $e.task
+    else . end)
+  | [.[] | select(.kind == "review-notes" and .task != null) | {task, from}];
+
+# Each task's parents in a fix chain, from architecture_cards and architecture_opened_notes: the
+# from tasks of each review-notes proposal it opened or item in its tasks/T<n>/queued/, as
+# {T<n>: [T<m>]}.
+def architecture_parents($cards; $notes):
+  reduce (($cards[] | select(.kind == "taken" and (.file | test("review-notes"))) | {task, from: .keys.from}),
+      $notes[]
+      | .from |= [.[] | select(test("^T[1-9][0-9]*$"))]
+      | select(.task | test("^T[1-9][0-9]*$"))) as $item
     ({}; .[$item.task] = ((.[$item.task] // []) + $item.from | unique));
 
 # Each follow-up's depth and chain, from architecture_parents, as {T<n>: {depth, chain}}: a task
@@ -226,12 +244,13 @@ def architecture_depths($parents):
 # that is no architecture review. $in holds what the caller read: task (T<n>, or null for a dry
 # run), rows (rust_core_steps' lines), port_map (the port map tables' lines), log (git log's text
 # for architecture_commits), lines (git grep -c's text), base (agent-team's base, or null),
-# git_error (null, or why the history was not read), files (the ADRs' and queue items' lines,
-# {path: [line]}), code (the code checkout), team_home, reports (the tasks with a
+# git_error (null, or why the history was not read), files (the ADRs' and taken queue items'
+# lines, {path: [line]}), code (the code checkout), team_home, reports (the tasks with a
 # tasks/T<n>/scratch/report.md), findings (team findings list --json's answer, or null when not
-# read), findings_error (null, or why) and rules (architecture_rules over every ledger line);
-# front reads an item's front matter (architecture_cards).
-def architecture_digest($in; front):
+# read), findings_error (null, or why), queue (team queue list --json's answer, or null when not
+# read), queue_error (null, or why) and proposals (the ledger's lines architecture_opened_notes
+# reads).
+def architecture_digest($in):
   . as $events
   | if $in.task != null and (any($events[]; .task == $in.task and architecture_opened) | not) then null
     else opened_window(architecture_reviews; $in.task) as $w
@@ -240,13 +259,13 @@ def architecture_digest($in; front):
     | ($w.until | fromdate) as $to
     | architecture_steps($in.rows) as $steps
     | architecture_port_map($in.port_map) as $map
-    | architecture_cards($in.files; $in.code; $in.team_home; front) as $cards
+    | architecture_cards($in.files; $in.code; $in.team_home) as $cards
     | (reduce ($events[] | select(.event == "opened")) as $e ({}; .[$e.task] = $e.title)) as $titles
     | ($events | map(select(.event == "review") | .task) | group_by(.) | map({key: .[0], value: length}) | from_entries) as $reviewed
     | ([$span[] | select(.event == "closed") | .task] | unique | map($reviewed[.] // 0) | map(select(. > 0))) as $counts
     | [$span[] | select(.event == "opened" and .path != "topic")] as $opened
     | ([$opened[] | select(.title | tostring | test("review notes"; "i"))] | length) as $notes
-    | architecture_depths(architecture_parents($cards)) as $depths
+    | architecture_depths(architecture_parents($cards; architecture_opened_notes($in.proposals))) as $depths
     | ([$span[] | select(.event == "opened") | .task | {task: ., at: $depths[.]} | select(.at != null)]
        | sort_by(.at.depth, (.task | architecture_number)) | last | .at) as $chain
     | [$span[] | select(.event == "asked" and architecture_pause)] as $asks
@@ -260,9 +279,7 @@ def architecture_digest($in; front):
     | [$cards[] | select(.kind == "adr") | (.file | capture("^(?<number>[0-9]{4})-")) as $name
         | {number: $name.number, title: (first(.lines[] | select(startswith("# ")) | ltrimstr("# ")) // null),
            status: (.keys.status // null), describes: (.keys.describes // "" | architecture_list)}] as $adrs
-    | [$cards[] | select(.kind == "queued" and (.keys.waits // "" | test("architecture review")))] as $waiting
-    | def redesign: .file | test("^agent-team-redesign-t[1-9][0-9]*\\.md$");
-      def counts: {commits: length, fixes: map(select(.subject | startswith("fix"))) | length};
+    | def counts: {commits: length, fixes: map(select(.subject | startswith("fix"))) | length};
     {schema: "team-architecture-digest/2",
      window: ($w | {task, previous, since, until}),
      numbers: {
@@ -281,9 +298,10 @@ def architecture_digest($in; front):
      git_error: $in.git_error,
      notes: ((if $in.findings == null then {items: null, expired: null}
          else architecture_findings($in.findings; $from; $to) end)
-       + {redesigns: [$waiting[] | select(redesign) | {file, from: .keys.from, summary: (.keys.summary // null)}]}),
+       + {redesigns: architecture_redesigns($in.queue)}),
      findings_error: $in.findings_error,
-     rules: $in.rules,
+     rules: architecture_rules($in.queue),
+     queue_error: $in.queue_error,
      pauses: [$asks[] | . as $ask
        | {task, title: $titles[.task], id, ts,
           answered: any($events[.i + 1:][]; .task == $ask.task and settles($ask)),
@@ -340,10 +358,13 @@ def architecture_digest_text:
     (.notes.expired | if . == null then "Expired: not read"
      else section("Expired since the last review"; [.[] | "\(.finding), note \(.n) (\(.scope)), expired \(.ended), in \(.proposal)"]) end),
     (.findings_error // empty | "findings_error: \(.)"),
-    section("Rules"; [.rules[] | "\(.proposal) (\(.state), \(.project)): \(.summary)"]),
-    (.notes.redesigns | if . == [] then "Redesigns: none"
-     else "Redesigns, \(count(length; "item"; "items")) waiting on the triage:",
-       (.[] | "  \(.file), from \(.from | tasks): \(.summary // "no summary")") end),
+    (.rules | if . == null then "Rules: not read"
+     else section("Rules"; [.[] | "\(.proposal) (\(.state), \(.project)): \(.summary)"]) end),
+    (.notes.redesigns | if . == null then "Redesigns: not read"
+     elif . == [] then "Redesigns: none"
+     else "Redesigns, \(count(length; "proposal"; "proposals")) waiting on the triage:",
+       (.[] | "  \(.proposal), from \(.from | tasks): \(.summary)") end),
+    (.queue_error // empty | "queue_error: \(.)"),
     section("Pauses"; [.pauses[] | "\(.ts) \(.task) \(.id) (\(.title // "untitled")), "
       + (if .answered then "answered" else "awaiting Daniel's answer" end) + ", \(.pr // "no PR")"]),
     section("Merged"; [.merged[] | "\(.ts) \(.task) (\(.title // "untitled")): \(.url // "PR \(.pr)")"]),

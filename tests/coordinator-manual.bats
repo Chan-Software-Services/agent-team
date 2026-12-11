@@ -61,7 +61,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29727
+manual_bytes=29707
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -447,7 +447,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   # The two rows: a hand-off from the assistant is read, acted on by kind and answered; its answer is read.
   rows=$(grep -E '^\| `ASSISTANT ' "$manual")
   assert_equal "$(wc -l <<<"$rows")" 2
-  grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a `tasks/queued/` file (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team-models --check`),' <<<"$rows"
+  grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a proposal (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team-models --check`),' <<<"$rows"
   grep -qF 'and a `now` or `fable` that message does not say is asked of Daniel first;' <<<"$rows"
   grep -qF 'a `decision` an ask'"'"'s answer with `team answer T<n> <id> <message id> --channel <channel id>`, a hold or a relay to a worker' <<<"$rows"
   grep -qF 'then `team-assistant answer H<n> --file <answer>` (`--task T<n>` for a task opened from it) and send `assistant` `COORDINATOR ANSWER H<n>`.' <<<"$rows"
@@ -1076,16 +1076,16 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" "a last line asking the assistant to answer \`H<n>\` only once the topic's report is filed, naming the path it is filed at"
   assert_contains "$answer" "On its \`ASSISTANT ANSWER H<n>\`, whose answer names the topic's filed report, open the candidate's work"
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
-  assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
+  assert_contains "$answer" 'propose `agent-team-adr-<slug>` with `team queue propose`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> message=<id>`'
   # The form the skill gives is the one team-log takes, which teamd appends once it read the message back.
   grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
   act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
-  assert_contains "$act" '`tasks/queued/agent-team-review-notes-<YYYY-MM-DD>.md`'
+  assert_contains "$act" 'propose the batch `agent-team-review-notes-<YYYY-MM-DD>`'
   assert_contains "$act" 'size S for up to 10 notes to patch and M above'
-  assert_contains "$act" '`takes:` every item it triages that has a note to patch'
-  assert_contains "$act" 'Delete each item whose notes are all design notes or dropped'
-  assert_contains "$act" '`team-queue take T<new> <file>`'
+  assert_contains "$act" '`--takes` every proposal it triages that has a note to patch'
+  assert_contains "$act" 'Drop each proposal whose notes are all design notes or dropped'
+  assert_contains "$act" '`team queue take T<new> <id>`'
 }
 
 @test "the manual and the stow skill edit the current items only with team-current, and keep task progress in the ledger" {
@@ -1201,9 +1201,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 
 @test "the manual writes a date or a merge as after:, keeps waits: for what no script sees, and looks at the old waits each Monday" {
   grep -qF '(a date or a merge is its `after:`, `waits:` only what no script sees, as Daniel'"'"'s word; end it with the wait)' "$manual"
-  grep -qF 'each Monday after the week'"'"'s reset, look only at the waits `team-queue waits` flags.' "$manual"
-  # The command it names is a form team-queue has.
-  "$REPO_ROOT/bin/team-queue" --help | grep -qxF '       team-queue waits [--older <days>] [--json]'
+  grep -qF 'each Monday after the week'"'"'s reset, look only at the waits `team queue waits` flags.' "$manual"
+  # The command it names is a form team queue has.
+  "$REPO_ROOT/bin/team" queue waits --help | grep -qxF '  team queue waits [--older <DAYS>] [--json]'
 }
 
 @test "the manual and the status-report skill keep the waiting list in waiting.md, post it fresh, and route a reply by number" {

@@ -15,7 +15,7 @@ The high-level plan: `{{plan}}`.
    It is also each worker's lifetime: the averages by role, path, project and model, the longest, and where the workers' time went, with what the task was doing while a worker waited.
 2. The previous retro, when the digest's window names one (`previous retro T<m>`): its report, `{{team_home}}/tasks/T<m>/scratch/report.md`, and Daniel's answer to it, T<m>'s `answered` event with `id` `retro` in `{{team_home}}/ledger.jsonl`.
    Its proposals' Judge by lines, where it has them, are the measures the report's first part counts.
-3. What Daniel approved and the team has not built yet: `{{team_home}}/tasks/queued/` and the reports its plans point at.
+3. What Daniel approved and the team has not built yet: `{{team_home}}/tasks/queue.md`, each proposal's body in `{{team_home}}/proposals/` under the hash the ledger's latest `proposal-proposed` or `proposal-amended` line of it names, and the reports those point at.
    A problem one of them already answers goes under "Considered, not proposed", naming it.
 4. The records of each task in the digest, under its record directory: `plan.md`, the briefs, and in `scratch/` the archived `review.md`, `rereview*.md` and `build-notes/`.
 5. The team as it stands, in your worktree: `roles/`, `templates/`, `settings/`, `sops/` and `bin/`, against which you write exact changes.

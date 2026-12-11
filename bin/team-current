@@ -86,8 +86,8 @@
 # rerun once they are gone moves nothing. A line teamd refuses keeps its place, named on stderr as
 # "team-current: kept <id>: <why>"; it exits 0 then, and 1 only when a commit fails. The code
 # checkout's follow (bin/lib/code-follow.sh) runs it once, while a list holds an ask or owe line.
-# add refuses: a kind other than next or watch (queued work is a file in tasks/queued/,
-# with front matter, which team-queue index lists, and a queued line is refused saying so); a task
+# add refuses: a kind other than next or watch (queued work is a proposal, which team queue
+# propose makes, and a queued line is refused saying so); a task
 # that is not T<n> or -; text holding " | " or a newline; a line over 300 characters, counted up to
 # its where; an item already in the list (the same line up to its where); and a where that is none
 # of these: an http(s) URL (a Discord link is one), a Discord id (optionally "Discord <id>"),
@@ -300,7 +300,7 @@ item_problems() {
   local kind=$1 task=$2 text=$3 where=$4 short=$5 at=$7 i length
   local -n others=$6
   if [[ $kind == queued ]]; then
-    echo "queued work is a file in tasks/queued/ with front matter, which team-queue index lists, never a current item"
+    echo "queued work is a proposal, which team queue propose makes, never a current item"
   elif [[ $kind =~ ^(ask|owe)$ ]]; then
     echo "$not_listed: team-current reconcile --migrate-requests moves it"
   elif [[ ! $kind =~ ^(next|watch)$ ]]; then

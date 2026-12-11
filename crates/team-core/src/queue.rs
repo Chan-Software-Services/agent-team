@@ -353,6 +353,7 @@ pub struct Item {
     pub body: BodyHash,
     pub project: String,
     pub summary: String,
+    pub proposed: Ts,
     pub priority: Number,
     pub size: ProposalSize,
     pub after: Vec<After>,
@@ -427,7 +428,7 @@ pub fn open_tasks(replay: &Replay) -> Vec<TaskId> {
         .collect()
 }
 
-const OFF_TEAM: [Cause; 4] = [Cause::Ask, Cause::Daniel, Cause::DanielHold, Cause::Outside];
+pub const OFF_TEAM: [Cause; 4] = [Cause::Ask, Cause::Daniel, Cause::DanielHold, Cause::Outside];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenTask {
@@ -706,6 +707,7 @@ impl<'fold> Fold<'fold> {
             body: proposal.body.clone(),
             project: fields.project.clone(),
             summary: fields.summary.clone(),
+            proposed: fields.proposed.clone(),
             priority: fields.priority.clone(),
             size: fields.size,
             after,

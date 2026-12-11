@@ -1084,18 +1084,28 @@ agent_team_task() {
        worktree: "/w/\($task)"}' >>"${2:-$TEAM_HOME}/ledger.jsonl"
 }
 
-# A queued item of agent-team that T<n> opened, with T<n>'s opened in the ledger, and with
-# --merged its whole merge too, under <team home> (default TEAM_HOME):
-# opened_item <name> <task> [--merged] [<team home>]
-opened_item() {
-  local home=${4:-$TEAM_HOME}
-  mkdir -p "$home/tasks/queued"
-  printf -- '---\nsummary: the work of %s\nproject: agent-team\npriority: 2\nsize: S\nopened: %s\n---\n# %s\n' \
-    "$1" "$2" "${1%.md}" >"$home/tasks/queued/$1"
+# An approved proposal of agent-team that T<n>'s plan cites on a "From the queue:" line, with
+# T<n>'s opened in the ledger, logged by hand under <team home> (default TEAM_HOME), so a home whose
+# machine does not hold the lease gets one too; the test's teamd stops, so the next call reads it:
+# cited_proposal <id> <task> [<team home>]
+cited_proposal() {
+  local home=${3:-$TEAM_HOME} hash
   agent_team_task "$2" "$home"
-  [[ ${3:-} != --merged ]] ||
-    jq -cn --arg task "$2" '{ts: "2026-01-01T00:00:00Z", task: $task, event: "merged", url: "https://github.com/owner/proj/pull/1", phases_left: []}' \
-      >>"$home/ledger.jsonl"
+  hash=$(printf '# %s\n' "$1" | sha256sum | cut -d' ' -f1)
+  mkdir -p "$home/proposals" "$home/tasks/$2"
+  printf '# %s\n' "$1" >"$home/proposals/$hash.md"
+  jq -cn --arg id "$1" --arg hash "$hash" '"2026-01-01T00:00:00Z" as $ts
+    | {ts: $ts, task: "team", event: "proposal-proposed", proposal: $id, kind: "work", project: "agent-team",
+       summary: "the work of \($id)", priority: 2, size: "S", body: $hash},
+      {ts: $ts, task: "team", event: "proposal-approved", proposal: $id, by: "coordinator", body: $hash}' \
+    >>"$home/ledger.jsonl"
+  printf '# Plan\n\n## Why\n\nFrom the queue: `%s`: the work of %s\n' "$1" "$1" >>"$home/tasks/$2/plan.md"
+  teamd_test_stop
+}
+
+# The proposals linked under <team home> (default TEAM_HOME), "<task> <id>" a line each.
+linked() {
+  jq -r 'select(.event == "proposal-opened") | "\(.task) \(.proposal)"' "${1:-$TEAM_HOME}/ledger.jsonl"
 }
 
 # The next heartbeat round, five minutes after the last: teamd's last read of the session list,
@@ -1110,6 +1120,7 @@ next_round() {
 # the outage's notice lines moved home-pc's ledger, and the lease's anchor with it.
 laptop_pulls() {
   git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" reset -q --hard
+  git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" clean -qfd
   git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" pull -q
 }
 
@@ -1118,82 +1129,75 @@ queue_lines() {
   grep -E '^[^ ]+ queue: ' <<<"$1" | cut -d' ' -f3- || true
 }
 
-@test "an item opened as a task leaves the queue after that task's merge and one heartbeat run, with no hand edit" {
-  agent_team_task T5
-  mkdir -p "$TEAM_HOME/tasks/queued"
-  printf -- '---\nsummary: pin Node 24\nproject: agent-team\npriority: 2\nsize: S\n---\n# Pin Node\n' >"$TEAM_HOME/tasks/queued/node-pin.md"
-  git -C "${TEAM_HOME:?}" add -A
-  git -C "${TEAM_HOME:?}" commit -qm "chore: queue node-pin.md"
-  # team-open --queued takes the item for the task it opens.
-  run_bin -0 team-queue take T5 node-pin.md
+@test "a proposal an open task's plan cites is linked to that task by one heartbeat run, with no hand edit" {
+  cited_proposal node-pin T5
+  run_bin -0 team-timers run
+  assert_equal "$(queue_lines "$output")" "linked node-pin to T5: its plan cites it"
+  assert_equal "$(linked)" "T5 node-pin"
   run_bin -0 team-timers run
   assert_equal "$(queue_lines "$output")" ""
-  jq -cn '{ts: "2026-01-01T00:00:00Z", task: "T5", event: "merged", url: "https://github.com/owner/proj/pull/1"}' >>"$TEAM_HOME/ledger.jsonl"
-  run_bin -0 team-timers run
-  assert_equal "$(queue_lines "$output")" "moved node-pin.md to tasks/T5/queued/: T5 merged
-wrote tasks/queued/index.md: 0 files"
-  [[ ! -e $TEAM_HOME/tasks/queued/node-pin.md && -f $TEAM_HOME/tasks/T5/queued/node-pin.md ]]
-  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: queued tidy"
-  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(git -C "${origin:?}" rev-parse dev)"
-  run_bin -0 team-queue index --check
-  run_bin -0 team-timers run
-  assert_equal "$(queue_lines "$output")" ""
+  assert_equal "$(linked)" "T5 node-pin"
 }
 
 @test "the queue step tidies after the ledger step and before the coordinator step, logging each line as queue: <line>" {
-  opened_item node-pin.md T5 --merged
+  cited_proposal node-pin T5
   # ledger: a line no reader can parse; coordinator: no session named coordinator is live.
   echo 'not json' >>"$TEAM_HOME/ledger.jsonl"
   stub_reply claude '[]'
   run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint ledger queue coordinator alert"
-  assert_equal "$(queue_lines "$output")" "moved node-pin.md to tasks/T5/queued/: T5 merged
-wrote tasks/queued/index.md: 0 files"
+  assert_equal "$(queue_lines "$output")" "linked node-pin to T5: its plan cites it"
 }
 
 @test "the queue step never runs off the lease, offline or on a fenced machine, and runs after the back step" {
   make_machine laptop
-  opened_item laptop.md T5 --merged "$BATS_TEST_TMPDIR/machines/laptop/team"
+  cited_proposal laptop T5 "$BATS_TEST_TMPDIR/machines/laptop/team"
   on_machine laptop run_bin -0 team-timers run
   assert_equal "$(queue_lines "$output")" ""
-  [[ -e $BATS_TEST_TMPDIR/machines/laptop/team/tasks/queued/laptop.md ]]
+  assert_equal "$(linked "$BATS_TEST_TMPDIR/machines/laptop/team")" ""
 
-  opened_item node-pin.md T5 --merged
+  cited_proposal node-pin T5
   stub_sleep </dev/null
   discord_answers
   cut_origin
   run_bin -75 team-timers run
   run_bin -75 team-timers run
   assert_equal "$(queue_lines "$output")" ""
-  [[ -e $TEAM_HOME/tasks/queued/node-pin.md ]]
+  assert_equal "$(linked)" ""
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
   run_bin -0 team-timers run
   assert_equal "$(steps "$output")" "back checkpoint queue"
-  [[ ! -e $TEAM_HOME/tasks/queued/node-pin.md ]]
+  assert_equal "$(linked)" "T5 node-pin"
 
   laptop_pulls
   steal_lease laptop home-pc
-  opened_item fenced.md T6 --merged
+  cited_proposal fenced T6
   run_bin -0 team-timers run
   assert_contains "$output" "fenced home-pc"
   run_bin -0 team-timers run
   assert_contains "$output" "home-pc is fenced since "
   assert_equal "$(queue_lines "$output")" ""
-  [[ -e $TEAM_HOME/tasks/queued/fenced.md ]]
+  assert_equal "$(linked)" "T5 node-pin"
 }
 
 @test "a queue step that fails is logged with its reason and fails no other step and not the run" {
-  opened_item node-pin.md T5 --merged
-  mkdir -p "$TEAM_HOME/tasks/T5/queued"
-  echo "an earlier copy" >"$TEAM_HOME/tasks/T5/queued/node-pin.md"
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/bin/sh\nif [ "$1 $2" = "queue tidy" ]; then echo "teamd does not answer" >&2; exit 1; fi\nexec %q "$@"\n' \
+    "$REPO_ROOT/bin/team" >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  # While the ledger holds no proposal there is nothing to tidy, so the step asks teamd nothing.
+  run_bin -0 team-timers run
+  assert_equal "$(steps "$output")" "lease checkpoint"
+  cited_proposal node-pin T5
   run_bin -0 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint queue"
-  assert_equal "$(queue_lines "$output")" "wrote tasks/queued/index.md: 1 file
-failed: left node-pin.md queued: tasks/T5/queued/node-pin.md is there already"
-  assert_contains "$(problems)" "queue: failed: left node-pin.md queued: tasks/T5/queued/node-pin.md is there already"
-  assert_equal "$(jq -r '.steps.queue.reason' "$HOME/.local/state/agent-team/health.json")" \
-    "left node-pin.md queued: tasks/T5/queued/node-pin.md is there already"
+  assert_equal "$(queue_lines "$output")" "failed: teamd does not answer"
+  assert_contains "$(problems)" "queue: failed: teamd does not answer"
+  assert_equal "$(jq -r '.steps.queue.reason' "$HOME/.local/state/agent-team/health.json")" "teamd does not answer"
 }
 
 @test "TEAM_TIMERS_QUEUE_SECONDS replaces the queue step's 60 s, after which it is stopped with what it started, failing its step alone" {
@@ -1201,20 +1205,24 @@ failed: left node-pin.md queued: tasks/T5/queued/node-pin.md is there already"
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
-  rm "$CODE_CHECKOUT/bin/team-queue"
-  cat >"$CODE_CHECKOUT/bin/team-queue" <<SH
+  rm "$CODE_CHECKOUT/bin/team"
+  # team queue tidy hangs, deaf to SIGTERM, with a child of its own; every other team call runs
+  # as this checkout's does.
+  cat >"$CODE_CHECKOUT/bin/team" <<SH
 #!/usr/bin/env bash
+[[ "\$1 \$2" == "queue tidy" ]] || exec '$REPO_ROOT/bin/team' "\$@"
 trap '' TERM
 echo "given: \$*"
 command -p sleep 3000 &
 echo "\$!" >>'$hung'
 wait
 SH
-  chmod +x "$CODE_CHECKOUT/bin/team-queue"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  cited_proposal node-pin T5
   # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is the
   # sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_QUEUE_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  assert_equal "$(queue_lines "$output")" "given: tidy
+  assert_equal "$(queue_lines "$output")" "given: queue tidy
 failed: timed out after 1 s"
   assert_contains "$(problems)" "queue: failed: timed out after 1 s"
   assert_equal "$(still_running "$hung")" ""
@@ -2790,8 +2798,8 @@ current_lines() {
   git -C "${TEAM_HOME:?}" add -A
   git -C "${TEAM_HOME:?}" commit -qm "test: the lists"
   # ledger: a line no reader can parse, so the steps around it log.
+  cited_proposal node-pin T6
   echo 'not json' >>"$TEAM_HOME/ledger.jsonl"
-  opened_item node-pin.md T6 --merged
   run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint ledger current queue alert"

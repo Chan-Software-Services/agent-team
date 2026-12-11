@@ -243,6 +243,9 @@ fn serve_teamd(
                     Job::Findings(_, reply) => {
                         let _ignored = reply.send(Err(unserved("a findings change")));
                     }
+                    Job::QueueChange(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a change of the queue")));
+                    }
                 }
             }
         });

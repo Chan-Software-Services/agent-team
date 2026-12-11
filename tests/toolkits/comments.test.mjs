@@ -153,7 +153,7 @@ describe("the delete-comment skill", () => {
     holds(action, ["Delete it", "`.scratch/task/queue-items/<slug>.md`", "one per excuse", "one per file", "never a GitHub issue"], "the action");
     const item = action.match(/^```markdown\n([\s\S]*?)\n```$/m)?.[1];
     assert.ok(item, "the action shows no queue item");
-    // The keys team-queue requires, each once, then the title line.
+    // The keys a queue item requires, each once, then the title line.
     assert.deepEqual(frontmatterOf(`${item}\n`).split("\n").map((line) => line.split(":")[0]), ["summary", "project", "priority", "size"]);
     assert.match(item, /^---\n[\s\S]*?\n---\n# /);
   });

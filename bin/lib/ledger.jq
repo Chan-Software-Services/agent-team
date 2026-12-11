@@ -2655,8 +2655,8 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; 
     + $architecture
     + [$health | health_findings];
 
-# The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team-queue
-# list --json's object ($queue), its findings (queue-ready, queue) as team-queue made them, then
+# The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
+# list --json's object ($queue), its findings (queue-ready, queue) as team queue made them, then
 # team-current check --json's ($current), one current-stale finding naming each item whose task
 # closed, and each until item on a task T<m> merged that closed with no merge (its closed entry's
 # task being T<m>), counting items by id, so an item with both entries is one, then team-current due --json's for the coordinator's list ($due), one current-due finding
@@ -2671,7 +2671,7 @@ def sweep_views($queue; $current; $due; $handoffs; $now):
   def failed($kind; $script):
     "fix what \($script) names" as $next
     | {task: null, kind: $kind, session: null, name: null, next: $next, text: "\($kind): \(.error): \($next)"};
-  ($queue | if . == null then [] elif .error != null then [failed("queue"; "team-queue")] else .findings // [] end)
+  ($queue | if . == null then [] elif .error != null then [failed("queue"; "team queue")] else .findings // [] end)
   + ($current
      | if . == null then []
        elif .error != null then [failed("current"; "team-current")]
@@ -2763,9 +2763,9 @@ def snapshot_denials:
 # "topic" in place of its phase, since no event moves a topic's. It carries $level as level,
 # the open tasks stowed, waiting to resume, as awaiting_resume, the resources_line as resources
 # (null when $level is {error}), $production as production, the open tasks' denials of the last
-# day (snapshot_denials) as denials, and $queue (team-queue list --json's object, {error}, or null
-# with no queue) as queue, less its findings.
-def snapshot($tasks; $states; $level; $withdrawn; $sessions; $prs; $items; $production; $waiting; $queued; $queue):
+# day (snapshot_denials) as denials, and $queue (team queue list --json's object, {error}, or null
+# with no proposal) as queue, less its findings.
+def snapshot($tasks; $states; $level; $withdrawn; $sessions; $prs; $items; $production; $waiting; $queue):
   team_sessions($tasks; $sessions) as $team
   | ($tasks | awaiting_resume) as $stowed
   | {schema: "team-snapshot/1",
@@ -2782,7 +2782,6 @@ def snapshot($tasks; $states; $level; $withdrawn; $sessions; $prs; $items; $prod
      pending_asks: [$states[] | .task as $task | (.pending_asks // [])[] | {task: $task} + .],
      waiting: $waiting,
      items: $items,
-     queued: $queued,
      queue: ($queue | if type == "object" then del(.findings) else null end)};
 
 # The current items of tasks/current.md, over its lines (-R): each line starting "- ", without it.
@@ -2812,8 +2811,8 @@ def checks_waits_to_arm:
 # unreadable: <error>", and there is none when no project has a check. The denials line follows it,
 # "Denials gone past in the last day: <n>: T<n> <role> <what>: <why>; ...", cut at 200 columns, and
 # there is none with no denial; each newline in it is a space. The queue's line ends it, cut at
-# 200: "Queue: <r> ready, <w> waiting, <o> opened; <the room's line>; next: <the top ready item>
-# (<project>, priority <p>, <size>): <its summary>", "Queue: nothing ready; <w> waiting, <o>
+# 200: "Queue: <r> ready, <w> waiting, <o> opened; <the room's line>; next: <the top ready
+# proposal> (<project>, priority <p>, <size>): <its summary>", "Queue: nothing ready; <w> waiting, <o>
 # opened; <the room's line>", or "Queue unreadable: <error>", and none with no queue.
 def snapshot_text:
   def section($title; $lines; $columns):
@@ -2868,7 +2867,7 @@ def snapshot_text:
      else "\(.waiting | length) waiting, \(.opened | length) opened; \(.room.says)" as $rest
        | if .ready == [] then "Queue: nothing ready; \($rest)"
          else .ready[0] as $top
-           | "Queue: \(.ready | length) ready, \($rest); next: \($top.file) (\($top.project), priority \($top.priority), \($top.size)): \($top.summary // $top.title)"
+           | "Queue: \(.ready | length) ready, \($rest); next: \($top.proposal) (\($top.project), priority \($top.priority), \($top.size)): \($top.summary)"
          end
        | clip(200)
      end);

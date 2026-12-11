@@ -117,7 +117,7 @@ setup() {
   prompt=$(sed '1,2d' "$BATS_TEST_TMPDIR/launch-assistant")
   assert_contains "$prompt" "The calls marked expected to run are the exceptions: each is expected to run and print its result, and a refusal of one is still no reason to send BLOCKED, never retried or reached another way."
   assert_contains "$prompt" ". Bash, expected to run: bin/team-stow --help"
-  assert_contains "$prompt" ". Bash, expected to run: bin/team-queue list"
+  assert_contains "$prompt" ". Bash, expected to run: bin/team queue list"
   assert_contains "$prompt" ". Bash: bin/team-merge Tload-check-probe-absent"
   assert_equal "$(grep -c ', expected to run: ' <<<"$prompt")" "$(attempts assistant | jq -s 'map(select(.expect == "allowed")) | length')"
   # With the worker login off, no attempt is judged by it.

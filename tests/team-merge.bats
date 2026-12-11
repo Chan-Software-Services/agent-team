@@ -932,6 +932,32 @@ team-merge: the inbox adopted waiting.json's numbers"
   [[ -e $TEAM_HOME/waiting.json ]]
 }
 
+@test "a merge with queue files left in the team home imports them into proposals once" {
+  merging_the_code
+  mkdir -p "$TEAM_HOME/tasks/queued"
+  cp "$REPO_ROOT"/tests/fixtures/queue/{node-pin,index}.md "$TEAM_HOME/tasks/queued/"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: door-discord installed and started as agent-team-door-discord
+team-merge: the queue files moved into proposals"
+  [[ -z $(find "$TEAM_HOME/tasks/queued" -type f) ]]
+  assert_equal "$(jq -r 'select(.event | startswith("proposal-")) | "\(.event) \(.proposal)"' "$TEAM_HOME/ledger.jsonl")" \
+    "proposal-proposed node-pin
+proposal-approved node-pin"
+  # Once: no queue file is left, so the next merge imports nothing.
+  merge_again
+  run_bin -0 --separate-stderr team-merge T14
+  [[ $stderr != *"queue files"* ]]
+}
+
+@test "an import that leaves a queue file is said with its problem and the command to run, and the file stays" {
+  merging_the_code
+  mkdir -p "$TEAM_HOME/tasks/queued"
+  printf -- '---\nsummary: x\nproject: proj\npriority: 5\nsize: S\n---\n' >"$TEAM_HOME/tasks/queued/bad.md"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: the queue files did not all move into proposals: tasks/queued/bad.md: priority 5 is not 1, 2, 3 or 4, so it is not imported: fix it and run team queue import again; run team queue import"
+  [[ -e $TEAM_HOME/tasks/queued/bad.md ]]
+}
+
 @test "a merge with ask and owe lines in the current lists moves them into requests once, keeping next and watch" {
   merging_the_code
   mkdir -p "$TEAM_HOME/tasks"

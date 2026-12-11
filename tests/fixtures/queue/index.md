@@ -4,4 +4,4 @@ Written by `team-queue index` from each file's front matter and the ledger; edit
 
 ## Ready, ranked
 
-1. lint-cleanup.md (drill, priority 2, M): the drill project's lint cleanup, approved by Daniel
+1. node-pin.md (proj, priority 2, S): pin Node 24 in CI

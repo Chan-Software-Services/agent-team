@@ -3766,6 +3766,10 @@
         "summary": {
           "type": "string"
         },
+        "proposed": {
+          "type": "string",
+          "default": ""
+        },
         "priority": {
           "type": "number"
         },

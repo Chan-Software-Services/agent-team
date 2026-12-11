@@ -410,6 +410,31 @@ fn the_fold_keeps_each_proposal_in_the_order_proposed_and_passes_over_every_othe
 }
 
 #[test]
+fn an_amend_that_names_a_kind_changes_the_kind_and_one_that_names_none_keeps_it()
+-> Result<(), String> {
+    let events = [
+        proposed("turned", "fact")?,
+        event(
+            "team",
+            "proposal-amended",
+            &json!({"proposal": "turned", "kind": "rule"}),
+        )?,
+        proposed("kept", "redesign")?,
+        line("kept", ProposalInput::Amend)?,
+    ];
+    let proposals = Proposals::fold(&events);
+    assert_eq!(
+        proposals
+            .proposals()
+            .iter()
+            .map(|proposal| format!("{} {}", proposal.id, proposal.kind.as_str()))
+            .collect::<Vec<_>>(),
+        ["turned rule", "kept redesign"]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_proposals_next_state_is_told_before_its_line_is_written() -> Result<(), String> {
     let slug = id("a-slug")?;
     let proposals = Proposals::fold(&[proposed("a-slug", "work")?]);

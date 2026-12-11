@@ -44,8 +44,13 @@
 #                       waiting.json's numbers", or "the inbox did not adopt waiting.json's numbers:
 #                       <reason>; run team inbox --adopt". A list that did not all move keeps the
 #                       waiting.json beside it, its numbers with it, its line ending ", then team
-#                       inbox --adopt". teamd refuses both on a machine that does not hold the
-#                       lease or cannot read who does. Then, while the old heartbeat is still
+#                       inbox --adopt". Then, while the team home's tasks/queued/ holds a .md file,
+#                       it runs team queue import, which logs each queue file as a proposal and
+#                       removes it, so it runs once, saying "the queue files moved into
+#                       proposals", or "the queue files did not all move into proposals: <the
+#                       last line it said>; run team queue import". teamd refuses all three on a
+#                       machine that does not hold the lease or cannot read who does. Then, while
+#                       the old heartbeat is still
 #                       installed (the agent-team-heartbeat timer unit on Linux, the
 #                       agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat
 #                       into teamd once with team-timers enable, which writes heartbeat-enabled and
@@ -106,8 +111,8 @@ _code_move() {
 
 # teamd service ensure, then the current lists' once-only move of their asks and owes into
 # requests, the inbox's once-only adopt of a left waiting.json, which can number an ask only once it
-# is a request, and the heartbeat's once-only move from the systemd timer or the launchd job into
-# teamd, its files in <dir>: _ensure_teamd <dir>
+# is a request, the queue files' once-only import into proposals, and the heartbeat's once-only
+# move from the systemd timer or the launchd job into teamd, its files in <dir>: _ensure_teamd <dir>
 _ensure_teamd() {
   local dir=$1 say=${0##*/} fenced said old teamd failed='' lists_left='' then=''
   case $(uname -s) in
@@ -146,6 +151,15 @@ _ensure_teamd() {
     else
       said=$(grep . "$dir/adopt-error" | tail -n 1) || said='team inbox --adopt failed'
       echo "$say: the inbox did not adopt waiting.json's numbers: ${said#team: }; run team inbox --adopt" >&2
+    fi
+  fi
+  if compgen -G "$TEAM_HOME/tasks/queued/*.md" >/dev/null; then
+    # Its problems follow its lines on stdout, so the last line said is the reason.
+    if TEAM_HOME=$TEAM_HOME "$CODE_FOLLOW_CHECKOUT/bin/team" queue import >"$dir/import" 2>&1 </dev/null; then
+      echo "$say: the queue files moved into proposals" >&2
+    else
+      said=$(grep . "$dir/import" | tail -n 1) || said='team queue import failed'
+      echo "$say: the queue files did not all move into proposals: ${said#team queue: }; run team queue import" >&2
     fi
   fi
   [[ -e $old ]] || return 0

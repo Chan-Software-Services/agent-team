@@ -2086,7 +2086,7 @@ odd_names_branch() {
   assert_contains "$(<"$brief")" "   Its proposals' Judge by lines, where it has them, are the measures the report's first part counts."
   assert_contains "$(<"$brief")" "Read \`$REPO_ROOT/sops/platform-gotchas.md\` before your first command."
   # What Daniel approved and the team has not built yet is read, so it is not proposed again.
-  assert_contains "$(<"$brief")" '`~/agent-team-records/tasks/queued/`'
+  assert_contains "$(<"$brief")" '`~/agent-team-records/tasks/queue.md`'
   assert_contains "$(<"$brief")" 'Never propose again what Daniel rejected at an earlier retro, or what is already approved and queued, unless there is new evidence, which you name.'
   assert_contains "$(<"$brief")" 'Report `done` with `report` `.work/task/report.md`.'
 }

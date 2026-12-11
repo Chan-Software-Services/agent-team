@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use team_model::error::{Error, Reason};
-use team_model::event::{FindingFate, FindingNote, ProposalKind, ProposalSize};
+use team_model::event::{FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState};
 
@@ -849,6 +849,21 @@ fn value<'front>(front: &'front Front, key: &str) -> Option<&'front str> {
 
 fn triage_waiting(kind: ProposalKind, waits: Option<&str>) -> bool {
     kind == ProposalKind::ReviewNotes && waits.is_some_and(|waits| waits.contains("triage"))
+}
+
+#[must_use]
+pub fn imported(replay: &Replay, file: &str, text: &str) -> bool {
+    let Some(known) = ProposalId::new(unfiled(file))
+        .ok()
+        .and_then(|proposal| replay.queue.proposals().get(&proposal))
+    else {
+        return false;
+    };
+    known
+        .approval
+        .as_ref()
+        .is_some_and(|approval| approval.by == ProposalApprovedBy::Import)
+        || front(text).is_ok_and(|front| BodyHash::of(front.body.as_bytes()) == known.body)
 }
 
 pub fn import(replay: &Replay, file: &str, text: &str, at: &Ts) -> Result<Imported, String> {

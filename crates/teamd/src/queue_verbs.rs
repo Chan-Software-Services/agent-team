@@ -457,20 +457,24 @@ fn import_all(platform: &dyn Platform, writer: &mut Writer, at: &Ts) -> Result<C
     let mut removed = Vec::new();
     for file in &files {
         let key = format!("{IMPORT_KEY}{file}");
-        if writer.replay().keys.contains_key(&key) {
+        let path = directory.join(file);
+        let Some(text) = platform.read(&path)? else {
+            continue;
+        };
+        let text = String::from_utf8(text).map_err(|_| "it is not UTF-8 text".to_owned());
+        let replay = writer.replay();
+        if replay.keys.contains_key(&key)
+            || text
+                .as_deref()
+                .is_ok_and(|text| proposing::imported(replay, file, text))
+        {
             changed
                 .lines
                 .push(format!("{QUEUED}/{file} was imported already"));
             removed.push(file.clone());
             continue;
         }
-        let path = directory.join(file);
-        let Some(text) = platform.read(&path)? else {
-            continue;
-        };
-        let imported = String::from_utf8(text)
-            .map_err(|_| "it is not UTF-8 text".to_owned())
-            .and_then(|text| proposing::import(writer.replay(), file, &text, at));
+        let imported = text.and_then(|text| proposing::import(writer.replay(), file, &text, at));
         match imported {
             Ok(imported) => {
                 let batch = batch(&imported.events, Some(key));

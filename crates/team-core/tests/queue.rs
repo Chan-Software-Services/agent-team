@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use team_core::bodies::{Changed, Store};
-use team_core::queue::{self, Item, Outside, View, cited, listed, open_tasks};
+use team_core::queue::{self, Item, OFF_TEAM, Outside, View, cited, listed, open_tasks};
 use team_core::replay::{Machine, Replay};
 use team_model::ids::{BodyHash, ProposalId, TaskId};
 use team_model::proposal::Readiness;
@@ -865,4 +865,24 @@ fn the_open_tasks_are_those_whose_plans_may_cite() {
     ledger.closed("T5", START);
     ledger.propose("a-one", &json!({}));
     assert_eq!(open_tasks(&ledger.replay), [task("T2")]);
+}
+
+#[test]
+fn the_causes_that_free_the_room_are_each_wait_on_daniel_in_the_lifecycle_table_and_outside() {
+    let table: Value =
+        serde_json::from_str(&team_model::lifecycle::lifecycle_json()).expect("the table's JSON");
+    let mut waits: Vec<String> = table["causes"]
+        .as_object()
+        .expect("the causes")
+        .iter()
+        .filter(|(cause, row)| row["class"] == "wait:daniel" || *cause == "outside")
+        .map(|(cause, _)| cause.clone())
+        .collect();
+    waits.sort();
+    let mut freeing: Vec<String> = OFF_TEAM
+        .iter()
+        .map(|cause| cause.name().to_owned())
+        .collect();
+    freeing.sort();
+    assert_eq!(freeing, waits);
 }

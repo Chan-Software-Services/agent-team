@@ -241,6 +241,7 @@ fn shown(item: &Item, rank: Option<usize>, now: SystemTime) -> QueueItem {
         body: item.body.to_string(),
         project: item.project.clone(),
         summary: item.summary.clone(),
+        proposed: item.proposed.as_str().to_owned(),
         priority: item.priority.clone(),
         size: item.size.as_str().to_owned(),
         after: item

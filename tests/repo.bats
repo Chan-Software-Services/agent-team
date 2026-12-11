@@ -4782,7 +4782,6 @@ unpinned_seams() {
   local seams
   seams=$(clock_seams "$REPO_ROOT/bin")
   [[ $seams == *TEAM_CURRENT_NOW* && $seams == *TEAM_SWEEP_NOW* && $seams == *TEAM_COMPACT_HOLD_NOW* ]]
-  [[ $seams == *TEAM_QUEUE_TODAY* ]]
   assert_equal "$(unpinned_seams "$REPO_ROOT/bin")" ""
   # A new seam that sandbox does not export, and one it no longer exports, are each named.
   mkdir -p "$BATS_TEST_TMPDIR/bin"
