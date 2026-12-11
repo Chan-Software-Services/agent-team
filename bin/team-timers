@@ -139,8 +139,11 @@
 #                     too and closes the notice, neither posting anything.
 #                     A renew that exits 75 keeps the flag and ends the run, unless it was refused
 #                     for the session list alone while this machine still holds the lease, as the
-#                     lease step says: then the flag goes and #coordinator is told, as after a
-#                     renewal, and the lease step and the run fail.
+#                     lease step says: then #coordinator is told, as after a renewal, the flag
+#                     goes once teamd has judged the notice's end, and the lease step and the run
+#                     fail. teamd refuses that judging too, but to the heartbeat it started itself,
+#                     so a run by hand keeps the flag and exits 75, and the heartbeat's next run
+#                     ends the hold.
 #              lease  team lease status; on the holder, team lease renew once the last renewal is
 #                     15 minutes old (less a minute for the timer's slack), or is stamped more
 #                     than a minute ahead of this clock; on a machine that lost the lease, the
@@ -1069,7 +1072,9 @@ login_accepted() {
 # notice is closed with no post by the next holder's first judging of it; a renew that fails
 # otherwise clears the flag too, and closes the notice with no post. A renew refused for an
 # unreadable session list fails the lease step and the run, which goes on as after a renewal while
-# this machine holds the lease (unlisted_holder); one that exits 75 otherwise keeps the flag.
+# this machine holds the lease (unlisted_holder), but for the flag, which it keeps, exiting 75, when
+# teamd does not judge the notice's end (a run by hand, which teamd cannot place without that list);
+# a renew that exits 75 otherwise keeps the flag.
 back_step() {
   local since back rc=0 out why said standing
   since=$(jq -r '.since // empty' "$offline" 2>/dev/null) || since=''
@@ -1102,9 +1107,9 @@ back_step() {
       exit 1
       ;;
   esac
-  rm -f "$offline"
   back=$(date -u +%FT%TZ)
   if ((rc == 0)); then
+    rm -f "$offline"
     step_ok lease
     run_fact "$(jq -cn --arg at "$back" '{lease_renewed: $at}')"
   fi
@@ -1117,6 +1122,10 @@ back_step() {
   fi
   if ! notice_judge back offline "$(jq -cn --arg text "GitHub back at $(clock "$back") (unreachable from $(clock "$since")); $(held_tasks)" \
     '{problems: [], ends: {offline: $text}}')"; then
+    if ((rc)); then
+      problem back "team notice judge did not end the offline notice ($(first_error)); the team is still holding"
+      exit 75
+    fi
     said="#coordinator is not told: team notice judge did not end the offline notice ($(first_error))"
   elif notice_acted offline end ok; then
     said="#coordinator is told"
@@ -1125,6 +1134,7 @@ back_step() {
   else
     said="#coordinator is not told: no offline notice stood to end"
   fi
+  rm -f "$offline"
   if [[ $said == "#coordinator is told" ]]; then
     log back "$out; GitHub back at $back (unreachable from $since); $said"
   else

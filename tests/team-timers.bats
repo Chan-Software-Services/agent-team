@@ -2149,11 +2149,21 @@ SH
   checkpoint_due
   unreadable_session_list </dev/null
   tip=$(lease_tip)
+  # A run by hand, whose team notice judge teamd refuses for the same list: the hold stays, for the
+  # next run teamd can tell to end.
+  run_bin -75 team-timers run
+  assert_equal "$(jq -r .since "$HOME/.local/state/agent-team/offline")" "$since"
+  assert_equal "$(posts | wc -l)" 1
+  assert_contains "$(sed -n 1p <<<"$output")" " back: GitHub answers; $why"
+  assert_equal "$(sed -n 2p <<<"$output" | cut -d' ' -f2-)" "back: team notice judge did not end the offline notice (${why#not renewed: }); the team is still holding"
+  assert_equal "$(wc -l <<<"$output")" 2
+
   # The heartbeat teamd itself starts, the one caller it can tell with no session list.
   touch "$HOME/.local/state/agent-team/heartbeat-enabled"
   logged=$(wc -l <"$log")
   teamd_heartbeat
   output=$(tail -n "+$((logged + 1))" "$log")
+  assert_contains "$(cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* | grep 'heartbeat: the run started at ' | tail -n 1)" " with exit 1"
   assert_equal "$(lease_tip)" "$tip"
   [[ ! -e $HOME/.local/state/agent-team/offline ]]
   assert_equal "$(notice_of offline)" null
