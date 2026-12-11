@@ -12,8 +12,9 @@
 //   pdf             the whole address of the PDF its citation_pdf_url names, or null
 //   citation        the page's citation_* tags, each name with the list of its values
 //   subscribers     whether the page's data says its text is for subscribers (isAccessibleForFree)
-//   password        whether the page asks for a password; the form that does is no text of the page,
-//                   and with only a few words beside it the text is empty
+//   password        whether the page asks for a password; the form that does is no text of the page
+//                   unless it holds a text of its own, and with only a few words beside it the text
+//                   is empty
 //
 // The page is read with linkedom, which runs none of its scripts and loads nothing it names.
 import { buffer } from "node:stream/consumers";
@@ -23,7 +24,8 @@ import { parseHTML } from "linkedom";
 
 const PASSWORD = 'input[type="password" i]';
 // What makes a page asking for a password more than a login page: this many letters and digits in
-// one paragraph, or in all.
+// one paragraph, or in all. What makes its form more than a login: that many in all, since a
+// login's line on terms or cookies can be a long paragraph.
 const A_PARAGRAPH = 110;
 const A_TEXT = 500;
 
@@ -34,7 +36,10 @@ const base = baseOf(document, address);
 // Readability takes the document apart, so what the page says of itself is read before.
 const said = saidOf(document);
 const password = document.querySelector(PASSWORD) !== null;
-for (const field of document.querySelectorAll(PASSWORD)) (field.closest("form") ?? field).remove();
+for (const field of document.querySelectorAll(PASSWORD)) {
+  const form = field.closest("form");
+  (form && sum(lettersOf(markdown(form))) < A_TEXT ? form : field).remove();
+}
 const whole = markdown(document.body);
 const article = new readability.Readability(document, { serializer: (element) => element }).parse();
 const text = (article && markdown(article.content)) || whole;
@@ -164,12 +169,21 @@ function partsOf(byline) {
   return { author: author?.replace(/^by\s+/i, "") || null, published };
 }
 
-// The words of a link do not count: a login page's links can be many.
 function holdsMoreThanALogin(text) {
-  const counts = text
+  const counts = lettersOf(text);
+  return counts.some((count) => count >= A_PARAGRAPH) || sum(counts) >= A_TEXT;
+}
+
+// How many letters and digits each paragraph has. The words of a link do not count: a login page's
+// links can be many.
+function lettersOf(text) {
+  return text
     .split("\n\n")
     .map((block) => block.replace(/!?\[[^\]]*\]\([^)]*\)/g, "").replace(/[^\p{L}\p{N}]/gu, "").length);
-  return counts.some((count) => count >= A_PARAGRAPH) || counts.reduce((sum, count) => sum + count) >= A_TEXT;
+}
+
+function sum(counts) {
+  return counts.reduce((sum, count) => sum + count, 0);
 }
 
 function markdown(root) {

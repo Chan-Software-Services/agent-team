@@ -183,6 +183,27 @@ describe("a page that asks for a password", () => {
     assert.doesNotMatch(text, /Log in/);
   });
 
+  test("keeps the text of an article that shares its form with the password field", () => {
+    const inOneForm = (page) =>
+      page.replace("<body>", `<body>${form.replace("</form>", "")}`).replace("</body>", "</form></body>");
+    const verses = Array.from({ length: 30 }, (_, at) => `<p>Verse ${at}: the tide came in.</p>`).join("");
+    for (const [page, words] of [
+      [article("<p>The wall held.</p>"), /The harbour wall was rebuilt.*The wall held\./s],
+      [html(`<main><h1>Tides</h1>${verses}</main>`), /Verse 0: .*Verse 29: /s],
+    ]) {
+      const { text, password } = extracted(inOneForm(page));
+      assert.equal(password, true);
+      assert.match(text, words);
+    }
+  });
+
+  test("has no text when the form is a login alone, whatever its line on terms or cookies", () => {
+    const terms = `<p>By going on you agree to our terms of use and our notice on privacy, and to the cookies we keep
+      on your machine to remember who you are and what you chose, as <a href="/c">our page on cookies</a> tells.</p>`;
+    const { text, password } = extracted(html(form.replace("</form>", `${terms}</form>`)));
+    assert.deepEqual({ text, password }, { text: "", password: true });
+  });
+
   test("keeps a text of short paragraphs alone, but no heap of short links", () => {
     const verses = Array.from({ length: 30 }, (_, at) => `<p>Verse ${at}: the tide came in.</p>`).join("");
     const poem = extracted(html(`<header>${form}</header><main><article><h1>Tides</h1>${verses}</article></main>`));
