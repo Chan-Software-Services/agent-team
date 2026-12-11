@@ -338,11 +338,11 @@ A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ens
 `teamd service start`, `restart` and `ensure` succeed only once the process the service runs answers `hello` on its team home's socket, the pid in the answer being the service's, so a command run right after one reaches it (T802).
 The wait is in `crates/teamd/src/service.rs` and the same on both systems, since systemd's `Type=notify` start returns once `teamd` is ready and launchd's once it has the job; a `teamd` that answers already costs one look.
 It ends after `SERVE_LIMIT`, 90 seconds, what systemd gives a unit to start by default, and at once when that process ends or its service runs another in its place; a service that shows no process gets 5 seconds.
-Each look at the socket has what is left of that limit, 1 second at the least, so a socket that takes a call and never answers ends the wait at most about a second late.
-A start or restart of `teamd` whose command is cut at its own limit, 10 seconds, goes on to the wait only where the adapter's `service_command_goes_on` says the service manager goes on alone, as systemd does, whose status shows a starting unit's process; on macOS it fails in the cut `launchctl` call's words.
+Each look at the socket has what is left of that limit, 1 second at the least and 30 at the most, so a socket that takes a call and never answers ends the wait at most about a second late.
+A start or restart of `teamd` whose command is cut at its own limit, 10 seconds, goes on to the wait only where the adapter's `service_command_goes_on` says the service manager goes on alone, as systemd does, whose status shows a starting unit's process; on macOS it fails with the cut `launchctl` call's timeout error, once a reload's tries at `bootstrap` are used up.
 After a cut restart only another process than the one that ran before counts as started: while the old one is gone and no new one shows, the wait goes on to its limit.
-When 5 seconds change nothing after the cut, the manager never took the start or restart, and it fails in the cut command's words.
-A wait that fails exits 75 and names the log's directory, and what the last look at the socket found: the pid of a `teamd` the service does not run, or why it gave no answer when that is more than nothing listening; a start the service manager itself calls failed exits 75 at once with that command's words.
+When 5 seconds change nothing after the cut, the manager never took the start or restart, and it fails with the cut command's timeout error alone.
+Any other wait that fails exits 75 and names the log's directory, and what the last look at the socket found: the pid of a `teamd` the service does not run, or why it gave no answer when that is more than nothing listening; a start the service manager itself calls failed exits 75 at once with that command's words.
 The ensure waits for `teamd` before it turns to the door, and does not wait for the door.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
