@@ -110,7 +110,8 @@ Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a led
 Given with `--steal`, it takes a lost holder's lease as well, on the holder's name and then the ledger's line count, both typed (T767 Q13).
 While a holding machine's ledger does not extend the anchor, its `teamd` refuses every append and `team status` shows the anchor.
 No append is written before this machine's lease record is read under the ledger's lock, and an append is refused with the reason unless that record says this machine holds the lease.
-The one exception is a home where no lease has been read yet, with no lease record and no lease in the probe, so a new clone of a team that has one appends until its watch's first read of origin.
+The one exception is a home where no lease is known yet, with no lease record and either no probe or one that has seen no lease commit on origin, so a new clone of a team that has one appends until its watch's first read of origin.
+A release or a fence does not take the ledger's lock, so one that lands while an append is being made, or whose file on this machine is not written yet, does not stop that append.
 `teamd` checks the anchor again whenever the ledger changed outside it, so a rewrite or a cut below the anchor while it runs refuses the next append.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
 

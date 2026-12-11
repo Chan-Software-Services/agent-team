@@ -21,9 +21,9 @@
  * while the machine is fenced or its own record does not say it holds the lease). A take is not an
  * effect: it is how a machine comes to act.
  *
- * A home that has never seen a lease, with no lease.json and no lease in probe.json, appends
- * freely. That is outside this model, which has no action for it: team-core's Writer test
- * a_home_where_no_lease_is_known_appends holds it.
+ * A home that has never seen a lease, with no lease.json and either no probe.json or one that has
+ * seen no lease commit on origin, appends freely. That is outside this model, which has no action
+ * for it: team-core's Writer test a_home_where_no_lease_is_known_appends holds it.
  *
  * Every action of step is named, as quint-connect needs, and tests/lease-spec checks the seven
  * invariants at the end with Apalache, bounded at 6 steps.
