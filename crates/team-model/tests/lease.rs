@@ -82,8 +82,16 @@ fn seen(lease: Lease, written: Option<LocalLease>) -> Seen {
         machine: ME.to_owned(),
         now: now(),
         lease,
+        unchanged_seconds: 0,
         written,
         fenced: None,
+    }
+}
+
+fn unrenewed(minutes: i64, seen: Seen) -> Seen {
+    Seen {
+        unchanged_seconds: minutes * 60,
+        ..seen
     }
 }
 
@@ -192,8 +200,9 @@ fn the_probe_s_lease_is_optional_and_an_unreachable_probe_has_no_tip() {
     let probe = Reading::<Probe>::of(Some(today.as_bytes()));
     let probe = probe.read().expect("today's probe parses");
     assert_eq!(probe.lease, None);
+    assert_eq!(probe.unchanged_seconds, 0, "an older build's probe");
     assert_eq!(probe.tip.as_deref(), Some(COMMIT));
-    let null = r#"{"checked_at":"2026-12-04T12:00:00Z","reachable":true,"tip":"0123456789abcdef0123456789abcdef01234567","lease":null}"#;
+    let null = r#"{"checked_at":"2026-12-04T12:00:00Z","reachable":true,"tip":"0123456789abcdef0123456789abcdef01234567","lease":null,"unchanged_seconds":0}"#;
     assert_eq!(
         Reading::<Probe>::of(Some(null.as_bytes())).read(),
         Some(probe)
@@ -201,6 +210,7 @@ fn the_probe_s_lease_is_optional_and_an_unreachable_probe_has_no_tip() {
     assert_eq!(serde_json::to_string(probe).expect("serializes"), null);
     let with_lease = Probe {
         lease: Some(held(ME, 3, 5)),
+        unchanged_seconds: 240,
         ..probe.clone()
     };
     let text = serde_json::to_string(&with_lease).expect("serializes");
@@ -213,10 +223,11 @@ fn the_probe_s_lease_is_optional_and_an_unreachable_probe_has_no_tip() {
         reachable: false,
         tip: None,
         lease: None,
+        unchanged_seconds: 0,
     };
     assert_eq!(
         serde_json::to_string(&unreachable).expect("serializes"),
-        r#"{"checked_at":"2026-12-04T12:00:00Z","reachable":false,"lease":null}"#
+        r#"{"checked_at":"2026-12-04T12:00:00Z","reachable":false,"lease":null,"unchanged_seconds":0}"#
     );
     assert_eq!(
         Reading::<Probe>::of(Some(
@@ -224,6 +235,66 @@ fn the_probe_s_lease_is_optional_and_an_unreachable_probe_has_no_tip() {
         ))
         .read(),
         Some(&unreachable)
+    );
+}
+
+fn read_at(seconds: i64, tip: Option<&str>) -> Probe {
+    Probe {
+        checked_at: Time::from_seconds(now().seconds() + seconds).iso(),
+        reachable: true,
+        tip: tip.map(str::to_owned),
+        lease: None,
+        unchanged_seconds: 0,
+    }
+}
+
+#[test]
+fn a_probe_counts_how_long_this_machine_has_seen_the_same_tip() {
+    let previous = Probe {
+        unchanged_seconds: 600,
+        ..read_at(0, Some(COMMIT))
+    };
+    let counted = |next: Probe| next.counted_from(Some(&previous)).unchanged_seconds;
+    let hours = 8 * 3600;
+    assert_eq!(
+        [0, 60, 180, 181, hours, -60, -hours]
+            .map(|seconds| counted(read_at(seconds, Some(COMMIT)))),
+        [600, 660, 780, 780, 780, 600, 600],
+        "a reading adds the time since the one before, 180 seconds at most and never less than 0"
+    );
+    assert_eq!(counted(read_at(60, Some("another"))), 0);
+    assert_eq!(counted(read_at(60, None)), 0);
+    assert_eq!(
+        counted(Probe {
+            reachable: false,
+            ..read_at(60, Some(COMMIT))
+        }),
+        600,
+        "an outage leaves the count still"
+    );
+    assert_eq!(
+        read_at(60, Some(COMMIT))
+            .counted_from(None)
+            .unchanged_seconds,
+        0
+    );
+    let undated = Probe {
+        checked_at: "a while ago".to_owned(),
+        ..previous.clone()
+    };
+    assert_eq!(
+        read_at(60, Some(COMMIT))
+            .counted_from(Some(&undated))
+            .unchanged_seconds,
+        0
+    );
+    let absent = read_at(0, None);
+    assert_eq!(
+        read_at(60, None)
+            .counted_from(Some(&absent))
+            .unchanged_seconds,
+        0,
+        "no lease is not an unchanged one"
     );
 }
 
@@ -270,7 +341,10 @@ fn the_fenced_and_offline_files_read_as_today_with_the_file_time_for_a_missing_s
 
 #[test]
 fn the_view_is_status_s_json() {
-    let mut view_seen = seen(held(OTHER, 5, 90), Some(record(ME, 4, State::Held)));
+    let mut view_seen = unrenewed(
+        75,
+        seen(held(OTHER, 5, 90), Some(record(ME, 4, State::Held))),
+    );
     view_seen.fenced = Some(fenced_at(5));
     let offline = Offline {
         since: minutes_ago(1),
@@ -282,10 +356,16 @@ fn the_view_is_status_s_json() {
             "holder": OTHER, "epoch": 5, "state": "held",
             "taken_at": minutes_ago(100), "renewed_at": minutes_ago(90),
             "ttl_minutes": 60, "stolen_from": null,
-            "stale": true, "age_minutes": 90, "mine": false, "lost": true,
+            "stale": true, "age_minutes": 90, "unchanged_minutes": 75, "mine": false, "lost": true,
             "fenced": minutes_ago(2), "offline_since": minutes_ago(1), "confirmed": true
         })
     );
+    let free = LeaseView::of(
+        &unrenewed(75, seen(released_by(OTHER, 5), None)),
+        None,
+        true,
+    );
+    assert_eq!((free.stale, free.unchanged_minutes), (false, None));
 }
 
 #[test]
@@ -295,6 +375,7 @@ fn the_local_records_give_the_last_known_lease_unconfirmed() {
         reachable: true,
         tip: Some(COMMIT.to_owned()),
         lease: Some(held(OTHER, 5, 90)),
+        unchanged_seconds: 61 * 60,
     };
     let records = LocalRecords {
         record: Some(serde_json::to_vec(&record(ME, 4, State::Held)).expect("serializes")),
@@ -305,7 +386,10 @@ fn the_local_records_give_the_last_known_lease_unconfirmed() {
         )),
         offline: Some((b"{}".to_vec(), time("2026-12-04T11:59:00Z"))),
     };
-    let mut expected_seen = seen(held(OTHER, 5, 90), Some(record(ME, 4, State::Held)));
+    let mut expected_seen = unrenewed(
+        61,
+        seen(held(OTHER, 5, 90), Some(record(ME, 4, State::Held))),
+    );
     expected_seen.fenced = Some(fenced_at(5));
     let offline = Offline {
         since: minutes_ago(1),
@@ -369,15 +453,15 @@ fn take_of_a_lease_held_elsewhere_is_retried_when_fresh_and_refused_when_stale()
         refusal(&fresh),
         (
             Class::Conflict,
-            "the lease is held by mac (epoch 4), fresh: renewed 5 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal".to_owned()
+            "the lease is held by mac (epoch 4), fresh: renewed 5 minutes ago, seen unchanged here for 0 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal".to_owned()
         )
     );
-    let stale = take(&seen(held(OTHER, 4, 61), None), BASE);
+    let stale = take(&unrenewed(61, seen(held(OTHER, 4, 5), None)), BASE);
     assert_eq!(
         refusal(&stale),
         (
             Class::Refused,
-            "the lease is held by mac (epoch 4), stale: renewed 61 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal".to_owned()
+            "the lease is held by mac (epoch 4), stale: renewed 5 minutes ago, seen unchanged here for 61 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal".to_owned()
         )
     );
     assert_eq!(Kind::of(&fresh), Kind::Retry);
@@ -385,22 +469,34 @@ fn take_of_a_lease_held_elsewhere_is_retried_when_fresh_and_refused_when_stale()
 }
 
 #[test]
-fn a_lease_renewed_more_than_a_minute_ahead_of_the_clock_is_stale() {
-    let renewed_ahead = |seconds: i64| {
-        let mut lease = held(OTHER, 4, 5);
-        lease.renewed_at = Some(Time::from_seconds(now().seconds() + seconds).iso());
-        seen(lease, None)
-    };
-    assert_eq!(
-        [0, 60, 61, 28_800].map(|seconds| renewed_ahead(seconds).stale()),
-        [false, false, true, true]
+fn a_held_lease_is_stale_by_this_machine_s_count_whatever_its_stamp_says() {
+    for renewed in [-480, -8, 0, 5, 90, 1440] {
+        for holder in [ME, OTHER] {
+            let counted = |seconds: i64| Seen {
+                unchanged_seconds: seconds,
+                ..seen(held(holder, 4, renewed), None)
+            };
+            assert_eq!(
+                [0, 3600, 3601].map(|seconds| counted(seconds).stale()),
+                [false, false, true],
+                "renewed {renewed} minutes ago by {holder}"
+            );
+        }
+    }
+    assert!(
+        !unrenewed(90, seen(released_by(OTHER, 4), None)).stale(),
+        "only a held lease is stale"
     );
-    let ahead = renewed_ahead(28_800);
+}
+
+#[test]
+fn a_lease_stamped_ahead_shows_the_stamp_and_this_machine_s_count() {
+    let ahead = seen(held(OTHER, 4, -480), None);
     assert_eq!(
         refusal(&take(&ahead, BASE)),
         (
-            Class::Refused,
-            "the lease is held by mac (epoch 4), stale: renewed 480 minutes ahead of this machine's clock; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal".to_owned()
+            Class::Conflict,
+            "the lease is held by mac (epoch 4), fresh: renewed 480 minutes ahead of this machine's clock, seen unchanged here for 0 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal".to_owned()
         )
     );
     assert_eq!(
@@ -408,21 +504,9 @@ fn a_lease_renewed_more_than_a_minute_ahead_of_the_clock_is_stale() {
         "box does not hold the lease: mac holds it (epoch 4, renewed 480 minutes ahead of this machine's clock)"
     );
     assert_eq!(
-        Ask::steal(&ahead).prompt(),
-        "The lease: holder: mac, epoch 4, renewed 2026-12-04T20:00:00Z (480 minutes ahead of this machine's clock, stale).\nType the holder's name to steal the lease: "
+        Ask::steal(&unrenewed(75, ahead)).prompt(),
+        "The lease: holder: mac, epoch 4, renewed 2026-12-04T20:00:00Z (480 minutes ahead of this machine's clock, seen unchanged here for 75 minutes, stale).\nType the holder's name to steal the lease: "
     );
-    assert_eq!(
-        steal(&ahead, BASE, None),
-        Ok(Outcome::Ask(Ask::steal(&ahead)))
-    );
-    let released = Seen {
-        lease: Lease {
-            state: State::Released,
-            ..ahead.lease.clone()
-        },
-        ..ahead
-    };
-    assert!(!released.stale(), "only a held lease is stale");
 }
 
 #[test]
@@ -457,7 +541,7 @@ fn steal_asks_then_takes_the_typed_holder_s_lease() {
     assert_eq!(
         asked.prompt(),
         format!(
-            "The lease: holder: mac, epoch 4, renewed {} (5 minutes ago, fresh).\nType the holder's name to steal the lease: ",
+            "The lease: holder: mac, epoch 4, renewed {} (5 minutes ago, seen unchanged here for 0 minutes, fresh).\nType the holder's name to steal the lease: ",
             minutes_ago(5)
         )
     );
@@ -669,7 +753,7 @@ fn a_steal_that_accepts_the_ledger_is_an_accept_when_no_other_machine_holds_the_
 
 #[test]
 fn each_flag_alone_names_both_when_the_other_is_needed_too() {
-    let before = held_off_the_anchor(OTHER, 4, 90);
+    let before = unrenewed(90, held_off_the_anchor(OTHER, 4, 90));
     let ledger = rewritten();
     assert_eq!(
         refusal(&steal(&before, &ledger, None)),
@@ -686,7 +770,7 @@ fn each_flag_alone_names_both_when_the_other_is_needed_too() {
         refusal(&accept_ledger(&before, &ledger, "3")),
         (
             Class::Refused,
-            "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal".to_owned()
+            "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago, seen unchanged here for 90 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal".to_owned()
         )
     );
     let mut free = released_by(OTHER, 4);
@@ -761,7 +845,10 @@ fn renew_of_a_lost_lease_fences_this_machine() {
 #[test]
 fn every_read_of_a_lost_lease_that_writes_nothing_fences_this_machine() {
     let lost = seen(held(OTHER, 4, 5), Some(record(ME, 3, State::Held)));
-    let stale = seen(held(OTHER, 4, 90), Some(record(ME, 3, State::Held)));
+    let stale = unrenewed(
+        90,
+        seen(held(OTHER, 4, 90), Some(record(ME, 3, State::Held))),
+    );
     let released = seen(released_by(OTHER, 4), Some(record(ME, 3, State::Held)));
     let mut anchored = released_by(OTHER, 4);
     anchored.anchor = Some(Anchor::of(BASE));
@@ -1027,10 +1114,13 @@ fn configs() -> Vec<Seen> {
     for lease in &leases {
         for written in &records {
             for fenced in [None, Some(fenced_at(3))] {
-                configs.push(Seen {
-                    fenced,
-                    ..seen(lease.clone(), written.clone())
-                });
+                for unchanged_seconds in [0, 90 * 60] {
+                    configs.push(Seen {
+                        fenced: fenced.clone(),
+                        unchanged_seconds,
+                        ..seen(lease.clone(), written.clone())
+                    });
+                }
             }
         }
     }
@@ -1167,10 +1257,14 @@ proptest! {
             let epoch = current.lease.epoch;
             match next {
                 Step::Mine(event) => current = step(&current, &ledger, event).1,
-                Step::OtherTakes => current.lease = other_takes(&current.lease, current.now),
+                Step::OtherTakes => {
+                    current.lease = other_takes(&current.lease, current.now);
+                    current.unchanged_seconds = 0;
+                }
                 Step::OtherReleases => {
                     if current.lease.holder.as_deref() == Some(OTHER) {
                         current.lease.state = State::Released;
+                        current.unchanged_seconds = 0;
                     }
                 }
                 Step::OtherRenews => {
@@ -1178,10 +1272,12 @@ proptest! {
                         && current.lease.state == State::Held
                     {
                         current.lease.renewed_at = Some(current.now.iso());
+                        current.unchanged_seconds = 0;
                     }
                 }
                 Step::Tick(minutes) => {
                     current.now = Time::from_seconds(current.now.seconds() + minutes * 60);
+                    current.unchanged_seconds += minutes.max(0) * 60;
                 }
                 Step::Append => ledger.extend_from_slice(b"{\"seq\":0}\n"),
                 Step::Rewrite => {
@@ -1218,6 +1314,7 @@ fn probed(lease: Option<Lease>) -> Fixture {
             reachable: true,
             tip: Some("fedcba9876543210fedcba9876543210fedcba98".to_owned()),
             lease,
+            unchanged_seconds: 0,
         }),
         now: now(),
     }
@@ -1487,6 +1584,7 @@ fn an_unreachable_probe_cannot_decide_and_waits() {
         reachable: false,
         tip: None,
         lease: None,
+        unchanged_seconds: 0,
     });
     let judged = judge(&fixture, Role::Worker, Call::Discord);
     let (cause, words) = undecided(&judged);
@@ -1515,6 +1613,7 @@ fn an_unreadable_or_missing_probe_cannot_decide() {
             reachable: true,
             tip: None,
             lease: None,
+            unchanged_seconds: 0,
         }),
         ..holding()
     };
@@ -1717,6 +1816,7 @@ fn lease_refusal_refuses_each_lease_it_cannot_read_with_its_cause_and_its_remedy
             reachable: true,
             tip: None,
             lease: None,
+            unchanged_seconds: 0,
         }),
         ..holding()
     };
@@ -1808,6 +1908,7 @@ fn lease_refusal_passes_an_unreachable_origin_alone() {
         reachable: false,
         tip: None,
         lease: None,
+        unchanged_seconds: 0,
     });
     assert_eq!(gate(&fixture), None);
 }

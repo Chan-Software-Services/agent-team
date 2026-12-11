@@ -257,7 +257,7 @@ fn the_watch_writes_the_probe_each_interval_with_the_lease_it_read() {
     let world = World::new();
     let tip = world.recorded(&held(MACHINE, 2));
     let runtime = runtime();
-    for (checked_at, epoch) in [(NOW, 2), (MINUTE_ON, 2), (TWO_ON, 3)] {
+    for (checked_at, epoch, unchanged) in [(NOW, 2, 0), (MINUTE_ON, 2, 60), (TWO_ON, 3, 0)] {
         if epoch == 3 {
             world.recorded(&held(MACHINE, 3));
         }
@@ -270,6 +270,7 @@ fn the_watch_writes_the_probe_each_interval_with_the_lease_it_read() {
         assert_eq!(probe["reachable"], true);
         assert_eq!(probe["lease"]["holder"], MACHINE);
         assert_eq!(probe["lease"]["epoch"], epoch);
+        assert_eq!(probe["unchanged_seconds"], unchanged);
         if epoch == 2 {
             assert_eq!(probe["tip"], tip.as_str());
         }

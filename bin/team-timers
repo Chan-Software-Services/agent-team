@@ -575,9 +575,9 @@ INBOX_TIMEOUT=120
 # lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
 # with it about 82 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
 # starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
-# read of origin. A lease past its ttl is stale, which changes only what team lease take says on
-# another machine (stale, not fresh): the holder still holds it, and the renewal makes it fresh
-# again. RUN_TIMEOUT, 70 minutes, stops a run that outlasts all of that (a hang before the steps, or
+# read of origin. Another machine that has seen no renewal for that hour reads the lease as stale,
+# which changes only what team lease take says there (stale, not fresh): the holder still holds it,
+# and the renewal makes it fresh again. RUN_TIMEOUT, 70 minutes, stops a run that outlasts all of that (a hang before the steps, or
 # in a command no step's limit reaches), so one hang never ends the renewals and checkpoints for
 # good.
 CHECKPOINT_TIMEOUT=${TEAM_TIMERS_CHECKPOINT_SECONDS:-300}
@@ -1342,8 +1342,8 @@ alerts_step() {
 }
 
 # The lease step: renew on the holder once the last renewal is RENEW_MINUTES old, or at once when
-# it is stamped more than a minute ahead of this clock (put back since), which another machine reads
-# as stale. A status that reads the lease lost fences this machine itself and answers the fence as
+# it is stamped more than a minute ahead of this clock (put back since), whose age would say nothing
+# of when the next is due. A status that reads the lease lost fences this machine itself and answers the fence as
 # fenced_now, logged here; a lost reading without one finds the machine fenced already, so nothing
 # renews to fence it again.
 lease_step() {

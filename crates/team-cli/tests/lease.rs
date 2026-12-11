@@ -91,6 +91,7 @@ fn lease() -> LeaseStatus {
         }),
         stale: false,
         age_minutes: Some(5),
+        unchanged_minutes: Some(4),
         mine: false,
         lost: false,
         fenced: None,
@@ -111,6 +112,7 @@ stolen_from: none
 anchor: {\"lines\":3,\"head\":\"ab12\"}
 stale: false
 age_minutes: 5
+unchanged_minutes: 4
 mine: false
 lost: false
 fenced: none
@@ -498,6 +500,7 @@ fn a_refused_or_moving_take_exits_by_its_class() {
                 epoch: 5,
                 stale: false,
                 age_minutes: Some(5),
+                unchanged_minutes: 4,
                 accepting: false,
             }),
             1,
@@ -519,7 +522,7 @@ fn a_refused_or_moving_take_exits_by_its_class() {
     }
 }
 
-const STEAL_PROMPT: &str = "The lease: holder: mac, epoch 5, renewed 2026-12-04T11:00:00Z (5 minutes ago, fresh).\nType the holder's name to steal the lease: ";
+const STEAL_PROMPT: &str = "The lease: holder: mac, epoch 5, renewed 2026-12-04T11:00:00Z (5 minutes ago, seen unchanged here for 4 minutes, fresh).\nType the holder's name to steal the lease: ";
 
 fn stealing(holders: &'static [&'static str]) -> Box<Route> {
     Box::new(move |_, body| {

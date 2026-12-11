@@ -90,6 +90,7 @@ impl Home {
             reachable: true,
             tip: None,
             lease: None,
+            unchanged_seconds: 0,
         };
         fs::write(
             state.join(PROBE),

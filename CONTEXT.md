@@ -99,7 +99,10 @@ The **fence** is what stops a machine that no longer holds it.
 The ledger's line count and chain head written into the lease, which a take checks the ledger extends.
 
 **Probe**:
-`teamd`'s once-a-minute read of origin's lease, kept in `probe.json`, from which the guard decides with no network.
+`teamd`'s once-a-minute read of origin's lease, kept in `probe.json` with how long this machine has seen that lease unchanged, from which the guard decides with no network.
+
+**Stale lease**:
+A held lease this machine has itself watched go unrenewed for longer than its TTL; the holder's own stamp never decides it.
 
 **Lease handoff**:
 Moving the team from one machine to another.

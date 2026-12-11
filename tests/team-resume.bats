@@ -369,6 +369,25 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   [[ $(cat "$out") != *--steal* ]]
 }
 
+@test "--wait on a dead holder whose clock was 8 minutes ahead ends naming --steal, once the lease has gone unrenewed here past its TTL" {
+  local out=$BATS_TEST_TMPDIR/wait.out pid i rc=0
+  age_lease -8
+  TEAM_RESUME_POLL_SECONDS=1 on_machine laptop "$CODE_CHECKOUT/bin/team-resume" --wait >"$out" 2>&1 3>&- &
+  pid=$!
+  for ((i = 0; i < 60; i++)); do
+    grep -q 'waiting for its release' "$out" && break
+    sleep 0.5
+  done
+  assert_contains "$(cat "$out")" "lease: home-pc's clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks"
+  [[ $(cat "$out") != *--steal* ]]
+
+  on_machine laptop unrenewed 75
+  wait "$pid" || rc=$?
+  assert_equal "$rc" 1
+  assert_contains "$(tail -n 1 "$out")" "team-resume: home-pc holds the lease, but this machine has seen no renewal of it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
+  assert_equal "$(lease_json | jq -r .holder)" home-pc
+}
+
 @test "a renewal stamped under a minute ahead is a fresh one, renewed 0 minutes ago" {
   age_lease -0.5
   on_machine laptop run_bin -1 --separate-stderr team-resume
@@ -818,9 +837,9 @@ TOML
   git -C "${TEAM_HOME:?}" add machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: capture the config"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease, but has not renewed it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease, but this machine has seen no renewal of it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
   assert_equal "$(lease_json | jq -r .holder)" home-pc
 
   resume_by_stealing
@@ -852,7 +871,7 @@ TOML
   echo "c" >"$wt/c.txt"
   git -C "${wt:?}" add c.txt
   git -C "${wt:?}" commit -q -m "feat: c"
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   local lt=$laptop/home/slots/home/1
   resume_by_stealing
@@ -898,7 +917,7 @@ TOML
   echo "edited" >"$wt/a.txt"
   run_bin -0 team-checkpoint --force
   run -1 git -C "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse -q --verify refs/heads/feat/T1-work
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   local lt=$laptop/home/slots/home/1
   resume_by_stealing
@@ -935,7 +954,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" add ledger.jsonl machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   report=$(reported)
@@ -975,7 +994,7 @@ as_topic() {
   git -C "${TEAM_HOME:?}" add ledger.jsonl machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   report=$(reported)
@@ -1000,7 +1019,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" add ledger.jsonl machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   report=$(reported)

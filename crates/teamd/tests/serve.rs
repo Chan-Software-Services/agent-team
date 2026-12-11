@@ -139,6 +139,7 @@ impl Home {
                 anchor: Some(anchor),
                 ..Lease::released()
             }),
+            unchanged_seconds: 0,
         });
     }
 
@@ -149,6 +150,7 @@ impl Home {
             reachable,
             tip: None,
             lease: None,
+            unchanged_seconds: 0,
         });
     }
 
@@ -3412,6 +3414,7 @@ fn hold_here(home: &Home, probe_age: Duration) {
         reachable: true,
         tip: Some("c1".to_owned()),
         lease: Some(lease),
+        unchanged_seconds: 0,
     });
 }
 

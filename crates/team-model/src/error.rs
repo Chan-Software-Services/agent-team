@@ -212,6 +212,7 @@ pub enum Reason {
         epoch: u64,
         stale: bool,
         age_minutes: Option<i64>,
+        unchanged_minutes: i64,
         accepting: bool,
     },
     StealMistyped {
@@ -945,10 +946,11 @@ impl fmt::Display for Reason {
                 epoch,
                 stale,
                 age_minutes,
+                unchanged_minutes,
                 accepting,
             } => write!(
                 formatter,
-                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}; release it there first (team lease release, or a handoff), or steal it with {} in your own terminal",
+                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}, seen unchanged here for {unchanged_minutes} minutes; release it there first (team lease release, or a handoff), or steal it with {} in your own terminal",
                 if *stale { "stale" } else { "fresh" },
                 Age(*age_minutes),
                 if *accepting {
@@ -1844,9 +1846,10 @@ mod tests {
                     epoch: 4,
                     stale: false,
                     age_minutes: Some(3),
+                    unchanged_minutes: 2,
                     accepting: false,
                 },
-                "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+                "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago, seen unchanged here for 2 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
             ),
             (
                 Reason::LeaseHeld {
@@ -1854,9 +1857,10 @@ mod tests {
                     epoch: 4,
                     stale: true,
                     age_minutes: Some(90),
+                    unchanged_minutes: 75,
                     accepting: true,
                 },
-                "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal",
+                "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago, seen unchanged here for 75 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal",
             ),
             (
                 Reason::StealMistyped {

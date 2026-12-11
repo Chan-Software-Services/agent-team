@@ -99,6 +99,7 @@ impl Home {
             reachable: true,
             tip: Some("c1".to_owned()),
             lease: Some(lease.clone()),
+            unchanged_seconds: 0,
         };
         fs::write(
             state.join(PROBE),

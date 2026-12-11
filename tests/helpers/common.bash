@@ -1579,7 +1579,7 @@ ledger_anchor() {
 }
 
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
-# commit on the branch.
+# commit on the branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
   local origin blob tree commit
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
@@ -1588,6 +1588,16 @@ age_lease() {
   tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
   git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+}
+
+# Make this machine have seen the lease on the team home's origin unrenewed for <minutes>: it reads
+# the lease, then its probe counts those minutes, e.g. `on_machine laptop unrenewed 75`. The count
+# ends at the next commit of the lease, so call it after age_lease.
+unrenewed() {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  "$REPO_ROOT/bin/team" lease status >/dev/null
+  jq -c --argjson m "$1" '.unchanged_seconds = $m * 60' "$probe" >"$probe.next"
+  mv "$probe.next" "$probe"
 }
 
 # Build a second machine named <name> (make_team_home first): its own HOME, with this HOME's git
