@@ -143,6 +143,18 @@ fn a_reel_whose_formats_all_say_no_sound_is_the_caption_alone_and_nothing_is_dow
 }
 
 #[test]
+fn a_reel_with_no_time_of_day_still_has_its_date() {
+    let reel = altered("silent.json", |answer| {
+        answer["timestamp"] = Value::Null;
+        answer["upload_date"] = "20260920".into();
+    });
+
+    let fetched = Visit::new([reel]).fetch(REEL).unwrap();
+
+    assert_eq!(fetched.published.unwrap().as_str(), "2026-09-20");
+}
+
+#[test]
 fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() {
     let visit = Visit::new([
         answer("reel.json"),

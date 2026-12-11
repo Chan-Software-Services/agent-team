@@ -14,13 +14,17 @@ use std::time::{Duration, Instant};
 
 use fetch_sites::capability::Capabilities;
 use fetch_sites::hosts::Reach;
-use fetch_sites::proxy::{Dialer, Limits, Resolver, WayOut};
+use fetch_sites::install;
+use fetch_sites::pins::YT_DLP;
+use fetch_sites::proxy::{Dialer, Limits, Resolver, Traffic, WayOut};
 use fetch_sites::sandbox::{Inside, MOST_OUTPUT, Sandbox};
 use fetch_sites::stage::{Ending, Ran, ReadOnly, Runner, Stage};
+use fetch_sites::video::Video;
 use fetch_sites::web::Web;
 use fetch_sites::work;
+use serde_json::Value;
 use team_fetch::failure::Failure;
-use team_fetch::fetcher::Fetcher;
+use team_fetch::fetcher::{Extent, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
 use team_platform::Environment;
 use team_platform_linux::LinuxPlatform;
@@ -468,4 +472,65 @@ trailer <</Root 1 0 R>>
     assert_eq!(fetched.kind, Kind::Paper);
     assert_eq!(fetched.text.as_str().trim(), "Walls are rebuilt in winter.");
     assert_eq!(fetched.missing, []);
+}
+
+struct Answered<'a> {
+    sandbox: Sandbox<'a>,
+    answer: String,
+}
+
+impl Runner for Answered<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        if stage.args.iter().any(|arg| arg == "-J") {
+            return Ok(Ran {
+                ending: Ending::Exited(0),
+                output: self.answer.clone().into_bytes(),
+                errors: Vec::new(),
+                traffic: Traffic::default(),
+            });
+        }
+        self.sandbox.run(stage, work)
+    }
+}
+
+#[test]
+fn a_videos_captions_are_read_by_the_real_yt_dlp() {
+    let Some(desk) = Desk::open() else { return };
+    let machine = LinuxPlatform::new(Environment {
+        home: env::var_os("HOME").unwrap().into(),
+        ..Environment::inside(desk.root.path())
+    });
+    if !YT_DLP.is_installed(&install::tools(&machine)) {
+        println!("skipped: the pinned yt-dlp is not installed here");
+        return;
+    }
+    let program = YT_DLP.installed(&install::tools(&desk.platform)).path;
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::copy(YT_DLP.installed(&install::tools(&machine)).path, program).unwrap();
+    let sandbox = desk.sandbox();
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, Path::new("/"));
+    if capabilities.of(Kind::Video).extent == Extent::None {
+        println!("skipped: a video needs Node here");
+        return;
+    }
+    let mut answer: Value =
+        serde_json::from_str(include_str!("fixtures/video/video.json")).unwrap();
+    answer["subtitles"]["en"][0]["data"] = include_str!("fixtures/video/by-hand.json3").into();
+    let site = Answered {
+        sandbox: desk.sandbox(),
+        answer: answer.to_string(),
+    };
+    let link = Link::parse("https://youtu.be/-Paperboat1").unwrap();
+
+    let fetched = Video::new(&desk.platform, &site, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    assert_eq!(fetched.source, "yt-dlp captions, made by a person");
+    let text = fetched.text.as_str();
+    assert!(text.contains("Transcript:\nLay the sheet flat."), "{text}");
 }
