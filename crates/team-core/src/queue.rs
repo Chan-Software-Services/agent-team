@@ -89,6 +89,13 @@ impl Queue {
     }
 
     #[must_use]
+    pub fn project(&self, proposal: &ProposalId) -> Option<&str> {
+        self.fields
+            .get(proposal)
+            .map(|fields| fields.project.as_str())
+    }
+
+    #[must_use]
     pub fn named(&self) -> &HashSet<BodyHash> {
         &self.named
     }

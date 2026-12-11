@@ -329,15 +329,30 @@
     },
     "findings_record": {
       "method": "POST",
-      "path": "/v1/findings/record"
+      "path": "/v1/findings/record",
+      "request": {
+        "$ref": "#/$defs/FindingsRecordRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/FindingsRecordAnswer"
+      }
     },
     "findings_triage": {
       "method": "POST",
-      "path": "/v1/findings/triage"
+      "path": "/v1/findings/triage",
+      "request": {
+        "$ref": "#/$defs/FindingsTriageRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/FindingsTriageAnswer"
+      }
     },
     "findings_list": {
       "method": "GET",
-      "path": "/v1/findings"
+      "path": "/v1/findings",
+      "answer": {
+        "$ref": "#/$defs/FindingsListAnswer"
+      }
     },
     "memory_collect": {
       "method": "POST",
@@ -3869,6 +3884,200 @@
       },
       "required": [
         "problem"
+      ]
+    },
+    "FindingsRecordRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string"
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "home": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "project",
+        "review"
+      ]
+    },
+    "FindingsRecordAnswer": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "lines"
+      ]
+    },
+    "FindingsTriageRequest": {
+      "type": "object",
+      "properties": {
+        "finding": {
+          "type": "string"
+        },
+        "fate": {
+          "$ref": "#/$defs/FindingsFate"
+        },
+        "proposal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "finding",
+        "fate"
+      ]
+    },
+    "FindingsFate": {
+      "type": "string",
+      "enum": [
+        "patch",
+        "design",
+        "drop"
+      ]
+    },
+    "FindingsTriageAnswer": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line"
+      ]
+    },
+    "FindingsListAnswer": {
+      "type": "object",
+      "properties": {
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingListed"
+          }
+        }
+      },
+      "required": [
+        "findings"
+      ]
+    },
+    "FindingListed": {
+      "type": "object",
+      "properties": {
+        "finding": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "state": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "design": {
+          "type": "boolean"
+        },
+        "recorded_in": {
+          "type": "string"
+        },
+        "proposal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "proposal_state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "finding",
+        "task",
+        "review",
+        "number",
+        "state",
+        "note",
+        "design",
+        "recorded_in"
       ]
     },
     "ErrorEnvelope": {

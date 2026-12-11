@@ -277,6 +277,7 @@ async fn listen(
                         queue_beat.notify_one();
                         tokio::spawn(teamd::notices::beat(Arc::clone(&shared)));
                         tokio::spawn(teamd::uptime::beat(Arc::clone(&shared)));
+                        tokio::spawn(teamd::findings::beat(Arc::clone(&shared)));
                     }
                 }
                 beats.send_replace(scheduler.as_ref().and_then(Scheduler::beating));
@@ -522,6 +523,22 @@ fn write(
                     tracing::info!("a change of the owes answered no one");
                 }
             }
+            Job::Findings(change, reply) => {
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
+                    .and_then(|()| {
+                        teamd::findings::changed(
+                            platform.as_ref(),
+                            &mut writer,
+                            change,
+                            &SystemClock,
+                        )
+                    });
+                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the findings answered no one");
+                }
+            }
             Job::Queue(reading, reply) => {
                 let answer = refreshed(platform, &mut writer, published)
                     .and_then(|replay| teamd::queue::read(platform.as_ref(), replay, reading));
@@ -639,6 +656,7 @@ fn machine_name(machine: Machine) -> &'static str {
         Machine::Item => "item",
         Machine::Word => "word",
         Machine::Proposal => "proposal",
+        Machine::Finding => "finding",
     }
 }
 

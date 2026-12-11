@@ -9,13 +9,14 @@ use crate::wire::{
     API_VERSION, AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest,
     AskAnswer, AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
     ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
-    ErrorEnvelope, EventsQuery, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
-    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
-    LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
-    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
-    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAnswer, ReadWordAnswer, ReadWordRequest,
-    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
-    UptimeRunAnswer, UptimeStatusAnswer,
+    ErrorEnvelope, EventsQuery, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest,
+    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
+    LogWordAnswer, LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer,
+    OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest,
+    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAnswer, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
+    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -205,6 +206,26 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             None,
             Some(generator.subschema_for::<QueueAnswer>().to_value()),
         ),
+        Verb::FindingsRecord => (
+            Some(
+                generator
+                    .subschema_for::<FindingsRecordRequest>()
+                    .to_value(),
+            ),
+            Some(generator.subschema_for::<FindingsRecordAnswer>().to_value()),
+        ),
+        Verb::FindingsTriage => (
+            Some(
+                generator
+                    .subschema_for::<FindingsTriageRequest>()
+                    .to_value(),
+            ),
+            Some(generator.subschema_for::<FindingsTriageAnswer>().to_value()),
+        ),
+        Verb::FindingsList => (
+            None,
+            Some(generator.subschema_for::<FindingsListAnswer>().to_value()),
+        ),
         Verb::QueuePropose
         | Verb::QueueAmend
         | Verb::QueueApprove
@@ -213,9 +234,6 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         | Verb::QueueSet
         | Verb::QueueTidy
         | Verb::QueueImport
-        | Verb::FindingsRecord
-        | Verb::FindingsTriage
-        | Verb::FindingsList
         | Verb::MemoryCollect
         | Verb::MemoryList
         | Verb::MemoryApprove

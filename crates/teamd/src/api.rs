@@ -88,6 +88,10 @@ pub enum Job {
     ),
     Owes(owes::Change, oneshot::Sender<Result<owes::Changed, Error>>),
     Queue(queue::Reading, oneshot::Sender<Result<queue::Seen, Error>>),
+    Findings(
+        findings::Change,
+        oneshot::Sender<Result<findings::Changed, Error>>,
+    ),
     Stop,
 }
 
@@ -472,9 +476,15 @@ async fn answer(
         Target::QueueSet => queue_verbs::set(shared),
         Target::QueueTidy => queue_verbs::tidy(shared),
         Target::QueueImport => queue_verbs::import(shared),
-        Target::FindingsRecord => findings::record(shared),
-        Target::FindingsTriage => findings::triage(shared),
-        Target::FindingsList => findings::list(shared),
+        Target::FindingsRecord => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| findings::record(shared, request)).await?)
+        }
+        Target::FindingsTriage => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| findings::triage(shared, request)).await?)
+        }
+        Target::FindingsList => json(&detached(shared, findings::list).await?),
         Target::MemoryCollect => memory::collect(shared),
         Target::MemoryList => memory::list(shared),
         Target::MemoryApprove => memory::approve(shared),

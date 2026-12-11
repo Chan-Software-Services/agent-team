@@ -1152,7 +1152,11 @@ fn run(
             write_out(out, &text)
         }
         Group::Queue(command) => queue::run(&command),
-        Group::Findings(command) => findings::run(&command),
+        Group::Findings(command) => {
+            let platform = platform(os)?;
+            let text = findings::run(platform.as_ref(), command)?;
+            write_out(out, &text)
+        }
         Group::Memory(command) => memory::run(&command),
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
@@ -1920,7 +1924,6 @@ mod tests {
 
     #[test]
     fn each_command_of_phase_four_exits_70_saying_it_is_not_built_yet() {
-        const FINDING: &str = "T680/2026-12-10T09:30:00Z/3";
         for (line, command) in [
             (
                 "team queue propose a-slug --project agent-team --summary s --body b.md",
@@ -1953,24 +1956,6 @@ mod tests {
             ("team queue check", "team queue check"),
             ("team queue tidy", "team queue tidy"),
             ("team queue import", "team queue import"),
-            (
-                "team findings record T680 agent-team 2026-12-10T09:30:00Z f.json",
-                "team findings record",
-            ),
-            (
-                "team findings record T680 agent-team 2026-12-10T09:30:00Z -",
-                "team findings record",
-            ),
-            (
-                "team findings triage FINDING patch a-slug",
-                "team findings triage",
-            ),
-            (
-                "team findings triage FINDING design a-slug",
-                "team findings triage",
-            ),
-            ("team findings triage FINDING drop", "team findings triage"),
-            ("team findings list --pending --json", "team findings list"),
             ("team memory collect T7", "team memory collect"),
             ("team memory list", "team memory list"),
             ("team memory list T7 --json", "team memory list"),
@@ -1978,7 +1963,6 @@ mod tests {
             ("team memory drop a-slug --reason r", "team memory drop"),
             ("team memory ticket a-slug", "team memory ticket"),
         ] {
-            let line = line.replace("FINDING", FINDING);
             let words: Vec<&str> = line.split(' ').collect();
             let (result, stdout) = outcome(&words, "linux");
             let error = result.expect_err("not built");
