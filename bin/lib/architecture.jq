@@ -173,18 +173,35 @@ def architecture_cards($files; $code; $home; front):
 # tells it from a planner's design questions of other ids.
 def architecture_pause: .id | tostring | test("^design-[0-9a-f]{8}$");
 
-# A review-notes item's notes, from its lines, each {n, scope, design, text, review}: each
-# "- Note <n> (<scope>[, design]): <first line>" entry, under the "## The review of <head8>, ..."
-# section that holds it, review being that head8 (null before any), since an item holds the notes
-# of each of a task's reviews, whose numbers may repeat.
-def architecture_notes:
-  reduce .[] as $line ({review: null, notes: []};
-    if ($line | startswith("## ")) then .review = ([$line | capture("^## The review of (?<head>[0-9a-f]+)") | .head] | first)
-    else ([$line | capture("^- Note (?<n>[0-9]+) \\((?<scope>change|before)(?<design>, design)?\\): (?<text>.*)$")] | first) as $note
-      | if $note == null then .
-        else .notes += [{n: ($note.n | tonumber), scope: $note.scope, design: ($note.design != null), text: $note.text, review: .review}] end
-    end)
-  | .notes;
+# The findings section, from team findings list --json's answer ({findings: [...]}) and the
+# window's bounds in epoch seconds: items, each review-notes proposal holding a pending finding, in
+# name order, with the tasks of its pending findings and each of them {finding, n, scope, design,
+# text, review}, in the order teamd recorded them; and expired, each finding that expired in the
+# window, {finding, task, n, scope, ended, proposal}.
+def architecture_findings($listed; $from; $to):
+  def note: {finding, n: .number, scope: .note, design, text: (.text // null), review: (.head // null)};
+  {items: [$listed.findings[] | select(.state == "pending")]
+     | group_by(.proposal // .recorded_in)
+     | sort_by(.[0] | .proposal // .recorded_in | [(capture("-(?<k>[0-9]+)$").k // "1" | tonumber), .])
+     | map({proposal: (.[0] | .proposal // .recorded_in), from: (map(.task) | unique), notes: map(note)}),
+   expired: [$listed.findings[] | select(.state == "expired" and .ended != null)
+     | select((.ended | fromdate) > $from and (.ended | fromdate) <= $to)
+     | {finding, task, n: .number, scope: .note, ended, proposal: (.proposal // .recorded_in)}]};
+
+# The open proposals of kind rule, from the ledger's lines, the team's own proposal events among
+# them: each proposed or approved, never opened, dropped or expired, whose kind, as proposed or
+# last amended, is rule, as {proposal, project, summary, state}, in the order proposed.
+def architecture_rules:
+  reduce (.[] | select(.event | tostring | startswith("proposal-"))) as $e ({order: [], by: {}};
+    if $e.event == "proposal-proposed" then
+      .order += [$e.proposal] | .by[$e.proposal] = {proposal: $e.proposal, kind: $e.kind, project: $e.project, summary: $e.summary, state: "proposed"}
+    elif .by[$e.proposal] == null then .
+    elif $e.event == "proposal-amended" then
+      .by[$e.proposal] += ($e | with_entries(select(.key | IN("kind", "project", "summary"))))
+    elif $e.event == "proposal-approved" then .by[$e.proposal].state = "approved"
+    elif $e.event | IN("proposal-opened", "proposal-dropped", "proposal-expired") then .by[$e.proposal].state = "closed"
+    else . end)
+  | [.order[] as $p | .by[$p] | select(.kind == "rule" and .state != "closed") | del(.kind)];
 
 # Each task's parents in a fix chain, from architecture_cards: the from: tasks of each review-notes
 # item it opened, an item queued with its opened: or one in its tasks/T<n>/queued/, as {T<n>: [T<m>]}.
@@ -210,8 +227,10 @@ def architecture_depths($parents):
 # run), rows (rust_core_steps' lines), port_map (the port map tables' lines), log (git log's text
 # for architecture_commits), lines (git grep -c's text), base (agent-team's base, or null),
 # git_error (null, or why the history was not read), files (the ADRs' and queue items' lines,
-# {path: [line]}), code (the code checkout), team_home, and reports (the tasks with a
-# tasks/T<n>/scratch/report.md); front reads an item's front matter (architecture_cards).
+# {path: [line]}), code (the code checkout), team_home, reports (the tasks with a
+# tasks/T<n>/scratch/report.md), findings (team findings list --json's answer, or null when not
+# read), findings_error (null, or why) and rules (architecture_rules over every ledger line);
+# front reads an item's front matter (architecture_cards).
 def architecture_digest($in; front):
   . as $events
   | if $in.task != null and (any($events[]; .task == $in.task and architecture_opened) | not) then null
@@ -244,7 +263,7 @@ def architecture_digest($in; front):
     | [$cards[] | select(.kind == "queued" and (.keys.waits // "" | test("architecture review")))] as $waiting
     | def redesign: .file | test("^agent-team-redesign-t[1-9][0-9]*\\.md$");
       def counts: {commits: length, fixes: map(select(.subject | startswith("fix"))) | length};
-    {schema: "team-architecture-digest/1",
+    {schema: "team-architecture-digest/2",
      window: ($w | {task, previous, since, until}),
      numbers: {
        reviews_per_task: {value: ($counts | architecture_median), tasks: ($counts | length), baseline: architecture_baselines.reviews_per_task},
@@ -260,9 +279,11 @@ def architecture_digest($in; front):
        largest: [$in.lines | architecture_lines($in.base)[] | (.path | architecture_row($map)) as $row
          | select(.path | architecture_in_scope($row)) | {path, lines, step: $row.step}] | sort_by(-.lines, .path) | .[:10]},
      git_error: $in.git_error,
-     notes: {
-       items: [$waiting[] | select(redesign | not) | {file, from: .keys.from, notes: (.lines | architecture_notes)}],
-       redesigns: [$waiting[] | select(redesign) | {file, from: .keys.from, summary: (.keys.summary // null)}]},
+     notes: ((if $in.findings == null then {items: null, expired: null}
+         else architecture_findings($in.findings; $from; $to) end)
+       + {redesigns: [$waiting[] | select(redesign) | {file, from: .keys.from, summary: (.keys.summary // null)}]}),
+     findings_error: $in.findings_error,
+     rules: $in.rules,
      pauses: [$asks[] | . as $ask
        | {task, title: $titles[.task], id, ts,
           answered: any($events[.i + 1:][]; .task == $ask.task and settles($ask)),
@@ -310,11 +331,16 @@ def architecture_digest_text:
          if $h.largest == [] then "Largest in scope: none"
          else "Largest in scope:", ($h.largest[] | "  \(.path): \(.lines) lines, \(.step | step)") end
        end),
-    (.notes.items | if . == [] then "Notes: none"
-     else "Notes, \(count(length; "item"; "items")) waiting on the triage:",
-       (.[] | "  \(.file), from \(.from | tasks):",
-         (.notes[] | "    Note \(.n) (\(.scope)\(if .design then ", design" else "" end))"
-           + (if .review == null then "" else ", review \(.review)" end) + ": \(.text)")) end),
+    (.notes.items | if . == null then "Notes: not read"
+     elif . == [] then "Notes: none"
+     else "Notes, \(count(length; "proposal"; "proposals")) waiting on the triage:",
+       (.[] | "  \(.proposal), from \(.from | tasks):",
+         (.notes[] | "    \(.finding), note \(.n) (\(.scope)\(if .design then ", design" else "" end))"
+           + (if .review == null then "" else ", review \(.review)" end) + ": \(.text // "its text is in the review")")) end),
+    (.notes.expired | if . == null then "Expired: not read"
+     else section("Expired since the last review"; [.[] | "\(.finding), note \(.n) (\(.scope)), expired \(.ended), in \(.proposal)"]) end),
+    (.findings_error // empty | "findings_error: \(.)"),
+    section("Rules"; [.rules[] | "\(.proposal) (\(.state), \(.project)): \(.summary)"]),
     (.notes.redesigns | if . == [] then "Redesigns: none"
      else "Redesigns, \(count(length; "item"; "items")) waiting on the triage:",
        (.[] | "  \(.file), from \(.from | tasks): \(.summary // "no summary")") end),

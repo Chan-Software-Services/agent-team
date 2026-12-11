@@ -11,7 +11,8 @@
 # Rust steps' included. A Rust step lands when its row of the steps table of docs/rust-core.md, read
 # from this script's own code checkout, names its task in the Done by column (T<n>) and that task
 # has a closed in the ledger. status and digest read ledger.jsonl, skipping lines that are not
-# JSON, and that doc, and, for digest, the rest below; they write nothing.
+# JSON, and that doc, and, for digest, the rest below, teamd's findings among it; they write
+# nothing.
 # status: whether reviews are scheduled, the last review that ran, the steps landed since its
 # opening (every landed step when no review ran), and when the next is due: every_hours after the
 # later of that review's opening and the latest architecture-schedule. It is running while an
@@ -56,11 +57,17 @@
 #              touching them, not listed; then the 10 largest files in scope at origin/<base>, by
 #              lines (git grep -c, binary files left out). A history it cannot read (the registry,
 #              the repository or origin/<base>) lists none and gives a "git_error: <why>" line
-#   notes      each item of tasks/queued/ whose waits: names the architecture review, with its
-#              from: and each "- Note <n> (<scope>[, design]): <first line>" entry, with the head
-#              of the "## The review of <head8>" section holding it, since an item holds each of a
-#              task's reviews and their numbers repeat; then each such agent-team-redesign-t<n>.md
-#              item, with its from: and summary
+#   notes      from team findings list --json: each review-notes proposal holding a pending
+#              finding, in name order, with the tasks of those findings and each one's id, number,
+#              scope, whether a design note, the head of the review it came from and the first line
+#              of its text; then each finding that expired in the window, so each is listed once,
+#              by the review after it expired; then each item of tasks/queued/ named
+#              agent-team-redesign-t<n>.md whose waits: names the architecture review, with its
+#              from: and summary. A list that fails gives "Notes: not read", "Expired: not read"
+#              and a "findings_error: <why>" line
+#   rules      each open proposal of kind rule, a memory proposal, from the ledger's proposal
+#              events: proposed or approved, never opened, dropped or expired, its kind as proposed
+#              or last amended, with its state, project and summary
 #   pauses     each design-<head8> asked in the window: its time, task, title, id, whether Daniel
 #              answered it (by now), and its task's PR then, or no PR
 #   merged     each merged in the window: its time, task, title and PR url
@@ -73,15 +80,17 @@
 #   previous   the window's previous review: its report, tasks/T<m>/scratch/report.md in the team
 #              home when there, and whether Daniel answered its architecture ask
 # then the steps_error line when the steps table cannot be read. With --json (schema
-# team-architecture-digest/1): window ({task, previous, since, until}), numbers
+# team-architecture-digest/2): window ({task, previous, since, until}), numbers
 # (reviews_per_task {value, tasks, baseline}, notes_share {value, notes, opened, baseline},
 # fix_chain {value, chain (the deepest chain's tasks, from the task it follows up first, [] for
 # none), baseline} and pauses {value, reviews, churn, baseline}; reviews_per_task's and
 # notes_share's value null and fix_chain's and pauses' 0 when nothing counts), hot_spots
 # ({base, files (each {path, window, days_30, step}), out_of_scope ({files,
 # commits}, or null not read), largest (each {path, lines, step})}, step null for no row),
-# git_error (null or why), notes ({items (each {file, from, notes (each {n, scope, design, text,
-# review})}), redesigns (each {file, from, summary})}), pauses (each {task, title, id, ts,
+# git_error (null or why), notes ({items (each {proposal, from, notes (each {finding, n, scope,
+# design, text, review})}), expired (each {finding, task, n, scope, ended, proposal}), items and
+# expired null when not read, redesigns (each {file, from, summary})}), findings_error (null or
+# why), rules (each {proposal, project, summary, state}), pauses (each {task, title, id, ts,
 # answered, pr}), merged (each {task, title, pr, url, ts}), adrs (each {number, title, status,
 # describes}), guard (null, or {paths, window and all, each {commits, fixes} or null not read}),
 # previous (null, or {task, report (its path or null), answered}) and steps_error. Exit 0
@@ -297,16 +306,29 @@ else
   echo '{}' >"$work/files"
 fi
 
+# The findings, as teamd lists them; one it cannot list gives a findings_error line.
+findings_error=''
+if ! TEAM_HOME=$TEAM_HOME "$TEAM_LIB/../team" findings list --json >"$work/findings" 2>"$work/err"; then
+  findings_error="team findings list failed: $(awk 'NF { l = $0 } END { print l }' "$work/err")"
+  echo null >"$work/findings"
+fi
+
+# The open rule proposals, from the team's own proposal events, which ledger_events leaves out.
+ledger_jq --include architecture '[inputs | fromjson? | select(type == "object")] | architecture_rules' -nRc \
+  "$ledger" >"$work/rules"
+
 result=$(ledger_jq --include queue --include architecture '
   ledger_events
   | architecture_digest({task: (if $task == "" then null else $task end), rows: $rows, port_map: $port_map,
       log: $log, lines: $lines, base: (if $base == "" then null else $base end),
       git_error: (if $git_error == "" then null else $git_error end), files: $files[0], code: $code,
-      team_home: $team_home, reports: ($reports | split(" ") | map(select(. != "")))};
+      team_home: $team_home, reports: ($reports | split(" ") | map(select(. != ""))), findings: $findings[0], rules: $rules[0],
+      findings_error: (if $findings_error == "" then null else $findings_error end)};
     queue_front_keys | .from = queue_from)' -nRc \
   --arg task "$task" --arg rows "$(rust_core_steps)" --rawfile port_map "$work/port-map" --rawfile log "$work/log" \
   --rawfile lines "$work/lines" --arg base "$base" --arg git_error "$git_error" --slurpfile files "$work/files" \
-  --arg code "$code" --arg team_home "$TEAM_HOME" --arg reports "${reports[*]}" "$ledger")
+  --arg code "$code" --arg team_home "$TEAM_HOME" --arg reports "${reports[*]}" --slurpfile findings "$work/findings" --slurpfile rules "$work/rules" \
+  --arg findings_error "$findings_error" "$ledger")
 [[ $result != null ]] || usage_error "$task is not an architecture review task: it has no opened event with the path architecture"
 
 if [[ -n $json ]]; then

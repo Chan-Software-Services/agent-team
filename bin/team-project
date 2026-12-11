@@ -72,8 +72,8 @@
 #                    bin/lib/confine-session writes for the session, its shell and shell prefix,
 #                    where the kernel refuses a delete outside the session's roots (default "off");
 #                    its topic, planner and reviewer sessions run write-confined whatever it says
-#   design_watch     optional: true or false, whether team-queue notes holds each new review-notes
-#                    item for the weekly architecture review's triage (its waits: line) and
+#   design_watch     optional: true or false, whether teamd holds each new review-notes proposal
+#                    (team findings record) for the weekly architecture review's triage and
 #                    team-next pauses a churning task with a design-<head8> ask (default false)
 # Per project pool ([<name>.pool]), where task worktrees come from:
 #   provider         "treehouse" (leased pre-warmed slots) or "git" (plain git worktrees)

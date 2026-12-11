@@ -298,7 +298,6 @@ fn another_projects_notes_are_approved_by_rule_and_kept_at_once_t713() {
         ledger.finding_state(&format!("T7/{AT}/3")),
         Some(FindingState::Kept)
     );
-    // A second review goes into the approved proposal, which is approved once.
     ledger.reviewed(LATER, "pass", SECOND, &json!({"before": [7]}));
     let recorded = ledger.record(&Ledger::recording(LATER, Some(REVIEW), false));
     assert_eq!(
@@ -378,7 +377,6 @@ fn a_design_note_is_marked_found_or_not_and_a_note_not_found_says_so() {
             .collect::<Vec<_>>(),
         [(5, true), (4, true), (7, true)]
     );
-    // The note sent back is no finding of the proposal.
     assert_eq!(
         ledger.finding_state(&format!("T7/{AT}/3")),
         Some(FindingState::SentBack)

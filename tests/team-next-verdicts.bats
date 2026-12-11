@@ -93,11 +93,41 @@ SH
   assert_contains "$(tail -n 1 <<<"$output")" "T7 the review of ${later:0:8} passed: go on with your delivery"
 }
 
-# The task's review-notes item in the team home, and the line team-queue notes prints on recording
-# the notes <list> of $sha's review into it.
-item_file=tasks/queued/proj-t7-review-notes.md
+# The task's review-notes proposal, and the line team findings record prints on recording the notes
+# <list> of $sha's review into it.
+proposal=proj-t7-review-notes
 recorded_line() {
-  echo "recorded notes $1 of T7's review of ${sha:0:8} in $item_file"
+  echo "recorded notes $1 of T7's review of ${sha:0:8} in proposal $proposal"
+}
+
+# The body of the task's review-notes proposal, as the proposals store keeps it.
+notes_body() {
+  local hash
+  hash=$(jq -r --arg p "$proposal" 'select(.proposal == $p and .body) | .body' "$TEAM_HOME/ledger.jsonl" | tail -n 1)
+  cat "$TEAM_HOME/proposals/$hash.md"
+}
+
+# Make the code checkout's team fail team findings record, as teamd refusing it would, keeping each
+# such call's arguments as a JSON list in $BATS_TEST_TMPDIR/findings-calls, and hand every other
+# call to the real one; failing_findings off puts the real one back.
+failing_findings() {
+  if [[ ${1:-} == off ]]; then
+    rm -f "$CODE_CHECKOUT/bin/team"
+    mv "$CODE_CHECKOUT/bin/team.real" "$CODE_CHECKOUT/bin/team"
+    return
+  fi
+  mv "$CODE_CHECKOUT/bin/team" "$CODE_CHECKOUT/bin/team.real"
+  cat >"$CODE_CHECKOUT/bin/team" <<SH
+#!/usr/bin/env bash
+if [[ \$1 == findings && \$2 == record ]]; then
+  jq -cn '\$ARGS.positional' --args "\$@" >>"$BATS_TEST_TMPDIR/findings-calls"
+  echo "team: a warning first" >&2
+  echo "teamd's findings_record could not reach the ledger" >&2
+  exit 75
+fi
+exec "\$(dirname "\$0")/team.real" "\$@"
+SH
+  chmod +x "$CODE_CHECKOUT/bin/team"
 }
 
 # The time the ledger holds T7's latest review at.
@@ -106,7 +136,7 @@ review_ts() {
 }
 
 @test "a pass counting only plain notes needs no --sent-back: logged with its change and before notes, its App check posted, the notes recorded from review.md though a rereview is newer, the checks wait armed, and a rerun records nothing twice" {
-  local count commit item=$TEAM_HOME/$item_file
+  local count commit
   own_app
   reviewing "$sha"
   pr_on_github "$sha"
@@ -126,7 +156,7 @@ review_ts() {
   assert_equal "$(tail -n 3 <<<"$output")" "posted agent-review success on ${sha:0:8} as the reviewer App's check run 4242
 $(recorded_line "3, 5 and 7")
 $(arm_line "$sha")"
-  assert_equal "$(sed -n '/^## /,$p' "$item")" "## The review of ${sha:0:8}, pass
+  assert_equal "$(notes_body | sed -n '/^## /,$p')" "## The review of ${sha:0:8}, pass
 
 Review: $(review_ts), head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)
 
@@ -140,14 +170,13 @@ Review: $(review_ts), head $sha, .scratch/task/review.md (archived at T7's close
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   commit=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   run_bin -0 --separate-stderr team-next T7 --report "$id"
-  assert_equal "$(tail -n 2 <<<"$output")" "already recorded T7's review of ${sha:0:8} in $item_file
+  assert_equal "$(tail -n 2 <<<"$output")" "already recorded T7's review of ${sha:0:8} in proposal $proposal
 $(arm_line "$sha")"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$count"
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$commit"
 }
 
 @test "a findings verdict queues the plain notes that did not go back, change and before ones, from the findings file its report names, and prints the round's line" {
-  local item=$TEAM_HOME/$item_file
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 120000
@@ -161,37 +190,30 @@ $(arm_line "$sha")"
   run_bin -0 --separate-stderr team-next T7 --sent-back 1,4 --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line "2 and 3")
 $(fix_line "1 and 4" .scratch/task/review.md)"
-  assert_equal "$(grep '^- Note ' "$item")" "- Note 2 (change): **note**: two.
+  assert_equal "$(notes_body | grep '^- Note ')" "- Note 2 (change): **note**: two.
 - Note 3 (before): **note**: three, as review.md says."
-  grep -qF ", head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)" "$item"
+  grep -qF ", head $sha, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)" <(notes_body)
 }
 
-@test "a verdict that queues no note runs no team-queue notes; one that fails exits 1 naming the command that finishes it, the review logged, and a rerun records the notes" {
-  local run notes
+@test "a verdict that queues no note runs no team findings record; one that fails exits 1 naming the command that finishes it, the review logged, and a rerun records the notes" {
+  local run notes calls=$BATS_TEST_TMPDIR/findings-calls
   code_checkout
   reviewing "$sha"
   pr_on_github "$sha"
   live b0000001 120000
-  rm -f "$CODE_CHECKOUT/bin/team-queue"
-  shared_make stub "$REPO_ROOT/tests/helpers/stub"
-  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
-  stub_script team-queue <<'SH'
-echo "team-queue: a warning first" >&2
-echo "team-queue: cannot write the item" >&2
-exit 75
-SH
+  failing_findings
   # A blocking finding alone, and one with its change note sent back with it, queue nothing.
   sends_verdict r0000002 findings .scratch/task/review.md 'findings={"blocking":1}'
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
-  assert_equal "$(stub_calls team-queue)" ""
+  [[ ! -e $calls ]]
   launched r0000003 brief-review '["browser"]' reviewer
   sends_verdict r0000003 pass "$url" 'findings={"note-change":1}' 'change=[3]'
   notes=$id
   # With no findings file in the holder's task directory, the file is -.
   run_bin -1 --separate-stderr team-next T7 --report "$notes"
-  run="team-queue notes T7 proj $(review_ts)"
-  assert_equal "$(stub_calls team-queue)" "$(jq -cn --arg ts "$(review_ts)" '["notes", "T7", "proj", $ts, "-"]')"
-  assert_contains "$stderr" "team-next: T7's review of ${sha:0:8} is logged, but recording its notes failed: team-queue: cannot write the item
+  run="team findings record T7 proj $(review_ts)"
+  assert_equal "$(cat "$calls")" "$(jq -cn --arg ts "$(review_ts)" '["findings", "record", "T7", "proj", $ts, "-"]')"
+  assert_contains "$stderr" "team-next: T7's review of ${sha:0:8} is logged, but recording its notes failed: teamd's findings_record could not reach the ledger
   run: $run -
   then team-next T7 again for the next step, which logs nothing twice and records nothing twice"
   [[ $output != *"checks: arm"* ]]
@@ -203,24 +225,22 @@ SH
   echo "3. **note**: three." >"$wt/.scratch/task/review.md"
   run_bin -1 --separate-stderr team-next T7 --report "$notes"
   assert_contains "$stderr" "  run: $run $wt/.scratch/task/review.md"
-  # The real script back, the same report records them.
-  rm -f "$CODE_CHECKOUT/bin/team-queue"
-  ln -f "$BATS_RUN_TMPDIR/shared/bin/team-queue" "$CODE_CHECKOUT/bin/team-queue"
+  # The real team back, the same report records them.
+  failing_findings off
   run_bin -0 --separate-stderr team-next T7 --report "$notes"
   assert_contains "$output" "already logged review verdict=pass"
   assert_equal "$(tail -n 2 <<<"$output")" "$(recorded_line 3)
 $(arm_line "$sha")"
-  assert_equal "$(grep '^- Note ' "$TEAM_HOME/$item_file")" "- Note 3 (change): **note**: three."
+  assert_equal "$(notes_body | grep '^- Note ')" "- Note 3 (change): **note**: three."
   # A findings report's path is made absolute too: one from home, and one that is whole already.
-  rm -f "$CODE_CHECKOUT/bin/team-queue"
-  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
+  failing_findings
   local path n=3
   for path in \~/notes/review.md /elsewhere/review.md; do
     n=$((n + 1))
     launched "r000000$n" brief-review '["browser"]' reviewer
     sends_verdict "r000000$n" findings "$path" 'findings={"blocking":1,"note-before":1}' 'before=[3]'
     run_bin -1 --separate-stderr team-next T7 --sent-back 1 --report "$id"
-    assert_equal "$(stub_calls team-queue | tail -n 1 | jq -r '.[4]')" "${path/#\~/$HOME}"
+    assert_equal "$(tail -n 1 "$calls" | jq -r '.[5]')" "${path/#\~/$HOME}"
     [[ $output != *"send to"* ]]
   done
 }
