@@ -1,0 +1,24 @@
+# The lines of team-core that reach the machine directly or name an outside system, and the lines
+# of teamd that reach its files directly, which tests/rust-tree-rules counts and its header
+# describes: "<path> <kind> <count>", sorted by path then kind in the C locale.
+# A count only goes down: the change that takes such a line away lowers it here.
+# A new line is a ticket's to name, as a new crate is.
+crates/team-core/src/fence.rs clock 3
+crates/team-core/src/items.rs names 1
+crates/team-core/src/items/notices.rs names 1
+crates/team-core/src/items/owes.rs names 5
+crates/team-core/src/lease.rs names 5
+crates/team-core/src/ledger.rs clock 3
+crates/team-core/src/ledger.rs env 1
+crates/team-core/src/reports/builder.rs names 6
+crates/team-core/src/reports/reviewer.rs names 2
+crates/team-core/src/words.rs names 2
+crates/teamd/src/asks.rs files 11
+crates/teamd/src/inbox.rs files 5
+crates/teamd/src/inbox_post.rs files 4
+crates/teamd/src/notices.rs files 6
+crates/teamd/src/serve.rs files 1
+crates/teamd/src/service.rs files 1
+crates/teamd/src/staged.rs files 6
+crates/teamd/src/stream.rs files 2
+crates/teamd/src/uptime.rs files 2

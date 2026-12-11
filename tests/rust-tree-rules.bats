@@ -3,8 +3,10 @@
 # to the fixture trees under tests/fixtures/rust-tree-rules/: a clean tree passes; a crate without
 # the workspace's lints and one whose root lacks #![forbid(unsafe_code)] as its first inner
 # attribute, or has no root, are named; a number of 17 digits or more under crates/ or in a .toml
-# file of the root is named by its path and line, never quoted; with no argument it reads the
-# checkout's own tree, which passes; and a missing tree and a malformed command line are refused.
+# file of the root is named by its path and line, never quoted; the direct calls and outside names
+# of team-model, team-core and teamd, tests apart, are held to the tree's list of exceptions, both
+# ways, and a bad line of that list is named; with no argument it reads the checkout's own tree,
+# which passes; and a missing tree and a malformed command line are refused.
 # Each long number is built as its test runs, so no file of the repository holds one.
 
 load helpers/common
@@ -33,6 +35,23 @@ underscored() {
 clean_copy() {
   tree=$BATS_TEST_TMPDIR/tree
   cp -R "$fixtures/clean" "$tree"
+}
+
+list=tests/rust-tree-exceptions
+cite="(docs/rust-core.md, Crates and their rules)"
+port="reach the machine through a port $cite"
+
+# A copy of the listed fixture, at $tree, whose crates hold just what its list says.
+listed_copy() {
+  tree=$BATS_TEST_TMPDIR/tree
+  cp -R "$fixtures/listed" "$tree"
+}
+
+# The check names exactly <output> on $tree.
+named() {
+  run -1 --separate-stderr "$REPO_ROOT/tests/rust-tree-rules" "$tree"
+  assert_equal "$output" "$1"
+  assert_equal "$stderr" ""
 }
 
 @test "a tree whose crates take the workspace's lints and forbid unsafe code passes with no output" {
@@ -84,6 +103,165 @@ crates/beta/blob.bin:2: $long"
   run -0 --separate-stderr "$REPO_ROOT/tests/rust-tree-rules" "$tree"
   assert_equal "$output" ""
   assert_equal "$stderr" ""
+}
+
+@test "a tree whose crates hold just what its list says passes: test modules, tests.rs, teamd's other kinds, team-model's names and look-alike words are not counted" {
+  run -0 --separate-stderr "$REPO_ROOT/tests/rust-tree-rules" "$fixtures/listed"
+  assert_equal "$output" ""
+  assert_equal "$stderr" ""
+}
+
+@test "a tree with no list is held to an empty one, and the code after a test module is read" {
+  listed_copy
+  rm "${tree:?}/$list"
+  named "crates/team-core/src/ledger.rs: 1 lines of clock, 0 in $list: $port
+  crates/team-core/src/ledger.rs:20
+crates/team-core/src/ledger.rs: 1 lines of files, 0 in $list: $port
+  crates/team-core/src/ledger.rs:2
+crates/team-core/src/lib.rs: 1 lines of names, 0 in $list: the core names no outside system $cite
+  crates/team-core/src/lib.rs:9
+crates/teamd/src/main.rs: 2 lines of files, 0 in $list: $port
+  crates/teamd/src/main.rs:11
+  crates/teamd/src/main.rs:12"
+}
+
+@test "each kind's words are counted a line once: all of them in team-core, all but names in team-model, files alone in teamd" {
+  listed_copy
+  local -A words=(
+    [clock]='SystemTime::now();
+Instant::now();
+jiff::Timestamp::now();
+Zoned::now();
+at.unwrap_or_else(Instant::now);
+TimeZone::system();
+SystemClock.read();
+start.elapsed();'
+    [env]='use std::env;
+env::var(name);'
+    [files]='use std::fs;
+fs::read(path);
+File::open(path);
+File::create(path);
+File::options();
+OpenOptions::new();
+DirBuilder::new();
+path.is_dir();
+path.is_file();
+path.is_symlink();
+path.exists();
+path.try_exists();
+path.metadata();
+path.symlink_metadata();
+path.canonicalize();
+path.read_dir();
+path.read_link();
+Path::is_dir(path);
+paths.filter(Path::exists);
+paths.map_or(Path::is_file, other);
+std::fs::File::open(std::fs::canonicalize(path));'
+    [names]='"Discord";
+"claude";
+"GitHub";
+"opencode";
+"systemd";
+"LAUNCHD";
+"macOS";
+"a discord on linux";'
+    [net]='use std::net;
+net::Shutdown::Both;
+UnixStream::pair();
+UnixListener::bind(path);
+UnixDatagram::unbound();
+TcpStream::connect(address);
+TcpListener::bind(address);'
+    [os]='use std::os::fd::AsFd;
+rustix::io::dup(file);'
+    [process]='use std::process;
+process::id();
+Command::new(program);'
+  )
+  local crate kind path number expected=""
+  for crate in team-core team-model teamd; do
+    mkdir -p "$tree/crates/$crate/src/every"
+    for kind in clock env files names net os process; do
+      path=crates/$crate/src/every/$kind.rs
+      echo "${words[$kind]}" >"$tree/$path"
+      [[ $crate != team-model || $kind != names ]] || continue
+      [[ $crate != teamd || $kind == files ]] || continue
+      local count why=$port
+      [[ $kind != names ]] || why="the core names no outside system $cite"
+      count=$(wc -l <"$tree/$path")
+      expected+="$path: $((count)) lines of $kind, 0 in $list: $why"$'\n'
+      for ((number = 1; number <= count; number++)); do expected+="  $path:$number"$'\n'; done
+    done
+  done
+  named "${expected%$'\n'}"
+}
+
+@test "one line more than the list says is refused, naming each line of that kind in the file" {
+  listed_copy
+  echo 'pub fn more(path: &Path) -> bool { path.exists() }' >>"$tree/crates/team-core/src/ledger.rs"
+  named "crates/team-core/src/ledger.rs: 2 lines of files, 1 in $list: $port
+  crates/team-core/src/ledger.rs:2
+  crates/team-core/src/ledger.rs:22"
+}
+
+@test "a file with calls and no line of the list is refused, as is an outside name in team-core" {
+  listed_copy
+  echo 'pub const HOST: &str = "github.com";' >"$tree/crates/team-core/src/host.rs"
+  echo 'pub fn home() { std::env::var("HOME"); }' >"$tree/crates/team-core/src/home.rs"
+  named "crates/team-core/src/home.rs: 1 lines of env, 0 in $list: $port
+  crates/team-core/src/home.rs:1
+crates/team-core/src/host.rs: 1 lines of names, 0 in $list: the core names no outside system $cite
+  crates/team-core/src/host.rs:1"
+}
+
+@test "fewer lines than the list says are refused until the count is lowered or its line taken out, a file that is gone included" {
+  listed_copy
+  sed -i '/is_dir/d' "$tree/crates/teamd/src/main.rs"
+  named "crates/teamd/src/main.rs: 1 lines of files, 2 in $list: lower its count there"
+  sed -i '/std::fs/d' "$tree/crates/teamd/src/main.rs"
+  named "crates/teamd/src/main.rs: 0 lines of files, 2 in $list: take its line out"
+  rm "${tree:?}/crates/team-core/src/ledger.rs"
+  named "crates/team-core/src/ledger.rs: 0 lines of clock, 1 in $list: take its line out
+crates/team-core/src/ledger.rs: 0 lines of files, 1 in $list: take its line out
+crates/teamd/src/main.rs: 0 lines of files, 2 in $list: take its line out"
+}
+
+@test "I/O in team-model is refused, and so is a line of the list that would excuse it" {
+  listed_copy
+  echo 'pub fn read() { std::fs::read("x"); }' >>"$tree/crates/team-model/src/lib.rs"
+  local refused="crates/team-model/src/lib.rs: 1 lines of files, 0 in $list: $port
+  crates/team-model/src/lib.rs:19"
+  named "$refused"
+  sed -i '/^crates\/teamd/i crates/team-model/src/lib.rs files 1' "$tree/$list"
+  named "$list:6: team-model does no I/O, so it has no exception
+$refused"
+}
+
+@test "a malformed, repeated, unsorted or zero line of the list is named by its number" {
+  listed_copy
+  printf '%s\n' '# the list' \
+    'crates/team-core/src/ledger.rs clock 1' \
+    'crates/team-core/src/ledger.rs clock 1' \
+    'crates/team-core/src/lib.rs names 1' \
+    'crates/team-core/src/ledger.rs files 1' \
+    'crates/team-core/src/near.rs files 0' \
+    'crates/teamd/src/main.rs files 2' \
+    '' \
+    'crates/teamd/src/main.rs files two' \
+    'crates/teamd/src/main.rs disk 1' \
+    'crates/teamd/src/main.rs files 1 more' \
+    '# a comment below the top' >"$tree/$list"
+  local form='not "<path> <kind> <count>"'
+  named "$list:3: listed twice
+$list:5: out of order
+$list:6: a count of 0
+$list:8: $form
+$list:9: $form
+$list:10: $form
+$list:11: $form
+$list:12: $form"
 }
 
 @test "with no argument it reads the checkout's own Rust tree, which passes" {
