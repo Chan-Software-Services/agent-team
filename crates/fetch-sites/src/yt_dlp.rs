@@ -1,40 +1,61 @@
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use team_clock::Timestamp;
 use team_fetch::failure::Failure;
 use team_fetch::link::{Host, Kind, Link};
 use team_fetch::text::Line;
 use team_platform::Platform;
 
+use crate::capability::NODE_INSIDE;
 use crate::hosts::Reach;
 use crate::inside::PROXY;
 use crate::pins::YT_DLP;
-use crate::stage::{Ran, ReadOnly, Runs, Stage};
+use crate::stage::{Ending, Ran, ReadOnly, Runs, Stage};
 use crate::{install, work};
 
 const PROGRAM: &str = "/tools/yt-dlp";
 const METADATA_LIMIT: Duration = Duration::from_secs(120);
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(300);
+const MOST_CAPTION_BYTES: u64 = 20 * 1024 * 1024;
+const CHOSEN: &str = "chosen";
 const ERROR: &str = "error:";
 const STATUS: &str = "http error ";
-const RATE_LIMIT: [&str; 4] = [
+const RATE_LIMIT: [&str; 6] = [
     "rate-limit",
     "http error 429",
     "too many requests",
     "wait a few minutes",
+    "not a bot",
+    "captcha challenge",
 ];
-const LOGIN_WALL: [&str; 5] = [
+const LOGIN_WALL: [&str; 10] = [
     "--cookies",
     "registered users",
     "redirected to the login page",
     "http error 401",
     "http error 407",
+    "private video",
+    "video is private",
+    "members-only",
+    "join this channel",
+    "confirm your age",
+];
+const ELSEWHERE: [&str; 1] = ["in your country"];
+const GONE: [&str; 6] = [
+    "video unavailable",
+    "video is unavailable",
+    "has been removed",
+    "no longer available",
+    "available anymore",
+    "has been terminated",
 ];
 
 pub(crate) struct YtDlp<'a> {
     program: PathBuf,
+    node: Option<ReadOnly>,
     reach: Reach,
     pub(crate) runs: Runs<'a>,
 }
@@ -53,8 +74,16 @@ impl<'a> YtDlp<'a> {
     pub(crate) fn new(platform: &dyn Platform, kind: Kind, runs: Runs<'a>) -> Self {
         Self {
             program: YT_DLP.installed(&install::tools(platform)).path,
+            node: None,
             reach: Reach::of(kind),
             runs,
+        }
+    }
+
+    pub(crate) fn with_node(self, node: ReadOnly) -> Self {
+        Self {
+            node: Some(node),
+            ..self
         }
     }
 
@@ -122,6 +151,47 @@ impl<'a> YtDlp<'a> {
         })
     }
 
+    pub(crate) fn captions(
+        &mut self,
+        answer: &Value,
+        track: &Value,
+    ) -> Result<Option<Vec<u8>>, Failure> {
+        let mut answer = answer.clone();
+        if let Some(answer) = answer.as_object_mut() {
+            for name in [
+                "automatic_captions",
+                "requested_subtitles",
+                "original_url",
+                "webpage_url",
+            ] {
+                answer.remove(name);
+            }
+            answer.insert("subtitles".to_owned(), json!({ CHOSEN: [track] }));
+        }
+        let args = [
+            "--load-info-json",
+            "-",
+            "--skip-download",
+            "--write-subs",
+            "--sub-langs",
+            CHOSEN,
+            "--sub-format",
+            "json3",
+            "--abort-on-error",
+            "-o",
+            "captions",
+        ];
+        let stage = Stage {
+            input: answer.to_string().into_bytes(),
+            ..self.stage(METADATA_LIMIT, &args)
+        };
+        if self.runs.run(&stage)?.ending != Ending::Exited(0) {
+            return Ok(None);
+        }
+        let file = Path::new("captions.chosen.json3");
+        Ok(work::read(self.runs.work, file, MOST_CAPTION_BYTES).ok())
+    }
+
     fn stage(&self, limit: Duration, args: &[&str]) -> Stage {
         let common = [
             "--ignore-config",
@@ -136,12 +206,22 @@ impl<'a> YtDlp<'a> {
             "--retries",
             "2",
         ];
+        let runtime = format!("node:{NODE_INSIDE}");
+        let runtime: &[&str] = match self.node {
+            Some(_) => &["--js-runtimes", &runtime],
+            None => &[],
+        };
+        let program = ReadOnly {
+            from: self.program.clone(),
+            to: PROGRAM.into(),
+        };
         Stage {
-            args: common.iter().chain(args).map(Into::into).collect(),
-            read_only: vec![ReadOnly {
-                from: self.program.clone(),
-                to: PROGRAM.into(),
-            }],
+            args: [&common, runtime, args]
+                .concat()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            read_only: iter::once(program).chain(self.node.clone()).collect(),
             network: Some(self.reach),
             ..Stage::new(PROGRAM, limit)
         }
@@ -163,14 +243,20 @@ impl Head {
             author: said("channel")
                 .or_else(|| said("uploader"))
                 .and_then(Line::read),
-            published: answer
-                .get("timestamp")
-                .and_then(Value::as_i64)
-                .and_then(|seconds| Timestamp::from_second(seconds).ok())
-                .and_then(|at| Line::read(&at.strftime("%Y-%m-%d").to_string())),
+            published: date(answer).as_deref().and_then(Line::read),
             description: said("description").unwrap_or_default().to_owned(),
         }
     }
+}
+
+fn date(answer: &Value) -> Option<String> {
+    let timestamp = answer.get("timestamp").and_then(Value::as_i64);
+    if let Some(at) = timestamp.and_then(|seconds| Timestamp::from_second(seconds).ok()) {
+        return Some(at.strftime("%Y-%m-%d").to_string());
+    }
+    let day = answer.get("upload_date")?.as_str()?;
+    let digits = day.len() == 8 && day.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..]))
 }
 
 pub(crate) fn formats(video: &Value) -> &[Value] {
@@ -193,10 +279,12 @@ fn turned_away(ran: &Ran, host: &Host) -> Option<Failure> {
 }
 
 fn nothing_there(ran: &Ran, host: &Host) -> Option<Failure> {
-    let status = Errors::of(ran).status()?;
-    matches!(status, 404 | 410).then(|| Failure::NothingThere {
+    let errors = Errors::of(ran);
+    let said = errors.status().filter(|status| matches!(status, 404 | 410));
+    let gone = errors.say(&GONE) && !errors.say(&ELSEWHERE);
+    Some(Failure::NothingThere {
         host: host.clone(),
-        status,
+        status: said.or(gone.then_some(404))?,
     })
 }
 

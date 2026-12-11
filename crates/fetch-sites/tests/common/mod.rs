@@ -9,15 +9,34 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use fetch_sites::capability::Capabilities;
-use fetch_sites::fake::FakeRunner;
+use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::install;
 use fetch_sites::pins::{Contents, PINS, Pin};
+use fetch_sites::stage::Stage;
+use team_fetch::record::Fetched;
 use team_model::chain::sha256_hex;
 use team_platform::Environment;
 use team_platform::fake::FakePlatform;
 
 pub const READABILITY: &str = "servers/node_modules/@mozilla/readability/package.json";
 pub const LINKEDOM: &str = "servers/node_modules/linkedom/package.json";
+
+pub const SPOKEN: &str = " Start with a square sheet.\n Fold it in half.\n";
+pub const A_SECOND: u64 = 32_000;
+pub const WAV_HEADER: u64 = 44;
+pub const YT_DLP_FLAGS: [&str; 11] = [
+    "--ignore-config",
+    "--no-plugin-dirs",
+    "--no-remote-components",
+    "--no-cache-dir",
+    "--no-playlist",
+    "--proxy",
+    "http://127.0.0.1:3128",
+    "--socket-timeout",
+    "20",
+    "--retries",
+    "2",
+];
 
 pub struct Machine {
     pub root: tempfile::TempDir,
@@ -120,4 +139,39 @@ pub fn write(path: &Path, text: &str, mode: u32) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
     fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+}
+
+pub fn arguments(stage: &Stage) -> Vec<&str> {
+    stage.args.iter().map(|arg| arg.to_str().unwrap()).collect()
+}
+
+pub fn value_of<'a>(stage: &'a Stage, flag: &str) -> &'a str {
+    let args = arguments(stage);
+    args[args.iter().position(|arg| *arg == flag).unwrap() + 1]
+}
+
+pub fn programs(stages: &[Stage]) -> Vec<&str> {
+    stages
+        .iter()
+        .map(|stage| stage.program.file_name().unwrap().to_str().unwrap())
+        .collect()
+}
+
+pub fn missing(fetched: &Fetched) -> Vec<&'static str> {
+    fetched.missing.iter().map(|part| part.sentence()).collect()
+}
+
+pub fn probed() -> Recorded {
+    Recorded::printing("audio\n")
+}
+
+pub fn converted(number: usize, seconds: u64) -> Recorded {
+    Recorded::printing("").leaving_length(
+        format!("audio-{number}.wav"),
+        WAV_HEADER + seconds * A_SECOND,
+    )
+}
+
+pub fn spoken(words: &str) -> Recorded {
+    Recorded::printing(words)
 }

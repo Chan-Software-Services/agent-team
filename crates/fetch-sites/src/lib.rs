@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod capability;
+mod captions;
 pub mod curl;
 mod doi;
 pub mod fake;
@@ -21,6 +22,7 @@ pub mod spacing;
 pub mod speech;
 pub mod stage;
 mod state;
+pub mod video;
 pub mod web;
 pub mod work;
 mod yt_dlp;

@@ -168,26 +168,17 @@ fn a_link_the_fetcher_never_reads_is_refused_before_anything_starts() {
 
 #[test]
 fn a_kind_with_no_adapter_yet_is_refused_and_logged() {
-    for (link, words, kind) in [
-        ("https://youtu.be/dQw4w9WgXcQ", "video", "video"),
-        (
-            "https://github.com/example/kettles",
-            "repository",
-            "repository",
-        ),
-    ] {
-        let machine = Machine::new();
-        assert_eq!(
-            said(&machine.run(&[link])),
-            refused(1, &format!("the fetcher reads no {words} yet"))
-        );
-        assert_eq!(entries(&machine.fetches()), ["log.jsonl"]);
-        let [logged] = &machine.logged()[..] else {
-            panic!("{:?}", machine.logged());
-        };
-        assert_eq!(logged["kind"], json!(kind));
-        assert_eq!(logged["result"], json!("kind_not_read"));
-    }
+    let machine = Machine::new();
+    assert_eq!(
+        said(&machine.run(&["https://github.com/example/kettles"])),
+        refused(1, "the fetcher reads no repository yet")
+    );
+    assert_eq!(entries(&machine.fetches()), ["log.jsonl"]);
+    let [logged] = &machine.logged()[..] else {
+        panic!("{:?}", machine.logged());
+    };
+    assert_eq!(logged["kind"], json!("repository"));
+    assert_eq!(logged["result"], json!("kind_not_read"));
 }
 
 #[test]
@@ -311,14 +302,16 @@ fn the_capabilities_name_what_each_kind_lacks() {
     let [reel, video, paper, repository, web, installable] = &lines[..] else {
         panic!("{lines:?}");
     };
-    for (line, kind) in [(reel, "reel"), (paper, "paper"), (web, "web")] {
+    for (line, kind) in [
+        (reel, "reel"),
+        (video, "video"),
+        (paper, "paper"),
+        (web, "web"),
+    ] {
         let start = format!("{kind}: cannot be fetched, for lack of bubblewrap");
         assert!(line.starts_with(&start), "{line}");
     }
-    assert_eq!(
-        [*video, *repository],
-        ["video: not read yet", "repository: not read yet"]
-    );
+    assert_eq!(*repository, "repository: not read yet");
     assert_eq!(
         *installable,
         "team fetch --install puts in place: yt-dlp, whisper-cli, the speech model, the voice detection model"
@@ -326,7 +319,7 @@ fn the_capabilities_name_what_each_kind_lacks() {
     let (code, stdout, _) = said(&machine.run(&["--capabilities", "--json"]));
     assert_eq!(code, Some(0));
     let answer: Value = serde_json::from_str(&stdout).expect("JSON");
-    for (place, kind) in [(0, "reel"), (2, "paper"), (4, "web")] {
+    for (place, kind) in [(0, "reel"), (1, "video"), (2, "paper"), (4, "web")] {
         let can = &answer["kinds"][place];
         assert_eq!(can["kind"], json!(kind));
         assert_eq!(can["read"], json!(true));
