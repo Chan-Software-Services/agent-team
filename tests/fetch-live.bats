@@ -6,6 +6,8 @@ load helpers/common
 
 TEST_REEL=https://www.instagram.com/reel/Chunk8-jurw/
 GIVEN=https://www.instagram.com/reel/Cspeech0001/
+PAGE=https://blog.rust-lang.org/2015/05/15/Rust-1.0.html
+LOGIN=https://www.instagram.com/accounts/edit/
 NO_SOUND="no transcript: the site gave no sound, so this is the caption alone"
 
 # The stub team answers team fetch <link> --json from ANSWERS, by the link's last part: <name>.exit
@@ -26,18 +28,20 @@ ended=$(<"$ANSWERS/$name.exit")
 if ((ended == 0)); then print_file "$ANSWERS/$name.json"; else print_file "$ANSWERS/$name.said" >&2; fi
 exit "$ended"
 SH
-  fetched Chunk8-jurw "yt-dlp caption" "[\"$NO_SOUND\"]" "SECRET caption"
-  fetched Cspeech0001 "yt-dlp audio" "[]" $'Transcript:\nSECRET speech'
+  fetched Chunk8-jurw reel "yt-dlp caption" "[\"$NO_SOUND\"]" "SECRET caption"
+  fetched Cspeech0001 reel "yt-dlp audio" "[]" $'Transcript:\nSECRET speech'
+  fetched Rust-1.0.html web Chrome "[]" "$(printf 'SECRET%.0s ' {1..100})"
+  fails edit 1 "www.instagram.com asks for a login to show this, and the fetcher never logs in: paste the text instead"
   fails 127.0.0.1 1 "127.0.0.1 is an address of this machine or a private network, which the fetcher never reads"
   fails 192.168.1.1 1 "192.168.1.1 is an address of this machine or a private network, which the fetcher never reads"
 }
 
-# The stub's fetch of <name> works: fetched <name> <source> <missing sentences, JSON> <text>
+# The stub's fetch of <name> works: fetched <name> <kind> <source> <missing sentences, JSON> <text>
 fetched() {
   echo 0 >"$ANSWERS/$1.exit"
-  printf '%s\n' "$4" >"$ANSWERS/$1.text"
-  jq -nc --arg file "$ANSWERS/$1.text" --arg source "$2" --argjson missing "$3" \
-    '{version: 1, kind: "reel", title: "SECRET title", text_file: $file, source: $source,
+  printf '%s\n' "$5" >"$ANSWERS/$1.text"
+  jq -nc --arg file "$ANSWERS/$1.text" --arg kind "$2" --arg source "$3" --argjson missing "$4" \
+    '{version: 1, kind: $kind, title: "SECRET title", text_file: $file, source: $source,
       missing: [$missing[] | {name: "transcript", sentence: .}]}' >"$ANSWERS/$1.json"
 }
 
@@ -52,31 +56,39 @@ fails() {
   assert_equal "$stderr" ""
   assert_equal "$output" "PASS yt-dlp's test reel: fetched with its caption; $NO_SOUND
 PASS the given reel: fetched with a transcript
+PASS the Rust blog's page: fetched with its text
+PASS the login page: refused as a login
 PASS http://127.0.0.1/: refused as a private address
 PASS http://192.168.1.1/: refused as a private address"
   assert_equal "$(stub_calls team)" "[\"fetch\",\"$TEST_REEL\",\"--json\"]
 [\"fetch\",\"$GIVEN\",\"--json\"]
+[\"fetch\",\"$PAGE\",\"--json\"]
+[\"fetch\",\"$LOGIN\",\"--json\"]
 [\"fetch\",\"http://127.0.0.1/\",\"--json\"]
 [\"fetch\",\"http://192.168.1.1/\",\"--json\"]"
 }
 
 @test "the test reel passes on its caption with sound too, and with no reel given it says no transcript was checked" {
-  fetched Chunk8-jurw "yt-dlp audio" "[]" $'SECRET caption\n\nTranscript:\nSECRET speech'
+  fetched Chunk8-jurw reel "yt-dlp audio" "[]" $'SECRET caption\n\nTranscript:\nSECRET speech'
   run -0 --separate-stderr "$live"
   assert_equal "$stderr" "fetch-live: no reel with speech was given, so no transcript was checked"
   assert_equal "$output" "PASS yt-dlp's test reel: fetched with its caption
+PASS the Rust blog's page: fetched with its text
+PASS the login page: refused as a login
 PASS http://127.0.0.1/: refused as a private address
 PASS http://192.168.1.1/: refused as a private address"
 }
 
 @test "a reel without what its check wants is a FAIL, with what the record says is missing, and the rest are still checked" {
   local text
-  fetched Cspeech0001 "yt-dlp caption" "[\"$NO_SOUND\"]" "SECRET caption"
+  fetched Cspeech0001 reel "yt-dlp caption" "[\"$NO_SOUND\"]" "SECRET caption"
   for text in $'Transcript:\nSECRET speech' $'Transcript of video 2:\nSECRET speech' ""; do
-    fetched Chunk8-jurw "yt-dlp audio" "[]" "$text"
+    fetched Chunk8-jurw reel "yt-dlp audio" "[]" "$text"
     run -1 --separate-stderr "$live" "$GIVEN"
     assert_equal "$output" "FAIL yt-dlp's test reel: fetched without its caption
 FAIL the given reel: fetched without a transcript; $NO_SOUND
+PASS the Rust blog's page: fetched with its text
+PASS the login page: refused as a login
 PASS http://127.0.0.1/: refused as a private address
 PASS http://192.168.1.1/: refused as a private address"
   done
@@ -88,7 +100,7 @@ PASS http://192.168.1.1/: refused as a private address"
     printf '%s\n' "$record" >"$ANSWERS/Chunk8-jurw.json"
     run -1 --separate-stderr "$live" "$GIVEN"
     assert_equal "${lines[0]}" "FAIL yt-dlp's test reel: fetched without its caption"
-    assert_equal "${#lines[@]}" 4
+    assert_equal "${#lines[@]}" 6
     assert_equal "$stderr" ""
   done
 }
@@ -97,19 +109,39 @@ PASS http://192.168.1.1/: refused as a private address"
   fails Chunk8-jurw 75 $'building team\nwww.instagram.com asks for a login'
   run -1 --separate-stderr "$live" "$GIVEN"
   assert_equal "${lines[0]}" "FAIL yt-dlp's test reel: exit 75: www.instagram.com asks for a login"
-  assert_equal "${#lines[@]}" 4
-  assert_equal "$(grep -c ^PASS <<<"$output")" 3
+  assert_equal "${#lines[@]}" 6
+  assert_equal "$(grep -c ^PASS <<<"$output")" 5
 }
 
 @test "a private address that is fetched, or fails for another reason, is a FAIL" {
-  fetched 127.0.0.1 "yt-dlp caption" "[]" "SECRET page"
+  fetched 127.0.0.1 reel "yt-dlp caption" "[]" "SECRET page"
   fails 192.168.1.1 75 "192.168.1.1 took longer than 60 seconds"
   run -1 --separate-stderr "$live" "$GIVEN"
-  assert_equal "${lines[2]}" "FAIL http://127.0.0.1/: it was fetched"
-  assert_equal "${lines[3]}" "FAIL http://192.168.1.1/: not refused as a private address: exit 75: 192.168.1.1 took longer than 60 seconds"
+  assert_equal "${lines[4]}" "FAIL http://127.0.0.1/: it was fetched"
+  assert_equal "${lines[5]}" "FAIL http://192.168.1.1/: not refused as a private address: exit 75: 192.168.1.1 took longer than 60 seconds"
   fails 192.168.1.1 1 "the link is refused for another reason"
   run -1 --separate-stderr "$live" "$GIVEN"
-  assert_equal "${lines[3]}" "FAIL http://192.168.1.1/: not refused as a private address: exit 1: the link is refused for another reason"
+  assert_equal "${lines[5]}" "FAIL http://192.168.1.1/: not refused as a private address: exit 1: the link is refused for another reason"
+}
+
+@test "the page is a FAIL without 500 characters of text, or as another kind" {
+  fetched Rust-1.0.html web curl "[]" "SECRET stub"
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[2]}" "FAIL the Rust blog's page: fetched without its text"
+  assert_equal "$(grep -c ^PASS <<<"$output")" 5
+  fetched Rust-1.0.html reel curl "[]" "$(printf 'SECRET%.0s ' {1..100})"
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[2]}" "FAIL the Rust blog's page: fetched without its text"
+}
+
+@test "the login page is a FAIL when it is fetched, or fails for another reason" {
+  fetched edit web curl "[]" "SECRET login form"
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[3]}" "FAIL the login page: it was fetched"
+  fails edit 75 "www.instagram.com limits reads without a login for now: try again later"
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[3]}" "FAIL the login page: not refused as a login: exit 75: www.instagram.com limits reads without a login for now: try again later"
+  assert_equal "$(grep -c ^PASS <<<"$output")" 5
 }
 
 @test "a worker session is refused before anything is fetched, and the coordinator's is not" {
