@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::convert::Infallible;
+use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -35,6 +35,32 @@ impl Call {
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
+
+    pub fn payload(&self) -> Option<Value> {
+        let is_form = self
+            .content_type
+            .as_deref()
+            .is_some_and(|kind| kind.starts_with("multipart/form-data"));
+        if !is_form {
+            return serde_json::from_slice(&self.body).ok();
+        }
+        let text = self.text();
+        let (_, rest) = text.split_once("name=\"payload_json\"")?;
+        let (_, rest) = rest.split_once("\r\n\r\n")?;
+        serde_json::from_str(rest.split_once("\r\n")?.0).ok()
+    }
+
+    fn enforced_nonce(&self) -> Option<String> {
+        let payload = self.payload()?;
+        if payload.get("enforce_nonce") != Some(&Value::Bool(true)) {
+            return None;
+        }
+        Some(payload.get("nonce")?.as_str()?.to_owned())
+    }
+
+    fn makes_a_message(&self) -> bool {
+        self.method == "POST" && self.path.ends_with("/messages")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -43,15 +69,11 @@ pub struct Answer {
     pub headers: Vec<(String, String)>,
     pub body: String,
     pub delay: Duration,
+    pub lost: bool,
 }
 
 pub fn ok(body: Value) -> Answer {
-    Answer {
-        status: 200,
-        headers: Vec::new(),
-        body: body.to_string(),
-        delay: Duration::ZERO,
-    }
+    status(200, body)
 }
 
 pub fn status(status: u16, body: Value) -> Answer {
@@ -60,16 +82,17 @@ pub fn status(status: u16, body: Value) -> Answer {
         headers: Vec::new(),
         body: body.to_string(),
         delay: Duration::ZERO,
+        lost: false,
     }
 }
 
 pub fn limited(retry_after: &str) -> Answer {
     Answer {
-        status: 429,
         headers: vec![("retry-after".to_owned(), retry_after.to_owned())],
-        body: serde_json::json!({"message": "You are being rate limited.", "retry_after": 1.0})
-            .to_string(),
-        delay: Duration::ZERO,
+        ..status(
+            429,
+            serde_json::json!({"message": "You are being rate limited.", "retry_after": 1.0}),
+        )
     }
 }
 
@@ -77,10 +100,61 @@ pub fn slow(delay: Duration, body: Value) -> Answer {
     Answer { delay, ..ok(body) }
 }
 
+pub fn lost(body: Value) -> Answer {
+    Answer {
+        lost: true,
+        ..ok(body)
+    }
+}
+
 #[derive(Default)]
 struct Routes {
     answers: HashMap<String, Vec<Answer>>,
     calls: Vec<Call>,
+    messages: Vec<Message>,
+}
+
+struct Message {
+    nonce: Option<String>,
+    body: String,
+}
+
+impl Routes {
+    fn answer(&mut self, call: Call) -> Answer {
+        let line = call.line();
+        let nonce = call.enforced_nonce();
+        let makes_a_message = call.makes_a_message();
+        self.calls.push(call);
+        let first = self
+            .messages
+            .iter()
+            .find(|message| nonce.is_some() && message.nonce == nonce);
+        if let Some(first) = first {
+            return Answer {
+                body: first.body.clone(),
+                ..status(200, Value::Null)
+            };
+        }
+        let answers = self.answers.entry(line).or_default();
+        let found = if answers.len() > 1 {
+            Some(answers.remove(0))
+        } else {
+            answers.first().cloned()
+        };
+        let found = found.unwrap_or_else(|| {
+            status(
+                404,
+                serde_json::json!({"message": "Unknown route in the fake", "code": 0}),
+            )
+        });
+        if makes_a_message && found.status == 200 {
+            self.messages.push(Message {
+                nonce,
+                body: found.body.clone(),
+            });
+        }
+        found
+    }
 }
 
 pub struct FakeDiscord {
@@ -129,7 +203,7 @@ impl FakeDiscord {
                                 tokio::spawn(async move {
                                     let service = service_fn(move |request| {
                                         let routes = Arc::clone(&routes);
-                                        async move { Ok::<_, Infallible>(answer(&routes, request).await) }
+                                        async move { answer(&routes, request).await }
                                     });
                                     let _closed = http1::Builder::new()
                                         .serve_connection(TokioIo::new(stream), service)
@@ -167,12 +241,24 @@ impl FakeDiscord {
         self.routes.lock().expect("the routes").calls.clone()
     }
 
+    pub fn messages(&self) -> usize {
+        self.message_count()()
+    }
+
+    pub fn message_count(&self) -> impl Fn() -> usize + Send + use<> {
+        let routes = Arc::clone(&self.routes);
+        move || routes.lock().expect("the routes").messages.len()
+    }
+
     pub fn lines(&self) -> Vec<String> {
         self.calls().iter().map(Call::line).collect()
     }
 }
 
-async fn answer(routes: &Mutex<Routes>, request: Request<Incoming>) -> Response<Full<Bytes>> {
+async fn answer(
+    routes: &Mutex<Routes>,
+    request: Request<Incoming>,
+) -> Result<Response<Full<Bytes>>, io::Error> {
     let method = request.method().to_string();
     let path = request
         .uri()
@@ -202,32 +288,18 @@ async fn answer(routes: &Mutex<Routes>, request: Request<Incoming>) -> Response<
         content_type,
         body,
     };
-    let line = call.line();
-    let found = {
-        let mut routes = routes.lock().expect("the routes");
-        routes.calls.push(call);
-        routes.answers.get_mut(&line).and_then(|answers| {
-            if answers.len() > 1 {
-                Some(answers.remove(0))
-            } else {
-                answers.first().cloned()
-            }
-        })
-    };
-    let found = found.unwrap_or_else(|| {
-        status(
-            404,
-            serde_json::json!({"message": "Unknown route in the fake", "code": 0}),
-        )
-    });
+    let found = routes.lock().expect("the routes").answer(call);
     tokio::time::sleep(found.delay).await;
+    if found.lost {
+        return Err(io::Error::other("the fake breaks the connection"));
+    }
     let mut response = Response::builder()
         .status(StatusCode::from_u16(found.status).expect("a status"))
         .header("content-type", "application/json");
     for (name, value) in &found.headers {
         response = response.header(name, value);
     }
-    response
+    Ok(response
         .body(Full::new(Bytes::from(found.body)))
-        .expect("a response")
+        .expect("a response"))
 }

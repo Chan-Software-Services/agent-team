@@ -97,7 +97,7 @@ run_of() {
   assert_equal "$output" "1561000000000001001"
   assert_equal "$stderr" ""
   assert_equal "$(channels)" "2222"
-  assert_equal "$(discord_calls POST /messages$ | jq -c '[.authorized, .body]')" \
+  assert_equal "$(discord_calls POST /messages$ | jq -c '[.authorized, (.body | del(.nonce, .enforce_nonce))]')" \
     '[true,{"content":"Which of the two sign-in limits stays?","allowed_mentions":{"parse":["users"]}}]'
   assert_equal "$(kinds_from "$before" | paste -sd ' ')" "effect-claimed effect-settled"
   assert_equal "$(logged effect-claimed | jq -c 'del(.key)')" '{"task":"T7","event":"effect-claimed","effect":"door-post","target":"2222"}'

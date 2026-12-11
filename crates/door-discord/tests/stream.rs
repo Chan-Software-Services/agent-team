@@ -306,9 +306,15 @@ fn a_post_job_teamd_queues_goes_to_discord_through_the_door_and_its_answer_comes
     );
     let calls = discord.calls();
     assert_eq!(calls.len(), 1);
+    let payload = calls[0].json();
+    let nonce = payload["nonce"].as_str().expect("a nonce");
+    assert!(nonce.len() == 22 && nonce.ends_with("-0"), "{nonce}");
     assert_eq!(
-        calls[0].json(),
-        json!({"content": "hello from teamd", "allowed_mentions": {"parse": ["users"]}})
+        payload,
+        json!({
+            "content": "hello from teamd", "allowed_mentions": {"parse": ["users"]},
+            "nonce": nonce, "enforce_nonce": true,
+        })
     );
     let started = Instant::now();
     door.join().expect("the door exits when idle");

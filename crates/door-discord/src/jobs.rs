@@ -22,6 +22,7 @@ pub const NAME_LIMIT: usize = 100;
 pub const ARCHIVE_MINUTES: u64 = 1440;
 pub const PRIVATE_THREAD: u64 = 11;
 pub const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
+const NONCE_ID_CHARACTERS: usize = 20;
 const THREAD_TYPES: [u64; 3] = [10, 11, 12];
 
 struct Reading<'a> {
@@ -51,8 +52,9 @@ impl Door {
     #[must_use]
     pub fn answer(&self, job: &DoorJob) -> DoorJobResult {
         let given = job.deadline.parse::<Timestamp>().ok();
-        let deadline = given.unwrap_or_else(Timestamp::now);
-        if given.is_some_and(|given| given <= Timestamp::now()) {
+        let now = self.api.now();
+        let deadline = given.unwrap_or(now);
+        if given.is_some_and(|given| given <= now) {
             let reason = format!(
                 "the {} job's deadline, {}, passed before door-discord reached it, so nothing was done",
                 job.kind.name(),
@@ -75,7 +77,7 @@ impl Door {
                 Err(reason) => SourceAnswer::Unreachable { reason },
             }),
             DoorJobKind::Post => answered(door::fields::<PostJob>(job), |fields| {
-                door::result(&self.post(&fields, deadline))
+                door::result(&self.post(&job.id, &fields, deadline))
             }),
             DoorJobKind::Edit => answered(door::fields::<EditJob>(job), |fields| {
                 door::result(&self.edit(&fields, deadline))
@@ -267,7 +269,7 @@ impl Door {
         )
     }
 
-    fn post(&self, job: &PostJob, deadline: Timestamp) -> PostAnswer {
+    fn post(&self, id: &str, job: &PostJob, deadline: Timestamp) -> PostAnswer {
         let mut answer = PostAnswer {
             messages: Vec::new(),
             attachments: Vec::new(),
@@ -304,11 +306,13 @@ impl Door {
             if job.flags != 0 {
                 payload.insert("flags".to_owned(), Value::from(job.flags));
             }
+            payload.insert("nonce".to_owned(), Value::from(nonce(id, part)));
+            payload.insert("enforce_nonce".to_owned(), Value::from(true));
             let carried: Vec<&Planned> = files.iter().filter(|file| file.message == part).collect();
             let body = form(Value::Object(payload), &carried);
             let sent = self
                 .api
-                .call(&token, &Method::POST, &path, &body, deadline)
+                .call_again_if_unanswered(&token, &Method::POST, &path, &body, deadline)
                 .and_then(|reply| {
                     reply
                         .get("id")
@@ -537,6 +541,16 @@ fn role_of(channel: DoorChannel) -> PlaceRole {
         DoorChannel::Topic => PlaceRole::Topic,
         DoorChannel::Assistant => PlaceRole::Assistant,
     }
+}
+
+fn nonce(job: &str, part: usize) -> String {
+    let id: String = job
+        .strip_prefix("job-")
+        .unwrap_or(job)
+        .chars()
+        .take(NONCE_ID_CHARACTERS)
+        .collect();
+    format!("{id}-{part}")
 }
 
 fn mentions(mentions: DoorMentions) -> Value {

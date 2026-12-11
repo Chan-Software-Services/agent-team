@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -67,8 +67,16 @@ pub fn base_from(named: Option<String>) -> Result<String, String> {
     }
 }
 
+enum Sent {
+    Answered(StatusCode, Option<f64>, Bytes),
+    Unanswered(DoorFailure),
+}
+
+pub type Clock = Box<dyn Fn() -> Timestamp + Send>;
+
 pub struct Api {
     base: String,
+    clock: Clock,
     runtime: Runtime,
     client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
 }
@@ -111,14 +119,25 @@ impl Api {
         });
         Ok(Api {
             base,
+            clock: Box::new(Timestamp::now),
             runtime,
             client,
         })
     }
 
     #[must_use]
+    pub fn with_clock(self, clock: Clock) -> Api {
+        Api { clock, ..self }
+    }
+
+    #[must_use]
     pub fn base(&self) -> &str {
         &self.base
+    }
+
+    #[must_use]
+    pub fn now(&self) -> Timestamp {
+        (self.clock)()
     }
 
     pub fn call(
@@ -129,9 +148,47 @@ impl Api {
         body: &Body,
         deadline: Timestamp,
     ) -> Result<Value, DoorFailure> {
+        self.exchange(token, method, path, body, deadline, 0)
+    }
+
+    pub fn call_again_if_unanswered(
+        &self,
+        token: &Secret,
+        method: &Method,
+        path: &str,
+        body: &Body,
+        deadline: Timestamp,
+    ) -> Result<Value, DoorFailure> {
+        self.exchange(token, method, path, body, deadline, 1)
+    }
+
+    fn exchange(
+        &self,
+        token: &Secret,
+        method: &Method,
+        path: &str,
+        body: &Body,
+        deadline: Timestamp,
+        mut resends: u8,
+    ) -> Result<Value, DoorFailure> {
         let what = format!("{method} {path}");
+        let left = Duration::try_from(deadline.duration_since(self.now())).unwrap_or_default();
+        let until = Instant::now() + left;
         loop {
-            let (status, retry, bytes) = self.once(token, method, path, body, &what)?;
+            if Instant::now() >= until {
+                return Err(DoorFailure::new(
+                    DoorFailureClass::Unavailable,
+                    format!("the job's deadline passed before {what} was sent to Discord"),
+                ));
+            }
+            let (status, retry, bytes) = match self.once(token, method, path, body, &what, until)? {
+                Sent::Answered(status, retry, bytes) => (status, retry, bytes),
+                Sent::Unanswered(_) if resends > 0 && Instant::now() < until => {
+                    resends -= 1;
+                    continue;
+                }
+                Sent::Unanswered(failure) => return Err(failure),
+            };
             if status.is_success() {
                 return if bytes.is_empty() {
                     Ok(Value::Null)
@@ -147,8 +204,7 @@ impl Api {
             let said = said(&bytes);
             if status == StatusCode::TOO_MANY_REQUESTS {
                 let pause = asked_wait(retry, &bytes);
-                let after = Timestamp::now().checked_add(pause).ok();
-                if after.is_some_and(|after| after < deadline) {
+                if Instant::now() + pause < until {
                     std::thread::sleep(pause);
                     continue;
                 }
@@ -186,8 +242,8 @@ impl Api {
         path: &str,
         body: &Body,
         what: &str,
-    ) -> Result<(StatusCode, Option<f64>, Bytes), DoorFailure> {
-        let unavailable = |reason: String| DoorFailure::new(DoorFailureClass::Unavailable, reason);
+        until: Instant,
+    ) -> Result<Sent, DoorFailure> {
         let uri: Uri = format!("{}/{path}", self.base)
             .parse()
             .map_err(|cause| DoorFailure::new(DoorFailureClass::Bug, format!("{what}: {cause}")))?;
@@ -212,12 +268,15 @@ impl Api {
             .body(Full::new(bytes))
             .map_err(|cause| DoorFailure::new(DoorFailureClass::Bug, format!("{what}: {cause}")))?;
         let bound = body.bound();
+        let bound_end = Instant::now() + bound;
+        let (end, in_time) = if until <= bound_end {
+            (until, "before the job's deadline".to_owned())
+        } else {
+            (bound_end, format!("within {} seconds", bound.as_secs()))
+        };
         let exchange = async {
             let response = self.client.request(request).await.map_err(|cause| {
-                unavailable(format!(
-                    "Discord could not be reached for {what}: {}",
-                    chain(&cause)
-                ))
+                format!("Discord could not be reached for {what}: {}", chain(&cause))
             })?;
             let status = response.status();
             let retry = response
@@ -229,20 +288,17 @@ impl Api {
                 .into_body()
                 .collect()
                 .await
-                .map_err(|cause| {
-                    unavailable(format!("Discord's answer to {what} broke off: {cause}"))
-                })?
+                .map_err(|cause| format!("Discord's answer to {what} broke off: {cause}"))?
                 .to_bytes();
-            Ok((status, retry, bytes))
+            Ok(Sent::Answered(status, retry, bytes))
         };
-        self.runtime
-            .block_on(async { tokio::time::timeout(bound, exchange).await })
-            .unwrap_or_else(|_elapsed| {
-                Err(unavailable(format!(
-                    "Discord did not answer {what} within {} seconds",
-                    bound.as_secs()
-                )))
-            })
+        let sent = self
+            .runtime
+            .block_on(async { tokio::time::timeout_at(end.into(), exchange).await })
+            .unwrap_or_else(|_elapsed| Err(format!("Discord did not answer {what} {in_time}")));
+        Ok(sent.unwrap_or_else(|reason| {
+            Sent::Unanswered(DoorFailure::new(DoorFailureClass::Unavailable, reason))
+        }))
     }
 }
 
