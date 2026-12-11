@@ -144,6 +144,10 @@ CI runs the bats suite on Linux alone, so the Mac runs it each night while it ho
 
 - The heartbeat starts a run from 01:00 to 03:59 of the local time, on the commit the code checkout is at, unless that date already has one, so a Mac asleep through those hours has none.
   A run waits up to 60 minutes for room behind other heavy runs, and ends within 5 hours of its start.
+- Other work waits behind the run while it holds the heavy-run lock, which for a night's run can be until about 09:00.
+  A `team-stack up` that must make a network exits 75 after `wait_minutes`, 15 by default.
+  A builder's local end-to-end run, and a project's local checks at a review or a merge, exit 75 after 180 minutes.
+  When that work cannot wait, stop the run (below), and the night reads as `stopped`.
 - An item on the coordinator's list that starts "The MacBook's nightly suite" says the last night's run did not pass: test files failed, it could not run, it timed out, or it died before writing how it ended.
   The coordinator reads the log the item names and opens a task for what failed.
   The heartbeat closes the item after the next night that ends, and adds a new one if that night did not pass either; a night that was stopped leaves it.

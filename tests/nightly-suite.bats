@@ -142,6 +142,26 @@ nothing_left() {
   nothing_left
 }
 
+@test "a night whose scratch directory cannot be removed keeps its result, and its log names the directory" {
+  # rm fails on the run's own scratch directory alone, which the suite names as it runs: a match on
+  # /tmp/n. would hit the test's own directory too when the nightly run runs this file.
+  stand_in 'printf "%s\n" "$TMPDIR" >"$STUB_FIXTURES/rm.fail-on"
+printf "%s\n" "not ok tests/b.bats (4s)" "not ok tests/c-d.bats (60s)"; exit 1'
+  fails_on_call rm 'nothing yet'
+  # The stubs' directory is first on PATH as it is, and TEAM_PATH_FIRST would take the sandbox's
+  # uname off it while the library asks it.
+  unset TEAM_PATH_FIRST
+  run_bin lib/nightly-suite run
+  echo 'nothing now' >"$STUB_FIXTURES/rm.fail-on"
+  scratch=$(cat "$SEEN/tmpdir")
+  [[ $scratch == /tmp/n.???? ]]
+  rm -rf "${scratch:?}"
+  [[ $status == 1 ]]
+  [[ $(record .outcome) == failed ]]
+  [[ $(record '.failed_files | @json') == '["tests/b.bats","tests/c-d.bats"]' ]]
+  grep -qF "could not remove $scratch" "$NIGHTS/2026-11-15.log"
+}
+
 @test "a suite that exits 75 is recorded as not-run" {
   stand_in 'echo "no room for the suite tonight"; exit 75'
   run_bin -75 lib/nightly-suite run
@@ -150,17 +170,24 @@ nothing_left() {
   nothing_left
 }
 
-@test "a build that fails is recorded as not-run, with the build's last line, and no suite runs" {
-  stand_in true 'echo "cannot build teamd: error[E0425]; the log: x" >&2; return 1'
+@test "a build that fails is recorded as not-run, its log kept in the night's, and no suite runs" {
+  # The line is teamd_path's, with cargo's last line and the clone's paths, which go with the night.
+  stand_in true 'mkdir -p target
+printf "%s\n" "error[E0425]: cannot find value" "could not compile teamd" >target/teamd-build.log
+echo "cannot build teamd: could not read $PWD/Cargo.toml; the log: $PWD/target/teamd-build.log;" \
+  "run cargo build --release --locked --bin teamd in $PWD" >&2
+return 1'
   run_bin -75 lib/nightly-suite run
   [[ $(record .outcome) == not-run ]]
-  [[ $(record .reason) == "cannot build teamd: error[E0425]; the log: x" ]]
+  assert_equal "$(record .reason)" "cannot build teamd: could not read Cargo.toml"
+  grep -qxF 'error[E0425]: cannot find value' "$NIGHTS/2026-11-15.log"
   [[ ! -e $SEEN/pids ]]
 }
 
 @test "a suite that ignores TERM past the limit is recorded as timed-out" {
   # Its child takes a process group of its own, as a test file's does under timeout.
   stand_in "trap '' TERM; set -m; $HANGS"
+  # shellcheck disable=SC2030 # the test's own limit, read by the run below
   export TEAM_NIGHTLY_SUITE_LIMIT_SECONDS=8
   run_bin -1 lib/nightly-suite run
   [[ $(record .outcome) == timed-out ]]
@@ -231,6 +258,76 @@ nothing_left() {
   stand_in '"${PAUSE_SLEEP:?}" 300 </dev/null >/dev/null 2>&1 & echo $! >>"$SEEN/pids"
 mkdir -p "$TMPDIR/kept/inner" && touch "$TMPDIR/kept/inner/file" && chmod -R a-w "$TMPDIR/kept"'
   run_bin -0 lib/nightly-suite run
+  nothing_left
+}
+
+# A process of the test's own, leading a group of its own, which no run may kill; its id in OTHER.
+own_process() {
+  python3 -c 'import os, sys
+os.setsid()
+os.execvp(sys.argv[1], sys.argv[1:])' "$PAUSE_SLEEP" 300 </dev/null >/dev/null 2>&1 3>&- &
+  OTHER=$!
+  local i
+  for ((i = 0; i < 100; i++)); do
+    [[ $(ps -o pgid= -p "$OTHER" | tr -d ' ') != "$OTHER" ]] || return 0
+    pause 0.1
+  done
+  echo "process $OTHER leads no group of its own"
+  return 1
+}
+
+# OTHER still runs; it ends here either way.
+other_lived() {
+  local stat
+  stat=$(ps -o stat= -p "$OTHER" || true)
+  kill -KILL "$OTHER" 2>/dev/null || true
+  [[ -n $stat && $stat != Z* ]] || { echo "the test's own process $OTHER was killed"; return 1; }
+}
+
+@test "a run kills no process group that its suite's TMPDIR names" {
+  own_process
+  # As if the suite's group had ended and another had taken its id.
+  stand_in "echo $OTHER >\"\$TMPDIR/group\""
+  run_bin -0 lib/nightly-suite run
+  other_lived
+}
+
+@test "a stop kills no process that took the id of one it saw under team-heavy" {
+  own_process
+  echo "$OTHER" >"$SEEN/other"
+  # shellcheck disable=SC2016 # expanded by the stand-in
+  stand_in 'echo $$ >"$SEEN/under"'"; $HANGS"
+  # A ps that lists the test's process under the suite, and gives it one start time at the first
+  # look and another at every later one, as when its id has passed on.
+  type -P ps >"$STUB_FIXTURES/ps.real"
+  stub_command ps
+  stub_script ps <<'EOF'
+real=$(<"$STUB_FIXTURES/ps.real")
+other=$(<"$SEEN/other")
+if [[ $* == "-A -o pid= -o ppid=" && -s $SEEN/under ]]; then
+  "$real" "$@"
+  echo "$other $(<"$SEEN/under")"
+elif [[ $* == *lstart=* && ",${!#}," == *",$other,"* ]]; then
+  start='Fri Jan  2 00:00:00 2026'
+  if [[ ! -e $SEEN/looked ]]; then
+    start='Thu Jan  1 00:00:00 2026'
+    : >"$SEEN/looked"
+  fi
+  if [[ $* == *pid=,* ]]; then
+    "$real" "$@" | awk -v other="$other" '$1 != other'
+    echo "$other $start"
+  else
+    echo "$start"
+  fi
+else
+  exec "$real" "$@"
+fi
+EOF
+  # shellcheck disable=SC2031 # the test's own limit, read by the run below
+  export TEAM_NIGHTLY_SUITE_LIMIT_SECONDS=8 TEAM_NIGHTLY_SUITE_WATCH_SECONDS=300
+  run_bin -1 lib/nightly-suite run
+  [[ $(record .outcome) == timed-out ]]
+  other_lived
   nothing_left
 }
 
@@ -352,25 +449,33 @@ github_origin() {
   git -C "${CODE_CHECKOUT:?}" remote set-url origin https://github.com/example/agent-team.git
 }
 
-# Kill the run start_run started, so that it writes no end, then end the suite it left behind.
-run_dies() {
-  local scratch
-  kill -KILL "$RUN"
-  wait "$RUN" || true
-  scratch=$(cat "$SEEN/tmpdir")
-  [[ $scratch == /tmp/n.???? ]]
-  kill -KILL -- "-$(tr -d ' ' <"$scratch/group")"
-  rm -rf "${scratch:?}"
+# Wait up to 30 seconds for the note of <night>'s run to hold the process <pid>.
+noted() {
+  local i
+  for ((i = 0; i < 300; i++)); do
+    ! grep -q "^ *$2 " "$NIGHTS/$1.run" 2>/dev/null || return 0
+    pause 0.1
+  done
+  echo "the run noted no process $2"
+  return 1
 }
 
-@test "step starts none while a run goes, writes a dead run down as died, and gives that date no second run" {
-  stand_in "$HANGS"
+# Kill the run start_run started, so that it writes no end and its suite goes on.
+run_dies() {
+  kill -KILL "$RUN"
+  wait "$RUN" || true
+}
+
+@test "step starts none while a run goes, ends what a dead run left and writes it down as died, and gives that date no second run" {
+  # Its child takes a process group of its own, as a test file's does under timeout.
+  stand_in "set -m; $HANGS"
   github_origin
   export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T01:00:00Z
   start_run
   # In the next date's hours, while the run goes.
   step_at 2026-11-16T01:00:00Z
   [[ -z $output && ! -e $NIGHTS/2026-11-16.json && $(record .outcome) == null ]]
+  noted 2026-11-15 "$(tail -n 1 "$SEEN/pids")"
   run_dies
   step_at 2026-11-15T01:05:00Z
   [[ ${lines[0]} == "nightly-suite: 2026-11-15: died" ]]
@@ -378,6 +483,8 @@ run_dies() {
   [[ $(record '[.outcome, .ended_at, .reason] | join("; ")') == \
     "died; 2026-11-15T01:05:00Z; the run ended without writing its end" ]]
   [[ $(stat -c %a "$RECORD") == 600 ]]
+  nothing_left
+  [[ ! -e $NIGHTS/2026-11-15.run ]]
 }
 
 # The checkout step runs from for the item tests, at noon, when no step starts a run.
@@ -410,6 +517,24 @@ items() {
 item() {
   # shellcheck disable=SC2088 # the item says ~/ as it stands
   echo "next - The MacBook's nightly suite $2 on 0123456: read ~/.local/state/agent-team/nightly-suite/$1.log and open a task | $COMMIT"
+}
+
+@test "step ends only the very processes a dead run noted: the same id with the same start" {
+  filing
+  own_process
+  local passed_on=$OTHER
+  own_process
+  night 2026-11-13 ""
+  # The run's note: its scratch directory, team-heavy, and what was under it. team-heavy's id has
+  # since passed on to a process that started at another time.
+  # The directory is gone, and mktemp makes no such name.
+  printf '%s\n' /tmp/n.---- "$passed_on Thu Jan  1 00:00:00 2026" \
+    "$OTHER $(ps -o lstart= -p "$OTHER")" >"$NIGHTS/2026-11-13.run"
+  run_bin -0 lib/nightly-suite step
+  gone_or_zombie "$OTHER"
+  [[ ! -e $NIGHTS/2026-11-13.run ]]
+  OTHER=$passed_on
+  other_lived
 }
 
 @test "step files a bad night as one item, due that day; the next bad night replaces it, passed closes it, stopped leaves it" {

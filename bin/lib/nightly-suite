@@ -18,7 +18,8 @@
 # night's log, and returns at once.
 #
 # step is what the heartbeat calls every five minutes, and runs only where run does. In turn:
-#   - it writes down as died each night with no end while no run holds the lock;
+#   - it writes down as died each night with no end while no run holds the lock, once it has ended
+#     what that run left;
 #   - from 01:00 to 03:59 of the local time it starts the night's run, as --detach does, unless
 #     that date has a record or a run holds the lock;
 #   - it files the newest night that ended other than stopped, if that one is not filed yet. It
@@ -53,10 +54,16 @@
 #   died       the run ended without writing its end; step writes this one
 #
 # Limits: 60 minutes' wait for room; 5 hours from its start, that wait included; every 30 seconds
-# it looks whether the team is still on this machine. To stop the suite it sends TERM to
-# team-heavy, which ends the suite, and KILL 60 seconds later. After any end it kills what is left
-# of the suite's process group, and after a stop also every process that was under team-heavy; a
-# process that took a group of its own and whose parent had already exited is not found.
+# it looks whether the team is still on this machine.
+#
+# What it ends. A suite or a failed build that ends by itself kills what is left of its process
+# group. To stop the suite the run sends TERM to team-heavy, which ends the suite, and KILL 60
+# seconds later, then kills every process that was under team-heavy. For a run that died, step does
+# the same with team-heavy and what the run noted under it at its last look, in <night>.run beside
+# the record, and removes the scratch directory. A process listed under team-heavy is killed only if
+# its id still has the start it had then. Not found: a process that took a group of its own and
+# whose parent had already exited; after a run that died, also one that took a group of its own
+# after the last look, and, if team-heavy had died too, any started after it.
 #
 # Seams, for tests: TEAM_NIGHTLY_SUITE_NOW, a UTC time, stands for now in the record, the night,
 # step's hours and the day an item is due (the limit counts real time);
@@ -77,21 +84,35 @@ KEEP_NIGHTS=14
 # What the item of a bad night starts with, by which filing finds the one that stands.
 ITEM="The MacBook's nightly suite"
 
-# What team-heavy runs, in a process group of its own: note the group, build the clone's binaries
-# with the clone's own teamd_path, and become the suite. $1 is the scratch directory, $2 the log.
+# What team-heavy runs, in a process group of its own, which it leads: note that it started, build
+# the clone's binaries with the clone's own teamd_path, run the suite, and kill what is left of the
+# group. It does that itself because only while it lives is the group's id certainly the suite's.
+# $1 is the scratch directory, $2 the log.
 # shellcheck disable=SC2016 # expanded by the bash that team-heavy runs
 SUITE='exec >>"$2" 2>&1
-ps -o pgid= -p $$ >"$1/group"
-cd "$1/c" || exit 75
-export TMPDIR=$1
-unset TEAM_TEAMD TEAM_CLI
+scratch=$1
+end_group() {
+  ps -A -o pid= -o pgid= >"$scratch/ps"
+  while read -r pid group; do
+    if [ "$group" = $$ ] && [ "$pid" != $$ ]; then kill -KILL "$pid" 2>/dev/null; fi
+  done <"$scratch/ps"
+}
+: >"$scratch/started"
+cd "$scratch/c" || exit 75
+export TMPDIR=$scratch
+unset TEAM_TEAMD TEAM_CLI TEAM_DOOR_DISCORD
 . bin/lib/teamd.sh
-if ! teamd_path >/dev/null 2>"$1/build.err"; then
-  cat "$1/build.err"
+if ! teamd_path >/dev/null 2>"$scratch/build.err"; then
+  cat target/teamd-build.log 2>/dev/null
+  cat "$scratch/build.err"
+  end_group
   exit 75
 fi
-rm -f "$1/build.err"
-exec tests/run bats'
+rm -f "$scratch/build.err"
+rc=0
+tests/run bats || rc=$?
+end_group
+exit $rc'
 
 now() {
   date -u -d "${TEAM_NIGHTLY_SUITE_NOW:-now}" +%FT%TZ
@@ -156,36 +177,82 @@ descendants() {
     }'
 }
 
-# Stop team-heavy, which ends the suite, and kill whatever was under it and is still there.
-stop_heavy() {
-  local i under
-  under=$(descendants "$heavy")
-  kill -TERM "$heavy" 2>/dev/null || true
-  for ((i = 0; i < KILL_SECONDS * 10; i++)); do
-    kill -0 "$heavy" 2>/dev/null || break
-    sleep 0.1
-  done
-  # shellcheck disable=SC2086 # one id a word
-  kill -KILL "$heavy" $under 2>/dev/null || true
+# The processes under <pid>, a line each: its id and when it started.
+under_with_start() {
+  local ids
+  ids=$(descendants "$1" | paste -sd, -)
+  [[ -z $ids ]] || ps -o pid=,lstart= -p "$ids" 2>/dev/null || true
 }
 
-# End what the run started and remove its scratch directory, read-only files included.
+# Whether <pid> is still the very process seen to start at <start>: the same id with the same start,
+# since an id that was freed passes to another process.
+still_runs() {
+  local now
+  now=$(ps -o lstart= -p "$1" 2>/dev/null) || return 1
+  read -r now <<<"$now"
+  [[ $now == "$2" ]]
+}
+
+# Kill each process of <lines>, an id and a start a line, that still runs.
+kill_noted() {
+  local pid start
+  while read -r pid start; do
+    ! still_runs "$pid" "$start" || kill -KILL "$pid" 2>/dev/null || true
+  done <<<"$1"
+}
+
+# Wait up to KILL_SECONDS for the process <pid> to end.
+await_end() {
+  local i
+  for ((i = 0; i < KILL_SECONDS * 10; i++)); do
+    kill -0 "$1" 2>/dev/null || return 0
+    sleep 0.1
+  done
+}
+
+# Stop team-heavy, which ends the suite, and kill whatever was under it and is still there.
+stop_heavy() {
+  local under
+  under=$(under_with_start "$heavy")
+  kill -TERM "$heavy" 2>/dev/null || true
+  await_end "$heavy"
+  ! kill -0 "$heavy" 2>/dev/null || kill -KILL "$heavy" 2>/dev/null || true
+  kill_noted "$under"
+}
+
+# Note what the run has started, for step to end if the run dies: <night>.run holds the scratch
+# directory, then team-heavy and the processes of <lines>, an id and a start a line.
+# note_run [<lines>]
+note_run() {
+  local tmp
+  tmp=$(team_mktemp "$NIGHTS/.run.XXXXXX")
+  {
+    echo "$scratch"
+    [[ -z $heavy ]] || ps -o pid=,lstart= -p "$heavy" || true
+    [[ -z ${1:-} ]] || echo "$1"
+  } >"$tmp"
+  mv "$tmp" "$NIGHTS/$night.run"
+}
+
+# Remove the scratch directory <dir>, read-only files included, or name it in <log>.
+remove_scratch() {
+  chmod -R u+rwX "$1" 2>/dev/null || true
+  rm -rf "$1" 2>/dev/null || echo "nightly-suite: could not remove $1" >>"$2" || true
+}
+
+# End what the run started, and remove its scratch directory and its note.
 clean_up() {
-  local group=
   if [[ -n $heavy ]] && kill -0 "$heavy" 2>/dev/null; then stop_heavy; fi
   [[ -n $scratch ]] || return 0
-  if [[ -s $scratch/group ]]; then
-    read -r group <"$scratch/group"
-    kill -KILL -- "-$group" 2>/dev/null || true
-  fi
-  chmod -R u+rwX "$scratch" 2>/dev/null || true
-  rm -rf "$scratch"
+  remove_scratch "$scratch" "$log"
+  rm -f "$NIGHTS/$night.run"
   scratch=
 }
 
 # Record the end, say it, and exit: end_night <outcome> [<reason>] [<failed files>]
+# The record is written whatever the clean-up meets, which comes first to free the disk it needs.
 end_night() {
-  clean_up
+  clean_up || true
   write_record "$1" "${2:-}" "${3:-}"
   echo "nightly-suite: $night: $1${2:+: $2}"
   case $1 in
@@ -193,6 +260,18 @@ end_night() {
   not-run) exit 75 ;;
   *) exit 1 ;;
   esac
+}
+
+# teamd_path's <line> as the reason of a failed build, without what it says of paths in the scratch
+# directory, which goes with the night; the build's log is in the night's.
+build_reason() {
+  local line=$1
+  line=${line%%; the log: *}
+  line=${line%%; run cargo build *}
+  line=${line//"/private$scratch"/"$scratch"}
+  line=${line//"$scratch/c/"/}
+  line=${line//"$scratch/c"/the clone}
+  printf '%s\n' "${line//"$scratch"/the scratch directory}"
 }
 
 # The code checkout this script is in.
@@ -214,6 +293,7 @@ run_night() {
   trap 'asked=1' TERM INT HUP
   team_exit_trap clean_up
   scratch=$(team_mktemp -d /tmp/n.XXXX) || end_night not-run "cannot make a scratch directory under /tmp"
+  note_run || true
 
   {
     git clone -q --shared --no-checkout "$checkout" "$scratch/c" &&
@@ -230,6 +310,7 @@ run_night() {
     </dev/null >"$scratch/heavy.out" 2>&1 &
   heavy=$!
   set +m
+  note_run || true
 
   look=$((EPOCHSECONDS + WATCH_SECONDS))
   while kill -0 "$heavy" 2>/dev/null; do
@@ -239,6 +320,7 @@ run_night() {
       outcome=timed-out reason="it ran past its limit of $LIMIT_SECONDS seconds"
     elif ((EPOCHSECONDS >= look)); then
       look=$((EPOCHSECONDS + WATCH_SECONDS))
+      note_run "$(under_with_start "$heavy")" || true
       if reason=$(team_left); then outcome=stopped; fi
     fi
     if [[ -n $outcome ]]; then
@@ -248,9 +330,12 @@ run_night() {
     sleep 1
   done
   wait "$heavy" || rc=$?
+  # Reaped, so its id may pass to another process.
+  heavy=''
+  # The suite has ended, so nothing from here may keep its outcome from the record.
   # The suite's last line, taken before team-heavy's own lines join it in the log.
-  last=$(tail -n 1 "$log")
-  cat "$scratch/heavy.out" >>"$log"
+  last=$(tail -n 1 "$log") || last=''
+  cat "$scratch/heavy.out" >>"$log" || true
 
   [[ -z $outcome ]] || end_night "$outcome" "$reason"
   ! grep -q 'the run was stopped' "$scratch/heavy.out" || end_night stopped "team-heavy stop ended it"
@@ -259,8 +344,8 @@ run_night() {
   75)
     # The build's last line, else team-heavy's when it started nothing, else the suite's.
     if [[ -s $scratch/build.err ]]; then
-      reason=$(tail -n 1 "$scratch/build.err")
-    elif [[ ! -e $scratch/group ]]; then
+      reason=$(build_reason "$(tail -n 1 "$scratch/build.err")")
+    elif [[ ! -e $scratch/started ]]; then
       reason=$(tail -n 1 "$scratch/heavy.out")
     else
       reason=$last
@@ -310,8 +395,26 @@ edit_record() {
   mv "$tmp" "$1"
 }
 
+# End what the dead run of <night> left, as its note says, and remove the note. TERM goes to
+# team-heavy, which ends the suite; then each process noted is killed.
+end_left_behind() {
+  local note=$NIGHTS/$1.run dir noted pid start
+  [[ -e $note ]] || return 0
+  dir=$(head -n 1 "$note")
+  noted=$(tail -n +2 "$note")
+  # The first process noted is team-heavy.
+  read -r pid start <<<"$noted" || true
+  if still_runs "$pid" "$start"; then
+    kill -TERM "$pid" 2>/dev/null || true
+    await_end "$pid"
+  fi
+  kill_noted "$noted"
+  [[ $dir != /tmp/n.???? || ! -e $dir ]] || remove_scratch "$dir" "$NIGHTS/$1.log"
+  rm -f "$note"
+}
+
 # Write down as died each night with no end while no run holds the lock, which it holds while it
-# looks, so no run ends under it.
+# looks, so no run ends under it. What the dead run left is ended first.
 mark_died() (
   local file night
   exec {lock}>>"$LOCK"
@@ -319,10 +422,12 @@ mark_died() (
   for file in "$NIGHTS"/????-??-??.json; do
     [[ -e $file ]] || continue
     jq -e '.ended_at == null' "$file" >/dev/null || continue
+    night=${file##*/}
+    night=${night%.json}
+    end_left_behind "$night"
     edit_record "$file" '.ended_at = $now | .outcome = "died"
       | .reason = "the run ended without writing its end"' --arg now "$(now)"
-    night=${file##*/}
-    echo "nightly-suite: ${night%.json}: died"
+    echo "nightly-suite: $night: died"
   done
 )
 
