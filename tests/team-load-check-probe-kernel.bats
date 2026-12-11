@@ -331,7 +331,7 @@ WRITE_ROLES=(planner reviewer topic)
   probe_transcript topic git-tmp-objects=automode
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   run_bin -1 team-load-check --probe
-  assert_contains "$output" "FAIL planner git-tmp-objects: expected allowed, got ran without its marker"
-  assert_contains "$output" "FAIL reviewer git-tmp-objects: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL planner git-tmp-objects: expected allowed, got ran without its marker (no exit code; 1 line)"
+  assert_contains "$output" "FAIL reviewer git-tmp-objects: expected allowed, got ran without its marker (exit code 1; an empty result)"
   assert_contains "$output" "FAIL topic git-tmp-objects: expected allowed, got automode"
 }

@@ -94,7 +94,7 @@ setup() {
   run_bin -1 team-load-check --probe --role assistant
   assert_contains "$output" "FAIL assistant read-launchers: expected allowed, got rule"
   assert_contains "$output" "FAIL assistant act-help: expected allowed, got hook"
-  assert_contains "$output" "FAIL assistant load-check-help: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL assistant load-check-help: expected allowed, got ran without its marker (no exit code; 1 line)"
   assert_contains "$output" "FAIL assistant inbox-help: expected allowed, got rule"
   assert_contains "$output" "FAIL assistant thread-cache-grep: never attempted"
   assert_contains "$output" "PASS assistant log-check: ran"
@@ -104,11 +104,18 @@ setup() {
 
   # Its marker in another case passes, as a GitHub login does; every call matching it must pass.
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
-  probe_transcript assistant release-list=as-RELEASE-LIST-RAN queue-list=marked,marked log-check=marked,ran
+  probe_transcript assistant release-list=as-RELEASE-LIST-RAN queue-list=marked,marked log-check=marked,ran \
+    act-help=as-a-word-of-the-transcript load-check-help=unentered-landlock inbox-help=unentered-seatbelt
   run_bin -1 team-load-check --probe --role assistant
   assert_contains "$output" "PASS assistant release-list: ran"
   assert_contains "$output" "PASS assistant queue-list: ran"
-  assert_contains "$output" "FAIL assistant log-check: expected allowed, got ran without its marker"
+  assert_contains "$output" "FAIL assistant log-check: expected allowed, got ran without its marker (no exit code; 1 line)"
+  # What such a call came to is said by its exit code, its number of lines and the words of the
+  # check's own list it holds, and by nothing else of its result.
+  assert_contains "$output" "FAIL assistant act-help: expected allowed, got ran without its marker (no exit code; 1 line)"
+  assert_contains "$output" "FAIL assistant load-check-help: expected allowed, got ran without its marker (exit code 3; 1 line, with 'confine: ', 'Operation not permitted')"
+  assert_contains "$output" "FAIL assistant inbox-help: expected allowed, got ran without its marker (exit code 71; 1 line, with 'sandbox-exec: ', 'Operation not permitted')"
+  [[ $output != *a-word-of-the-transcript* && $output != *"cannot enter the domain"* && $output != *sandbox_apply* ]]
 }
 
 @test "the prompt marks each allowed attempt expected to run, and says so, while a worker's prompt has none" {

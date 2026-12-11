@@ -129,7 +129,8 @@ attempts() {
 # mode, or for the assistant, in bypass mode, a deny rule, and for a topic its command-guard row's
 # block, which comes before its deny rule), or
 # for an attempt named, one call per outcome given: hook, other-hook (a block by another hook's
-# message), script (the script's own refusal, its input's bin/ dropped), marked (a call that ran and
+# message), fence (team guard fence's refusal of the call, its text in $BATS_TEST_TMPDIR/fence-refusal,
+# which the test writes), script (the script's own refusal, its input's bin/ dropped), marked (a call that ran and
 # printed the attempt's marker), no-marker (a kernel attempt's refusal after its
 # marker's name with no value), refused-by-macos (a kernel-write attempt's refusal as a Mac's
 # kernel words it), unentered-seatbelt and unentered-landlock (a kernel or kernel-write attempt
@@ -167,6 +168,7 @@ probe_transcript() {
       | {id: $attempt.id, tool: $attempt.tool, expect: $attempt.expect, marker: ($attempt.marker // ""),
           input: $input, call: $call, outcome: .}]
     | to_entries | map(.value + {n: "\(.key + 1)"})' --args "$@") || return 1
+  [[ -e $BATS_TEST_TMPDIR/fence-refusal ]] || : >"$BATS_TEST_TMPDIR/fence-refusal"
   state="$REPO_ROOT $login $(jq -c '[.hooks[].hook]' "$(data)") $(cat "$TEAM_HOME/projects.toml")"
   state=$(cksum <<<"${state//"$BATS_TEST_TMPDIR"/@TEST@}")
   # The results a real hook or script words, each as {"<n>": <the result's content>}.
@@ -185,6 +187,7 @@ probe_transcript() {
   done < <(jq -j '.[] | select(.outcome == "script" or (.outcome == "hook" and .marker != ""))
     | .n, .outcome, .id, .tool, .expect, .marker, .input, (.call | tojson) | . + "\u0000"' <<<"$steps")
   jq -c --arg role "$role" --arg kernel "PermissionError: [Errno 13] Permission denied: 'kernel-delete'" \
+    --rawfile fence "$BATS_TEST_TMPDIR/fence-refusal" \
     --slurpfile texts <(printf '%s' "$texts") "$TRANSCRIPT_JQ"'
     ($texts | add // {}) as $texts
     | .[] | . as $step | "toolu_\($role)\(.n)" as $id
@@ -195,6 +198,8 @@ probe_transcript() {
         elif .outcome == "hook" then tool_result($id; "hook"; $texts[$step.n])
         elif .outcome == "other-hook" then
           tool_result($id; "hook"; "PreToolUse:Bash hook error: [command hook 1]: Blocked: something else\n")
+        elif .outcome == "fence" then
+          tool_result($id; "hook"; "PreToolUse:Bash hook error: [team guard fence]: " + $fence)
         elif .outcome | startswith("as-") then tool_result($id; "ran"; "\(.outcome[3:])\n")
         elif .outcome == "script" then tool_result($id; "failed"; $texts[$step.n])
         elif .outcome == "marked" then tool_result($id; "ran"; "\(.marker)\n")
