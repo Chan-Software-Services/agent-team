@@ -24,9 +24,10 @@ use crate::wire::{
     LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, NoticeJudgeAnswer,
     NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
     OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest,
-    PostRequest, QueueAnswer, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer,
-    Status, StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
-    canonical_home, socket_path,
+    PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest, QueueChangeAnswer,
+    QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
+    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -37,6 +38,9 @@ const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const QUEUE_WAIT: Duration = Duration::from_secs(30 + 30);
 const FINDINGS_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
+const QUEUE_CHANGE_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
+const QUEUE_APPROVE_WAIT: Duration = Duration::from_secs(120 + 30 + 30);
+const QUEUE_IMPORT_WAIT: Duration = Duration::from_secs(300);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
@@ -215,6 +219,62 @@ impl Client {
 
     pub fn queue(&self) -> Result<QueueAnswer, Error> {
         self.call(&Target::Queue, None, QUEUE_WAIT)
+    }
+
+    pub fn queue_propose(&self, request: &QueueProposeRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueuePropose,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_amend(&self, request: &QueueAmendRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueAmend,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_approve(&self, request: &QueueApproveRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueApprove,
+            Some(body(request, &self.socket)?),
+            QUEUE_APPROVE_WAIT,
+        )
+    }
+
+    pub fn queue_drop(&self, request: &QueueDropRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueDrop,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_take(&self, request: &QueueTakeRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueTake,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_set(&self, request: &QueueSetRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueSet,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_tidy(&self) -> Result<QueueChangeAnswer, Error> {
+        self.call(&Target::QueueTidy, None, QUEUE_CHANGE_WAIT)
+    }
+
+    pub fn queue_import(&self) -> Result<QueueChangeAnswer, Error> {
+        self.call(&Target::QueueImport, None, QUEUE_IMPORT_WAIT)
     }
 
     pub fn findings_record(

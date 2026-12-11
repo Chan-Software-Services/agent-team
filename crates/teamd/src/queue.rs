@@ -1,10 +1,12 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use team_api::wire::{QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueWait};
+use team_api::wire::{
+    QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueTask, QueueWait,
+};
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
-use team_core::queue::{self, FILE, Item, Outside, View};
+use team_core::queue::{self, FILE, Item, OpenTask, Outside, View};
 use team_core::replay::Replay;
 use team_model::error::{Error, Reason};
 use team_model::event::{
@@ -48,6 +50,7 @@ pub struct Reading {
 pub struct Seen {
     pub view: View,
     pub changed: Vec<Changed>,
+    pub tasks: Vec<OpenTask>,
 }
 
 pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Result<Seen, Error> {
@@ -97,6 +100,7 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
     Ok(Seen {
         view,
         changed: outside.store.changed,
+        tasks: queue::open_task_facts(replay),
     })
 }
 
@@ -166,7 +170,7 @@ async fn seen(shared: &Arc<Shared>, pass: Pass) -> Result<Seen, Error> {
     answered.await.map_err(|_| stopped())?
 }
 
-async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String> {
+pub(crate) async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String> {
     let shown = format!("{PROJECT} {LIST}");
     let listed = posts::bounded(shared, PROJECT, vec![LIST.into()], (shown, REGISTRY_LIMIT))
         .await
@@ -176,11 +180,20 @@ async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String> {
 
 pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {
     let seen = seen(&shared, Pass::Read).await?;
-    Ok(answer(&seen.view, SystemTime::now()))
+    Ok(answer(&seen.view, &seen.tasks, SystemTime::now()))
 }
 
-fn answer(view: &View, now: SystemTime) -> QueueAnswer {
+fn answer(view: &View, tasks: &[OpenTask], now: SystemTime) -> QueueAnswer {
     QueueAnswer {
+        tasks: tasks
+            .iter()
+            .map(|open| QueueTask {
+                task: open.task.to_string(),
+                projects: open.projects.clone(),
+                opened: open.opened.clone(),
+                unstaffed: open.unstaffed,
+            })
+            .collect(),
         items: view
             .items()
             .map(|item| {

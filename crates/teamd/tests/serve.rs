@@ -1263,19 +1263,11 @@ fn a_route_teamd_lacks_and_an_unreadable_request_are_refused_with_an_error_envel
 }
 
 #[test]
-fn each_route_of_phase_four_answers_that_it_is_not_built_yet() {
+fn each_memory_route_answers_that_it_is_not_built_yet() {
     let home = Home::new();
     let mut service = serve_with(&home, &home.stub_claude(&json!([])));
     home.connect(&mut service);
     for (method, path, verb) in [
-        ("POST", "/v1/queue/propose", "queue_propose"),
-        ("POST", "/v1/queue/amend", "queue_amend"),
-        ("POST", "/v1/queue/approve", "queue_approve"),
-        ("POST", "/v1/queue/drop", "queue_drop"),
-        ("POST", "/v1/queue/take", "queue_take"),
-        ("POST", "/v1/queue/set", "queue_set"),
-        ("POST", "/v1/queue/tidy", "queue_tidy"),
-        ("POST", "/v1/queue/import", "queue_import"),
         ("POST", "/v1/memory/collect", "memory_collect"),
         ("GET", "/v1/memory", "memory_list"),
         ("POST", "/v1/memory/approve", "memory_approve"),

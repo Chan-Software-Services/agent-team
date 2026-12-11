@@ -8,7 +8,7 @@ use serde_json::{Number, Value};
 use team_model::error::Error;
 use team_model::event::{Event, EventKind, ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
-use team_model::lifecycle::{LifecycleState, Phase, Status};
+use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, Phase, Status};
 use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
 
 use crate::bodies::Store;
@@ -47,11 +47,15 @@ struct Fields {
     alone: bool,
     takes: Vec<ProposalId>,
     opened: Option<TaskId>,
+    proposed: Ts,
+    body_set: Ts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct TaskFacts {
     projects: BTreeSet<String>,
+    opened: Option<String>,
+    launched: bool,
     merged: Option<String>,
     merged_with_none_left: bool,
     left: Vec<Vec<u64>>,
@@ -96,6 +100,50 @@ impl Queue {
     }
 
     #[must_use]
+    pub fn proposed_at(&self, proposal: &ProposalId) -> Option<&Ts> {
+        self.fields.get(proposal).map(|fields| &fields.proposed)
+    }
+
+    #[must_use]
+    pub fn body_set_at(&self, proposal: &ProposalId) -> Option<&Ts> {
+        self.fields.get(proposal).map(|fields| &fields.body_set)
+    }
+
+    #[must_use]
+    pub fn takes(&self, proposal: &ProposalId) -> &[ProposalId] {
+        self.fields
+            .get(proposal)
+            .map_or(&[], |fields| fields.takes.as_slice())
+    }
+
+    #[must_use]
+    pub fn from(&self, proposal: &ProposalId) -> &[TaskId] {
+        self.fields
+            .get(proposal)
+            .map_or(&[], |fields| fields.from.as_slice())
+    }
+
+    #[must_use]
+    pub fn opened_by(&self, proposal: &ProposalId) -> Option<&TaskId> {
+        self.fields
+            .get(proposal)
+            .and_then(|fields| fields.opened.as_ref())
+    }
+
+    #[must_use]
+    pub fn task_projects(&self, task: &TaskId) -> Option<&BTreeSet<String>> {
+        self.tasks.get(task.as_str()).map(|facts| &facts.projects)
+    }
+
+    #[must_use]
+    pub fn closed_at(&self, task: &TaskId) -> Option<&str> {
+        self.tasks
+            .get(task.as_str())
+            .and_then(|facts| facts.closed.last())
+            .map(String::as_str)
+    }
+
+    #[must_use]
     pub fn named(&self) -> &HashSet<BodyHash> {
         &self.named
     }
@@ -111,7 +159,10 @@ impl Queue {
     pub(crate) fn step(&mut self, task: &str, line: &Value, state: &LifecycleState) {
         let text = |key: &str| line.get(key).and_then(Value::as_str).unwrap_or_default();
         let kind = text("event");
-        if !matches!(kind, "opened" | "worktree-added" | "merged" | "closed") {
+        if !matches!(
+            kind,
+            "opened" | "worktree-added" | "merged" | "closed" | "launch"
+        ) {
             return;
         }
         let facts = self.tasks.entry(task.to_owned()).or_default();
@@ -130,6 +181,12 @@ impl Queue {
                 }
             }
             "closed" => facts.closed.push(ts),
+            "launch" => facts.launched = true,
+            "opened" => {
+                facts.opened = Some(ts);
+                facts.launched = false;
+                facts.projects.extend(said(text("project")));
+            }
             _ => facts.projects.extend(said(text("project"))),
         }
     }
@@ -164,6 +221,8 @@ impl Queue {
                     alone: proposed.alone.unwrap_or_default(),
                     takes: proposed.takes.clone().unwrap_or_default(),
                     opened: None,
+                    proposed: event.ts.clone(),
+                    body_set: event.ts.clone(),
                 },
             );
         }
@@ -180,6 +239,9 @@ impl Queue {
             set(&mut fields.takes, amended.takes.as_ref());
             if let Some(guarded) = &amended.guarded {
                 fields.guarded = said(guarded);
+            }
+            if amended.body.is_some() {
+                fields.body_set = event.ts.clone();
             }
             if let Some(waits) = &amended.waits
                 && fields.waits.as_ref().map(|wait| &wait.text) != Some(waits)
@@ -363,6 +425,55 @@ pub fn open_tasks(replay: &Replay) -> Vec<TaskId> {
         .filter_map(|(task, _)| TaskId::new(task.as_str()).ok())
         .filter(|task| !task.is_team())
         .collect()
+}
+
+const OFF_TEAM: [Cause; 4] = [Cause::Ask, Cause::Daniel, Cause::DanielHold, Cause::Outside];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenTask {
+    pub task: TaskId,
+    pub projects: Vec<String>,
+    pub opened: Option<String>,
+    pub unstaffed: bool,
+}
+
+fn waits_off_team(state: &LifecycleState) -> bool {
+    let idle = state.running.iter().all(|running| running.stowed);
+    state.parks.iter().any(|park| {
+        let tickets = match &park.origin {
+            ParkOrigin::Asked { tickets } => !tickets.is_null(),
+            ParkOrigin::Event { .. } => false,
+        };
+        !park.passed
+            && park.ticket.is_none()
+            && (!tickets || idle)
+            && OFF_TEAM.iter().any(|cause| park.cause.is(*cause))
+    })
+}
+
+#[must_use]
+pub fn open_task_facts(replay: &Replay) -> Vec<OpenTask> {
+    let mut open: Vec<OpenTask> = open_tasks(replay)
+        .into_iter()
+        .map(|task| {
+            let facts = replay.queue.tasks.get(task.as_str());
+            let state = replay.lifecycles.get(task.as_str());
+            let opened = facts.and_then(|facts| facts.opened.clone());
+            let unstaffed = opened.is_some()
+                && !facts.is_some_and(|facts| facts.launched)
+                && !state.is_some_and(waits_off_team);
+            OpenTask {
+                projects: facts
+                    .map(|facts| facts.projects.iter().cloned().collect())
+                    .unwrap_or_default(),
+                task,
+                opened,
+                unstaffed,
+            }
+        })
+        .collect();
+    open.sort_by_key(|open| number(&open.task));
+    open
 }
 
 struct Standing<'fold> {

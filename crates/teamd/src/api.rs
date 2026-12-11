@@ -92,6 +92,10 @@ pub enum Job {
         findings::Change,
         oneshot::Sender<Result<findings::Changed, Error>>,
     ),
+    QueueChange(
+        queue_verbs::Change,
+        oneshot::Sender<Result<queue_verbs::Changed, Error>>,
+    ),
     Stop,
 }
 
@@ -468,14 +472,32 @@ async fn answer(
         Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
         Target::UptimeRun => json(&detached(shared, uptime::run).await?),
         Target::Queue => json(&detached(shared, queue::list).await?),
-        Target::QueuePropose => queue_verbs::propose(shared),
-        Target::QueueAmend => queue_verbs::amend(shared),
-        Target::QueueApprove => queue_verbs::approve(shared),
-        Target::QueueDrop => queue_verbs::drop(shared),
-        Target::QueueTake => queue_verbs::take(shared),
-        Target::QueueSet => queue_verbs::set(shared),
-        Target::QueueTidy => queue_verbs::tidy(shared),
-        Target::QueueImport => queue_verbs::import(shared),
+        Target::QueuePropose => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::propose(shared, request)).await?)
+        }
+        Target::QueueAmend => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::amend(shared, request)).await?)
+        }
+        Target::QueueApprove => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::approve(shared, request)).await?)
+        }
+        Target::QueueDrop => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::drop(shared, request)).await?)
+        }
+        Target::QueueTake => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::take(shared, request)).await?)
+        }
+        Target::QueueSet => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::set(shared, request)).await?)
+        }
+        Target::QueueTidy => json(&detached(shared, queue_verbs::tidy).await?),
+        Target::QueueImport => json(&detached(shared, queue_verbs::import).await?),
         Target::FindingsRecord => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| findings::record(shared, request)).await?)

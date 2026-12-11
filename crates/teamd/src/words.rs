@@ -7,9 +7,10 @@ use team_api::wire::{LogWordAnswer, LogWordRequest, ReadWordAnswer, ReadWordRequ
 use team_core::door::JobKind;
 use team_core::fence::{self, Holds};
 use team_core::{items, ledger, words};
+use team_model::authority::WordKind;
 use team_model::canonical::RepoMoves;
 use team_model::error::{Error, Reason};
-use team_model::ids::{DoorKind, DoorRef, TaskId, Ts, WordId};
+use team_model::ids::{DoorKind, DoorRef, ProposalId, TaskId, Ts, WordId};
 use team_model::lease::WORDS;
 use team_model::lifecycle::same_head;
 use team_model::verify::{
@@ -122,6 +123,48 @@ pub async fn read(shared: Arc<Shared>, request: ReadWordRequest) -> Result<ReadW
     let read = topic_thread(source_read(read)?, &events);
     let verified = verify::verify_read(kind, &read, &context).map_err(|refusal| refusal.error)?;
     Ok(answer_of(message, &verified, &doors))
+}
+
+pub async fn proposal_word(
+    shared: &Arc<Shared>,
+    message: &str,
+    proposal: &ProposalId,
+    body_set: &Ts,
+) -> Result<DoorRef, Error> {
+    if !discord_id(message) {
+        return Err(refused(&format!(
+            "{message} is not a Discord message id, so it is not Daniel's word"
+        )));
+    }
+    let since = Since {
+        bound: Bound::At(body_set.clone()),
+        what: format!("proposal {proposal}'s body as set at {body_set}"),
+    };
+    sent_since(message, Some(&since))?;
+    let rules = vec![PlaceRule::Role(Role::Coordinator)];
+    let doors = doors_of(&rules, &[], None);
+    let reference = DoorRef::discord(message)?;
+    let read: SourceAnswer = run(
+        shared,
+        JobKind::ReadSource,
+        &format!("the read of message {message}"),
+        &ReadSourceJob {
+            message: reference.clone(),
+            places: doors.iter().map(|door| door.place.clone()).collect(),
+        },
+    )
+    .await?;
+    let context = WordContext {
+        message: reference.clone(),
+        stage: Stage::First,
+        target: format!("proposal {proposal}'s approval"),
+        conversations: Vec::new(),
+        since: Some(since),
+        places: rules,
+    };
+    verify::verify(WordKind::ProposalApproval, &source_read(read)?, &context)
+        .map_err(|refusal| refusal.error)?;
+    Ok(reference)
 }
 
 fn topic_thread(read: SourceRead, events: &[Value]) -> SourceRead {

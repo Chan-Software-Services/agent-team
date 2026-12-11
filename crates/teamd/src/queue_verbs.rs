@@ -1,36 +1,507 @@
-use team_model::authority::Verb;
-use team_model::error::Error;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::SystemTime;
 
-use crate::api::{Reply, Shared, not_built};
+use serde_json::Value;
+use team_api::wire::{
+    QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueFields,
+    QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+};
+use team_clock::{Clock, SystemClock, Timestamp};
+use team_core::bodies;
+use team_core::fence::{self, Holds};
+use team_core::proposing::{self, Approver, Changes, Fields, INDEX, Projects, QUEUED};
+use team_core::writer::{Batch, Writer};
+use team_model::error::{Error, Reason};
+use team_model::event::ProposalSize;
+use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
+use team_model::lease::QUEUE;
+use team_platform::Platform;
+use tokio::sync::oneshot;
 
-pub fn propose(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueuePropose))
+use crate::api::{Job, Shared};
+use crate::posts::{self, APPEND_WAIT, WRITER, lease_refusal};
+use crate::queue::{self, Pass, Reading};
+use crate::words;
+
+pub const IMPORT_KEY: &str = "import/";
+
+#[derive(Debug)]
+pub enum Change {
+    Propose {
+        proposal: ProposalId,
+        fields: Fields,
+        body: Vec<u8>,
+        projects: Projects,
+    },
+    Amend {
+        proposal: ProposalId,
+        fields: Fields,
+        body: Option<Vec<u8>>,
+        projects: Projects,
+    },
+    Body(ProposalId),
+    Approve {
+        proposal: ProposalId,
+        approver: Approver,
+    },
+    Drop {
+        proposal: ProposalId,
+        reason: String,
+    },
+    Take {
+        task: TaskId,
+        proposals: Vec<ProposalId>,
+        part: bool,
+    },
+    Set {
+        table: String,
+        projects: Projects,
+    },
+    Tidy(Reading),
+    Import,
+    Expire(Timestamp),
 }
 
-pub fn amend(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueueAmend))
+#[derive(Debug, Default)]
+pub struct Changed {
+    pub lines: Vec<String>,
+    pub problems: Vec<String>,
+    pub body: Option<(BodyHash, Ts)>,
 }
 
-pub fn approve(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueueApprove))
+fn refused(why: String) -> Error {
+    Error::refused(Reason::QueueRefused(why))
 }
 
-pub fn drop(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueueDrop))
+fn proposal(text: &str) -> Result<ProposalId, Error> {
+    ProposalId::new(text)
 }
 
-pub fn take(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueueTake))
+fn fields(given: QueueFields) -> Result<Fields, Error> {
+    let kind = given
+        .kind
+        .map(|kind| {
+            proposing::kind_of(&kind).ok_or_else(|| {
+                refused(format!(
+                    "kind {kind} is not {}",
+                    team_model::event::ProposalKind::CHOICES.join(", ")
+                ))
+            })
+        })
+        .transpose()?;
+    let size = given
+        .size
+        .map(|size| {
+            ProposalSize::from_name(&size).ok_or_else(|| {
+                refused(format!(
+                    "size {size} is not {}",
+                    ProposalSize::CHOICES.join(", ")
+                ))
+            })
+        })
+        .transpose()?;
+    let from = given
+        .from
+        .map(|tasks| tasks.iter().map(TaskId::new).collect::<Result<Vec<_>, _>>())
+        .transpose()?;
+    let takes = given
+        .takes
+        .map(|ids| {
+            ids.iter()
+                .map(ProposalId::new)
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    Ok(Fields {
+        kind,
+        project: given.project,
+        summary: given.summary,
+        priority: given.priority,
+        size,
+        after: given.after,
+        waits: given.waits,
+        from,
+        guarded: given.guarded,
+        alone: given.alone,
+        takes,
+    })
 }
 
-pub fn set(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueueSet))
+fn answered(changed: Changed) -> QueueChangeAnswer {
+    QueueChangeAnswer {
+        lines: changed.lines,
+        problems: changed.problems,
+    }
 }
 
-pub fn tidy(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueueTidy))
+pub async fn propose(
+    shared: Arc<Shared>,
+    request: QueueProposeRequest,
+) -> Result<QueueChangeAnswer, Error> {
+    let proposal = proposal(&request.proposal)?;
+    let fields = fields(request.fields)?;
+    lease_refusal(&shared, QUEUE).await?;
+    let change = Change::Propose {
+        proposal,
+        fields,
+        body: request.body.into_bytes(),
+        projects: queue::projects(&shared).await,
+    };
+    run(&shared, change).await.map(answered)
 }
 
-pub fn import(_shared: &Shared) -> Result<Reply, Error> {
-    Err(not_built(Verb::QueueImport))
+pub async fn amend(
+    shared: Arc<Shared>,
+    request: QueueAmendRequest,
+) -> Result<QueueChangeAnswer, Error> {
+    let proposal = proposal(&request.proposal)?;
+    let fields = fields(request.fields)?;
+    lease_refusal(&shared, QUEUE).await?;
+    let projects = if fields.project.is_some() {
+        queue::projects(&shared).await
+    } else {
+        Ok(Vec::new())
+    };
+    let change = Change::Amend {
+        proposal,
+        fields,
+        body: request.body.map(String::into_bytes),
+        projects,
+    };
+    run(&shared, change).await.map(answered)
+}
+
+pub async fn approve(
+    shared: Arc<Shared>,
+    request: QueueApproveRequest,
+) -> Result<QueueChangeAnswer, Error> {
+    let proposal = proposal(&request.proposal)?;
+    lease_refusal(&shared, QUEUE).await?;
+    let approver = match (request.message, request.reason) {
+        (Some(message), None) => {
+            let Some((body, set)) = run(&shared, Change::Body(proposal.clone())).await?.body else {
+                return Err(Error::refused(Reason::ProposalNeverProposed(
+                    proposal.to_string(),
+                )));
+            };
+            let message = words::proposal_word(&shared, &message, &proposal, &set).await?;
+            Approver::Daniel { message, body }
+        }
+        (None, Some(reason)) => Approver::Coordinator(reason),
+        _ => {
+            return Err(refused(format!(
+                "{proposal}: an approval gives Daniel's message or the coordinator's reason, one of them"
+            )));
+        }
+    };
+    run(&shared, Change::Approve { proposal, approver })
+        .await
+        .map(answered)
+}
+
+pub async fn drop(
+    shared: Arc<Shared>,
+    request: QueueDropRequest,
+) -> Result<QueueChangeAnswer, Error> {
+    let proposal = proposal(&request.proposal)?;
+    lease_refusal(&shared, QUEUE).await?;
+    let change = Change::Drop {
+        proposal,
+        reason: request.reason,
+    };
+    run(&shared, change).await.map(answered)
+}
+
+pub async fn take(
+    shared: Arc<Shared>,
+    request: QueueTakeRequest,
+) -> Result<QueueChangeAnswer, Error> {
+    let task = TaskId::new(&request.task)?;
+    let proposals = request
+        .proposals
+        .iter()
+        .map(|id| proposal(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    if proposals.is_empty() {
+        return Err(refused(format!("{task} takes at least one proposal")));
+    }
+    lease_refusal(&shared, QUEUE).await?;
+    let change = Change::Take {
+        task,
+        proposals,
+        part: request.part,
+    };
+    run(&shared, change).await.map(answered)
+}
+
+pub async fn set(
+    shared: Arc<Shared>,
+    request: QueueSetRequest,
+) -> Result<QueueChangeAnswer, Error> {
+    lease_refusal(&shared, QUEUE).await?;
+    let change = Change::Set {
+        table: request.table,
+        projects: queue::projects(&shared).await,
+    };
+    run(&shared, change).await.map(answered)
+}
+
+pub async fn tidy(shared: Arc<Shared>) -> Result<QueueChangeAnswer, Error> {
+    lease_refusal(&shared, QUEUE).await?;
+    let reading = Reading {
+        projects: queue::projects(&shared).await,
+        pass: Pass::Read,
+        now: SystemTime::now(),
+    };
+    run(&shared, Change::Tidy(reading)).await.map(answered)
+}
+
+pub async fn import(shared: Arc<Shared>) -> Result<QueueChangeAnswer, Error> {
+    lease_refusal(&shared, QUEUE).await?;
+    run(&shared, Change::Import).await.map(answered)
+}
+
+pub async fn beat(shared: Arc<Shared>) {
+    if posts::on_lease(&shared, fence::holds_here).await != Holds::Here {
+        return;
+    }
+    match run(&shared, Change::Expire(SystemClock.now())).await {
+        Ok(changed) => {
+            for line in changed.lines {
+                tracing::info!("{line}");
+            }
+        }
+        Err(error) => tracing::warn!(
+            "the proposals nobody approved in {} days were not expired: {error}",
+            proposing::EXPIRE_DAYS
+        ),
+    }
+}
+
+async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    shared
+        .jobs
+        .send(Job::QueueChange(change, reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
+}
+
+fn batch(events: &[Value], key: Option<String>) -> Batch {
+    Batch {
+        writer: WRITER.to_owned(),
+        events: events.iter().map(Value::to_string).collect(),
+        wait: Some(APPEND_WAIT),
+        key,
+    }
+}
+
+fn appended(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    changes: Changes,
+) -> Result<Changed, Error> {
+    if !changes.events.is_empty() {
+        writer.append_all_unless_gone(platform, &batch(&changes.events, None), &|| false)?;
+    }
+    Ok(Changed {
+        lines: changes.lines,
+        ..Changed::default()
+    })
+}
+
+fn with_body(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    body: &[u8],
+    event: Value,
+    line: String,
+) -> Result<Changed, Error> {
+    bodies::append(platform, writer, body, &batch(&[event], None), &|| false)?;
+    Ok(Changed {
+        lines: vec![line],
+        ..Changed::default()
+    })
+}
+
+pub fn changed(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    change: Change,
+    clock: &dyn Clock,
+) -> Result<Changed, Error> {
+    let at = Ts::new(format!("{:.0}", clock.now()))?;
+    match change {
+        Change::Propose {
+            proposal,
+            fields,
+            body,
+            projects,
+        } => {
+            let hash = BodyHash::of(&body);
+            let event =
+                proposing::propose(writer.replay(), &proposal, &fields, &hash, &projects, &at)?;
+            with_body(
+                platform,
+                writer,
+                &body,
+                event,
+                format!("proposed {proposal}"),
+            )
+        }
+        Change::Amend {
+            proposal,
+            fields,
+            body,
+            projects,
+        } => {
+            let hash = body.as_deref().map(BodyHash::of);
+            let event = proposing::amend(
+                writer.replay(),
+                &proposal,
+                &fields,
+                hash.as_ref(),
+                &projects,
+                &at,
+            )?;
+            let line = format!("amended {proposal}");
+            match body {
+                Some(body) => with_body(platform, writer, &body, event, line),
+                None => appended(
+                    platform,
+                    writer,
+                    Changes {
+                        events: vec![event],
+                        lines: vec![line],
+                    },
+                ),
+            }
+        }
+        Change::Body(proposal) => {
+            let queue = &writer.replay().queue;
+            Ok(Changed {
+                body: queue
+                    .proposals()
+                    .get(&proposal)
+                    .map(|known| known.body.clone())
+                    .zip(queue.body_set_at(&proposal).cloned()),
+                ..Changed::default()
+            })
+        }
+        Change::Approve { proposal, approver } => {
+            let event = proposing::approve(writer.replay(), &proposal, &approver, &at)?;
+            let line = match &approver {
+                Approver::Coordinator(_) => format!("approved {proposal} by the coordinator"),
+                Approver::Daniel { message, .. } => {
+                    format!("approved {proposal} on message {}", message.id())
+                }
+            };
+            appended(
+                platform,
+                writer,
+                Changes {
+                    events: vec![event],
+                    lines: vec![line],
+                },
+            )
+        }
+        Change::Drop { proposal, reason } => {
+            let event = proposing::drop(writer.replay(), &proposal, &reason, &at)?;
+            appended(
+                platform,
+                writer,
+                Changes {
+                    events: vec![event],
+                    lines: vec![format!("dropped {proposal}: {reason}")],
+                },
+            )
+        }
+        Change::Take {
+            task,
+            proposals,
+            part,
+        } => {
+            let changes = proposing::take(writer.replay(), &task, &proposals, part, &at)?;
+            appended(platform, writer, changes)
+        }
+        Change::Set { table, projects } => {
+            let changes = proposing::set(writer.replay(), &table, &projects, &at)?;
+            appended(platform, writer, changes)
+        }
+        Change::Tidy(reading) => {
+            let seen = queue::read(platform, writer.replay(), reading)?;
+            appended(platform, writer, proposing::tidy(&seen.view, &at))
+        }
+        Change::Import => import_all(platform, writer, &at),
+        Change::Expire(now) => {
+            let changes = proposing::expiries(writer.replay(), now)?;
+            appended(platform, writer, changes)
+        }
+    }
+}
+
+fn import_all(platform: &dyn Platform, writer: &mut Writer, at: &Ts) -> Result<Changed, Error> {
+    let directory = writer.home().join(QUEUED);
+    let mut files: Vec<String> = platform
+        .files_in(&directory)?
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .filter(|name| name.ends_with(".md") && *name != INDEX)
+        .map(str::to_owned)
+        .collect();
+    files.sort();
+    let mut changed = Changed::default();
+    let mut removed = Vec::new();
+    for file in &files {
+        let key = format!("{IMPORT_KEY}{file}");
+        if writer.replay().keys.contains_key(&key) {
+            changed
+                .lines
+                .push(format!("{QUEUED}/{file} was imported already"));
+            removed.push(file.clone());
+            continue;
+        }
+        let path = directory.join(file);
+        let Some(text) = platform.read(&path)? else {
+            continue;
+        };
+        let imported = String::from_utf8(text)
+            .map_err(|_| "it is not UTF-8 text".to_owned())
+            .and_then(|text| proposing::import(writer.replay(), file, &text, at));
+        match imported {
+            Ok(imported) => {
+                let batch = batch(&imported.events, Some(key));
+                bodies::append(platform, writer, &imported.body, &batch, &|| false)?;
+                changed.lines.extend(imported.lines);
+                removed.push(file.clone());
+            }
+            Err(problem) => changed.problems.push(format!(
+                "{QUEUED}/{file}: {problem}, so it is not imported: fix it and run team queue import again"
+            )),
+        }
+    }
+    for file in &removed {
+        remove(platform, &directory.join(file))?;
+    }
+    if changed.problems.is_empty() {
+        remove(platform, &directory.join(INDEX))?;
+    }
+    if !removed.is_empty() {
+        let count = removed.len();
+        changed.lines.push(format!(
+            "removed {count} {} from {QUEUED}/",
+            if count == 1 { "file" } else { "files" }
+        ));
+    }
+    Ok(changed)
+}
+
+fn remove(platform: &dyn Platform, path: &Path) -> Result<(), Error> {
+    if platform.read(path)?.is_some() {
+        platform.remove(path)?;
+    }
+    Ok(())
 }

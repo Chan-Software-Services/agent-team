@@ -297,35 +297,77 @@
     },
     "queue_propose": {
       "method": "POST",
-      "path": "/v1/queue/propose"
+      "path": "/v1/queue/propose",
+      "request": {
+        "$ref": "#/$defs/QueueProposeRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "queue_amend": {
       "method": "POST",
-      "path": "/v1/queue/amend"
+      "path": "/v1/queue/amend",
+      "request": {
+        "$ref": "#/$defs/QueueAmendRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "queue_approve": {
       "method": "POST",
-      "path": "/v1/queue/approve"
+      "path": "/v1/queue/approve",
+      "request": {
+        "$ref": "#/$defs/QueueApproveRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "queue_drop": {
       "method": "POST",
-      "path": "/v1/queue/drop"
+      "path": "/v1/queue/drop",
+      "request": {
+        "$ref": "#/$defs/QueueDropRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "queue_take": {
       "method": "POST",
-      "path": "/v1/queue/take"
+      "path": "/v1/queue/take",
+      "request": {
+        "$ref": "#/$defs/QueueTakeRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "queue_set": {
       "method": "POST",
-      "path": "/v1/queue/set"
+      "path": "/v1/queue/set",
+      "request": {
+        "$ref": "#/$defs/QueueSetRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "queue_tidy": {
       "method": "POST",
-      "path": "/v1/queue/tidy"
+      "path": "/v1/queue/tidy",
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "queue_import": {
       "method": "POST",
-      "path": "/v1/queue/import"
+      "path": "/v1/queue/import",
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
     },
     "findings_record": {
       "method": "POST",
@@ -3676,6 +3718,13 @@
         },
         "text": {
           "type": "string"
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueTask"
+          },
+          "default": []
         }
       },
       "required": [
@@ -3884,6 +3933,248 @@
       },
       "required": [
         "problem"
+      ]
+    },
+    "QueueTask": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "opened": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unstaffed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task",
+        "projects",
+        "unstaffed"
+      ]
+    },
+    "QueueProposeRequest": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/QueueFields"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal",
+        "fields",
+        "body"
+      ]
+    },
+    "QueueFields": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "priority": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "size": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "after": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "waits": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "guarded": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "alone": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "takes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "QueueChangeAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "lines"
+      ]
+    },
+    "QueueAmendRequest": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "fields": {
+          "$ref": "#/$defs/QueueFields"
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "proposal",
+        "fields"
+      ]
+    },
+    "QueueApproveRequest": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "proposal"
+      ]
+    },
+    "QueueDropRequest": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal",
+        "reason"
+      ]
+    },
+    "QueueTakeRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "part": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "task",
+        "proposals"
+      ]
+    },
+    "QueueSetRequest": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "table"
       ]
     },
     "FindingsRecordRequest": {

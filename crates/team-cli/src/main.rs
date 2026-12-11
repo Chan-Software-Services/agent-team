@@ -13,6 +13,7 @@ mod notice;
 mod owe;
 mod post;
 mod queue;
+mod queue_list;
 mod render;
 mod report;
 mod sessions;
@@ -1151,7 +1152,11 @@ fn run(
             let text = notice::list(platform.as_ref(), digest, json)?;
             write_out(out, &text)
         }
-        Group::Queue(command) => queue::run(&command),
+        Group::Queue(command) => {
+            let platform = platform(os)?;
+            let (text, code) = queue::run(platform.as_ref(), command, out.stderr)?;
+            write_out(out, &text).map(|written| written.max(code))
+        }
         Group::Findings(command) => {
             let platform = platform(os)?;
             let text = findings::run(platform.as_ref(), command)?;
@@ -1923,39 +1928,8 @@ mod tests {
     }
 
     #[test]
-    fn each_command_of_phase_four_exits_70_saying_it_is_not_built_yet() {
+    fn each_memory_command_exits_70_saying_it_is_not_built_yet() {
         for (line, command) in [
-            (
-                "team queue propose a-slug --project agent-team --summary s --body b.md",
-                "team queue propose",
-            ),
-            (
-                "team queue propose a-slug --project agent-team --summary s --body b.md --priority 1 --size S --after T7 --waits w --from T7,T8 --guarded g",
-                "team queue propose",
-            ),
-            ("team queue amend a-slug --priority 4", "team queue amend"),
-            (
-                "team queue amend a-slug --after= --size L --body b.md",
-                "team queue amend",
-            ),
-            (
-                "team queue approve a-slug --message 12",
-                "team queue approve",
-            ),
-            (
-                "team queue approve a-slug --by coordinator --reason r",
-                "team queue approve",
-            ),
-            ("team queue drop a-slug --reason r", "team queue drop"),
-            ("team queue take T7 a-slug another", "team queue take"),
-            ("team queue take T7 a-slug --part", "team queue take"),
-            ("team queue set t.tsv", "team queue set"),
-            ("team queue list", "team queue list"),
-            ("team queue list --json --plan p.tsv", "team queue list"),
-            ("team queue waits --older 7 --json", "team queue waits"),
-            ("team queue check", "team queue check"),
-            ("team queue tidy", "team queue tidy"),
-            ("team queue import", "team queue import"),
             ("team memory collect T7", "team memory collect"),
             ("team memory list", "team memory list"),
             ("team memory list T7 --json", "team memory list"),
@@ -1992,6 +1966,8 @@ mod tests {
             "team queue take T7",
             "team queue take team a-slug",
             "team queue waits --older soon",
+            "team queue propose a-slug --project p --summary s --body b.md --kind chore",
+            "team queue amend a-slug --alone maybe",
             "team findings record T680 agent-team yesterday f.json",
             "team findings triage T680/3 drop",
             "team findings triage T680/2026-12-10T09:30:00Z/3",

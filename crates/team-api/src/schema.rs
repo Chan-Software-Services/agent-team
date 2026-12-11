@@ -14,9 +14,10 @@ use crate::wire::{
     LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
     LogWordAnswer, LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer,
     OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest,
-    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAnswer, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
+    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
+    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -226,15 +227,35 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             None,
             Some(generator.subschema_for::<FindingsListAnswer>().to_value()),
         ),
-        Verb::QueuePropose
-        | Verb::QueueAmend
-        | Verb::QueueApprove
-        | Verb::QueueDrop
-        | Verb::QueueTake
-        | Verb::QueueSet
-        | Verb::QueueTidy
-        | Verb::QueueImport
-        | Verb::MemoryCollect
+        Verb::QueuePropose => (
+            Some(generator.subschema_for::<QueueProposeRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::QueueAmend => (
+            Some(generator.subschema_for::<QueueAmendRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::QueueApprove => (
+            Some(generator.subschema_for::<QueueApproveRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::QueueDrop => (
+            Some(generator.subschema_for::<QueueDropRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::QueueTake => (
+            Some(generator.subschema_for::<QueueTakeRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::QueueSet => (
+            Some(generator.subschema_for::<QueueSetRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::QueueTidy | Verb::QueueImport => (
+            None,
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::MemoryCollect
         | Verb::MemoryList
         | Verb::MemoryApprove
         | Verb::MemoryDrop

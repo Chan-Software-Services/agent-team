@@ -433,6 +433,7 @@ pub enum Reason {
     InboxRefused(String),
     OweRefused(String),
     FindingsRefused(String),
+    QueueRefused(String),
     DoorFailed {
         door: DoorKind,
         what: String,
@@ -656,6 +657,7 @@ impl Reason {
             Reason::InboxRefused(_) => "inbox_refused",
             Reason::OweRefused(_) => "owe_refused",
             Reason::FindingsRefused(_) => "findings_refused",
+            Reason::QueueRefused(_) => "queue_refused",
             Reason::DoorFailed { .. } => "door_failed",
             Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
@@ -1382,7 +1384,8 @@ impl fmt::Display for Reason {
             | Reason::WordRefused(why)
             | Reason::InboxRefused(why)
             | Reason::OweRefused(why)
-            | Reason::FindingsRefused(why) => formatter.write_str(why),
+            | Reason::FindingsRefused(why)
+            | Reason::QueueRefused(why) => formatter.write_str(why),
             Reason::DoorFailed { door, what, reason } => {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
