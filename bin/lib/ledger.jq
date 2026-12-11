@@ -466,7 +466,8 @@ def ends_launch($launch):
 #   ended_builder the entry of running, not stowed, of the builder whose launch with no ticket an
 #           event ended last, taken as the holder of the task's next round (team-next hands none
 #           to a ticket builder; in a task of two projects it is the last of either), or null:
-#           none ended, it is in a round, or a builder was launched with no ticket since.
+#           none ended, it is in a round, a stow stopped it in a round and a later launch
+#           dropped it from running, or a builder was launched with no ticket since.
 #   ticket_worktrees the tickets whose ticket worktree is open (a worktree-added with ticket and
 #           no worktree-returned of that ticket since), in the order added.
 #   counts  each park kind's events so far, and the asked events that parked (asked), for the
