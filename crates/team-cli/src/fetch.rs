@@ -150,7 +150,7 @@ pub(crate) fn run(
         out.stderr,
         |link, work| match link.kind() {
             Kind::Reel => Reel::new(platform, &sandbox, &clock, capabilities, work).fetch(link),
-            Kind::Video => Video::new(platform, &sandbox, capabilities, work).fetch(link),
+            Kind::Video => Video::new(platform, &sandbox, &clock, capabilities, work).fetch(link),
             Kind::Paper => Paper::new(&sandbox, capabilities, work).fetch(link),
             Kind::Repository => Repository::new(&sandbox, capabilities, work).fetch(link),
             Kind::Web => Web::new(&sandbox, capabilities, work).fetch(link),

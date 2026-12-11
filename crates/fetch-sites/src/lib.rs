@@ -23,6 +23,8 @@ pub mod spacing;
 pub mod speech;
 pub mod stage;
 mod state;
+mod update;
+pub mod versions;
 pub mod video;
 pub mod web;
 pub mod work;

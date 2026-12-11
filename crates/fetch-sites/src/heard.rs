@@ -8,6 +8,7 @@ use team_fetch::text::Line;
 
 use crate::pins::{PINS, YT_DLP};
 use crate::speech::{Said, Sound, Speech};
+use crate::versions::Version;
 use crate::yt_dlp::{Download, Video, YtDlp, formats};
 
 const MOST_AUDIO_BYTES: u64 = 100 * 1024 * 1024;
@@ -80,14 +81,21 @@ impl Heard {
         })
     }
 
-    pub(crate) fn tools(&self) -> BTreeMap<&'static str, Line> {
+    pub(crate) fn tools(&self, yt_dlp: &Version) -> BTreeMap<&'static str, Line> {
         let pins = if self.transcribed {
             PINS.as_slice()
         } else {
             &[YT_DLP]
         };
         pins.iter()
-            .filter_map(|pin| Some((pin.name, Line::read(pin.version)?)))
+            .filter_map(|pin| {
+                let version = if pin.name == YT_DLP.name {
+                    yt_dlp.name()
+                } else {
+                    pin.version
+                };
+                Some((pin.name, Line::read(version)?))
+            })
             .collect()
     }
 }

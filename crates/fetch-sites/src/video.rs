@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
+use team_clock::Clock;
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Kind, Link};
@@ -15,11 +16,13 @@ use crate::heard::Heard;
 use crate::pins::YT_DLP;
 use crate::speech::{MOST_SECONDS, Speech};
 use crate::stage::{Runner, Runs};
+use crate::update::{self, Current};
 use crate::yt_dlp::{self, Head, YtDlp};
 
 pub struct Video<'a> {
     platform: &'a dyn Platform,
     runner: &'a dyn Runner,
+    clock: &'a dyn Clock,
     capabilities: Capabilities<'a>,
     work: PathBuf,
 }
@@ -29,12 +32,14 @@ impl<'a> Video<'a> {
     pub fn new(
         platform: &'a dyn Platform,
         runner: &'a dyn Runner,
+        clock: &'a dyn Clock,
         capabilities: Capabilities<'a>,
         work: &Path,
     ) -> Self {
         Self {
             platform,
             runner,
+            clock,
             capabilities,
             work: work.to_path_buf(),
         }
@@ -56,9 +61,16 @@ impl Fetcher for Video<'_> {
         }
         self.runner.ready()?;
         let lacking = self.capabilities.suffice_for(Kind::Video)?;
-        let runs = Runs::new(self.runner, &self.work);
+        let Current { version, asked } = update::current(
+            self.platform,
+            self.runner,
+            self.clock,
+            &self.capabilities,
+            Kind::Video,
+        )?;
+        let runs = Runs::new(self.runner, &self.work).having_asked(asked);
         let mut yt_dlp =
-            YtDlp::new(self.platform, Kind::Video, runs).with_node(self.capabilities.node());
+            YtDlp::new(&version, Kind::Video, runs).with_node(self.capabilities.node());
         let answer = yt_dlp.answer(link, &[])?;
         if has_not_ended(&answer) {
             return Err(Failure::NoUsableAnswer {
@@ -79,7 +91,7 @@ impl Fetcher for Video<'_> {
             let videos = [yt_dlp::Video { place: 1, answer }];
             Heard::of(&videos, link, &mut yt_dlp, &speech, lacking)?
         };
-        let tools = heard.tools();
+        let tools = heard.tools(&version);
         let (transcript, source) = match (captions, heard.speech) {
             (Some((words, source)), _) => (Some(format!("Transcript:\n{words}")), source),
             (None, Some(speech)) => (Some(speech), "yt-dlp audio"),

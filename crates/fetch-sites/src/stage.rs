@@ -116,6 +116,10 @@ impl<'a> Runs<'a> {
         }
     }
 
+    pub(crate) fn having_asked(self, hosts: Vec<Host>) -> Self {
+        Self { hosts, ..self }
+    }
+
     pub(crate) fn run(&mut self, stage: &Stage) -> Result<Ran, Failure> {
         let ran = self.runner.run(stage, self.work)?;
         for host in &ran.traffic.hosts {

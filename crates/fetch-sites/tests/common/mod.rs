@@ -15,8 +15,8 @@ use fetch_sites::pins::{Contents, PINS, Pin};
 use fetch_sites::stage::Stage;
 use team_fetch::record::Fetched;
 use team_model::chain::sha256_hex;
-use team_platform::Environment;
 use team_platform::fake::FakePlatform;
+use team_platform::{Environment, Platform};
 
 pub const READABILITY: &str = "servers/node_modules/@mozilla/readability/package.json";
 pub const LINKEDOM: &str = "servers/node_modules/linkedom/package.json";
@@ -79,6 +79,9 @@ impl Machine {
             };
             write(&machine.pinned(pin), pin.name, mode);
         }
+        let looked_for = machine.platform.state_dir().join("fetch/yt-dlp.last");
+        write(&looked_for, "2026-09-21T00:00:00Z\n", 0o644);
+        fs::create_dir_all(machine.platform.temp_dir()).unwrap();
         machine
     }
 

@@ -7,17 +7,17 @@ use team_clock::Timestamp;
 use team_fetch::failure::Failure;
 use team_fetch::link::{Host, Kind, Link};
 use team_fetch::text::Line;
-use team_platform::Platform;
 
 use crate::capability::NODE_INSIDE;
 use crate::hosts::Reach;
 use crate::inside::PROXY;
 use crate::pins::YT_DLP;
 use crate::stage::{Ending, Ran, ReadOnly, Runs, Stage};
-use crate::{install, work};
+use crate::versions::Version;
+use crate::work;
 
-const PROGRAM: &str = "/tools/yt-dlp";
-const METADATA_LIMIT: Duration = Duration::from_secs(120);
+pub(crate) const PROGRAM: &str = "/tools/yt-dlp";
+pub(crate) const METADATA_LIMIT: Duration = Duration::from_secs(120);
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(300);
 const MOST_CAPTION_BYTES: u64 = 20 * 1024 * 1024;
 const CHOSEN: &str = "chosen";
@@ -71,9 +71,9 @@ pub(crate) struct Video {
 }
 
 impl<'a> YtDlp<'a> {
-    pub(crate) fn new(platform: &dyn Platform, kind: Kind, runs: Runs<'a>) -> Self {
+    pub(crate) fn new(version: &Version, kind: Kind, runs: Runs<'a>) -> Self {
         Self {
-            program: YT_DLP.installed(&install::tools(platform)).path,
+            program: version.path.clone(),
             node: None,
             reach: Reach::of(kind),
             runs,

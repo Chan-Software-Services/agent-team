@@ -1,12 +1,13 @@
 #![cfg(test)]
 #![cfg(target_os = "linux")]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::env;
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,10 +16,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fetch_sites::capability::Capabilities;
+use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::hosts::Reach;
 use fetch_sites::install;
-use fetch_sites::pins::YT_DLP;
+use fetch_sites::pins::{Pin, YT_DLP};
 use fetch_sites::proxy::{Dialer, Limits, Resolver, Traffic, WayOut};
+use fetch_sites::reel::Reel;
 use fetch_sites::repository::Repository;
 use fetch_sites::sandbox::{Inside, MOST_OUTPUT, Sandbox};
 use fetch_sites::stage::{Ending, Ran, ReadOnly, Runner, Stage};
@@ -26,10 +29,12 @@ use fetch_sites::video::Video;
 use fetch_sites::web::Web;
 use fetch_sites::work;
 use serde_json::Value;
+use team_clock::{Clock, FakeClock, Timestamp};
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Extent, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
-use team_platform::Environment;
+use team_model::chain::sha256_hex;
+use team_platform::{Environment, Platform};
 use team_platform_linux::LinuxPlatform;
 use tempfile::TempDir;
 
@@ -528,14 +533,89 @@ fn a_videos_captions_are_read_by_the_real_yt_dlp() {
         answer: answer.to_string(),
     };
     let link = Link::parse("https://youtu.be/-Paperboat1").unwrap();
+    let clock = FakeClock::new(Timestamp::from_second(1_790_000_000).unwrap());
+    let state = desk.platform.state_dir().join("fetch");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("yt-dlp.last"), clock.now().to_string()).unwrap();
 
-    let fetched = Video::new(&desk.platform, &site, capabilities, &desk.work())
+    let fetched = Video::new(&desk.platform, &site, &clock, capabilities, &desk.work())
         .fetch(&link)
         .unwrap();
 
     assert_eq!(fetched.source, "yt-dlp captions, made by a person");
     let text = fetched.text.as_str();
     assert!(text.contains("Transcript:\nLay the sheet flat."), "{text}");
+}
+
+const SUMS: &[u8] = include_bytes!("fixtures/yt-dlp/SHA2-256SUMS");
+const SIGNATURE: &[u8] = include_bytes!("fixtures/yt-dlp/SHA2-256SUMS.sig");
+
+struct Signed<'a> {
+    sandbox: Sandbox<'a>,
+    sums: &'a [u8],
+    signature: &'a [u8],
+    asked_for_the_program: Cell<bool>,
+}
+
+impl Runner for Signed<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        if stage.program.ends_with("gpgv") {
+            return self.sandbox.run(stage, work);
+        }
+        let asked = stage.args.last().unwrap().to_str().unwrap();
+        let name = asked.rsplit('/').next().unwrap();
+        let answer = match name {
+            "latest" => Recorded::printing(r#"{"tag_name": "2026.12.06"}"#),
+            "SHA2-256SUMS" => Recorded::printing("").leaving(name, self.sums),
+            "SHA2-256SUMS.sig" => Recorded::printing("").leaving(name, self.signature),
+            _ => Recorded::printing("").exiting(22),
+        };
+        if name == "yt-dlp_linux" {
+            self.asked_for_the_program.set(true);
+        }
+        FakeRunner::new([answer]).run(stage, work)
+    }
+}
+
+#[test]
+fn only_yt_dlps_own_signature_of_its_checksum_list_is_accepted() {
+    let altered = [SUMS, b"\n"].concat();
+    for (why, sums, signature, accepted) in [
+        ("the list of the release 2026.12.06", SUMS, SIGNATURE, true),
+        ("an altered list", &altered, SIGNATURE, false),
+        ("no signature in the file", SUMS, b"", false),
+    ] {
+        let Some(desk) = Desk::open() else { return };
+        let older = Pin {
+            version: "2026.11.01",
+            size: 6,
+            sha256: sha256_hex(b"yt-dlp").leak(),
+            ..YT_DLP
+        };
+        let program = older.installed(&install::tools(&desk.platform)).path;
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, "yt-dlp").unwrap();
+        fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+        let runner = Signed {
+            sandbox: desk.sandbox(),
+            sums,
+            signature,
+            asked_for_the_program: Cell::new(false),
+        };
+        let pins = [older];
+        let capabilities =
+            Capabilities::new(&desk.platform, &runner, Path::new("/")).with_pins(&pins);
+        let clock = FakeClock::new(Timestamp::from_second(1_790_000_000).unwrap());
+        let link = Link::parse("https://www.instagram.com/reel/Cinvented01/").unwrap();
+
+        let _ = Reel::new(&desk.platform, &runner, &clock, capabilities, &desk.work()).fetch(&link);
+
+        assert_eq!(runner.asked_for_the_program.get(), accepted, "{why}");
+    }
 }
 
 const PLANTED: &str = "planted-login";

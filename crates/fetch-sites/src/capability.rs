@@ -14,6 +14,7 @@ use crate::pdf;
 use crate::pins::{PINS, Pin, SPEECH_MODEL, VOICE_MODEL, WHISPER, YT_DLP};
 use crate::sandbox::{BASH, BUBBLEWRAP};
 use crate::stage::{ReadOnly, Runner};
+use crate::versions::Versions;
 
 pub const CHROME: [&str; 4] = [
     "google-chrome-stable",
@@ -150,6 +151,12 @@ impl<'a> Capabilities<'a> {
     }
 
     #[must_use]
+    pub fn yt_dlp(&self) -> Versions<'_> {
+        let pin = self.pins.iter().find(|held| held.name == YT_DLP.name);
+        Versions::new(self.platform, pin.unwrap_or(&YT_DLP))
+    }
+
+    #[must_use]
     pub fn chrome(&self) -> Option<PathBuf> {
         CHROME
             .iter()
@@ -225,6 +232,7 @@ impl<'a> Capabilities<'a> {
             Need::System(program) => {
                 paths::find_program(Some(self.system.as_os_str()), program).is_some()
             }
+            Need::Pinned(pin) if pin.name == YT_DLP.name => self.yt_dlp().in_use().is_some(),
             Need::Pinned(pin) => self
                 .pins
                 .iter()

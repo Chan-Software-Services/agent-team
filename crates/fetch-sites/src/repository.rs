@@ -18,7 +18,7 @@ use crate::stage::{Runner, Runs};
 const LIMIT: Duration = Duration::from_secs(60);
 const NAME: &str = "api.github.com";
 const NONE: &str = "none";
-const AS_JSON: &str = "Accept: application/vnd.github+json";
+pub(crate) const AS_JSON: &str = "Accept: application/vnd.github+json";
 const AS_WRITTEN: &str = "Accept: application/vnd.github.raw+json";
 
 pub struct Repository<'a> {

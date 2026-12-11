@@ -18,6 +18,7 @@ use crate::hosts::Reach;
 use crate::spacing::{Spaced, Spacing};
 use crate::speech::Speech;
 use crate::stage::{Runner, Runs};
+use crate::update::{self, Current};
 use crate::yt_dlp::{Head, Video, YtDlp, formats};
 
 const SHARE_LIMIT: Duration = Duration::from_secs(60);
@@ -28,7 +29,7 @@ const A_POST: &str = "https://www.instagram.com/p/";
 pub struct Reel<'a> {
     platform: &'a dyn Platform,
     runner: &'a dyn Runner,
-    spacing: Spacing<'a>,
+    clock: &'a dyn Clock,
     capabilities: Capabilities<'a>,
     work: PathBuf,
 }
@@ -45,7 +46,7 @@ impl<'a> Reel<'a> {
         Self {
             platform,
             runner,
-            spacing: Spacing::new(platform, clock),
+            clock,
             capabilities,
             work: work.to_path_buf(),
         }
@@ -67,17 +68,24 @@ impl Fetcher for Reel<'_> {
         }
         self.runner.ready()?;
         let lacking = self.capabilities.suffice_for(Kind::Reel)?;
+        let Current { version, asked } = update::current(
+            self.platform,
+            self.runner,
+            self.clock,
+            &self.capabilities,
+            Kind::Reel,
+        )?;
         let spaced = Spaced {
-            spacing: &self.spacing,
+            spacing: &Spacing::new(self.platform, self.clock),
             runner: self.runner,
         };
-        let mut runs = Runs::new(&spaced, &self.work);
+        let mut runs = Runs::new(&spaced, &self.work).having_asked(asked);
         let link = &if *link.place() == Place::ReelShare {
             reel_shared(link, &mut runs)?
         } else {
             link.clone()
         };
-        let mut yt_dlp = YtDlp::new(self.platform, Kind::Reel, runs);
+        let mut yt_dlp = YtDlp::new(&version, Kind::Reel, runs);
         let answer = yt_dlp.answer(link, &["--ignore-no-formats-error"])?;
         let head = Head::of(&answer);
         let videos = videos(answer);
@@ -87,7 +95,7 @@ impl Fetcher for Reel<'_> {
             let speech = Speech::new(self.platform, self.runner, &self.work);
             Heard::of(&videos, link, &mut yt_dlp, &speech, lacking)?
         };
-        let tools = heard.tools();
+        let tools = heard.tools(&version);
         let text = [Some(head.description.as_str()), heard.speech.as_deref()]
             .into_iter()
             .flatten()

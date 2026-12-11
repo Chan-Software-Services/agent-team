@@ -796,7 +796,7 @@ fn nothing_is_asked_without_the_sandbox_or_yt_dlp() {
 fn a_state_directory_that_cannot_be_made_is_not_called_a_sandbox_that_does_not_start() {
     let visit = Visit::new([answer("silent.json")]);
     let state = visit.machine.platform.state_dir();
-    fs::create_dir_all(&state).unwrap();
+    fs::remove_dir_all(state.join("fetch")).unwrap();
     fs::write(state.join("fetch"), "a file in its place").unwrap();
 
     let failure = visit.fetch(REEL).unwrap_err();

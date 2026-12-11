@@ -14,6 +14,7 @@ use fetch_sites::pins::{WHISPER, YT_DLP};
 use fetch_sites::stage::{Ending, ReadOnly, Stage};
 use fetch_sites::video::Video;
 use serde_json::{Value, json};
+use team_clock::{FakeClock, Timestamp};
 use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
 use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
@@ -29,6 +30,7 @@ const BY_HAND: &str =
 
 struct Visit {
     machine: Machine,
+    clock: FakeClock,
 }
 
 impl Visit {
@@ -42,6 +44,7 @@ impl Visit {
                 runner: FakeRunner::new(answers),
                 ..machine
             },
+            clock: FakeClock::new(Timestamp::from_second(1_790_000_000).unwrap()),
         }
     }
 
@@ -53,6 +56,7 @@ impl Visit {
         Video::new(
             &self.machine.platform,
             &self.machine.runner,
+            &self.clock,
             self.machine.capabilities(),
             work,
         )
