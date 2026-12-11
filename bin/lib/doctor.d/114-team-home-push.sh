@@ -12,13 +12,13 @@
 #               read-only. Fails on the first finding, with Daniel's fix, or when GitHub does not
 #               answer one of those questions; warns, where it would pass, while
 #               bin/lib/worker-login names no login, since every session then runs on the machine's
-#               own login, the owner's, which the team home's own pushes need, until Daniel sets up
-#               the worker login. Left out while bin/lib/worker-login or bin/lib/review-app is
-#               malformed, or the worker login's file is not usable here, which the worker login and
-#               review app lines name. Other Apps installed on the owner are not judged: GitHub
-#               lists the repositories an installation chose only to that App's own token. A
-#               worker's or gate agent's own git run in the team home is command-guard's
-#               team-home-git and team-home-write rows' (bin/lib/command_rules.py).
+#               own login, the owner's, until Daniel sets up the worker login. Left out while
+#               bin/lib/worker-login or bin/lib/review-app is malformed, or the worker login's file
+#               is not usable here, which the worker login and review app lines name. Other Apps
+#               installed on the owner are not judged: GitHub lists the repositories an installation
+#               chose only to that App's own token. A worker's or gate agent's own git run in the
+#               team home is command-guard's team-home-git and team-home-write rows'
+#               (bin/lib/command_rules.py).
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err, the doctor's
 
@@ -89,7 +89,7 @@ team_home_push_check() {
   fi
 
   if [[ -z $login ]]; then
-    report "team home push" WARN "the worker login is off, so every session runs on the machine's own GitHub login, the owner's, which the team home's own pushes need" \
+    report "team home push" WARN "the worker login is off, so every session runs on the machine's own GitHub login, the owner's" \
       "Daniel sets up the worker login, as $doc says"
     return
   fi

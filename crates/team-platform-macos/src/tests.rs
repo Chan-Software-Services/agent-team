@@ -570,6 +570,7 @@ fn the_adapter_reports_its_capabilities_and_socket_limit() {
         Capabilities {
             service_survives_logout: false,
             service_watchdog: false,
+            service_command_goes_on: false,
             ..Capabilities::ALL
         }
     );

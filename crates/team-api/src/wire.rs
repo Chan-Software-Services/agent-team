@@ -119,6 +119,8 @@ pub struct LeaseStatus {
     pub anchor: Option<LeaseAnchor>,
     pub stale: bool,
     pub age_minutes: Option<i64>,
+    #[serde(default)]
+    pub unchanged_minutes: Option<i64>,
     pub mine: bool,
     pub lost: bool,
     pub fenced: Option<String>,
@@ -149,6 +151,7 @@ impl LeaseStatus {
             }),
             stale: view.stale,
             age_minutes: view.age_minutes,
+            unchanged_minutes: view.unchanged_minutes,
             mine: view.mine,
             lost: view.lost,
             fenced: view.fenced.clone(),

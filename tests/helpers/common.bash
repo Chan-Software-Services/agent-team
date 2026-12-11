@@ -305,10 +305,15 @@ sandbox() {
 
   # The scripts' clock seams stand at one instant, 2026-11-15T12:00:00Z, so no fixture date (a
   # review date, an until, an age, a queue item's after:) falls due on the real clock:
-  # team-current's, team-sweep's, the compact hold's and team-digest's, in epoch seconds as
-  # compact-hold.sh and team-digest read them, and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
-  # TEAM_*_NOW and TEAM_*_TODAY seam of bin/ is here.
+  # team-current's, team-sweep's, the nightly suite's, the compact hold's and team-digest's, the
+  # last two in epoch seconds as compact-hold.sh and team-digest read them, and team-queue's day.
+  # A test of the real clock unsets one; tests/repo.bats holds that every TEAM_*_NOW and
+  # TEAM_*_TODAY seam of bin/ is here. The time zone is UTC, as CI's is, so that instant is
+  # noon on every machine, outside the hours from 01:00 to 03:59 local time in which the
+  # heartbeat's suite step starts a run.
+  export TZ=UTC0
   export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
+  export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T12:00:00Z
   export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
 
   # git reads only the sandbox's config: user.name "Team Test", user.email
@@ -558,16 +563,24 @@ teamd_test_instance() {
   printf '%s\n' "$HOME/.local/state/agent-team/teamd-${key:0:12}.lock"
 }
 
+# seeded_probe: the path of the lease watch's probe when tests/helpers/team-for-tests wrote it, which
+# it does afresh at each call of teamd's gate; nothing when there is none or the test wrote it.
+seeded_probe() {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  if [[ -e $probe && $(<"$probe") =~ '"seeded":'\ ?true ]]; then printf '%s\n' "$probe"; fi
+}
+
 # state_but_teamd: the names in ~/.local/state/agent-team, one a line, but those of the teamd
 # serve the test's appends start: TEAM_HOME's instance lock and the teamd directory of its logs,
-# and those of its door (discord_stub): doors/ of its token and door-discord/ of its logs; nothing when the directory is gone. For a test that a script keeps no state of its own there:
-# assert_equal "$(state_but_teamd)" "".
+# those of its door (discord_stub): doors/ of its token and door-discord/ of its logs, and the
+# seeded_probe; nothing when the directory is gone. For a test that a script keeps no state of its
+# own there: assert_equal "$(state_but_teamd)" "".
 state_but_teamd() {
   local state=$HOME/.local/state/agent-team instance
   [[ -d $state ]] || return 0
   instance=$(teamd_test_instance) || instance=''
   find "$state" -mindepth 1 -maxdepth 1 ! -path "$instance" ! -path "$state/teamd" ! -path "$state/doors" \
-    ! -path "$state/door-discord" -printf '%f\n' | sort
+    ! -path "$state/door-discord" ! -path "$(seeded_probe)" -printf '%f\n' | sort
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code
@@ -740,35 +753,57 @@ worker_login_off() {
   rm -f "$CODE_CHECKOUT/bin/lib/worker-login"
 }
 
-# The team home's helpers for the records repository's URL, the owner login's for <gh>, and its
-# credential.useHttpPath, as team-bootstrap's machine stage sets them: team_home_login <gh>
+# The fixture records login, put together here so that no file holds one written out: records_token
+records_token() {
+  printf 'github%s_fixture%s\n' _pat 0Records
+}
+
+# The records login's file in the sandbox's HOME, holding records_token alone, mode 600:
+# records_login_on
+records_login_on() {
+  local file=$HOME/.config/agent-team/records-token
+  mkdir -p "${file%/*}"
+  records_token >"$file"
+  chmod 600 "$file"
+}
+
+# The team home's git on the records login, as team-bootstrap's machine stage sets it: the login's
+# file (records_login_on), the helpers for the records repository's URL and credential.useHttpPath:
+# team_home_login
 team_home_login() {
   local key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper value
+  records_login_on
   git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
   while IFS= read -r value; do
     git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
-  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
+  done < <(bash -c 'source "$1/bin/lib/team.sh"; records_git_helpers' bash "$REPO_ROOT")
   git -C "${TEAM_HOME:?}" config --local credential.useHttpPath true
 }
 
 # records_over_https: the team home's origin as a clone names the records repository, its helpers
-# the owner login's (team_home_login), git's global github.com helper another login's, and the
-# session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
-# is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
-# and -c options which password it has for that URL, has logged "<subcommand> <password>" to
-# $STUB_CALLS/records-logins, which records_logins prints once each, sorted. The git stub is one
-# shared file, as fails_on_call's is, reading this test's values from $STUB_FIXTURES/git.records-*.
+# the records login's (team_home_login), git's global github.com helper another login's, a gh that
+# answers the owner login to a call with no GH_CONFIG_DIR and the session's login to any other, and
+# the session on the worker login's directory. Each later clone, ls-remote, fetch or push of that
+# repository logs "<subcommand> <login> <branches>" to $STUB_CALLS/records-logins, which
+# records_logins prints once each, sorted: <login> is the one git has for that URL, asked with the
+# call's own -C, --git-dir and -c options (records-login, owner-login, session-login, or none), and
+# <branches> those of dev, lease and wip the call names, joined by commas, or -. It is then answered
+# by the origin the team home had, or, with no login, fails as git does there, with what its helper
+# and git say; once records_answer is called, a call on a login fails with that answer. The git stub
+# is one shared file, as fails_on_call's is, reading this test's values from
+# $STUB_FIXTURES/git.records-*.
 records_over_https() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
   origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
-  real=$(command -v git)
+  # A version stub of git (tests/helpers/doctor.bash) hands its calls back to this one.
+  real=$(PATH=${REAL_PATH:-$PATH} command -v git)
   git -C "${TEAM_HOME:?}" remote set-url origin "$url"
   stub_script gh <<'EOF'
 [[ $* == 'auth git-credential get' ]] || return 0
 if [[ -z ${GH_CONFIG_DIR+set} ]]; then password=owner-login; else password=session-login; fi
 printf 'username=fixture\npassword=%s\n' "$password"
 EOF
-  team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
+  team_home_login
   git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
   export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
   printf '%s\n' "$url" >"$STUB_FIXTURES/git.records-url"
@@ -792,8 +827,26 @@ done
 case ${!i:-} in
   clone | ls-remote | fetch | push)
     if [[ " $* " == *" $url "* || (" $* " == *" -C $home "* && " $* " == *" origin "*) ]]; then
-      password=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill | sed -n 's/^password=//p')
-      echo "${!i} $password" >>"$STUB_CALLS/records-logins"
+      branches=''
+      for branch in dev lease wip; do
+        for word in "${@:i+1}"; do
+          [[ $word =~ (^|[:/+=])$branch($|[:/]) ]] || continue
+          branches+=${branches:+,}$branch
+          break
+        done
+      done
+      said=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill)
+      case $said in
+        *password=github_pat_*) login=records-login ;;
+        *password=*) login=${said##*password=} ;;
+        *) login=none ;;
+      esac
+      echo "${!i} $login ${branches:--}" >>"$STUB_CALLS/records-logins"
+      [[ $login != none ]] || exit 128
+      if [[ -e $STUB_FIXTURES/git.records-answer ]]; then
+        cat "$STUB_FIXTURES/git.records-answer" >&2
+        exit 128
+      fi
     fi
     exec "$real" -c "url.$origin.insteadOf=$url" "$@"
     ;;
@@ -803,8 +856,40 @@ STUB
   ln -f "$BATS_RUN_TMPDIR/shared/records-over-https-git" "$BATS_TEST_TMPDIR/stubs/git"
 }
 
+# What a call on a login gets from GitHub after records_over_https, on stderr with git's exit 128:
+# 401, the token is refused; 403, it may not write; or unreachable: records_answer <answer>
+records_answer() {
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git
+  case $1 in
+    401)
+      printf '%s\n' 'remote: Invalid username or token. Password authentication is not supported for Git operations.' \
+        "fatal: Authentication failed for '$url/'" ;;
+    403)
+      printf '%s\n' 'remote: Write access to repository not granted.' \
+        "fatal: unable to access '$url/': The requested URL returned error: 403" ;;
+    unreachable) echo "fatal: unable to access '$url/': Could not resolve host: github.com" ;;
+    *) echo "records_answer: no answer is called $1" >&2; return 1 ;;
+  esac >"$STUB_FIXTURES/git.records-answer"
+}
+
 records_logins() {
   sort -u "$STUB_CALLS/records-logins"
+}
+
+# An askpass that answers askpass-login and logs each question (stub_calls askpass), named to git
+# in <way> and in no other: GIT_ASKPASS or SSH_ASKPASS, exported, or core.askPass, in git's global
+# config: askpass_named <way>
+askpass_named() {
+  local askpass=$BATS_TEST_TMPDIR/stubs/askpass
+  stub_command askpass
+  stub_script askpass <<<'echo askpass-login'
+  unset GIT_ASKPASS SSH_ASKPASS
+  git config --global --unset-all core.askPass || true
+  case $1 in
+    GIT_ASKPASS | SSH_ASKPASS) export "$1=$askpass" ;;
+    core.askPass) git config --global core.askPass "$askpass" ;;
+    *) echo "askpass_named: git takes no askpass from $1" >&2; return 1 ;;
+  esac
 }
 
 # plan_md T<n> [<text>]: write the task's plan, tasks/T<n>/plan.md in the sandbox's team home,
@@ -982,14 +1067,15 @@ EOF
 # daily logs under HOME and TEAM_HOME's instance lock (teamd_test_instance), since a test's service
 # logs and stops when it has been idle, however long the run takes, and the next one takes the lock
 # afresh; the test door's daily logs (tests/helpers/door-for-tests), which logs and exits when idle
-# too; and the log of a uname stub, which the library calls as it is sourced (bin/lib/platform.sh):
+# too; the seeded_probe; and the log of a uname stub, which the library calls as it is sourced
+# (bin/lib/platform.sh):
 # files_under <dir>...
 files_under() {
   local instance state=$HOME/.local/state/agent-team
   instance=$(teamd_test_instance) || instance=''
   find "$@" -type f ! -path "$state/teamd/teamd.log.*" \
     ! -path "$state/door-discord/door-discord.log.*" ! -path "$instance" \
-    ! -path "$STUB_CALLS/uname.log" -print0 | sort -z | xargs -0r sha256sum
+    ! -path "$STUB_CALLS/uname.log" ! -path "$(seeded_probe)" -print0 | sort -z | xargs -0r sha256sum
 }
 
 # files_under of the team home and HOME, for a run that may call stubs: home_files
@@ -1059,31 +1145,58 @@ fake_has_main() {
   [[ ${1%.service} == agent-team-teamd || ${1%.service} == agent-team-door-discord ]]
 }
 
-# fake_main_start <state> <name> <program>: give service <name>, one fake_has_main accepts, a main
-# process that runs <program> (none when <program> is empty), and keep its pid in
-# <state>/<name>.MainPID: teamd service ensure reads whether a service runs its unit's binary by
-# the identity of the file that process runs. The process is the program's own serve on a home of
-# its own under <state> (a program that is no binary, a test's stub, leaves a main process that is
-# gone), ending by itself after two minutes without a request, and a test that never stops it has it
-# ended with its file (leftovers.bash).
+# fake_main_start <state> <name> <program> [<home>]: give service <name>, one fake_has_main
+# accepts, a main process that runs <program> (none when <program> is empty), and keep its pid in
+# <state>/<name>.MainPID. The process is the program's own serve (a program that is no binary, a
+# test's stub, leaves a main process that is gone), ending by itself after two minutes without a
+# request, and a test that never stops it has it ended with its file (leftovers.bash).
+# teamd serves <home>, its unit's, as the machine's own would, or a home of its own under <state>
+# when the unit names none: first the test's own teamd serve of that home is ended
+# (teamd_test_stop), which the unit's would otherwise refuse to serve beside, and it runs as that
+# one does (tests/helpers/teamd-start.bash). It serves <n> seconds late when the test wrote <n> to
+# <state>/serves-after, its pid the same before and after. The door serves the home under <state>,
+# where no teamd answers it, so it runs no job of the test's.
 fake_main_start() {
-  local serving=() session=() setsid
+  local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
   [[ -n $3 ]] || return 0
-  [[ ${2%.service} != agent-team-teamd ]] || serving=(--no-heartbeat --no-lease-watch)
+  if [[ ${2%.service} == agent-team-teamd ]]; then
+    serving+=(--no-heartbeat --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
+    home=${4:-$home} path=$TESTS_DIR/helpers/teamd-bin:$PATH
+    if [[ -e $1/serves-after ]]; then
+      late=(bash -c '"$1" "$2"; exec "${@:3}"' late "$PAUSE_SLEEP" "$(<"$1/serves-after")")
+    fi
+    TEAM_HOME=$home teamd_test_stop
+  fi
   # macOS has no setsid.
   if setsid=$(command -v setsid); then session=("$setsid"); fi
-  mkdir -p "$1/teamd-home"
-  TEAM_HOME=$1/teamd-home ${session[@]+"${session[@]}"} "$3" serve --idle-exit 120 ${serving[@]+"${serving[@]}"} \
+  mkdir -p "$home"
+  PATH=$path TEAM_HOME=$home ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
     </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
   echo "$!" >"$1/$2.MainPID"
 }
 
-# fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any.
+# fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
+# and return once it is gone, as systemd's stop does: a new teamd is refused the home while the old
+# one holds it. One still there 10 seconds after TERM ends the stub as failed.
 fake_main_stop() {
-  local pid
+  local pid tick
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
-  if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
+  [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
+  # command -p keeps a test's sleep stub out of the wait.
+  for ((tick = 0; tick < 200; tick++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    command -p sleep 0.05
+  done
+  echo "fake_main_stop: $2's main process $pid still runs 10 seconds after TERM" >&2
+  exit 1
+}
+
+# fake_service_lines: what both service manager stubs start with, the functions above and what they
+# call and read.
+fake_service_lines() {
+  declare -p PAUSE_SLEEP TESTS_DIR
+  declare -f pause teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
 }
 
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
@@ -1105,9 +1218,10 @@ fake_main_stop() {
 # of one not loaded, and keeping in ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout
 # of agent-team.heartbeat, whether the run's lock was held then and the heartbeat's plist there.
 # A started teamd or door-discord has a main process (fake_main_start), whose pid is the unit's
-# MainPID and the job's print's; any other loaded job's print gives 4242.
+# MainPID (0 once that process ended, as systemd says it) and the job's print's; any other
+# loaded job's print gives 4242.
 fake_service_managers() {
-  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script systemctl
+  { fake_service_lines && cat <<'EOF'; } | stub_script systemctl
 units=$HOME/.config/systemd/user state=$HOME/.fake-systemd
 mkdir -p "$state"
 [[ ${1:-} == --user ]] || { echo "systemctl stub: only --user calls are planned: $*" >&2; exit 1; }
@@ -1134,6 +1248,7 @@ if [[ ${2:-} == show && " ${*:3} " == *" -p "* ]]; then
     first=0
     for prop in "${props[@]}"; do
       if [[ $prop == Id ]]; then echo "Id=$name"
+      elif [[ $prop == MainPID ]] && fake_has_main "$name" && ! kill -0 "$(cat "$state/$name.MainPID" 2>/dev/null)" 2>/dev/null; then echo MainPID=0
       elif [[ -e $state/$name.$prop ]]; then echo "$prop=$(cat "$state/$name.$prop")"
       elif [[ $prop == LoadState ]]; then if [[ -f $units/$name ]]; then echo LoadState=loaded; else echo LoadState=not-found; fi
       elif [[ $prop == ActiveState ]]; then if [[ -e $state/$name.active ]]; then echo ActiveState=active; else echo ActiveState=inactive; fi
@@ -1161,7 +1276,8 @@ if [[ ${2:-} == set-property && ${3:-} == --runtime ]]; then
 fi
 main_start() {
   fake_has_main "$1" || return 0
-  fake_main_start "$state" "$1" "$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")"
+  fake_main_start "$state" "$1" "$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")" \
+    "$(sed -n 's/^Environment="\{0,1\}TEAM_HOME=\([^"]*\)"\{0,1\}$/\1/p' "$units/$1")"
 }
 verb=${2:-} now=0 quiet=0 names=()
 for arg in "${@:3}"; do
@@ -1198,13 +1314,14 @@ case $verb in
   *) echo "systemctl stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
-  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script launchctl
+  { fake_service_lines && cat <<'EOF'; } | stub_script launchctl
 state=$HOME/.fake-launchd domain=gui/$(id -u)
 mkdir -p "$state"
 # The program is the first of the loaded plist's ProgramArguments.
 main_start() {
   fake_has_main "$1" || return 0
-  fake_main_start "$state" "$1" "$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")"
+  fake_main_start "$state" "$1" "$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")" \
+    "$(sed -n '/<key>TEAM_HOME<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")"
 }
 # Each bootstrap and bootout of the heartbeat, as whether the run's lock was held and its plist
 # was there: "<verb> lock <held|free> plist <present|absent>".
@@ -1570,7 +1687,7 @@ ledger_anchor() {
 }
 
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
-# commit on the branch.
+# commit on the branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
   local origin blob tree commit
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
@@ -1579,6 +1696,16 @@ age_lease() {
   tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
   git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+}
+
+# Make this machine have seen the lease on the team home's origin unrenewed for <minutes>: it reads
+# the lease, then its probe counts those minutes, e.g. `on_machine laptop unrenewed 75`. The count
+# ends at the next commit of the lease, so call it after age_lease.
+unrenewed() {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  "$REPO_ROOT/bin/team" lease status >/dev/null
+  jq -c --argjson m "$1" '.unchanged_seconds = $m * 60' "$probe" >"$probe.next"
+  mv "$probe.next" "$probe"
 }
 
 # Build a second machine named <name> (make_team_home first): its own HOME, with this HOME's git

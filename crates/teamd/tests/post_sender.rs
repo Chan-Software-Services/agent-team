@@ -1,12 +1,12 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+
+mod common;
 
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,44 +17,34 @@ use team_api::wire::{
     DoorJobResult, LeaseAnchorRequest, LeaseReleaseRequest, LeaseSteal, LeaseTakeRequest,
     PostAnswer, PostRequest, PostTo, StreamFrame,
 };
+use team_clock::{Clock, SystemClock};
 use team_model::error::{Class, Error};
+use team_model::lease::{PROBE, Probe};
+use tempfile::TempDir;
 
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
 const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
 const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
 
-static HOMES: AtomicUsize = AtomicUsize::new(0);
-
 struct Home {
     root: PathBuf,
-    runtime: PathBuf,
     worktree: PathBuf,
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.root);
-        let _ignored = fs::remove_dir_all(&self.runtime);
-    }
+    _dir: TempDir,
 }
 
 impl Home {
     fn launched(role: &str) -> Home {
-        let number = HOMES.fetch_add(1, Ordering::SeqCst);
-        let name = format!("teamd-post-sender-{}-{number}", std::process::id());
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-        let runtime = std::env::temp_dir().join(&name);
-        let _ignored = fs::remove_dir_all(&root);
-        let _ignored = fs::remove_dir_all(&runtime);
+        let dir = common::home();
+        let root = dir.path().to_path_buf();
         let worktree = root.join("work/T1");
         fs::create_dir_all(worktree.join(".scratch/task")).expect("the task directory");
         fs::create_dir_all(root.join("records/projects/proj")).expect("the team home");
-        fs::create_dir_all(&runtime).expect("the runtime directory");
+        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
         let home = Home {
             root,
-            runtime,
             worktree,
+            _dir: dir,
         };
         home.scannable();
         let ledger = [
@@ -75,7 +65,26 @@ impl Home {
         .collect::<String>();
         fs::write(home.ledger(), ledger).expect("the ledger");
         home.stub_claude();
+        home.watched();
         home
+    }
+
+    fn watched(&self) {
+        let state = self.root.join(".local/state/agent-team");
+        fs::create_dir_all(&state).expect("the state directory");
+        fs::write(self.root.join(".config/agent-team/machine"), "box-1\n").expect("the machine");
+        let probe = Probe {
+            checked_at: format!("{:.0}", SystemClock.now()),
+            reachable: true,
+            tip: None,
+            lease: None,
+            unchanged_seconds: 0,
+        };
+        fs::write(
+            state.join(PROBE),
+            serde_json::to_vec(&probe).expect("the probe's bytes"),
+        )
+        .expect("the probe");
     }
 
     fn scannable(&self) {
@@ -145,7 +154,7 @@ impl Home {
     }
 
     fn agent_runtime(&self) -> PathBuf {
-        self.runtime.join("agent-team")
+        common::runtime_dir(&self.root)
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -155,7 +164,7 @@ impl Home {
             .env_clear()
             .env("HOME", &self.root)
             .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
             .env(
                 "PATH",
                 format!(

@@ -52,7 +52,7 @@ lock_has_its_shape() {
         ([has("pin"), has("min"), has("source")] | any | not)
         and (.dir | type == "object" and length > 0 and (keys - ["arch", "macos"] == []))
         and (.from | IN("release", "fork", "download")) and has(.from)
-        and ((has("release") | not) or ((.release.repo | test("^[^/]+/[^/]+$")) and (.release.tag | test("^v[0-9]+(\\.[0-9]+)+$"))
+        and ((has("release") | not) or ((.release.repo | test("^[^/]+/[^/]+$")) and ("\(.name)-" as $prefix | .release.tag | ltrimstr($prefix) | test("^v[0-9]+(\\.[0-9]+)+$"))
           and (.release.sha256 | keys == ["darwin-amd64", "darwin-arm64", "linux-amd64"])
           and (.release.sha256 | all(.[]; test("^[0-9a-f]{64}$")))))
         # A fork is built at a commit past upstream'\''s release, so its version is git describe of
@@ -80,7 +80,7 @@ lock_has_its_shape() {
 @test "tools.lock lists every tool of the spec once per OS, each with a version_cmd, a pattern, a pin or a min, and its sources" {
   lock_has_its_shape
   local os both=(claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun
-    treehouse no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op git jq tmux gh rsync docker docker-compose python bash go)
+    treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op git jq tmux gh rsync docker docker-compose python bash go)
   local mac_only=(coreutils findutils gnu-sed grep flock) arch_only=(make unzip)
   for os in arch macos; do
     local expected=("${both[@]}")
@@ -90,16 +90,17 @@ lock_has_its_shape() {
   # Pinned: the tools the bootstrap installs itself, op on Linux only; Claude Code and rustup, which
   # update themselves, only warn.
   assert_equal "$(jq -r '[.tools[] | select(.pin or .from) | .name] | join(" ")' "$LOCK")" \
-    "claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op"
-  # treehouse is a GitHub release, each archive's checksum recorded; no-mistakes is Daniel's fork,
-  # built at a commit on its main past upstream's release (the next test holds its version to
-  # both), and keeps upstream's release, which from = "release" would pin instead.
+    "claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op"
+  # treehouse and comment-check are GitHub releases, each archive's checksum recorded;
+  # no-mistakes is Daniel's fork, built at a commit on its main past upstream's release (the next
+  # test holds its version to both), and keeps upstream's release, which from = "release" would pin
+  # instead.
   assert_equal "$(jq -r '[.tools[] | select(.from) | "\(.name)=\(.from)"] | join(" ")' "$LOCK")" \
-    "treehouse=release no-mistakes=fork mongodump=download mongorestore=download mongoimport=download"
+    "treehouse=release comment-check=release no-mistakes=fork mongodump=download mongorestore=download mongoimport=download"
   # MongoDB's Database Tools ship every tool in one archive, so their entries name the same one.
   assert_equal "$(jq -c '[.tools[] | select(.from == "download") | .download] | unique | length' "$LOCK")" 1
   assert_equal "$(jq -r '[.tools[] | select(.release) | "\(.name)=\(.release.repo)"] | join(" ")' "$LOCK")" \
-    "treehouse=kunchenguid/treehouse no-mistakes=kunchenguid/no-mistakes"
+    "treehouse=kunchenguid/treehouse comment-check=Chan-Software-Services/agent-team no-mistakes=kunchenguid/no-mistakes"
   assert_equal "$(jq -r '.tools[] | select(.fork) | "\(.name)=\(.fork.repo)"' "$LOCK")" "no-mistakes=Chan-Software-Services/no-mistakes"
   # The fork builds with Go (its go.mod's version) and make, from the OS packages.
   assert_equal "$(jq -r '[.tools[] | select(.name | IN("go", "make")) | "\(.name)>=\(.min):\(.source | keys | join(","))"] | join(" ")' "$LOCK")" \
@@ -171,6 +172,26 @@ lock_has_its_shape() {
   assert_equal "$(line_of disk)" "PASS disk: no Go build cache at ~/.cache/go-build; 0 job tmps cleared today (0 MB)"
 }
 
+# on_macos enables the timers again, which restarts teamd since its PATH changes, and a second
+# teamd is refused the home while the first still holds it.
+@test "the fake systemd's restart starts teamd only once the old one is gone, so a slow stop leaves the heartbeat current" {
+  local state=$HOME/.fake-systemd old instance tick
+  instance=$(TEAM_HOME=$state/teamd-home teamd_test_instance)
+  for ((tick = 0; tick < 200; tick++)); do
+    [[ -e $instance ]] && ! flock -n "$instance" true && break
+    pause 0.05
+  done
+  old=$(<"$state/agent-team-teamd.service.MainPID")
+  kill -STOP "$old"
+  {
+    pause 1
+    kill -CONT "$old"
+  } 3>&- &
+  on_macos
+  run -0 "$CODE_CHECKOUT/bin/team-timers" status --json
+  assert_equal "$(jq .current <<<"$output")" true
+}
+
 @test "on macOS with every tool at its version, every line passes, Homebrew's included, but the confine and team home push lines' warnings" {
   on_macos
   tools_at macos
@@ -207,10 +228,10 @@ lock_has_its_shape() {
   local bun claude
   bun=$(lock_pin bun)
   claude=$(lock_pin claude)
-  every_tool_fails arch 0.1.0
-  assert_equal "$(line_of 'tool git')" "FAIL tool git: 0.1.0, below the minimum 2.40.0; fix: sudo pacman -S --needed git"
-  assert_equal "$(line_of 'tool bun')" "FAIL tool bun: 0.1.0, not the pinned $bun; fix: curl -fsSL https://bun.sh/install | bash -s bun-v$bun"
-  assert_equal "$(line_of 'tool claude')" "FAIL tool claude: 0.1.0, below the minimum 2.1.295; fix: curl -fsSL https://claude.ai/install.sh | bash -s $claude"
+  every_tool_fails arch 0.0.1
+  assert_equal "$(line_of 'tool git')" "FAIL tool git: 0.0.1, below the minimum 2.40.0; fix: sudo pacman -S --needed git"
+  assert_equal "$(line_of 'tool bun')" "FAIL tool bun: 0.0.1, not the pinned $bun; fix: curl -fsSL https://bun.sh/install | bash -s bun-v$bun"
+  assert_equal "$(line_of 'tool claude')" "FAIL tool claude: 0.0.1, below the minimum 2.1.295; fix: curl -fsSL https://claude.ai/install.sh | bash -s $claude"
 }
 
 @test "Claude Code below 2.1.295, whose hooks ignore onFailure, fails its line; at it, off the pin only warns" {
@@ -236,15 +257,38 @@ lock_has_its_shape() {
   tag=$(lock_of treehouse .release.tag)
   every_tool_fails arch -
   sha=$(lock_of treehouse '.release.sha256["linux-amd64"]')
-  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: not installed; fix: f=\$(mktemp) && curl -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && sudo mkdir -p /usr/local/bin && sudo tar -xzf \"\$f\" -C /usr/local/bin treehouse && rm -f \"\$f\""
+  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: not installed; fix: f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && sudo mkdir -p /usr/local/bin && sudo tar -xzf \"\$f\" -C /usr/local/bin treehouse && rm -f \"\$f\""
 
   # An Intel Mac gets its own archive, checked with macOS's shasum.
   on_macos
   echo x86_64 >"$STUB_FIXTURES/uname-m.out"
-  tools_at macos 0.1.0
+  tools_at macos 0.0.1
   run_bin -1 team-doctor
   sha=$(lock_of treehouse '.release.sha256["darwin-amd64"]')
-  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: 0.1.0, not the pinned ${tag#v}; fix: f=\$(mktemp) && curl -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-darwin-amd64.tar.gz && echo \"$sha  \$f\" | shasum -a 256 -c && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin treehouse && rm -f \"\$f\""
+  assert_equal "$(line_of 'tool treehouse')" "FAIL tool treehouse: 0.0.1, not the pinned ${tag#v}; fix: f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-darwin-amd64.tar.gz && echo \"$sha  \$f\" | shasum -a 256 -c && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin treehouse && rm -f \"\$f\""
+}
+
+@test "a release tag that begins with the tool's name loses it in the pin and not twice in the archive's name, and release_install gives that tool's one command" {
+  local tag command os machine platform check pattern
+  tag=$(lock_of comment-check .release.tag)
+  [[ $tag == comment-check-v+([0-9.]) ]]
+  while IFS='|' read -r os machine platform check; do
+    command=$(release_fix comment-check "$platform" "$check")
+    assert_contains "$command" "/releases/download/$tag/$tag-$platform.tar.gz "
+    run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
+      'include "tools"; tools_for($os; $machine) | select(.name == "comment-check") | .pin, .source' "$LOCK"
+    assert_equal "$output" "${tag#comment-check-v}"$'\n'"$command"
+    run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
+      'include "tools"; release_install("comment-check"; $os; $machine)' "$LOCK"
+    assert_equal "$output" "$command"
+  done <<'MACHINES'
+arch|x86_64|linux-amd64|sha256sum -c -
+macos|arm64|darwin-arm64|shasum -a 256 -c
+MACHINES
+  # The binary's own version line.
+  pattern=$(lock_of comment-check .version_pattern)
+  [[ 'comment-check 0.1.0' =~ $pattern ]]
+  assert_equal "${BASH_REMATCH[1]}" 0.1.0
 }
 
 @test "a machine type the lock records no archive for gets a fix that says so" {
@@ -289,7 +333,7 @@ lock_has_its_shape() {
   tag=$(lock_of no-mistakes .release.tag)
   line=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 \
     'include "tools"; tools_for($os; $machine) | select(.name == "no-mistakes") | "\(.pin)\t\(.source)"' "$lock")
-  assert_equal "$line" "${tag#v}	f=\$(mktemp) && curl -fsSLo \"\$f\" https://github.com/kunchenguid/no-mistakes/releases/download/$tag/no-mistakes-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && mkdir -p ~/.no-mistakes/bin && tar -xzf \"\$f\" -C ~/.no-mistakes/bin no-mistakes && rm -f \"\$f\""
+  assert_equal "$line" "${tag#v}	f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/kunchenguid/no-mistakes/releases/download/$tag/no-mistakes-$tag-linux-amd64.tar.gz && echo \"$sha  \$f\" | sha256sum -c - && mkdir -p ~/.no-mistakes/bin && tar -xzf \"\$f\" -C ~/.no-mistakes/bin no-mistakes && rm -f \"\$f\""
   # The other tools resolve exactly as before.
   assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -c --arg os arch --arg machine x86_64 'include "tools"; tools_for($os; $machine) | select(.name != "no-mistakes")' "$lock")" \
     "$(jq -L "$REPO_ROOT/bin/lib" -c --arg os arch --arg machine x86_64 'include "tools"; tools_for($os; $machine) | select(.name != "no-mistakes")' "$LOCK")"
@@ -511,8 +555,8 @@ ${channel}0-x86_64-unknown-linux-gnu"
 
 @test "on macOS each old tool fails its line with its Homebrew or install command" {
   on_macos
-  every_tool_fails macos 0.1.0
-  assert_equal "$(line_of 'tool coreutils')" "FAIL tool coreutils: 0.1, below the minimum 9.0; fix: brew install coreutils"
+  every_tool_fails macos 0.0.1
+  assert_equal "$(line_of 'tool coreutils')" "FAIL tool coreutils: 0.0, below the minimum 9.0; fix: brew install coreutils"
 }
 
 @test "one old tool fails only its own line; a version it cannot read fails too" {

@@ -74,6 +74,39 @@ service_pid() {
   assert_equal "$status" 1
 }
 
+@test "a call of teamd's gate is left a name and a probe as a watch leaves them, never over the test's own, and no other call is" {
+  local name=$HOME/.config/agent-team/machine probe=$HOME/.local/state/agent-team/probe.json age
+  printf 'the text\n' >"$BATS_TEST_TMPDIR/q.md"
+  rm -f "$name"
+  run_bin -0 team status
+  TEAMD_TEST_PROBE=none run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  [[ ! -e $name && ! -e $probe ]]
+
+  # T9 has no thread, so the post is refused whatever the gate finds.
+  run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$(<"$name")" home-pc
+  assert_equal "$(jq -c 'del(.checked_at)' "$probe")" '{"reachable":true,"tip":null,"lease":null,"seeded":true}'
+  age=$(jq -r 'now - (.checked_at | fromdate) | floor' "$probe")
+  ((age >= 65 && age < 95))
+
+  jq -c '.checked_at = "2026-10-22T14:00:00Z"' "$probe" >"$probe.old"
+  mv "$probe.old" "$probe"
+  run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  age=$(jq -r 'now - (.checked_at | fromdate) | floor' "$probe")
+  ((age >= 65 && age < 95))
+
+  assert_equal "$(state_but_teamd)" ""
+  [[ $(home_files) != *probe.json* ]]
+
+  echo laptop >"$name"
+  echo '{"checked_at": "2026-10-22T14:00:00Z", "reachable": false}' >"$probe"
+  run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$(<"$name")" laptop
+  assert_equal "$(<"$probe")" '{"checked_at": "2026-10-22T14:00:00Z", "reachable": false}'
+  assert_equal "$(state_but_teamd)" probe.json
+  [[ $(home_files) == *probe.json* ]]
+}
+
 @test "two team homes in one test get two services, each appending to its own ledger" {
   thread T1
   local first second
@@ -170,12 +203,12 @@ fake_slow_service() {
 }
 
 @test "a service that cannot start is said with its log's last line and its exit, nothing appended" {
-  printf '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"conversation"' >"$TEAM_HOME/ledger.jsonl"
+  echo '{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"conversation","v":3}' >"$TEAM_HOME/ledger.jsonl"
   run --separate-stderr "$TEAM_TEAMD" ledger append --writer team-thread \
     <<<'{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"walk-message","message":"1563"}'
-  assert_equal "$status" 70
+  assert_equal "$status" 75
   assert_equal "$output" ""
-  assert_equal "$stderr" "the ledger's last line is torn at byte 0: append nothing until it is mended by hand"
+  assert_equal "$stderr" "line 1 is schema version 3, newer than this team-model's 2: build the current teamd"
   run service_pid
   assert_equal "$status" 1
 }
@@ -321,7 +354,7 @@ units() {
   local code
   code=$(realpath "$BATS_TEST_TMPDIR")/code
   mkdir -p "$code/target/release"
-  : >"$code/target/release/teamd"
+  ln -s "$TEAMD_FOR_TESTS" "$code/target/release/teamd"
   run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure --code "$code"
   assert_equal "$status" 1
   assert_equal "$output" "teamd installed and started as agent-team-teamd"

@@ -98,16 +98,19 @@
 # times the kernel writes on files) is not run; it names each such test of the files it runs, as
 # "tests/<name>.bats: <test> # not run: tagged wall-clock", after the file lines. What the shim
 # moves and what it does not, its header says.
-# The rust part checks the Cargo workspace at the root in eight steps, each printed first as
+# The rust part checks the Cargo workspace at the root in nine steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
 # --workspace --locked --no-tests=pass; cargo test --doc --workspace --locked (nextest runs no doc
 # test); cargo-deny --locked --config deny.toml check, which fetches the advisory database; the
 # policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
 # which passes only when it fails naming refused-license and GPL-3.0-only; "the crate rules
-# hold", tests/crate-rules on the workspace's dependency graph; and "the Rust tree has no comment
-# and every crate takes the workspace's lints", tests/rust-tree-rules. It first names each of
-# cargo, cargo-nextest and cargo-deny missing from PATH, and team-doctor, and fails. It sets
+# hold", tests/crate-rules on the workspace's dependency graph; "the comment checker holds the Rust
+# tree", comment-check check with the comment-check on PATH (CI installs the release
+# bin/lib/tools.lock pins), by comment-check.toml and comment-check-baseline.json at the root, with
+# --base <base> under --changed, so a baseline raised since <base> fails; and "every crate takes
+# the workspace's lints", tests/rust-tree-rules. It first names each of cargo, cargo-nextest,
+# cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home is
 # found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
 # sccache when it is unset and sccache is on PATH. Alone, it takes no heavy-run lock: the whole
@@ -115,11 +118,12 @@
 # bar; once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees it puts it
 # under team-heavy. With --changed, it runs only when a Rust path changed since <base>
 # (the paths bats --changed starts from): Cargo.toml, Cargo.lock, clippy.toml, deny.toml,
-# rust-toolchain.toml, tests/run, tests/crate-rules, tests/rust-tree-rules, .github/workflows/ci.yml,
+# rust-toolchain.toml, comment-check.toml, comment-check-baseline.json, tests/run, tests/crate-rules,
+# tests/rust-tree-rules, .github/workflows/ci.yml,
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json,
 # bin/lib/upcast.jq and bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs
-# the drift tests), bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own), or
-# anything under crates/, tests/fixtures/comment-check/ (which comment-check's tests read),
+# the drift tests), bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own), bin/lib/tools.lock
+# (which pins comment-check), or anything under crates/, tests/fixtures/comment-check/ (which comment-check's tests read),
 # tests/fixtures/fold/ (whose ledger crates' tests embed),
 # tests/fixtures/rust-deny/, toolkits/rust/ or tests/toolkits/fixtures/rust-crate/, printing them
 # first, and otherwise prints "rust: no Rust path changed, nothing to check" and passes; --list
@@ -524,7 +528,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|tests/(run|crate-rules|rust-tree-rules)|\.github/workflows/(ci|rust-macos)\.yml|bin/lib/((ledger-contract|lifecycle|repo-moves)\.json|upcast\.jq|fence_rules\.py)|(crates|tests/fixtures/(comment-check|fold|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-tree-rules)|\.github/workflows/(ci|rust-macos)\.yml|bin/lib/((ledger-contract|lifecycle|repo-moves)\.json|upcast\.jq|fence_rules\.py|tools\.lock)|(crates|tests/fixtures/(comment-check|fold|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
@@ -533,11 +537,11 @@ changed_rust_paths() {
   grep -E -- "$rust_paths" <<<"$paths" || (($? == 1))
 }
 
-# The Rust check's eight steps in the root, each named on a line of its own first, stopping at the
+# The Rust check's nine steps in the root, each named on a line of its own first, stopping at the
 # first that fails, naming it (see the header).
 run_rust() {
   local tool missing=() count step deny_out deny_rc
-  for tool in cargo cargo-nextest cargo-deny; do
+  for tool in cargo cargo-nextest cargo-deny comment-check; do
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
   if ((${#missing[@]} == 1)); then
@@ -577,7 +581,10 @@ run_rust() {
   step='the crate rules hold'
   echo "rust: $step"
   "$root/tests/crate-rules" || { echo "rust: $step failed"; return 1; }
-  step="the Rust tree has no comment and every crate takes the workspace's lints"
+  step='the comment checker holds the Rust tree'
+  echo "rust: $step"
+  comment-check check ${changed:+--base "$base"} || { echo "rust: $step failed"; return 1; }
+  step="every crate takes the workspace's lints"
   echo "rust: $step"
   "$root/tests/rust-tree-rules" || { echo "rust: $step failed"; return 1; }
 }

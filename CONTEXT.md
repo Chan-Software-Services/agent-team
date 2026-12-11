@@ -32,6 +32,16 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Toolkit**:
+A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
+
+**Playbook**:
+An SOP for a complex recurring task, as data and prose, whose steps are each gated auto, propose or Daniel's.
+
+**Run**:
+One task carrying out a playbook, its steps checkpoints in the ledger.
+_Avoid_: playbook task
+
 ### Sessions
 
 **Brief**:
@@ -82,6 +92,9 @@ A message of Daniel's, as written, with its source; it answers a request or gran
 **Attestation**:
 What a word carries so the core can verify it: its target, its validity rule and a reference to its source.
 
+**Grant**:
+Access a session is given for one launch by Daniel's word, apart from any toolkit.
+
 **Tier**:
 How freely an action may be taken: free, approve each time, or banned even when approved.
 
@@ -91,6 +104,9 @@ A mark on a session that has read outside text, which narrows what it may do.
 **Guard**:
 A check run before a tool call or a git operation, which can refuse it.
 
+**Write set**:
+The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
+
 **Lease**:
 The record that says which machine holds the team, with its **epoch**.
 The **fence** is what stops a machine that no longer holds it.
@@ -99,7 +115,10 @@ The **fence** is what stops a machine that no longer holds it.
 The ledger's line count and chain head written into the lease, which a take checks the ledger extends.
 
 **Probe**:
-`teamd`'s once-a-minute read of origin's lease, kept in `probe.json`, from which the guard decides with no network.
+`teamd`'s once-a-minute read of origin's lease, kept in `probe.json` with how long this machine has seen that lease unchanged, from which the guard decides with no network.
+
+**Stale lease**:
+A held lease this machine has itself watched go unrenewed for longer than its TTL; the holder's own stamp never decides it.
 
 **Lease handoff**:
 Moving the team from one machine to another.
@@ -113,7 +132,13 @@ Who calls the API: Daniel through a door, Daniel's user at the command line, a s
 One point of a review, with its kind, its scope and what became of it.
 
 **Wait**:
-Why a task is not moving, naming the thing awaited.
+Why a task or an action is not moving, naming the thing awaited; an action's wait is recorded with when it is next checked.
+
+**Handler**:
+A rule of the engine that says, from the read model and the time, which actions are due and what each open action does next.
+
+**Action**:
+One lifecycle operation the engine runs, a launch, a merge or a close, as an ordered list of effects and waits under one id.
 
 **Effect**:
 Something the core does outside itself: a push, a merge, a post, a launch.

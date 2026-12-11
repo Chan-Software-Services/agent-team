@@ -1,5 +1,4 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
 
 use std::ffi::OsString;
 use std::fs;
@@ -12,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use team_api::wire::ScheduleStatus;
 use team_clock::{Clock, FakeClock, Timestamp};
-use team_core::effects::{self, CHECKS};
+use team_core::effects::{self, CHECKS, Claim};
 use team_core::notice::{self, Notice};
 use team_core::replay;
 use team_harness::fake::FakeHarness;
@@ -760,6 +759,42 @@ fn no_notice_is_written_while_the_coordinator_is_away_and_it_goes_on_its_return(
     machine.tick(&found);
     assert_eq!(machine.texts(), [found[0].text.clone()]);
     assert_eq!(machine.effects(), sent_and_done(REPORT));
+}
+
+#[test]
+fn a_claim_handed_over_after_the_start_is_settled_once_beside_the_starts_own() {
+    let [at_start, later] = ["20261203T115900Z-9f8e7d", "20261203T115930Z-1c2d3e"];
+    let claimed = |id: &str| {
+        effects::claim(
+            &mut Effects::default(),
+            "T7",
+            &notice(id).key(),
+            "2026-12-03T11:59:59Z",
+        )
+        .expect("the claim")
+    };
+    let mut machine = Coordinated::resuming("2026-12-03T12:01:00Z", vec![claimed(at_start)]);
+    machine.coordinator();
+    machine.ledger.push(claimed(later));
+    machine.notices.resend_late(vec![Claim {
+        task: "T7".to_owned(),
+        key: notice(later).key(),
+    }]);
+    assert!(machine.notices.pending(&[], &Effects::default()));
+    machine.tick(&[]);
+    let settled: Vec<_> = machine.effects().split_off(2);
+    assert_eq!(
+        settled,
+        [at_start, later].map(|id| (
+            "effect-settled".to_owned(),
+            id.to_owned(),
+            "failed".to_owned()
+        ))
+    );
+    assert!(!machine.notices.pending(&[], &Effects::default()));
+    machine.tick(&[]);
+    assert_eq!(machine.ledger.len(), 4);
+    assert!(machine.texts().is_empty());
 }
 
 #[test]

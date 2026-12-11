@@ -46,6 +46,7 @@ impl Machine {
         self.at("home/.local/state/agent-team/fetches")
     }
 
+    #[cfg(target_os = "linux")]
     fn logged(&self) -> Vec<Value> {
         fs::read_to_string(self.fetches().join("log.jsonl"))
             .unwrap_or_default()

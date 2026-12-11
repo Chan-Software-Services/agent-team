@@ -12,7 +12,9 @@ use quint_connect::{Driver, State, Step};
 use serde::Deserialize;
 use team_clock::FakeClock;
 use team_core::lease::{Leases, Place, Ports};
+use team_core::writer::{Answer, Request, Writer};
 use team_harness::fake::FakeHarness;
+use team_model::error::{Error, Reason};
 use team_model::lease::{Anchor, Lease, LocalLease, Probe, State as Held, Typed};
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -21,7 +23,7 @@ use team_vcs::types::{Login, LoginKind, RateLimit, Record, RecordRead, RecordWri
 use team_vcs::vcs::Vcs;
 use tempfile::TempDir;
 
-const MACHINES: [&str; 2] = ["A", "B"];
+const MACHINES: [&str; 2] = ["a", "b"];
 const START: &str = "2026-12-01T00:00:00Z";
 const LEDGER: &str = "ledger.jsonl";
 const DRIVER: &str = "the_lease_module_follows_the_spec";
@@ -78,6 +80,7 @@ struct Machine {
     _root: TempDir,
     platform: FakePlatform,
     harness: FakeHarness,
+    writer: Writer,
     home: PathBuf,
     code: PathBuf,
     offline: bool,
@@ -93,7 +96,7 @@ struct Lease2Spec {
 }
 
 impl Machine {
-    fn new() -> Result<Machine, Failed> {
+    fn new(name: &str) -> Result<Machine, Failed> {
         let root = TempDir::new()?;
         let platform = FakePlatform::new(root.path())?;
         let home = root.path().join("records");
@@ -101,6 +104,8 @@ impl Machine {
         fs::create_dir_all(&home)?;
         fs::create_dir_all(code.join("bin"))?;
         fs::create_dir_all(platform.state_dir())?;
+        fs::create_dir_all(platform.config_dir())?;
+        fs::write(platform.config_dir().join("machine"), format!("{name}\n"))?;
         for (script, said) in [
             ("team-timers", "echo 'heartbeat disabled'"),
             ("team-ops-end", ""),
@@ -109,8 +114,10 @@ impl Machine {
             fs::write(&path, format!("#!/bin/sh\n{said}\nexit 0\n"))?;
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
         }
+        let writer = Writer::open(&platform, &home, None)?;
         Ok(Machine {
             _root: root,
+            writer,
             platform,
             harness: FakeHarness::with_sessions(Vec::new()),
             home,
@@ -151,7 +158,7 @@ impl Lease2Spec {
         });
         let mut machines = BTreeMap::new();
         for name in MACHINES {
-            machines.insert(name.to_owned(), Machine::new()?);
+            machines.insert(name.to_owned(), Machine::new(name)?);
         }
         let driver = Lease2Spec {
             vcs,
@@ -376,15 +383,47 @@ impl Lease2Spec {
     }
 
     fn append_line(&mut self, name: &str) -> Result<(), Failed> {
-        let line = format!("{{\"n\":{}}}\n", self.next_line);
-        self.heads
-            .insert(Anchor::of(line.as_bytes()).head, self.next_line);
+        self.append(name)?;
+        let head = Anchor::of(&self.machine(name)?.ledger()?).head;
+        self.heads.insert(head, self.next_line);
         self.next_line += 1;
-        let machine = self.machine(name)?;
-        let mut ledger = machine.ledger()?;
-        ledger.extend_from_slice(line.as_bytes());
-        fs::write(machine.home.join(LEDGER), ledger)?;
         Ok(())
+    }
+
+    fn append_refused(&mut self, name: &str) -> Result<(), Failed> {
+        match self.append(name) {
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<Error>().map(|error| &error.reason),
+                    Some(Reason::MachineFenced { .. } | Reason::AppendWithoutLease { .. })
+                ) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(error),
+            Ok(answer) => {
+                Err(format!("{name} appended where the spec refuses an append: {answer:?}").into())
+            }
+        }
+    }
+
+    fn append(&mut self, name: &str) -> Result<Answer, Failed> {
+        let event = format!(
+            r#"{{"ts":"{START}","task":"T1","event":"conversation","conversation":{{"door":"discord","id":"{}"}}}}"#,
+            self.next_line
+        );
+        let Machine {
+            platform, writer, ..
+        } = self.machine_mut(name)?;
+        Ok(writer.append(
+            platform,
+            &Request {
+                writer: "teamd".to_owned(),
+                event,
+                wait: None,
+                key: None,
+            },
+        )?)
     }
 
     fn pull(&self, name: &str) -> Result<(), Failed> {
@@ -443,6 +482,7 @@ impl Driver for Lease2Spec {
             "checkpoint" => self.checkpoint(&name).map(|()| true),
             "probeLease" | "fence" => self.check(&name).map(|_| true),
             "appendLine" => self.append_line(&name).map(|()| false),
+            "appendRefused" => self.append_refused(&name).map(|()| false),
             "pull" => self.pull(&name).map(|()| false),
             "goOffline" => self.set_offline(&name, true).map(|()| false),
             "comeBack" => self.set_offline(&name, false).map(|()| false),
@@ -560,6 +600,46 @@ fn the_lease_module_follows_the_spec() -> quint_connect::Result {
             },
         },
     )
+}
+
+#[test]
+fn each_append_of_the_spec_fails_its_step_on_the_other_ones_answer() {
+    let [a, b] = MACHINES;
+    let mut driver = Lease2Spec::new().expect("the driver is built");
+    driver.take(a).expect("a takes the lease");
+    driver.append_line(a).expect("the holder appends");
+    driver.append_line(a).expect("and appends again");
+    let wrong = driver.append_refused(a).expect_err("the holder is served");
+    assert!(
+        wrong
+            .to_string()
+            .starts_with("a appended where the spec refuses"),
+        "{wrong}"
+    );
+
+    driver.check(b).expect("b reads a's lease");
+    driver.append_refused(b).expect("b never took the lease");
+    let wrong = driver.append_line(b).expect_err("b holds no lease");
+    assert!(
+        wrong.to_string().starts_with("b has never taken the lease"),
+        "{wrong}"
+    );
+    assert_eq!(
+        (
+            driver.next_line,
+            driver.machine(b).expect("b").ledger().expect("its ledger")
+        ),
+        (3, Vec::new())
+    );
+
+    driver.release(a, false).expect("a releases");
+    driver.append_refused(a).expect("a released the lease");
+    fs::write(
+        driver.machine(a).expect("a").state("fenced"),
+        r#"{"since":"2026-12-01T00:00:00Z"}"#,
+    )
+    .expect("the fence");
+    driver.append_refused(a).expect("a is fenced");
 }
 
 #[test]

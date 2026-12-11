@@ -134,11 +134,11 @@ impl Jobs {
         self.connected.get(&door).copied()
     }
 
-    pub fn answer(&mut self, door: Option<DoorKind>, id: &str) -> Result<Job, Error> {
+    pub fn answer(&mut self, door: DoorKind, id: &str) -> Result<Job, Error> {
         let at = self
             .entries
             .iter()
-            .position(|(job, _)| job.id == id && door.is_none_or(|door| job.door == door))
+            .position(|(job, _)| job.id == id && job.door == door)
             .ok_or_else(|| Error::refused(Reason::NoSuchDoorJob(id.to_owned())))?;
         Ok(self.entries.remove(at).0)
     }

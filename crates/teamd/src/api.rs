@@ -22,6 +22,7 @@ use team_api::wire::{
     http_status,
 };
 use team_core::conversations::TaskConversations;
+use team_core::effects::Claim;
 use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
@@ -32,7 +33,7 @@ use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, Verb, authorize};
 use team_model::effect::Effects;
 use team_model::error::{Error, Reason};
-use team_model::ids::{DoorKind, TaskId};
+use team_model::ids::TaskId;
 use team_model::session::TaskSession;
 use team_platform::socket::Hangup;
 use team_platform::{Platform, UnixStream};
@@ -56,6 +57,8 @@ const EVENT_STREAM: &str = "text/event-stream";
 
 pub type SharedPlatform = Arc<dyn Platform + Send + Sync>;
 
+pub type OwedRead = (Owed, Effects, Vec<Claim>);
+
 #[derive(Debug)]
 pub enum Job {
     Append(
@@ -68,7 +71,7 @@ pub enum Job {
         id: String,
         reply: oneshot::Sender<Result<Option<Found>, Error>>,
     },
-    Owed(oneshot::Sender<Result<(Owed, Effects), Error>>),
+    Owed(oneshot::Sender<Result<OwedRead, Error>>),
     Conversations {
         task: String,
         reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
@@ -339,10 +342,19 @@ async fn answer(
             let after = stream::after(request.uri().query())?;
             stream::open(shared, &principal, after, caller.stopping).map(Reply::Stream)
         }
-        Target::DoorResult { id } => {
-            let result: DoorJobResult = read(request.into_body()).await?;
-            json(&shared.doors.answer(door_of(&principal), &id, result)?)
-        }
+        Target::DoorResult { id } => match principal {
+            Principal::Door { kind } => {
+                let result: DoorJobResult = read(request.into_body()).await?;
+                json(&shared.doors.answer(kind, &id, result)?)
+            }
+            Principal::DanielAtCommandLine
+            | Principal::DanielThroughDoor
+            | Principal::Engine
+            | Principal::Session { .. } => Err(Error::refused(Reason::VerbNotGranted {
+                principal,
+                verb: Verb::DoorResult,
+            })),
+        },
         Target::Hello => json(&hello(shared)),
         Target::Status => json(&status(shared)?),
         Target::Append => json(&append(shared, caller.hangup, request.into_body()).await?),
@@ -415,16 +427,6 @@ async fn sender(
         return Err(refused);
     }
     Ok(sender)
-}
-
-fn door_of(principal: &Principal) -> Option<DoorKind> {
-    match principal {
-        Principal::Door { kind } => Some(*kind),
-        Principal::DanielAtCommandLine
-        | Principal::DanielThroughDoor
-        | Principal::Engine
-        | Principal::Session { .. } => None,
-    }
 }
 
 async fn detached<T, F, Fut>(shared: &Arc<Shared>, work: F) -> Result<T, Error>
@@ -644,22 +646,22 @@ async fn take(shared: &Shared, body: Incoming) -> Result<LeaseAnswer, Error> {
         shared.rechecks.want(Recheck::All);
     }
     if let Some(record) = taken.record {
+        let line = ledger::compact(&record);
         let request = Request {
             writer: lease::WRITER.to_owned(),
-            event: ledger::compact(&record),
+            event: line.clone(),
             wait: None,
             key: None,
         };
         if let Err(error) = submit(shared, request, None).await {
-            tracing::warn!(
-                "the lease was taken but its {} line was not appended: {error}",
+            let unappended = format!(
+                "the lease is taken, but teamd did not append its {} line: {error}",
                 lease::ACCEPTED_KIND
             );
-            answer.warnings.push(format!(
-                "the lease is taken, but teamd did not append its {} line: {error}; append it by hand: {}",
-                lease::ACCEPTED_KIND,
-                ledger::compact(&record)
-            ));
+            tracing::warn!("{unappended}: {line}");
+            answer
+                .warnings
+                .push(format!("{unappended}; its log holds the line"));
         }
     }
     Ok(answer)
@@ -686,6 +688,9 @@ async fn append(
     body: Incoming,
 ) -> Result<AppendAnswer, Error> {
     let request: AppendRequest = read(body).await?;
+    if request.writer == lease::WRITER {
+        return Err(Error::refused(Reason::WriterIsTeamd));
+    }
     let job = Request {
         writer: request.writer,
         event: ledger::compact(&request.event),

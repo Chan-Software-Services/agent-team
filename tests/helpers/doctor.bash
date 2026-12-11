@@ -23,6 +23,7 @@ declare -gA FORMAT=(
   [opencode]='%s'
   [bun]='%s'
   [treehouse]='v%s'
+  [comment-check]='comment-check %s'
   # The real build also names its commit in parentheses after the version, which the pattern
   # skips; a stub at any version leaves it out.
   [no-mistakes]='no-mistakes version v%s 2026-10-31T01:47:41Z'
@@ -275,10 +276,10 @@ EOF
   tool_stub treehouse
   echo 'cat "$STUB_FIXTURES/pool.json"' >"$TOOL_ANSWERS/treehouse/status_--json.sh"
   tool_stub no-mistakes
-  # The team home's git asks gh on the owner login for the records repository's URL, as
-  # team-bootstrap sets it, with the gh version stub the doctor's command -v gh finds.
   tool_stub gh
-  team_home_login "$TOOL_STUBS/gh"
+  # The team home's git takes the records login for the records repository's URL, as
+  # team-bootstrap sets it.
+  team_home_login
   cat >"$TOOL_ANSWERS/no-mistakes/status.sh" <<'EOF'
 if grep -qxF "$PWD" "$STUB_FIXTURES/gates"; then
   printf '    repo:  %s\n  remote:  %s\n    gate:  %s\n  daemon:  ● running\n\n  no active run\n' \
@@ -466,10 +467,21 @@ lock_of() {
 }
 
 # The version <name> is pinned to in bin/lib/tools.lock: its pin, its fork's or download's
-# version, or its release's tag without the v.
+# version, or its release's tag without the v and any <name>- before it.
 lock_pin() {
   lock_of "$1" 'if .from == "fork" then .fork.version elif .from == "download" then .download.version
-    elif .from == "release" then .release.tag | ltrimstr("v") else .pin end'
+    elif .from == "release" then .release.tag | ltrimstr("\($name)-") | ltrimstr("v") else .pin end'
+}
+
+# The fix of release tool <name>, one installed into ~/.local/bin, on <platform> (the lock's
+# <os>-<arch> name): its archive of the lock's release, checked with <check>, and the tool's binary
+# unpacked from it: release_fix <name> <platform> <check>.
+release_fix() {
+  local name=$1 platform=$2 check=$3 repo tag sha
+  repo=$(lock_of "$name" .release.repo)
+  tag=$(lock_of "$name" .release.tag)
+  sha=$(lock_of "$name" ".release.sha256[\"$platform\"]")
+  echo "f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/$repo/releases/download/$tag/$name-${tag#"$name-"}-$platform.tar.gz && echo \"$sha  \$f\" | $check && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin $name && rm -f \"\$f\""
 }
 
 # The fix of download tool <name> on <platform> (the lock's <os>-<arch> name): its archive of the

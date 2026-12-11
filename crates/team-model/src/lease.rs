@@ -270,6 +270,11 @@ impl LocalLease {
             written_at: now.iso(),
         }
     }
+
+    #[must_use]
+    pub fn held_by(&self, machine: &str) -> bool {
+        self.state == State::Held && self.holder.as_deref() == Some(machine)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +342,36 @@ pub struct Probe {
     pub tip: Option<String>,
     #[serde(default)]
     pub lease: Option<Lease>,
+    #[serde(default)]
+    pub unchanged_seconds: i64,
+}
+
+impl Probe {
+    #[must_use]
+    pub fn counted_from(self, previous: Option<&Probe>) -> Self {
+        Self {
+            unchanged_seconds: previous.map_or(0, |previous| self.unchanged_since(previous)),
+            ..self
+        }
+    }
+
+    fn unchanged_since(&self, previous: &Probe) -> i64 {
+        if !self.reachable {
+            return previous.unchanged_seconds;
+        }
+        if self.tip.is_none() || self.tip != previous.tip {
+            return 0;
+        }
+        match (
+            Time::parse(&self.checked_at),
+            Time::parse(&previous.checked_at),
+        ) {
+            (Some(now), Some(before)) => previous
+                .unchanged_seconds
+                .saturating_add((now.0 - before.0).clamp(0, PROBE_FRESH_SECONDS)),
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -367,10 +402,56 @@ impl<T> Reading<T> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotHolding {
+    Elsewhere { holder: String },
+    Released,
+    Unreadable(PathBuf),
+    Unnamed,
+    NeverTaken,
+}
+
+#[must_use]
+pub fn append_refusal(
+    machine: Option<&str>,
+    record: &Reading<LocalLease>,
+    probe: &Reading<Probe>,
+    state_dir: &Path,
+) -> Option<NotHolding> {
+    match record {
+        Reading::Absent => match probe {
+            Reading::Absent => None,
+            Reading::Unreadable => Some(NotHolding::Unreadable(state_dir.join(PROBE))),
+            Reading::Read(probe) => probe
+                .tip
+                .as_deref()
+                .is_some_and(|tip| !tip.is_empty())
+                .then_some(NotHolding::NeverTaken),
+        },
+        Reading::Unreadable => Some(NotHolding::Unreadable(state_dir.join(RECORD))),
+        Reading::Read(record) => {
+            let Some(machine) = machine else {
+                return Some(NotHolding::Unnamed);
+            };
+            if record.held_by(machine) {
+                return None;
+            }
+            Some(match (record.state, &record.holder) {
+                (State::Released, _) => NotHolding::Released,
+                (State::Held, Some(holder)) => NotHolding::Elsewhere {
+                    holder: holder.clone(),
+                },
+                (State::Held, None) => NotHolding::Unreadable(state_dir.join(RECORD)),
+            })
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seen {
     pub machine: String,
     pub now: Time,
     pub lease: Lease,
+    pub unchanged_seconds: i64,
     pub written: Option<LocalLease>,
     pub fenced: Option<Fenced>,
 }
@@ -405,7 +486,12 @@ impl Seen {
     #[must_use]
     pub fn stale(&self) -> bool {
         let ttl = i64::try_from(self.lease.ttl_minutes.saturating_mul(60)).unwrap_or(i64::MAX);
-        self.held() && (self.renewed_ahead() || self.age_seconds().is_some_and(|age| age > ttl))
+        self.held() && self.unchanged_seconds > ttl
+    }
+
+    #[must_use]
+    pub fn unchanged_minutes(&self) -> i64 {
+        self.unchanged_seconds.div_euclid(60)
     }
 
     fn holder_is_me(&self) -> bool {
@@ -453,6 +539,7 @@ impl Seen {
             Ok(Outcome::Write { lease, .. }) => {
                 next.written = Some(LocalLease::of(lease, commit, self.now));
                 next.lease = lease.clone();
+                next.unchanged_seconds = 0;
                 next.fenced = None;
             }
             Ok(Outcome::Fence { fenced, .. } | Outcome::FenceAndAsk { fenced, .. }) => {
@@ -470,6 +557,7 @@ pub struct LeaseView {
     pub lease: Lease,
     pub stale: bool,
     pub age_minutes: Option<i64>,
+    pub unchanged_minutes: Option<i64>,
     pub mine: bool,
     pub lost: bool,
     pub fenced: Option<String>,
@@ -484,6 +572,7 @@ impl LeaseView {
             lease: seen.lease.clone(),
             stale: seen.stale(),
             age_minutes: seen.age_minutes(),
+            unchanged_minutes: seen.held().then(|| seen.unchanged_minutes()),
             mine: seen.mine(),
             lost: seen.lost(),
             fenced: seen.fenced.as_ref().map(|fenced| fenced.since.clone()),
@@ -508,6 +597,7 @@ impl LocalRecords {
             machine: machine.to_owned(),
             now,
             lease,
+            unchanged_seconds: self.probe().map_or(0, |probe| probe.unchanged_seconds),
             written: Reading::<LocalLease>::of(self.record.as_deref())
                 .read()
                 .cloned(),
@@ -525,11 +615,13 @@ impl LocalRecords {
             .map(|(bytes, mtime)| Offline::read(bytes, *mtime))
     }
 
+    fn probe(&self) -> Option<Probe> {
+        Reading::<Probe>::of(self.probe.as_deref()).read().cloned()
+    }
+
     #[must_use]
     pub fn last_known_lease(&self) -> Option<Lease> {
-        Reading::<Probe>::of(self.probe.as_deref())
-            .read()
-            .and_then(|probe| probe.lease.clone())
+        self.probe()?.lease
     }
 
     #[must_use]
@@ -564,6 +656,7 @@ pub enum Ask {
         epoch: u64,
         renewed_at: Option<String>,
         age_minutes: Option<i64>,
+        unchanged_minutes: i64,
         stale: bool,
     },
     AcceptLedger {
@@ -580,6 +673,7 @@ impl Ask {
             epoch: seen.lease.epoch,
             renewed_at: seen.lease.renewed_at.clone(),
             age_minutes: seen.age_minutes(),
+            unchanged_minutes: seen.unchanged_minutes(),
             stale: seen.stale(),
         }
     }
@@ -600,9 +694,10 @@ impl Ask {
                 epoch,
                 renewed_at,
                 age_minutes,
+                unchanged_minutes,
                 stale,
             } => format!(
-                "The lease: holder: {holder}, epoch {epoch}, renewed {} ({}, {}).\nType the holder's name to steal the lease: ",
+                "The lease: holder: {holder}, epoch {epoch}, renewed {} ({}, seen unchanged here for {unchanged_minutes} minutes, {}).\nType the holder's name to steal the lease: ",
                 renewed_at.as_deref().unwrap_or_default(),
                 Age(*age_minutes),
                 freshness(*stale)
@@ -773,6 +868,7 @@ fn holder_check(seen: &Seen, accepting: bool) -> Result<(), Error> {
         epoch: seen.lease.epoch,
         stale: seen.stale(),
         age_minutes: seen.age_minutes(),
+        unchanged_minutes: seen.unchanged_minutes(),
         accepting,
     };
     Err(if seen.stale() {
@@ -1721,6 +1817,26 @@ impl Unread {
         }
     }
 
+    fn remedy(&self) -> Option<&'static str> {
+        match self {
+            Unread::Homeless(..) => Some("Fix the team home, then try again."),
+            Unread::NoName => {
+                Some("Name this machine in ~/.config/agent-team/machine, then try again.")
+            }
+            Unread::ProbeAbsent(..)
+            | Unread::ProbeUnreadable(..)
+            | Unread::ProbeStale { .. }
+            | Unread::ProbeAhead { .. }
+            | Unread::LeaseUnreadable { .. } => Some(
+                "Run `team lease status`, which reads origin's lease again and says what is wrong, then try again.",
+            ),
+            Unread::RecordUnreadable(..) => {
+                Some("`team lease take` on the holder writes it again, with Daniel's yes.")
+            }
+            Unread::Unreachable { .. } => None,
+        }
+    }
+
     fn reason(&self, machine: &str) -> Reason {
         match self {
             Unread::Homeless(homeless) => Reason::GuardHomeless {
@@ -1815,7 +1931,15 @@ impl FenceInput<'_> {
         }
         match self.lease_block(does) {
             Err(Block::Refuse(reason)) => Some(reason),
-            Ok(()) | Err(Block::Unread(_)) => None,
+            Err(Block::Unread(unread)) => {
+                unread.remedy().map(|remedy| Reason::LeaseRefusalUnread {
+                    machine: self.name().to_owned(),
+                    cause: unread.to_string(),
+                    does: does.to_owned(),
+                    remedy: remedy.to_owned(),
+                })
+            }
+            Ok(()) => None,
         }
     }
 

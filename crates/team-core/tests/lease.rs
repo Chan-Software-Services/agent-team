@@ -24,7 +24,8 @@ use tempfile::TempDir;
 const MACHINE: &str = "home-pc";
 const NOW: &str = "2026-12-01T00:00:00Z";
 const FRESH: &str = "2026-11-30T23:50:00Z";
-const STALE_AT: &str = "2026-11-30T22:00:00Z";
+const LAPTOP: &str = "laptop";
+const MINUTE: Duration = Duration::from_secs(60);
 const UNANSWERED: &str =
     "the lease may or may not have changed; run team lease status once GitHub answers";
 const LEDGER_ONE: &str = "{\"n\":1}\n";
@@ -33,6 +34,7 @@ const LEDGER_THREE: &str = "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n";
 const OK_SCRIPT: &str = "exit 0";
 
 struct World {
+    machine: String,
     root: TempDir,
     platform: FakePlatform,
     vcs: FakeVcs,
@@ -55,6 +57,7 @@ impl World {
         fs::create_dir_all(&home).expect("the team home");
         fs::create_dir_all(code.join("bin")).expect("the code checkout");
         let world = World {
+            machine: MACHINE.to_owned(),
             vcs: FakeVcs::new(github()),
             clock: FakeClock::new(at(NOW)),
             harness: FakeHarness::with_sessions(sessions),
@@ -65,6 +68,15 @@ impl World {
         };
         world.script("team-ops-end", OK_SCRIPT, "");
         world.script("team-timers", OK_SCRIPT, "echo 'heartbeat disabled'");
+        world
+    }
+
+    fn of(machine: &str, now: &str) -> World {
+        let world = World {
+            machine: machine.to_owned(),
+            ..World::new()
+        };
+        world.clock.set(at(now));
         world
     }
 
@@ -98,7 +110,7 @@ impl World {
     fn place(&self) -> Place {
         Place {
             home: self.home.clone(),
-            machine: MACHINE.to_owned(),
+            machine: self.machine.clone(),
             code: self.code.clone(),
         }
     }
@@ -193,6 +205,24 @@ impl World {
     fn probe(&self) -> Probe {
         serde_json::from_slice(&fs::read(self.state("probe.json")).expect("probe.json"))
             .expect("the probe parses")
+    }
+
+    fn write_probe(&self, text: &str) {
+        fs::write(self.state("probe.json"), text).expect("the probe is written");
+    }
+
+    fn count(&self) -> i64 {
+        self.leases().status().expect("shown");
+        self.probe().unchanged_seconds
+    }
+
+    fn unrenewed(&self, minutes: i64) {
+        self.leases().status().expect("shown");
+        let probe = Probe {
+            unchanged_seconds: minutes * 60,
+            ..self.probe()
+        };
+        self.write_probe(&serde_json::to_string(&probe).expect("the probe encodes"));
     }
 
     fn ledger_commit(&self, text: &str) -> String {
@@ -387,6 +417,7 @@ fn a_take_of_a_fresh_lease_held_elsewhere_is_a_conflict_and_writes_nothing() {
                 epoch: 3,
                 stale: false,
                 age_minutes: Some(10),
+                unchanged_minutes: 0,
                 accepting: false,
             }
         )
@@ -398,7 +429,8 @@ fn a_take_of_a_fresh_lease_held_elsewhere_is_a_conflict_and_writes_nothing() {
 #[test]
 fn a_take_of_a_stale_lease_held_elsewhere_is_refused_naming_the_steal() {
     let world = World::new();
-    world.origin(&held("laptop", 3, STALE_AT));
+    world.origin(&held("laptop", 3, FRESH));
+    world.unrenewed(75);
     let error = world.leases().take().expect_err("held elsewhere");
     assert_eq!(error.class, Class::Refused);
     assert!(matches!(
@@ -874,8 +906,9 @@ fn a_successors_retried_take_that_reads_the_lease_lost_fences_this_machine() {
 #[test]
 fn a_take_refused_as_stale_that_reads_the_lease_lost_fences_this_machine() {
     let world = World::new();
-    world.mine(&held(MACHINE, 2, FRESH));
-    world.origin(&held("laptop", 3, STALE_AT));
+    world.origin(&held("laptop", 3, FRESH));
+    world.unrenewed(75);
+    world.local(&held(MACHINE, 2, FRESH), "c2");
     fences(&world, world.leases().take(), "laptop holds it (epoch 3)");
 }
 
@@ -1602,4 +1635,150 @@ fn status_with_origin_unreachable_shows_the_last_known_lease_unconfirmed() {
         })
     );
     assert_eq!((shown.view.confirmed, shown.view.lease.epoch), (false, 2));
+}
+
+fn reads_stale(here: &World, holder: &World) -> bool {
+    here.leases_on(&holder.vcs, &here.harness)
+        .status()
+        .expect("shown")
+        .view
+        .stale
+}
+
+fn a_holder_elsewhere_is_judged_by_this_machine_s_readings(holders_clock: &str) {
+    let here = World::new();
+    let holder = World::of(LAPTOP, holders_clock);
+    let there = holder.leases();
+    let leases = here.leases_on(&holder.vcs, &here.harness);
+    there.take().expect("taken");
+    for minute in 1..=180 {
+        here.clock.advance(MINUTE);
+        holder.clock.advance(MINUTE);
+        if minute % 15 == 0 {
+            there.renew().expect("renewed");
+        }
+        assert!(!reads_stale(&here, &holder), "stale at minute {minute}");
+        assert_eq!(
+            leases.take().expect_err("held elsewhere").class,
+            Class::Conflict,
+            "minute {minute}"
+        );
+    }
+    for minute in 1..=60 {
+        here.clock.advance(MINUTE);
+        assert!(!reads_stale(&here, &holder), "stale after {minute} minutes");
+    }
+    here.clock.advance(MINUTE);
+    assert!(reads_stale(&here, &holder), "fresh after 61 minutes");
+    let error = leases.take().expect_err("held elsewhere");
+    assert_eq!(error.class, Class::Refused);
+    let said = error.to_string();
+    assert!(
+        said.contains("seen unchanged here for 61 minutes")
+            && said.contains("steal it with team lease take --steal"),
+        "{said}"
+    );
+    let typed = Typed {
+        shown: LAPTOP.to_owned(),
+        typed: LAPTOP.to_owned(),
+    };
+    assert_eq!(
+        leases.steal(Some(&typed)).expect("stolen"),
+        written("home-pc holds the lease, epoch 2, stolen from laptop")
+    );
+    assert_eq!(holder.on_origin().holder.as_deref(), Some(MACHINE));
+}
+
+#[test]
+fn a_holder_two_hours_ahead_is_fresh_while_it_renews_and_stale_an_hour_after_it_stops() {
+    a_holder_elsewhere_is_judged_by_this_machine_s_readings("2026-12-01T02:00:00Z");
+}
+
+#[test]
+fn a_holder_two_hours_behind_is_fresh_while_it_renews_and_stale_an_hour_after_it_stops() {
+    a_holder_elsewhere_is_judged_by_this_machine_s_readings("2026-11-30T22:00:00Z");
+}
+
+#[test]
+fn a_jump_of_this_machine_s_clock_adds_at_most_180_seconds_to_the_count() {
+    let world = World::new();
+    world.origin(&held(LAPTOP, 3, FRESH));
+    assert_eq!(world.count(), 0);
+    world.clock.advance(MINUTE);
+    assert_eq!(world.count(), 60);
+    world.clock.set(at("2026-12-01T08:01:00Z"));
+    assert_eq!(world.count(), 240);
+    world.clock.set(at("2026-12-01T00:01:00Z"));
+    assert_eq!(world.count(), 240);
+    world.clock.advance(MINUTE);
+    assert_eq!(world.count(), 300);
+}
+
+#[test]
+fn an_unreachable_origin_leaves_the_count_still_and_it_goes_on_after() {
+    let world = World::new();
+    world.origin(&held(LAPTOP, 3, FRESH));
+    world.count();
+    world.clock.advance(MINUTE);
+    assert_eq!(world.count(), 60);
+    world.vcs.set_reachable(false);
+    for _ in 0..90 {
+        world.clock.advance(MINUTE);
+        assert_eq!(world.count(), 60);
+    }
+    world.vcs.set_reachable(true);
+    world.clock.advance(MINUTE);
+    assert_eq!(world.count(), 120);
+}
+
+#[test]
+fn the_count_starts_from_nothing_at_a_new_commit_and_at_this_machine_s_own_write() {
+    let world = World::new();
+    world.origin(&held(LAPTOP, 3, FRESH));
+    world.unrenewed(40);
+    world.origin(&held(LAPTOP, 3, NOW));
+    world.clock.advance(MINUTE);
+    assert_eq!(world.count(), 0);
+    world.mine(&held(MACHINE, 4, NOW));
+    world.unrenewed(40);
+    world.leases().renew().expect("renewed");
+    assert_eq!(world.probe().unchanged_seconds, 0);
+}
+
+#[test]
+fn the_count_goes_on_from_the_probe_on_disk_and_from_nothing_without_one_that_reads() {
+    let world = World::new();
+    let tip = world.origin(&held(LAPTOP, 3, FRESH));
+    world.unrenewed(40);
+    world.clock.advance(MINUTE);
+    assert_eq!(world.count(), 41 * 60);
+
+    let mut older = serde_json::to_value(world.probe()).expect("the probe encodes");
+    older
+        .as_object_mut()
+        .expect("an object")
+        .remove("unchanged_seconds")
+        .expect("the field");
+    world.write_probe(&older.to_string());
+    assert_eq!(world.count(), 0);
+
+    world.unrenewed(40);
+    world.write_probe("{");
+    assert_eq!(world.count(), 0);
+
+    world.unrenewed(40);
+    fs::remove_file(world.state("probe.json")).expect("the probe is removed");
+    assert_eq!(world.count(), 0);
+    assert_eq!(world.probe().tip, Some(tip));
+}
+
+#[test]
+fn the_watch_renews_this_machine_s_own_lease_when_its_stamp_is_ahead() {
+    let world = World::new();
+    world.mine(&held(MACHINE, 2, "2026-12-01T08:00:00Z"));
+    assert_eq!(
+        world.leases().watch().expect("watched"),
+        written("home-pc renewed the lease, epoch 2")
+    );
+    assert_eq!(world.on_origin().renewed_at.as_deref(), Some(NOW));
 }

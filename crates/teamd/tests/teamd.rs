@@ -1,14 +1,15 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+
+mod common;
 
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 const CONTRACT: &str = include_str!("../../../bin/lib/ledger-contract.json");
 const LIFECYCLE: &str = include_str!("../../../bin/lib/lifecycle.json");
@@ -17,34 +18,15 @@ const DONE: &str =
     r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"done","role":"builder","session":"s1"}"#;
 const DONE_PROBLEM: &str = "T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not done";
 
-static HOMES: AtomicUsize = AtomicUsize::new(0);
-
-struct Root(PathBuf);
-
-impl Root {
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Root {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.0);
-    }
-}
-
 struct Home {
-    root: Root,
+    root: TempDir,
 }
 
 impl Home {
     fn new() -> Home {
-        let number = HOMES.fetch_add(1, Ordering::SeqCst);
-        let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("teamd-{}-{number}", std::process::id()));
-        let _ignored = fs::remove_dir_all(&path);
-        fs::create_dir_all(path.join("records")).expect("the team home");
-        Home { root: Root(path) }
+        let root = common::home();
+        fs::create_dir_all(root.path().join("records")).expect("the team home");
+        Home { root }
     }
 
     fn records(&self) -> PathBuf {

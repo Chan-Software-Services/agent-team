@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
 use crate::ids::{Adapter, DoorKind};
-use crate::lease::Anchor;
+use crate::lease::{Anchor, NotHolding};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
@@ -30,6 +30,13 @@ impl Class {
             Class::Bug => 70,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LastLook {
+    NotRunning,
+    Teamd(u32),
+    Failed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +112,10 @@ pub enum Reason {
         machine: String,
         since: String,
     },
+    AppendWithoutLease {
+        machine: String,
+        why: NotHolding,
+    },
     PeerNotTeamdUser(String),
     TeamdServesOtherHome {
         socket: PathBuf,
@@ -161,6 +172,15 @@ pub enum Reason {
         name: String,
         pid: Option<u32>,
     },
+    TeamdEndedAtStart {
+        log: PathBuf,
+        socket: LastLook,
+    },
+    TeamdServesLate {
+        seconds: u64,
+        log: PathBuf,
+        socket: LastLook,
+    },
     ServiceBinaryMissing {
         binary: String,
         checkout: PathBuf,
@@ -212,6 +232,7 @@ pub enum Reason {
         epoch: u64,
         stale: bool,
         age_minutes: Option<i64>,
+        unchanged_minutes: i64,
         accepting: bool,
     },
     StealMistyped {
@@ -289,6 +310,12 @@ pub enum Reason {
         epoch: u64,
         does: String,
     },
+    LeaseRefusalUnread {
+        machine: String,
+        cause: String,
+        does: String,
+        remedy: String,
+    },
     OfflineHold {
         clock: String,
         assistant: bool,
@@ -363,6 +390,7 @@ pub enum Reason {
     },
     NoSuchDoorJob(String),
     TokenNamesNoDoor,
+    WriterIsTeamd,
     EventsPastTheLedger {
         after: u64,
         lines: u64,
@@ -466,6 +494,7 @@ impl Reason {
             Reason::TeamdNotRunning(..) => "teamd_not_running",
             Reason::TeamdAlreadyServes { .. } => "teamd_already_serves",
             Reason::MachineFenced { .. } => "machine_fenced",
+            Reason::AppendWithoutLease { .. } => "append_without_lease",
             Reason::PeerNotTeamdUser(..) => "peer_not_teamd_user",
             Reason::TeamdServesOtherHome { .. } => "teamd_serves_other_home",
             Reason::TeamdUnreachable { .. } => "teamd_unreachable",
@@ -485,6 +514,8 @@ impl Reason {
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::ServiceNotifyFailed { .. } => "service_notify_failed",
             Reason::ServiceStillActive { .. } => "service_still_active",
+            Reason::TeamdEndedAtStart { .. } => "teamd_ended_at_start",
+            Reason::TeamdServesLate { .. } => "teamd_serves_late",
             Reason::ServiceBinaryMissing { .. } => "service_binary_missing",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::PlistUnwritable(..) => "plist_unwritable",
@@ -529,6 +560,7 @@ impl Reason {
             Reason::LeaseLockHeld { .. } => "lease_lock_held",
             Reason::LeaseRefusalFenced { .. } => "lease_refusal_fenced",
             Reason::LeaseRefusalLost { .. } => "lease_refusal_lost",
+            Reason::LeaseRefusalUnread { .. } => "lease_refusal_unread",
             Reason::OfflineHold { .. } => "offline_hold",
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
@@ -561,6 +593,7 @@ impl Reason {
             Reason::DoorDidNotAnswer { .. } => "door_did_not_answer",
             Reason::NoSuchDoorJob(_) => "no_such_door_job",
             Reason::TokenNamesNoDoor => "token_names_no_door",
+            Reason::WriterIsTeamd => "writer_is_teamd",
             Reason::PostRefused(_) => "post_refused",
             Reason::LinkRefused(_) => "link_refused",
             Reason::FetchUnavailable(_) => "fetch_unavailable",
@@ -719,7 +752,7 @@ impl fmt::Display for Reason {
             ),
             Reason::LedgerTorn(byte) => write!(
                 formatter,
-                "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
+                "the ledger's last line is torn at byte {byte}: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
             ),
             Reason::LedgerUnwritable {
                 action,
@@ -750,6 +783,28 @@ impl fmt::Display for Reason {
                 formatter,
                 "{machine} is fenced since {since}: teamd appends nothing until a take clears the fence"
             ),
+            Reason::AppendWithoutLease { machine, why } => match why {
+                NotHolding::Elsewhere { holder } => write!(
+                    formatter,
+                    "{machine} does not hold the lease: its lease record names {holder}; teamd appends nothing here until team-resume takes the lease on {machine}"
+                ),
+                NotHolding::Released => write!(
+                    formatter,
+                    "{machine} released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again"
+                ),
+                NotHolding::Unreadable(path) => write!(
+                    formatter,
+                    "{machine} cannot tell whether it holds the lease: {} cannot be read, and teamd appends nothing while it cannot; if its text is damaged, team lease take writes it again, and if the file itself cannot be read, make it readable first",
+                    path.display()
+                ),
+                NotHolding::Unnamed => formatter.write_str(
+                    "this machine has a lease record and no team name, so teamd cannot tell whether it holds the lease; write its name with: echo <name> > ~/.config/agent-team/machine",
+                ),
+                NotHolding::NeverTaken => write!(
+                    formatter,
+                    "{machine} has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it"
+                ),
+            },
             Reason::PeerNotTeamdUser(user) => {
                 write!(formatter, "the teamd API answers only {user}")
             }
@@ -839,6 +894,26 @@ impl fmt::Display for Reason {
             }
             Reason::ServiceStillActive { name, pid: None } => {
                 write!(formatter, "{name} is still active after its stop")
+            }
+            Reason::TeamdEndedAtStart { log, socket } => {
+                write!(
+                    formatter,
+                    "teamd ended before it served its socket; its log is in {}",
+                    log.display()
+                )?;
+                write_last_look(formatter, socket)
+            }
+            Reason::TeamdServesLate {
+                seconds,
+                log,
+                socket,
+            } => {
+                write!(
+                    formatter,
+                    "teamd did not serve its socket within {seconds} s; its log is in {}",
+                    log.display()
+                )?;
+                write_last_look(formatter, socket)
             }
             Reason::ServiceBinaryMissing { binary, checkout } => write!(
                 formatter,
@@ -938,10 +1013,11 @@ impl fmt::Display for Reason {
                 epoch,
                 stale,
                 age_minutes,
+                unchanged_minutes,
                 accepting,
             } => write!(
                 formatter,
-                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}; release it there first (team lease release, or a handoff), or steal it with {} in your own terminal",
+                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}, seen unchanged here for {unchanged_minutes} minutes; release it there first (team lease release, or a handoff), or steal it with {} in your own terminal",
                 if *stale { "stale" } else { "fresh" },
                 Age(*age_minutes),
                 if *accepting {
@@ -1071,6 +1147,15 @@ impl fmt::Display for Reason {
                 formatter,
                 "{machine} no longer holds the lease: origin names {holder} ({state}, epoch {epoch}): a machine that lost the lease {does}"
             ),
+            Reason::LeaseRefusalUnread {
+                machine,
+                cause,
+                does,
+                remedy,
+            } => write!(
+                formatter,
+                "{machine} cannot tell whether it still holds the lease ({cause}), and until it can it {does} {remedy}"
+            ),
             Reason::OfflineHold { clock, assistant } => write!(
                 formatter,
                 "GitHub is unreachable (since {clock}); the team is holding: {}",
@@ -1197,6 +1282,9 @@ impl fmt::Display for Reason {
                 "no door job {id} waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since"
             ),
             Reason::TokenNamesNoDoor => formatter.write_str("the token names no door"),
+            Reason::WriterIsTeamd => {
+                formatter.write_str("teamd writes its own lines: no caller appends as teamd")
+            }
             Reason::EventsPastTheLedger { after, lines } => write!(
                 formatter,
                 "the ledger has {lines} lines, so there is no line {after} to stream after"
@@ -1213,6 +1301,17 @@ impl fmt::Display for Reason {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
         }
+    }
+}
+
+fn write_last_look(formatter: &mut fmt::Formatter<'_>, socket: &LastLook) -> fmt::Result {
+    match socket {
+        LastLook::NotRunning => Ok(()),
+        LastLook::Teamd(pid) => write!(
+            formatter,
+            "; a teamd the service does not run answers there (pid {pid})"
+        ),
+        LastLook::Failed(why) => write!(formatter, "; the last look at its socket: {why}"),
     }
 }
 
@@ -1542,7 +1641,7 @@ mod tests {
             ),
             (
                 Reason::LedgerTorn(812),
-                "the ledger's last line is torn at byte 812: append nothing until it is mended by hand",
+                "the ledger's last line is torn at byte 812: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes",
             ),
             (
                 Reason::LedgerUnwritable {
@@ -1582,6 +1681,43 @@ mod tests {
                     since: "2026-12-01T00:00:00Z".to_owned(),
                 },
                 "laptop is fenced since 2026-12-01T00:00:00Z: teamd appends nothing until a take clears the fence",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Elsewhere {
+                        holder: "box".to_owned(),
+                    },
+                },
+                "laptop does not hold the lease: its lease record names box; teamd appends nothing here until team-resume takes the lease on laptop",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Released,
+                },
+                "laptop released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Unreadable(PathBuf::from("/s/lease.json")),
+                },
+                "laptop cannot tell whether it holds the lease: /s/lease.json cannot be read, and teamd appends nothing while it cannot; if its text is damaged, team lease take writes it again, and if the file itself cannot be read, make it readable first",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "this machine".to_owned(),
+                    why: NotHolding::Unnamed,
+                },
+                "this machine has a lease record and no team name, so teamd cannot tell whether it holds the lease; write its name with: echo <name> > ~/.config/agent-team/machine",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::NeverTaken,
+                },
+                "laptop has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it",
             ),
             (
                 Reason::PeerNotTeamdUser("daniel".to_owned()),
@@ -1702,6 +1838,44 @@ mod tests {
                     pid: None,
                 },
                 "agent-team-teamd is still active after its stop",
+            ),
+            (
+                Reason::TeamdEndedAtStart {
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::NotRunning,
+                },
+                "teamd ended before it served its socket; its log is in /h/state/teamd",
+            ),
+            (
+                Reason::TeamdEndedAtStart {
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::Teamd(17),
+                },
+                "teamd ended before it served its socket; its log is in /h/state/teamd; a teamd the service does not run answers there (pid 17)",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::NotRunning,
+                },
+                "teamd did not serve its socket within 90 s; its log is in /h/state/teamd",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::Failed("no answer".to_owned()),
+                },
+                "teamd did not serve its socket within 90 s; its log is in /h/state/teamd; the last look at its socket: no answer",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::Teamd(17),
+                },
+                "teamd did not serve its socket within 90 s; its log is in /h/state/teamd; a teamd the service does not run answers there (pid 17)",
             ),
             (
                 Reason::ServiceBinaryMissing {
@@ -1828,9 +2002,10 @@ mod tests {
                     epoch: 4,
                     stale: false,
                     age_minutes: Some(3),
+                    unchanged_minutes: 2,
                     accepting: false,
                 },
-                "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+                "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago, seen unchanged here for 2 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
             ),
             (
                 Reason::LeaseHeld {
@@ -1838,9 +2013,10 @@ mod tests {
                     epoch: 4,
                     stale: true,
                     age_minutes: Some(90),
+                    unchanged_minutes: 75,
                     accepting: true,
                 },
-                "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal",
+                "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago, seen unchanged here for 75 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal",
             ),
             (
                 Reason::StealMistyped {
@@ -1996,6 +2172,16 @@ mod tests {
                     does: "archives no thread; the coordinator on the holder does.".to_owned(),
                 },
                 "arch no longer holds the lease: origin names mac (held, epoch 7): a machine that lost the lease archives no thread; the coordinator on the holder does.",
+            ),
+            (
+                Reason::LeaseRefusalUnread {
+                    machine: "arch".to_owned(),
+                    cause: "this machine has no team name".to_owned(),
+                    does: "archives no thread; the coordinator on the holder does.".to_owned(),
+                    remedy: "Name this machine in ~/.config/agent-team/machine, then try again."
+                        .to_owned(),
+                },
+                "arch cannot tell whether it still holds the lease (this machine has no team name), and until it can it archives no thread; the coordinator on the holder does. Name this machine in ~/.config/agent-team/machine, then try again.",
             ),
             (
                 Reason::OfflineHold {
@@ -2165,10 +2351,14 @@ mod tests {
                 "door-discord took the post to T1's conversation but did not answer within 30 seconds, so it may or may not be done",
             ),
             (
-                Reason::NoSuchDoorJob("job-0a1b2c3d-7".to_owned()),
-                "no door job job-0a1b2c3d-7 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
+                Reason::NoSuchDoorJob("job-0a1b2c3d4e5f60718293a4b5c6d7e8f9".to_owned()),
+                "no door job job-0a1b2c3d4e5f60718293a4b5c6d7e8f9 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
             ),
             (Reason::TokenNamesNoDoor, "the token names no door"),
+            (
+                Reason::WriterIsTeamd,
+                "teamd writes its own lines: no caller appends as teamd",
+            ),
             (
                 Reason::EventsPastTheLedger { after: 9, lines: 4 },
                 "the ledger has 4 lines, so there is no line 9 to stream after",

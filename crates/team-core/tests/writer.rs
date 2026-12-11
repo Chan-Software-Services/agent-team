@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,15 +8,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use team_clock::FakeClock;
+use team_core::lease::{Leases, Place, Ports};
 use team_core::ledger::{self, Appended};
 use team_core::replay;
 use team_core::writer::{Batch, Fenced, Request, Unextended, Writer, fenced};
+use team_harness::fake::FakeHarness;
 use team_model::chain;
 use team_model::error::{Class, Error, Reason};
-use team_model::lease::{Anchor, Lease, PROBE, Probe, State};
+use team_model::lease::{Anchor, Lease, LocalLease, NotHolding, PROBE, Probe, RECORD, State};
 use team_model::lifecycle::TABLE;
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
+use team_vcs::fake::{FakeVcs, ScriptedGithub};
+use team_vcs::types::{Login, LoginKind, RateLimit};
 use tempfile::TempDir;
 
 const RAN: &str =
@@ -84,27 +89,48 @@ impl Home {
     }
 
     fn fence(&self, text: &str) -> PathBuf {
-        let state = self.platform.state_dir();
-        fs::create_dir_all(&state).expect("the state directory");
-        let path = state.join("fenced");
-        fs::write(&path, text).expect("the fence");
-        path
+        self.state("fenced", text.as_bytes())
     }
 
     fn probe(&self, lease: &Lease) {
-        let state = self.platform.state_dir();
-        fs::create_dir_all(&state).expect("the state directory");
+        self.probe_of(Some("c1"), Some(lease.clone()));
+    }
+
+    fn probe_of(&self, tip: Option<&str>, lease: Option<Lease>) {
         let probe = Probe {
             checked_at: "2026-12-01T09:30:00Z".to_owned(),
             reachable: true,
-            tip: Some("c1".to_owned()),
-            lease: Some(lease.clone()),
+            tip: tip.map(str::to_owned),
+            lease,
+            unchanged_seconds: 0,
         };
-        fs::write(
-            state.join(PROBE),
-            serde_json::to_vec(&probe).expect("the probe's bytes"),
-        )
-        .expect("the probe");
+        self.state(
+            PROBE,
+            &serde_json::to_vec(&probe).expect("the probe's bytes"),
+        );
+    }
+
+    fn record(&self, holder: &str, state: State) {
+        let record = LocalLease {
+            commit: "c1".to_owned(),
+            holder: Some(holder.to_owned()),
+            epoch: 3,
+            state,
+            taken_at: Some("2026-12-01T09:00:00Z".to_owned()),
+            written_at: "2026-12-01T09:00:00Z".to_owned(),
+        };
+        self.state(
+            RECORD,
+            &serde_json::to_vec(&record).expect("the record's bytes"),
+        );
+    }
+
+    fn state(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let state = self.platform.state_dir();
+        fs::create_dir_all(&state).expect("the state directory");
+        let path = state.join(name);
+        fs::write(&path, bytes).expect("the state file");
+        path
     }
 
     fn two_lines_then_one(&self) -> (String, String) {
@@ -750,6 +776,7 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_appends_nothing_with_the_tak
     home.name_machine("box-1");
     let (one, two) = home.two_lines_then_one();
     let anchor = Anchor::of(two.as_bytes());
+    home.record("box-1", State::Held);
     home.probe(&held("box-1", anchor.clone()));
     let mut writer = home.open().expect("the writer");
     let unextended = Unextended {
@@ -787,6 +814,7 @@ fn a_ledger_rewritten_below_the_anchor_after_an_append_refuses_the_next_one() {
     let (one, two) = home.two_lines_then_one();
     let anchor = Anchor::of(two.as_bytes());
     fs::write(home.ledger(), &two).expect("the whole ledger");
+    home.record("box-1", State::Held);
     home.probe(&held("box-1", anchor.clone()));
     let mut writer = home.open().expect("the writer");
     writer
@@ -821,6 +849,7 @@ fn an_anchor_check_that_could_not_read_the_ledger_is_made_again_on_the_next_appe
     let (one, two) = home.two_lines_then_one();
     let anchor = Anchor::of(two.as_bytes());
     fs::write(home.ledger(), &two).expect("the whole ledger");
+    home.record("box-1", State::Held);
     home.probe(&held("box-1", anchor.clone()));
     let mut writer = home.open().expect("the writer");
 
@@ -853,6 +882,7 @@ fn a_ledger_pulled_to_extend_the_anchor_lets_appends_pass() {
     let home = Home::new();
     home.name_machine("box-1");
     let (_, two) = home.two_lines_then_one();
+    home.record("box-1", State::Held);
     home.probe(&held("box-1", Anchor::of(two.as_bytes())));
     let mut writer = home.open().expect("the writer");
     writer
@@ -872,6 +902,7 @@ fn an_accept_ledger_take_that_re_anchors_lets_appends_pass() {
     let home = Home::new();
     home.name_machine("box-1");
     let (one, two) = home.two_lines_then_one();
+    home.record("box-1", State::Held);
     home.probe(&held("box-1", Anchor::of(two.as_bytes())));
     let mut writer = home.open().expect("the writer");
     writer
@@ -885,32 +916,225 @@ fn an_accept_ledger_take_that_re_anchors_lets_appends_pass() {
     assert_eq!(writer.unextended(), None);
 }
 
+fn ran(home: &Home, writer: &mut Writer) -> Result<(), Error> {
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .map(|_| ())
+}
+
 #[test]
-fn a_lease_held_elsewhere_released_or_unprobed_holds_no_append() {
-    let elsewhere = Anchor {
-        lines: 2,
-        head: "a".repeat(64),
-    };
-    let leases = [
-        Some(held("box-2", elsewhere.clone())),
-        Some(Lease {
-            state: State::Released,
-            ..held("box-1", elsewhere)
-        }),
-        None,
+fn a_machine_whose_record_does_not_say_it_holds_appends_nothing_and_says_why() {
+    type Arrange = fn(&Home);
+    let rows: [(Arrange, &str, NotHolding); 6] = [
+        (
+            |home| home.record("box-2", State::Held),
+            "box-1",
+            NotHolding::Elsewhere {
+                holder: "box-2".to_owned(),
+            },
+        ),
+        (
+            |home| home.record("box-1", State::Released),
+            "box-1",
+            NotHolding::Released,
+        ),
+        (
+            |home| {
+                home.state(RECORD, b"not json");
+            },
+            "box-1",
+            NotHolding::Unreadable(PathBuf::from(RECORD)),
+        ),
+        (
+            |home| {
+                fs::create_dir_all(home.platform.state_dir().join(RECORD)).expect("a directory");
+            },
+            "box-1",
+            NotHolding::Unreadable(PathBuf::from(RECORD)),
+        ),
+        (|_| {}, "box-1", NotHolding::NeverTaken),
+        (
+            |home| {
+                home.record("box-1", State::Held);
+                fs::remove_file(home.platform.config_dir().join("machine")).expect("no name");
+            },
+            "this machine",
+            NotHolding::Unnamed,
+        ),
     ];
-    for lease in leases {
+    for (arrange, machine, why) in rows {
         let home = Home::new();
         home.name_machine("box-1");
         let (one, _) = home.two_lines_then_one();
-        if let Some(lease) = &lease {
-            home.probe(lease);
-        }
+        home.probe(&held("box-1", Anchor::of(one.as_bytes())));
         let mut writer = home.open().expect("the writer");
-        assert_eq!(writer.unextended(), None, "{lease:?}");
-        writer
-            .append(&home.platform, &request("team-run-approved", RAN, None))
-            .expect("the append");
-        assert!(home.text().starts_with(&one));
+        arrange(&home);
+        let why = match why {
+            NotHolding::Unreadable(name) => {
+                NotHolding::Unreadable(home.platform.state_dir().join(name))
+            }
+            why @ (NotHolding::Elsewhere { .. }
+            | NotHolding::Released
+            | NotHolding::Unnamed
+            | NotHolding::NeverTaken) => why,
+        };
+        assert_eq!(
+            ran(&home, &mut writer),
+            Err(Error::refused(Reason::AppendWithoutLease {
+                machine: machine.to_owned(),
+                why,
+            }))
+        );
+        assert_eq!(home.text(), one);
     }
+}
+
+#[test]
+fn a_home_where_no_lease_is_known_appends() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    ran(&home, &mut writer).expect("neither record nor probe");
+    home.probe_of(None, Some(Lease::released()));
+    ran(&home, &mut writer).expect("a probe of an origin with no lease branch");
+    assert_eq!(home.text().lines().count(), 2);
+}
+
+#[test]
+fn a_probe_that_cannot_be_read_refuses_an_append_only_where_there_is_no_record() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let mut writer = home.open().expect("the writer");
+    let probe = home.state(PROBE, b"not json");
+    assert_eq!(
+        ran(&home, &mut writer),
+        Err(Error::refused(Reason::AppendWithoutLease {
+            machine: "box-1".to_owned(),
+            why: NotHolding::Unreadable(probe),
+        }))
+    );
+    home.record("box-1", State::Held);
+    ran(&home, &mut writer).expect("the record says it holds");
+}
+
+#[test]
+fn a_held_record_with_no_probe_appends() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    home.record("box-1", State::Held);
+    let mut writer = home.open().expect("the writer");
+    ran(&home, &mut writer).expect("the append");
+    assert_eq!(home.text().lines().count(), 1);
+}
+
+#[test]
+fn a_damaged_lease_record_refuses_an_append_and_a_take_lets_it_pass() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let mut writer = home.open().expect("the writer");
+    let record = home.state(RECORD, b"{\"holder\":");
+    let refused = ran(&home, &mut writer).expect_err("a damaged record");
+    assert_eq!(
+        refused.reason,
+        Reason::AppendWithoutLease {
+            machine: "box-1".to_owned(),
+            why: NotHolding::Unreadable(record),
+        }
+    );
+    assert_eq!(home.text(), "");
+    let vcs = FakeVcs::new(ScriptedGithub {
+        prs: Vec::new(),
+        reachable: true,
+        rate_limit: RateLimit {
+            limit: 5000,
+            remaining: 5000,
+            used: 0,
+            reset: 0,
+        },
+        login: Login {
+            name: "worker".to_owned(),
+            kind: LoginKind::Worker,
+        },
+    });
+    Leases::new(
+        Ports {
+            platform: &home.platform,
+            vcs: &vcs,
+            clock: &FakeClock::new("2026-12-01T10:00:00Z".parse().expect("a time")),
+            harness: &FakeHarness::with_sessions(Vec::new()),
+        },
+        Place {
+            home: home.home.clone(),
+            machine: "box-1".to_owned(),
+            code: home.home.clone(),
+        },
+    )
+    .take()
+    .expect("the take");
+    ran(&home, &mut writer).expect("the append after the take");
+    assert_eq!(home.text().lines().count(), 1);
+}
+
+#[test]
+fn a_lease_released_while_an_append_waits_for_the_ledgers_lock_refuses_that_append() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    home.record("box-1", State::Held);
+    let mut writer = home.open().expect("the writer");
+    let lock = team_platform::lock::exclusive(&ledger::lock_path(&home.home), None)
+        .expect("the ledger's lock");
+    let held = RefCell::new(Some(lock));
+    let waited = Cell::new(0);
+    let release_once_it_waits = || {
+        waited.set(waited.get() + 1);
+        if waited.get() == 2 {
+            home.record("box-1", State::Released);
+            held.borrow_mut().take();
+        }
+        false
+    };
+    let refused = writer
+        .append_unless_gone(
+            &home.platform,
+            &request("team-run-approved", RAN, None),
+            &release_once_it_waits,
+        )
+        .expect_err("the lease went while it waited");
+    assert!(held.borrow().is_none(), "the append never waited");
+    assert_eq!(
+        refused.reason,
+        Reason::AppendWithoutLease {
+            machine: "box-1".to_owned(),
+            why: NotHolding::Released,
+        }
+    );
+    assert_eq!(home.text(), "");
+}
+
+#[test]
+fn a_fenced_machine_that_released_the_lease_is_refused_with_the_fences_words() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    home.record("box-1", State::Released);
+    home.fence(r#"{"since":"2026-12-01T09:30:00Z"}"#);
+    let mut writer = home.open().expect("the writer");
+    let refused = ran(&home, &mut writer).expect_err("fenced");
+    assert_eq!(refused.reason.id(), "machine_fenced");
+}
+
+#[test]
+fn a_keyed_retry_on_a_machine_that_released_the_lease_is_refused_not_answered_already() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    home.record("box-1", State::Held);
+    let mut writer = home.open().expect("the writer");
+    let keyed = request("team-run-approved", RAN, Some("k-1"));
+    writer.append(&home.platform, &keyed).expect("the append");
+    let again = writer.append(&home.platform, &keyed).expect("the retry");
+    assert!(again.already);
+    home.record("box-1", State::Released);
+    let refused = writer
+        .append(&home.platform, &keyed)
+        .expect_err("the machine no longer speaks for the ledger");
+    assert_eq!(refused.reason.id(), "append_without_lease");
+    assert_eq!(home.text().lines().count(), 1);
 }

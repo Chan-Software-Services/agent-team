@@ -13,6 +13,7 @@ The values live in 1Password, in the `agent-team` vault, one Document per file, 
 | `conventioner-env` | `Documents/projects/personal/Conventioner/.env` | Conventioner's Docker Compose environment: Conventioner's `.env.example` names each value. |
 | `conventioner-front-end-env` | `Documents/projects/personal/Conventioner/front-end/.env` | The front-end dev server's environment: `front-end/.env.example` in Conventioner. |
 | `conventioner-back-end-env` | `Documents/projects/personal/Conventioner/back-end/.env` | The back-end dev server's environment: `back-end/.env.example` in Conventioner. |
+| `records-token` | `.config/agent-team/records-token` | The records login, one fine-grained token alone on its line, limited to the team home's own repository: GitHub's settings, Developer settings, Fine-grained tokens. |
 | `hub-env` | `agent-team/hub/.env` | The hub bot's token, `DISCORD_TOKEN=...` (phase 2, parked): disabled in the manifest until the hub exists. |
 
 Each file has mode 600, and `team-secrets restore` makes any folder it creates with mode 700.

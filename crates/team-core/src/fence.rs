@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use team_model::error::Reason;
 use team_model::lease::{
-    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
+    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
 };
 use team_platform::{FileKind, Platform};
 
@@ -40,21 +40,36 @@ pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
     .lease_refusal(does)
 }
 
-#[must_use]
-pub fn holds_here(platform: &dyn Platform) -> bool {
-    let Ok(machine) = platform.machine() else {
-        return false;
-    };
-    let held = match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
-        Reading::Read(lease) => {
-            lease.state == State::Held && lease.holder.as_deref() == Some(machine.as_str())
-        }
-        Reading::Absent | Reading::Unreadable => false,
-    };
-    held && lease_refusal(platform, "").is_none()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    Here,
+    Elsewhere,
+    Unread,
 }
 
-fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {
+#[must_use]
+pub fn holds_here(platform: &dyn Platform) -> Holds {
+    let Ok(machine) = platform.machine() else {
+        return Holds::Elsewhere;
+    };
+    let named = match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
+        Reading::Read(lease) => {
+            if !lease.held_by(&machine) {
+                return Holds::Elsewhere;
+            }
+            true
+        }
+        Reading::Absent => return Holds::Elsewhere,
+        Reading::Unreadable => false,
+    };
+    match lease_refusal(platform, "") {
+        None if named => Holds::Here,
+        Some(Reason::LeaseRefusalUnread { .. }) => Holds::Unread,
+        _ => Holds::Elsewhere,
+    }
+}
+
+pub(crate) fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {
     match platform.read(path) {
         Ok(bytes) => Reading::of(bytes.as_deref()),
         Err(_) => Reading::Unreadable,

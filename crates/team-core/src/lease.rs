@@ -310,15 +310,23 @@ impl<'a> Leases<'a> {
             .ports
             .vcs
             .read_record(&self.place.home, REMOTE, BRANCH, RECORD)?;
+        let last = self.last_probe();
+        let probed = |reachable: bool, tip: Option<String>, lease: Option<Lease>| {
+            let probe = Probe {
+                checked_at: self.now().iso(),
+                reachable,
+                tip,
+                lease,
+                unchanged_seconds: 0,
+            };
+            self.write_probe(&probe.counted_from(last.as_ref().ok().and_then(Option::as_ref)))
+        };
         let (tip, lease) = match answer {
             RecordRead::Unreachable(reason) => {
-                let last = self.last_probe()?;
-                self.write_probe(&Probe {
-                    checked_at: self.now().iso(),
-                    reachable: false,
-                    tip: last.as_ref().and_then(|probe| probe.tip.clone()),
-                    lease: last.and_then(|probe| probe.lease),
-                })?;
+                let (tip, lease) = last
+                    .clone()?
+                    .map_or((None, None), |probe| (probe.tip, probe.lease));
+                probed(false, tip, lease)?;
                 return Ok(Read::Unreachable(reason));
             }
             RecordRead::NoRemote => {
@@ -330,22 +338,16 @@ impl<'a> Leases<'a> {
             RecordRead::Found { tip, bytes } => match Lease::parse(&tip, &bytes) {
                 Ok(lease) => (tip, lease),
                 Err(error) => {
-                    self.write_probe(&Probe {
-                        checked_at: self.now().iso(),
-                        reachable: true,
-                        tip: Some(tip),
-                        lease: None,
-                    })?;
+                    probed(true, Some(tip), None)?;
                     return Err(error);
                 }
             },
         };
-        self.write_probe(&Probe {
-            checked_at: self.now().iso(),
-            reachable: true,
-            tip: Some(tip.clone()).filter(|tip| !tip.is_empty()),
-            lease: Some(lease.clone()),
-        })?;
+        probed(
+            true,
+            Some(tip.clone()).filter(|tip| !tip.is_empty()),
+            Some(lease.clone()),
+        )?;
         Ok(Read::Origin { tip, lease })
     }
 
@@ -373,6 +375,7 @@ impl<'a> Leases<'a> {
             reachable: true,
             tip: Some(commit.to_owned()),
             lease: Some(lease.clone()),
+            unchanged_seconds: 0,
         })?;
         self.ports.platform.remove(&self.state(FENCE))
     }
