@@ -155,6 +155,18 @@ laptop_state() {
     -name sessions.json -prune -o -print 2>/dev/null | sort
 }
 
+# A cargo whose build leaves the three binaries, each a program that does nothing.
+cargo_builds() {
+  stub_command cargo
+  stub_script cargo <<'SH'
+mkdir -p target/release
+for binary in teamd team door-discord; do
+  printf '#!/bin/sh\n' >"target/release/$binary"
+  chmod +x "target/release/$binary"
+done
+SH
+}
+
 @test "after a handoff, laptop resumes: teamd, doctor, pull, code, config, lease, heartbeat, worktree, report and coordinator" {
   hand_off
 
@@ -542,14 +554,7 @@ team-doctor-trust-home"
 @test "a code checkout moved to a commit that changes a build source has its binaries built and teamd ensured" {
   hand_off
   moved=$(push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs)
-  stub_command cargo
-  stub_script cargo <<'SH'
-mkdir -p target/release
-for binary in teamd team door-discord; do
-  printf '#!/bin/sh\n' >"target/release/$binary"
-  chmod +x "target/release/$binary"
-done
-SH
+  cargo_builds
 
   on_machine laptop run_bin -0 --separate-stderr team-resume
   assert_contains "$output" "code: dev fast-forwarded to ${moved:0:7}"
@@ -565,14 +570,7 @@ team-resume: teamd is running and current
   printf '%s\n' "# Current items" "$ask" >"$TEAM_HOME/tasks/current.md"
   hand_off
   push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs >/dev/null
-  stub_command cargo
-  stub_script cargo <<'SH'
-mkdir -p target/release
-for binary in teamd team door-discord; do
-  printf '#!/bin/sh\n' >"target/release/$binary"
-  chmod +x "target/release/$binary"
-done
-SH
+  cargo_builds
   echo '{"schema": "team-waiting/1", "items": [], "withdrawn": [], "owed": [], "posted": null}' >"$laptop/team/waiting.json"
 
   on_machine laptop run_bin -0 --separate-stderr team-resume
@@ -583,6 +581,29 @@ SH
 $ask"
   [[ -e $laptop/team/waiting.json ]]
   assert_contains "$output" "lease: laptop holds the lease, epoch 2"
+}
+
+@test "a follow on the machine that released the lease itself moves no ask and adopts no waiting.json either" {
+  mkdir -p "$TEAM_HOME/tasks"
+  local ask="- ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z"
+  printf '%s\n' "# Current items" "$ask" >"$TEAM_HOME/tasks/current.md"
+  hand_off
+  assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","released"]'
+  push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs >/dev/null
+  cargo_builds
+  echo '{"schema": "team-waiting/1", "items": [], "withdrawn": [], "owed": [], "posted": null}' >"$TEAM_HOME/waiting.json"
+  # The sessions that handed off have ended.
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: the current lists' asks and owes did not all move into requests: "
+  assert_contains "$stderr" "this machine does not hold the lease"
+  assert_contains "$stderr" "run team-current reconcile --migrate-requests, then team inbox --adopt"
+  assert_equal "$(<"$TEAM_HOME/tasks/current.md")" "# Current items
+$ask"
+  [[ -e $TEAM_HOME/waiting.json ]]
+  assert_equal "$(jq -c 'select(.event == "item-opened")' "$TEAM_HOME/ledger.jsonl")" ""
+  assert_contains "$output" "lease: home-pc holds the lease, epoch 1"
 }
 
 @test "the code checkout's lock held past the wait refuses the resume at the code step, moving nothing" {

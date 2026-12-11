@@ -86,6 +86,13 @@ pub async fn add(shared: Arc<Shared>, request: OweAddRequest) -> Result<OweAddAn
         OweAdding::Import { line } => Change::Import { list, line },
     };
     lease_refusal(&shared, OWES).await?;
+    if matches!(change, Change::Import { .. })
+        && !posts::on_lease(&shared, fence::held_or_unleased).await
+    {
+        return Err(Error::refused(Reason::OweRefused(
+            "the line is kept, since this machine does not hold the lease".to_owned(),
+        )));
+    }
     match run(&shared, change).await? {
         Changed::Opened(opened) => Ok(OweAddAnswer {
             id: opened.owe.hex().to_owned(),
