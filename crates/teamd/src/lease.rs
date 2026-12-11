@@ -57,21 +57,19 @@ impl LeaseService {
     }
 
     pub async fn take(&self, request: LeaseTakeRequest) -> Result<Taken, Error> {
-        if request.steal.is_some() && request.accept_ledger.is_some() {
-            return Err(Error::refused(Reason::RequestUnreadable(
-                "a take asks for steal or accept_ledger, not both".to_owned(),
-            )));
-        }
         self.run(move |leases, ports| {
+            let typed = request.steal.as_ref().and_then(|steal| {
+                steal.holder.as_ref().map(|typed| Typed {
+                    shown: steal.shown.clone().unwrap_or_default(),
+                    typed: typed.clone(),
+                })
+            });
             let done = match (&request.steal, &request.accept_ledger) {
-                (_, Some(accept)) => leases.accept_ledger(accept.lines.as_deref())?,
-                (Some(steal), None) => match &steal.holder {
-                    None => leases.steal(None)?,
-                    Some(typed) => leases.steal(Some(&Typed {
-                        shown: steal.shown.clone().unwrap_or_default(),
-                        typed: typed.clone(),
-                    }))?,
-                },
+                (Some(_), Some(accept)) => {
+                    leases.steal_accepting(typed.as_ref(), accept.lines.as_deref())?
+                }
+                (None, Some(accept)) => leases.accept_ledger(accept.lines.as_deref())?,
+                (Some(_), None) => leases.steal(typed.as_ref())?,
                 (None, None) => leases.take()?,
             };
             let fenced_now = match &done {

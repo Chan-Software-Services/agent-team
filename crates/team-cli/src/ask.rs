@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::json;
 use team_api::client::Client;
+use team_api::paths::code_dir;
 use team_api::wire::{AnswerAskRequest, AskRequest, PushDue};
 use team_model::error::{Error, FileAction, Reason};
 use team_model::ids::TaskId;
@@ -190,13 +191,10 @@ pub(crate) fn after(command: &str, push: Option<&PushDue>, stderr: &mut dyn Writ
     let _ignored = writeln!(stderr, "{command}: waiting.md is not updated: {why}");
 }
 
-fn lib() -> PathBuf {
+pub(crate) fn lib() -> PathBuf {
     std::env::var_os("TEAM_LIB")
         .filter(|lib| !lib.is_empty())
-        .map_or_else(
-            || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../bin/lib")),
-            PathBuf::from,
-        )
+        .map_or_else(|| code_dir().join("bin/lib"), PathBuf::from)
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, Error> {

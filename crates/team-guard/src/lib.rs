@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+use std::fmt;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -12,6 +13,18 @@ pub const NAME: &str = "team guard fence";
 pub const USAGE: &str = "usage: team guard fence [--coordinator | --assistant]";
 pub const CANNOT: &str =
     "a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way.";
+
+const CLASSES: [(&str, Act); 9] = [
+    ("push", Act::Push),
+    ("gh", Act::Gh),
+    ("team_write", Act::TeamWrite),
+    ("assistant_write", Act::AssistantWrite),
+    ("post", Act::Post),
+    ("answer", Act::Answer),
+    ("wait", Act::Wait),
+    ("archive", Act::Archive),
+    ("ci_wait", Act::CiWait),
+];
 
 const DISCORD: [&str; 3] = [
     "mcp__plugin_discord_discord__reply",
@@ -204,17 +217,17 @@ pub fn fence(role: Role, input: &[u8], world: &mut impl World) -> Outcome {
         return Outcome::pass(checks);
     }
     checks.push("classes");
-    let classes = match world.classes(input) {
-        Ok(classes) => classes,
-        Err(last) => {
-            return Outcome::undecided(
-                checks,
-                "classes",
-                &format!("{NAME} could not read the command ({last}); {CANNOT}"),
-            );
-        }
-    };
-    judge(checks, role, Call::Bash(&acts(&classes)), world)
+    let read = world
+        .classes(input)
+        .and_then(|classes| acts(&classes).map_err(|unknown| unknown.to_string()));
+    match read {
+        Ok(acts) => judge(checks, role, Call::Bash(&acts), world),
+        Err(why) => Outcome::undecided(
+            checks,
+            "classes",
+            &format!("{NAME} could not read the command ({why}); {CANNOT}"),
+        ),
+    }
 }
 
 fn judge(
@@ -282,21 +295,30 @@ fn in_order(text: &str, parts: &[&str]) -> bool {
     true
 }
 
-#[must_use]
-pub fn acts(classes: &str) -> Vec<Act> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownClass(pub String);
+
+impl fmt::Display for UnknownClass {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "fence_rules.py named a class this team does not know, \"{}\", so the team binary and bin/lib are not of one version",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for UnknownClass {}
+
+pub fn acts(classes: &str) -> Result<Vec<Act>, UnknownClass> {
     classes
         .lines()
-        .filter_map(|line| match line {
-            "post" => Some(Act::Post),
-            "answer" => Some(Act::Answer),
-            "wait" => Some(Act::Wait),
-            "archive" => Some(Act::Archive),
-            "push" => Some(Act::Push),
-            "team_write" => Some(Act::TeamWrite),
-            "assistant_write" => Some(Act::AssistantWrite),
-            "gh" => Some(Act::Gh),
-            "ci_wait" => Some(Act::CiWait),
-            _ => None,
+        .map(|line| {
+            CLASSES
+                .iter()
+                .find(|(class, _)| *class == line)
+                .map(|(_, act)| *act)
+                .ok_or_else(|| UnknownClass(line.to_owned()))
         })
         .collect()
 }

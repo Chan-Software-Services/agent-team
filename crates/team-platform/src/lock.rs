@@ -21,6 +21,12 @@ impl LockGuard {
     }
 }
 
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        let _closing_releases_it_too = self.file.unlock();
+    }
+}
+
 pub fn exclusive(path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error> {
     let file = OpenOptions::new()
         .read(true)

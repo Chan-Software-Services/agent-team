@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{self, Write};
+use std::mem;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus};
@@ -12,8 +13,8 @@ use team_model::error::{Error, FileAction, Reason};
 use crate::files::{self, FileIdentity, unavailable};
 use crate::service::check_name;
 use crate::{
-    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
+    Capabilities, Child, Environment, FileState, Listener, LockGuard, Notice, Peer, Platform,
+    ProcessSpec, ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 const FIRST_FAKE_PID: u32 = 4_000_000;
@@ -25,6 +26,7 @@ pub enum Operation {
     Machine,
     ConfigDir,
     StateDir,
+    DataDir,
     RuntimeDir,
     TempDir,
     FindProgram {
@@ -50,6 +52,22 @@ pub enum Operation {
         max: u64,
     },
     ReplaceAtomically {
+        path: PathBuf,
+        bytes: Vec<u8>,
+    },
+    FileState {
+        path: PathBuf,
+    },
+    Remove {
+        path: PathBuf,
+    },
+    CreateDirAll {
+        path: PathBuf,
+    },
+    MakePrivate {
+        path: PathBuf,
+    },
+    ReplacePrivate {
         path: PathBuf,
         bytes: Vec<u8>,
     },
@@ -108,6 +126,19 @@ pub enum Operation {
 pub struct FakeService {
     pub spec: ServiceSpec,
     pub status: ServiceStatus,
+    pub started_with: Option<ServiceSpec>,
+}
+
+impl FakeService {
+    fn start(&mut self, next_pid: &mut u32) {
+        self.status = started(next_pid, &self.spec);
+        self.started_with = Some(self.spec.clone());
+    }
+
+    fn stop(&mut self) {
+        self.status = stopped(self.spec.watchdog);
+        self.started_with = None;
+    }
 }
 
 #[derive(Debug, Default)]
@@ -118,6 +149,7 @@ struct Tables {
     peer: Option<Peer>,
     parents: BTreeMap<u32, u32>,
     next_pid: u32,
+    file_state_fails: bool,
     service_notify_fails: bool,
     failing_read: Option<PathBuf>,
     keep_running_on_stop: bool,
@@ -204,6 +236,10 @@ impl FakePlatform {
 
     pub fn set_parent(&self, pid: u32, parent: u32) {
         self.tables().parents.insert(pid, parent);
+    }
+
+    pub fn fail_next_file_state(&self) {
+        self.tables().file_state_fails = true;
     }
 
     pub fn fail_service_notify(&self) {
@@ -293,6 +329,11 @@ impl Platform for FakePlatform {
         self.environment.state_dir()
     }
 
+    fn data_dir(&self) -> PathBuf {
+        self.record(Operation::DataDir);
+        self.environment.data_dir()
+    }
+
     fn runtime_dir(&self) -> PathBuf {
         self.record(Operation::RuntimeDir);
         self.environment.runtime_dir()
@@ -377,8 +418,51 @@ impl Platform for FakePlatform {
             bytes: bytes.to_vec(),
         });
         self.inside(path)?;
-        let temporary = files::write_temporary_beside(path, bytes)?;
-        files::rename_over(&temporary, path)
+        replace(path, bytes, None)
+    }
+
+    fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error> {
+        self.record(Operation::FileState {
+            path: path.to_path_buf(),
+        });
+        self.inside(path)?;
+        if mem::take(&mut self.tables().file_state_fails) {
+            return Err(failed_read(path));
+        }
+        files::state(path)
+    }
+
+    fn remove(&self, path: &Path) -> Result<(), Error> {
+        self.record(Operation::Remove {
+            path: path.to_path_buf(),
+        });
+        self.inside(path)?;
+        files::remove(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> Result<(), Error> {
+        self.record(Operation::CreateDirAll {
+            path: path.to_path_buf(),
+        });
+        self.inside(path)?;
+        files::create_dir_all(path)
+    }
+
+    fn make_private(&self, path: &Path) -> Result<(), Error> {
+        self.record(Operation::MakePrivate {
+            path: path.to_path_buf(),
+        });
+        self.inside(path)?;
+        files::make_private(path)
+    }
+
+    fn replace_private(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        self.record(Operation::ReplacePrivate {
+            path: path.to_path_buf(),
+            bytes: bytes.to_vec(),
+        });
+        self.inside(path)?;
+        replace(path, bytes, Some(files::PRIVATE_FILE_MODE))
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -390,11 +474,15 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceInstall { spec: spec.clone() });
         check_name(&spec.name)?;
         let mut tables = self.tables();
-        let status = tables.services.get(&spec.name).map_or_else(
-            || stopped(spec.watchdog),
-            |service| ServiceStatus {
-                watchdog: spec.watchdog,
-                ..service.status
+        let installed = tables.services.remove(&spec.name);
+        let (status, started_with) = installed.map_or_else(
+            || (stopped(spec.watchdog), None),
+            |service| {
+                let status = ServiceStatus {
+                    watchdog: spec.watchdog,
+                    ..service.status
+                };
+                (status, service.started_with)
             },
         );
         tables.services.insert(
@@ -402,6 +490,7 @@ impl Platform for FakePlatform {
             FakeService {
                 spec: spec.clone(),
                 status,
+                started_with,
             },
         );
         Ok(())
@@ -422,7 +511,7 @@ impl Platform for FakePlatform {
         });
         self.with_service(name, |service, next_pid| {
             if !service.status.active {
-                service.status = started(next_pid, &service.spec);
+                service.start(next_pid);
             }
         })
     }
@@ -434,7 +523,7 @@ impl Platform for FakePlatform {
         let keeps_running = self.tables().keep_running_on_stop;
         self.with_service(name, |service, _| {
             if !keeps_running {
-                service.status = stopped(service.spec.watchdog);
+                service.stop();
             }
         })
     }
@@ -443,9 +532,7 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceRestart {
             name: name.to_owned(),
         });
-        self.with_service(name, |service, next_pid| {
-            service.status = started(next_pid, &service.spec);
-        })
+        self.with_service(name, FakeService::start)
     }
 
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
@@ -467,7 +554,13 @@ impl Platform for FakePlatform {
             .tables()
             .services
             .get(&spec.name)
-            .is_some_and(|service| service.spec == *spec))
+            .is_some_and(|service| {
+                service.spec == *spec
+                    && service
+                        .started_with
+                        .as_ref()
+                        .is_none_or(|started_with| started_with == spec)
+            }))
     }
 
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
@@ -580,6 +673,19 @@ impl Platform for FakePlatform {
         self.record(Operation::Reap { pid: child.id() });
         process::reap(child)
     }
+}
+
+fn failed_read(path: &Path) -> Error {
+    unavailable(
+        FileAction::Read,
+        path,
+        &io::Error::other("the fake platform fails this read"),
+    )
+}
+
+fn replace(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<(), Error> {
+    let temporary = files::write_temporary_beside(path, bytes, mode)?;
+    files::rename_over(&temporary, path)
 }
 
 fn started(next_pid: &mut u32, spec: &ServiceSpec) -> ServiceStatus {

@@ -1,17 +1,14 @@
 use std::collections::HashSet;
-use std::fs;
 use std::hash::Hash;
-use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use serde_json::Value;
 use team_model::chain;
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, Reason};
 use team_model::ids::Ts;
 use team_model::lease::{Anchor, PROBE, Probe, Reading, State};
-use team_platform::Platform;
+use team_platform::{FileState, Platform};
 
 use crate::ledger::{self, Appended, Locked};
 use crate::replay::{self, Replay, Report};
@@ -59,14 +56,6 @@ pub struct Unextended {
     pub ledger: Anchor,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileState {
-    device: u64,
-    inode: u64,
-    length: u64,
-    modified: Option<SystemTime>,
-}
-
 #[derive(Debug)]
 pub struct Writer {
     home: PathBuf,
@@ -102,6 +91,7 @@ impl Writer {
                 Error::refused(Reason::LedgerNotExtending {
                     anchor: held.anchor.clone(),
                     ledger: held.ledger.clone(),
+                    stealing: false,
                 })
             );
         }
@@ -124,7 +114,7 @@ impl Writer {
     }
 
     pub fn refresh(&mut self, platform: &dyn Platform) -> Result<Option<u64>, Error> {
-        if !self.stale && file_state(&self.ledger())? == self.state {
+        if !self.stale && platform.file_state(&self.ledger())? == self.state {
             return Ok(None);
         }
         self.replay_whole(platform)?;
@@ -203,7 +193,7 @@ impl Writer {
             return Err(Error::conflict(Reason::CallerGone));
         }
         let written = locked.write(platform, events, warnings, self.replay.prev.clone())?;
-        self.settle(file_state(&self.ledger()), &written.lines);
+        self.settle(platform.file_state(&self.ledger()), &written.lines);
         if let (Some(key), Some(first)) = (&batch.key, written.appended.first()) {
             self.replay
                 .keys
@@ -263,6 +253,7 @@ impl Writer {
                 let refusal = Error::refused(Reason::LedgerNotExtending {
                     anchor: held.anchor.clone(),
                     ledger: held.ledger.clone(),
+                    stealing: false,
                 });
                 if !was {
                     tracing::warn!("{refusal}");
@@ -273,7 +264,7 @@ impl Writer {
     }
 
     fn replay_whole(&mut self, platform: &dyn Platform) -> Result<(), Error> {
-        let state = file_state(&self.ledger())?;
+        let state = platform.file_state(&self.ledger())?;
         let ledger = platform.read(&self.ledger())?.unwrap_or_default();
         let mut replayed = replay::replay(&ledger)?;
         for (key, appended) in self.replay.keys.drain() {
@@ -341,35 +332,10 @@ fn extending(
     }))
 }
 
-fn file_state(path: &Path) -> Result<Option<FileState>, Error> {
-    match fs::metadata(path) {
-        Ok(metadata) => Ok(Some(FileState {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-            length: metadata.len(),
-            modified: metadata.modified().ok(),
-        })),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(unreadable(path, &error)),
-    }
-}
-
-fn unreadable(path: &Path, error: &io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
-        action: FileAction::Read,
-        path: path.to_path_buf(),
-        cause: error.to_string(),
-    })
-}
-
 pub fn fenced(platform: &dyn Platform) -> Result<Option<Fenced>, Error> {
     let path = platform.state_dir().join(FENCE);
-    let modified = match fs::metadata(&path) {
-        Ok(metadata) => metadata
-            .modified()
-            .map_err(|error| unreadable(&path, &error))?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(unreadable(&path, &error)),
+    let Some(mark) = platform.file_state(&path)? else {
+        return Ok(None);
     };
     let since = platform
         .read(&path)
@@ -382,12 +348,14 @@ pub fn fenced(platform: &dyn Platform) -> Result<Option<Fenced>, Error> {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         })
-        .unwrap_or_else(|| Ts::at(modified).to_string());
+        .unwrap_or_else(|| Ts::at(mark.modified).to_string());
     Ok(Some(Fenced { since }))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use team_model::lifecycle::TABLE;
     use team_platform::fake::FakePlatform;
     use tempfile::TempDir;
@@ -402,8 +370,8 @@ mod tests {
         let mut writer = Writer::open(&platform, root.path(), from).expect("the writer");
         let line = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":1,"v":2,"prev":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}"#;
         fs::write(writer.ledger(), format!("{line}\n")).expect("the written line");
-        let failed = unreadable(&writer.ledger(), &io::Error::other("no state"));
-        writer.settle(Err(failed), &[line.to_owned()]);
+        platform.fail_next_file_state();
+        writer.settle(platform.file_state(&writer.ledger()), &[line.to_owned()]);
         assert!(writer.stale);
         assert_eq!(writer.replay().report.total, 0);
         assert_eq!(writer.refresh(&platform).expect("the refresh"), Some(1));

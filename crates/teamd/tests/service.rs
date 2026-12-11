@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
+use team_api::paths::code_dir;
 use team_model::error::Class;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
@@ -191,7 +192,7 @@ fn a_team_home_that_is_not_text_is_refused() {
 
 #[test]
 fn the_code_checkout_is_the_one_teamd_was_built_from() {
-    let code = service::code_dir();
+    let code = code_dir();
     assert!(code.join("bin/team-timers").is_file(), "{code:?}");
     assert!(code.join("crates/teamd/Cargo.toml").is_file(), "{code:?}");
 }
@@ -293,6 +294,26 @@ fn ensure_rewrites_a_unit_that_differs_and_restarts_a_running_service() {
     );
     assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
     assert_ne!(machine.pid(), first);
+}
+
+#[test]
+fn ensure_restarts_a_service_whose_new_unit_was_installed_and_never_restarted() {
+    let machine = Machine::new();
+    machine.built_at(SystemTime::now() - hours(1));
+    let mut old = machine.spec();
+    old.environment[0].1 = "/srv/another-home".to_owned();
+    machine.platform.service_install(&old).expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    machine
+        .platform
+        .service_install(&machine.spec())
+        .expect("installed again");
+    let first = machine.pid();
+    let report = machine.report();
+    assert!(!report.teamd.unit_current, "{report:?}");
+    assert_eq!(machine.ensure(), Ensured::Rewritten { restarted: true });
+    assert_ne!(machine.pid(), first);
+    assert_eq!(machine.ensure(), Ensured::Current);
 }
 
 #[test]
@@ -657,7 +678,7 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
     assert_eq!(
         text().lines().nth(2),
         Some(
-            "teamd current: no, its unit is not this checkout's (teamd service ensure rewrites it)"
+            "teamd current: no, its unit is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
         )
     );
 }

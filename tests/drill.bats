@@ -156,13 +156,6 @@ reported() {
   sed -n 's/^report: //p' <<<"$output"
 }
 
-# Steal on laptop, as Daniel would: team-resume --steal, typing home-pc's name on its terminal.
-resume_by_stealing() {
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
-}
-
 # home-pc's team guard fence hook on a call to <tool> with <input> (JSON), as Claude Code sends it:
 # fence_hook <status> <tool> <input>
 fence_hook() {

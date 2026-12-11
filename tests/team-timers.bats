@@ -543,6 +543,7 @@ EOF
   make_machine laptop
   steal_lease laptop home-pc
   forget_launchctl
+  : >"$STUB_CALLS/claude.log"
   TEAM_HEARTBEAT_JOB=agent-team.heartbeat run_bin -0 team-timers run
   [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; agent-team.caffeinate stopped and removed; agent-team.heartbeat removed, and unloads itself when its run in progress ends; team lease take clears the fence"$ ]]
   assert_equal "$output" "$(tail -n 1 "$log")"
@@ -979,7 +980,7 @@ checkpoint: failed: timed out after 1 s"
   [[ -s $(day_report) ]]
   [[ ! -e $HOME/.local/state/agent-team/last-checkpoint ]]
 
-  # 75: another checkpoint still running, or GitHub unreachable.
+  # 75: another checkpoint still running, or the lease unconfirmed.
   git -C "${TEAM_HOME:?}" checkout -q dev
   rm "$(day_report)"
   add_loose 200
@@ -1986,9 +1987,12 @@ GitHub back at $(clock "$back") (unreachable from $(clock "$since")); no worker 
   local since
   since=$(jq -r .since "$HOME/.local/state/agent-team/offline")
 
-  # The back step's read of the session list, the run's first, never answers; later ones do.
+  # The run's first read of the session list is teamd's, which tells who renews the lease, and
+  # answers; the second, the back step's, never does; later ones do.
   stub_script claude <<SH
-if [[ ! -e '$BATS_TEST_TMPDIR/hung' ]]; then
+if [[ ! -e '$BATS_TEST_TMPDIR/renewed' ]]; then
+  touch '$BATS_TEST_TMPDIR/renewed'
+elif [[ ! -e '$BATS_TEST_TMPDIR/hung' ]]; then
   touch '$BATS_TEST_TMPDIR/hung'
   command -p sleep 3000 &
   echo "\$!" >'$BATS_TEST_TMPDIR/hung.pid'
@@ -1997,7 +2001,7 @@ fi
 echo '$COORDINATOR'
 SH
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  # The first read sleeps 3,000 s, past any test limit: a read not stopped holds the run, so the proof is
+  # That read sleeps 3,000 s, past any test limit: a read not stopped holds the run, so the proof is
   # the sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_FINISHED_CALL_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   [[ -s $BATS_TEST_TMPDIR/hung.pid ]]
@@ -2230,6 +2234,7 @@ EOF
   steal_lease laptop home-pc
   local tip
   tip=$(lease_tip)
+  : >"$STUB_CALLS/claude.log"
 
   run_bin -0 team-timers run
   [[ $output =~ ^[0-9T:Z-]+" lease: home-pc no longer holds the lease: laptop holds it (epoch 2); fenced home-pc: stopped coordinator (3169fcbd), T5-builder (81f08540), T12-reviewer (a3586a81); the heartbeat is disabled: teamd keeps serving and runs no heartbeat; team lease take clears the fence"$ ]]
@@ -2255,6 +2260,7 @@ EOF
   make_machine laptop
   run -0 "$REPO_ROOT/bin/team" lease release
   on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
+  : >"$STUB_CALLS/claude.log"
   run_bin -0 team-timers run
   assert_contains "$output" "lease: laptop holds the lease (epoch 2); nothing to do"
   [[ ! -e $HOME/.local/state/agent-team/fenced ]]
@@ -2315,6 +2321,147 @@ SH
   run_bin -75 team-timers run
   assert_contains "$output" " lease: not renewed: the lease moved under each of 10 attempts "
   assert_equal "$(cat "$failures")" "$(grep ' lease: not renewed: ' "$log")"
+}
+
+# A session list that cannot be read: claude agents --json exits 1. In place of its answer it runs
+# <script> first, read from stdin, may be empty.
+unreadable_session_list() {
+  {
+    cat
+    printf '%s\n' 'echo "claude: the session list is down" >&2' 'exit 1'
+  } | stub_script claude
+}
+
+# A checkpoint due: the last one was made 6 minutes ago.
+checkpoint_due() {
+  mkdir -p "$HOME/.local/state/agent-team"
+  touch -d '-6 minutes' "$HOME/.local/state/agent-team/last-checkpoint"
+}
+
+@test "a renewal refused for an unreadable session list leaves the holder's checkpoint and later steps running" {
+  local tip why="not renewed: claude agents --json failed: exit 1: claude: the session list is down"
+  age_lease 20
+  checkpoint_due
+  unreadable_session_list </dev/null
+  tip=$(lease_tip)
+  run_bin -1 team-timers run
+  assert_equal "$(lease_tip)" "$tip"
+  assert_contains "$(head -n 1 <<<"$output")" " lease: $why"
+  assert_contains "$(sed -n 2p <<<"$output")" " checkpoint: "
+  assert_contains "$output" " coordinator: failed: cannot read the live session list (claude agents --json): claude: the session list is down"
+  jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
+}
+
+@test "a renewal refused since teamd cannot start claude leaves the holder's checkpoint and later steps running" {
+  local tip bare=$BATS_TEST_TMPDIR/bare why="not renewed: could not start claude: No such file or directory (os error 2)"
+  age_lease 20
+  checkpoint_due
+  # The test's service runs with a PATH that holds git and no claude.
+  teamd_test_stop
+  mkdir "$bare"
+  ln -s "$(command -v git)" "$bare/git"
+  printf '#!%s\nif [[ $1 == serve ]]; then PATH=%q; fi\nexec %q "$@"\n' "$(command -v bash)" "$bare" "$TEAMD_FOR_TESTS" >"$bare/teamd"
+  chmod +x "$bare/teamd"
+  tip=$(lease_tip)
+  TEAMD_FOR_TESTS=$bare/teamd run_bin -1 team-timers run
+  assert_equal "$(lease_tip)" "$tip"
+  assert_contains "$(head -n 1 <<<"$output")" " lease: $why"
+  assert_contains "$(sed -n 2p <<<"$output")" " checkpoint: "
+  jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
+}
+
+# run_listing <answer>: the heartbeat on the holder, its renewal and its checkpoint due, while claude
+# agents --json answers <answer>. One answer a test: teamd gives a list it read in the last 10
+# seconds again, a failed reading too.
+run_listing() {
+  age_lease 20
+  checkpoint_due
+  stub_script claude <<<"echo '$1'"
+  run_bin -1 team-timers run
+}
+
+@test "a renewal refused for a session list that is not JSON leaves the holder's later steps running" {
+  run_listing 'the list is down'
+  assert_contains "$(head -n 1 <<<"$output")" " lease: not renewed: the session list from claude agents --json is not JSON: "
+  assert_contains "$(sed -n 2p <<<"$output")" " checkpoint: "
+}
+
+@test "a renewal refused for a session list that is not a JSON array leaves the holder's later steps running" {
+  run_listing '{}'
+  assert_contains "$(head -n 1 <<<"$output")" " lease: not renewed: the session list from claude agents --json is not a JSON array"
+  assert_contains "$(sed -n 2p <<<"$output")" " checkpoint: "
+}
+
+@test "a renewal refused for an unreadable session list ends the run when origin cannot say who holds the lease" {
+  age_lease 20
+  checkpoint_due
+  # The origin goes while the list is read, so the check that follows the refusal has no answer.
+  unreadable_session_list <<SH
+git -C '${TEAM_HOME:?}' remote set-url origin https://127.0.0.1:9/agent-team.git
+SH
+  run_bin -75 team-timers run
+  assert_contains "$output" " lease: not renewed: claude agents --json failed: exit 1: claude: the session list is down"
+  assert_equal "$(wc -l <<<"$output")" 1
+}
+
+@test "GitHub back while the session list cannot be read: the holder clears the hold, tells #coordinator and checkpoints, its lease step failed" {
+  local tip since back why="not renewed: claude agents --json failed: exit 1: claude: the session list is down"
+  stub_sleep </dev/null
+  discord_answers
+  stub_reply claude "$COORDINATOR"
+  cut_origin
+  run_bin -75 team-timers run
+  since=$(jq -r .since "$HOME/.local/state/agent-team/offline")
+
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  checkpoint_due
+  unreadable_session_list </dev/null
+  tip=$(lease_tip)
+  run_bin -1 team-timers run
+  assert_equal "$(lease_tip)" "$tip"
+  [[ ! -e $HOME/.local/state/agent-team/offline ]]
+  jq -e '.notices.offline == null' "$notices"
+  back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
+  assert_contains "$(sed -n 1p <<<"$output")" " back: GitHub answers; $why"
+  assert_equal "$(sed -n 2p <<<"$output" | cut -d' ' -f2-)" "back: the lease is not renewed; GitHub back at $back (unreachable from $since); #coordinator is told"
+  assert_equal "$(posts | sed -n 2p)" "$(jq -n --arg t "GitHub back at $(clock "$back") (unreachable from $(clock "$since")); resuming the held tasks (the live session list could not be read)" '$t')"
+  assert_contains "$(sed -n 3p <<<"$output")" " checkpoint: "
+  jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
+}
+
+@test "GitHub back while the session list cannot be read: the hold stays when another machine took the lease, or origin cannot say who holds it" {
+  local offline=$HOME/.local/state/agent-team/offline
+  local refused=" back: GitHub answers, but the renew did not: claude agents --json failed: exit 1: claude: the session list is down; the team is still holding"
+  stub_sleep </dev/null
+  discord_answers
+  stub_reply claude "$COORDINATOR"
+  cut_origin
+  run_bin -75 team-timers run
+  checkpoint_due
+  : >"$STUB_CALLS/curl.log"
+
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  unreadable_session_list <<SH
+git -C '${TEAM_HOME:?}' remote set-url origin https://127.0.0.1:9/agent-team.git
+SH
+  run_bin -75 team-timers run
+  assert_contains "$output" "$refused"
+  assert_equal "$(wc -l <<<"$output")" 1
+  [[ -e $offline ]]
+
+  # Daniel steals from a machine whose session list answers.
+  make_machine laptop
+  stub_script claude <<<"echo '$COORDINATOR'"
+  steal_lease laptop home-pc
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  unreadable_session_list </dev/null
+  run_bin -75 team-timers run
+  assert_contains "$output" "$refused"
+  assert_equal "$(wc -l <<<"$output")" 1
+  [[ -e $offline ]]
+  # The check that found the theft fenced this machine, as every lease command's read does.
+  [[ -e $HOME/.local/state/agent-team/fenced ]]
+  assert_equal "$(posts)" ""
 }
 
 @test "the failures log keeps 30 days: a line 31 days old is gone after the next run, one 29 days old stays" {
@@ -2644,6 +2791,7 @@ EOF
   local file=$HOME/.config/agent-team/capacity.json
   mkdir -p "${file%/*}"
   echo '{"minor_share": "a third"}' >"$file"
+  : >"$STUB_CALLS/claude.log"
   run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level"

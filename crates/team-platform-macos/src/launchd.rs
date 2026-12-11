@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use team_model::chain::sha256_hex;
 use team_model::error::{Error, Reason};
 use team_platform::service::check_name;
 use team_platform::{FileIdentity, Platform, ProcessSpec, ServiceSpec, Stdio};
@@ -15,6 +16,8 @@ const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <plist version=\"1.0\">\n<dict>\n";
 
 const NOT_FOUND: u8 = 113;
+
+const DEFINITION: &str = "AGENT_TEAM_DEFINITION";
 
 #[must_use]
 pub fn agents_directory(home: &Path) -> PathBuf {
@@ -102,6 +105,7 @@ pub fn plist(spec: &ServiceSpec, state_dir: &Path) -> Result<String, Error> {
         key(&mut out, "\t\t", name)?;
         string(&mut out, "\t\t", value)?;
     }
+    let environment_end = out.len();
     out.push_str("\t</dict>\n");
     if let Some(directory) = &spec.working_directory {
         key(&mut out, "\t", "WorkingDirectory")?;
@@ -120,6 +124,11 @@ pub fn plist(spec: &ServiceSpec, state_dir: &Path) -> Result<String, Error> {
     }
     key(&mut out, "\t", "ThrottleInterval")?;
     out.push_str("\t<integer>2</integer>\n</dict>\n</plist>\n");
+    let digest = sha256_hex(out.as_bytes());
+    let mut marker = String::new();
+    key(&mut marker, "\t\t", DEFINITION)?;
+    string(&mut marker, "\t\t", &digest)?;
+    out.insert_str(environment_end, &marker);
     Ok(out)
 }
 
@@ -141,6 +150,19 @@ pub fn logs(state_dir: &Path, name: &str) -> [PathBuf; 2] {
 
 #[must_use]
 pub fn environment(plist: &str) -> Vec<(String, String)> {
+    let mut variables = variables(plist);
+    variables.retain(|(name, _)| name != DEFINITION);
+    variables
+}
+
+#[must_use]
+pub fn definition(plist: &str) -> Option<String> {
+    variables(plist)
+        .into_iter()
+        .find_map(|(name, value)| (name == DEFINITION).then_some(value))
+}
+
+fn variables(plist: &str) -> Vec<(String, String)> {
     let Some((_, after)) = plist.split_once("<key>EnvironmentVariables</key>") else {
         return Vec::new();
     };
@@ -161,9 +183,12 @@ pub fn environment(plist: &str) -> Vec<(String, String)> {
     variables
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Job {
-    Loaded { pid: Option<u32> },
+    Loaded {
+        pid: Option<u32>,
+        definition: Option<String>,
+    },
     NotLoaded,
 }
 
@@ -174,7 +199,17 @@ pub fn parse_print(text: &str) -> Job {
             .and_then(|pid| pid.trim().parse().ok())
             .filter(|pid| *pid != 0)
     });
-    Job::Loaded { pid }
+    let definition = text
+        .lines()
+        .skip_while(|line| *line != "\tenvironment = {")
+        .take_while(|line| *line != "\t}")
+        .find_map(|line| {
+            line.strip_prefix("\t\t")?
+                .strip_prefix(DEFINITION)?
+                .strip_prefix(" => ")
+        })
+        .map(str::to_owned);
+    Job::Loaded { pid, definition }
 }
 
 #[must_use]
@@ -345,6 +380,8 @@ mod tests {
 \t\t<key>WORDS</key>
 \t\t<string>&lt;a&gt; &amp; &quot;b&quot; &apos;c&apos;\td
 e</string>
+\t\t<key>AGENT_TEAM_DEFINITION</key>
+\t\t<string>0dbb1bf96ff0187aa362492e1a3752e0312cdc212b16a64d6e4bd37643c12b9d</string>
 \t</dict>
 \t<key>WorkingDirectory</key>
 \t<string>/Users/me</string>
@@ -391,8 +428,19 @@ e</string>
         };
         let text = plist(&spec, &state()).expect("the plist");
         assert!(!text.contains("WorkingDirectory"), "{text}");
-        assert!(text.contains("\t<dict>\n\t</dict>\n"), "{text}");
         assert_eq!(environment(&text), Vec::new());
+    }
+
+    #[test]
+    fn two_definitions_are_marked_apart() {
+        let mark = |spec: &ServiceSpec| definition(&plist(spec, &state()).expect("the plist"));
+        let other = ServiceSpec {
+            args: vec!["serve".to_owned()],
+            ..spec()
+        };
+        assert!(mark(&spec()).is_some());
+        assert_ne!(mark(&spec()), mark(&other));
+        assert_eq!(definition("<plist></plist>"), None);
     }
 
     #[test]
@@ -474,8 +522,13 @@ e</string>
 \t\tserve
 \t}
 
+\tinherited environment = {
+\t\tAGENT_TEAM_DEFINITION => inherited
+\t}
+
 \tenvironment = {
 \t\tpid => 7
+\t\tAGENT_TEAM_DEFINITION => 0dbb1bf9
 \t}
 
 \tpid = 4242
@@ -496,16 +549,25 @@ e</string>
 ";
 
     #[test]
-    fn print_names_the_pid_of_a_running_job() {
+    fn print_names_the_pid_and_the_definition_of_a_running_job() {
         assert_eq!(
             parse_print(PRINTED_RUNNING),
-            Job::Loaded { pid: Some(4242) }
+            Job::Loaded {
+                pid: Some(4242),
+                definition: Some("0dbb1bf9".to_owned()),
+            }
         );
     }
 
     #[test]
     fn print_of_a_loaded_job_with_no_process_names_no_pid() {
-        assert_eq!(parse_print(PRINTED_WAITING), Job::Loaded { pid: None });
+        assert_eq!(
+            parse_print(PRINTED_WAITING),
+            Job::Loaded {
+                pid: None,
+                definition: None,
+            }
+        );
     }
 
     #[test]

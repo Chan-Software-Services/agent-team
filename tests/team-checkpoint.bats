@@ -1420,9 +1420,26 @@ chore: ledger T1 plan-approved"
   run -0 "$REPO_ROOT/bin/team" lease take
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 --separate-stderr team-checkpoint --force
-  assert_contains "$stderr" "team-checkpoint: GitHub unreachable; no checkpoint while offline"
+  grep -q '^team-checkpoint: GitHub is unreachable (.*; no checkpoint while the lease is unconfirmed$' <<<"$stderr"
 
   [[ ! -e $TEAM_HOME/tasks/T1/scratch ]]
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
+  assert_equal "$(team_tip)" "$tip"
+  [[ ! -e $state/last-checkpoint ]]
+}
+
+@test "with no teamd serving it exits 75 in the lease command's own words, changing nothing" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "new" >"$HOME/slots/home/1/new.txt"
+  local tip head
+  tip=$(team_tip) head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+
+  run_bin -75 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" "team-checkpoint: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; no checkpoint while the lease is unconfirmed"
   run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   assert_equal "$(team_tip)" "$tip"
@@ -1443,6 +1460,23 @@ chore: ledger T1 plan-approved"
   run_bin -0 team-checkpoint
   assert_contains "$output" "T1 home: pushed wip/home/T1"
   (($(date +%s) - $(date -r "$state/last-checkpoint" +%s) < 60))
+}
+
+@test "without --force, a last checkpoint stamped ahead of this machine's clock is due at once, and one under a minute ahead is not due" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "new" >"$HOME/slots/home/1/new.txt"
+  mkdir -p "$state"
+  # Under a minute ahead is two clocks that agree.
+  touch -d '+50 seconds' "$state/last-checkpoint"
+  run_bin -0 team-checkpoint
+  assert_equal "$output" "not due: the last checkpoint was 0 minutes ago (--force makes one now)"
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T1
+
+  # As a clock since put back 8 hours leaves it.
+  touch -d '+480 minutes' "$state/last-checkpoint"
+  run_bin -0 team-checkpoint
+  assert_contains "$output" "T1 home: pushed wip/home/T1"
+  (($(date -r "$state/last-checkpoint" +%s) <= $(date +%s)))
 }
 
 @test "it needs a machine name, and refuses a malformed command line" {

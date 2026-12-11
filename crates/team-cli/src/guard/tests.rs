@@ -10,7 +10,7 @@ use team_platform::Environment;
 use team_platform_linux::LinuxPlatform;
 use tempfile::TempDir;
 
-use super::{Host, Settings, fence, named, refuse_arguments};
+use super::{Host, Settings, fence, held, named, refuse_arguments};
 
 const GH: &str = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr list"}}"#;
 
@@ -85,6 +85,31 @@ fn refused_arguments_print_the_usage_and_refuse_at_arguments() {
         report(home.path()),
         "{\"guard\": \"team guard fence\", \"verdict\": \"undecided\", \"checks\": [\"arguments\"], \"at\": \"arguments\"}\n"
     );
+}
+
+#[test]
+fn a_held_panic_is_named_by_the_first_line_of_its_message_or_as_having_none() {
+    type Bug = fn() -> u8;
+    let calls: [(Bug, &str); 4] = [
+        (|| panic!("a plain bug"), "a plain bug"),
+        (
+            || panic!("{} bug\nand more", "a formatted"),
+            "a formatted bug",
+        ),
+        (|| panic!(""), "no message"),
+        (|| std::panic::panic_any(7), "no message"),
+    ];
+    for (call, why) in calls {
+        let mut stderr = Vec::new();
+        assert_eq!(held(&Settings::default(), &mut stderr, |_| call()), 2);
+        let said = String::from_utf8(stderr).expect("text");
+        assert!(
+            said.starts_with(&format!(
+                "Blocked: team guard fence stopped on a bug ({why}); "
+            )),
+            "{said}"
+        );
+    }
 }
 
 #[test]

@@ -52,6 +52,7 @@ Two repositories hold the team, each checked out on every machine:
   `git log origin/lease` is its history.
 - The lease also holds an anchor, the ledger's line count and chain head at a commit origin has, which `team-checkpoint` writes (`team lease anchor`) once it pushed the records and `team-handoff`'s release writes as well.
   A take refuses a team home whose ledger does not extend the anchor, so a machine that takes the team carries every line the last holder pushed; accepting such a ledger anyway is `team lease take --accept-ledger` on Daniel's terminal, which takes only on the ledger's line count typed there and logs `ledger-accepted`.
+  With another machine still the holder, it is `team lease take --steal --accept-ledger` there, which asks for the holder's name, then the line count, and takes on both.
 - A machine takes the lease only on a code checkout at or after the one that released it, with `team` and `teamd` built from that checkout: an older checkout refuses a registry key or a ledger line of a newer schema version whole, and a binary is bound to the checkout that built it.
   `team-resume` fast-forwards the code checkout to origin's before it takes the lease and refuses a diverged one, `--wait` checks that before the release, and its doctor step refuses a `teamd` older than its sources.
   Nothing checks the take itself, a bare `team lease take`, which compares the ledger with the anchor and nothing of the taker's code, or that the running `teamd` was built from the checkout `team-resume` has just pulled, since it ensured the service before the pull: so before the take, bring the checkout level with the releasing machine's and build `team` and `teamd` from it; step 7's third phase has the lease carry the releaser's commit and schema version, so the take can check it.
@@ -59,13 +60,18 @@ Two repositories hold the team, each checked out on every machine:
   Stale (not renewed for 60 minutes, or renewed more than 60 seconds ahead of this machine's clock) changes that message and makes the refusal final (exit 1) where a fresh one is to retry (exit 75): taking it still needs `take --steal` and the holder's name typed on a terminal, which the coordinator's deny rules and the workers' `command-guard` keep every team session from doing.
   `team-resume --wait` stops on a lease not renewed for 60 minutes, naming that steal; on one renewed ahead it says by how many minutes, asks that both clocks be checked, names no steal and goes on waiting.
 - `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team lease check` confirms against origin that this machine holds it; offline, they refuse too.
+- `teamd` refuses `team lease take`, `renew`, `release` and `anchor`, with `--steal`, `--accept-ledger` or both too, from a caller it finds under a launch the ledger holds, as a worker's process is: it looks the calling process up in `claude agents --json`.
+  A caller that the list or the ledger does not name passes as Daniel's, the load check's sessions included, whose launches the ledger never holds.
+  While the list cannot be read, it refuses every one of the four, whoever calls: with exit 75, or with exit 1 a caller that its reading of the last 10 seconds already places under a launch.
+  The heartbeat's renewal, the one that ends a GitHub outage too, then fails its `lease` step and tries again in 5 minutes, and while `team lease check` still finds this machine the holder, the run goes on to the checkpoint, the later steps and the alerts.
+  `team lease status` and `team lease check` look nobody up and answer any session.
 - Team sessions run with `isolatePeerMachines`, so a message to a session on another machine asks first.
 
 ## The heartbeat
 
-`team-timers enable` has one job every 5 minutes run `team-timers run` on the holder (`teamd`'s service `agent-team-teamd`, a systemd user unit on Linux and a LaunchAgent on macOS, plus `caffeinate -i` on a Mac): probe GitHub, renew the lease once the last renewal is 15 minutes old or is stamped more than 60 seconds ahead of the clock, checkpoint on each run (once the last checkpoint is 5 minutes old, less a minute for the timer's slack) right after the renewal, so no slower step widens the window of records not yet on origin, then bring the team home's `waiting.md` up to date (`team-inbox`), take a reading of the machine's load with the team's use per task and place its sessions in their slices (`team-capacity sample` and `place`), and hold the team to its resource level (`team-level tick`, `sops/resources.md`).
+`team-timers enable` has one job every 5 minutes run `team-timers run` on the holder (`teamd`'s service `agent-team-teamd`, a systemd user unit on Linux and a LaunchAgent on macOS, plus `caffeinate -i` on a Mac): probe GitHub, renew the lease once the last renewal is 15 minutes old or is stamped more than 60 seconds ahead of the clock, checkpoint on each run (once the last checkpoint is 5 minutes old, less a minute for the timer's slack, or is stamped more than 60 seconds ahead of the clock) right after the renewal, so no slower step widens the window of records not yet on origin, then bring the team home's `waiting.md` up to date (`team-inbox`), take a reading of the machine's load with the team's use per task and place its sessions in their slices (`team-capacity sample` and `place`), and hold the team to its resource level (`team-level tick`, `sops/resources.md`).
 Between the checkpoint and the inbox it reads the ledger once for lines no reader can parse, looks in the live session list for a session named `coordinator`, runs `team-sweep --json` and remembers since when it has seen each finding, and writes its health record, `health.json` in `~/.local/state/agent-team/`, which `team-timers health` reads and the health line of the list `team-inbox --post` posts, the doctor's `health` line and the sweep's `checkpoint-stale` and `health` findings show.
-When checkpoints fail two runs in a row or stop for 15 minutes, no coordinator session is live two runs in a row, a live coordinator has left a sweep finding standing for an hour with nothing logged since, the ledger holds a line no reader can parse, or another step fails 12 runs in a row, it posts once in `#coordinator`, and edits that post to say it is resolved once the cause ends.
+When checkpoints fail two runs in a row, stop for 15 minutes or the last good one is stamped more than 60 seconds ahead of the clock, no coordinator session is live two runs in a row, a live coordinator has left a sweep finding standing for an hour with nothing logged since, the ledger holds a line no reader can parse, or another step fails 12 runs in a row, it posts once in `#coordinator`, and edits that post to say it is resolved once the cause ends.
 A post made in an earlier holding of the lease gets no such edit: the first run after the lease comes back closes it, and posts afresh if the cause still stands.
 It never starts or restarts a coordinator itself: its posts name `claude-coordinator`, the command that starts one.
 After those it packs the team home (`git gc`) once it has 200 loose objects, so the records' git stays packed on whichever machine holds the lease; `team-doctor`'s `team home pack` line warns at 400.
@@ -103,7 +109,7 @@ It writes `fenced`, stops its own coordinator, assistant and `T<n>-<role>` sessi
 On macOS the caffeinate job goes with the flag, and `teamd`'s LaunchAgent keeps serving, as its user unit does on Linux.
 `teamd`'s lease watch reads origin's lease as `teamd` starts and then once a minute, fencing on a lost reading, and keeps what it read in `probe.json` beside the `fenced` flag; every lease command's read of origin, `team lease status`'s included, refreshes it too.
 A probe stamped more than 60 seconds ahead of this machine's clock, as one written before the clock was put back is, is never fresh to `teamd` or the hook, and a held lease renewed that far ahead is stale to `teamd`: the watch's next read of origin rewrites the probe and, on a machine that is not fenced, renews this machine's own lease, while another machine's is taken only by a steal, as any stale lease is.
-The scripts hold to the same rule: their own check (`lease_origin_tip` in `bin/lib/team.sh`) asks origin again rather than trust such a probe, and the heartbeat renews at once a lease of its own renewed that far ahead.
+The scripts hold to the same rule: their own check (`lease_origin_tip` in `bin/lib/team.sh`) asks origin again rather than trust such a probe, the heartbeat renews at once a lease of its own renewed that far ahead and checkpoints at once after a last checkpoint stamped that far ahead, and its health view (`bin/lib/health.jq`) reads no last run, lease write, lease take, last good checkpoint or ledger event that far ahead as recent.
 The `team guard fence` hook reads that probe and asks the network nothing, so it blocks the coordinator's Discord replies, and its `git push`, `team-merge`, `team-catch-up`, `team-open` and `team-close`, from the moment a fenced machine wakes, before any heartbeat runs, and blocks workers' pushes.
 It blocks the assistant's Discord replies the same way, and its `git push`, `team-assistant` and `team-current` (`team guard fence --assistant`), and `team-assistant` refuses its writing forms there by itself too.
 It blocks `team post`, `team ask`, `team answer`, `team-inbox` (its write of `waiting.md`, its `--post`, its `--item` and its `--lines`), `team-thread wait` and `team-thread archive` for every role the same way, and `team post`, `team ask` and `team answer` (`teamd`'s own lease check, `team_core::fence::lease_refusal`), `team-inbox` but its `--item` and `--lines`, which only read, and `team-thread`'s `--interview`, `wait` and `archive` refuse there by themselves too, the scripts through `lease_refusal` in `bin/lib/team.sh`, as do `team-close`'s and `team-assistant`'s archiving of a thread.
@@ -125,6 +131,27 @@ Its `salvage records` line does the same for the team home itself, as "A crash" 
 - The coordinator learns of it through its offline watch, `team-timers watch --once` in the background (or a worker's `paused` `offline` report), sends `T<n> HOLD` to each live worker, and each commits locally, writes `handoff.md` and reports `paused` `held`.
 - The first probe that answers renews the lease, clears the flag and posts "GitHub back"; the coordinator sends `T<n> RESUME`.
   If another machine took the lease meanwhile, the renew fences this one instead.
+
+## The weeks on the MacBook
+
+From 2026-12-18 Daniel is away from the home PC, and the MacBook, `laptop` in the lease and the ledger, holds the team for weeks.
+
+The team stops while the Mac sleeps:
+
+- A closed lid or a flat battery sleeps it, and so does sitting idle while the heartbeat is off, since the heartbeat's `caffeinate -i` stops idle sleep and nothing else.
+  So it stays on power with its lid open while it holds the team, and the doctor's `power` line there warns while it runs on battery.
+- Nothing runs until it wakes: no session works, and there is no heartbeat, checkpoint, lease renewal or post.
+- From elsewhere it shows as silence: the coordinator answers nothing on Discord, and the lease is not renewed, so after 60 minutes it reads as stale ("The lease").
+- Nothing says on wake that it slept.
+  What is left is a gap in the lease's history (`git log origin/lease`), which gets a renewal about every 15 minutes while the Mac is awake, online and running its heartbeat.
+- Just after a wake the `team guard fence` hook may refuse every call the lease decides, until `teamd`'s lease watch has read origin's lease again ("Fencing").
+
+These steps need Daniel's hands; the first three are on the MacBook before the drills (`sops/drills.md`, "The second machine"), and a coordinator can do none of them from the home PC:
+
+1. Daniel brings the MacBook up to date as `sops/machine-setup.md`, "A host that held the team before", says, on a `dev` that has the changes made for these weeks.
+2. With the team still on the home PC, Daniel runs `target/release/teamd service ensure` twice in the MacBook's code checkout: the first may restart `teamd`, and the second must say it is running and current.
+3. Daniel stops `teamd` there (`target/release/teamd service stop`), then runs `team-resume`: it must start `teamd` again and not say "GitHub unreachable".
+4. On the day of the move, if Daniel wants a red `rust-macos` to block a merge, they add it to `dev`'s required checks, a GitHub setting that needs no Mac.
 
 ## Moving the team: handoff, then resume
 
@@ -166,6 +193,7 @@ Taking the PC down for a while (an update, a restart, a night off) is a handoff 
 ## A crash
 
 - The surviving machine: Daniel runs `team-resume --steal` in their own terminal and types the dead holder's name.
+  If it stops because this machine's ledger does not extend the lease's anchor, they run the command its refusal names, `team lease take --steal --accept-ledger`, type the dead holder's name and then the ledger's line count, and run `team-resume` again.
 - A task crashed when its latest `stowed`, `stow-failed`, `launch` or `worktree-moved` is a launch on another machine (or one naming none, as an old launch); one last launched on this machine did not, since this machine only restarted, so its live worktree gets no crash's snapshot.
   On a crashed task, `team-open --resume` resumes it from the later of origin's branch and the head `wip/<project>/T<n>` holds, and applies the snapshot as uncommitted changes only when its parent is that head.
 - The resume brief tells each worker the checkpoint it starts from and what may be missing, as "Checkpoints" says, with any no-mistakes run in flight, so it checks before building on it.

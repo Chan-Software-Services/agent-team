@@ -495,8 +495,9 @@ teamd_test_stop() {
 # hex), under the shell that calls it, which the test's teamd serve lists for the while as that
 # launch's Claude process (tests/helpers/teamd-bin/claude), its session id
 # <session>-0000-4000-8000-000000000000, as CLAUDE_CODE_SESSION_ID says too: so teamd takes a report
-# the command's team mcp sends over its socket as that launch's. Run it under run, whose subshell is
-# a new process each time, so no listing teamd cached names it for another launch:
+# the command's team mcp sends over its socket, or its team lease command, as that launch's. Run it
+# under run, whose subshell is a new process each time, so no listing teamd cached names it for
+# another launch:
 # run [-N] as_launch <session> <command>...
 as_launch() {
   local list=$BATS_TEST_TMPDIR/teamd-sessions.json session=$1 status=0
@@ -1123,10 +1124,53 @@ stub_calls() {
   cat "$STUB_CALLS/$1.log" 2>/dev/null || true
 }
 
+# fake_has_main <name>: whether service <name>, with or without .service, is one the fake service
+# managers give a main process, teamd's or the door's. Both service manager stubs run this,
+# fake_main_start and fake_main_stop, copied into them.
+fake_has_main() {
+  [[ ${1%.service} == agent-team-teamd || ${1%.service} == agent-team-door-discord ]]
+}
+
+# fake_main_start <state> <name> <program>: give service <name>, one fake_has_main accepts, a main
+# process that runs <program> (none when <program> is empty), and keep its pid in
+# <state>/<name>.MainPID: teamd service ensure reads whether a service runs its unit's binary by
+# the identity of the file that process runs. The process is the program's own serve on a home of
+# its own under <state> (a program that is no binary, a test's stub, leaves a main process that is
+# gone), ending by itself after two minutes without a request, and a test that never stops it has it
+# ended with its file (leftovers.bash).
+fake_main_start() {
+  local serving=() session=() setsid
+  [[ -n $3 ]] || return 0
+  [[ ${2%.service} != agent-team-teamd ]] || serving=(--no-heartbeat --no-lease-watch)
+  # macOS has no setsid.
+  if setsid=$(command -v setsid); then session=("$setsid"); fi
+  mkdir -p "$1/teamd-home"
+  TEAM_HOME=$1/teamd-home ${session[@]+"${session[@]}"} "$3" serve --idle-exit 120 ${serving[@]+"${serving[@]}"} \
+    </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+  echo "$!" >"$1/$2.MainPID"
+}
+
+# fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
+# and return once it is gone, as systemd's stop does: a new teamd is refused the home while the old
+# one holds it. One still there 10 seconds after TERM ends the stub as failed.
+fake_main_stop() {
+  local pid tick
+  pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
+  rm -f "$1/$2.MainPID"
+  [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
+  # command -p keeps a test's sleep stub out of the wait.
+  for ((tick = 0; tick < 200; tick++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    command -p sleep 0.05
+  done
+  echo "fake_main_stop: $2's main process $pid still runs 10 seconds after TERM" >&2
+  exit 1
+}
+
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
 # machine's units kept under its own HOME: systemctl --user daemon-reload, enable, disable (with
 # --now), start, stop, restart, is-enabled and is-active on unit files under ~/.config/systemd/user
-# (start and restart keeping the time as ActiveEnterTimestamp), show -P
+# (start and restart keeping the time as ExecMainStartTimestamp), show -P
 # <property> [<unit>], which answers the manager's Version as 262 and a unit's property from
 # ~/.fake-systemd/<unit>.<property> (empty without one), a test's to write, and show -p
 # <property>,... <unit>..., one block of <property>=<value> lines per unit as systemd prints
@@ -1137,13 +1181,14 @@ stub_calls() {
 # <property>=<value>... on a unit file there, which keeps each value for show (CPUQuota=<n>% as
 # CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a
 # user manager that does not answer once ~/.fake-systemd/down exists; launchctl
-# bootstrap gui/<uid> <plist>, bootout gui/<uid>/<label>, kickstart [-k] gui/<uid>/<label>, print
-# gui/<uid> and print gui/<uid>/<label>, a loaded job's running with pid 4242, refusing as launchctl
-# does a bootstrap of a loaded job or a bootout, kickstart or print of one not loaded, and keeping in
-# ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout of agent-team.heartbeat, whether
-# the run's lock was held then and the heartbeat's plist there.
+# bootstrap gui/<uid> <plist>, bootout gui/<uid>/<label>, print gui/<uid> and print
+# gui/<uid>/<label>, refusing as launchctl does a bootstrap of a loaded job or a bootout or print
+# of one not loaded, and keeping in ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout
+# of agent-team.heartbeat, whether the run's lock was held then and the heartbeat's plist there.
+# A started teamd or door-discord has a main process (fake_main_start), whose pid is the unit's
+# MainPID and the job's print's; any other loaded job's print gives 4242.
 fake_service_managers() {
-  stub_script systemctl <<'EOF'
+  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script systemctl
 units=$HOME/.config/systemd/user state=$HOME/.fake-systemd
 mkdir -p "$state"
 [[ ${1:-} == --user ]] || { echo "systemctl stub: only --user calls are planned: $*" >&2; exit 1; }
@@ -1195,32 +1240,9 @@ if [[ ${2:-} == set-property && ${3:-} == --runtime ]]; then
   done
   exit 0
 fi
-# A started teamd or door-discord unit has a main process that runs the unit's program, as
-# systemd's MainPID says, since teamd service ensure reads whether it runs the unit's binary by the
-# identity of that file. The process is the program's own serve on a home of its own under the
-# fake's state (a program that is no binary, a test's stub, leaves a main process that is gone),
-# ending by itself after two minutes without a request, and a test that never stops it has it
-# ended with its file (leftovers.bash).
-main_stop() {
-  local pid
-  pid=$(cat "$state/$1.MainPID" 2>/dev/null) || return 0
-  rm -f "$state/$1.MainPID"
-  if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
-}
 main_start() {
-  local program pid serving=()
-  case $1 in
-    agent-team-teamd.service) serving=(--no-heartbeat --no-lease-watch) ;;
-    agent-team-door-discord.service) ;;
-    *) return 0 ;;
-  esac
-  program=$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")
-  [[ -n $program ]] || return 0
-  mkdir -p "$state/teamd-home"
-  TEAM_HOME=$state/teamd-home setsid "$program" serve --idle-exit 120 "${serving[@]}" \
-    </dev/null >"$state/${1%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
-  pid=$!
-  echo "$pid" >"$state/$1.MainPID"
+  fake_has_main "$1" || return 0
+  fake_main_start "$state" "$1" "$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")"
 }
 verb=${2:-} now=0 quiet=0 names=()
 for arg in "${@:3}"; do
@@ -1238,14 +1260,14 @@ for name in "${names[@]}"; do
 done
 case $verb in
   daemon-reload) ;;
-  enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; main_stop "$name"; main_start "$name"; fi; done ;;
-  disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; main_stop "$name"; fi; done ;;
+  enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; fake_main_stop "$state" "$name"; main_start "$name"; fi; done ;;
+  disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; fake_main_stop "$state" "$name"; fi; done ;;
   start | restart) for name in "${names[@]}"; do
-    touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ActiveEnterTimestamp"
-    main_stop "$name"
+    touch "$state/$name.active"; echo "@$(date +%s)" >"$state/$name.ExecMainStartTimestamp"
+    fake_main_stop "$state" "$name"
     main_start "$name"
   done ;;
-  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ActiveEnterTimestamp"; main_stop "$name"; done ;;
+  stop) for name in "${names[@]}"; do rm -f "$state/$name.active" "$state/$name.ExecMainStartTimestamp"; fake_main_stop "$state" "$name"; done ;;
   is-enabled)
     if [[ -e $state/${names[0]}.enabled ]]; then ((quiet)) || echo enabled; exit 0; fi
     ((quiet)) || echo disabled
@@ -1257,9 +1279,14 @@ case $verb in
   *) echo "systemctl stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
-  stub_script launchctl <<'EOF'
+  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script launchctl
 state=$HOME/.fake-launchd domain=gui/$(id -u)
 mkdir -p "$state"
+# The program is the first of the loaded plist's ProgramArguments.
+main_start() {
+  fake_has_main "$1" || return 0
+  fake_main_start "$state" "$1" "$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")"
+}
 # Each bootstrap and bootout of the heartbeat, as whether the run's lock was held and its plist
 # was there: "<verb> lock <held|free> plist <present|absent>".
 if [[ ${1:-} == bootstrap || ${1:-} == bootout ]] && [[ ${2:-}${3:-} == *agent-team.heartbeat* ]]; then
@@ -1273,17 +1300,28 @@ case ${1:-} in
     [[ $2 == "$domain" && -f $3 ]] || { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }
     label=$(sed -n '/<key>Label<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$3")
     [[ ! -e $state/$label ]] || { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }
-    cp "$3" "$state/$label" ;;
+    cp "$3" "$state/$label"
+    main_start "$label" ;;
   print) [[ ${2:-} != "$domain" ]] || { echo "$domain = {"; echo "}"; exit 0; } ;;&
-  bootout | print | kickstart)
+  bootout | print)
     target=${*: -1} label=${target#"$domain"/}
     if [[ $target != "$domain/$label" || ! -e $state/$label ]]; then
       echo "Could not find service \"$label\" in domain for user gui: $(id -u)" >&2
       exit 113
     fi
+    pid=4242
+    if fake_has_main "$label"; then
+      pid=$(cat "$state/$label.MainPID" 2>/dev/null) && kill -0 "$pid" 2>/dev/null || pid=''
+    fi
     case $1 in
-      bootout) rm "$state/$label" ;;
-      print) echo "$target = {"; echo "	state = running"; echo "	pid = 4242"; echo "}" ;;
+      bootout) fake_main_stop "$state" "$label"; rm "$state/$label" ;;
+      print)
+        echo "$target = {"
+        if [[ -n $pid ]]; then echo "	state = running"; echo "	pid = $pid"; else echo "	state = not running"; fi
+        # The one variable teamd service ensure reads back, from the plist as it was loaded.
+        mark=$(sed -n '/<key>AGENT_TEAM_DEFINITION<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$label")
+        [[ -z $mark ]] || printf '\tenvironment = {\n\t\tAGENT_TEAM_DEFINITION => %s\n\t}\n' "$mark"
+        echo "}" ;;
     esac ;;
   *) echo "launchctl stub: unplanned call: $*" >&2; exit 127 ;;
 esac
@@ -1654,13 +1692,46 @@ on_machine() {
   HOME=$root/home TEAM_HOME=$root/team "${@:2}"
 }
 
+# typed [<expect> <line>]... -- <command> [<arg>...]: runs <command>, a program and never a function,
+# on a pseudo-terminal of its own (tests/helpers/terminal.py), which its /dev/tty opens, and types
+# each <line> once the terminal shows its <expect>. What the terminal showed is left in
+# $BATS_TEST_TMPDIR/terminal, and the command's own stdout, stderr and exit code are typed's, so a
+# test runs it under run and reads the two apart. A command with no terminal is setsid --wait's.
+typed() {
+  local steps=() status=0 out=$BATS_TEST_TMPDIR/typed-stdout err=$BATS_TEST_TMPDIR/typed-stderr
+  guard_sandbox || return 1
+  while [[ $1 != -- ]]; do
+    steps+=(--expect "$1" --send "$2"$'\n')
+    shift 2
+  done
+  shift
+  : >"$out"
+  : >"$err"
+  # shellcheck disable=SC2016 # the inner bash expands them
+  python3 -I "$REPO_ROOT/tests/helpers/terminal.py" "${steps[@]}" -- bash -c '
+    out=$1 err=$2
+    shift 2
+    exec "$@" >"$out" 2>"$err"
+  ' typed "$out" "$err" "$@" >"$BATS_TEST_TMPDIR/terminal" || status=$?
+  cat "$out"
+  cat "$err" >&2
+  return "$status"
+}
+
+# What a steal asks on the terminal: typed's <expect> for one.
+STEAL_PROMPT="Type the holder's name to steal the lease: "
+
 # Steal the lease on machine <name> (make_machine) from its holder <holder>, typing the holder's
 # name on the steal's terminal as Daniel would: steal_lease <name> <holder>
 steal_lease() {
-  local tty
-  tty=$BATS_TEST_TMPDIR/steal-tty
-  echo "$2" >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine "$1" "$REPO_ROOT/bin/team" lease take --steal >/dev/null
+  on_machine "$1" typed "$STEAL_PROMPT" "$2" -- "$REPO_ROOT/bin/team" lease take --steal >/dev/null
+}
+
+# Resume on laptop by stealing home-pc's lease, as Daniel would: team-resume --steal, from the
+# test's own code checkout (code_checkout), with home-pc's name typed on its terminal. It leaves
+# bats's run's output and stderr, and fails unless it exits 0.
+resume_by_stealing() {
+  on_machine laptop run -0 --separate-stderr typed "$STEAL_PROMPT" home-pc -- "${CODE_CHECKOUT:?}/bin/team-resume" --steal
 }
 
 # The subcommands of <command>, one per line and trimmed: its parts between the ;, &, && , | and

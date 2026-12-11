@@ -187,7 +187,7 @@ assert_nothing_written() {
 @test "with GitHub unreachable it refuses: an assistant never starts offline" {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr claude-assistant
-  assert_contains "$stderr" "claude-assistant: GitHub unreachable; an assistant never starts offline"
+  grep -q '^claude-assistant: GitHub is unreachable (.*; an assistant never starts while the lease is unconfirmed$' <<<"$stderr"
   assert_nothing_written
 }
 

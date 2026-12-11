@@ -4,9 +4,11 @@
 # that must be durable now).
 #
 # Usage: team-checkpoint [--force] [--deadline <seconds>]
-# Refuses unless team lease check says this machine holds the lease (exit 1), and exits 75 when
-# GitHub is unreachable; either way nothing changes. Without --force, a checkpoint less than 5
-# minutes (less a minute for the timer's slack) after the last does nothing but say so.
+# Refuses unless team lease check says this machine holds the lease (exit 1), and exits 75, in
+# the check's own words, when the lease is unconfirmed; either way nothing changes. Without
+# --force, a checkpoint less than 5 minutes (less a minute for the timer's slack) after the last
+# does nothing but say so; a last checkpoint stamped more than a minute ahead of this machine's
+# clock (put back since) holds none back.
 # First, before any worktree, commits ledger.jsonl, level.jsonl and sessions.jsonl (the
 # coordinator's and the assistant's launches, which claude-coordinator and claude-assistant log)
 # alone as "chore: checkpoint ledger" and pushes the branch, as the records commit below does, so
@@ -92,8 +94,8 @@
 # <label>: <what failed>: <reason>" (a worktree's label above, or "team home"), after which the
 # rest still runs and the exit is 1, and a warning, "team-checkpoint: warning: <part>: <reason>"
 # (the usage export's, part usage, and the anchor's, part anchor), which changes no exit code.
-# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or another
-# checkpoint still running.
+# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
+# unreachable, no teamd serving) or another team-checkpoint running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail
@@ -142,23 +144,23 @@ fi
 
 start=$(date +%s)
 if [[ -z $force && -e $last ]]; then
+  # A last checkpoint stamped more than a minute ahead of this clock (put back since) is no recent
+  # one: waiting for it to age would leave the records off origin until the clock caught up.
   age=$((start - $(date -r "$last" +%s)))
-  if ((age < INTERVAL_MINUTES * 60 - SLACK_SECONDS)); then
-    echo "not due: the last checkpoint was $((age / 60)) minutes ago (--force makes one now)"
+  if ((age >= -60 && age < INTERVAL_MINUTES * 60 - SLACK_SECONDS)); then
+    echo "not due: the last checkpoint was $(((age > 0 ? age : 0) / 60)) minutes ago (--force makes one now)"
     exit 0
   fi
 fi
 
 rc=0
-TEAM_HOME=$TEAM_HOME "$bin/team" lease check >/dev/null {lock_fd}>&- || rc=$?
-case $rc in
-  0) ;;
-  75)
-    echo "team-checkpoint: GitHub unreachable; no checkpoint while offline" >&2
-    exit 75
-    ;;
-  *) die "only the machine that holds the lease checkpoints" ;;
-esac
+lease_err=$(TEAM_HOME=$TEAM_HOME "$bin/team" lease check 2>&1 >/dev/null {lock_fd}>&- ) || rc=$?
+if ((rc == 75)); then
+  echo "team-checkpoint: $(lease_reason check "$lease_err"); no checkpoint while the lease is unconfirmed" >&2
+  exit 75
+fi
+[[ -z $lease_err ]] || printf '%s\n' "$lease_err" >&2
+((rc == 0)) || die "only the machine that holds the lease checkpoints"
 
 # Where every worktree's work is kept: the team home's origin, which is private.
 wip_url=$(wip_origin) || exit 1

@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 use team_api::client::{Client, Events};
 use team_api::wire::{
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, DoorJob, DoorJobKind,
-    DoorJobResult, PostAnswer, PostRequest, PostTo, StreamFrame,
+    DoorJobResult, LeaseAnchorRequest, LeaseReleaseRequest, LeaseSteal, LeaseTakeRequest,
+    PostAnswer, PostRequest, PostTo, StreamFrame,
 };
 use team_model::error::{Class, Error};
 
@@ -121,6 +122,10 @@ impl Home {
         let claude = bin.join("claude");
         fs::write(&claude, format!("#!/bin/sh\nprintf '%s\\n' '{list}'\n")).expect("the stub");
         fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
+    }
+
+    fn unlistable_sessions(&self) {
+        fs::write(self.bin().join("claude"), "#!/bin/sh\nexit 3\n").expect("the stub");
     }
 
     fn bin(&self) -> PathBuf {
@@ -444,6 +449,59 @@ fn a_builders_conversation_open_or_archive_from_its_launchs_process_tree_is_refu
     assert!(
         started.elapsed() < Duration::from_secs(20),
         "a refusal waited on a door job"
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(terminate(&mut service).status.code(), Some(0));
+}
+
+#[test]
+fn a_builders_process_moves_the_lease_by_none_of_its_verbs() {
+    let home = Home::launched("builder");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    let before = home.text();
+    let forced = LeaseTakeRequest {
+        steal: Some(LeaseSteal::default()),
+        accept_ledger: None,
+    };
+    for (verb, answer) in [
+        ("take", client.lease_take(&LeaseTakeRequest::default())),
+        ("take", client.lease_take(&forced)),
+        ("renew", client.lease_renew()),
+        (
+            "release",
+            client.lease_release(&LeaseReleaseRequest::default()),
+        ),
+        (
+            "anchor",
+            client.lease_anchor(&LeaseAnchorRequest {
+                commit: "0123456".to_owned(),
+            }),
+        ),
+    ] {
+        assert_refused(
+            &answer.expect_err("a builder's lease command"),
+            &format!(
+                "a builder session runs no team lease {verb}: that is the coordinator's; send it your message"
+            ),
+        );
+    }
+    assert_eq!(home.text(), before);
+    assert_eq!(terminate(&mut service).status.code(), Some(0));
+}
+
+#[test]
+fn a_lease_command_is_refused_while_the_session_list_cannot_be_read() {
+    let home = Home::launched("builder");
+    home.unlistable_sessions();
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    let before = home.text();
+    let refused = client.lease_renew().expect_err("a renew by who knows whom");
+    assert_eq!(
+        (refused.class, refused.reason.id()),
+        (Class::Unavailable, "command_failed"),
+        "{refused}"
     );
     assert_eq!(home.text(), before);
     assert_eq!(terminate(&mut service).status.code(), Some(0));

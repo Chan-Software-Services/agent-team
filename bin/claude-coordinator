@@ -64,8 +64,8 @@
 # (launch_skills_off in bin/lib/launch.sh), so one Daniel adds later is off at the next launch.
 #
 # Only on the lease holder: it refuses (exit 1) unless `team lease check` confirms against origin
-# that this machine holds the lease, naming the holder, or saying a coordinator never starts
-# offline when GitHub is unreachable.
+# that this machine holds the lease, naming the holder, or, while the lease is unconfirmed (GitHub
+# unreachable, no teamd serving), in the check's own words.
 #
 # Only one coordinator: it refuses (exit 1, naming the session id) while `claude agents --json
 # --all` lists a session named coordinator in any state but stopped, so the ledger keeps one

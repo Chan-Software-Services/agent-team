@@ -318,6 +318,22 @@ impl Lease2Spec {
         Ok(())
     }
 
+    fn steal_accepting(&self, name: &str) -> Result<(), Failed> {
+        let machine = self.machine(name)?;
+        let holder = self
+            .origin()?
+            .and_then(|lease| lease.holder)
+            .unwrap_or_default();
+        let typed = Typed {
+            shown: holder.clone(),
+            typed: holder,
+        };
+        let lines = Anchor::of(&machine.ledger()?).lines.to_string();
+        self.leases(machine, name)
+            .steal_accepting(Some(&typed), Some(&lines))?;
+        Ok(())
+    }
+
     fn renew(&self, name: &str) -> Result<(), Failed> {
         let machine = self.machine(name)?;
         let _refused = self.leases(machine, name).renew();
@@ -419,6 +435,7 @@ impl Driver for Lease2Spec {
         let reads = match action {
             "take" | "successorRetry" => self.take(&name).map(|()| true),
             "steal" => self.steal(&name).map(|()| true),
+            "stealAccepting" => self.steal_accepting(&name).map(|()| true),
             "renew" => self.renew(&name).map(|()| true),
             "release" => picked(step, "withAnchor")
                 .and_then(|with_anchor| self.release(&name, with_anchor))

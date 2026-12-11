@@ -7,12 +7,12 @@
 # One line per step; each step is idempotent, so a run interrupted anywhere, run again, finishes
 # the handoff. In order:
 #   1. lease       This machine holds the lease, confirmed against origin (team lease check), or
-#                  exit 1 (75 when GitHub is unreachable) with nothing changed. A handoff whose
-#                  release is recorded (step 7) goes on to steps 8 and 9, reading that release from
-#                  this machine's own lease record (~/.local/state/agent-team/lease.json, which
-#                  teamd writes) and asking no teamd, which it has stopped or is about to; one
-#                  interrupted before that record was made reads it through teamd. --check is this
-#                  step alone.
+#                  exit 1 (75 when the lease is unconfirmed: GitHub unreachable, no teamd serving)
+#                  with nothing changed. A handoff whose release is recorded (step 7) goes on to
+#                  steps 8 and 9, reading that release from this machine's own lease record
+#                  (~/.local/state/agent-team/lease.json, which teamd writes) and asking no teamd,
+#                  which it has stopped or is about to; one interrupted before that record was made
+#                  reads it through teamd. --check is this step alone.
 #   2. stow        team-stow --all --cause handoff --down, its lines passed through: each open
 #                  task's branches checked against origin's before any of its sessions stops (a
 #                  diverged one refuses that task, its workers left running), its sessions
@@ -72,8 +72,8 @@
 # one handoff at a time; retire.log.
 # TEAM_HANDOFF_STOP_AFTER=<n> exits 1 right after step n, as an interruption, and
 # TEAM_HANDOFF_RETIRE_SECONDS replaces --retire's 3 s (the tests' seams).
-# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or another
-# handoff or team-stow running.
+# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
+# unreachable, no teamd serving) or another team-handoff or team-stow running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail
@@ -109,6 +109,12 @@ err=$scratch/err
 # The first line of a sibling's stderr, without its "<script>: " or "team: " prefix.
 first_error() {
   grep -m1 . "$err" | sed -E 's/^team(-[a-z-]+)?: //' || true
+}
+
+# Stop on a team lease <verb> that answered 75, its stderr in $err, in its own words.
+unconfirmed() { # <verb>
+  echo "team-handoff: $(lease_reason "$1" "$(<"$err")"); no handoff while the lease is unconfirmed" >&2
+  exit 75
 }
 
 # Each line of stdin as "<step>: <line>": prefixed <step>
@@ -211,19 +217,12 @@ if lease=$(recorded_release); then
   held_rc=1
 else
   team team lease check >/dev/null 2>"$err" || held_rc=$?
-  if ((held_rc == 75)); then
-    echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
-    exit 75
-  fi
+  ((held_rc != 75)) || unconfirmed check
   held_why=$(first_error)
   rc=0
   lease=$(team team lease status --json 2>"$err") || rc=$?
-  if ((rc == 75)); then
-    echo "team-handoff: GitHub unreachable; no handoff while offline ($(first_error))" >&2
-    exit 75
-  elif ((rc)); then
-    die "cannot read the lease: $(first_error)"
-  fi
+  ((rc != 75)) || unconfirmed status
+  ((rc == 0)) || die "cannot read the lease: $(first_error)"
 fi
 epoch=$(jq -r .epoch <<<"$lease") taken_at=$(jq -r '.taken_at // ""' <<<"$lease")
 saved=$(jq -c --argjson epoch "$epoch" --arg taken "$taken_at" \
@@ -340,7 +339,7 @@ if [[ -z $finished ]]; then
   rc=0
   out=$(team team lease release --commit "$tip" 2>"$err") || rc=$?
   if ((rc == 75)); then
-    echo "team-handoff: release: GitHub unreachable ($(first_error)); run team-handoff again" >&2
+    echo "team-handoff: release: $(lease_reason release "$(<"$err")"); run team-handoff again" >&2
     exit 75
   fi
   ((rc == 0)) || die "release: $(first_error)"

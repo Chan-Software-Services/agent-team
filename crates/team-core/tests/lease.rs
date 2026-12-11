@@ -7,14 +7,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use team_clock::{Clock, FakeClock, Timestamp};
+use team_core::fence;
 use team_core::lease::{Done, LOCK, LOCK_WAIT, Leases, Place, Ports};
 use team_harness::fake::FakeHarness;
 use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls};
 use team_harness::listing::{Activity, SessionListing};
 use team_model::error::{Class, Error, Reason};
-use team_model::lease::{Accepted, Anchor, Lease, LocalLease, Probe, State, Time, Typed};
-use team_platform::Platform;
+use team_model::lease::{Accepted, Anchor, Ask, Lease, LocalLease, Probe, State, Time, Typed};
 use team_platform::fake::{FakePlatform, Operation};
+use team_platform::{Environment, Platform};
 use team_vcs::fake::{FakeVcs, STALE, ScriptedGithub, UNREACHABLE};
 use team_vcs::types::{Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
@@ -386,6 +387,7 @@ fn a_take_of_a_fresh_lease_held_elsewhere_is_a_conflict_and_writes_nothing() {
                 epoch: 3,
                 stale: false,
                 age_minutes: Some(10),
+                accepting: false,
             }
         )
     );
@@ -605,6 +607,7 @@ fn a_take_on_a_ledger_that_does_not_extend_the_anchor_is_refused_with_both_ends(
             &Reason::LedgerNotExtending {
                 anchor: Anchor::of(LEDGER_THREE.as_bytes()),
                 ledger: Anchor::of(other.as_bytes()),
+                stealing: false,
             }
         )
     );
@@ -671,6 +674,121 @@ fn accept_ledger_with_a_wrong_count_is_refused_and_writes_nothing() {
         )
     );
     assert_eq!(world.tip("lease"), Some(tip));
+}
+
+#[test]
+fn an_accepting_steal_asks_for_the_holder_then_the_count_and_takes_the_lease_on_both() {
+    let world = World::new();
+    let tip = world.origin(&anchored(held("laptop", 3, FRESH), LEDGER_THREE));
+    world.ledger_on_disk(LEDGER_ONE);
+    let typed = Typed {
+        shown: "laptop".to_owned(),
+        typed: "laptop".to_owned(),
+    };
+    let Done::Ask { ask, .. } = world.leases().steal_accepting(None, None).expect("asked") else {
+        panic!("the accepting steal did not ask for the holder");
+    };
+    assert!(
+        matches!(&ask, Ask::Steal { holder, .. } if holder == "laptop"),
+        "{ask:?}"
+    );
+    let Done::Ask { ask, .. } = world
+        .leases()
+        .steal_accepting(Some(&typed), None)
+        .expect("asked")
+    else {
+        panic!("the accepting steal did not ask for the count");
+    };
+    assert_eq!(
+        ask,
+        Ask::AcceptLedger {
+            lines: 1,
+            anchor: Anchor::of(LEDGER_THREE.as_bytes()),
+        }
+    );
+    assert_eq!(
+        refused_with(world.leases().steal_accepting(Some(&typed), Some("3"))),
+        (
+            Class::Refused,
+            Reason::AcceptLedgerMiscount {
+                typed: "3".to_owned(),
+                lines: 1,
+            }
+        )
+    );
+    assert_eq!(world.tip("lease"), Some(tip));
+    assert_eq!(
+        world
+            .leases()
+            .steal_accepting(Some(&typed), Some("1"))
+            .expect("taken"),
+        Done::Written {
+            done: "home-pc holds the lease, epoch 4, stolen from laptop, accepting the ledger at line 1"
+                .to_owned(),
+            accepted: Some(Box::new(Accepted {
+                machine: MACHINE.to_owned(),
+                epoch: 4,
+                anchor: Anchor::of(LEDGER_THREE.as_bytes()),
+                ledger: Anchor::of(LEDGER_ONE.as_bytes()),
+            })),
+        }
+    );
+    let lease = world.on_origin();
+    assert_eq!(
+        (
+            lease.holder.as_deref(),
+            lease.epoch,
+            lease.stolen_from.as_deref(),
+            lease.anchor
+        ),
+        (
+            Some(MACHINE),
+            4,
+            Some("laptop"),
+            Some(Anchor::of(LEDGER_ONE.as_bytes()))
+        )
+    );
+}
+
+#[test]
+fn an_accepting_steal_whose_holder_released_the_lease_asks_for_the_count_and_steals_from_nobody() {
+    let world = World::new();
+    world.origin(&anchored(released("laptop", 3), LEDGER_THREE));
+    world.ledger_on_disk(LEDGER_ONE);
+    let typed = Typed {
+        shown: "laptop".to_owned(),
+        typed: "laptop".to_owned(),
+    };
+    let Done::Ask { ask, .. } = world
+        .leases()
+        .steal_accepting(Some(&typed), None)
+        .expect("asked")
+    else {
+        panic!("the accepting steal did not ask for the count");
+    };
+    assert!(
+        matches!(&ask, Ask::AcceptLedger { lines: 1, .. }),
+        "{ask:?}"
+    );
+    world
+        .leases()
+        .steal_accepting(Some(&typed), Some("1"))
+        .expect("taken");
+    let lease = world.on_origin();
+    assert_eq!(
+        (
+            lease.holder.as_deref(),
+            lease.epoch,
+            lease.stolen_from,
+            lease.anchor
+        ),
+        (
+            Some(MACHINE),
+            4,
+            None,
+            Some(Anchor::of(LEDGER_ONE.as_bytes()))
+        )
+    );
 }
 
 #[test]
@@ -1325,6 +1443,51 @@ fn a_take_clears_the_fence() {
         written("home-pc holds the lease, epoch 4")
     );
     assert!(!world.fenced());
+}
+
+#[test]
+fn the_state_directory_is_made_and_a_cleared_fence_removed_through_the_port() {
+    let world = World::new();
+    lost(&world);
+    world.leases().probe().expect_err("fenced");
+    world.origin(&released("laptop", 3));
+    world.leases().take().expect("taken");
+    let operations = world.platform.operations();
+    let made = Operation::CreateDirAll {
+        path: world.platform.state_dir(),
+    };
+    let first = |wanted: &dyn Fn(&Operation) -> bool| operations.iter().position(wanted);
+    let made_at = first(&|operation| *operation == made).expect("the state directory is made");
+    let locked_at = first(&|operation| matches!(operation, Operation::LockExclusive { .. }))
+        .expect("the lock is taken");
+    assert!(made_at < locked_at, "{operations:?}");
+    let mark = world.state("fenced");
+    for wanted in [
+        Operation::FileState { path: mark.clone() },
+        Operation::Remove { path: mark },
+    ] {
+        assert!(operations.contains(&wanted), "{wanted:?}");
+    }
+    assert!(!world.fenced());
+}
+
+#[test]
+fn the_fence_reads_the_team_home_and_a_marks_time_through_the_port() {
+    let world = World::new();
+    lost(&world);
+    world.leases().probe().expect_err("fenced");
+    let root = world.root.path();
+    let environment = Environment {
+        team_home: Some(world.home.clone().into_os_string()),
+        ..Environment::inside(root)
+    };
+    let platform = FakePlatform::with_environment(root, environment).expect("the fake platform");
+    assert!(fence::lease_refusal(&platform, "posts nothing").is_some());
+    let operations = platform.operations();
+    for path in [world.home.clone(), world.state("fenced")] {
+        let wanted = Operation::FileState { path };
+        assert!(operations.contains(&wanted), "{wanted:?}");
+    }
 }
 
 #[test]

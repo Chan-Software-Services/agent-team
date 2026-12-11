@@ -127,6 +127,25 @@
       }
     },
     {
+      "name": "comment-check",
+      "version_cmd": "comment-check --version",
+      "version_pattern": "^comment-check ([0-9]+\\.[0-9]+\\.[0-9]+)",
+      "from": "release",
+      "release": {
+        "repo": "Chan-Software-Services/agent-team",
+        "tag": "comment-check-v0.1.0",
+        "sha256": {
+          "linux-amd64": "e3cb1291c7ca270b2a4061c73dca2de1688703dea23b8bb7e17bdc6a1e0367d0",
+          "darwin-arm64": "a4ce0a67afd6ed809124cfa711a112e884dbff16204a98b4d97b0365b68064d1",
+          "darwin-amd64": "5dd1c1d9012f98870870e507b984427daeb34f98ee5a3c0421430c421d5891bf"
+        }
+      },
+      "dir": {
+        "arch": "~/.local/bin",
+        "macos": "~/.local/bin"
+      }
+    },
+    {
       "name": "no-mistakes",
       "version_cmd": "no-mistakes --version",
       "version_pattern": "no-mistakes version v([0-9]+\\.[0-9]+\\.[0-9]+[^ ]*)",

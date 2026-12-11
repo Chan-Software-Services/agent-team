@@ -68,21 +68,24 @@
 #            that does not hold the lease (its lease record names another, or none, or it is
 #            fenced) has holding false, no problems and a null line (exit 0); on the holder, no
 #            record or one that cannot be read is "**Health**: unknown - <why>" (exit 1). The
-#            problems, in order (bin/lib/health.jq defines each rule and threshold once):
-#              heartbeat  the later of the last run's start and the lease record's write (unless
-#                     that write is stamped more than a minute ahead of this clock) is over
-#                     15 minutes old ("a heartbeat run started <t> has not ended" while the
-#                     record's last run, one begun since the lease's taken_at, has no end, else
-#                     "the heartbeat last ran <t>"); alerting; sweep checkpoint-stale.
+#            problems, in order (bin/lib/health.jq defines each rule and threshold once; a last
+#            run, lease write, last good checkpoint or ledger event more than a minute ahead of
+#            this machine's clock, put back since, is never a recent one, and a taken_at that far
+#            ahead holds back no problem):
+#              heartbeat  the later of the last run's start and the lease record's write, those
+#                     ahead left out, is over 15 minutes old, or both are ahead ("a heartbeat run
+#                     started <t> has not ended" while the record's last run, one begun since the
+#                     lease's taken_at, has no end, else "the heartbeat last ran <t>"); alerting;
+#                     sweep checkpoint-stale. With both ahead, <t> says by how many minutes.
 #              offline, login-refused  the offline flag and the login-refused notice, as the run
 #                     left them; login-refused alerting, sweep health; offline neither, since the
 #                     coordinator's offline watch tells it.
 #              checkpoint  the checkpoint step failing, or the last good checkpoint over 15
-#                     minutes old, with the reason (an earlier step's failing one, or "the
-#                     checkpoint step did not run"); alerting after 2 runs in a row or once
-#                     stale; sweep checkpoint-stale; not raised beside the three above, nor
-#                     while the record was written before this holding began (the lease
-#                     record's taken_at: a take or a steal whose first run is not due yet; a
+#                     minutes old or stamped ahead, with the reason (an earlier step's failing
+#                     one, or "the checkpoint step did not run"); alerting after 2 runs in a row or
+#                     once stale or ahead; sweep checkpoint-stale; not raised beside the three
+#                     above, nor while the record was written before this holding began (the
+#                     lease record's taken_at: a take or a steal whose first run is not due yet; a
 #                     renewal keeps it).
 #              coordinator  no session named coordinator, as the coordinator step last saw the
 #                     session list ("no coordinator session since <t>"); alerting on the second
@@ -93,11 +96,11 @@
 #                     while the record was written before this holding began, as for the
 #                     coordinator.
 #              unattended  sweep findings the coordinator step has seen at every look for 60
-#                     minutes, with no ledger event but a denied logged since it first saw each
-#                     ("the coordinator has left <n> findings unattended since <t>"); alerting by
-#                     definition; no sweep kind; not raised beside the coordinator or heartbeat
-#                     problem, when the last run made no look, nor while the record was written
-#                     before this holding began.
+#                     minutes, with no ledger event but a denied logged since it first saw each, one
+#                     stamped ahead not counted ("the coordinator has left <n> findings unattended
+#                     since <t>"); alerting by definition; no sweep kind; not raised beside the
+#                     coordinator or heartbeat problem, when the last run made no look, nor while
+#                     the record was written before this holding began.
 #              ledger  lines of ledger.jsonl no reader can parse, with their count and line
 #                     numbers; alerting; sweep health.
 #              step-<name>  any other step failing (the usage export as step-usage, a session
@@ -129,23 +132,33 @@
 #                     notice whether the post went through or not; a machine another took the
 #                     lease from meanwhile is fenced by the renew instead, and a renew that fails
 #                     otherwise clears the flag too, both closing the notice and posting nothing.
+#                     A renew that exits 75 keeps the flag and ends the run, unless it was refused
+#                     for the session list alone while this machine still holds the lease, as the
+#                     lease step says: then the flag goes and #coordinator is told, as after a
+#                     renewal, and the lease step and the run fail.
 #              lease  team lease status; on the holder, team lease renew once the last renewal is
 #                     15 minutes old (less a minute for the timer's slack), or is stamped more
 #                     than a minute ahead of this clock; on a machine that lost the lease, the
 #                     status itself fences it (stops its team sessions and disables this
-#                     heartbeat) and its fence line is logged; otherwise nothing.
+#                     heartbeat) and its fence line is logged; otherwise nothing. A renewal
+#                     refused since claude agents --json cannot be read ("lease: not renewed:
+#                     claude agents --json failed: ...", or "could not start claude: ..." when
+#                     claude cannot be started at all) fails the step and the run, which goes on
+#                     to the checkpoint and the later steps while team lease check finds that this
+#                     machine still holds the lease; one that exits 75 otherwise ends the run.
 #              checkpoint  On the holder, right after the lease or back step, so no slower step
 #                     widens the window of records not yet on origin: team-checkpoint, which
-#                     makes one once the last is 5 minutes old (less the same minute), so each run
-#                     makes one. Each of its stderr lines, problems only, is logged: a warning as
+#                     makes one once the last is 5 minutes old (less the same minute) or is stamped
+#                     more than a minute ahead of this clock, so each run makes one. Each of its
+#                     stderr lines, problems only, is logged: a warning as
 #                     "checkpoint: warning: <part>: <reason>", any other line as "checkpoint:
 #                     failed: <line>", at most 20 and a count of the rest. It is stopped after
 #                     300 s with the commands it runs, killed 10 s later ("checkpoint: failed:
 #                     timed out after 300 s"; a git call of its own with its own 60 s limit ends by
 #                     that; given --deadline 120, it begins no worktree past 120 s, so its records
 #                     commit begins inside the limit), and a checkpoint that fails, times out or
-#                     exits 75 (GitHub unreachable, or another checkpoint still running) is a
-#                     failed step.
+#                     exits 75 (the lease unconfirmed: GitHub unreachable, no teamd serving; or
+#                     another checkpoint still running) is a failed step.
 #              ledger  On the holder, after the checkpoint step: one pass over ledger.jsonl that
 #                     counts its lines that are not JSON objects, by line number, and reads the
 #                     time of its last event that is not a denied, for the health record; a line
@@ -195,12 +208,15 @@
 #                     for 60 minutes with nothing but denied events logged since is the unattended
 #                     problem. A sweep that cannot run (no JSON list on stdout, or timed out) is the
 #                     step failing ("coordinator: failed: cannot run the sweep (team-sweep --json):
-#                     <its last line on stderr>"), the findings kept but no longer aged: after a run
-#                     with no look, or a run that starts over 15 minutes after the last one ended
-#                     (the machine slept), the next look dates every finding again. It fails no run,
+#                     <its last line on stderr>"), the findings kept but no longer aged. The next
+#                     look dates every finding again after a run with no look, on a run that starts
+#                     over 15 minutes after the last one ended (the machine slept), and when the
+#                     last look, or a last ledger event the record does not yet hold, is stamped
+#                     more than a minute ahead of this clock (put back since). It fails no run,
 #                     and the heartbeat never starts or restarts a coordinator or an assistant,
-#                     however long one is missing or leaves its findings: that launches a session in
-#                     bypass mode, which is Daniel's to decide. The health record is written next.
+#                     however long one is missing or leaves its findings: that launches a session
+#                     in bypass mode, which is Daniel's to decide. The health record is written
+#                     next.
 #              alert  On the holder, after that write of the record, so before the inbox step and
 #                     the janitor's, and again at the run's end (a run its time limit stopped
 #                     included), never on a run that went offline, was refused its login, is
@@ -230,10 +246,12 @@
 #                     text cut to 1978 characters, so with its resolved line it fits Discord's
 #                     2000:
 #                       checkpoint  failing 2 runs in a row, or the last good checkpoint over 15
-#                         minutes old: "Checkpoints are failing on <machine> since <HH:MM> (<n>
-#                         runs): <first failure line>[, and <n> more]. Work since the last good
-#                         one (<HH:MM>) is on this machine only."; with no failure, "No good
-#                         checkpoint on <machine> since <HH:MM> (<n> minutes): <why>."
+#                         minutes old or stamped ahead: "Checkpoints are failing on <machine>
+#                         since <HH:MM> (<n> runs): <first failure line>[, and <n> more]. Work since
+#                         the last good one (<HH:MM>) is on this machine only."; with no failure,
+#                         "No good checkpoint on <machine> since <HH:MM> (<n> minutes): <why>.",
+#                         or for one stamped ahead "The last good checkpoint on <machine> is
+#                         stamped <n> minutes ahead of this machine's clock: <why>."
 #                       coordinator  no coordinator session on the second run in a row: "No
 #                         coordinator session is live on <machine> since <HH:MM>: workers' reports
 #                         and your messages go unread until one runs. Start it with
@@ -513,7 +531,8 @@
 # TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12
 # runs and 60 minutes, and TEAM_NOTICES_LOCK_SECONDS the 10 s a write of the notice record waits for
 # its lock (the tests' seams).
-# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable.
+# Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or the lease
+# unconfirmed.
 # An assistant session is refused disable, enable and run, the coordinator's acts (assistant_refusal
 # in bin/lib/team.sh, beside command-guard's assistant-acts row); its other subcommands and --help
 # still answer.
@@ -1088,7 +1107,10 @@ login_accepted() {
 # The back step, on the first probe that answers while offline: renew at once; renewed, clear
 # the flag and tell #coordinator, the offline notice's end (bin/lib/notice.jq), with the outage
 # line when the notice was never posted; a machine that lost the lease meanwhile is fenced by the
-# renew, and a renew that fails clears the flag too, both closing the notice with no post.
+# renew, and a renew that fails clears the flag too, both closing the notice with no post. A renew
+# refused for an unreadable session list fails the lease step and the run, which goes on as after a
+# renewal while this machine holds the lease (unlisted_holder); one that exits 75 otherwise keeps
+# the flag.
 back_step() {
   local since back rc=0 out text why told=false ended='' ok
   since=$(jq -r '.since // empty' "$offline" 2>/dev/null) || since=''
@@ -1096,9 +1118,16 @@ back_step() {
   case $rc in
     0) ;;
     75)
-      problem back "GitHub answers, but the renew did not: $(first_error); the team is still holding"
-      step_fail lease "GitHub answers, but the renew did not: $(first_error)"
-      exit 75
+      why=$(first_error)
+      if ! unlisted_holder; then
+        problem back "GitHub answers, but the renew did not: $why; the team is still holding"
+        step_fail lease "GitHub answers, but the renew did not: $why"
+        exit 75
+      fi
+      problem back "GitHub answers; not renewed: $why"
+      step_fail lease "not renewed: $why"
+      failed=1
+      out="the lease is not renewed"
       ;;
     *)
       why=$(first_error)
@@ -1116,8 +1145,10 @@ back_step() {
   esac
   rm -f "$offline"
   back=$(date -u +%FT%TZ)
-  step_ok lease
-  run_fact "$(jq -cn --arg at "$back" '{lease_renewed: $at}')"
+  if ((rc == 0)); then
+    step_ok lease
+    run_fact "$(jq -cn --arg at "$back" '{lease_renewed: $at}')"
+  fi
   if notices_judge back notice 'notice_plan("offline"; []; $taken_at; now; null)' --argjson taken_at "$(notices_taken_at)"; then
     ended=$(jq -r 'first(.actions[] | select(.do == "end") | .id) // empty' <<<"$NOTICE_PLAN")
     told=$(jq -r '[(.actions[], .closed[]) | select(.id == "offline") | .notice.posted | strings] | length > 0' <<<"$NOTICE_PLAN")
@@ -1992,7 +2023,17 @@ sweep_findings() {
   run_fact "$(jq -c --arg at "$at" '{findings: {at: $at, list: [.[] | objects | {task, kind, session, text}]}}' <<<"$out")"
 }
 
-# team lease renew, logged; a renew that fenced this machine did its job.
+# Whether a renewal that exited 75 failed on the session list alone, its reason in $err, while
+# origin still names this machine as the lease's holder: teamd reads claude agents --json to tell
+# who renews, and refuses every caller while it cannot, whether the command or its answer fails or
+# claude cannot be started at all.
+unlisted_holder() {
+  [[ $(first_error) == @("claude agents --json "|"the session list from claude agents --json "|"could not start claude: ")* ]] &&
+    team team lease check >/dev/null 2>"$err"
+}
+
+# team lease renew, logged; a renew that fenced this machine did its job, and one refused for an
+# unreadable session list fails its step and the run, which goes on while this machine holds.
 renew() {
   local rc=0 out
   out=$(team team lease renew 2>"$err") || rc=$?
@@ -2005,7 +2046,8 @@ renew() {
     75)
       problem lease "not renewed: $(first_error)"
       step_fail lease "not renewed: $(first_error)"
-      exit 75
+      unlisted_holder || exit 75
+      failed=1
       ;;
     *)
       if [[ -e $state/fenced ]]; then

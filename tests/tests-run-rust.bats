@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tests/run rust, the Rust part of the code's checks: its eight steps in order with their flags,
+# tests/run rust, the Rust part of the code's checks: its nine steps in order with their flags,
 # the stop at a failing step, the missing tool's line, the jobs and compiler wrapper it sets, that
 # it takes no heavy-run lock, its --changed and --list forms, and plain tests/run running all four
 # parts. Every Rust tool is a logging stub in a checkout of its own; tests/run rust itself runs the
@@ -26,7 +26,8 @@ link_script() {
 # part that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
 # cargo-deny log each call, and the jobs and wrapper each step sees, to $STUB_CALLS/rust-env;
 # cargo-deny refuses the fixture's crate as the real one does (exit 4, naming it and its license)
-# when run --offline, and passes otherwise; cargo metadata prints the crate rules' clean fixture.
+# when run --offline, and passes otherwise; cargo metadata prints the crate rules' clean fixture;
+# comment-check logs each call and passes.
 rust_checkout() {
   local copy=$1
   mkdir -p "$copy/tests" "$copy/crates/team-core/src"
@@ -44,7 +45,7 @@ rust_checkout() {
   git -C "${copy:?}" add -A
   git -C "${copy:?}" commit -qm base
   git -C "${copy:?}" tag base
-  stub_command cargo cargo-nextest cargo-deny
+  stub_command cargo cargo-nextest cargo-deny comment-check
   local env_line='echo "${0##*/} $1 jobs=${CARGO_BUILD_JOBS-unset} threads=${NEXTEST_TEST_THREADS-unset} wrapper=${RUSTC_WRAPPER-unset}" >>"$STUB_CALLS/rust-env"'
   printf '%s\n' "$env_line" "[[ \$1 != metadata ]] || cat '$REPO_ROOT/tests/fixtures/crate-rules/clean.json'" |
     stub_script cargo
@@ -59,6 +60,7 @@ if [[ \$1 == --offline ]]; then
 fi
 echo 'advisories ok, bans ok, licenses ok, sources ok'
 SH
+  stub_script comment-check <<<':'
 }
 
 # A directory of links to every command on PATH but <names>, the first of each name as PATH finds
@@ -82,7 +84,7 @@ path_without() {
   echo "$links"
 }
 
-@test "tests/run rust runs its eight steps in order, each named first, with their flags, and takes no heavy-run lock" {
+@test "tests/run rust runs its nine steps in order, each named first, with their flags, and takes no heavy-run lock" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   run -0 --separate-stderr "$copy/tests/run" rust
@@ -93,7 +95,8 @@ rust: cargo test --doc --workspace --locked
 rust: cargo-deny --locked --config deny.toml check
 rust: the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)
 rust: the crate rules hold
-rust: the Rust tree has no comment and every crate takes the workspace's lints"
+rust: the comment checker holds the Rust tree
+rust: every crate takes the workspace's lints"
   assert_equal "$(cat "$STUB_CALLS/cargo.log")" '["fmt","--all","--check"]
 ["clippy","--workspace","--all-targets","--locked","--","-D","warnings"]
 ["nextest","run","--workspace","--locked","--no-tests=pass"]
@@ -101,6 +104,7 @@ rust: the Rust tree has no comment and every crate takes the workspace's lints"
 ["metadata","--format-version","1","--offline","--locked","--no-deps"]'
   assert_equal "$(cat "$STUB_CALLS/cargo-deny.log")" '["--locked","--config","deny.toml","check"]
 ["--offline","--manifest-path","tests/fixtures/rust-deny/Cargo.toml","--config","deny.toml","check","licenses"]'
+  assert_equal "$(cat "$STUB_CALLS/comment-check.log")" '["check"]'
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ rust:\ 0m\ [0-9]{2}s$ ]]
   [[ ! -e $STUB_CALLS/team-heavy ]]
 }
@@ -126,22 +130,32 @@ rust: cargo clippy --workspace --all-targets --locked -- -D warnings failed"
   mv "$STUB_FIXTURES/cargo.sh.new" "$STUB_FIXTURES/cargo.sh"
   run -1 --separate-stderr "$copy/tests/run" rust
   assert_contains "$output" "rust: the crate rules hold
-team-core depends on team-platform-linux: team-core depends on no adapter
+team-core depends on team-platform-linux: team-core depends on team-model and the ports alone
 rust: the crate rules hold failed"
-  [[ $output != *"rust: the Rust tree"* ]]
+  [[ $output != *"rust: the comment checker"* ]]
 }
 
-# The last step runs tests/rust-tree-rules on the checkout's crates/, and a comment fails it.
-@test "tests/run rust fails the Rust tree step on a comment or a crate without the lints, naming each" {
+# The eighth step runs the comment-check on PATH, and its refusal fails the check.
+@test "tests/run rust fails the comment checker's step when comment-check refuses the tree, and runs no step after it" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
-  echo '/// More.' >>"$copy/crates/team-core/src/lib.rs"
+  stub_script comment-check <<<'echo "crates/team-core/src/lib.rs: 1 comment lines, 0 in the baseline"; exit 1'
+  run -1 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "rust: the comment checker holds the Rust tree
+crates/team-core/src/lib.rs: 1 comment lines, 0 in the baseline
+rust: the comment checker holds the Rust tree failed"
+  [[ $output != *"rust: every crate"* ]]
+}
+
+# The last step runs tests/rust-tree-rules on the checkout's crates/.
+@test "tests/run rust fails the last step on a crate without the workspace's lints, naming it" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
   echo '[package]' >"$copy/crates/team-core/Cargo.toml"
   run -1 --separate-stderr "$copy/tests/run" rust
-  assert_contains "$output" "rust: the Rust tree has no comment and every crate takes the workspace's lints
-crates/team-core/src/lib.rs:3: a comment, which the Rust tree never holds (docs/rust-core.md, Comments and unsafe)
+  assert_contains "$output" "rust: every crate takes the workspace's lints
 crates/team-core/Cargo.toml: no [lints] with workspace = true, which every crate takes (docs/rust-core.md, Comments and unsafe)
-rust: the Rust tree has no comment and every crate takes the workspace's lints failed"
+rust: every crate takes the workspace's lints failed"
 }
 
 # The policy step passes only when cargo-deny refuses the fixture naming its crate and its license,
@@ -162,14 +176,17 @@ error: failed to read Cargo.lock"
 @test "tests/run rust names each missing tool and team-doctor before any step, and runs nothing" {
   local copy=$BATS_TEST_TMPDIR/copy links
   rust_checkout "$copy"
-  rm "$BATS_TEST_TMPDIR/stubs/cargo" "$BATS_TEST_TMPDIR/stubs/cargo-deny"
-  links=$(path_without cargo cargo-deny)
+  rm "$BATS_TEST_TMPDIR/stubs/cargo" "$BATS_TEST_TMPDIR/stubs/cargo-deny" "$BATS_TEST_TMPDIR/stubs/comment-check"
+  links=$(path_without cargo cargo-deny comment-check)
   PATH=$links run -1 --separate-stderr "$copy/tests/run" rust
-  assert_equal "$(grep '^rust' <<<"$output")" "rust: cargo and cargo-deny are not on PATH: run team-doctor, whose tool lines name each fix"
+  assert_equal "$(grep '^rust' <<<"$output")" "rust: cargo, cargo-deny and comment-check are not on PATH: run team-doctor, whose tool lines name each fix"
   [[ ! -e $STUB_CALLS/cargo-deny.log && ! -e $STUB_CALLS/cargo.log ]]
   stub_command cargo
   PATH=$BATS_TEST_TMPDIR/stubs:$links run -1 --separate-stderr "$copy/tests/run" rust
-  assert_equal "$(grep '^rust' <<<"$output")" "rust: cargo-deny is not on PATH: run team-doctor, whose tool lines name each fix"
+  assert_equal "$(grep '^rust' <<<"$output")" "rust: cargo-deny and comment-check are not on PATH: run team-doctor, whose tool lines name each fix"
+  stub_command cargo-deny
+  PATH=$BATS_TEST_TMPDIR/stubs:$links run -1 --separate-stderr "$copy/tests/run" rust
+  assert_equal "$(grep '^rust' <<<"$output")" "rust: comment-check is not on PATH: run team-doctor, whose tool lines name each fix"
   [[ ! -e $STUB_CALLS/cargo-deny.log && ! -e $STUB_CALLS/cargo.log ]]
 }
 
@@ -235,6 +252,11 @@ error: failed to read Cargo.lock"
   toolkits/rust/README.md
 rust: cargo fmt --all --check"
   assert_equal "$(wc -l <"$STUB_CALLS/cargo.log")" 5
+  # The comment checker is given the same base, so a baseline raised since it fails.
+  assert_equal "$(cat "$STUB_CALLS/comment-check.log")" '["check","--base","origin/dev"]'
+  rm "$STUB_CALLS/comment-check.log"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_equal "$(cat "$STUB_CALLS/comment-check.log")" '["check","--base","base"]'
   [[ ! -e $STUB_CALLS/team-heavy ]]
 }
 
@@ -257,8 +279,9 @@ rust: cargo fmt --all --check"
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
-    bin/lib/repo-moves.json tests/crate-rules tests/rust-tree-rules tests/fixtures/comment-check/baseline/src/lib.rs \
-    tests/fixtures/fold/ledger.jsonl; do
+    bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules \
+    tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
+    comment-check.toml comment-check-baseline.json; do
     mkdir -p "$copy/$(dirname "$path")"
     rm -f "${copy:?}/$path"
     echo x >"$copy/$path"
@@ -269,20 +292,28 @@ rust: cargo fmt --all --check"
   echo x >"$copy/toolkits/rusty/x"
   echo x >"$copy/crates-old/x"
   echo x >"$copy/Cargo.toml.bak"
+  echo x >"$copy/comment-check.toml.bak"
   rm -f "${copy:?}/bin/lib/drills.json"
   echo x >"$copy/bin/lib/drills.json"
   echo x >"$copy/bin/lib/lifecycle.json.bak"
   echo x >"$copy/tests/crate-rules.bats"
   echo x >"$copy/tests/rust-tree-rules.bats"
+  # The lock pins the comment checker. It stays valid JSON, since the library reads it.
+  rm -f "${copy:?}/bin/lib/tools.lock"
+  { cat "$REPO_ROOT/bin/lib/tools.lock" && echo; } >"$copy/bin/lib/tools.lock"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
   assert_equal "$output" ".github/workflows/ci.yml
 .github/workflows/rust-macos.yml
 Cargo.lock
 Cargo.toml
+bin/lib/fence_rules.py
 bin/lib/ledger-contract.json
 bin/lib/lifecycle.json
 bin/lib/repo-moves.json
+bin/lib/tools.lock
 clippy.toml
+comment-check-baseline.json
+comment-check.toml
 crates/new/Cargo.toml
 deny.toml
 rust-toolchain.toml
@@ -316,7 +347,7 @@ toolkits/rust/x"
   stub_script shellcheck <<<'[[ $1 != --version ]] || echo "version: 9.9.9"'
   stub_reply node 'node ran'
   run -0 --separate-stderr "$copy/tests/run"
-  assert_equal "$(grep -oE '^(shellcheck 9\.9\.9: [0-9]+ scripts|bats: 1 tests passed|installed|node ran|rust: cargo [a-z]+|rust: cargo-deny|rust: the policy|rust: the crate rules hold|rust: the Rust tree)' <<<"$output")" "shellcheck 9.9.9: $(grep -oE '[0-9]+ scripts' <<<"$output")
+  assert_equal "$(grep -oE '^(shellcheck 9\.9\.9: [0-9]+ scripts|bats: 1 tests passed|installed|node ran|rust: cargo [a-z]+|rust: cargo-deny|rust: the policy|rust: the crate rules hold|rust: the comment checker|rust: every crate)' <<<"$output")" "shellcheck 9.9.9: $(grep -oE '[0-9]+ scripts' <<<"$output")
 bats: 1 tests passed
 installed
 node ran
@@ -327,6 +358,7 @@ rust: cargo test
 rust: cargo-deny
 rust: the policy
 rust: the crate rules hold
-rust: the Rust tree"
+rust: the comment checker
+rust: every crate"
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ all: ]]
 }

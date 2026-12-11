@@ -498,6 +498,7 @@ fn a_refused_or_moving_take_exits_by_its_class() {
                 epoch: 5,
                 stale: false,
                 age_minutes: Some(5),
+                accepting: false,
             }),
             1,
         ),
@@ -737,11 +738,170 @@ fn accept_ledger_asks_again_for_a_count_that_changed_and_never_twice_for_one_wha
     assert_eq!(requests.lease().len(), 3);
 }
 
+fn scripted(fixture: &Fixture, asks: Vec<(Option<&'static str>, (u16, String))>) -> Requests {
+    let tty = fixture.tty.clone();
+    let asks = Mutex::new(asks.into_iter());
+    serve(
+        fixture,
+        Box::new(move |_, _| {
+            let (typed, answer) = asks
+                .lock()
+                .expect("asks")
+                .next()
+                .expect("an answer for the call");
+            if let Some(typed) = typed {
+                std::fs::write(&tty, format!("{typed}\n")).expect("tty");
+            }
+            answer
+        }),
+    )
+}
+
+fn bodies(requests: &Requests) -> Vec<serde_json::Value> {
+    requests
+        .lease()
+        .iter()
+        .map(|(_, body)| serde_json::from_str(body).expect("a body"))
+        .collect()
+}
+
+fn both(holder: Option<&str>, lines: Option<&str>) -> serde_json::Value {
+    serde_json::json!({
+        "steal": {"shown": holder, "holder": holder},
+        "accept_ledger": {"lines": lines},
+    })
+}
+
+fn asks_for_holder(holder: &str) -> (u16, String) {
+    answer(
+        LeaseOutcome::Ask,
+        &STEAL_PROMPT.replace("mac", holder),
+        Some(holder),
+    )
+}
+
+#[test]
+fn a_take_with_both_asks_for_the_holder_then_the_count_and_sends_what_was_typed_together() {
+    const TAKEN: &str =
+        "box holds the lease, epoch 6, stolen from mac, accepting the ledger at line 12";
+    let fixture = fixture();
+    let requests = scripted(
+        &fixture,
+        vec![
+            (Some("mac"), asks_for_holder("mac")),
+            (Some("12"), asks_for_count(ACCEPT_PROMPT, 12)),
+            (None, answer(LeaseOutcome::Written, TAKEN, None)),
+        ],
+    );
+
+    let output = team(&fixture, &["take", "--steal", "--accept-ledger"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), format!("{TAKEN}\n"));
+    assert_eq!(
+        std::fs::read_to_string(&fixture.tty).expect("tty"),
+        format!("12\n{ACCEPT_PROMPT}")
+    );
+    assert_eq!(
+        bodies(&requests),
+        [
+            both(None, None),
+            both(Some("mac"), None),
+            both(Some("mac"), Some("12")),
+        ]
+    );
+}
+
+#[test]
+fn a_take_with_both_asks_for_the_holder_again_when_it_changed_and_keeps_the_count_typed() {
+    let fixture = fixture();
+    let requests = scripted(
+        &fixture,
+        vec![
+            (Some("mac"), asks_for_holder("mac")),
+            (Some("12"), asks_for_count(ACCEPT_PROMPT, 12)),
+            (Some("pc"), asks_for_holder("pc")),
+            (
+                None,
+                answer(LeaseOutcome::Written, "box holds the lease, epoch 7", None),
+            ),
+        ],
+    );
+
+    let output = team(&fixture, &["take", "--steal", "--accept-ledger"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&fixture.tty).expect("tty"),
+        format!("pc\n{}", STEAL_PROMPT.replace("mac", "pc"))
+    );
+    assert_eq!(
+        bodies(&requests),
+        [
+            both(None, None),
+            both(Some("mac"), None),
+            both(Some("mac"), Some("12")),
+            both(Some("pc"), Some("12")),
+        ]
+    );
+}
+
+#[test]
+fn a_take_with_both_calls_the_same_holder_or_the_same_count_asked_twice_an_error() {
+    for again in [
+        asks_for_holder("mac"),
+        asks_for_count("the ledger has 12 lines: how many? ", 12),
+    ] {
+        let fixture = fixture();
+        let requests = scripted(
+            &fixture,
+            vec![
+                (Some("mac"), asks_for_holder("mac")),
+                (Some("12"), asks_for_count(ACCEPT_PROMPT, 12)),
+                (None, again),
+            ],
+        );
+        let output = team(&fixture, &["take", "--steal", "--accept-ledger"]);
+        assert_eq!(output.status.code(), Some(70), "{}", text(&output.stderr));
+        assert!(
+            text(&output.stderr).contains("teamd asked again: "),
+            "{}",
+            text(&output.stderr)
+        );
+        assert_eq!(requests.lease().len(), 3);
+    }
+}
+
+#[test]
+fn an_ask_for_a_part_whose_option_was_not_given_is_an_error_that_prompts_for_nothing() {
+    for (option, names, ask) in [
+        ("--accept-ledger", "no line count", asks_for_holder("mac")),
+        ("--steal", "no holder", asks_for_count(ACCEPT_PROMPT, 12)),
+    ] {
+        let fixture = fixture();
+        std::fs::write(&fixture.tty, "12\n").expect("tty");
+        let requests = scripted(&fixture, vec![(None, ask)]);
+        let output = team(&fixture, &["take", option]);
+        assert_eq!(output.status.code(), Some(70), "{option}");
+        assert!(text(&output.stderr).contains(names), "{option}");
+        assert_eq!(requests.lease().len(), 1, "{option}");
+        assert_eq!(
+            std::fs::read_to_string(&fixture.tty).expect("tty"),
+            "12\n",
+            "{option}"
+        );
+    }
+}
+
 #[test]
 fn an_ask_that_names_neither_a_holder_nor_a_count_is_not_called_a_second_ask() {
-    for (option, names) in [
-        ("--accept-ledger", "no line count"),
-        ("--steal", "no holder"),
+    for (options, names) in [
+        (&["take", "--accept-ledger"][..], "no line count"),
+        (&["take", "--steal"], "no holder"),
+        (
+            &["take", "--steal", "--accept-ledger"],
+            "no holder or line count",
+        ),
     ] {
         let fixture = fixture();
         std::fs::write(&fixture.tty, "12\n").expect("tty");
@@ -749,17 +909,17 @@ fn an_ask_that_names_neither_a_holder_nor_a_count_is_not_called_a_second_ask() {
             &fixture,
             Box::new(|_, _| answer(LeaseOutcome::Ask, "How many lines? ", None)),
         );
-        let output = team(&fixture, &["take", option]);
-        assert_eq!(output.status.code(), Some(70), "{option}");
+        let output = team(&fixture, options);
+        assert_eq!(output.status.code(), Some(70), "{options:?}");
         let said = text(&output.stderr);
         assert!(!said.contains("asked again"), "{said}");
         assert!(said.contains(names), "{said}");
         assert!(said.contains("another build"), "{said}");
-        assert_eq!(requests.lease().len(), 1, "{option}");
+        assert_eq!(requests.lease().len(), 1, "{options:?}");
         assert_eq!(
             std::fs::read_to_string(&fixture.tty).expect("tty"),
             "12\n",
-            "{option}"
+            "{options:?}"
         );
     }
 }
@@ -824,7 +984,6 @@ fn a_malformed_line_exits_2() {
     let fixture = fixture();
     for words in [
         &[][..],
-        &["take", "--steal", "--accept-ledger"],
         &["anchor"],
         &["status", "--steal"],
         &["check", "--json"],
