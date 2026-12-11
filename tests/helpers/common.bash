@@ -745,35 +745,57 @@ worker_login_off() {
   rm -f "$CODE_CHECKOUT/bin/lib/worker-login"
 }
 
-# The team home's helpers for the records repository's URL, the owner login's for <gh>, and its
-# credential.useHttpPath, as team-bootstrap's machine stage sets them: team_home_login <gh>
+# The fixture records login, put together here so that no file holds one written out: records_token
+records_token() {
+  printf 'github%s_fixture%s\n' _pat 0Records
+}
+
+# The records login's file in the sandbox's HOME, holding records_token alone, mode 600:
+# records_login_on
+records_login_on() {
+  local file=$HOME/.config/agent-team/records-token
+  mkdir -p "${file%/*}"
+  records_token >"$file"
+  chmod 600 "$file"
+}
+
+# The team home's git on the records login, as team-bootstrap's machine stage sets it: the login's
+# file (records_login_on), the helpers for the records repository's URL and credential.useHttpPath:
+# team_home_login
 team_home_login() {
   local key=credential.https://github.com/Chan-Software-Services/agent-team-records.git.helper value
+  records_login_on
   git -C "${TEAM_HOME:?}" config --local --unset-all "$key" || true
   while IFS= read -r value; do
     git -C "${TEAM_HOME:?}" config --local --add "$key" "$value"
-  done < <(bash -c 'source "$1/bin/lib/team.sh"; owner_git_helpers "$2"' bash "$REPO_ROOT" "$1")
+  done < <(bash -c 'source "$1/bin/lib/team.sh"; records_git_helpers' bash "$REPO_ROOT")
   git -C "${TEAM_HOME:?}" config --local credential.useHttpPath true
 }
 
 # records_over_https: the team home's origin as a clone names the records repository, its helpers
-# the owner login's (team_home_login), git's global github.com helper another login's, and the
-# session on the worker login's directory. Each later clone, ls-remote, fetch or push of that repository
-# is answered by the origin the team home had, after git, asked with the call's own -C, --git-dir
-# and -c options which password it has for that URL, has logged "<subcommand> <password>" to
-# $STUB_CALLS/records-logins, which records_logins prints once each, sorted. The git stub is one
-# shared file, as fails_on_call's is, reading this test's values from $STUB_FIXTURES/git.records-*.
+# the records login's (team_home_login), git's global github.com helper another login's, a gh that
+# answers the owner login to a call with no GH_CONFIG_DIR and the session's login to any other, and
+# the session on the worker login's directory. Each later clone, ls-remote, fetch or push of that
+# repository logs "<subcommand> <login> <branches>" to $STUB_CALLS/records-logins, which
+# records_logins prints once each, sorted: <login> is the one git has for that URL, asked with the
+# call's own -C, --git-dir and -c options (records-login, owner-login, session-login, or none), and
+# <branches> those of dev, lease and wip the call names, joined by commas, or -. It is then answered
+# by the origin the team home had, or, with no login, fails as git does there, with what its helper
+# and git say; once records_answer is called, a call on a login fails with that answer. The git stub
+# is one shared file, as fails_on_call's is, reading this test's values from
+# $STUB_FIXTURES/git.records-*.
 records_over_https() {
   local url=https://github.com/Chan-Software-Services/agent-team-records.git origin real
   origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
-  real=$(command -v git)
+  # A version stub of git (tests/helpers/doctor.bash) hands its calls back to this one.
+  real=$(PATH=${REAL_PATH:-$PATH} command -v git)
   git -C "${TEAM_HOME:?}" remote set-url origin "$url"
   stub_script gh <<'EOF'
 [[ $* == 'auth git-credential get' ]] || return 0
 if [[ -z ${GH_CONFIG_DIR+set} ]]; then password=owner-login; else password=session-login; fi
 printf 'username=fixture\npassword=%s\n' "$password"
 EOF
-  team_home_login "$BATS_TEST_TMPDIR/stubs/gh"
+  team_home_login
   git config --global --add credential.https://github.com.helper '!echo username=fixture; echo password=session-login #'
   export GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker GH_TOKEN='' GITHUB_TOKEN=''
   printf '%s\n' "$url" >"$STUB_FIXTURES/git.records-url"
@@ -797,8 +819,26 @@ done
 case ${!i:-} in
   clone | ls-remote | fetch | push)
     if [[ " $* " == *" $url "* || (" $* " == *" -C $home "* && " $* " == *" origin "*) ]]; then
-      password=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill | sed -n 's/^password=//p')
-      echo "${!i} $password" >>"$STUB_CALLS/records-logins"
+      branches=''
+      for branch in dev lease wip; do
+        for word in "${@:i+1}"; do
+          [[ $word =~ (^|[:/+=])$branch($|[:/]) ]] || continue
+          branches+=${branches:+,}$branch
+          break
+        done
+      done
+      said=$(printf 'url=%s\n\n' "$url" | GIT_TERMINAL_PROMPT=0 "$real" "${asked[@]}" credential fill)
+      case $said in
+        *password=github_pat_*) login=records-login ;;
+        *password=*) login=${said##*password=} ;;
+        *) login=none ;;
+      esac
+      echo "${!i} $login ${branches:--}" >>"$STUB_CALLS/records-logins"
+      [[ $login != none ]] || exit 128
+      if [[ -e $STUB_FIXTURES/git.records-answer ]]; then
+        cat "$STUB_FIXTURES/git.records-answer" >&2
+        exit 128
+      fi
     fi
     exec "$real" -c "url.$origin.insteadOf=$url" "$@"
     ;;
@@ -808,8 +848,40 @@ STUB
   ln -f "$BATS_RUN_TMPDIR/shared/records-over-https-git" "$BATS_TEST_TMPDIR/stubs/git"
 }
 
+# What a call on a login gets from GitHub after records_over_https, on stderr with git's exit 128:
+# 401, the token is refused; 403, it may not write; or unreachable: records_answer <answer>
+records_answer() {
+  local url=https://github.com/Chan-Software-Services/agent-team-records.git
+  case $1 in
+    401)
+      printf '%s\n' 'remote: Invalid username or token. Password authentication is not supported for Git operations.' \
+        "fatal: Authentication failed for '$url/'" ;;
+    403)
+      printf '%s\n' 'remote: Write access to repository not granted.' \
+        "fatal: unable to access '$url/': The requested URL returned error: 403" ;;
+    unreachable) echo "fatal: unable to access '$url/': Could not resolve host: github.com" ;;
+    *) echo "records_answer: no answer is called $1" >&2; return 1 ;;
+  esac >"$STUB_FIXTURES/git.records-answer"
+}
+
 records_logins() {
   sort -u "$STUB_CALLS/records-logins"
+}
+
+# An askpass that answers askpass-login and logs each question (stub_calls askpass), named to git
+# in <way> and in no other: GIT_ASKPASS or SSH_ASKPASS, exported, or core.askPass, in git's global
+# config: askpass_named <way>
+askpass_named() {
+  local askpass=$BATS_TEST_TMPDIR/stubs/askpass
+  stub_command askpass
+  stub_script askpass <<<'echo askpass-login'
+  unset GIT_ASKPASS SSH_ASKPASS
+  git config --global --unset-all core.askPass || true
+  case $1 in
+    GIT_ASKPASS | SSH_ASKPASS) export "$1=$askpass" ;;
+    core.askPass) git config --global core.askPass "$askpass" ;;
+    *) echo "askpass_named: git takes no askpass from $1" >&2; return 1 ;;
+  esac
 }
 
 # plan_md T<n> [<text>]: write the task's plan, tasks/T<n>/plan.md in the sandbox's team home,

@@ -530,7 +530,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 
 ### Vcs
 
-- **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login.
+- **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login, and in the team home on the records login, which its own git config names.
 - **Operations**: worktrees and branches; a head's ancestry and lineage; fetch and push; a PR with its checks, its reviews and the merge queue; the reviewer App's check; the checkpoint of the records; GitHub's rate limit and its cache.
   Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); the lease built the record operations `read_record`, `write_record` and `file_at`; each other operation is built by the step that first uses it.
 - **Adapters**: `vcs-github` now; none other planned.
@@ -1367,6 +1367,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/review-app.pem` | the machine | `vcs-github` | `vcs` | 5d | A secret |
 | `~/.config/agent-team/owner-details.json` | the machine | `team-guard` | `platform` | 5e | A secret file: the owner's details the content scan looks for, which `SecretStore` restores |
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
+| `~/.config/agent-team/records-token` | the machine | `vcs-github` | `vcs` | 5d | A secret: the records login, which the team home's git reads through its credential helper |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5c | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
 | `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5b | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
