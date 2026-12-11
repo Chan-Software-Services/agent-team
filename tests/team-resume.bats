@@ -658,8 +658,6 @@ SH
 
 @test "right after laptop's teamd was stopped, the resume goes on at its first try, though teamd serves late" {
   hand_off
-  # The binary itself, whose call starts no teamd for the test.
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
   on_machine laptop "$TEAMD_FOR_TESTS" service stop >/dev/null
   local manager
   for manager in systemd launchd; do
@@ -667,7 +665,8 @@ SH
     echo 1 >"$laptop/home/.fake-$manager/serves-after"
   done
 
-  on_machine laptop run_bin -0 --separate-stderr team-resume
+  # The binary itself, whose call starts no teamd for the test.
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS on_machine laptop run_bin -0 --separate-stderr team-resume
   assert_equal "$stderr" ""
   assert_equal "${lines[0]}" "teamd: teamd started"
   assert_equal "${lines[2]}" "github: origin answers; the lease is released by home-pc, epoch 1"
@@ -677,8 +676,6 @@ SH
 
 @test "a teamd that ends at its start stops the resume at its first step, with where its log is, changing nothing" {
   hand_off
-  # The binary itself, whose call starts no teamd for the test.
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
   on_machine laptop "$TEAMD_FOR_TESTS" service stop >/dev/null
   local before lock held
   before=$(laptop_state)
@@ -688,7 +685,8 @@ SH
   exec {held}>>"$lock"
   flock -n "$held"
 
-  on_machine laptop run_bin -1 --separate-stderr team-resume {held}>&-
+  # The binary itself, whose call starts no teamd for the test.
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS on_machine laptop run_bin -1 --separate-stderr team-resume {held}>&-
   exec {held}>&-
   assert_contains "$stderr" "team-resume: teamd: teamd was started and ended before it served its socket; its log is in "
   assert_contains "$stderr" "; fix it, then run team-resume again"
