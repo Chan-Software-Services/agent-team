@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, and
 # say for each whether team fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
-# journal and YouTube, whose answers change from day to day, so it never runs in tests/run;
+# journal, YouTube and GitHub, whose answers change from day to day, so it never runs in tests/run;
 # tests/fetch-live.bats dry-runs it on a stub team.
 #
 # Who and when: the coordinator, on the home PC, from the checkout a phase of the fetcher is to
@@ -23,6 +23,7 @@
 #   "Attention Is All You Need" on arXiv comes back with the text of its PDF;
 #   "Deep learning" in Nature, by its DOI, comes back with its abstract at least;
 #   "Me at the zoo", YouTube's first video, comes back with a transcript;
+#   yt-dlp's repository on GitHub comes back with its README;
 #   Instagram's account settings are refused as a page that asks for a login;
 #   http://127.0.0.1/ and http://192.168.1.1/ are refused as addresses of this machine or of a
 #   private network.
@@ -51,6 +52,7 @@ page=https://blog.rust-lang.org/2015/05/15/Rust-1.0.html
 preprint=https://arxiv.org/abs/1706.03762
 doi=https://doi.org/10.1038/nature14539
 video='https://www.youtube.com/watch?v=jNQXAC9IVRw'
+repository=https://github.com/yt-dlp/yt-dlp
 login_page=https://www.instagram.com/accounts/edit/
 login='asks for a login to show this, and the fetcher never logs in: paste the text instead'
 private='is an address of this machine or a private network, which the fetcher never reads'
@@ -111,6 +113,13 @@ has_body() {
 has_words() {
   [[ $(of_record 'any(.missing[]; .name == "transcript")') == false ]]
 }
+# Only a repository with a README has the heading on a line of its own.
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_readme() {
+  local file
+  file=$(of_record .text_file)
+  [[ -f $file ]] && grep -qx 'README:' "$file"
+}
 refused() { # <check> <link> <what it is refused as> <the refusal's words>
   fetch "$2"
   if ((status == 0)); then
@@ -132,6 +141,7 @@ fetched "the Rust blog's page" web "$page" "its text" has_page_text
 fetched "the arXiv paper" paper "$preprint" "its whole text" has_body
 fetched "the journal's paper" paper "$doi" "its abstract" has_page_text
 fetched "the YouTube video" video "$video" "its transcript" has_words
+fetched "the GitHub repository" repository "$repository" "its README" has_readme
 refused "the login page" "$login_page" "a login" "$login"
 for address in http://127.0.0.1/ http://192.168.1.1/; do
   refused "$address" "$address" "a private address" "$private"
