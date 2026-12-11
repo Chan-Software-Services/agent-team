@@ -3047,11 +3047,39 @@ ci_needed() {
     $'actions/cache/restore\ntests/playwright-deps\nactions/cache/save\nrun: tests/run toolkits'
 }
 
+# A narrower include, or an exclude, turns the comment checker off for the files left out with every
+# other check green, check --base never reading a config. Held to its exact text, so loosening it
+# shows as a changed test.
+@test "comment-check.toml has the comment checker read all of crates/ and leave nothing out" {
+  assert_equal "$(cat "$REPO_ROOT/comment-check.toml")" 'include = ["crates/"]'
+}
+
+# Hold that a Rust job, <block> of <workflow>, installs comment-check before tests/run rust by
+# tools.lock's own command for its runner, into the directory the lock names, which the step puts on
+# PATH, so the workflow holds no second copy of the pin:
+# installs_comment_check <workflow> <block> <os> <machine>
+installs_comment_check() {
+  local file=$1 block=$2 os=$3 machine=$4
+  grep -qxF "          fix=\$(jq -L bin/lib -r --arg os $os --arg machine $machine 'include \"tools\"; release_install(\"comment-check\"; \$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
+  grep -qxF '          [[ -n $fix ]]' <<<"$block"
+  grep -qxF '          bash -c "$fix"' <<<"$block"
+  grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
+  (($(grep -n 'release_install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
+  # shellcheck disable=SC2088 # the lock's own text, never expanded
+  assert_equal "$(jq -r --arg os "$os" '.tools[] | select(.name == "comment-check") | .dir[$os]' "$REPO_ROOT/bin/lib/tools.lock")" '~/.local/bin'
+  local install
+  install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
+    'include "tools"; release_install("comment-check"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
+  [[ $install == 'f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
+  if grep -nE 'comment-check-v[0-9]|comment-check.*[0-9a-f]{64}' "$file"; then echo "$file holds a second copy of the pin" >&2; return 1; fi
+}
+
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
 # commit only what reaches a Rust path since the base the data job reads its range from, so it
 # reports on every PR and passes at once on any other, and by hand the whole workspace; its
-# cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256.
-@test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest and cargo-deny and the pinned toolchain" {
+# cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256,
+# and its comment-check is installed by the lock's own command.
+@test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block tool key version sha source
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no rust job" >&2; return 1; }
@@ -3075,6 +3103,7 @@ ci_needed() {
     grep -qF "echo \"\$${key}_SHA256  \$archive\" | sha256sum -c -" <<<"$block"
   done
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
+  installs_comment_check "$ci" "$block" arch x86_64
   # The toolchain rust-toolchain.toml pins, then the base as the data job names its range, then
   # the check: --changed on a pull request and a trial commit, whole by hand.
   grep -qxF '          rustup toolchain install' <<<"$block"
@@ -3342,10 +3371,11 @@ CASES
 }
 
 # The macOS Rust job runs the rust job's check, on a pull request or a trial commit only what
-# reaches a Rust path since its base, and by hand the whole workspace, with tools.lock's macOS cargo-nextest and
-# cargo-deny, each archive checked by the lock's SHA-256, and Homebrew's Bash and GNU tools, which
-# the team's scripts run on there.
-@test "the macOS Rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's macOS cargo-nextest and cargo-deny and the pinned toolchain" {
+# reaches a Rust path since its base, and by hand the whole workspace, with tools.lock's macOS
+# cargo-nextest and cargo-deny, each archive checked by the lock's SHA-256, comment-check installed
+# by the lock's own command, and Homebrew's Bash and GNU tools, which the team's scripts run on
+# there.
+@test "the macOS Rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's macOS cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local file=$REPO_ROOT/.github/workflows/rust-macos.yml block tool key version sha source
   [[ -f $file ]] || { echo "rust-macos.yml is missing" >&2; return 1; }
   block=$(rust_macos_job rust-macos)
@@ -3367,6 +3397,7 @@ CASES
     grep -qF "echo \"\$${key}_SHA256  \$archive\" | shasum -a 256 -c -" <<<"$block"
   done
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
+  installs_comment_check "$file" "$block" macos arm64
   grep -qxF '          rustup toolchain install' <<<"$block"
   assert_equal "$(grep -E "workflow_dispatch'\$|run: tests/run" <<<"$block")" \
     "        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'

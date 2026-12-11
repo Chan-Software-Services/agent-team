@@ -15,7 +15,8 @@
 # rust-macos-rerun.yml's header explains, and which it reruns once.
 # On a Mac it installs what the check needs: Homebrew's Bash 5 and GNU tools, which every team
 # script runs on there (bin/lib/platform.sh), cargo-nextest and cargo-deny at tools.lock's macOS
-# pins, each archive checked by its SHA-256, and the toolchain rust-toolchain.toml pins.
+# pins and the comment checker by the lock's own command, each archive checked by its SHA-256, and
+# the toolchain rust-toolchain.toml pins.
 # It sets AGENT_TEAM_LIVE_LAUNCHD=1, so team-platform-macos runs its live cases, the contract
 # suite's and one that kills its job's process and waits for launchd to start it again, each of which
 # installs a job of a name unique to the run in the runner's launchd GUI domain and removes it.
@@ -113,6 +114,13 @@ jobs:
           echo "$CARGO_DENY_SHA256  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP/rust-bin" --strip-components=1 "cargo-deny-$CARGO_DENY_VERSION-aarch64-apple-darwin/cargo-deny"
           echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"
+      - name: Install the pinned comment checker
+        if: needs.rust-paths.outputs.reached != 'no'
+        run: |
+          fix=$(jq -L bin/lib -r --arg os macos --arg machine arm64 'include "tools"; release_install("comment-check"; $os; $machine)' bin/lib/tools.lock)
+          [[ -n $fix ]]
+          bash -c "$fix"
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
       - name: Install the pinned Rust toolchain
         if: needs.rust-paths.outputs.reached != 'no'
         run: |
