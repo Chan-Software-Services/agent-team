@@ -455,7 +455,7 @@ impl<'a> Leases<'a> {
                     )),
                 }
             }
-            match self.ports.harness.stop(&id, Some(self.limit)) {
+            match self.ports.harness.stop(&id, self.limit) {
                 Ok(()) => stopped.push(format!("{name} ({id})")),
                 Err(error) => problems.push(format!(
                     "could not stop {name} ({id}): {}",
@@ -487,10 +487,10 @@ impl<'a> Leases<'a> {
 
     fn live_sessions(&self, problems: &mut Vec<String>) -> Vec<SessionListing> {
         let harness = self.ports.harness;
-        if let Ok(all) = harness.list(true, Some(self.limit)) {
+        if let Ok(all) = harness.list(true, self.limit) {
             return all.into_iter().filter(SessionListing::is_live).collect();
         }
-        if let Ok(live) = harness.list(false, Some(self.limit)) {
+        if let Ok(live) = harness.list(false, self.limit) {
             problems.push("could not read the session list with --all (claude agents --json --all), so a session whose turn is done may still run: stop it with claude stop <id>".to_owned());
             return live;
         }

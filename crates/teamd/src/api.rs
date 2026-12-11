@@ -28,7 +28,7 @@ use team_core::items::notices::Notices;
 use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
-use team_core::sessions::{self, Listed, NamedView, Poll, View};
+use team_core::sessions::{self, Listed, NamedView, Need, Poll, View};
 use team_core::words::Word;
 use team_core::writer::{self, Answer, Batch, Batched, Request, THIS_MACHINE, Writer};
 use team_harness::harness::Harness;
@@ -162,7 +162,7 @@ pub struct Shared {
     pub activity: Activity,
     pub lease: LeaseService,
     pub observe: Observe,
-    pub poll: tokio::sync::Mutex<Poll>,
+    pub poll: Arc<tokio::sync::Mutex<Poll>>,
     pub code: PathBuf,
     pub intake: tokio::sync::Mutex<()>,
     pub vcs: VcsFactory,
@@ -585,41 +585,40 @@ async fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportS
 }
 
 pub async fn polled(
-    poll: &tokio::sync::Mutex<Poll>,
+    poll: &Arc<tokio::sync::Mutex<Poll>>,
     observe: &Observe,
-    now: std::time::Instant,
+    asked: std::time::Instant,
 ) -> Result<Vec<Listed>, Error> {
-    read_list(poll, observe, now, false).await
+    read_list(poll, observe, asked, Need::Recent).await
 }
 
 pub async fn refreshed(
-    poll: &tokio::sync::Mutex<Poll>,
+    poll: &Arc<tokio::sync::Mutex<Poll>>,
     observe: &Observe,
-    now: std::time::Instant,
+    asked: std::time::Instant,
 ) -> Result<Vec<Listed>, Error> {
-    read_list(poll, observe, now, true).await
+    read_list(poll, observe, asked, Need::Fresh).await
 }
 
 async fn read_list(
-    poll: &tokio::sync::Mutex<Poll>,
+    poll: &Arc<tokio::sync::Mutex<Poll>>,
     observe: &Observe,
-    now: std::time::Instant,
-    fresh: bool,
+    asked: std::time::Instant,
+    need: Need,
 ) -> Result<Vec<Listed>, Error> {
-    let mut poll = poll.lock().await;
-    if fresh || poll.due(now) {
-        let observe = Arc::clone(observe);
-        let listed = tokio::task::spawn_blocking(move || observe())
-            .await
-            .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
-        poll.store(now, listed);
+    let mut poll = Arc::clone(poll).lock_owned().await;
+    if let Some(listed) = poll.serving(asked, need) {
+        return listed.clone();
     }
-    match poll.last() {
-        Some(listed) => listed.clone(),
-        None => Err(Error::bug(Reason::RuntimeFailed(
-            "the session list was never read".to_owned(),
-        ))),
-    }
+    let observe = Arc::clone(observe);
+    tokio::task::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        let listed = observe();
+        poll.store(started, std::time::Instant::now(), listed.clone());
+        listed
+    })
+    .await
+    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
 }
 
 fn sessions_answer(view: View) -> SessionsAnswer {
@@ -810,13 +809,13 @@ mod tests {
     use team_api::wire::{
         self, CallLimit, Life, NamedSession, Running, SessionRow, SessionsAnswer,
     };
-    use team_core::sessions::{NamedView, Poll, SessionView, View};
+    use team_core::sessions::{Listed, NamedView, Poll, SessionView, View};
     use team_harness::listing::{RunningCall, StallLimit};
     use team_model::authority::{Principal, SessionKind, Verb};
     use team_model::error::{Class, Error, Reason};
     use team_model::session::{SessionActivity, SessionLife};
 
-    use super::{Observe, polled, resolve, sessions_answer, target};
+    use super::{Observe, polled, refreshed, resolve, sessions_answer, target};
 
     #[test]
     fn a_peer_of_teamds_own_uid_is_daniel_at_the_command_line() {
@@ -976,37 +975,118 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_harness_list_is_read_at_most_once_in_ten_seconds_and_a_failure_is_held_too() {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&calls);
-        let observe: Observe = Arc::new(move || {
-            if counted.fetch_add(1, Ordering::SeqCst) == 1 {
-                Err(Error::unavailable(Reason::RuntimeFailed(
-                    "no list".to_owned(),
-                )))
-            } else {
-                Ok(Vec::new())
+    struct Reads {
+        begun: Arc<AtomicUsize>,
+        finish: std::sync::mpsc::Sender<Result<Vec<Listed>, Error>>,
+        observe: Observe,
+    }
+
+    impl Reads {
+        fn new() -> Reads {
+            let begun = Arc::new(AtomicUsize::new(0));
+            let (finish, finished) = std::sync::mpsc::channel();
+            let finished = std::sync::Mutex::new(finished);
+            let counted = Arc::clone(&begun);
+            Reads {
+                begun,
+                finish,
+                observe: Arc::new(move || {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    finished
+                        .lock()
+                        .expect("one read at a time")
+                        .recv()
+                        .expect("the test ends the read")
+                }),
             }
-        });
-        let poll = tokio::sync::Mutex::new(Poll::new());
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        }
+
+        fn begun(&self) -> usize {
+            self.begun.load(Ordering::SeqCst)
+        }
+
+        async fn begins(&self, read: usize) {
+            while self.begun() < read {
+                tokio::task::yield_now().await;
+            }
+        }
+
+        fn ends(&self, listed: Result<Vec<Listed>, Error>) {
+            self.finish.send(listed).expect("a read to end");
+        }
+    }
+
+    fn no_list() -> Error {
+        Error::unavailable(Reason::RuntimeFailed("no list".to_owned()))
+    }
+
+    fn block_on(work: impl Future<Output = ()>) {
+        tokio::runtime::Builder::new_current_thread()
             .build()
-            .expect("a runtime");
-        let start = Instant::now();
-        let at = |seconds: u64| start + Duration::from_secs(seconds);
-        runtime.block_on(async {
-            assert_eq!(polled(&poll, &observe, at(0)).await, Ok(Vec::new()));
-            assert_eq!(polled(&poll, &observe, at(9)).await, Ok(Vec::new()));
-            assert_eq!(calls.load(Ordering::SeqCst), 1);
-            let failed = polled(&poll, &observe, at(10))
-                .await
-                .expect_err("the list failed");
-            assert_eq!(failed.reason, Reason::RuntimeFailed("no list".to_owned()));
-            assert!(polled(&poll, &observe, at(19)).await.is_err());
-            assert_eq!(calls.load(Ordering::SeqCst), 2);
-            assert_eq!(polled(&poll, &observe, at(20)).await, Ok(Vec::new()));
-            assert_eq!(calls.load(Ordering::SeqCst), 3);
+            .expect("a runtime")
+            .block_on(work);
+    }
+
+    #[test]
+    fn a_read_serves_whoever_asked_during_it_and_for_ten_seconds_after_a_failure_included() {
+        let reads = Reads::new();
+        let poll = Arc::new(tokio::sync::Mutex::new(Poll::new()));
+        block_on(async {
+            let start = Instant::now();
+            let first = polled(&poll, &reads.observe, start);
+            let waiting = polled(&poll, &reads.observe, start);
+            let failing = async {
+                reads.begins(1).await;
+                reads.ends(Err(no_list()));
+            };
+            let (first, waiting, ()) = tokio::join!(first, waiting, failing);
+            assert_eq!(first, Err(no_list()));
+            assert_eq!(waiting, Err(no_list()));
+            let soon = Instant::now() + Duration::from_secs(9);
+            assert_eq!(polled(&poll, &reads.observe, soon).await, Err(no_list()));
+            assert_eq!(reads.begun(), 1);
+            reads.ends(Ok(Vec::new()));
+            let later = Instant::now() + Duration::from_secs(10);
+            assert_eq!(polled(&poll, &reads.observe, later).await, Ok(Vec::new()));
+            assert_eq!(reads.begun(), 2);
+        });
+    }
+
+    #[test]
+    fn callers_that_need_a_fresh_list_share_one_read_started_since_they_asked() {
+        let reads = Reads::new();
+        let poll = Arc::new(tokio::sync::Mutex::new(Poll::new()));
+        block_on(async {
+            reads.ends(Err(no_list()));
+            let before = polled(&poll, &reads.observe, Instant::now()).await;
+            assert_eq!(before, Err(no_list()));
+            let asked = Instant::now();
+            reads.ends(Ok(Vec::new()));
+            for _ in 0..2 {
+                let fresh = refreshed(&poll, &reads.observe, asked).await;
+                assert_eq!(fresh, Ok(Vec::new()));
+            }
+            assert_eq!(reads.begun(), 2);
+        });
+    }
+
+    #[test]
+    fn a_caller_that_leaves_during_a_read_takes_it_from_nobody_who_waits() {
+        let reads = Reads::new();
+        let poll = Arc::new(tokio::sync::Mutex::new(Poll::new()));
+        block_on(async {
+            let asked = Instant::now();
+            let leaving = tokio::spawn({
+                let (poll, observe) = (Arc::clone(&poll), Arc::clone(&reads.observe));
+                async move { polled(&poll, &observe, asked).await }
+            });
+            reads.begins(1).await;
+            leaving.abort();
+            assert!(leaving.await.is_err_and(|error| error.is_cancelled()));
+            reads.ends(Err(no_list()));
+            reads.ends(Ok(Vec::new()));
+            assert_eq!(polled(&poll, &reads.observe, asked).await, Err(no_list()));
+            assert_eq!(reads.begun(), 1);
         });
     }
 }

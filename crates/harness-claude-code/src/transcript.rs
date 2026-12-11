@@ -4,10 +4,10 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
-use team_harness::harness::{SessionCalls, ToolCall};
+use team_harness::harness::{SessionCalls, ToolCall, transcript_timed_out};
 use team_harness::listing::{
     Activity, RunningCall, SessionListing, StallLimit, is_space, shown_command,
 };
@@ -19,6 +19,30 @@ const NOTICE_OPEN: &str = "<tool-use-id>";
 const NOTICE_CLOSE: &str = "</tool-use-id>";
 const LONGEST_NOTICED_ID: usize = 200;
 const STOPPER: &str = "TaskStop";
+
+struct TimeLeft<'session> {
+    session: &'session str,
+    started: Instant,
+    limit: Duration,
+}
+
+impl<'session> TimeLeft<'session> {
+    fn of(session: &'session str, limit: Duration) -> TimeLeft<'session> {
+        TimeLeft {
+            session,
+            started: Instant::now(),
+            limit,
+        }
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        if self.started.elapsed() < self.limit {
+            Ok(())
+        } else {
+            Err(transcript_timed_out(self.session, self.limit))
+        }
+    }
+}
 
 struct Call {
     tool: String,
@@ -248,16 +272,23 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
     }
 }
 
-fn read_calls(path: &Path, started: f64, subagent: bool, calls: &mut Calls) {
+fn read_calls(
+    path: &Path,
+    started: f64,
+    subagent: bool,
+    time_left: &TimeLeft<'_>,
+    calls: &mut Calls,
+) -> Result<(), Error> {
     let Ok(file) = File::open(path) else {
-        return;
+        return Ok(());
     };
     let mut reader = BufReader::new(file);
     let mut raw = Vec::new();
     loop {
+        time_left.check()?;
         raw.clear();
         match reader.read_until(b'\n', &mut raw) {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => return Ok(()),
             Ok(_) => read_line(&raw, started, subagent, calls),
         }
     }
@@ -295,17 +326,23 @@ fn usage_sum(message: &Map<String, Value>) -> Option<u64> {
     )
 }
 
-fn read_tool_calls(path: &Path, subagent: bool, calls: &mut Vec<ToolCall>) -> Option<u64> {
+fn read_tool_calls(
+    path: &Path,
+    subagent: bool,
+    time_left: &TimeLeft<'_>,
+    calls: &mut Vec<ToolCall>,
+) -> Result<Option<u64>, Error> {
     let Ok(file) = File::open(path) else {
-        return None;
+        return Ok(None);
     };
     let mut reader = BufReader::new(file);
     let mut raw = Vec::new();
     let mut end_context = None;
     loop {
+        time_left.check()?;
         raw.clear();
         match reader.read_until(b'\n', &mut raw) {
-            Ok(0) | Err(_) => return end_context,
+            Ok(0) | Err(_) => return Ok(end_context),
             Ok(_) => {}
         }
         if !raw
@@ -349,35 +386,43 @@ fn read_tool_calls(path: &Path, subagent: bool, calls: &mut Vec<ToolCall>) -> Op
     }
 }
 
-#[must_use]
-pub fn tool_calls(projects: &Path, harness_id: &str) -> Option<SessionCalls> {
+pub fn tool_calls(
+    projects: &Path,
+    harness_id: &str,
+    limit: Duration,
+) -> Result<Option<SessionCalls>, Error> {
+    let time_left = TimeLeft::of(harness_id, limit);
     if !is_session_id(harness_id) {
-        return None;
+        return Ok(None);
     }
-    let (directory, name) = main_transcript(projects, harness_id)?;
+    let Some((directory, name)) = main_transcript(projects, harness_id) else {
+        return Ok(None);
+    };
     let main = directory.join(&name);
     let mut calls = Vec::new();
-    let end_context = read_tool_calls(&main, false, &mut calls);
+    let end_context = read_tool_calls(&main, false, &time_left, &mut calls)?;
     if let Some(stem) = main.file_stem() {
         let subagents = directory.join(stem).join("subagents");
         for name in names(&subagents) {
             if name.as_bytes().ends_with(b".jsonl") {
-                read_tool_calls(&subagents.join(name), true, &mut calls);
+                read_tool_calls(&subagents.join(name), true, &time_left, &mut calls)?;
             }
         }
     }
-    Some(SessionCalls { calls, end_context })
+    Ok(Some(SessionCalls { calls, end_context }))
 }
 
 pub fn activity(
     projects: &Path,
     session: &SessionListing,
     parse_after: Duration,
+    limit: Duration,
     now: SystemTime,
 ) -> Result<Option<Activity>, Error> {
     let Some(session_id) = session.session_id.as_deref().filter(|id| is_session_id(id)) else {
         return Ok(None);
     };
+    let time_left = TimeLeft::of(session_id, limit);
     let mut paths = Vec::new();
     let mut newest: Option<f64> = None;
     for path in transcript_paths(projects, session_id) {
@@ -407,7 +452,13 @@ pub fn activity(
     let started = started_at as f64 / 1000.0;
     let mut calls = Calls::default();
     for path in &paths {
-        read_calls(path, started, in_subagents(projects, path), &mut calls);
+        read_calls(
+            path,
+            started,
+            in_subagents(projects, path),
+            &time_left,
+            &mut calls,
+        )?;
     }
     calls.end_stopped();
     let Calls {
