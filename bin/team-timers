@@ -575,11 +575,11 @@ INBOX_TIMEOUT=120
 # lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
 # with it about 82 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
 # starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
-# read of origin. Another machine that has seen no renewal for that hour reads the lease as stale,
-# which changes only what team lease take says there (stale, not fresh): the holder still holds it,
-# and the renewal makes it fresh again. RUN_TIMEOUT, 70 minutes, stops a run that outlasts all of that (a hang before the steps, or
-# in a command no step's limit reaches), so one hang never ends the renewals and checkpoints for
-# good.
+# read of origin. Another machine that has seen no renewal for that hour reads the lease as stale:
+# team lease take is refused there with exit 1, not 75, and team-resume there stops and names
+# --steal, with --wait too. The holder still holds it, and the renewal makes it fresh again.
+# RUN_TIMEOUT, 70 minutes, stops a run that outlasts all of that (a hang before the steps, or in a
+# command no step's limit reaches), so one hang never ends the renewals and checkpoints for good.
 CHECKPOINT_TIMEOUT=${TEAM_TIMERS_CHECKPOINT_SECONDS:-300}
 # Seconds past which the checkpoint begins no worktree, two fifths of its limit (120 of 300): one
 # begun by then makes at most two origin calls of 60 s, so its records commit begins in the limit.
