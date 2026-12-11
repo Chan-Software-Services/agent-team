@@ -1,7 +1,6 @@
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use team_api::paths::code_dir;
 use team_model::error::{Error, Reason};
 use team_vcs::vcs::Vcs;
 use vcs_github::gh::{GitHub, Settings};
@@ -14,21 +13,27 @@ fn print(vcs: &impl Vcs, url: &str, streams: &mut Streams<'_>) -> Result<(), Err
     say(streams.stdout, &json_line(&pr))
 }
 
-pub fn github(platform: SharedPlatform) -> Result<GitHub, Error> {
+/// The GitHub adapter of the checkout at `code`, whose `bin/lib/worker-login` names its login.
+pub fn github(code: &Path, platform: SharedPlatform) -> Result<GitHub, Error> {
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
-    let worker_login = code_dir().join("bin/lib/worker-login");
+    let worker_login = code.join("bin/lib/worker-login");
     GitHub::new(&Settings::new(&home, &worker_login), platform)
 }
 
-pub fn boxed(platform: SharedPlatform) -> Result<Box<dyn Vcs>, Error> {
-    Ok(Box::new(github(platform)?))
+pub fn boxed(code: &Path, platform: SharedPlatform) -> Result<Box<dyn Vcs>, Error> {
+    Ok(Box::new(github(code, platform)?))
 }
 
-pub fn pr(url: &str, platform: SharedPlatform, streams: &mut Streams<'_>) -> Result<(), Error> {
-    print(&github(platform)?, url, streams)
+pub fn pr(
+    url: &str,
+    code: &Path,
+    platform: SharedPlatform,
+    streams: &mut Streams<'_>,
+) -> Result<(), Error> {
+    print(&github(code, platform)?, url, streams)
 }
 
 #[cfg(test)]

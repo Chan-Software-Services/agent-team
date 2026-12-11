@@ -103,7 +103,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     )?;
     log_replay(&writer);
     let reconciled = match writer::holding(platform.as_ref()) {
-        Ok(()) => Some(reconcile(&platform, &mut writer)),
+        Ok(()) => Some(reconcile(&platform, &serving.code, &mut writer)),
         Err(refusal) => {
             tracing::info!("the reconciler waits for the lease: {refusal}");
             None
@@ -154,8 +154,17 @@ async fn listen(
     } = reconciled.unwrap_or_default();
     let notices = Notices::new(resend);
     let (interrupts, mut late_interrupted) = mpsc::unbounded_channel();
+    let code = serving.code.clone();
     let writing = tokio::task::spawn_blocking(move || {
-        write(&writes, writer, settled, queue, &published, &interrupts);
+        write(
+            &writes,
+            &code,
+            writer,
+            settled,
+            queue,
+            &published,
+            &interrupts,
+        );
     });
     let mut scheduler = serving
         .heartbeat
@@ -175,11 +184,11 @@ async fn listen(
     let (scheduled, schedule) = watch::channel(schedule_status(scheduler.as_ref()));
     let (beats, beating) = watch::channel(scheduler.as_ref().and_then(Scheduler::beating));
     let lease = LeaseService::new(
-        real_ports(Arc::clone(&platform)),
+        real_ports(Arc::clone(&platform), serving.code.clone()),
         home.to_path_buf(),
         serving.code.clone(),
     );
-    let github = Arc::clone(&platform);
+    let (github, served) = (Arc::clone(&platform), serving.code.clone());
     let (rechecks, wanted) = Rechecks::channel();
     let shared = Arc::new(Shared {
         platform,
@@ -195,7 +204,7 @@ async fn listen(
         poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
         code: serving.code.clone(),
         intake: tokio::sync::Mutex::new(()),
-        vcs: Arc::new(move || vcs::boxed(Arc::clone(&github))),
+        vcs: Arc::new(move || vcs::boxed(&served, Arc::clone(&github))),
         harness: Arc::new(session::boxed_adapter),
         doors,
         keep_alive: stream::KEEP_ALIVE,
@@ -354,9 +363,9 @@ struct Standing {
     interrupted: Vec<Claim>,
 }
 
-fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Standing {
+fn reconcile(platform: &SharedPlatform, code: &Path, writer: &mut Writer) -> Standing {
     let standing = effects::standing(writer.replay());
-    let vcs = || vcs::boxed(Arc::clone(platform));
+    let vcs = || vcs::boxed(code, Arc::clone(platform));
     let reconciled = effects::reconcile(&standing, CHECKS, &vcs);
     for line in &reconciled.logs {
         tracing::warn!("reconciler: {line}");
@@ -427,6 +436,7 @@ async fn idle_until(at: Option<Instant>) {
 
 fn write(
     platform: &SharedPlatform,
+    code: &Path,
     mut writer: Writer,
     mut reconciled: bool,
     mut queue: mpsc::Receiver<Job>,
@@ -438,7 +448,7 @@ fn write(
         let ready = if reconciled {
             Ok(())
         } else {
-            reconcile_once_held(platform, &mut writer, published).map(|standing| {
+            reconcile_once_held(platform, code, &mut writer, published).map(|standing| {
                 late = standing.resend;
                 if !standing.interrupted.is_empty()
                     && interrupts.send(standing.interrupted).is_err()
@@ -519,13 +529,14 @@ fn write(
 
 fn reconcile_once_held(
     platform: &SharedPlatform,
+    code: &Path,
     writer: &mut Writer,
     published: &watch::Sender<Arc<Snapshot>>,
 ) -> Result<Standing, Error> {
     writer::holding(platform.as_ref())?;
     refreshed(platform, writer, published)?;
     tracing::info!("this machine holds the lease now: the reconciler runs");
-    let standing = reconcile(platform, writer);
+    let standing = reconcile(platform, code, writer);
     published.send_replace(Arc::new(Snapshot::of(writer)));
     Ok(standing)
 }
@@ -699,10 +710,10 @@ impl LeasePorts for RealPorts {
     }
 }
 
-fn real_ports(platform: SharedPlatform) -> PortsFactory {
+fn real_ports(platform: SharedPlatform, code: PathBuf) -> PortsFactory {
     Arc::new(move || {
         Ok(Box::new(RealPorts {
-            github: vcs::github(Arc::clone(&platform))?,
+            github: vcs::github(&code, Arc::clone(&platform))?,
             harness: session::adapter(std::env::consts::OS)?,
             platform: Arc::clone(&platform),
         }) as Box<dyn LeasePorts>)
