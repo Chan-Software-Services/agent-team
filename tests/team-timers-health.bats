@@ -591,7 +591,10 @@ SH
   view
   jq -e '.text | endswith("(1 run): timed out after 8 s")' <<<"$(problem_of step-run)"
 
+  # teamd still reads the hung list, and whoever asks meanwhile gets that read's end, so a fresh
+  # teamd stands in for the wait.
   rm "$STUB_FIXTURES/claude.sh"
+  teamd_test_stop
   run_bin -0 team-timers run
   view
   jq -e '.ok' <<<"$view"
