@@ -2377,6 +2377,65 @@ fn a_stow_marks_a_builder_in_a_round_and_one_that_ended_before_it_takes_a_later_
     assert_eq!(running(&ledger), json!([["b1", false]]));
 }
 
+#[test]
+fn a_round_is_over_once_a_merge_leaves_no_open_pr_or_a_planner_is_launched() {
+    let pr = |repo: &str| json!({"url": format!("https://github.com/owner/{repo}/pull/5"), "head": "1111111"});
+    let merged = |repo: &str| json!({"url": format!("https://github.com/owner/{repo}/pull/5")});
+    let sent_back = || json!({"verdict": "findings", "head": "1111111", "sent_back": [1]});
+    let running = |ledger: &Ledger| pick(&ledger.json()["running"], &["role", "session", "round"]);
+    let in_round = |repos: &[&str]| {
+        let mut ledger = Ledger::new();
+        ledger.opened("small");
+        ledger.on("launch", json!({"role": "builder", "session": "b1"}));
+        for repo in repos {
+            ledger.on("pr", pr(repo));
+        }
+        ledger.on("review", sent_back());
+        assert_eq!(running(&ledger), json!([["builder", "b1", true]]));
+        ledger
+    };
+    let mut phases_left = merged("proj");
+    phases_left["phases_left"] = json!([2]);
+    for merge in [merged("proj"), phases_left] {
+        let mut ledger = in_round(&["proj"]);
+        ledger.on("merged", merge);
+        assert_eq!(running(&ledger), json!([]));
+    }
+    let mut ledger = in_round(&["other", "proj"]);
+    ledger.on("merged", merged("proj"));
+    assert_eq!(running(&ledger), json!([["builder", "b1", true]]));
+    ledger.on("merged", merged("other"));
+    assert_eq!(running(&ledger), json!([]));
+
+    let mut ledger = in_round(&["proj"]);
+    ledger.on("launch", json!({"role": "builder", "session": "b2"}));
+    ledger.on("merged", merged("proj"));
+    assert_eq!(running(&ledger), json!([["builder", "b2", false]]));
+
+    for stowed in [false, true] {
+        let mut ledger = in_round(&["proj"]);
+        if stowed {
+            ledger.on(
+                "stowed",
+                json!({"machine": "m", "worktrees": [], "roles": ["builder"]}),
+            );
+        }
+        ledger.on("launch", json!({"role": "planner", "session": "p1"}));
+        assert_eq!(running(&ledger), json!([["planner", "p1", false]]));
+        ledger.on("review", sent_back());
+        assert_eq!(
+            running(&ledger),
+            json!([["planner", "p1", false], ["builder", "b1", true]])
+        );
+        ledger.on("pr", pr("proj"));
+        ledger.on("review", sent_back());
+        assert_eq!(
+            running(&ledger),
+            json!([["planner", "p1", false], ["builder", "b1", true]])
+        );
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct FoldCase {
     name: String,
@@ -2425,7 +2484,7 @@ fn the_fold_gives_jqs_state_problems_and_refusals_on_every_case_of_the_fixture()
             case.name
         );
     }
-    assert_eq!(cases, 62);
+    assert_eq!(cases, 65);
 }
 
 #[test]

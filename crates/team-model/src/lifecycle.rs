@@ -662,6 +662,7 @@ impl Table {
                         }
                     }
                     if state.prs.iter().all(|pr| pr.merged) {
+                        state.round_over();
                         let left = matches!(get(event, "phases_left"), Value::Array(left) if !left.is_empty());
                         state.move_to(
                             if left {
@@ -727,10 +728,7 @@ impl Table {
             .partition(|launch| ends_launch(event, launch));
         state.running = running;
         if let Some(builder) = Vec::into_iter(ended).find(Running::own_builder) {
-            state.ended_builder = Some(Running {
-                stowed: false,
-                ..builder
-            });
+            state.ended_builder = Some(builder.ended());
         }
     }
 
@@ -775,6 +773,9 @@ impl Table {
         {
             state.tickets.insert(session.clone(), ticket.clone());
         }
+        if is(role, "planner") && get(event, "ticket").is_null() {
+            state.round_over();
+        }
         if !is(role, "ops") {
             let ticket = or_null(get(event, "ticket"));
             state.running.retain(|launch| {
@@ -786,6 +787,7 @@ impl Table {
                 session: or_null(get(event, "session")),
                 builds: launch_ticket(get(event, "ticket"), get(event, "brief")),
                 stowed: false,
+                round: false,
             };
             if launch.own_builder() {
                 state.ended_builder = None;
@@ -1380,9 +1382,18 @@ pub struct Running {
     pub session: Value,
     pub builds: Option<String>,
     pub stowed: bool,
+    pub round: bool,
 }
 
 impl Running {
+    fn ended(self) -> Running {
+        Running {
+            stowed: false,
+            round: false,
+            ..self
+        }
+    }
+
     fn own_builder(&self) -> bool {
         is(&self.role, "builder") && self.ticket.is_null()
     }
@@ -1497,7 +1508,21 @@ impl LifecycleState {
     }
 
     fn round(&mut self) {
-        self.running.extend(self.ended_builder.take());
+        self.running
+            .extend(self.ended_builder.take().map(|builder| Running {
+                round: true,
+                ..builder
+            }));
+    }
+
+    fn round_over(&mut self) {
+        let (returned, running): (Vec<Running>, Vec<Running>) = std::mem::take(&mut self.running)
+            .into_iter()
+            .partition(|launch| launch.round);
+        self.running = running;
+        if let Some(builder) = Vec::into_iter(returned).next() {
+            self.ended_builder = Some(builder.ended());
+        }
     }
 
     fn builds_again(&self) -> bool {

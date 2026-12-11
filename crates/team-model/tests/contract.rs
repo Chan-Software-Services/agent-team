@@ -351,9 +351,8 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
 fn as_before_rounds(generated: &mut Value, origin: &Value) {
     let about = &mut generated["kinds"]["stowed"]["about"];
     assert!(
-        about.as_str().is_some_and(
-            |text| text.contains("and the builder a round brought back after its launch ended")
-        ),
+        about.as_str().is_some_and(|text| text
+            .contains("and the builder a standing round brought back after its launch ended")),
         "{about}"
     );
     *about = origin["kinds"]["stowed"]["about"].clone();

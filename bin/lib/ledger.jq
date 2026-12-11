@@ -453,18 +453,20 @@ def ends_launch($launch):
 #           and i the event's ts and index.
 #   tickets each ticket launch's session (a builder's in a ticket worktree), as {<session>: NN}.
 #   running the launches but ops' no later event ends (ends_launch), the latest of each role and
-#           ticket, as {role, ticket, session, builds, stowed}: builds launch_ticket's, the ticket
+#           ticket, as {role, ticket, session, builds, stowed, round}: builds launch_ticket's, the ticket
 #           the launch builds, or null; stowed true once a stowed follows it, the work that stow
 #           stopped, which the next launch drops (its resume launches each again). unfinished_roles
 #           reads the entries no stowed has followed; running_ticket_launches reads the events
 #           instead, since it keeps a stopped launch after the next launch, with its index. The
 #           builder of the task's own worktree whose launch ended (ended_builder) is one of them
-#           again from a round handed to it with no launch, findings a review sends back or a
-#           resumed naming a brief (a merge of the base), until an event ends its launch again.
+#           again, round true, from a round handed to it with no launch, findings a review sends
+#           back or a resumed naming a brief (a merge of the base), until an event ends its launch
+#           again, a merge leaves the task no open PR, or a planner is launched with no ticket (a
+#           redesign, which drops the round; its withdrawal is logged only for an approved plan).
 #   ended_builder the entry of running, not stowed, of the builder whose launch with no ticket an
 #           event ended last, taken as the holder of the task's next round (team-next hands none
 #           to a ticket builder; in a task of two projects it is the last of either), or null:
-#           none ended, a round brought it back, or a builder was launched with no ticket since.
+#           none ended, it is in a round, or a builder was launched with no ticket since.
 #   ticket_worktrees the tickets whose ticket worktree is open (a worktree-added with ticket and
 #           no worktree-returned of that ticket since), in the order added.
 #   counts  each park kind's events so far, and the asked events that parked (asked), for the
@@ -541,7 +543,17 @@ def lifecycle_review_phase($ts): lifecycle_review_phase($ts; ["building", "in-re
 # The state once a round is handed to the task's builder with no launch: the builder whose launch
 # ended, if any, runs again.
 def lifecycle_round:
-  if .ended_builder == null then . else .running += [.ended_builder] | .ended_builder = null end;
+  if .ended_builder == null then . else .running += [.ended_builder | .round = true] | .ended_builder = null end;
+
+# The entry of a builder that ended, as ended_builder keeps it for a later round.
+def lifecycle_ended_builder: .stowed = false | .round = false;
+
+# The state once a round is over with no report of its builder, by a merge or a redesign: the
+# builder it brought back, if any, has ended again.
+def lifecycle_round_over:
+  (first(.running[] | select(.round)) // null) as $builder
+  | if $builder == null then .
+    else .running |= map(select(.round | not)) | .ended_builder = ($builder | lifecycle_ended_builder) end;
 
 # The state after the event $e: its status (legacy once it has an event), then the effect the
 # table gives its kind: open (an opened of an unknown or legacy task: open, its path, the start
@@ -557,7 +569,8 @@ def lifecycle_round:
 # review phase), ask, settle, park, resume, stowing, stowed, stow-failed and worktree (a
 # worktree-added or worktree-returned of a ticket worktree, ticket_worktrees) (as the state's
 # fields say); a review that sends findings back and a resumed naming a brief also hand the
-# builder a round (lifecycle_round); a launch with a ticket also records its session's ticket
+# builder a round (lifecycle_round), which a merge with no PR left open and a launch of the task's
+# planner end (lifecycle_round_over); a launch with a ticket also records its session's ticket
 # (tickets), and every event keeps the running launches (running) and the builder whose launch
 # ended (ended_builder).
 def lifecycle_step($e):
@@ -586,9 +599,10 @@ def lifecycle_step($e):
         | .parks |= map(select(lifecycle_launch_ends($e) | not) | if .ask != null and IN(.ask; $past[]) then .passed = true else . end)
         | .stow = null
         | if ($e.ticket | type) == "string" and ($e.session | type) == "string" then .tickets[$e.session] = $e.ticket else . end
+        | if $e.role == "planner" and ($e.ticket // null) == null then lifecycle_round_over else . end
         | if $e.role == "ops" then .
           else .running = [.running[] | select((.stowed | not) and [.role, .ticket] != [$e.role, ($e.ticket // null)])]
-            + [{role: $e.role, ticket: ($e.ticket // null), session: ($e.session // null), builds: ($e | launch_ticket), stowed: false}]
+            + [{role: $e.role, ticket: ($e.ticket // null), session: ($e.session // null), builds: ($e | launch_ticket), stowed: false, round: false}]
             | if $e.role == "builder" and ($e.ticket // null) == null then .ended_builder = null else . end
           end
       elif $effect == "build" then
@@ -618,7 +632,8 @@ def lifecycle_step($e):
         .prs as $prs
         | .prs |= map(if merged_names($e; $prs) then .merged = true else . end)
         | if lifecycle_open_prs == [] then
-            lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
+            lifecycle_round_over
+            | lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
           else lifecycle_review_phase($e.ts) end
       elif $effect == "ask" then
         .asks += [{id: $e.id, text: $e.text, ts: $e.ts, i: $i, passed: false, tickets: ($e.tickets // null)}
@@ -665,7 +680,7 @@ def lifecycle_step($e):
       else
         .running -= $ended
         | (first($ended[] | select(.role == "builder" and .ticket == null)) // null) as $builder
-        | if $builder == null then . else .ended_builder = ($builder | .stowed = false) end
+        | if $builder == null then . else .ended_builder = ($builder | lifecycle_ended_builder) end
       end
   end;
 
@@ -986,8 +1001,8 @@ def snapshot_due($project; $ticket; $machine):
 def snapshot_due($project; $machine): snapshot_due($project; null; $machine);
 
 # The task's unfinished work: the role of each of the fold's running launches no stowed has
-# followed (the launches since its latest stowed that no later event ends, and the builder handed
-# a round after its launch ended, lifecycle_round), named once, in the order of those launches and
+# followed (the launches since its latest stowed that no later event ends, and the builder in
+# a round handed to it after its launch ended, lifecycle_round), named once, in the order of those launches and
 # rounds. The roles a handoff's stowed records and a crash relaunches. Never ops:
 # an ops session runs only on Daniel's request, so on the other machine Daniel asks again.
 def unfinished_roles:
