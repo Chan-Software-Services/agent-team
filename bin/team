@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, MCP server, its guard hooks, the hook that only informs, a launch's rendered config and CodeGraph's uptake
+# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -15,6 +15,8 @@
 #   team hook codegraph-reminder
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>] [--json]
+#   team fetch <link> [--json]
+#   team fetch --capabilities [--json] | --install | --stats [--json]
 #   team <command> --help[=brief|full] [--json]
 #
 # A launcher: it runs team (crates/team-cli), TEAM_CLI when set (the tests' and CI's prebuilt
