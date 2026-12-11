@@ -3,6 +3,8 @@
 # describes: "<path> <kind> <count>", sorted by path then kind in the C locale.
 # A count only goes down: the change that takes such a line away lowers it here.
 # A new line is a ticket's to name, as a new crate is.
+# A call that moves to another file takes its count along, from one line to the other, a new one
+# included, and needs no ticket while its crate's total for that kind does not rise.
 crates/team-core/src/fence.rs clock 3
 crates/team-core/src/items.rs names 1
 crates/team-core/src/items/notices.rs names 1

@@ -745,7 +745,10 @@ It counts the lines of `team-core` that reach the machine directly (its files, p
 What the other two still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
 A count only goes down: a file with more lines than its count fails, and so does one with fewer until the list says so.
 A new line of the list is a ticket's to name, as a new crate is.
-The check reads text, so it misses a module imported under another name, a macro that hides the call, a call through another crate and a path that only a grouped import holds, which stay review's to catch.
+A call that moves to another file, in a rename or a split too, takes its count along from one line of the list to the other, a new line included, and needs no ticket while the crate's total for that kind does not rise.
+The check reads text, so it misses a module imported under another name, a macro that hides the call, a call through another crate, a path that only a grouped import holds and a call of a function imported by its own name, whose `use` line alone is counted.
+Nor does it compare the list with the base's, so a change that raises a count or adds a line passes it.
+Those stay review's to catch.
 
 A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources, crates.io only; `Cargo.lock` is committed (T370 d4).
 
