@@ -1,6 +1,7 @@
 #![cfg(test)]
 #![cfg(target_os = "linux")]
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
@@ -8,6 +9,7 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,6 +19,7 @@ use fetch_sites::hosts::Reach;
 use fetch_sites::install;
 use fetch_sites::pins::YT_DLP;
 use fetch_sites::proxy::{Dialer, Limits, Resolver, Traffic, WayOut};
+use fetch_sites::repository::Repository;
 use fetch_sites::sandbox::{Inside, MOST_OUTPUT, Sandbox};
 use fetch_sites::stage::{Ending, Ran, ReadOnly, Runner, Stage};
 use fetch_sites::video::Video;
@@ -533,4 +536,81 @@ fn a_videos_captions_are_read_by_the_real_yt_dlp() {
     assert_eq!(fetched.source, "yt-dlp captions, made by a person");
     let text = fetched.text.as_str();
     assert!(text.contains("Transcript:\nLay the sheet flat."), "{text}");
+}
+
+const PLANTED: &str = "planted-login";
+
+struct TellsItsEnvironment<'a> {
+    sandbox: Sandbox<'a>,
+    asked: RefCell<Vec<(Stage, String)>>,
+}
+
+impl Runner for TellsItsEnvironment<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        let environment = Stage {
+            program: "/usr/bin/env".into(),
+            args: Vec::new(),
+            ..stage.clone()
+        };
+        let ran = self.sandbox.run(&environment, work)?;
+        let said = String::from_utf8(ran.output.clone()).unwrap();
+        self.asked.borrow_mut().push((stage.clone(), said));
+        Ok(Ran {
+            output: br#"{"full_name": "some-owner/paper-boat"}
+200 59"#
+                .to_vec(),
+            ..ran
+        })
+    }
+}
+
+#[test]
+fn no_request_for_a_repository_carries_the_callers_github_token() {
+    if env::var_os("GH_TOKEN").is_none_or(|token| token != PLANTED) {
+        let again = Command::new(env::current_exe().unwrap())
+            .args([
+                "no_request_for_a_repository_carries_the_callers_github_token",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("GH_TOKEN", PLANTED)
+            .env("GITHUB_TOKEN", PLANTED)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&again.stdout);
+        let errors = String::from_utf8_lossy(&again.stderr);
+        println!("{said}");
+        assert!(again.status.success(), "{errors}");
+        assert!(said.contains("test result: ok. 1 passed"));
+        return;
+    }
+    let Some(desk) = Desk::open() else { return };
+    let sandbox = desk.sandbox();
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, Path::new("/"));
+    let github = TellsItsEnvironment {
+        sandbox: desk.sandbox(),
+        asked: RefCell::default(),
+    };
+    let link = Link::parse("https://github.com/some-owner/paper-boat").unwrap();
+
+    Repository::new(&github, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    let asked = github.asked.into_inner();
+    assert_eq!(asked.len(), 5);
+    for (stage, environment) in asked {
+        assert_eq!(stage.program, Path::new("/usr/bin/curl"));
+        let request = format!("{stage:?}");
+        for login in [PLANTED, "Authorization", "--oauth2", "--netrc", "--user\""] {
+            assert!(!request.contains(login), "{request}");
+        }
+        assert!(environment.contains("HOME=/tmp"), "{environment}");
+        assert!(!environment.contains("TOKEN"), "{environment}");
+        assert!(!environment.contains(PLANTED), "{environment}");
+    }
 }

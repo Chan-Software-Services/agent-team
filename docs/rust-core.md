@@ -528,7 +528,7 @@ At each start the reconciler takes each claim a crash left standing by its kind'
 
 - **Purpose**: the content behind a link Daniel shares, by its kind, so the link inbox names no site or tool.
 - **Operations**: `kind`, the kind of link the adapter reads; `capability`, what this machine can do for that kind and what it lacks; `fetch`, one link into text and a short record, sandboxed, with no login anywhere.
-- **Adapters**: `fetch-sites`, one adapter per kind, built ahead of the core (H335), reels first, then web pages, papers and YouTube videos, by T782; Linux alone.
+- **Adapters**: `fetch-sites`, one adapter per kind, built ahead of the core (H335), reels first, then web pages, papers, YouTube videos and GitHub repositories, by T782; Linux alone.
   `team fetch` runs them with no `teamd`, and refuses every role but the assistant and the coordinator ([ADR 0023](adr/0023-a-fetch-runs-in-bubblewrap-with-one-checked-way-out.md) holds the sandbox).
 - **The fake**: `FakeFetcher`, canned answers: a text, hostile text, a login wall or a private address; a tool can be taken from it, and it keeps the arguments its stages would have had.
 - **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments.

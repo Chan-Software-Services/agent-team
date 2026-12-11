@@ -12,6 +12,7 @@ use fetch_sites::capability::Capabilities;
 use fetch_sites::install::{Curl, Installer};
 use fetch_sites::paper::Paper;
 use fetch_sites::reel::Reel;
+use fetch_sites::repository::Repository;
 use fetch_sites::sandbox::{self, Inside, Sandbox};
 use fetch_sites::video::Video;
 use fetch_sites::web::Web;
@@ -41,7 +42,6 @@ const KINDS: [Kind; 5] = [
     Kind::Repository,
     Kind::Web,
 ];
-const READ: [Kind; 4] = [Kind::Reel, Kind::Video, Kind::Paper, Kind::Web];
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Asked {
@@ -152,8 +152,8 @@ pub(crate) fn run(
             Kind::Reel => Reel::new(platform, &sandbox, &clock, capabilities, work).fetch(link),
             Kind::Video => Video::new(platform, &sandbox, capabilities, work).fetch(link),
             Kind::Paper => Paper::new(&sandbox, capabilities, work).fetch(link),
+            Kind::Repository => Repository::new(&sandbox, capabilities, work).fetch(link),
             Kind::Web => Web::new(&sandbox, capabilities, work).fetch(link),
-            unread @ Kind::Repository => Err(Failure::KindNotRead(unread)),
         },
     )?;
     let printed = if asked.json {
@@ -309,28 +309,15 @@ struct Can {
 #[derive(Debug, Serialize)]
 struct CanRead {
     kind: Kind,
-    read: bool,
     #[serde(flatten)]
     capability: Capability,
 }
 
 impl Can {
     fn of(capabilities: &Capabilities<'_>) -> Self {
-        let kinds = KINDS.map(|kind| {
-            let read = READ.contains(&kind);
-            let capability = if read {
-                capabilities.of(kind)
-            } else {
-                Capability {
-                    extent: Extent::None,
-                    missing: Vec::new(),
-                }
-            };
-            CanRead {
-                kind,
-                read,
-                capability,
-            }
+        let kinds = KINDS.map(|kind| CanRead {
+            kind,
+            capability: capabilities.of(kind),
         });
         Self {
             kinds: kinds.into(),
@@ -341,17 +328,11 @@ impl Can {
 impl std::fmt::Display for Can {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut installable: Vec<&str> = Vec::new();
-        for CanRead {
-            kind,
-            read,
-            capability,
-        } in &self.kinds
-        {
-            let extent = match (read, capability.extent) {
-                (false, _) => "not read yet",
-                (true, Extent::Whole) => "can be fetched whole",
-                (true, Extent::CaptionAlone) => "its caption alone can be fetched",
-                (true, Extent::None) => "cannot be fetched",
+        for CanRead { kind, capability } in &self.kinds {
+            let extent = match capability.extent {
+                Extent::Whole => "can be fetched whole",
+                Extent::CaptionAlone => "its caption alone can be fetched",
+                Extent::None => "cannot be fetched",
             };
             write!(formatter, "{}: {extent}", kind.as_str())?;
             if !capability.missing.is_empty() {

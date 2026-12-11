@@ -167,18 +167,28 @@ fn a_link_the_fetcher_never_reads_is_refused_before_anything_starts() {
 }
 
 #[test]
-fn a_kind_with_no_adapter_yet_is_refused_and_logged() {
-    let machine = Machine::new();
-    assert_eq!(
-        said(&machine.run(&["https://github.com/example/kettles"])),
-        refused(1, "the fetcher reads no repository yet")
-    );
-    assert_eq!(entries(&machine.fetches()), ["log.jsonl"]);
-    let [logged] = &machine.logged()[..] else {
-        panic!("{:?}", machine.logged());
-    };
-    assert_eq!(logged["kind"], json!("repository"));
-    assert_eq!(logged["result"], json!("kind_not_read"));
+#[cfg(target_os = "linux")]
+fn every_kind_of_link_is_read_in_the_sandbox() {
+    for (link, kind) in [
+        (REEL, "reel"),
+        ("https://www.youtube.com/watch?v=C0ffee12345", "video"),
+        ("https://arxiv.org/abs/2401.00001", "paper"),
+        ("https://github.com/example/kettles", "repository"),
+        ("https://example.com/kettles", "web"),
+    ] {
+        let machine = Machine::new();
+        let (code, _, stderr) = said(&machine.run(&[link]));
+        assert_eq!(code, Some(75), "{link}: {stderr}");
+        assert!(
+            stderr.starts_with("the sandbox does not start here"),
+            "{link}: {stderr}"
+        );
+        let [logged] = &machine.logged()[..] else {
+            panic!("{:?}", machine.logged());
+        };
+        assert_eq!(logged["kind"], json!(kind));
+        assert_eq!(logged["result"], json!("sandbox_not_started"), "{link}");
+    }
 }
 
 #[test]
@@ -306,12 +316,12 @@ fn the_capabilities_name_what_each_kind_lacks() {
         (reel, "reel"),
         (video, "video"),
         (paper, "paper"),
+        (repository, "repository"),
         (web, "web"),
     ] {
         let start = format!("{kind}: cannot be fetched, for lack of bubblewrap");
         assert!(line.starts_with(&start), "{line}");
     }
-    assert_eq!(*repository, "repository: not read yet");
     assert_eq!(
         *installable,
         "team fetch --install puts in place: yt-dlp, whisper-cli, the speech model, the voice detection model"
@@ -319,20 +329,18 @@ fn the_capabilities_name_what_each_kind_lacks() {
     let (code, stdout, _) = said(&machine.run(&["--capabilities", "--json"]));
     assert_eq!(code, Some(0));
     let answer: Value = serde_json::from_str(&stdout).expect("JSON");
-    for (place, kind) in [(0, "reel"), (1, "video"), (2, "paper"), (4, "web")] {
-        let can = &answer["kinds"][place];
-        assert_eq!(can["kind"], json!(kind));
-        assert_eq!(can["read"], json!(true));
+    let kinds = answer["kinds"].as_array().expect("kinds");
+    assert_eq!(
+        kinds.iter().map(|can| &can["kind"]).collect::<Vec<_>>(),
+        ["reel", "video", "paper", "repository", "web"]
+    );
+    for can in kinds {
         assert_eq!(can["extent"], json!("none"));
         assert_eq!(
             can["missing"][0],
             json!({"name": "bubblewrap", "installable": false})
         );
     }
-    assert_eq!(
-        answer["kinds"][3],
-        json!({"kind": "repository", "read": false, "extent": "none", "missing": []})
-    );
 }
 
 #[test]

@@ -16,6 +16,7 @@ pub mod pdf;
 pub mod pins;
 pub mod proxy;
 pub mod reel;
+pub mod repository;
 pub mod sandbox;
 mod scratch;
 pub mod spacing;
