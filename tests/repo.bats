@@ -2579,16 +2579,16 @@ team-review-status https://github.com/me/shop/pull/5 a1b2c3d4e5f60718293a4b5c6d7
 COMMANDS
 }
 
-@test "GitHub's CI runs on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run and the macOS Rust job on the pull requests and by hand, and no workflow but the comment checker's release runs on a push, none for a fork's target" {
+@test "GitHub's CI and the macOS Rust job run on every pull request to dev and main, on the merge queue's trial commits and by hand, zizmor's online run on the pull requests and by hand, and no workflow but the comment checker's release runs on a push, none for a fork's target" {
   local workflow triggers ci=$REPO_ROOT/.github/workflows/ci.yml release=$REPO_ROOT/.github/workflows/comment-check-release.yml
   # The top-level keys under on:, the branches its pull_request names, and merge_group's types.
-  assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$ci")" \
-    $'pull_request\nmerge_group\nworkflow_dispatch'
-  assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^    types: //p' "$ci")" "[checks_requested]"
-  for workflow in zizmor-online.yml rust-macos.yml; do
+  for workflow in ci.yml rust-macos.yml; do
     assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$REPO_ROOT/.github/workflows/$workflow")" \
-      $'pull_request\nworkflow_dispatch'
+      $'pull_request\nmerge_group\nworkflow_dispatch'
+    assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^    types: //p' "$REPO_ROOT/.github/workflows/$workflow")" "[checks_requested]"
   done
+  assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^  \([a-z_]*\):.*$/\1/p' "$REPO_ROOT/.github/workflows/zizmor-online.yml")" \
+    $'pull_request\nworkflow_dispatch'
   for workflow in ci.yml zizmor-online.yml rust-macos.yml; do
     assert_equal "$(sed -n '/^on:$/,/^[^ ]/s/^    branches: //p' "$REPO_ROOT/.github/workflows/$workflow")" "[dev, main]"
   done
@@ -3047,11 +3047,39 @@ ci_needed() {
     $'actions/cache/restore\ntests/playwright-deps\nactions/cache/save\nrun: tests/run toolkits'
 }
 
+# A narrower include, or an exclude, turns the comment checker off for the files left out with every
+# other check green, check --base never reading a config. Held to its exact text, so loosening it
+# shows as a changed test.
+@test "comment-check.toml has the comment checker read all of crates/ and leave nothing out" {
+  assert_equal "$(cat "$REPO_ROOT/comment-check.toml")" 'include = ["crates/"]'
+}
+
+# Hold that a Rust job, <block> of <workflow>, installs comment-check before tests/run rust by
+# tools.lock's own command for its runner, into the directory the lock names, which the step puts on
+# PATH, so the workflow holds no second copy of the pin:
+# installs_comment_check <workflow> <block> <os> <machine>
+installs_comment_check() {
+  local file=$1 block=$2 os=$3 machine=$4
+  grep -qxF "          fix=\$(jq -L bin/lib -r --arg os $os --arg machine $machine 'include \"tools\"; release_install(\"comment-check\"; \$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
+  grep -qxF '          [[ -n $fix ]]' <<<"$block"
+  grep -qxF '          bash -c "$fix"' <<<"$block"
+  grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
+  (($(grep -n 'release_install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
+  # shellcheck disable=SC2088 # the lock's own text, never expanded
+  assert_equal "$(jq -r --arg os "$os" '.tools[] | select(.name == "comment-check") | .dir[$os]' "$REPO_ROOT/bin/lib/tools.lock")" '~/.local/bin'
+  local install
+  install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
+    'include "tools"; release_install("comment-check"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
+  [[ $install == 'f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
+  if grep -nE 'comment-check-v[0-9]|comment-check.*[0-9a-f]{64}' "$file"; then echo "$file holds a second copy of the pin" >&2; return 1; fi
+}
+
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
 # commit only what reaches a Rust path since the base the data job reads its range from, so it
 # reports on every PR and passes at once on any other, and by hand the whole workspace; its
-# cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256.
-@test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest and cargo-deny and the pinned toolchain" {
+# cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256,
+# and its comment-check is installed by the lock's own command.
+@test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block tool key version sha source
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no rust job" >&2; return 1; }
@@ -3075,6 +3103,7 @@ ci_needed() {
     grep -qF "echo \"\$${key}_SHA256  \$archive\" | sha256sum -c -" <<<"$block"
   done
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
+  installs_comment_check "$ci" "$block" arch x86_64
   # The toolchain rust-toolchain.toml pins, then the base as the data job names its range, then
   # the check: --changed on a pull request and a trial commit, whole by hand.
   grep -qxF '          rustup toolchain install' <<<"$block"
@@ -3088,6 +3117,17 @@ ci_needed() {
         if: github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
+  # Bubblewrap, and the runner's leave to start it, before the checks that run the link fetcher's
+  # sandbox tests, and only for a change that has any to run.
+  assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Check what/p' <<<"$block" | sed '1,2d;$d')" \
+    '          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version'
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }
@@ -3173,18 +3213,20 @@ workflow_checks() {
   ' "$1"
 }
 
-# The checks no merge waits on (bin/lib/advisory-checks) are every check of the jobs of workflows
-# that no merge queue's trial commit runs, each named by its job's id, with its matrix values for a
-# matrix job, an id no other workflow's job takes, and none a required check of agent-team, so they
-# hold no PR and no queue; and the macOS Rust job is the one macOS job a pull request or a trial
-# commit runs.
-@test "bin/lib/advisory-checks names every job of workflows no queue runs, none required, and the macOS Rust job is the one macOS job a PR runs" {
+# The checks no merge waits on (bin/lib/advisory-checks) are every check of the jobs of the
+# workflows they come from, each named by its job's id, with its matrix values for a matrix job, an
+# id no other workflow's job takes, and none a required check of agent-team, so they hold no PR and
+# no queue. Of those workflows only rust-macos.yml runs on a merge queue's trial commit, so that
+# rust-macos can be required by a settings change alone, and it is the one workflow with a macOS job
+# that a pull request or a trial commit runs.
+@test "bin/lib/advisory-checks names every job of the workflows it lists, none required, and no other workflow a PR or a trial commit runs has a macOS job" {
   local workflow check id listed required macos='' file expected json
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   run_bin -0 team-project agent-team required_checks
   required=$output
   listed=$(grep -v -E '^[[:space:]]*(#|$)' "$REPO_ROOT/bin/lib/advisory-checks")
-  expected='rust-macos.yml rust-macos
+  expected='rust-macos.yml rust-paths
+rust-macos.yml rust-macos
 rust-macos-rerun.yml rust-macos-rerun
 comment-check-release.yml release-version
 comment-check-release.yml release-build
@@ -3199,7 +3241,8 @@ comment-check-release.yml release-publish'
   while read -r workflow check; do
     file=$REPO_ROOT/.github/workflows/$workflow
     [[ -f $file ]] || { echo "$workflow is no workflow" >&2; return 1; }
-    # The workflow's jobs show the listed checks and no others, each named by its job's id.
+    # The workflow's jobs show the listed checks and no others, in its order, each named by its
+    # job's id.
     assert_equal "$(workflow_checks "$file")" "$(sed -n "s/^${workflow//./\\.} //p" <<<"$listed")"
     # workflow_checks reads a matrix of include entries alone.
     if grep -A1 -x '      matrix:' "$file" | grep -vxE ' *(matrix|include):|--'; then
@@ -3207,7 +3250,10 @@ comment-check-release.yml release-publish'
     fi
     id=${check%% *}
     if grep -nE '^    name:' "$file"; then echo "$workflow names a job, so its check is not named by its id" >&2; return 1; fi
-    if grep -nE '^\s*merge_group:' "$file"; then echo "$workflow runs on a merge queue's trial commit" >&2; return 1; fi
+    if [[ $workflow != rust-macos.yml ]] && grep -nE '^\s*merge_group:' "$file"; then
+      echo "$workflow runs on a merge queue's trial commit" >&2
+      return 1
+    fi
     jq -e --arg check "$check" 'index($check) | not' <<<"$required" >/dev/null || { echo "$check is a required check" >&2; return 1; }
     for file in "$REPO_ROOT"/.github/workflows/*.yml; do
       [[ ${file##*/} != "$workflow" ]] || continue
@@ -3220,18 +3266,119 @@ comment-check-release.yml release-publish'
     if grep -qE '^ +runs-on: .*macos' "$file"; then macos+=" ${file##*/}"; fi
   done
   assert_equal "$macos" " rust-macos.yml"
-  assert_equal "$(grep -cE '^ +runs-on:' "$REPO_ROOT/.github/workflows/rust-macos.yml")" 1
-  grep -qx '    runs-on: macos-15' "$REPO_ROOT/.github/workflows/rust-macos.yml"
 }
 
-# The macOS Rust job runs the rust job's check, on a pull request only what reaches a Rust path
-# since its base, and by hand the whole workspace, with tools.lock's macOS cargo-nextest and
-# cargo-deny, each archive checked by the lock's SHA-256, and Homebrew's Bash and GNU tools, which
-# the team's scripts run on there.
-@test "the macOS Rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's macOS cargo-nextest and cargo-deny and the pinned toolchain" {
+# The lines of one job of rust-macos.yml, its comments left out: rust_macos_job <id>
+rust_macos_job() {
+  sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/rust-macos.yml" |
+    sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#'
+}
+
+# The script of each run: | step among the workflow lines on stdin.
+run_block() {
+  awk 'in_run && /^( *$|          )/ { sub(/^          /, ""); print; next } { in_run = 0 }
+    /^        run: \|$/ { in_run = 1 }'
+}
+
+# Run the rust-paths job's one run: | script, as GitHub runs a run: step (bash -e), in a checkout
+# whose tests/run is a stand-in that logs its arguments to asked, prints <list> and exits <exit>:
+# rust_paths_step <event> <pull request's base> <trial commit's base> <list> <exit>
+rust_paths_step() {
+  local head=$BATS_TEST_TMPDIR/head
+  rm -rf "${head:?}"
+  mkdir -p "$head/tests"
+  rust_macos_job rust-paths | run_block >"$head/step.sh"
+  [[ -s $head/step.sh ]] || { echo "rust-paths has no run: | step" >&2; return 1; }
+  cat >"$head/tests/run" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>asked
+printf '%s' "$STAND_IN_LIST"
+exit "$STAND_IN_EXIT"
+EOF
+  chmod +x "$head/tests/run"
+  : >"$head/asked"
+  : >"$head/output"
+  run env EVENT="$1" BASE_SHA="$2" QUEUE_BASE_SHA="$3" STAND_IN_LIST="$4" STAND_IN_EXIT="$5" \
+    GITHUB_OUTPUT="$head/output" bash -c 'cd "$1" && bash -e step.sh' _ "$head"
+}
+
+@test "rust-paths answers no only when tests/run lists no Rust path since the base, a pull request's or a trial commit's, and yes by hand" {
+  local head=$BATS_TEST_TMPDIR/head label event pull queue list answer asked
+  while IFS='|' read -r label event pull queue list answer asked; do
+    rust_paths_step "$event" "$pull" "$queue" "$list" 0
+    assert_equal "$label: $status $(<"$head/output")" "$label: 0 reached=$answer"
+    assert_equal "$label: $(<"$head/asked")" "$label: $asked"
+  done <<'CASES'
+a pull request that changes a Rust path|pull_request|aaa111||crates/team/src/main.rs|yes|rust --changed aaa111 --list
+a pull request that changes none|pull_request|aaa111|||no|rust --changed aaa111 --list
+a trial commit that changes a Rust path|merge_group||bbb222|Cargo.lock|yes|rust --changed bbb222 --list
+a trial commit that changes none|merge_group||bbb222||no|rust --changed bbb222 --list
+by hand|workflow_dispatch||||yes|
+CASES
+}
+
+@test "rust-paths fails and answers nothing when tests/run cannot list the paths" {
+  rust_paths_step pull_request aaa111 '' '' 1
+  assert_equal "$((status != 0))" 1
+  assert_equal "$(<"$BATS_TEST_TMPDIR/head/output")" ''
+}
+
+# rust-macos has a run of its own with a conclusion, whatever rust-paths concluded: only a cancel
+# skips it, since GitHub counts a skipped required check as a pass. It takes Linux only on an answer
+# of exactly no, so a rust-paths that failed or answered nothing sends the work to a Mac.
+@test "rust-macos runs unless its run was cancelled, on ubuntu-24.04 only when rust-paths answers exactly no and on macos-15 otherwise" {
+  local paths job
+  paths=$(rust_macos_job rust-paths)
+  grep -qx '    runs-on: ubuntu-24.04' <<<"$paths"
+  grep -qx '    timeout-minutes: 5' <<<"$paths"
+  grep -qxF '      reached: ${{ steps.paths.outputs.reached }}' <<<"$paths"
+  grep -qxF '        id: paths' <<<"$paths"
+  # The checkout has the whole history, for the base, and keeps no credential.
+  grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$paths"
+  grep -qxF '          fetch-depth: 0' <<<"$paths"
+  grep -qxF '          persist-credentials: false' <<<"$paths"
+  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$paths"
+  grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$paths"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$paths"
+  job=$(rust_macos_job rust-macos)
+  grep -qxF '    needs: rust-paths' <<<"$job"
+  assert_equal "$(grep -E '^    if:' <<<"$job")" '    if: ${{ !cancelled() }}'
+  assert_equal "$(grep -E '^    runs-on:' <<<"$job")" \
+    "    runs-on: \${{ needs.rust-paths.outputs.reached == 'no' && 'ubuntu-24.04' || 'macos-15' }}"
+}
+
+@test "on an answer of no, rust-macos runs only the step that says no Rust path changed since the base, a pull request's or a trial commit's" {
+  local job conditions step
+  job=$(rust_macos_job rust-macos)
+  # Each step's if:, in order: the first runs on no alone, and every other is skipped on it.
+  conditions=$(sed -n '/^    steps:$/,$p' <<<"$job" | awk '
+    /^      - / { if (seen) print condition; seen = 1; condition = "none" }
+    /^        if: / { condition = substr($0, 13) }
+    END { if (seen) print condition }')
+  assert_equal "$(head -n 1 <<<"$conditions")" "needs.rust-paths.outputs.reached == 'no'"
+  (($(wc -l <<<"$conditions") > 1))
+  if tail -n +2 <<<"$conditions" | grep -vE "^needs\.rust-paths\.outputs\.reached != 'no'( && [^|]*)?\$"; then
+    echo "a step of rust-macos runs on an answer of no" >&2
+    return 1
+  fi
+  grep -qxF '      BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$job"
+  grep -qxF '      QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$job"
+  step=$(sed -n '/^    steps:$/,$p' <<<"$job" | awk '/^      - / { n++ } n == 1' | run_block)
+  run -0 env BASE_SHA=aaa111 QUEUE_BASE_SHA= bash -e -c "$step"
+  assert_equal "$output" 'no Rust path changed since aaa111: nothing to check on macOS'
+  run -0 env BASE_SHA= QUEUE_BASE_SHA=bbb222 bash -e -c "$step"
+  assert_equal "$output" 'no Rust path changed since bbb222: nothing to check on macOS'
+}
+
+# The macOS Rust job runs the rust job's check, on a pull request or a trial commit only what
+# reaches a Rust path since its base, and by hand the whole workspace, with tools.lock's macOS
+# cargo-nextest and cargo-deny, each archive checked by the lock's SHA-256, comment-check installed
+# by the lock's own command, and Homebrew's Bash and GNU tools, which the team's scripts run on
+# there.
+@test "the macOS Rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's macOS cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
   local file=$REPO_ROOT/.github/workflows/rust-macos.yml block tool key version sha source
   [[ -f $file ]] || { echo "rust-macos.yml is missing" >&2; return 1; }
-  block=$(sed -n '/^jobs:$/,$p' "$file" | grep -v '^ *#')
+  block=$(rust_macos_job rust-macos)
   grep -qx '    timeout-minutes: 15' <<<"$block"
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
   grep -qxF '          fetch-depth: 0' <<<"$block"
@@ -3250,22 +3397,23 @@ comment-check-release.yml release-publish'
     grep -qF "echo \"\$${key}_SHA256  \$archive\" | shasum -a 256 -c -" <<<"$block"
   done
   grep -qxF '          echo "$RUNNER_TEMP/rust-bin" >>"$GITHUB_PATH"' <<<"$block"
+  installs_comment_check "$file" "$block" macos arm64
   grep -qxF '          rustup toolchain install' <<<"$block"
-  grep -qxF '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$block"
-  assert_equal "$(grep -E "^        if: github.event_name [!=]= 'workflow_dispatch'\$|run: tests/run" <<<"$block")" \
-    "        if: github.event_name != 'workflow_dispatch'
-        run: tests/run rust --changed \"\$BASE_SHA\"
-        if: github.event_name == 'workflow_dispatch'
+  assert_equal "$(grep -E "workflow_dispatch'\$|run: tests/run" <<<"$block")" \
+    "        if: needs.rust-paths.outputs.reached != 'no' && github.event_name != 'workflow_dispatch'
+        run: tests/run rust --changed \"\${BASE_SHA:-\$QUEUE_BASE_SHA}\"
+        if: needs.rust-paths.outputs.reached != 'no' && github.event_name == 'workflow_dispatch'
         run: tests/run rust"
   # No cache action and no sccache, as the Linux job.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the macOS Rust job caches" >&2; return 1; fi
 }
 
 # The rerun workflow follows the macOS Rust workflow by its name, when a run of it ends, for a
-# first attempt that reads failure. Its token has actions: write alone, it checks out nothing, and
+# first attempt that reads failure or cancelled, as a run of one job that succeeded and one that was
+# cancelled may read either. Its token has actions: write alone, it checks out nothing, and
 # its script takes the run's values, a branch's name among them, from the environment alone, since
 # workflow_run runs with a write token whoever's run it follows.
-@test "the macOS Rust job's rerun follows only a failed first attempt of its run, has actions: write alone, checks out nothing and splices no value into its script" {
+@test "the macOS Rust job's rerun follows only a failed or cancelled first attempt of its run, has actions: write alone, checks out nothing and splices no value into its script" {
   local file=$REPO_ROOT/.github/workflows/rust-macos-rerun.yml name block
   [[ -f $file ]] || { echo "rust-macos-rerun.yml is missing" >&2; return 1; }
   name=$(sed -n 's/^name: //p' "$REPO_ROOT/.github/workflows/rust-macos.yml")
@@ -3275,7 +3423,7 @@ comment-check-release.yml release-publish'
   grep -qxF 'permissions: {}' "$file"
   block=$(sed -n '/^jobs:$/,$p' "$file" | grep -v '^ *#')
   assert_equal "$(sed -n '/^    permissions:$/,/^    [a-z]/s/^      //p' <<<"$block")" "actions: write"
-  grep -qxF "    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1" <<<"$block"
+  grep -qxF "    if: (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') && github.event.workflow_run.run_attempt == 1" <<<"$block"
   grep -qxF '    runs-on: ubuntu-24.04' <<<"$block"
   grep -qx '    timeout-minutes: [1-9][0-9]*' <<<"$block"
   if grep -nE 'uses:' <<<"$block"; then echo "the rerun runs an action" >&2; return 1; fi
@@ -3293,8 +3441,7 @@ EVENT: ${{ github.event.workflow_run.event }}'
 # <newest>, and logging each call: rerun_step <jobs> <newest>
 rerun_step() {
   local script=$BATS_TEST_TMPDIR/rerun.sh
-  awk 'in_run && /^( *$|          )/ { sub(/^          /, ""); print; next } { in_run = 0 }
-    /^        run: \|$/ { in_run = 1 }' "$REPO_ROOT/.github/workflows/rust-macos-rerun.yml" >"$script"
+  run_block <"$REPO_ROOT/.github/workflows/rust-macos-rerun.yml" >"$script"
   [[ -s $script ]] || { echo "rust-macos-rerun.yml has no run: | step" >&2; return 1; }
   printf '%s' "$1" >"$STUB_FIXTURES/jobs.json"
   printf '{"workflow_runs": [{"id": %s}]}' "$2" >"$STUB_FIXTURES/runs.json"
@@ -3318,31 +3465,42 @@ EOF
 
 # A job GitHub found no hosted runner for, as its jobs API gave T724's run 47316261195: cancelled,
 # with runner_id 0 and no step.
-UNTAKEN_JOBS='{"jobs": [{"conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []}]}'
+UNTAKEN_MAC='{"name": "rust-macos", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []}'
+UNTAKEN_PATHS='{"name": "rust-paths", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []}'
+PATHS_OK='{"name": "rust-paths", "conclusion": "success", "runner_id": 1000025790, "steps": [{"conclusion": "success"}]}'
 
-@test "a macOS Rust run whose job no runner took is rerun, asked first for the newest run of its branch and event" {
-  rerun_step "$UNTAKEN_JOBS" 7001
-  assert_equal "$status" 0
-  assert_equal "$(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" \
-    '["api","-X","POST","repos/acme/code/actions/runs/7001/rerun"]'
-  assert_equal "$(jq -c 'select(index("GET")) | [.[] | select(test("^(branch|event|per_page)="))]' "$STUB_CALLS/gh.log")" \
-    '["branch=feat/x","event=pull_request","per_page=1"]'
+@test "a macOS Rust run whose rust-macos no runner took is rerun, whatever rust-paths concluded, asked first for the newest run of its branch and event" {
+  local label paths
+  while IFS='|' read -r label paths; do
+    rerun_step "{\"jobs\": [$paths, $UNTAKEN_MAC]}" 7001
+    assert_equal "$label: $status" "$label: 0"
+    assert_equal "$label: $(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" \
+      "$label: "'["api","-X","POST","repos/acme/code/actions/runs/7001/rerun"]'
+    assert_equal "$label: $(jq -c 'select(index("GET")) | [.[] | select(test("^(branch|event|per_page)="))]' "$STUB_CALLS/gh.log")" \
+      "$label: "'["branch=feat/x","event=pull_request","per_page=1"]'
+  done <<CASES
+rust-paths succeeded|$PATHS_OK
+rust-paths failed|{"name": "rust-paths", "conclusion": "failure", "runner_id": 1000025790, "steps": [{"conclusion": "failure"}]}
+no runner took rust-paths either|$UNTAKEN_PATHS
+CASES
 }
 
 # A rerun joins its run's concurrency group, where it would cancel a newer run of the same ref.
-@test "a macOS Rust run is left as it ended when a runner took its job, when a newer run of its branch exists, or when its jobs cannot be read" {
+@test "a macOS Rust run is left as it ended when a runner took rust-macos or it has none, when a newer run of its branch exists, or when its jobs cannot be read" {
   local label jobs newest fails
   while IFS='|' read -r label fails newest jobs; do
     rerun_step "$jobs" "$newest"
     assert_equal "$label: $((status != 0))" "$label: $fails"
     assert_equal "$label: $(jq -c 'select(index("POST"))' "$STUB_CALLS/gh.log")" "$label: "
   done <<CASES
-a step failed|0|7001|{"jobs": [{"conclusion": "failure", "runner_id": 1000025792, "steps": [{"conclusion": "failure"}]}]}
-the time limit cancelled a running job|0|7001|{"jobs": [{"conclusion": "cancelled", "runner_id": 1000025808, "steps": [{"conclusion": "cancelled"}]}]}
-a runner took the job and reported no step|0|7001|{"jobs": [{"conclusion": "cancelled", "runner_id": 1000025808, "steps": []}]}
-the job failed before a runner, as for a spending limit|0|7001|{"jobs": [{"conclusion": "failure", "runner_id": 0, "steps": []}]}
+a step failed|0|7001|{"jobs": [$PATHS_OK, {"name": "rust-macos", "conclusion": "failure", "runner_id": 1000025792, "steps": [{"conclusion": "failure"}]}]}
+the time limit cancelled a running job|0|7001|{"jobs": [$PATHS_OK, {"name": "rust-macos", "conclusion": "cancelled", "runner_id": 1000025808, "steps": [{"conclusion": "cancelled"}]}]}
+a runner took the job and reported no step|0|7001|{"jobs": [$PATHS_OK, {"name": "rust-macos", "conclusion": "cancelled", "runner_id": 1000025808, "steps": []}]}
+the job failed before a runner, as for a spending limit|0|7001|{"jobs": [$PATHS_OK, {"name": "rust-macos", "conclusion": "failure", "runner_id": 0, "steps": []}]}
+a runner took rust-macos and none took rust-paths|0|7001|{"jobs": [$UNTAKEN_PATHS, {"name": "rust-macos", "conclusion": "failure", "runner_id": 1000025792, "steps": [{"conclusion": "failure"}]}]}
+the run has no rust-macos job|0|7001|{"jobs": [$UNTAKEN_PATHS]}
 the run has no job|0|7001|{"jobs": []}
-a newer run exists|0|7002|$UNTAKEN_JOBS
+a newer run exists|0|7002|{"jobs": [$PATHS_OK, $UNTAKEN_MAC]}
 the jobs read fails|1|7001|
 CASES
 }
@@ -4510,6 +4668,28 @@ $forms:69: ps -U \$me --sort=pid -A -o pid=,args=: not bound by its owner (-u or
   found=$(cd "$REPO_ROOT" && grep -nE '^[[:space:]]+wait([[:space:]]+-[nf])*([[:space:]]*($|[;&|)}])|[[:space:]]+[0-9]?>)' \
     tests/*.bats tests/helpers/*.bash) || (($? == 1))
   assert_equal "$found" ""
+}
+
+# Each line of bin/ and tests/ under <root> that waits by a read with a time limit on a process
+# substitution opened for reading and writing, as <file>:<line>:<text>: timed_read_waits <root>
+timed_read_waits() {
+  (cd "$1" && grep -rnE --exclude-dir=vendor --exclude-dir=node_modules \
+    '(^|[^[:alnum:]_])read[[:space:]]+([^;|&]*[[:space:]])?-[[:alpha:]]*t[^;|&]*<>[[:space:]]*<\(' bin tests) || (($? == 1))
+}
+
+# macOS refuses to open a process substitution for writing, so such a read fails at once there and
+# the loop around it spins: a script or a test waits with sleep, a test's stub by PAUSE_SLEEP's.
+@test "no script or test waits by a timed read on a process substitution, which fails at once on macOS" {
+  assert_equal "$(timed_read_waits "$REPO_ROOT")" ""
+  # Each spelling of the wait is named, and a timed read of anything else is not. The planted
+  # lines are put together here, so that none of them is a line of this file.
+  local root=$BATS_TEST_TMPDIR/planted substitution='<> <(:)'
+  mkdir -p "$root/bin" "$root/tests"
+  printf '%s\n' "read -r -t 0.1 $substitution || true" "  while ! read -rt \"\$seconds\" ${substitution/ /}; do :; done" \
+    'read -r -t 1 line <"$fifo"' "exec 3$substitution" >"$root/bin/team-waits"
+  echo "  IFS= read -t 5 -r _ $substitution" >"$root/tests/waits.bats"
+  run -0 timed_read_waits "$root"
+  assert_equal "$(cut -d: -f1,2 <<<"$output" | LC_ALL=C sort)" $'bin/team-waits:1\nbin/team-waits:2\ntests/waits.bats:1'
 }
 
 # The lines of the files that define a teardown_file, as grep names them: teardown_file_lines <file>...

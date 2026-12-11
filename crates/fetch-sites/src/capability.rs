@@ -1,0 +1,202 @@
+use std::path::{Path, PathBuf};
+
+use team_fetch::failure::Tool;
+use team_fetch::fetcher::{Capability, Extent};
+use team_fetch::link::Kind;
+use team_platform::{Platform, paths};
+
+use crate::install;
+use crate::pins::{PINS, Pin, SPEECH_MODEL, VOICE_MODEL, WHISPER, YT_DLP};
+use crate::sandbox::{BASH, BUBBLEWRAP};
+use crate::stage::Runner;
+
+pub const CHROME: [&str; 4] = [
+    "google-chrome-stable",
+    "google-chrome",
+    "chromium",
+    "chromium-browser",
+];
+
+const SYSTEM_PROGRAMS: &str = "/usr/bin";
+const PACKAGES: [Need; 2] = [
+    Need::Package {
+        name: "the npm package @mozilla/readability",
+        place: "@mozilla/readability",
+    },
+    Need::Package {
+        name: "the npm package linkedom",
+        place: "linkedom",
+    },
+];
+const SPEECH: [Need; 5] = [
+    Need::System("ffmpeg"),
+    Need::System("ffprobe"),
+    Need::Pinned(WHISPER),
+    Need::Pinned(SPEECH_MODEL),
+    Need::Pinned(VOICE_MODEL),
+];
+const NODE: Need = Need::OnPath {
+    name: "Node",
+    programs: &["node"],
+};
+
+#[derive(Debug, Clone, Copy)]
+enum Need {
+    OnPath {
+        name: &'static str,
+        programs: &'static [&'static str],
+    },
+    System(&'static str),
+    Pinned(Pin),
+    Package {
+        name: &'static str,
+        place: &'static str,
+    },
+}
+
+impl Need {
+    const fn tool(self) -> Tool {
+        match self {
+            Self::OnPath { name, .. } | Self::System(name) | Self::Package { name, .. } => Tool {
+                name,
+                installable: false,
+            },
+            Self::Pinned(pin) => Tool {
+                name: pin.name,
+                installable: true,
+            },
+        }
+    }
+}
+
+pub struct Capabilities<'a> {
+    platform: &'a dyn Platform,
+    runner: &'a dyn Runner,
+    servers: PathBuf,
+    system: PathBuf,
+    pins: &'a [Pin],
+}
+
+impl<'a> Capabilities<'a> {
+    #[must_use]
+    pub fn new(platform: &'a dyn Platform, runner: &'a dyn Runner, servers: &Path) -> Self {
+        Self {
+            platform,
+            runner,
+            servers: servers.to_path_buf(),
+            system: SYSTEM_PROGRAMS.into(),
+            pins: &PINS,
+        }
+    }
+
+    #[must_use]
+    pub fn with_system_programs_in(mut self, directory: &Path) -> Self {
+        self.system = directory.to_path_buf();
+        self
+    }
+
+    #[must_use]
+    pub fn with_pins(mut self, pins: &'a [Pin]) -> Self {
+        self.pins = pins;
+        self
+    }
+
+    #[must_use]
+    pub fn of(&self, kind: Kind) -> Capability {
+        let (needed, wanted, without_wanted) = needs(kind);
+        let mut missing = self.sandbox();
+        missing.extend(self.lacking(&needed));
+        let stopped = !missing.is_empty();
+        let lessened = self.lacking(&wanted);
+        let extent = if stopped {
+            Extent::None
+        } else if lessened.is_empty() {
+            Extent::Whole
+        } else {
+            without_wanted
+        };
+        missing.extend(lessened);
+        Capability { extent, missing }
+    }
+
+    fn sandbox(&self) -> Vec<Tool> {
+        let missing = self.lacking(&[
+            Need::OnPath {
+                name: "bubblewrap",
+                programs: &[BUBBLEWRAP],
+            },
+            Need::OnPath {
+                name: "bash",
+                programs: &[BASH],
+            },
+        ]);
+        if missing.is_empty() && self.runner.ready().is_err() {
+            return vec![Tool {
+                name: "a sandbox that starts",
+                installable: false,
+            }];
+        }
+        missing
+    }
+
+    fn lacking(&self, needs: &[Need]) -> Vec<Tool> {
+        needs
+            .iter()
+            .filter(|need| !self.has(**need))
+            .map(|need| need.tool())
+            .collect()
+    }
+
+    fn has(&self, need: Need) -> bool {
+        match need {
+            Need::OnPath { programs, .. } => programs
+                .iter()
+                .any(|program| self.platform.find_program(program).is_some()),
+            Need::System(program) => {
+                paths::find_program(Some(self.system.as_os_str()), program).is_some()
+            }
+            Need::Pinned(pin) => self
+                .pins
+                .iter()
+                .find(|held| held.name == pin.name)
+                .is_some_and(|held| held.is_installed(&install::tools(self.platform))),
+            Need::Package { place, .. } => self
+                .servers
+                .join("node_modules")
+                .join(place)
+                .join("package.json")
+                .is_file(),
+        }
+    }
+}
+
+fn needs(kind: Kind) -> (Vec<Need>, Vec<Need>, Extent) {
+    let curl = Need::System("curl");
+    let page = [&[curl, NODE], PACKAGES.as_slice()].concat();
+    match kind {
+        Kind::Reel => (
+            vec![Need::Pinned(YT_DLP)],
+            SPEECH.to_vec(),
+            Extent::CaptionAlone,
+        ),
+        Kind::Video => (
+            vec![Need::Pinned(YT_DLP), NODE],
+            SPEECH.to_vec(),
+            Extent::Whole,
+        ),
+        Kind::Paper => (
+            [page, vec![Need::System("pdftotext")]].concat(),
+            Vec::new(),
+            Extent::Whole,
+        ),
+        Kind::Repository => (vec![curl], Vec::new(), Extent::Whole),
+        Kind::Web => (
+            page,
+            vec![Need::OnPath {
+                name: "Chrome",
+                programs: &CHROME,
+            }],
+            Extent::Whole,
+        ),
+    }
+}

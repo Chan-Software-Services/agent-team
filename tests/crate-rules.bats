@@ -71,7 +71,7 @@ named() {
 
 @test "team-cli depending on team-core is named, with all it may depend on" {
   named cli.json \
-    "team-cli depends on team-core: team-cli depends on team-api, team-guard, team-model, team-platform, harness-claude-code and the OS's adapters alone"
+    "team-cli depends on team-core: team-cli depends on team-api, team-guard, team-model, team-platform, team-clock, team-fetch, fetch-sites, harness-claude-code and the OS's adapters alone"
 }
 
 @test "a member that no row names is refused" {

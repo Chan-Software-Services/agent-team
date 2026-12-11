@@ -40,6 +40,8 @@ setup() {
   # The listing of the queue's branches does not wait between its looks.
   stub_command sleep
   : >"$STUB_FIXTURES/sleep.out"
+  # The team-land stub waits with the machine's sleep, past that stub.
+  export PAUSE_SLEEP
 
   # gh answers from GH_DIR and the bare repository: dev's rules (rules.json); pr create, which
   # numbers the pull requests from 8 and keeps each one's branch; pr view, by the files the
@@ -152,7 +154,7 @@ cp "$TEAM_HOME/ledger.jsonl" "$GH_DIR/ledger-$n.jsonl"
 for ((i = 0; i < 100; i++)); do
   started=("$GH_DIR"/started-*)
   ((${#started[@]} < 2)) || break
-  read -r -t 0.1 <> <(:) || true
+  "${PAUSE_SLEEP:?}" 0.1
 done
 ((${#started[@]} == 2)) || { echo "team-land stub: the other landing never started" >&2; exit 3; }
 mode=merged

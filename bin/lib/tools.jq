@@ -3,14 +3,18 @@
 # Each result is {name, version_cmd, version_pattern, pin, min, pin_mismatch, show_path, source},
 # source being the exact install command for this machine; a tool whose lock entry does not name
 # $os is left out. tool_dirs($os; $home; $nvm; $brew; $root) gives the directories the tools are
-# installed into on $os, for the library's PATH; download_sources($os; $machine) gives each
-# download tool's install command alone, for CI.
+# installed into on $os, for the library's PATH; for CI, download_sources($os; $machine) gives
+# each download tool's install command alone, and release_install($name; $os; $machine) one
+# release tool's.
 #
 # A tool the lock installs from GitHub or a publisher's archive has no pin or source of its own:
 # `from` picks "release", "fork" or "download", and the pin and the command come from that object.
-#   release  {repo, tag, sha256: {<os>-<arch>: hash}}: the archive <name>-<tag>-<os>-<arch>.tar.gz
-#            of the GitHub release, its binary <name> at the archive's root, checked against the
-#            recorded SHA-256 before it is unpacked.
+#   release  {repo, tag, sha256: {<os>-<arch>: hash}}: the archive
+#            <name>-<version>-<os>-<arch>.tar.gz of the GitHub release, its binary <name> at the
+#            archive's root, downloaded with a failure retried (curl --retry), and checked against
+#            the recorded SHA-256 before it is unpacked.
+#            <version> is the tag (v3.1.5) without any <name>- before it, as a repository that
+#            releases more than one thing tags (comment-check-v0.1.0); the pin is it without the v.
 #   fork     {repo, commit, version}: a build of that commit (make build, then bin/<name>); version
 #            is what the build reports, `git describe` of the commit.
 #   download {version, index, archives: {<os>-<arch>: {url, sha256}}}: a publisher's archive outside
@@ -29,17 +33,25 @@ def platform($os; $machine):
 # A directory under ~ is the user's own; any other needs sudo to write.
 def sudo_for($dir): if $dir | startswith("~") then "" else "sudo " end;
 
+# A release tool's tag without any <name>- before it.
+def release_version: .name as $name | .release.tag | ltrimstr("\($name)-");
+
 def release_source($os; $machine):
   .name as $name | .release as $r | .dir[$os] as $dir | platform($os; $machine) as $p
-  | "\($name)-\($r.tag)-\($p).tar.gz" as $archive
+  | "\($name)-\(release_version)-\($p).tar.gz" as $archive
   | if $r.sha256[$p] == null then
       "bin/lib/tools.lock records no \($p) archive of \($name) \($r.tag); see https://github.com/\($r.repo)/releases/tag/\($r.tag)"
     else
       (if $os == "macos" then "shasum -a 256 -c" else "sha256sum -c -" end) as $check
-      | "f=$(mktemp) && curl -fsSLo \"$f\" https://github.com/\($r.repo)/releases/download/\($r.tag)/\($archive)"
+      | "f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"$f\" https://github.com/\($r.repo)/releases/download/\($r.tag)/\($archive)"
         + " && echo \"\($r.sha256[$p])  $f\" | \($check)"
         + " && \(sudo_for($dir))mkdir -p \($dir) && \(sudo_for($dir))tar -xzf \"$f\" -C \($dir) \($name) && rm -f \"$f\""
     end;
+
+# The install command of the release tool $name on $os and $machine: what CI runs for the one it
+# needs.
+def release_install($name; $os; $machine):
+  .tools[] | select(.name == $name and .from == "release" and .dir[$os]) | release_source($os; $machine);
 
 def download_source($os; $machine):
   .name as $name | .download as $d | .dir[$os] as $dir | platform($os; $machine) as $p
@@ -77,7 +89,7 @@ def tools_for($os; $machine):
       select(.dir[$os])
       | . + (if .from == "fork" then {pin: .fork.version, source: fork_source($os)}
              elif .from == "download" then {pin: .download.version, source: download_source($os; $machine)}
-             else {pin: (.release.tag | ltrimstr("v")), source: release_source($os; $machine)} end)
+             else {pin: (release_version | ltrimstr("v")), source: release_source($os; $machine)} end)
     else
       select(.source[$os]) | .source = .source[$os]
     end

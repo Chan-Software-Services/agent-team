@@ -69,12 +69,13 @@
 #                  team-ci-wait (which ends by about 100), none for one that runs team-thread wait (an
 #                  interview's wait on Daniel), else 50, and 50 when none runs. A running call is a
 #                  tool call started since the session's startedAt with no result yet, or in the
-#                  background with no task notification yet. "<name> <short id> has written nothing
-#                  for <h>h<mm>m" (or <m>m under an hour), then ', waiting on "<command>" (Bash, in
-#                  the background, running <h>h<mm>m)' for the newest foreground call (it holds the
-#                  turn) or else the oldest, "Bash in a subagent" for a subagent's, a tool other
-#                  than Bash by its name, and ", and <n> more running" when others run; or " with no
-#                  tool call running". None for a session whose transcript cannot be found
+#                  background with no task notification yet and no TaskStop that stopped it. "<name>
+#                  <short id> has written nothing for <h>h<mm>m" (or <m>m under an hour), then ',
+#                  waiting on "<command>" (Bash, in the background, running <h>h<mm>m)' for the newest
+#                  foreground call (it holds the turn) or else the oldest, "Bash in a subagent" for a
+#                  subagent's, a tool other than Bash by its name, and ", and <n> more running" when
+#                  others run; or " with no tool call running". None for a session whose transcript
+#                  cannot be found
 #   stowing        an open task whose stowing (a stow under way: team-stow --begin, or a team-stow
 #                  run, logged it) has stood 30 minutes with no stowed or stow-failed, whatever
 #                  parks it, with session null: "stowing since <its time> (<cause>), with no

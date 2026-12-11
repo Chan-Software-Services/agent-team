@@ -17,6 +17,7 @@
 #     fetch-*)
 #   a door (door-*)                      team-api
 #   team-cli                             team-api, team-guard, team-model, team-platform,
+#                                        team-clock, team-fetch, fetch-sites,
 #                                        harness-claude-code, team-platform-linux,
 #                                        team-platform-macos
 #   teamd                                any member
@@ -63,9 +64,9 @@ broken=$(jq -r '
       may: model_and_ports, allowed: "team-model and the ports alone"},
     {member: "door-.*", who: "a door", may: ["team-api"], allowed: "team-api alone"},
     {member: "team-cli",
-      may: ["team-api", "team-guard", "team-model", "team-platform", "harness-claude-code",
-        "team-platform-linux", "team-platform-macos"],
-      allowed: "team-api, team-guard, team-model, team-platform, harness-claude-code and the OS\u0027s adapters alone"},
+      may: ["team-api", "team-guard", "team-model", "team-platform", "team-clock", "team-fetch",
+        "fetch-sites", "harness-claude-code", "team-platform-linux", "team-platform-macos"],
+      allowed: "team-api, team-guard, team-model, team-platform, team-clock, team-fetch, fetch-sites, harness-claude-code and the OS\u0027s adapters alone"},
     {member: "teamd"}
   ];
   .workspace_members as $ids

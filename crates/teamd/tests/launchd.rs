@@ -23,7 +23,6 @@ print)
   ;;
 bootout) rm -f "$dir/loaded-${2##*/}" ;;
 bootstrap) : >"$dir/loaded-$(basename "$3" .plist)" ;;
-kickstart) exit 0 ;;
 *) exit 127 ;;
 esac
 "#;

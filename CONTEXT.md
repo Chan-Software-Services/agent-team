@@ -153,6 +153,12 @@ A seam inside the process: a trait the core calls, with adapters and a fake.
 **Adapter**:
 One implementation of a port, for one outside system.
 
+**Fetcher**:
+An adapter of the Fetchers port, which turns one kind of link into text and a record.
+
+**Stage**:
+One program run in a fetch's sandbox.
+
 **The API**:
 The seam between processes, `team-api`, which the `team` command and every door use.
 _Avoid_: interface seam

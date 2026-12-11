@@ -257,7 +257,7 @@ A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room c
 
 `team-stow` sets chosen tasks aside on this machine without releasing anything, so their memory comes back to the level's budget and Daniel's programs.
 Level none, a handoff and a shutdown take the same path: none stows every task through it, and `team-handoff` runs `team-stow --all --cause handoff` as its stow step, with `--down` for a handoff to another machine and without it for a shutdown (`team-handoff --here`, `sops/portability.md`), so the stacks a restart comes back to keep their data.
-It runs on the lease holder, once each task's live workers have answered the coordinator's `T<n> STOW`, or have not in time; it refuses elsewhere, and exits 75 while GitHub is unreachable.
+It runs on the lease holder, once each task's live workers have answered the coordinator's `T<n> STOW`, or have not in time; it refuses elsewhere, and exits 75 while the lease is unconfirmed (GitHub unreachable, no `teamd` serving).
 
 `team-stow T<n>... [--down] [--cause level|handoff] [--json]`, or `--all` for every open task, takes these steps, one line per step and task, each safe to run again:
 
