@@ -1,0 +1,139 @@
+#!/usr/bin/env bats
+# tests/fetch-live, dry-run on a stub team: the links it fetches, the PASS or FAIL it gives each of
+# the stub's answers, that it prints no fetched text and no given link, and what it refuses. The
+# real check reads real links, which only the coordinator runs.
+load helpers/common
+
+TEST_REEL=https://www.instagram.com/reel/Chunk8-jurw/
+GIVEN=https://www.instagram.com/reel/Cspeech0001/
+NO_SOUND="no transcript: the site gave no sound, so this is the caption alone"
+
+# The stub team answers team fetch <link> --json from ANSWERS, by the link's last part: <name>.exit
+# is its exit status; on 0 it prints the record <name>.json, else it says <name>.said on stderr.
+setup() {
+  sandbox
+  code_checkout
+  mkdir -p "$CODE_CHECKOUT/tests"
+  shared_make fetch-live "$REPO_ROOT/tests/fetch-live"
+  ln "$BATS_RUN_TMPDIR/shared/fetch-live" "$CODE_CHECKOUT/tests/fetch-live"
+  live=$CODE_CHECKOUT/tests/fetch-live
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team"
+  export ANSWERS=$BATS_TEST_TMPDIR/answers
+  mkdir -p "$ANSWERS"
+  stub_script team <<'SH'
+name=${2%/} name=${name##*/}
+ended=$(<"$ANSWERS/$name.exit")
+if ((ended == 0)); then print_file "$ANSWERS/$name.json"; else print_file "$ANSWERS/$name.said" >&2; fi
+exit "$ended"
+SH
+  fetched Chunk8-jurw "yt-dlp caption" "[\"$NO_SOUND\"]" "SECRET caption"
+  fetched Cspeech0001 "yt-dlp audio" "[]" $'Transcript:\nSECRET speech'
+  fails 127.0.0.1 1 "127.0.0.1 is an address of this machine or a private network, which the fetcher never reads"
+  fails 192.168.1.1 1 "192.168.1.1 is an address of this machine or a private network, which the fetcher never reads"
+}
+
+# The stub's fetch of <name> works: fetched <name> <source> <missing sentences, JSON> <text>
+fetched() {
+  echo 0 >"$ANSWERS/$1.exit"
+  printf '%s\n' "$4" >"$ANSWERS/$1.text"
+  jq -nc --arg file "$ANSWERS/$1.text" --arg source "$2" --argjson missing "$3" \
+    '{version: 1, kind: "reel", title: "SECRET title", text_file: $file, source: $source,
+      missing: [$missing[] | {name: "transcript", sentence: .}]}' >"$ANSWERS/$1.json"
+}
+
+# The stub's fetch of <name> fails: fails <name> <exit status> <stderr>
+fails() {
+  echo "$2" >"$ANSWERS/$1.exit"
+  printf '%s\n' "$3" >"$ANSWERS/$1.said"
+}
+
+@test "with every link answered as it should be, it prints one PASS line each, with no fetched text and no given link, and exits 0" {
+  run -0 --separate-stderr "$live" "$GIVEN"
+  assert_equal "$stderr" ""
+  assert_equal "$output" "PASS yt-dlp's test reel: fetched with its caption; $NO_SOUND
+PASS the given reel: fetched with a transcript
+PASS http://127.0.0.1/: refused as a private address
+PASS http://192.168.1.1/: refused as a private address"
+  assert_equal "$(stub_calls team)" "[\"fetch\",\"$TEST_REEL\",\"--json\"]
+[\"fetch\",\"$GIVEN\",\"--json\"]
+[\"fetch\",\"http://127.0.0.1/\",\"--json\"]
+[\"fetch\",\"http://192.168.1.1/\",\"--json\"]"
+}
+
+@test "the test reel passes on its caption with sound too, and with no reel given it says no transcript was checked" {
+  fetched Chunk8-jurw "yt-dlp audio" "[]" $'SECRET caption\n\nTranscript:\nSECRET speech'
+  run -0 --separate-stderr "$live"
+  assert_equal "$stderr" "fetch-live: no reel with speech was given, so no transcript was checked"
+  assert_equal "$output" "PASS yt-dlp's test reel: fetched with its caption
+PASS http://127.0.0.1/: refused as a private address
+PASS http://192.168.1.1/: refused as a private address"
+}
+
+@test "a reel without what its check wants is a FAIL, with what the record says is missing, and the rest are still checked" {
+  local text
+  fetched Cspeech0001 "yt-dlp caption" "[\"$NO_SOUND\"]" "SECRET caption"
+  for text in $'Transcript:\nSECRET speech' $'Transcript of video 2:\nSECRET speech' ""; do
+    fetched Chunk8-jurw "yt-dlp audio" "[]" "$text"
+    run -1 --separate-stderr "$live" "$GIVEN"
+    assert_equal "$output" "FAIL yt-dlp's test reel: fetched without its caption
+FAIL the given reel: fetched without a transcript; $NO_SOUND
+PASS http://127.0.0.1/: refused as a private address
+PASS http://192.168.1.1/: refused as a private address"
+  done
+}
+
+@test "a record that names no text there is, or does not read, is a FAIL" {
+  local record
+  for record in '{"kind":"reel","text_file":"/nonexistent/text.md","missing":[]}' "no JSON, SECRET"; do
+    printf '%s\n' "$record" >"$ANSWERS/Chunk8-jurw.json"
+    run -1 --separate-stderr "$live" "$GIVEN"
+    assert_equal "${lines[0]}" "FAIL yt-dlp's test reel: fetched without its caption"
+    assert_equal "${#lines[@]}" 4
+    assert_equal "$stderr" ""
+  done
+}
+
+@test "a fetch that fails is a FAIL with its exit status and its own last line" {
+  fails Chunk8-jurw 75 $'building team\nwww.instagram.com asks for a login'
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[0]}" "FAIL yt-dlp's test reel: exit 75: www.instagram.com asks for a login"
+  assert_equal "${#lines[@]}" 4
+  assert_equal "$(grep -c ^PASS <<<"$output")" 3
+}
+
+@test "a private address that is fetched, or fails for another reason, is a FAIL" {
+  fetched 127.0.0.1 "yt-dlp caption" "[]" "SECRET page"
+  fails 192.168.1.1 75 "192.168.1.1 took longer than 60 seconds"
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[2]}" "FAIL http://127.0.0.1/: it was fetched"
+  assert_equal "${lines[3]}" "FAIL http://192.168.1.1/: not refused as a private address: exit 75: 192.168.1.1 took longer than 60 seconds"
+  fails 192.168.1.1 1 "the link is refused for another reason"
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[3]}" "FAIL http://192.168.1.1/: not refused as a private address: exit 1: the link is refused for another reason"
+}
+
+@test "a worker session is refused before anything is fetched, and the coordinator's is not" {
+  local role
+  for role in builder assistant; do
+    AGENT_TEAM_ROLE=$role run -1 --separate-stderr "$live" "$GIVEN"
+    assert_equal "$stderr" "fetch-live: a $role session may not run the fetcher's live check: that is the coordinator's"
+    assert_equal "$output" ""
+  done
+  assert_equal "$(stub_calls team)" ""
+  AGENT_TEAM_ROLE=coordinator run -0 "$live" "$GIVEN"
+}
+
+@test "a malformed line exits 2 with the usage, and --help prints who runs it, when and what it needs" {
+  local args
+  for args in "$GIVEN $GIVEN" "reel" "--all" "ftp://example.com/"; do
+    # shellcheck disable=SC2086 # the line is words
+    run -2 --separate-stderr "$live" $args
+    assert_equal "$stderr" "usage: tests/fetch-live [<reel link>]"
+  done
+  run -2 "$live" ""
+  run -0 "$live" --help
+  assert_contains "$output" "Who and when: the coordinator, on the home PC"
+  assert_contains "$output" "It needs the network, bubblewrap and curl"
+  assert_contains "$output" "Usage: tests/fetch-live [<reel link>]"
+  assert_equal "$(stub_calls team)" ""
+}
