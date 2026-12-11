@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
 use crate::ids::{Adapter, DoorKind};
-use crate::lease::Anchor;
+use crate::lease::{Anchor, NotHolding};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
@@ -111,6 +111,10 @@ pub enum Reason {
     MachineFenced {
         machine: String,
         since: String,
+    },
+    AppendWithoutLease {
+        machine: String,
+        why: NotHolding,
     },
     PeerNotTeamdUser(String),
     TeamdServesOtherHome {
@@ -379,6 +383,7 @@ pub enum Reason {
     },
     NoSuchDoorJob(String),
     TokenNamesNoDoor,
+    WriterIsTeamd,
     EventsPastTheLedger {
         after: u64,
         lines: u64,
@@ -482,6 +487,7 @@ impl Reason {
             Reason::TeamdNotRunning(..) => "teamd_not_running",
             Reason::TeamdAlreadyServes { .. } => "teamd_already_serves",
             Reason::MachineFenced { .. } => "machine_fenced",
+            Reason::AppendWithoutLease { .. } => "append_without_lease",
             Reason::PeerNotTeamdUser(..) => "peer_not_teamd_user",
             Reason::TeamdServesOtherHome { .. } => "teamd_serves_other_home",
             Reason::TeamdUnreachable { .. } => "teamd_unreachable",
@@ -579,6 +585,7 @@ impl Reason {
             Reason::DoorDidNotAnswer { .. } => "door_did_not_answer",
             Reason::NoSuchDoorJob(_) => "no_such_door_job",
             Reason::TokenNamesNoDoor => "token_names_no_door",
+            Reason::WriterIsTeamd => "writer_is_teamd",
             Reason::PostRefused(_) => "post_refused",
             Reason::LinkRefused(_) => "link_refused",
             Reason::FetchUnavailable(_) => "fetch_unavailable",
@@ -737,7 +744,7 @@ impl fmt::Display for Reason {
             ),
             Reason::LedgerTorn(byte) => write!(
                 formatter,
-                "the ledger's last line is torn at byte {byte}: append nothing until it is mended by hand"
+                "the ledger's last line is torn at byte {byte}: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes"
             ),
             Reason::LedgerUnwritable {
                 action,
@@ -768,6 +775,28 @@ impl fmt::Display for Reason {
                 formatter,
                 "{machine} is fenced since {since}: teamd appends nothing until a take clears the fence"
             ),
+            Reason::AppendWithoutLease { machine, why } => match why {
+                NotHolding::Elsewhere { holder } => write!(
+                    formatter,
+                    "{machine} does not hold the lease: its lease record names {holder}; teamd appends nothing here until team-resume takes the lease on {machine}"
+                ),
+                NotHolding::Released => write!(
+                    formatter,
+                    "{machine} released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again"
+                ),
+                NotHolding::Unreadable(path) => write!(
+                    formatter,
+                    "{machine} cannot tell whether it holds the lease: {} cannot be read, and teamd appends nothing while it cannot; if its text is damaged, team lease take writes it again, and if the file itself cannot be read, make it readable first",
+                    path.display()
+                ),
+                NotHolding::Unnamed => formatter.write_str(
+                    "this machine has a lease record and no team name, so teamd cannot tell whether it holds the lease; write its name with: echo <name> > ~/.config/agent-team/machine",
+                ),
+                NotHolding::NeverTaken => write!(
+                    formatter,
+                    "{machine} has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it"
+                ),
+            },
             Reason::PeerNotTeamdUser(user) => {
                 write!(formatter, "the teamd API answers only {user}")
             }
@@ -1235,6 +1264,9 @@ impl fmt::Display for Reason {
                 "no door job {id} waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since"
             ),
             Reason::TokenNamesNoDoor => formatter.write_str("the token names no door"),
+            Reason::WriterIsTeamd => {
+                formatter.write_str("teamd writes its own lines: no caller appends as teamd")
+            }
             Reason::EventsPastTheLedger { after, lines } => write!(
                 formatter,
                 "the ledger has {lines} lines, so there is no line {after} to stream after"
@@ -1591,7 +1623,7 @@ mod tests {
             ),
             (
                 Reason::LedgerTorn(812),
-                "the ledger's last line is torn at byte 812: append nothing until it is mended by hand",
+                "the ledger's last line is torn at byte 812: nothing is appended until teamd starts again (teamd service stop, then teamd service start), which cuts the line and keeps its bytes",
             ),
             (
                 Reason::LedgerUnwritable {
@@ -1631,6 +1663,43 @@ mod tests {
                     since: "2026-12-01T00:00:00Z".to_owned(),
                 },
                 "laptop is fenced since 2026-12-01T00:00:00Z: teamd appends nothing until a take clears the fence",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Elsewhere {
+                        holder: "box".to_owned(),
+                    },
+                },
+                "laptop does not hold the lease: its lease record names box; teamd appends nothing here until team-resume takes the lease on laptop",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Released,
+                },
+                "laptop released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::Unreadable(PathBuf::from("/s/lease.json")),
+                },
+                "laptop cannot tell whether it holds the lease: /s/lease.json cannot be read, and teamd appends nothing while it cannot; if its text is damaged, team lease take writes it again, and if the file itself cannot be read, make it readable first",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "this machine".to_owned(),
+                    why: NotHolding::Unnamed,
+                },
+                "this machine has a lease record and no team name, so teamd cannot tell whether it holds the lease; write its name with: echo <name> > ~/.config/agent-team/machine",
+            ),
+            (
+                Reason::AppendWithoutLease {
+                    machine: "laptop".to_owned(),
+                    why: NotHolding::NeverTaken,
+                },
+                "laptop has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it",
             ),
             (
                 Reason::PeerNotTeamdUser("daniel".to_owned()),
@@ -2252,10 +2321,14 @@ mod tests {
                 "door-discord took the post to T1's conversation but did not answer within 30 seconds, so it may or may not be done",
             ),
             (
-                Reason::NoSuchDoorJob("job-0a1b2c3d-7".to_owned()),
-                "no door job job-0a1b2c3d-7 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
+                Reason::NoSuchDoorJob("job-0a1b2c3d4e5f60718293a4b5c6d7e8f9".to_owned()),
+                "no door job job-0a1b2c3d4e5f60718293a4b5c6d7e8f9 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since",
             ),
             (Reason::TokenNamesNoDoor, "the token names no door"),
+            (
+                Reason::WriterIsTeamd,
+                "teamd writes its own lines: no caller appends as teamd",
+            ),
             (
                 Reason::EventsPastTheLedger { after: 9, lines: 4 },
                 "the ledger has 4 lines, so there is no line 9 to stream after",

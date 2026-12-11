@@ -29,6 +29,10 @@ const NOT_JSON: &str = "not JSON";
 
 const GONE_CHECK_EVERY: Duration = Duration::from_millis(100);
 
+const TORN_WAIT: Duration = Duration::from_secs(10);
+
+const TORN_NAME_DIGITS: usize = 12;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Appended {
     pub push: bool,
@@ -36,6 +40,14 @@ pub struct Appended {
     pub task: String,
     pub kind: String,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cut {
+    pub at: u64,
+    pub bytes: u64,
+    pub lines: u64,
+    pub kept: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -377,15 +389,45 @@ fn chained_line(mut object: Map<String, Value>, prev: String) -> String {
     compact(&Value::Object(object))
 }
 
-pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {
+fn torn_at(ledger: &[u8]) -> Option<usize> {
     if ledger.is_empty() || ledger.ends_with(b"\n") {
-        return Ok(());
+        return None;
     }
-    let start = ledger
-        .iter()
-        .rposition(|byte| *byte == b'\n')
-        .map_or(0, |newline| newline + 1);
-    Err(Error::bug(Reason::LedgerTorn(start as u64)))
+    let newline = ledger.iter().rposition(|byte| *byte == b'\n');
+    Some(newline.map_or(0, |newline| newline + 1))
+}
+
+pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {
+    match torn_at(ledger) {
+        None => Ok(()),
+        Some(start) => Err(Error::bug(Reason::LedgerTorn(start as u64))),
+    }
+}
+
+pub fn cut_torn(platform: &dyn Platform, home: &Path) -> Result<Option<Cut>, Error> {
+    let path = ledger_path(home);
+    let read = || platform.read(&path).map(Option::unwrap_or_default);
+    if torn_at(&read()?).is_none() {
+        return Ok(None);
+    }
+    let _locked = Locked::take(platform, home, Some(TORN_WAIT), &|| false)?;
+    let ledger = read()?;
+    let Some(start) = torn_at(&ledger) else {
+        return Ok(None);
+    };
+    let (whole, torn) = ledger.split_at(start);
+    let hash = chain::sha256_hex(torn);
+    let kept = platform
+        .state_dir()
+        .join(format!("ledger-torn-{start}-{}", &hash[..TORN_NAME_DIGITS]));
+    platform.replace_atomically(&kept, torn)?;
+    platform.replace_atomically(&path, whole)?;
+    Ok(Some(Cut {
+        at: start as u64,
+        bytes: torn.len() as u64,
+        lines: lines(whole).count() as u64,
+        kept,
+    }))
 }
 
 fn prev_of_whole(ledger: &[u8]) -> Result<String, Error> {

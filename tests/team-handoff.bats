@@ -743,11 +743,15 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_equal "$stderr" "team-handoff: the first line; no handoff while the lease is unconfirmed"
 }
 
-@test "--retire returns at once, then stops and removes the coordinator's session" {
+@test "--retire returns at once, then stops and removes the coordinator's session, the ledger as it was at the release" {
   run_bin -1 --separate-stderr team-handoff --retire
   assert_equal "$stderr" "team-handoff: home-pc still holds the lease; run team-handoff first"
   run_bin -0 team-handoff
   : >"$STUB_CALLS/claude.log"
+  # The release's anchor is the end of the ledger it released, which nothing appends to after it.
+  local released=$BATS_TEST_TMPDIR/released.jsonl
+  cp "$TEAM_HOME/ledger.jsonl" "$released"
+  assert_equal "$(wc -l <"$released")" "$(lease_json | jq .anchor.lines)"
 
   # The detached process's 3 s now lasts until the test makes `go` (2 minutes at most), so a
   # --retire that waited for that process would return only after its stop and rm.
@@ -773,6 +777,7 @@ EOF
   assert_equal "$(stops_and_removes)" "stop 3169fcbd
 rm 3169fcbd"
   assert_contains "$(cat "$state/retire.log")" "retiring 3169fcbd"
+  cmp "$TEAM_HOME/ledger.jsonl" "$released"
 }
 
 # Set <key> of the session named <name> in the session list to the JSON <value>:

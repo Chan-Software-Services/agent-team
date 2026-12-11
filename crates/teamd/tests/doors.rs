@@ -148,7 +148,7 @@ fn a_kept_token_that_is_not_text_is_written_over() {
 fn a_token_that_is_not_text_is_named_as_a_problem() {
     let machine = Machine::new();
     machine.keep(b"\xff\xfe\n");
-    let problems = Doors::new().expect("the doors").reload(&machine.platform);
+    let problems = Doors::new().reload(&machine.platform);
     assert_eq!(
         problems,
         [format!(
@@ -162,7 +162,7 @@ fn a_token_that_is_not_text_is_named_as_a_problem() {
 fn a_token_that_cannot_be_read_is_named_with_the_ports_error() {
     let machine = Machine::new();
     fs::create_dir_all(machine.token()).expect("a directory where the token goes");
-    let problems = Doors::new().expect("the doors").reload(&machine.platform);
+    let problems = Doors::new().reload(&machine.platform);
     let wanted = format!(
         "door-discord's token is unreadable: could not read {}: ",
         machine.token().display()
@@ -176,7 +176,7 @@ fn a_token_that_cannot_be_read_is_named_with_the_ports_error() {
 #[test]
 fn a_door_with_no_token_is_no_problem() {
     let machine = Machine::new();
-    let problems = Doors::new().expect("the doors").reload(&machine.platform);
+    let problems = Doors::new().reload(&machine.platform);
     assert_eq!(problems, Vec::<String>::new());
     assert!(machine.platform.operations().contains(&Operation::Read {
         path: machine.token()
