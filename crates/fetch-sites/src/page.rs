@@ -210,9 +210,13 @@ impl<'a> Reader<'a> {
                 [Missing::Body].into_iter().chain(for_subscribers).collect(),
             ),
             (true, Some(body)) => {
-                let parts = [said.summary.as_ref(), Some(&body)].into_iter().flatten();
-                let whole = parts.map(Text::as_str).collect::<Vec<_>>().join("\n\n");
-                (Kind::Paper, Text::read(&whole), pdf::NAME, Vec::new())
+                let text = match said.summary {
+                    Some(summary) => {
+                        Text::read(&format!("{}\n\n{}", summary.as_str(), body.as_str()))
+                    }
+                    None => Some(body),
+                };
+                (Kind::Paper, text, pdf::NAME, Vec::new())
             }
         };
         Ok(Page {

@@ -14,6 +14,7 @@ use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
 use team_fetch::record::{Fetched, Missing};
+use team_fetch::text::MOST_CHARACTERS;
 
 const PAGE: &str = "https://blog.example.org/kettles?id=4#top";
 const ADDRESS: &str = "https://blog.example.org/kettles?id=4";
@@ -625,6 +626,27 @@ fn a_page_that_cites_itself_as_a_paper_becomes_one() {
         arguments(&stages[2]).last(),
         Some(&"https://cdn.example.org/kettles.pdf")
     );
+}
+
+#[test]
+fn a_papers_text_too_long_to_keep_is_known_to_be_cut_with_or_without_an_abstract() {
+    for summary in [Value::Null, "We boil water.".into()] {
+        let mut said = extracted(&long("kettle"));
+        said["citation"] = json!({"citation_title": ["Kettles, Reconsidered"]});
+        said["abstract"] = summary;
+        said["pdf"] = "https://cdn.example.org/kettles.pdf".into();
+        let taken = Recorded::printing("")
+            .leaving("paper.pdf", "%PDF-1.7")
+            .reaching("cdn.example.org");
+        let text = Recorded::printing("k".repeat(MOST_CHARACTERS + 1));
+        let visit = Visit::new([page(), Recorded::printing(said.to_string()), taken, text]);
+
+        let fetched = visit.fetch(PAGE).unwrap();
+
+        assert_eq!(fetched.source, "pdftotext");
+        assert_eq!(fetched.text.as_str().chars().count(), MOST_CHARACTERS);
+        assert!(fetched.text.was_cut());
+    }
 }
 
 #[test]
