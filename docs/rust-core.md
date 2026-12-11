@@ -726,7 +726,7 @@ The table above is what `tests/crate-rules`, a step of `tests/run rust`, holds t
 There, the ports are `team-platform`, `team-vcs`, `team-harness`, `team-clock`, `team-stacks`, `team-provider` and `team-fetch`, and an adapter is a `team-platform-*`, `vcs-*`, `harness-*`, `stacks-*`, `provider-*` or `fetch-*` crate.
 A member with no row fails, so a new crate's row is written with the crate.
 
-A dev-dependency is outside the rules, since no build of the crate links it: `team-core`'s builder report tests take `team-platform-linux`, whose process primitive runs `team-tickets` for them.
+A dev-dependency is outside the rules, since no build of the crate links it.
 
 A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources, crates.io only; `Cargo.lock` is committed (T370 d4).
 
@@ -801,6 +801,7 @@ A `lands_in` of `nowhere` with a reason is never reported.
 CI checks the workspace on Linux, and that check is required.
 The bash suite runs each night on the MacBook while it holds the team, its failures an item for the coordinator (T767 Q18), and no macOS CI is required until Daniel says (T370 d1).
 One macOS job, `rust-macos`, reports on every PR and trial commit and does its work on a Mac, one of GitHub's runners, unless `rust-paths` answers that no Rust path changed; it is required by nothing yet, and a red run of it is fixed without blocking a merge (H194).
+The Rust integration tests run on both systems but for the cases that read `/proc`, an abstract socket or systemd, those that need something else macOS lacks, as the link fetcher's sandbox is, and the files that are one system's whole, which `tests/README.md` names under "macOS".
 The comment checker's release workflow also builds on macOS, on `dev`; no merge waits on any of its checks, which `bin/lib/advisory-checks` names beside `rust-macos`'s.
 
 ## Migration

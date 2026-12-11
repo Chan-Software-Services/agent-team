@@ -1,12 +1,11 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
 
 mod answers;
+mod common;
 
 use std::fs::{self, File};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -18,31 +17,23 @@ use team_model::error::{Class, Error};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
 use teamd::service::{self, DOOR_NAME, Ensured, NAME, Unit, UnitPath};
+use tempfile::TempDir;
 
 const AT_ONCE: Duration = Duration::ZERO;
 const LATE: Duration = Duration::from_millis(400);
 const SOON: Duration = Duration::from_secs(20);
 const ANOTHER_PID: u32 = 17;
 
-static ROOTS: AtomicUsize = AtomicUsize::new(0);
-
 struct Machine {
     root: PathBuf,
     platform: FakePlatform,
-}
-
-impl Drop for Machine {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.root);
-    }
+    _dir: TempDir,
 }
 
 impl Machine {
     fn new() -> Machine {
-        let number = ROOTS.fetch_add(1, Ordering::SeqCst);
-        let name = format!("teamd-service-{}-{number}", std::process::id());
-        let root = std::env::temp_dir().join(name);
-        let _ignored = fs::remove_dir_all(&root);
+        let dir = common::home();
+        let root = dir.path().to_path_buf();
         fs::create_dir_all(root.join("records")).expect("the team home");
         fs::create_dir_all(root.join("code/target/release")).expect("the code");
         File::create(root.join("code/target/release/teamd")).expect("the binary");
@@ -55,7 +46,11 @@ impl Machine {
             },
         )
         .expect("the fake platform");
-        Machine { root, platform }
+        Machine {
+            root,
+            platform,
+            _dir: dir,
+        }
     }
 
     fn records(&self) -> PathBuf {
