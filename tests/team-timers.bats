@@ -1843,6 +1843,19 @@ SH
   assert_equal "$(git -C "${origin:?}" log --format=%s "$tip..lease" | grep -vc ' anchor, ' || true)" 0
 }
 
+@test "a records login whose file is missing is a refused login, not offline: no flag, no second try, and one post" {
+  records_over_https
+  rm "$HOME/.config/agent-team/records-token"
+  stub_sleep </dev/null
+  discord_answers
+  run_bin -1 team-timers run
+  [[ $output =~ ^[0-9T:Z-]+" probe: GitHub refuses home-pc's login (records login: ~/.config/agent-team/records-token holds no fine-grained token); not offline; #coordinator is told"$ ]]
+  [[ ! -e $HOME/.local/state/agent-team/offline ]]
+  assert_equal "$(stub_calls sleep)" ""
+  assert_equal "$(records_logins)" "ls-remote none lease"
+  assert_equal "$(posts | jq -r .)" "GitHub refuses home-pc's login (records login: ~/.config/agent-team/records-token holds no fine-grained token); the heartbeat cannot renew the lease until it is fixed there (team-doctor)"
+}
+
 @test "a login refusal whose post Discord refused is posted at the next refused run, once" {
   git -C "${TEAM_HOME:?}" remote set-url origin "$(http_origin 403)"
   stub_sleep </dev/null

@@ -308,6 +308,40 @@ impl fmt::Display for Verb {
     }
 }
 
+const COMMAND_LINE: &[Verb] = &[
+    Verb::Hello,
+    Verb::Append,
+    Verb::Status,
+    Verb::Sessions,
+    Verb::ReportShow,
+    Verb::Uptake,
+    Verb::Report,
+    Verb::LeaseStatus,
+    Verb::LeaseCheck,
+    Verb::LeaseTake,
+    Verb::LeaseRenew,
+    Verb::LeaseRelease,
+    Verb::LeaseAnchor,
+    Verb::Events,
+    Verb::Post,
+    Verb::ConversationOpen,
+    Verb::ConversationArchive,
+    Verb::Ask,
+    Verb::AnswerAsk,
+    Verb::ReadWord,
+    Verb::LogWord,
+    Verb::ListInbox,
+    Verb::AdoptInbox,
+    Verb::PostInbox,
+    Verb::OweAdd,
+    Verb::OweDone,
+    Verb::OweRenew,
+    Verb::NoticeJudge,
+    Verb::NoticeList,
+    Verb::UptimeStatus,
+    Verb::UptimeRun,
+];
+
 const READERS: &[Verb] = &[
     Verb::Hello,
     Verb::Status,
@@ -326,7 +360,8 @@ const DOOR: &[Verb] = &[Verb::Hello, Verb::Events, Verb::DoorResult];
 #[must_use]
 pub fn verbs(principal: &Principal) -> &'static [Verb] {
     match principal {
-        Principal::Engine | Principal::DanielAtCommandLine => Verb::ALL,
+        Principal::Engine => Verb::ALL,
+        Principal::DanielAtCommandLine => COMMAND_LINE,
         Principal::Session {
             kind: SessionKind::Judgment | SessionKind::Conversation,
             ..

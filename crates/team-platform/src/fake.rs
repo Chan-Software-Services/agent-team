@@ -156,6 +156,8 @@ struct Tables {
     service_notify_fails: bool,
     failing_read: Option<PathBuf>,
     keep_running_on_stop: bool,
+    time_out_starts: bool,
+    leave_starts_undone: bool,
     capabilities: Option<Capabilities>,
 }
 
@@ -257,6 +259,24 @@ impl FakePlatform {
 
     pub fn keep_running_on_stop(&self) {
         self.tables().keep_running_on_stop = true;
+    }
+
+    pub fn time_out_starts(&self) {
+        self.tables().time_out_starts = true;
+    }
+
+    pub fn leave_starts_undone(&self, undone: bool) {
+        self.tables().leave_starts_undone = undone;
+    }
+
+    fn start_answer(&self, command: &str) -> Result<(), Error> {
+        if self.tables().time_out_starts {
+            return Err(Error::unavailable(Reason::CommandTimedOut {
+                command: command.to_owned(),
+                limit: Duration::from_secs(10),
+            }));
+        }
+        Ok(())
     }
 
     pub fn set_capabilities(&self, capabilities: Capabilities) {
@@ -523,11 +543,13 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceStart {
             name: name.to_owned(),
         });
+        let undone = self.tables().leave_starts_undone;
         self.with_service(name, |service, next_pid| {
-            if !service.status.active {
+            if !undone && !service.status.active {
                 service.start(next_pid);
             }
-        })
+        })?;
+        self.start_answer("start")
     }
 
     fn service_stop(&self, name: &str) -> Result<(), Error> {
@@ -546,7 +568,13 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceRestart {
             name: name.to_owned(),
         });
-        self.with_service(name, FakeService::start)
+        let undone = self.tables().leave_starts_undone;
+        self.with_service(name, |service, next_pid| {
+            if !undone {
+                service.start(next_pid);
+            }
+        })?;
+        self.start_answer("restart")
     }
 
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {

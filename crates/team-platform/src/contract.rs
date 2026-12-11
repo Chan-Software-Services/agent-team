@@ -1076,6 +1076,7 @@ pub fn capabilities_report_every_group<S: Subject>() {
         Capabilities {
             service_survives_logout: reported.service_survives_logout,
             service_watchdog: reported.service_watchdog,
+            service_command_goes_on: reported.service_command_goes_on,
             ..Capabilities::ALL
         }
     );

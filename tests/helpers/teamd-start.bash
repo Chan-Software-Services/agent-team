@@ -34,10 +34,10 @@
 # and every other descriptor
 # closed (fd 3 included, so bats never waits on it), then at most 30 seconds for its socket, where it
 # answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
-# it at once, and leftovers.bash once the file's tests have ended. A service that exits before it
-# serves (a torn last line, a newer ledger) is said with its log's last line, and the launcher exits
-# as it did; one that never answers is exit 75. A home that cannot be resolved starts nothing, left
-# to the client to refuse in its words.
+# it at once, and leftovers.bash once the file's tests have ended. The next start cuts a torn last
+# line, as teamd's every start does. A service that exits before it serves (a newer ledger) is said
+# with its log's last line, and the launcher exits as it did; one that never answers is exit 75. A
+# home that cannot be resolved starts nothing, left to the client to refuse in its words.
 
 teamd_test_path=$PATH
 if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then

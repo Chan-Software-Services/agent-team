@@ -43,7 +43,7 @@ The force push and the Support request are Daniel's alone.
     `git -C ~/agent-team-records remote set-branches --add origin lease`;
     `git -C ~/agent-team-records fetch origin`;
     `git -C ~/agent-team-records config core.hooksPath ~/agent-team/bin/hooks/records-git`, the records guard, which a clone never carries over and without which step 11's `team-resume` stops on the doctor's `records hooks` line;
-    `~/agent-team/bin/team-bootstrap --stage machine`, which sets the team home's credential helper for the records URL, which a clone never carries over either and without which step 11's `team-resume` stops on the doctor's `team home login` line;
+    `~/agent-team/bin/team-bootstrap --stage machine`, which sets the team home's git to the records login, once that login's file is on this machine (`~/agent-team/bin/team-secrets restore` first, where it is missing), which a clone never carries over either and without which step 11's `team-resume` stops on the doctor's `team home login` line;
     `git -C ~/agent-team-records.pre-rewrite ls-files -z --others --ignored --exclude-standard | rsync -a --from0 --files-from=- ~/agent-team-records.pre-rewrite/ ~/agent-team-records/`.
     Then `diff -rq --exclude=.git ~/agent-team-records.pre-rewrite ~/agent-team-records` lists only dropped paths (and empty folders, which git never holds).
 11. **Daniel.** `~/agent-team/bin/team-resume` on this machine: it takes the lease, enables the heartbeat, re-homes every open worktree and starts the coordinator.

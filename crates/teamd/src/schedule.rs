@@ -260,6 +260,10 @@ impl Notices {
         }
     }
 
+    pub fn resend_late(&mut self, claims: Vec<Claim>) {
+        self.resend.extend(claims);
+    }
+
     #[must_use]
     pub fn pending(&self, owed: &[Notice], effects: &Effects) -> bool {
         !self.resend.is_empty() || !notice::owed(owed.to_vec(), effects).is_empty()
@@ -291,7 +295,7 @@ impl Notices {
                 .and_then(&mut *append);
             match written {
                 Ok(()) => lines.push(format!(
-                    "notice: {} report {} was claimed before teamd started and owes no notice the ledger records: settled failed",
+                    "notice: {} report {} was left claimed and owes no notice the ledger records: settled failed",
                     claim.task, claim.key.key
                 )),
                 Err(error) => {

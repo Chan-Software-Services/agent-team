@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::future;
 use std::io::{self, Seek, SeekFrom, Write};
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use team_core::lease::Ports;
 use team_core::notice;
 use team_core::replay::{Machine, Replay};
 use team_core::sessions::Poll;
-use team_core::writer::{Request, Writer};
+use team_core::writer::{self, Request, Writer};
 use team_core::{ledger, replay};
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::session::TaskSession;
@@ -38,6 +39,7 @@ use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::owes;
 use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
+use teamd::service;
 use teamd::staged;
 use teamd::stream;
 use teamd::watchdog::{self, Watchdog};
@@ -46,7 +48,6 @@ use vcs_github::gh::GitHub;
 
 use crate::{Streams, json_line, own_uid, say, session, vcs};
 
-const LOG_DIRECTORY: &str = "teamd";
 const LOG_PREFIX: &str = "teamd.log";
 const LOGS_KEPT: usize = 7;
 const FILE_ONLY: &str = "teamd::file_only";
@@ -86,13 +87,28 @@ pub fn replay_check(
 fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let home = platform.team_home()?;
     let lock = instance_lock(platform.as_ref(), &home)?;
+    if let Some(cut) = ledger::cut_torn(platform.as_ref(), &home)? {
+        tracing::warn!(
+            "the ledger's last line was torn at byte {}: cut its {} bytes, kept in {}; {} whole lines stand",
+            cut.at,
+            cut.bytes,
+            cut.kept.display(),
+            cut.lines
+        );
+    }
     let mut writer = Writer::open(
         platform.as_ref(),
         &home,
         ledger::lifecycle_from_environment(),
     )?;
     log_replay(&writer);
-    let (resend, interrupted) = reconcile(&platform, &mut writer);
+    let reconciled = match writer::holding(platform.as_ref()) {
+        Ok(()) => Some(reconcile(&platform, &mut writer)),
+        Err(refusal) => {
+            tracing::info!("the reconciler waits for the lease: {refusal}");
+            None
+        }
+    };
     let identity = Identity {
         team_home: canonical_home(&home)?,
         started_at: format!("{:.0}", SystemClock.now()),
@@ -104,12 +120,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
         .build()
         .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
     let outcome = runtime.block_on(listen(
-        platform,
-        identity,
-        writer,
-        &home,
-        serving,
-        (Notices::new(resend), interrupted),
+        platform, identity, writer, &home, serving, reconciled,
     ));
     drop(lock);
     outcome
@@ -121,13 +132,13 @@ async fn listen(
     writer: Writer,
     home: &Path,
     serving: Serving,
-    (notices, interrupted): (Notices, Vec<Claim>),
+    reconciled: Option<Standing>,
 ) -> Result<(), Error> {
     let idle_exit = serving.idle_exit;
     let mut terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| signal_failed(&error))?;
     let mut hangup = signal(SignalKind::hangup()).map_err(|error| signal_failed(&error))?;
-    let doors = Doors::new()?;
+    let doors = Doors::new();
     log_tokens(&doors, platform.as_ref(), "at its start");
     let socket = socket_path(&platform.runtime_dir(), home)?;
     let listener = platform.listen(&socket)?.into_tokio()?;
@@ -136,7 +147,16 @@ async fn listen(
     let (jobs, queue) = mpsc::channel(QUEUED_APPENDS);
     let (published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
     let writes = Arc::clone(&platform);
-    let writing = tokio::task::spawn_blocking(move || write(&writes, writer, queue, &published));
+    let settled = reconciled.is_some();
+    let Standing {
+        resend,
+        interrupted,
+    } = reconciled.unwrap_or_default();
+    let notices = Notices::new(resend);
+    let (interrupts, mut late_interrupted) = mpsc::unbounded_channel();
+    let writing = tokio::task::spawn_blocking(move || {
+        write(&writes, writer, settled, queue, &published, &interrupts);
+    });
     let mut scheduler = serving
         .heartbeat
         .then(|| Scheduler::new(&serving.code, SystemClock.now()));
@@ -225,6 +245,9 @@ async fn listen(
                 }
             },
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
+            Some(interrupted) = late_interrupted.recv() => {
+                tokio::spawn(teamd::notices::own(Arc::clone(&shared), interrupted));
+            }
             _ = terminate.recv() => {
                 tracing::info!("SIGTERM: teamd stops serving");
                 break;
@@ -324,7 +347,13 @@ fn log_tokens(doors: &Doors, platform: &dyn Platform, when: &str) {
     );
 }
 
-fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> (Vec<Claim>, Vec<Claim>) {
+#[derive(Default)]
+struct Standing {
+    resend: Vec<Claim>,
+    interrupted: Vec<Claim>,
+}
+
+fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> Standing {
     let standing = effects::standing(writer.replay());
     let vcs = || vcs::boxed(Arc::clone(platform));
     let reconciled = effects::reconcile(&standing, CHECKS, &vcs);
@@ -359,7 +388,10 @@ fn reconcile(platform: &SharedPlatform, writer: &mut Writer) -> (Vec<Claim>, Vec
         .into_iter()
         .map(|(claim, _)| claim)
         .collect();
-    (reconciled.resend, interrupted)
+    Standing {
+        resend: reconciled.resend,
+        interrupted,
+    }
 }
 
 fn schedule_status(scheduler: Option<&Scheduler>) -> ScheduleStatus {
@@ -395,20 +427,39 @@ async fn idle_until(at: Option<Instant>) {
 fn write(
     platform: &SharedPlatform,
     mut writer: Writer,
+    mut reconciled: bool,
     mut queue: mpsc::Receiver<Job>,
     published: &watch::Sender<Arc<Snapshot>>,
+    interrupts: &mpsc::UnboundedSender<Vec<Claim>>,
 ) {
+    let mut late = Vec::new();
     while let Some(job) = queue.blocking_recv() {
+        let ready = if reconciled {
+            Ok(())
+        } else {
+            reconcile_once_held(platform, &mut writer, published).map(|standing| {
+                late = standing.resend;
+                if !standing.interrupted.is_empty()
+                    && interrupts.send(standing.interrupted).is_err()
+                {
+                    tracing::info!("teamd stops: the posts cut off open no notice");
+                }
+            })
+        };
+        reconciled = ready.is_ok();
         match job {
             Job::Append(request, hangup, reply) => {
-                let answer = writer.append_unless_gone(platform.as_ref(), &request, &|| {
-                    reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
+                let answer = ready.and_then(|()| {
+                    writer.append_unless_gone(platform.as_ref(), &request, &|| {
+                        reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
+                    })
                 });
                 answered(&writer, published, &request.writer, answer, reply);
             }
             Job::AppendAll(batch, reply) => {
-                let answer =
-                    writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed());
+                let answer = ready.and_then(|()| {
+                    writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed())
+                });
                 answered(&writer, published, &batch.writer, answer, reply);
             }
             Job::Recorded { id, reply } => {
@@ -424,8 +475,13 @@ fn write(
                 }
             }
             Job::Owed(reply) => {
-                let answer = refreshed(platform, &mut writer, published)
-                    .map(|replay| (notice::owed_in(replay), replay.effects.clone()));
+                let answer = refreshed(platform, &mut writer, published).map(|replay| {
+                    (
+                        notice::owed_in(replay),
+                        replay.effects.clone(),
+                        mem::take(&mut late),
+                    )
+                });
                 if reply.send(answer).is_err() {
                     tracing::info!("a read of the owed notices answered no one");
                 }
@@ -440,15 +496,15 @@ fn write(
             Job::Inbox(planning, reply) => {
                 let answer = refreshed(platform, &mut writer, published)
                     .map(|_| ())
-                    .and_then(|()| inbox::planned(platform.as_ref(), &mut writer, planning));
+                    .and_then(|()| inbox::planned(platform.as_ref(), &mut writer, planning, ready));
                 published.send_replace(Arc::new(Snapshot::of(&writer)));
                 if reply.send(answer).is_err() {
                     tracing::info!("a run of the inbox answered no one");
                 }
             }
             Job::Owes(change, reply) => {
-                let answer = refreshed(platform, &mut writer, published)
-                    .map(|_| ())
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
                     .and_then(|()| owes::changed(platform.as_ref(), &mut writer, change));
                 published.send_replace(Arc::new(Snapshot::of(&writer)));
                 if reply.send(answer).is_err() {
@@ -458,6 +514,19 @@ fn write(
             Job::Stop => break,
         }
     }
+}
+
+fn reconcile_once_held(
+    platform: &SharedPlatform,
+    writer: &mut Writer,
+    published: &watch::Sender<Arc<Snapshot>>,
+) -> Result<Standing, Error> {
+    writer::holding(platform.as_ref())?;
+    refreshed(platform, writer, published)?;
+    tracing::info!("this machine holds the lease now: the reconciler runs");
+    let standing = reconcile(platform, writer);
+    published.send_replace(Arc::new(Snapshot::of(writer)));
+    Ok(standing)
 }
 
 fn refreshed<'writer>(
@@ -488,7 +557,7 @@ fn answered<T>(
 }
 
 fn log_to_files(platform: &dyn Platform) -> Result<(), Error> {
-    let directory = platform.state_dir().join(LOG_DIRECTORY);
+    let directory = service::log_directory(platform);
     platform.create_dir_all(&directory)?;
     let file = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)

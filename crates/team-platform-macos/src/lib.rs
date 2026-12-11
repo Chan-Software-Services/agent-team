@@ -327,6 +327,7 @@ impl Platform for MacPlatform {
         Capabilities {
             service_survives_logout: false,
             service_watchdog: false,
+            service_command_goes_on: false,
             ..Capabilities::ALL
         }
     }

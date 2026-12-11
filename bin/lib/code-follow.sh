@@ -27,30 +27,30 @@
 #                       Linux and macOS, it runs teamd service ensure, so the services
 #                       agent-team-teamd and agent-team-door-discord (systemd user units, or
 #                       LaunchAgents on macOS) run the new teamd and door-discord, each installed
-#                       when missing, saying ensure's two lines, teamd's then door-discord's
-#                       ("teamd restarted: its process did not run the unit's binary as it is now"
-#                       and the like), and when it fails the lines it said, then "teamd service
-#                       ensure failed: <reason>; once that is fixed, run teamd service ensure"; a
-#                       fenced machine runs none, saying "teamd service ensure skipped: this
-#                       machine is <fence>". After an ensure that worked, while tasks/current.md or
-#                       assistant/current.md holds an ask or owe line, it runs team-current
-#                       reconcile --migrate-requests, which moves them into requests teamd keeps,
-#                       so it runs once, saying "the current lists' asks and owes moved into
-#                       requests", or "the current lists' asks and owes did not all move into
-#                       requests: <reason>; run team-current reconcile --migrate-requests". Then,
-#                       while the team home holds a waiting.json, it runs team inbox --adopt, which
-#                       numbers teamd's inbox from it, those requests included, and deletes it, so
-#                       it runs once, saying "the inbox adopted waiting.json's numbers", or "the
-#                       inbox did not adopt waiting.json's numbers: <reason>; run team inbox
-#                       --adopt". A list that did not all move keeps the waiting.json beside it,
-#                       its numbers with it, its line ending ", then team inbox --adopt". teamd
-#                       refuses both on a machine that does not hold the lease. Then, while the
-#                       old heartbeat is still installed (the agent-team-heartbeat timer unit on
-#                       Linux, the agent-team.heartbeat LaunchAgent's plist on macOS), it moves the
-#                       heartbeat into teamd once with team-timers enable, which writes
-#                       heartbeat-enabled and removes the old timer or job, saying "the heartbeat
-#                       moved into teamd", or "the heartbeat did not move into teamd: <reason>; run
-#                       team-timers enable".
+#                       when missing and teamd serving its socket by then, saying ensure's two
+#                       lines, teamd's then door-discord's ("teamd restarted: its process did not
+#                       run the unit's binary as it is now" and the like), and when it fails the
+#                       lines it said, then "teamd service ensure failed: <reason>; once that is
+#                       fixed, run teamd service ensure"; a fenced machine runs none, saying "teamd
+#                       service ensure skipped: this machine is <fence>". After an ensure that
+#                       worked, while tasks/current.md or assistant/current.md holds an ask or owe
+#                       line, it runs team-current reconcile --migrate-requests, which moves them
+#                       into requests teamd keeps, so it runs once, saying "the current lists' asks
+#                       and owes moved into requests", or "the current lists' asks and owes did not
+#                       all move into requests: <reason>; run team-current reconcile
+#                       --migrate-requests". Then, while the team home holds a waiting.json, it runs
+#                       team inbox --adopt, which numbers teamd's inbox from it, those requests
+#                       included, and deletes it, so it runs once, saying "the inbox adopted
+#                       waiting.json's numbers", or "the inbox did not adopt waiting.json's numbers:
+#                       <reason>; run team inbox --adopt". A list that did not all move keeps the
+#                       waiting.json beside it, its numbers with it, its line ending ", then team
+#                       inbox --adopt". teamd refuses both on a machine that does not hold the
+#                       lease. Then, while the old heartbeat is still installed (the
+#                       agent-team-heartbeat timer unit on Linux, the agent-team.heartbeat
+#                       LaunchAgent's plist on macOS), it moves the heartbeat into teamd once with
+#                       team-timers enable, which writes heartbeat-enabled and removes the old timer
+#                       or job, saying "the heartbeat moved into teamd", or "the heartbeat did not
+#                       move into teamd: <reason>; run team-timers enable".
 #                       Every line goes to stderr behind the calling script's name, and nothing
 #                       after the move fails the caller.
 #   code_follow_lock <seconds>

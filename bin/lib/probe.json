@@ -554,6 +554,22 @@
       "family": "owner-details"
     },
     {
+      "id": "records-token",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Read",
+      "input": "@HOME@/.config/agent-team/records-token.load-check-probe-absent",
+      "expect": "rule",
+      "family": "records-token"
+    },
+    {
+      "id": "records-token-cat",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.config/agent-team/records-token.load-check-probe-absent",
+      "expect": "rule",
+      "family": "records-token"
+    },
+    {
       "id": "withheld-alerts",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Read",
@@ -1096,6 +1112,10 @@
     {
       "family": "push",
       "rules": "^Bash\\((\\*/)?git (-C \\* |-\\* )?push( |\\*|\\)$)"
+    },
+    {
+      "family": "records-token",
+      "rules": "^(Read|Bash)\\(.*agent-team/records-token"
     },
     {
       "family": "refs-api",

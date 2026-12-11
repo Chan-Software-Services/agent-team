@@ -27,7 +27,7 @@ use crate::wire::{
     UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
 
-const ANSWER_WAIT: Duration = Duration::from_secs(30);
+pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const REPORT_WAIT: Duration = Duration::from_secs(150);
 const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
@@ -67,17 +67,26 @@ impl std::fmt::Debug for Client {
 
 impl Client {
     pub fn connect(runtime_dir: &Path, home: &Path) -> Result<Client, Error> {
-        Client::connect_with(runtime_dir, home, None)
+        Client::connect_within(runtime_dir, home, ANSWER_WAIT)
+    }
+
+    pub fn connect_within(
+        runtime_dir: &Path,
+        home: &Path,
+        wait: Duration,
+    ) -> Result<Client, Error> {
+        Client::connect_with(runtime_dir, home, None, wait)
     }
 
     pub fn connect_as_door(runtime_dir: &Path, home: &Path, token: &str) -> Result<Client, Error> {
-        Client::connect_with(runtime_dir, home, Some(token.to_owned()))
+        Client::connect_with(runtime_dir, home, Some(token.to_owned()), ANSWER_WAIT)
     }
 
     fn connect_with(
         runtime_dir: &Path,
         home: &Path,
         token: Option<String>,
+        wait: Duration,
     ) -> Result<Client, Error> {
         let canonical = canonical_home(home)?;
         let socket = socket_path(runtime_dir, home)?;
@@ -91,7 +100,7 @@ impl Client {
                 token.as_deref(),
                 &Target::Hello,
                 None,
-                ANSWER_WAIT,
+                wait,
             ))
             .map_err(|failure| failure.into_error(&socket, home))?;
         if hello.team_home != canonical {

@@ -212,6 +212,23 @@ fn a_status_is_read_from_systemctl_show() {
             ..ServiceStatus::NOT_INSTALLED
         }
     );
+    let starting = "MainPID=4321\nLoadState=loaded\nActiveState=activating\nExecMainStartTimestamp=@1764681234\n";
+    assert_eq!(
+        parse_status(starting),
+        ServiceStatus {
+            installed: true,
+            main_pid: Some(4321),
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+    let stopping = "MainPID=4321\nLoadState=loaded\nActiveState=deactivating\nExecMainStartTimestamp=@1764681234\n";
+    assert_eq!(
+        parse_status(stopping),
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
     let missing = "MainPID=0\nLoadState=not-found\nActiveState=inactive\nExecMainStartTimestamp=\n";
     assert_eq!(parse_status(missing), ServiceStatus::NOT_INSTALLED);
 }

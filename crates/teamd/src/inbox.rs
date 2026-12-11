@@ -166,14 +166,16 @@ pub fn planned(
     platform: &dyn Platform,
     writer: &mut Writer,
     planning: Planning,
+    ready: Result<(), Error>,
 ) -> Result<Planned, Error> {
-    let logs = if planning.asked {
+    let on_lease = if planning.asked {
         fence::held_or_unleased(platform)
     } else {
         fence::holds_here(platform)
     };
-    let mut refused = logs
-        .then(|| owes::close_met(platform, writer).err())
+    let logs = on_lease && ready.is_ok();
+    let mut refused = on_lease
+        .then(|| ready.and_then(|()| owes::close_met(platform, writer)).err())
         .flatten()
         .map(|error| error.to_string());
     let replay = writer.replay();

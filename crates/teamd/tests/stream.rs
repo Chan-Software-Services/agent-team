@@ -236,7 +236,7 @@ fn serve(
             intake: tokio::sync::Mutex::new(()),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
-            doors: Doors::new().expect("the doors"),
+            doors: Doors::new(),
             staging: home.join("staged"),
             keep_alive,
             rechecks: teamd::words::Rechecks::channel().0,
@@ -467,6 +467,40 @@ fn a_job_goes_to_its_doors_stream_alone_and_its_answer_reaches_the_caller() {
 }
 
 #[test]
+fn a_jobs_id_is_job_and_32_random_hex_digits_sharing_nothing_with_another_jobs() {
+    let teamd = Teamd::start(&[line(1)], KEEP_ALIVE);
+    let door = teamd.door();
+    let mut jobs = door.events(None).expect("the door's stream");
+    let mut digits = Vec::new();
+    for what in ["the read of message 7", "the read of message 8"] {
+        let caller = teamd.run(what, Duration::from_secs(20));
+        let taken = job(&door, &mut jobs);
+        door.door_result(&taken.id, &result("yes"))
+            .expect("the result is taken");
+        caller
+            .join()
+            .expect("the caller ends")
+            .expect("the job is done");
+        let random = taken
+            .id
+            .strip_prefix("job-")
+            .unwrap_or_else(|| panic!("{} is no job's id", taken.id))
+            .to_owned();
+        assert_eq!(random.len(), 32, "{random}");
+        assert!(
+            random
+                .chars()
+                .all(|digit| matches!(digit, '0'..='9' | 'a'..='f')),
+            "{random}"
+        );
+        digits.push(random);
+    }
+    for half in [0..16, 16..32] {
+        assert_ne!(digits[0][half.clone()], digits[1][half], "{digits:?}");
+    }
+}
+
+#[test]
 fn a_job_no_door_takes_within_its_deadline_answers_unavailable_with_the_specs_words() {
     let teamd = Teamd::start(&[line(1)], KEEP_ALIVE);
     let started = Instant::now();
@@ -572,22 +606,36 @@ fn a_token_names_its_door_whose_principal_reaches_only_its_verbs_and_another_is_
 }
 
 #[test]
-fn daniel_at_the_command_line_may_answer_any_doors_job() {
+fn a_command_line_caller_may_not_answer_a_doors_job_and_the_doors_own_answer_still_arrives() {
     let teamd = Teamd::start(&[line(1)], KEEP_ALIVE);
     let door = teamd.door();
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = teamd.run("the read of message 7", Duration::from_secs(20));
     let taken = job(&door, &mut jobs);
-    teamd
+    let refused = teamd
         .client()
-        .door_result(&taken.id, &result("by hand"))
-        .expect("Daniel answers it");
+        .door_result(&taken.id, &result("made up"))
+        .expect_err("the command line is no door");
+    assert_eq!(
+        (
+            refused.class,
+            refused.reason.id().to_owned(),
+            refused.to_string()
+        ),
+        (
+            Class::Refused,
+            "verb_not_granted".to_owned(),
+            "Daniel at the command line may not call door_result".to_owned()
+        )
+    );
+    door.door_result(&taken.id, &result("yes"))
+        .expect("the door answers its own job");
     assert_eq!(
         caller
             .join()
             .expect("the caller ends")
             .expect("the job is done"),
-        result("by hand")
+        result("yes")
     );
 }
 
