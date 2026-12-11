@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, and
-# say for each whether team fetch did what it should. It reaches Instagram and the Rust blog, whose
-# answers change from day to day, so it never runs in tests/run; tests/fetch-live.bats dry-runs it on a stub team.
+# say for each whether team fetch did what it should. It reaches Instagram, the Rust blog, arXiv and
+# a journal, whose answers change from day to day, so it never runs in tests/run;
+# tests/fetch-live.bats dry-runs it on a stub team.
 #
 # Who and when: the coordinator, on the home PC, from the checkout a phase of the fetcher is to
 # merge, before that merge and after team fetch --install there; its output goes in the PR's body.
 # It needs the network, bubblewrap and curl, the tools team fetch --install puts in place, Node, the
-# packages servers/install puts in that checkout's servers/node_modules, and Chrome, with which the
-# Rust blog's page is read (team fetch --capabilities names what is missing), and a team home named,
-# as bin/team asks for every command but guard, hook and help.
+# packages servers/install puts in that checkout's servers/node_modules, pdftotext, with which the
+# arXiv paper's PDF is read, and Chrome, with which the Rust blog's page is (team fetch
+# --capabilities names what is missing), and a team home named, as bin/team asks for every command
+# but guard, hook and help.
 #
 # Usage: tests/fetch-live [<reel link>]
 #   reel link  a public reel in which somebody speaks; without one no transcript is checked, which
@@ -18,6 +20,8 @@
 #   the reel it is given comes back with a transcript;
 #   the Rust blog's post on Rust 1.0, whose old address needs JavaScript to reach it, comes back with
 #   at least 500 characters of text;
+#   "Attention Is All You Need" on arXiv comes back with the text of its PDF;
+#   "Deep learning" in Nature, by its DOI, comes back with its abstract at least;
 #   Instagram's account settings are refused as a page that asks for a login;
 #   http://127.0.0.1/ and http://192.168.1.1/ are refused as addresses of this machine or of a
 #   private network.
@@ -43,6 +47,8 @@ fi
 
 test_reel=https://www.instagram.com/reel/Chunk8-jurw/
 page=https://blog.rust-lang.org/2015/05/15/Rust-1.0.html
+preprint=https://arxiv.org/abs/1706.03762
+doi=https://doi.org/10.1038/nature14539
 login_page=https://www.instagram.com/accounts/edit/
 login='asks for a login to show this, and the fetcher never logs in: paste the text instead'
 private='is an address of this machine or a private network, which the fetcher never reads'
@@ -95,6 +101,10 @@ has_page_text() {
   file=$(of_record .text_file)
   [[ -f $file ]] && (($(wc -m <"$file") >= 500))
 }
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_body() {
+  [[ $(of_record 'any(.missing[]; .name == "body")') == false ]] && has_page_text
+}
 refused() { # <check> <link> <what it is refused as> <the refusal's words>
   fetch "$2"
   if ((status == 0)); then
@@ -113,6 +123,8 @@ else
   echo "fetch-live: no reel with speech was given, so no transcript was checked" >&2
 fi
 fetched "the Rust blog's page" web "$page" "its text" has_page_text
+fetched "the arXiv paper" paper "$preprint" "its whole text" has_body
+fetched "the journal's paper" paper "$doi" "its abstract" has_page_text
 refused "the login page" "$login_page" "a login" "$login"
 for address in http://127.0.0.1/ http://192.168.1.1/; do
   refused "$address" "$address" "a private address" "$private"

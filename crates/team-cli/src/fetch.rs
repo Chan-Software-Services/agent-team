@@ -10,6 +10,7 @@ use std::time::SystemTime;
 
 use fetch_sites::capability::Capabilities;
 use fetch_sites::install::{Curl, Installer};
+use fetch_sites::paper::Paper;
 use fetch_sites::reel::Reel;
 use fetch_sites::sandbox::{self, Inside, Sandbox};
 use fetch_sites::web::Web;
@@ -39,7 +40,7 @@ const KINDS: [Kind; 5] = [
     Kind::Repository,
     Kind::Web,
 ];
-const READ: [Kind; 2] = [Kind::Reel, Kind::Web];
+const READ: [Kind; 3] = [Kind::Reel, Kind::Paper, Kind::Web];
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Asked {
@@ -148,10 +149,9 @@ pub(crate) fn run(
         out.stderr,
         |link, work| match link.kind() {
             Kind::Reel => Reel::new(platform, &sandbox, &clock, capabilities, work).fetch(link),
+            Kind::Paper => Paper::new(&sandbox, capabilities, work).fetch(link),
             Kind::Web => Web::new(&sandbox, capabilities, work).fetch(link),
-            unread @ (Kind::Video | Kind::Paper | Kind::Repository) => {
-                Err(Failure::KindNotRead(unread))
-            }
+            unread @ (Kind::Video | Kind::Repository) => Err(Failure::KindNotRead(unread)),
         },
     )?;
     let printed = if asked.json {

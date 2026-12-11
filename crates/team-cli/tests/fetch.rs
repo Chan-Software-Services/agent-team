@@ -169,7 +169,7 @@ fn a_link_the_fetcher_never_reads_is_refused_before_anything_starts() {
 #[test]
 fn a_kind_with_no_adapter_yet_is_refused_and_logged() {
     for (link, words, kind) in [
-        ("https://arxiv.org/abs/2401.00001", "paper", "paper"),
+        ("https://youtu.be/dQw4w9WgXcQ", "video", "video"),
         (
             "https://github.com/example/kettles",
             "repository",
@@ -308,20 +308,16 @@ fn the_capabilities_name_what_each_kind_lacks() {
     let (code, stdout, stderr) = said(&machine.run(&["--capabilities"]));
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
     let lines: Vec<&str> = stdout.lines().collect();
-    let [reel, unread @ .., web, installable] = &lines[..] else {
+    let [reel, video, paper, repository, web, installable] = &lines[..] else {
         panic!("{lines:?}");
     };
-    for (line, kind) in [(reel, "reel"), (web, "web")] {
+    for (line, kind) in [(reel, "reel"), (paper, "paper"), (web, "web")] {
         let start = format!("{kind}: cannot be fetched, for lack of bubblewrap");
         assert!(line.starts_with(&start), "{line}");
     }
     assert_eq!(
-        unread,
-        [
-            "video: not read yet",
-            "paper: not read yet",
-            "repository: not read yet",
-        ]
+        [*video, *repository],
+        ["video: not read yet", "repository: not read yet"]
     );
     assert_eq!(
         *installable,
@@ -330,7 +326,7 @@ fn the_capabilities_name_what_each_kind_lacks() {
     let (code, stdout, _) = said(&machine.run(&["--capabilities", "--json"]));
     assert_eq!(code, Some(0));
     let answer: Value = serde_json::from_str(&stdout).expect("JSON");
-    for (place, kind) in [(0, "reel"), (4, "web")] {
+    for (place, kind) in [(0, "reel"), (2, "paper"), (4, "web")] {
         let can = &answer["kinds"][place];
         assert_eq!(can["kind"], json!(kind));
         assert_eq!(can["read"], json!(true));
