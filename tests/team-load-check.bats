@@ -2060,6 +2060,71 @@ auth status --json
 plugin list --json"
 }
 
+# checkout_doctor <checkout> <name> <verdict>: <checkout>'s own bin/team-doctor, a stub whose one
+# result is <verdict> of the check "doctor of <name>", so the output says which doctor ran. The
+# file is replaced, never written into: the checkout's files are links to the run's shared copy.
+checkout_doctor() {
+  rm -f "${1:?}/bin/team-doctor"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    "echo '[{\"check\": \"doctor of $2\", \"verdict\": \"$3\", \"reason\": \"ran\", \"fix\": \"\"}]'" >"$1/bin/team-doctor"
+  chmod +x "$1/bin/team-doctor"
+}
+
+# pr_checkout: pr, a linked worktree of the checkout run_bin runs from, as a pull request's is
+pr_checkout() {
+  pr=$BATS_TEST_TMPDIR/pr
+  git -C "${REPO_ROOT:?}" worktree add -q --detach "$pr"
+}
+
+@test "a linked worktree's load check runs the main checkout's doctor, not its own, and launches with the worktree's code" {
+  unset TEAM_DOCTOR
+  pr_checkout
+  checkout_doctor "$REPO_ROOT" main PASS
+  # The worktree's own fails, as it does on the set-up only the main checkout has.
+  checkout_doctor "$pr" pr FAIL
+  rm "${pr:?}/roles/planner.md"
+  { cat "$REPO_ROOT/roles/planner.md"; echo "the pull request's planner role"; } >"$pr/roles/planner.md"
+  inventory --- tdd
+
+  CODE_CHECKOUT=$pr run_bin -0 team-load-check
+  assert_equal "${lines[0]}" "PASS doctor of main: ran"
+  assert_equal "${lines[-1]}" PASS
+  local prompt
+  prompt=$(stub_calls claude | jq -r 'select(.[0] == "--bg") | .[index("--append-system-prompt-file") + 1]')
+  assert_contains "$(cat "$prompt")" "the pull request's planner role"
+  left_nothing
+}
+
+@test "a FAIL of the main checkout's doctor stops a linked worktree's load check, launching nothing" {
+  unset TEAM_DOCTOR
+  pr_checkout
+  checkout_doctor "$REPO_ROOT" main FAIL
+  checkout_doctor "$pr" pr PASS
+
+  CODE_CHECKOUT=$pr run_bin -1 --separate-stderr team-load-check
+  assert_equal "$output" "FAIL doctor of main: ran"
+  assert_equal "$stderr" "$stopped"
+  assert_equal "$(stub_calls claude)" ""
+  left_nothing
+}
+
+@test "the main checkout's load check runs its own doctor, and TEAM_DOCTOR wins there and in a linked worktree" {
+  pr_checkout
+  checkout_doctor "$REPO_ROOT" main FAIL
+  checkout_doctor "$pr" pr FAIL
+  doctor_results FAIL 'doctor of TEAM_DOCTOR'
+  local from
+  for from in "$REPO_ROOT" "$pr"; do
+    CODE_CHECKOUT=$from run_bin -1 team-load-check
+    assert_equal "${lines[1]}" "FAIL doctor of TEAM_DOCTOR: broken; fix: repair it"
+  done
+
+  unset TEAM_DOCTOR
+  run_bin -1 team-load-check
+  assert_equal "${lines[0]}" "FAIL doctor of main: ran"
+  left_nothing
+}
+
 @test "the doctor's results print as its lines do, and another project's FAIL is named on stderr as one the planner goes on past" {
   doctor_results WARN 'changes site' FAIL 'trust site'
   inventory --- tdd

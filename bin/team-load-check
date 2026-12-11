@@ -21,6 +21,13 @@
 # checkout and the team home, stops every form. TEAM_DOCTOR names the doctor to run instead (the
 # tests' seam), which answers --json.
 #
+# The doctor it runs is the main checkout's bin/team-doctor, so run from a linked worktree, as a
+# pull request's is, it checks the machine as the main checkout set it up (the teamd service,
+# servers/node_modules), while the sessions it starts run the worktree's settings, roles and hooks.
+# The limit: a pull request that changes a doctor line is checked by the main checkout's line,
+# which may fail a machine already switched to the pull request's set-up; run that load check from
+# dev after the merge.
+#
 # Usage: team-load-check [--codegraph] [--toolkit <name>]...
 #        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
 #        team-load-check --probe [--role planner|builder|reviewer|topic|assistant]
@@ -606,8 +613,10 @@ record_main_checkout() {
 }
 
 # The doctor's results, printed as its lines are. TEAM_HOME reaches the doctor only from the
-# environment, so its team home line says what named it.
-doctor=$("${TEAM_DOCTOR:-$home/bin/team-doctor}" --json) || true
+# environment, so its team home line says what named it. It is the main checkout's: a doctor reads
+# its own checkout as the code checkout, and a linked worktree lacks the machine's set-up for one.
+doctor_checkout=$(main_checkout "$home")
+doctor=$("${TEAM_DOCTOR:-${doctor_checkout:-$home}/bin/team-doctor}" --json) || true
 if ! jq -se 'length == 1 and (.[0] | type == "array"
     and all(.[]; type == "object" and all(.check, .verdict, .reason, .fix; type == "string")))' <<<"$doctor" >/dev/null 2>&1; then
   echo "load check: team-doctor --json printed no results; run team-doctor to see why" >&2
