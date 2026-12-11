@@ -24,9 +24,15 @@
 # The doctor it runs is the main checkout's bin/team-doctor, so run from a linked worktree, as a
 # pull request's is, it checks the machine as the main checkout set it up (the teamd service,
 # servers/node_modules), while the sessions it starts run the worktree's settings, roles and hooks.
-# The limit: a pull request that changes a doctor line is checked by the main checkout's line,
-# which may fail a machine already switched to the pull request's set-up; run that load check from
-# dev after the merge.
+# The limits, from a linked worktree:
+# - Every doctor line, guard hooks and gate-agent included, is about the main checkout's code, so
+#   this preflight proves nothing of a guard hook the pull request changes; the guard hooks line of
+#   the worktree's own bin/team-doctor runs the worktree's hooks.
+# - A pull request that changes a doctor line is checked by the main checkout's line, which may
+#   fail a machine already switched to the pull request's set-up; run that load check from dev
+#   after the merge.
+# - A toolkit whose server is in servers/node_modules starts it from the worktree's, so run the
+#   worktree's servers/install before a load check with that toolkit.
 #
 # Usage: team-load-check [--codegraph] [--toolkit <name>]...
 #        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...

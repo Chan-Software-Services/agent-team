@@ -2070,9 +2070,10 @@ checkout_doctor() {
   chmod +x "$1/bin/team-doctor"
 }
 
-# pr_checkout: pr, a linked worktree of the checkout run_bin runs from, as a pull request's is
+# pr_checkout: pr, a linked worktree of the checkout run_bin runs from, where a pull request's is,
+# so the teardown that removes the checkout removes it too
 pr_checkout() {
-  pr=$BATS_TEST_TMPDIR/pr
+  pr=${REPO_ROOT:?}/.claude/worktrees/pr
   git -C "${REPO_ROOT:?}" worktree add -q --detach "$pr"
 }
 
