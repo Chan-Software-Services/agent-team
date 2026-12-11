@@ -3101,7 +3101,7 @@ installs_comment_check() {
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no rust job" >&2; return 1; }
   grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
-  grep -qx '    timeout-minutes: 20' <<<"$block"
+  grep -qx '    timeout-minutes: 40' <<<"$block"
   # The checkout has the whole history, for the base, and keeps no credential.
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
   grep -qxF '          fetch-depth: 0' <<<"$block"
