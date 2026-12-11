@@ -13,7 +13,9 @@ The team runs on Linux and macOS, and the platform port names its terms so that 
 Code that only a unix has, and code that picks by operating system, had still spread outside the platform's adapters, and no document said whether that was allowed.
 Routing every such site through the platform port, or adding a small crate that picks the platform, would be work for a system nobody plans to run yet.
 
-The workspace is unix-only until Windows is planned: a crate may use what every unix has without going through the platform port.
+The workspace is unix-only until Windows is planned.
+[ADR 0003](0003-a-port-for-every-outside-system.md) stands: `team-core` and `team-model` are still to reach the machine through a port alone.
+What only a unix has may be used directly in the binaries, in the adapters, with the code the platform adapters share in `team-platform`, and in `team-api`.
 `teamd`'s `main.rs` is `teamd`'s one composition root, the place that picks the operating system's adapter and hands it on.
 
 ## Consequences

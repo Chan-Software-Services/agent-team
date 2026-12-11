@@ -683,7 +683,7 @@ The design's other names have a step: `approve_plan` and `withdraw_approval` at 
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
 A notice and a request are typed items on that stream, which each door renders in its own way: buttons in Discord, a numbered list at the command line, a card in a web app (H273 Q10).
-Until step 6 the core itself composes the text of an ask's ping and sends the door a finished post ([Crates and their rules](#crates-and-their-rules)).
+Until step 6 `teamd` composes the text of its posts, an ask's ping among them, and sends the door each one finished ([Crates and their rules](#crates-and-their-rules)).
 A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
 
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
@@ -730,7 +730,7 @@ An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
 That rule means that no behaviour of theirs is keyed on which adapter runs (T767 Q9).
 A text check in `tests/rust-tree-rules`, locked to today's exceptions so that their list can only shrink, is to hold it, and is not built.
-One exception is step 4's shape: the core composes an ask's ping in Discord's markup and sends the door a finished post, and `teamd` reads who to mention from the channel plugin's `access.json` and takes a time out of a Discord message id.
+One exception is step 4's shape: `teamd` composes its posts, an ask's ping among them, in Discord's markup and sends the door each one finished, and it reads who to mention from the channel plugin's `access.json` and takes a time out of a Discord message id.
 Step 6 moves the rendering, the mention and that time into the door, step 5c moves the harness's words out of the core and step 5d the reading of a PR's address.
 Three small parts are to come before step 6, and none is built: the post job says to mention Daniel and the door fills in the ids, a word's time bound comes from the door's own read, and the fence's `Call::Discord` is renamed `Call::DoorPost`.
 A door depends on `team-api` only.
@@ -849,7 +849,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 1 | The Rust toolkit, the build setup, CI | 0 | A builder with the toolkit passes its evals | T370 |
 | 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append | T674 |
 | 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message | T703 |
-| 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it renders asks and notices, posts, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | - |
+| 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | - |
 | 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no `bin/lib/verdict-facts`, `tests/rust-core-doc.bats` is deleted, and the port map holds no script row of step 5a | - |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
 | 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, and the port map holds no script row of step 5c | - |
@@ -913,7 +913,8 @@ The rule registry and `team check` are step 5a's, and by step 5e each of the coo
 
 Bash work that a step replaces is not fixed: its note becomes a requirement of the step that replaces the code (H329), and a kept bash change that adds behaviour has a line naming its requirement and its step too.
 A task starts before that step only if the code it changes survives the core and it touches nothing the step being built is changing.
-From the approval of a sub-step's plan, the scripts that sub-step replaces are frozen, but for a defect that loses work or hides a red check (T767 Q8).
+From the approval of a sub-step's plan, the scripts that sub-step replaces are frozen.
+A defect that loses work or hides a red check is the exception to both rules: it is fixed in bash before that approval and after it (T767 Q8).
 Each row names the requirement and the step that builds it, and its note names the bash work it covers; a requirement that is built has no row, its section says it (the Harness port's operations, the API's help levels, the comment ban and CodeGraph's server for workers):
 
 | Step | The requirement it builds | Note |
@@ -967,7 +968,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | `teamd` alone follows the code checkout, and "a merge is due" is derived from the ledger's `merged` events, so no script follows the checkout it runs from | Kept: T729's behaviour in `team-merge`, whose lock protocol this replaces |
 | 5d | A move of the code checkout to a commit that changes a build source puts that commit's binaries in place with it, when they build and no source has a local change, so a command hooked meanwhile meets no stale binary, and then ensures the services unless the machine is fenced | Kept: T789's `follow_code` |
 | 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check while the project keeps its own default word | Kept: T687's `bin/lib/review-app-repos` |
-| 5d | A change that would leave a script the running sessions' hooks run gone or unable to run, with no shim in its place, is refused on its pull request and at its merge, and a merge that changed a session's hooks names the sessions to relaunch | Kept: T736's `bin/lib/hook-paths` and `team-merge` |
+| 5d, 8 | A change that would leave a script the running sessions' hooks run gone or unable to run, with no shim in its place, is refused on its pull request and at its merge, and a merge that changed a session's hooks names the sessions to relaunch | Kept: T736's `bin/lib/hook-paths` and `team-merge` |
 | 5d | The gate is reached through the Vcs port, as a git remote and a status read, with no port of its own (T767 Q7) | Ported |
 | 5d | No session holds a GitHub login: it reads through `github_get` (GET alone, a REST path under a registered repository, no GraphQL, the answer marked as outside text) and writes through `push`, `pr_open`, `pr_edit` and `review_post`, each held to the caller's own task and the content scan; a script still in bash reads through the same verb | New: T779 |
 | 5d | `push` sends the task's own branch to the origin or to the gate, fast-forward only, and refuses on a fenced machine or while offline; `fetch` brings a branch or a pull request of the task's repository | New: T779 |
@@ -1001,7 +1002,7 @@ An option to weigh with it is a stacked build on the prerequisite's reviewed hea
 
 The core is done when each row of the order of work has its `Done by` task closed, 8b the last, and its "Ends when" holds; what follows starts then, but for the room the core's steps build for toolkits and the reviewer pilot's adapter below, which start sooner.
 
-Daniel's interface requirements and the web door wait until after the core ([Ports and adapters](#ports-and-adapters)).
+Daniel's interface requirements, but for their verified message and file transfer, which step 6 builds, and the web door wait until after the core ([Ports and adapters](#ports-and-adapters)).
 
 Toolkits and playbooks become domain objects, data in `team-model` (T764 design).
 The core's steps build the room they need, as the requirement rows of [The order of work](#the-order-of-work) say, and the rest is built after the core.
