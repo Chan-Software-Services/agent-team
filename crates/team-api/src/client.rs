@@ -21,13 +21,15 @@ use crate::wire::{
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, FindingsListAnswer,
     FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
     Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
-    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, NoticeJudgeAnswer,
-    NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
-    OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest,
-    PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest, QueueChangeAnswer,
-    QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
+    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
+    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
+    MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
+    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -46,6 +48,7 @@ const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
 const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + 30 + 30));
 const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
+const MEMORY_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
@@ -337,6 +340,51 @@ impl Client {
 
     pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {
         self.call(&Target::Ask, Some(body(request, &self.socket)?), ASK_WAIT)
+    }
+
+    pub fn memory_collect(
+        &self,
+        request: &MemoryCollectRequest,
+    ) -> Result<MemoryCollectAnswer, Error> {
+        self.call(
+            &Target::MemoryCollect,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
+    }
+
+    pub fn memory_list(&self) -> Result<MemoryListAnswer, Error> {
+        self.call(&Target::MemoryList, None, MEMORY_WAIT)
+    }
+
+    pub fn memory_approve(
+        &self,
+        request: &MemoryApproveRequest,
+    ) -> Result<MemoryApproveAnswer, Error> {
+        self.call(
+            &Target::MemoryApprove,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
+    }
+
+    pub fn memory_drop(&self, request: &MemoryDropRequest) -> Result<MemoryDropAnswer, Error> {
+        self.call(
+            &Target::MemoryDrop,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
+    }
+
+    pub fn memory_ticket(
+        &self,
+        request: &MemoryTicketRequest,
+    ) -> Result<MemoryTicketAnswer, Error> {
+        self.call(
+            &Target::MemoryTicket,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
     }
 
     pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, Error> {

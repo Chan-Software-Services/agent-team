@@ -2,16 +2,16 @@
 # The team every test runs, as TEAM_CLI (tests/helpers/common.bash's sandbox): the run's prebuilt
 # binary, TEAM_CLI_FOR_TESTS, run with the arguments given. For team status, team lease, team
 # sessions, team report, team post, team ask, team answer, team word, team conversation, team inbox,
-# team owe, team queue, team findings, team notice and team uptime, which ask the running teamd serve of
-# TEAM_HOME, it first starts the test's own service when none serves that home, as teamd-for-tests
-# does for an append, and runs with the test's stubs off PATH (tests/helpers/teamd-start.bash says
-# how); for team post, team ask, team answer, team word, team conversation, team inbox --post, team
-# notice judge, team uptime run and team queue approve run in a test that called discord_stub, it
-# starts the test's door too (tests/helpers/door-for-tests). team ask, team answer, team word, team
-# inbox --post, team notice judge, team uptime run and team queue run with the test's PATH, stubs
-# and all, as the scripts they replaced did, since the client runs bin/lib/ledger-push after an
-# append teamd answers with push, which a test stubs as it stubbed it then, and team queue list
-# runs treehouse.
+# team owe, team queue, team findings, team notice, team uptime and team memory, which ask the
+# running teamd serve of TEAM_HOME, it first starts the test's own service when none serves that
+# home, as teamd-for-tests does for an append, and runs with the test's stubs off PATH
+# (tests/helpers/teamd-start.bash says how); for team post, team ask, team answer, team word, team
+# conversation, team inbox --post, team notice judge, team uptime run and team queue approve run in
+# a test that called discord_stub, it starts the test's door too (tests/helpers/door-for-tests).
+# team ask, team answer, team word, team inbox --post, team notice judge, team uptime run and team
+# queue run with the test's PATH, stubs and all, as the scripts they replaced did, since the client
+# runs bin/lib/ledger-push after an append teamd answers with push, which a test stubs as it
+# stubbed it then, and team queue list runs treehouse.
 # Those commands, team inbox's other forms, team owe, team queue and team findings, but for team word read and
 # the opening of a task's own conversation or an #assistant thread, are refused, or write nothing,
 # on a machine that cannot tell who holds the lease, and the test's service runs no lease watch, so
@@ -26,7 +26,7 @@
 set -euo pipefail
 
 team=${TEAM_CLI_FOR_TESTS:?team-for-tests: TEAM_CLI_FOR_TESTS names no team}
-if [[ ${1:-} != @(status|lease|sessions|report|post|ask|answer|word|conversation|inbox|owe|queue|findings|notice|uptime) ]]; then
+if [[ ${1:-} != @(status|lease|sessions|report|post|ask|answer|word|conversation|inbox|owe|queue|findings|notice|uptime|memory) ]]; then
   exec "$team" "$@"
 fi
 for word in "$@"; do

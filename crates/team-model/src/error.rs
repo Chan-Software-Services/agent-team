@@ -359,7 +359,6 @@ pub enum Reason {
         named: BodyHash,
         holds: BodyHash,
     },
-    NotBuiltYet(String),
     InvalidItemId(String),
     InvalidWordId(String),
     ItemNeverOpened(String),
@@ -432,6 +431,7 @@ pub enum Reason {
     WordRefused(String),
     InboxRefused(String),
     OweRefused(String),
+    MemoryRefused(String),
     FindingsRefused(String),
     QueueRefused(String),
     DoorFailed {
@@ -615,7 +615,6 @@ impl Reason {
             Reason::FindingExpiredAlready(..) => "finding_expired_already",
             Reason::FindingWentBack(..) => "finding_went_back",
             Reason::BodyChanged { .. } => "body_changed",
-            Reason::NotBuiltYet(..) => "not_built_yet",
             Reason::InvalidItemId(..) => "invalid_item_id",
             Reason::InvalidWordId(..) => "invalid_word_id",
             Reason::ItemNeverOpened(..) => "item_never_opened",
@@ -656,6 +655,7 @@ impl Reason {
             Reason::WordRefused(_) => "word_refused",
             Reason::InboxRefused(_) => "inbox_refused",
             Reason::OweRefused(_) => "owe_refused",
+            Reason::MemoryRefused(_) => "memory_refused",
             Reason::FindingsRefused(_) => "findings_refused",
             Reason::QueueRefused(_) => "queue_refused",
             Reason::DoorFailed { .. } => "door_failed",
@@ -1279,7 +1279,6 @@ impl fmt::Display for Reason {
             Reason::FindingExpiredAlready(text) => write!(formatter, "finding {text} has expired"),
             Reason::FindingWentBack(text) => write!(formatter, "finding {text} was sent back to the builder, so it waits on no triage"),
             Reason::BodyChanged { named, holds } => write!(formatter, "proposals/{named}.md was changed by hand: its bytes hash to {holds}"),
-            Reason::NotBuiltYet(text) => write!(formatter, "{text} is not built yet"),
             Reason::InvalidItemId(id) => write!(
                 formatter,
                 "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>"
@@ -1385,7 +1384,8 @@ impl fmt::Display for Reason {
             | Reason::InboxRefused(why)
             | Reason::OweRefused(why)
             | Reason::FindingsRefused(why)
-            | Reason::QueueRefused(why) => formatter.write_str(why),
+            | Reason::QueueRefused(why)
+            | Reason::MemoryRefused(why) => formatter.write_str(why),
             Reason::DoorFailed { door, what, reason } => {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
@@ -2386,10 +2386,6 @@ mod tests {
                 "finding T1/2026-12-10T09:30:00Z/3 was sent back to the builder, so it waits on no triage",
             ),
             (
-                Reason::NotBuiltYet("teamd's queue".to_owned()),
-                "teamd's queue is not built yet",
-            ),
-            (
                 Reason::InvalidItemId("request/T1".to_owned()),
                 "'request/T1' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>",
             ),
@@ -2544,6 +2540,12 @@ mod tests {
                     "waiting.json cannot be read: its schema is not team-waiting/1".to_owned(),
                 ),
                 "waiting.json cannot be read: its schema is not team-waiting/1",
+            ),
+            (
+                Reason::MemoryRefused(
+                    "memory/proj/one.md is there already: drop the memory or rename it".to_owned(),
+                ),
+                "memory/proj/one.md is there already: drop the memory or rename it",
             ),
             (
                 Reason::LinkRefused("example.org has nothing public at this link (404)".to_owned()),

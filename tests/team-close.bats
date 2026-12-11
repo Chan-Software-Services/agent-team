@@ -187,6 +187,22 @@ rm 4f2a9c1e archive:2 worktrees:2"
 closed"
 }
 
+@test "a close proposes each memory the task's worktree wrote, before the archive, as a proposal of its project" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- '---\nname: slot-memory\ndescription: a fact the builder learned\n---\n\nIt holds.\n' \
+    >"$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-memory-slot-memory"
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, kind, project, summary, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-memory-slot-memory","kind":"fact","project":"home","summary":"a fact the builder learned","from":["T1"]}'
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/memory.md")" "$(printf -- '---\nname: slot-memory\ndescription: a fact the builder learned\n---\n\nIt holds.')"
+  check_passes_unchained
+}
+
 @test "a close takes the task out of the inbox teamd writes to waiting.md, and writes no waiting.md itself" {
   run_bin -0 team-open home feature feat work "Do the work"
   ledger_line '{ts: "2026-10-22T02:11:00Z", task: "T1", event: "asked", id: "go", text: "Go on?"}'

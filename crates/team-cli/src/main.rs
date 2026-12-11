@@ -1162,7 +1162,11 @@ fn run(
             let text = findings::run(platform.as_ref(), command)?;
             write_out(out, &text)
         }
-        Group::Memory(command) => memory::run(&command),
+        Group::Memory(command) => {
+            let platform = platform(os)?;
+            let text = memory::run(platform.as_ref(), command, out.stderr)?;
+            write_out(out, &text)
+        }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
             platform(os),
@@ -1198,10 +1202,6 @@ fn run(
         Group::Fetch(asked) => fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out),
         Group::FetchInside { program } => fetch::inside(program),
     }
-}
-
-pub(crate) fn not_built(command: &str) -> Error {
-    Error::bug(Reason::NotBuiltYet(command.to_owned()))
 }
 
 fn write_out(out: &mut Out<'_>, text: &str) -> Result<u8, Error> {
@@ -1928,27 +1928,6 @@ mod tests {
     }
 
     #[test]
-    fn each_memory_command_exits_70_saying_it_is_not_built_yet() {
-        for (line, command) in [
-            ("team memory collect T7", "team memory collect"),
-            ("team memory list", "team memory list"),
-            ("team memory list T7 --json", "team memory list"),
-            ("team memory approve a-slug --rule", "team memory approve"),
-            ("team memory drop a-slug --reason r", "team memory drop"),
-            ("team memory ticket a-slug", "team memory ticket"),
-        ] {
-            let words: Vec<&str> = line.split(' ').collect();
-            let (result, stdout) = outcome(&words, "linux");
-            let error = result.expect_err("not built");
-            assert_eq!(
-                (exit_code(&error), error.to_string(), stdout),
-                (70, format!("{command} is not built yet"), String::new()),
-                "{line}"
-            );
-        }
-    }
-
-    #[test]
     fn a_malformed_line_of_phase_four_exits_2() {
         for line in [
             "team queue",
@@ -1977,6 +1956,9 @@ mod tests {
             "team memory collect team",
             "team memory approve",
             "team memory drop a-slug",
+            "team memory ticket a-slug",
+            "team memory collect T7 --file agent-team",
+            "team memory collect T7 --file :m.md",
         ] {
             let line: Vec<&str> = line.split(' ').collect();
             assert_eq!(

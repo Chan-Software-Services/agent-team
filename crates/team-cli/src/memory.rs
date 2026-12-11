@@ -1,23 +1,55 @@
-use clap::Subcommand;
-use team_model::error::Error;
-use team_model::ids::{ProposalId, TaskId};
+use std::fmt::Write as _;
+use std::io::Write;
+use std::path::PathBuf;
 
-use crate::not_built;
+use clap::Subcommand;
+use team_api::client::Client;
+use team_api::wire::{
+    MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
+    MemoryTicketRequest,
+};
+use team_model::error::{Error, Reason};
+use team_model::ids::{ProposalId, TaskId};
+use team_platform::Platform;
+
 use crate::queue::{proposal, task};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Given {
+    pub project: String,
+    pub path: PathBuf,
+}
+
+fn given(word: &str) -> Result<Given, String> {
+    match word.split_once(':') {
+        Some((project, path)) if !project.is_empty() && !path.is_empty() => Ok(Given {
+            project: project.to_owned(),
+            path: PathBuf::from(path),
+        }),
+        _ => Err(format!("{word} is not <project>:<path>")),
+    }
+}
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
     #[command(
         about = "Propose each memory a task's sessions wrote",
-        after_long_help = "Sends the memory_collect verb to teamd.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the memory_collect verb to teamd, which opens one proposal for each memory of each --file and of each memory.md the task's archive in the team home holds (tasks/T<n>/scratch*/), kind rule for a memory of type feedback and fact for any other, from the task.\nA memory proposed already with the same body is kept, so a rerun opens none twice; a memory that cannot be read is named on stderr and proposes nothing, and the run still exits 0.\nPrints each proposal it opened, \"proposed <id>\", and each it kept, \"kept <id>\"."
     )]
     Collect {
         #[arg(value_name = "TASK", value_parser = task, help = "The task, as T<n>")]
         task: TaskId,
+        #[arg(
+            long = "file",
+            value_name = "PROJECT:PATH",
+            value_parser = given,
+            help = "A memory.md of a worktree of the project, repeatable; one that is missing is passed over"
+        )]
+        files: Vec<Given>,
     },
     #[command(
         about = "List the memory proposals",
-        after_long_help = "Reads teamd's memory_list answer.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Reads teamd's memory_list answer: each fact and rule proposal, one line each, \"<id> <state> <kind> <project>: <summary>\", and \"filed <file>\" after an approved one.\n--json prints {items}, each {proposal, kind, state, project, summary, body, from, file}."
     )]
     List {
         #[arg(value_name = "TASK", value_parser = task, help = "Only this task's, as T<n>")]
@@ -27,7 +59,7 @@ pub enum Command {
     },
     #[command(
         about = "Approve a memory, which files it",
-        after_long_help = "Sends the memory_approve verb to teamd.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the memory_approve verb to teamd, which content-scans the memory (surface team-memory), refuses a name its project's memory directory holds already, logs proposal-approved by the coordinator, and writes memory/<project>/<name>.md and its line in that directory's MEMORY.md.\nA rule is refused until the architecture review decides it: --rule files it the same way.\nThe text is staged first under the team home's ignored .scratch/memory-filing/<id>.md, so a teamd stopped between the approval and the file finishes it at its next start on the holder; a filed memory deleted by hand is never filed again.\nPrints \"filed <file>\"."
     )]
     Approve {
         #[arg(value_name = "ID", value_parser = proposal, help = "The memory's proposal id")]
@@ -37,7 +69,7 @@ pub enum Command {
     },
     #[command(
         about = "Drop a memory, unfiled",
-        after_long_help = "Sends the memory_drop verb to teamd.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the memory_drop verb to teamd, which logs proposal-dropped with the reason; a memory filed already loses its file and its MEMORY.md line first.\nPrints \"dropped <id>\", and \"removed <file>\" for a filed one."
     )]
     Drop {
         #[arg(value_name = "ID", value_parser = proposal, help = "The memory's proposal id")]
@@ -47,20 +79,118 @@ pub enum Command {
     },
     #[command(
         about = "Turn a rule into work: the script or hook that could hold it",
-        after_long_help = "Sends the memory_ticket verb to teamd.\nNot built yet: it exits 70 until a later release builds it."
+        after_long_help = "Sends the memory_ticket verb to teamd, which amends a proposed rule into a work proposal with the summary, the queue's to approve.\nPrints \"<id> is work now\"."
     )]
     Ticket {
         #[arg(value_name = "ID", value_parser = proposal, help = "The rule's proposal id")]
         id: ProposalId,
+        #[arg(
+            long,
+            value_name = "TEXT",
+            help = "The work: the script or hook that could enforce the rule"
+        )]
+        summary: String,
     },
 }
 
-pub fn run(command: &Command) -> Result<u8, Error> {
-    Err(not_built(match command {
-        Command::Collect { .. } => "team memory collect",
-        Command::List { .. } => "team memory list",
-        Command::Approve { .. } => "team memory approve",
-        Command::Drop { .. } => "team memory drop",
-        Command::Ticket { .. } => "team memory ticket",
-    }))
+fn client(platform: &dyn Platform) -> Result<Client, Error> {
+    Client::connect(&platform.runtime_dir(), &platform.team_home()?)
+}
+
+pub fn run(
+    platform: &dyn Platform,
+    command: Command,
+    stderr: &mut dyn Write,
+) -> Result<String, Error> {
+    match command {
+        Command::Collect { task, files } => collect(platform, &task, &files, stderr),
+        Command::List { task, json } => list(platform, task.as_ref(), json),
+        Command::Approve { id, rule } => {
+            let answer = client(platform)?.memory_approve(&MemoryApproveRequest {
+                id: id.to_string(),
+                rule,
+            })?;
+            Ok(format!("filed {}\n", answer.file))
+        }
+        Command::Drop { id, reason } => {
+            let answer = client(platform)?.memory_drop(&MemoryDropRequest {
+                id: id.to_string(),
+                reason,
+            })?;
+            let mut text = format!("dropped {}\n", answer.proposal);
+            if let Some(file) = answer.unfiled {
+                let _ = writeln!(text, "removed {file}");
+            }
+            Ok(text)
+        }
+        Command::Ticket { id, summary } => {
+            let answer = client(platform)?.memory_ticket(&MemoryTicketRequest {
+                id: id.to_string(),
+                summary,
+            })?;
+            Ok(format!("{} is {} now\n", answer.proposal, answer.kind))
+        }
+    }
+}
+
+fn collect(
+    platform: &dyn Platform,
+    task: &TaskId,
+    given: &[Given],
+    stderr: &mut dyn Write,
+) -> Result<String, Error> {
+    let mut files = Vec::new();
+    for file in given {
+        if let Some(bytes) = platform.read(&file.path)? {
+            files.push(MemoryFile {
+                project: file.project.clone(),
+                path: file.path.display().to_string(),
+                text: String::from_utf8_lossy(&bytes).into_owned(),
+            });
+        }
+    }
+    let answer = client(platform)?.memory_collect(&MemoryCollectRequest {
+        task: task.to_string(),
+        files,
+    })?;
+    for why in &answer.unread {
+        writeln!(stderr, "team memory: not proposed: {why}")
+            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+    }
+    let mut text = String::new();
+    for id in &answer.opened {
+        let _ = writeln!(text, "proposed {id}");
+    }
+    for id in &answer.kept {
+        let _ = writeln!(text, "kept {id}");
+    }
+    Ok(text)
+}
+
+fn list(platform: &dyn Platform, task: Option<&TaskId>, json: bool) -> Result<String, Error> {
+    let mut answer = client(platform)?.memory_list()?;
+    if let Some(task) = task {
+        answer
+            .items
+            .retain(|item| item.from.iter().any(|from| *from == task.as_str()));
+    }
+    if json {
+        let mut text = serde_json::to_string(&answer)
+            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+        text.push('\n');
+        return Ok(text);
+    }
+    Ok(answer.items.iter().map(line).collect())
+}
+
+fn line(item: &MemoryItem) -> String {
+    let mut line = format!(
+        "{} {} {} {}: {}",
+        item.proposal, item.state, item.kind, item.project, item.summary
+    );
+    if let Some(file) = &item.file {
+        let _ = write!(line, ", filed {file}");
+    }
+    line.push('\n');
+    line
 }
