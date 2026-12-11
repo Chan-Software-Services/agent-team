@@ -97,8 +97,9 @@
 #                   latest time any of it was saved (its snapshots, its archive's last commit) or
 #                   null, and the roles whose latest launch of a ticket or none since that stowed
 #                   nothing ended (a done of the role, a review, a ticket-done or a pr; for a
-#                   ticket builder a done of its session or its ticket's ticket-done); worktrees
-#                   team-open's facts
+#                   ticket builder a done of its session or its ticket's ticket-done), and the
+#                   builder a standing round brought back after its launch ended, with no stowed
+#                   since; worktrees team-open's facts
 #                   ({project, branch, worktree, from, moved, head, archive, snapshot}, with
 #                   ticket for a ticket worktree, archive null when no scratch was restored,
 #                   snapshot null unless the worktree resumed from one, after a crash or a
