@@ -92,6 +92,10 @@ fn owe(list: List, by: List, task: &str, text: &str, ending: Ending) -> Adding {
     }
 }
 
+fn long_id(number: u64) -> String {
+    format!("1{number:016}")
+}
+
 fn why(result: Result<impl std::fmt::Debug, Error>) -> String {
     result.expect_err("refused").to_string()
 }
@@ -271,10 +275,11 @@ fn the_close_conditions_review_dates_and_wheres_keep_team_currents_grammar() {
         let refused = why(add(Ending::Review, place));
         assert!(refused.contains(words), "{place}: {refused}");
     }
+    let id = long_id(1);
     for place in [
         "notes.md",
-        "Discord 1569000000000000001",
-        "1569000000000000001",
+        &format!("Discord {id}"),
+        &id,
         "ledger 2026-12-08T10:00:00Z",
     ] {
         add(Ending::Review, place).expect(place);
@@ -453,10 +458,10 @@ fn an_imported_line_keeps_its_id_and_a_rerun_moves_nothing() {
         Some(format!("note T5 {} assistant", imported.owe.hex()))
     );
     assert_eq!(asks[0].rule, "note");
-    let old = "- owe - the walk notes | Discord 1569000000000000001";
+    let old = format!("- owe - the walk notes | Discord {}", long_id(1));
     let imported = replayed
         .owes
-        .import(List::Coordinator, old, &replayed.items, &at)
+        .import(List::Coordinator, &old, &replayed.items, &at)
         .expect("imported")
         .expect("moved");
     assert!(
@@ -568,7 +573,7 @@ fn a_team_ask_is_keyed_and_listed_as_an_ask() {
             &TaskId::team(),
             "ask q1",
             "which runner?",
-            "Discord 1569000000000000001",
+            &format!("Discord {}", long_id(1)),
             &at,
         )
         .expect("asked");
@@ -589,7 +594,7 @@ fn a_team_ask_is_keyed_and_listed_as_an_ask() {
             &TaskId::team(),
             "ask q2",
             &long,
-            "Discord 1569000000000000002",
+            &format!("Discord {}", long_id(2)),
             &at,
         )
         .expect("asked");

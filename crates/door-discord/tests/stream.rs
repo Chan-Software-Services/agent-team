@@ -47,7 +47,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 const UID: u32 = 4242;
 const TOKEN: &str = "fake-bot-token-for-the-stream";
-const COORDINATOR: &str = "300000000000000003";
+const COORDINATOR: &str = "1003";
 
 fn unserved(what: &str) -> Error {
     Error::conflict(Reason::RequestUnreadable(format!(

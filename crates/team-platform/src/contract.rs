@@ -1200,7 +1200,7 @@ pub fn a_finished_child_gives_its_captured_output_and_status<S: Subject>() {
 
     let child = subject
         .spawn(&captured(
-            "i=0; while [ $i -lt 4000 ]; do echo 0123456789012345678901234567890123456789012345678; i=$((i+1)); done; echo done >&2",
+            "i=0; while [ $i -lt 4000 ]; do echo abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvw; i=$((i+1)); done; echo done >&2",
             &[],
         ))
         .expect("the child spawns");

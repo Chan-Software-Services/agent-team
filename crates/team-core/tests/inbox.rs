@@ -89,7 +89,7 @@ impl Ledger {
             .collect();
         self.log(
             json!({"task": "team", "event": "inbox-posted", "place": "coordinator",
-            "messages": [{"door": "discord", "id": "1569000000000000001"}], "items": items}),
+            "messages": [{"door": "discord", "id": "1001"}], "items": items}),
         );
     }
 }

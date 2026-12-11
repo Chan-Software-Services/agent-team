@@ -42,7 +42,7 @@ fn notice(source: &str, key: &str, state: State) -> Notice {
         detail: None,
         opened: "2026-12-09T09:30:00Z".to_owned(),
         tried: None,
-        message: posted.as_ref().map(|_| message("1561000000000001001")),
+        message: posted.as_ref().map(|_| message("1001")),
         posted,
         reminded: None,
         ended: (state == State::Ended).then(|| "2026-12-09T11:00:00Z".to_owned()),
@@ -416,7 +416,7 @@ fn notice_done_follows_each_actions_outcome() {
         held.first().and_then(|kept| kept.tried.clone()).as_deref(),
         Some(NOW)
     );
-    let posted = message("1561000000000001009");
+    let posted = message("1009");
     done(
         &mut held,
         &checkpoint,
@@ -517,7 +517,7 @@ fn the_ledger_keeps_a_notices_open_tried_posted_reminded_ended_and_closed() {
             Some(json!({"reason": "403"}))
         )
     );
-    let posted = message("1561000000000001001");
+    let posted = message("1001");
     lines.push(surfaced_line(
         &opened,
         std::slice::from_ref(&posted),
@@ -594,10 +594,10 @@ fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_
         "health/checkpoint": {"source": "health", "key": "checkpoint", "state": "posted",
             "since": "2026-12-09T08:10:00Z", "text": "checkpoint fails", "holding": TAKEN,
             "opened": "2026-12-09T08:10:00Z", "tried": null, "posted": "2026-12-09T08:11:00Z",
-            "message": "1561000000000001001", "reminded": null, "ended": null, "detail": null},
+            "message": "1001", "reminded": null, "ended": null, "detail": null},
         "health/ledger": {"source": "health", "key": "ledger", "state": "posted", "since": null,
             "text": "old", "holding": "2026-12-01T00:00:00Z", "opened": "2026-12-01T01:00:00Z",
-            "posted": "2026-12-01T01:00:00Z", "message": "1561000000000000999"},
+            "posted": "2026-12-01T01:00:00Z", "message": "999"},
         "offline": {"source": "offline", "key": "offline", "state": "open",
             "since": "2026-12-09T09:00:00Z", "text": null, "holding": TAKEN,
             "opened": "2026-12-09T09:00:00Z", "tried": "2026-12-09T09:00:00Z"},
@@ -606,7 +606,7 @@ fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_
             "detail": {"window": "week"}},
         "uptime/proj/site": {"source": "uptime", "key": "proj/site", "state": "posted",
             "since": "2026-12-09T08:50:00Z", "holding": TAKEN, "opened": "2026-12-09T09:00:00Z",
-            "posted": "2026-12-09T09:00:00Z", "message": "1561000000000001002"}}});
+            "posted": "2026-12-09T09:00:00Z", "message": "1002"}}});
     let mut effects = team_model::effect::Effects::new();
     let moved = notices::moved(
         &record,
@@ -652,7 +652,7 @@ fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_
             (
                 "notice/health/checkpoint".to_owned(),
                 State::Posted,
-                Some("1561000000000001001".to_owned()),
+                Some("1001".to_owned()),
                 None
             ),
             (
@@ -665,7 +665,7 @@ fn a_left_notices_json_opens_its_standing_notices_once_uptimes_too_and_skips_an_
             (
                 "notice/uptime/proj/site".to_owned(),
                 State::Posted,
-                Some("1561000000000001002".to_owned()),
+                Some("1002".to_owned()),
                 None
             ),
         ]

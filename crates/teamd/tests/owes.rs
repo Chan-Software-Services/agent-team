@@ -17,12 +17,21 @@ use team_api::wire::{
 use team_model::error::Class;
 
 const START_WAIT: Duration = Duration::from_secs(20);
-const WHERE: &str = "Discord 1569000000000000002";
 const PR_URL: &str = "https://github.com/owner/proj/pull/12";
 const ASK: &str = "- ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z";
-const OWE: &str = "- owe - the weekly digest | Discord 1569000000000000003 | until task T4 closed | added 2026-12-08T10:00:00Z";
 
 static HOMES: AtomicUsize = AtomicUsize::new(0);
+
+fn discord_place(number: u64) -> String {
+    format!("Discord 1{number:016}")
+}
+
+fn owe_line() -> String {
+    format!(
+        "- owe - the weekly digest | {} | until task T4 closed | added 2026-12-08T10:00:00Z",
+        discord_place(3)
+    )
+}
 
 struct Home {
     root: PathBuf,
@@ -56,7 +65,7 @@ impl Home {
         );
         fs::write(
             home.root.join("code/bin/lib/discord-channels"),
-            "coordinator=1\nassistant=1570965039278596199\n",
+            "coordinator=1\nassistant=1005\n",
         )
         .expect("the channels");
         let config = home.root.join(".config/agent-team");
@@ -184,7 +193,7 @@ fn adding(by: &str, list: Option<&str>, task: &str, text: &str, end: OweEnd) -> 
         adding: OweAdding::New {
             task: task.to_owned(),
             text: text.to_owned(),
-            place: WHERE.to_owned(),
+            place: discord_place(2),
             end,
         },
     }
@@ -233,10 +242,11 @@ fn an_owe_is_added_owed_in_the_inbox_renewed_and_doned_by_its_lists_session_alon
     assert_eq!(added.id.len(), 6);
     assert_eq!(added.item, format!("request/T5/{}", added.id));
     assert!(added.moved);
+    let place = discord_place(2);
     assert!(
         added
             .line
-            .starts_with(&format!("owe T5 the plan | {WHERE} | review ")),
+            .starts_with(&format!("owe T5 the plan | {place} | review ")),
         "{}",
         added.line
     );
@@ -254,7 +264,7 @@ fn an_owe_is_added_owed_in_the_inbox_renewed_and_doned_by_its_lists_session_alon
             &json!("item-opened"),
             &json!("coordinator"),
             &json!("daniel"),
-            &json!(WHERE)
+            &json!(place)
         )
     );
 
@@ -453,8 +463,9 @@ fn an_imported_ask_is_a_numbered_item_an_imported_owe_is_owed_and_a_rerun_moves_
         (ask.moved, ask.line.as_str()),
         (true, ASK.trim_start_matches("- "))
     );
+    let old_owe = owe_line();
     let owe = client
-        .owe_add(&importing("assistant", OWE))
+        .owe_add(&importing("assistant", &old_owe))
         .expect("the owe moves");
     assert_eq!(owe.item, format!("request/team/{}", owe.id));
 
@@ -485,7 +496,11 @@ fn an_imported_ask_is_a_numbered_item_an_imported_owe_is_owed_and_a_rerun_moves_
             owes.review.as_deref(),
             owes.listed.as_deref()
         ),
-        (Some("assistant"), None, Some(OWE.trim_start_matches("- ")))
+        (
+            Some("assistant"),
+            None,
+            Some(old_owe.trim_start_matches("- "))
+        )
     );
 
     let again = client

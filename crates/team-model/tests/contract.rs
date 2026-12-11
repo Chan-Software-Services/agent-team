@@ -686,7 +686,7 @@ fn sample(want: FieldType) -> Value {
         FieldType::Numbers => json!([1, 2]),
         FieldType::Object => json!({"key": 1}),
         FieldType::Boolean => json!(true),
-        FieldType::Id => json!({"door": "discord", "id": "1234567890123456789"}),
+        FieldType::Id => json!({"door": "discord", "id": "1001"}),
         FieldType::Digits => json!("46591402419"),
         FieldType::OneOf(choices) => json!(choices.last().copied().unwrap_or_default()),
     }
@@ -695,10 +695,8 @@ fn sample(want: FieldType) -> Value {
 fn narrow_sample(name: &str, want: FieldType) -> Option<Value> {
     match (name, want) {
         ("item", FieldType::String) => Some(json!("notice/ci/run-7")),
-        ("word", FieldType::String) => Some(json!("merge-approved/T1/1234567890123456789")),
-        ("messages", FieldType::Array) => {
-            Some(json!([{"door": "discord", "id": "1234567890123456789"}]))
-        }
+        ("word", FieldType::String) => Some(json!("merge-approved/T1/1001")),
+        ("messages", FieldType::Array) => Some(json!([{"door": "discord", "id": "1001"}])),
         ("items", FieldType::Array) => Some(json!([
             {"number": 3, "item": "request/T1/plan/2026-12-01T00:00:00Z", "line": "- **3** T1 plan: Approve? - unblocks 1 (1 task)"},
             {"number": 4, "line": "- **4** T2 Two: interview under way <#22> - unblocks 1 (1 task)"}
@@ -714,13 +712,22 @@ fn ordinary(name: &str, want: FieldType) -> Value {
 const EDGE_VALUES: &str = r#"[
     null, "", "text", "text\n", "5", "5\n", "T1", "T1\n", "team",
     "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z\n", "2026-99-99T99:99:99Z",
-    0, 7, -1, 1.5, 2.0, 1e3, 18446744073709551615, 18446744073709551616, true, false,
-    [], [1, 2], [-1], [2.0], [1e3], [18446744073709551616], [null], ["1"], ["1\n"], [""], ["text"], [{}],
+    0, 7, -1, 1.5, 2.0, 1e3, U64_MAX, PAST_U64_MAX, true, false,
+    [], [1, 2], [-1], [2.0], [1e3], [PAST_U64_MAX], [null], ["1"], ["1\n"], [""], ["text"], [{}],
     {}, {"key": 1},
     {"door": "discord", "id": "12"}, {"door": "discord", "id": "12\n"}, {"door": "discord", "id": ""},
     {"door": "nowhere", "id": "12"}, {"door": "discord"}, [{"door": "discord", "id": "12"}],
-    "1234567890123456789", ["1234567890123456789"], 1234567890123456789
+    "NINETEEN_DIGITS", ["NINETEEN_DIGITS"], NINETEEN_DIGITS
 ]"#;
+
+fn edge_values() -> Value {
+    parse(
+        &EDGE_VALUES
+            .replace("PAST_U64_MAX", &(u128::from(u64::MAX) + 1).to_string())
+            .replace("U64_MAX", &u64::MAX.to_string())
+            .replace("NINETEEN_DIGITS", &"1".repeat(19)),
+    )
+}
 
 fn taken(spec: &KindSpec, line: &Map<String, Value>) -> Option<Value> {
     let line = wire_upcast(&Value::Object(line.clone()));
@@ -739,7 +746,7 @@ fn unread(mut line: Value) -> Option<String> {
 
 #[test]
 fn every_line_the_contract_takes_reads_at_the_current_version() {
-    let edges = parse(EDGE_VALUES);
+    let edges = edge_values();
     let edges = edges.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut failures = Vec::new();
     for spec in CONTRACT.kinds {
