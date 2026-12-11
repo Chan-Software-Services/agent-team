@@ -127,32 +127,37 @@ service_pid() {
 }
 
 # A stand-in for a service that lets its instance lock go on TERM and takes a second more to exit:
-# fake_slow_service <instance> <pause>, which holds the lock, writes its pid there and stays.
+# fake_slow_service <instance> <pause>, which holds the lock, writes its pid there and stays, with
+# the pid of the sleep it stays on in <instance>.sleeper.
 fake_slow_service() {
   setsid bash -c '
     exec 9>"$1"
     flock -n 9
     echo $$ >&9
-    trap "exec 9>&- ; \"\$2\" 1 ; exit 0" TERM
+    trap "exec 9>&- ; \"\$2\" 1 ; kill \$! ; exit 0" TERM
     "$2" 30 9>&- 3>&- &
+    echo $! >"$1.sleeper"
     while :; do wait; done
   ' fake-service "$1" "$2" 3>&- &
 }
 
 @test "teamd_test_stop returns once a service that lets its lock go before it exits has exited" {
-  local instance pid tick
+  local instance pid tick sleeper
   instance=$(teamd_test_instance)
   mkdir -p "$(dirname "$instance")"
   fake_slow_service "$instance" "$PAUSE_SLEEP"
   for ((tick = 0; tick < 100; tick++)); do
-    [[ -s $instance ]] && ! flock -n "$instance" true && break
+    [[ -s $instance.sleeper ]] && ! flock -n "$instance" true && break
     pause 0.05
   done
   read -r pid <"$instance"
+  read -r sleeper <"$instance.sleeper"
   kill -0 "$pid"
   teamd_test_stop
   run kill -0 "$pid"
   assert_equal "$status" 1
+  # The stand-in ends the sleep it started, so the test leaves nothing running.
+  gone_or_zombie "$sleeper"
 }
 
 @test "with_lifecycle_from stops the service, so the next append's service reads the cutover" {

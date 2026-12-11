@@ -8,7 +8,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, Command};
@@ -19,8 +19,8 @@ use team_model::error::{Class, Error, FileAction, Reason};
 use tempfile::TempDir;
 
 use crate::{
-    AFTER_TERMINATE, Capabilities, Environment, Notice, Platform, ProcessSpec, ServiceSpec,
-    ServiceStatus, Signal, Stdio, UnixStream,
+    AFTER_TERMINATE, Capabilities, Environment, FileIdentity, FileKind, FileState, Notice,
+    Platform, ProcessSpec, ServiceSpec, ServiceStatus, Signal, Stdio, UnixStream,
 };
 
 pub const CHILD_CASE: &str = "TEAM_PLATFORM_CONTRACT_CHILD";
@@ -39,11 +39,12 @@ const REPLACE_BYTES: usize = 256 * 1024;
 const REPLACE_ROUNDS: usize = 200;
 const CHILD_PATIENCE: Duration = Duration::from_secs(60);
 const SHORT_WAIT: Duration = Duration::from_millis(150);
+const PAST_A_WHOLE_SECOND: Duration = Duration::from_millis(1100);
 const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
 
 pub trait Subject {
     type Platform: Platform + Sync;
-    const INSTALL_STARTS: bool = false;
+    const RUNS_PROGRAMS: bool = true;
     fn platform(root: &Path, environment: Environment) -> Result<Self::Platform, Error>;
     fn service_platform(root: &Path) -> Result<Self::Platform, String>;
 }
@@ -109,6 +110,31 @@ macro_rules! contract_suite {
         #[test]
         fn replace_atomically_leaves_old_or_new() {
             $crate::contract::replace_atomically_leaves_old_or_new::<$subject>();
+        }
+
+        #[test]
+        fn a_paths_state_says_what_is_there() {
+            $crate::contract::a_paths_state_says_what_is_there::<$subject>();
+        }
+
+        #[test]
+        fn a_removed_file_is_gone_and_an_absent_one_is_no_error() {
+            $crate::contract::a_removed_file_is_gone_and_an_absent_one_is_no_error::<$subject>();
+        }
+
+        #[test]
+        fn missing_directories_are_created_and_present_ones_kept() {
+            $crate::contract::missing_directories_are_created_and_present_ones_kept::<$subject>();
+        }
+
+        #[test]
+        fn a_path_made_private_is_its_users_alone() {
+            $crate::contract::a_path_made_private_is_its_users_alone::<$subject>();
+        }
+
+        #[test]
+        fn a_private_replace_is_never_readable_by_another_user() {
+            $crate::contract::a_private_replace_is_never_readable_by_another_user::<$subject>();
         }
 
         #[test]
@@ -235,6 +261,10 @@ pub fn lockers_exclude_each_other<S: Subject>() {
         .lock_exclusive(&path, Some(Duration::ZERO))
         .expect_err("a second locker is excluded");
     assert_eq!(refused.class, Class::Conflict);
+    let copy = held
+        .file()
+        .try_clone()
+        .expect("a copy of its file, as a child being spawned holds until it execs");
     drop(held);
     let taken = second
         .lock_exclusive(&path, Some(Duration::ZERO))
@@ -242,7 +272,7 @@ pub fn lockers_exclude_each_other<S: Subject>() {
     first
         .lock_exclusive(&path, Some(Duration::ZERO))
         .expect_err("the first locker is excluded in turn");
-    drop(taken);
+    drop((taken, copy));
 }
 
 pub fn a_wait_ends_as_conflict<S: Subject>() {
@@ -546,15 +576,212 @@ pub fn replace_atomically_leaves_old_or_new<S: Subject>() {
         writer.join().expect("the writer");
     });
     assert_eq!(subject.read(&file).expect("the last content"), Some(old));
-    let names: Vec<OsString> = fs::read_dir(root.path())
-        .expect("the root")
-        .map(|entry| entry.expect("an entry").file_name())
-        .collect();
     assert_eq!(
-        names,
+        names_in(root.path()),
         [OsString::from("lifecycle.json")],
         "no temporary file is left"
     );
+}
+
+fn state_of(subject: &impl Platform, path: &Path) -> FileState {
+    subject
+        .file_state(path)
+        .expect("the path's state")
+        .expect("something is there")
+}
+
+fn refused_at(refused: Error, expected_action: FileAction, expected_path: &Path) {
+    assert_eq!(refused.class, Class::Unavailable);
+    assert!(
+        matches!(
+            &refused.reason,
+            Reason::PathUnavailable { action, path, .. }
+                if *action == expected_action && path == expected_path
+        ),
+        "the refusal names the action and the path: {refused}"
+    );
+}
+
+pub fn a_paths_state_says_what_is_there<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let file = root.path().join("ledger.jsonl");
+    assert_eq!(subject.file_state(&file).expect("an absent path"), None);
+    subject.append_line(&file, b"first").expect("a line");
+    let state = state_of(&subject, &file);
+    assert_eq!(state.kind, FileKind::File);
+    assert_eq!(state.length, 6);
+    assert_eq!(Some(state.identity), FileIdentity::of(&file));
+    assert_eq!(
+        state.modified,
+        fs::metadata(&file)
+            .and_then(|metadata| metadata.modified())
+            .expect("the file's modification time")
+    );
+
+    assert_eq!(state_of(&subject, root.path()).kind, FileKind::Directory);
+    let socket = subject.runtime_dir().join("state.sock");
+    let _listener = subject.listen(&socket).expect("a socket");
+    assert_eq!(state_of(&subject, &socket).kind, FileKind::Other);
+
+    let link = root.path().join("link");
+    symlink(&file, &link).expect("a link");
+    assert_eq!(state_of(&subject, &link), state, "a link is followed");
+    let dangling = root.path().join("dangling");
+    symlink(root.path().join("gone"), &dangling).expect("a link to nothing");
+    assert_eq!(subject.file_state(&dangling).expect("its state"), None);
+
+    subject
+        .replace_atomically(&file, b"a longer content\n")
+        .expect("a replace");
+    let replaced = state_of(&subject, &file);
+    assert_eq!(replaced.length, 17);
+    assert_ne!(replaced.identity, state.identity, "a replace is a new file");
+
+    let under_a_file = file.join("child");
+    let refused = subject
+        .file_state(&under_a_file)
+        .expect_err("a path under a file cannot be read");
+    refused_at(refused, FileAction::Read, &under_a_file);
+}
+
+pub fn a_removed_file_is_gone_and_an_absent_one_is_no_error<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let file = root.path().join("lease.json");
+    subject.append_line(&file, b"held").expect("a line");
+    subject.remove(&file).expect("a removal");
+    assert_eq!(subject.read(&file).expect("the removed file"), None);
+    subject.remove(&file).expect("a file already gone");
+
+    let refused = subject
+        .remove(root.path())
+        .expect_err("a directory is not removed");
+    refused_at(refused, FileAction::Remove, root.path());
+    assert!(root.path().is_dir(), "the directory stays");
+}
+
+pub fn missing_directories_are_created_and_present_ones_kept<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let usual = root.path().join("usual");
+    fs::create_dir(&usual).expect("a directory made the usual way");
+    let nested = root.path().join("state").join("agent-team").join("doors");
+    subject.create_dir_all(&nested).expect("nested directories");
+    assert_eq!(state_of(&subject, &nested).kind, FileKind::Directory);
+    assert_eq!(mode(&nested), mode(&usual), "the user's usual mode");
+
+    let kept = nested.join("kept");
+    fs::write(&kept, "kept").expect("a file inside");
+    subject
+        .create_dir_all(&nested)
+        .expect("a directory already there");
+    assert_eq!(fs::read_to_string(&kept).expect("the file"), "kept");
+
+    let refused = subject
+        .create_dir_all(&kept)
+        .expect_err("a file is no directory");
+    refused_at(refused, FileAction::CreateDirectory, &kept);
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("the path's mode");
+}
+
+pub fn a_path_made_private_is_its_users_alone<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let directory = root.path().join("doors");
+    fs::create_dir(&directory).expect("a directory");
+    set_mode(&directory, 0o755);
+    let file = directory.join("discord.token");
+    fs::write(&file, "token\n").expect("a file");
+    set_mode(&file, 0o644);
+
+    subject.make_private(&file).expect("a private file");
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "token\n");
+    subject
+        .make_private(&directory)
+        .expect("a private directory");
+    assert_eq!(mode(&directory), 0o700);
+
+    let absent = directory.join("absent");
+    let refused = subject
+        .make_private(&absent)
+        .expect_err("nothing is there to make private");
+    refused_at(refused, FileAction::Replace, &absent);
+    assert!(!absent.exists(), "nothing was made");
+}
+
+fn names_in(directory: &Path) -> Vec<OsString> {
+    fs::read_dir(directory)
+        .expect("the directory")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect()
+}
+
+fn modes_in(directory: &Path) -> Vec<u32> {
+    fs::read_dir(directory)
+        .expect("the directory")
+        .filter_map(|entry| entry.expect("an entry").metadata().ok())
+        .map(|metadata| metadata.permissions().mode() & 0o777)
+        .collect()
+}
+
+pub fn a_private_replace_is_never_readable_by_another_user<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let directory = root.path().join("doors");
+    fs::create_dir(&directory).expect("a directory");
+    let file = directory.join("discord.token");
+    fs::write(&file, "old\n").expect("a file");
+    set_mode(&file, 0o644);
+
+    subject
+        .replace_private(&file, b"new\n")
+        .expect("a private replace");
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(
+        subject.read(&file).expect("the file"),
+        Some(b"new\n".to_vec())
+    );
+    assert_eq!(
+        names_in(&directory),
+        [OsString::from("discord.token")],
+        "no temporary file is left"
+    );
+
+    let content = vec![b'n'; REPLACE_BYTES];
+    thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            for _ in 0..REPLACE_ROUNDS {
+                subject
+                    .replace_private(&file, &content)
+                    .expect("a private replace");
+            }
+        });
+        while !writer.is_finished() {
+            let modes = modes_in(&directory);
+            assert!(
+                modes.iter().all(|mode| mode & 0o077 == 0),
+                "another user could read a file: {modes:?}"
+            );
+        }
+        writer.join().expect("the writer");
+    });
+
+    let fresh = directory.join("fresh.token");
+    subject
+        .replace_private(&fresh, b"fresh\n")
+        .expect("a private write of a new file");
+    assert_eq!(mode(&fresh), 0o600);
+
+    let missing = directory.join("missing").join("discord.token");
+    let refused = subject
+        .replace_private(&missing, b"x")
+        .expect_err("a replace under a missing directory");
+    refused_at(refused, FileAction::Replace, &missing);
 }
 
 fn write_setting(environment: &Environment, name: &str, content: &str) {
@@ -660,6 +887,7 @@ pub fn paths_follow_the_environment<S: Subject>() {
     let home = &environment.home;
     assert_eq!(subject.config_dir(), home.join(".config/agent-team"));
     assert_eq!(subject.state_dir(), home.join(".local/state/agent-team"));
+    assert_eq!(subject.data_dir(), home.join(".local/share/agent-team"));
     assert_eq!(subject.runtime_dir(), root.path().join("run/agent-team"));
     assert_eq!(subject.temp_dir(), root.path().join("tmp"));
 }
@@ -771,7 +999,7 @@ pub fn a_program_is_found_on_the_first_path_entry_holding_it<S: Subject>(test_na
     );
     fs::remove_dir(first.join(PROGRAM)).expect("the directory goes");
 
-    std::os::unix::fs::symlink(second.join(PROGRAM), third.join(PROGRAM)).expect("a link");
+    symlink(second.join(PROGRAM), third.join(PROGRAM)).expect("a link");
     assert_eq!(
         found::<S>(root.path(), Some(search_path(&[&third, &second])), PROGRAM),
         Some(third.join(PROGRAM)),
@@ -1198,6 +1426,22 @@ pub fn a_notice_with_no_service_manager_does_nothing<S: Subject>() {
     }
 }
 
+fn await_process<P: Platform>(subject: &P, name: &str, replaced: Option<u32>) -> ServiceStatus {
+    until("the service runs a new process", || {
+        let status = subject.service_status(name).expect("the status");
+        let new = status.main_pid.is_some() && status.main_pid != replaced;
+        (status.installed && status.active && new).then_some(status)
+    })
+}
+
+fn await_written<S: Subject>(file: &Path, expected: &str) {
+    if S::RUNS_PROGRAMS {
+        until("the service's program writes its variable", || {
+            (fs::read_to_string(file).ok()? == expected).then_some(())
+        });
+    }
+}
+
 pub fn an_installed_service_reads_back<S: Subject>() {
     let root = root();
     let subject = match S::service_platform(root.path()) {
@@ -1220,7 +1464,10 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         name: name.clone(),
         description: "agent-team's contract suite, 100% temporary".to_owned(),
         program: PathBuf::from("/bin/sh"),
-        args: vec!["-c".to_owned(), "exec sleep 600".to_owned()],
+        args: vec![
+            "-c".to_owned(),
+            "echo \"$AGENT_TEAM_CONTRACT\" > ran; exec sleep 600".to_owned(),
+        ],
         environment: vec![
             ("AGENT_TEAM_CONTRACT".to_owned(), "1".to_owned()),
             (
@@ -1236,7 +1483,6 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         subject.service_environment(&name).expect("the environment"),
         None
     );
-    let before_install = SystemTime::now() - Duration::from_secs(2);
     subject.service_install(&spec).expect("the install");
     let installed = Installed {
         platform: &subject,
@@ -1252,37 +1498,41 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         ..spec.clone()
     };
     assert!(!subject.service_matches(&changed).expect("the match"));
-    let status = subject.service_status(&name).expect("the status");
-    let before = if S::INSTALL_STARTS {
-        assert!(
-            status.installed && status.active == status.main_pid.is_some(),
-            "{status:?}"
-        );
-        before_install
-    } else {
-        assert_eq!(
-            status,
-            ServiceStatus {
-                installed: true,
-                ..ServiceStatus::NOT_INSTALLED
-            }
-        );
-        SystemTime::now() - Duration::from_secs(2)
-    };
+    assert_eq!(
+        subject.service_status(&name).expect("the status"),
+        ServiceStatus {
+            installed: true,
+            ..ServiceStatus::NOT_INSTALLED
+        }
+    );
+    let before = SystemTime::now() - Duration::from_secs(2);
     subject.service_start(&name).expect("the start");
-    let started = subject.service_status(&name).expect("the status");
-    assert!(started.installed && started.active, "{started:?}");
-    assert!(started.main_pid.is_some(), "{started:?}");
+    let started = await_process(&subject, &name, None);
     assert!(
         started.since.is_some_and(|since| since >= before),
         "{started:?}"
     );
-    subject.service_restart(&name).expect("the restart");
-    let restarted = subject.service_status(&name).expect("the status");
-    assert!(
-        restarted.active && restarted.main_pid.is_some(),
-        "{restarted:?}"
+    assert!(subject.service_matches(&spec).expect("the match"));
+    let ran = root.path().join("ran");
+    await_written::<S>(&ran, "1\n");
+    subject.service_start(&name).expect("the second start");
+    assert_eq!(
+        await_process(&subject, &name, None).main_pid,
+        started.main_pid
     );
+    thread::sleep(PAST_A_WHOLE_SECOND);
+    subject
+        .service_install(&changed)
+        .expect("the changed install");
+    assert_eq!(
+        await_process(&subject, &name, None).main_pid,
+        started.main_pid
+    );
+    assert!(!subject.service_matches(&changed).expect("the match"));
+    subject.service_restart(&name).expect("the restart");
+    await_process(&subject, &name, started.main_pid);
+    assert!(subject.service_matches(&changed).expect("the match"));
+    await_written::<S>(&ran, "2\n");
     subject.service_stop(&name).expect("the stop");
     let stopped = subject.service_status(&name).expect("the status");
     assert_eq!(
@@ -1292,6 +1542,7 @@ pub fn an_installed_service_reads_back<S: Subject>() {
             ..ServiceStatus::NOT_INSTALLED
         }
     );
+    assert!(subject.service_matches(&changed).expect("the match"));
     drop(installed);
     assert_eq!(
         subject.service_status(&name).expect("the status"),

@@ -46,12 +46,12 @@
 # ~/.local/state/agent-team/assistant-launch.lock; while `claude agents --json --all` lists a
 # session named assistant in any state but stopped, naming its id, so two sessions never answer
 # one message; unless `team lease check` confirms against origin that this machine holds the
-# lease, naming the holder, or saying an assistant never starts offline when GitHub is
-# unreachable; with no ASSISTANT_CHANNEL (an empty TEAM_ASSISTANT_CHANNEL); with no bot token in
-# ~/.claude/channels/discord/.env; with no Daniel's id readable from the coordinator's
-# access.json; while that file has a group for #assistant, since the coordinator would hear it
-# too; and while the worker login is named but not on this machine. Each of these comes before its
-# Discord state or settings are written.
+# lease, naming the holder, or, while the lease is unconfirmed (GitHub unreachable, no teamd
+# serving), in the check's own words; with no ASSISTANT_CHANNEL (an empty TEAM_ASSISTANT_CHANNEL);
+# with no bot token in ~/.claude/channels/discord/.env; with no Daniel's id readable from the
+# coordinator's access.json; while that file has a group for #assistant, since the coordinator
+# would hear it too; and while the worker login is named but not on this machine. Each of these
+# comes before its Discord state or settings are written.
 #
 # Usage: claude-assistant [--prompt <text>]   (always in the team home)
 #        claude-assistant --load-check <worktree> [--prompt <text>]

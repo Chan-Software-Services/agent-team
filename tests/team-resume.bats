@@ -539,6 +539,50 @@ team-doctor-trust-home"
   [[ -e $CODE_CHECKOUT/bin/team-new ]]
 }
 
+@test "a code checkout moved to a commit that changes a build source has its binaries built and teamd ensured" {
+  hand_off
+  moved=$(push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs)
+  stub_command cargo
+  stub_script cargo <<'SH'
+mkdir -p target/release
+for binary in teamd team door-discord; do
+  printf '#!/bin/sh\n' >"target/release/$binary"
+  chmod +x "target/release/$binary"
+done
+SH
+
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_contains "$output" "code: dev fast-forwarded to ${moved:0:7}"
+  assert_contains "$stderr" "team-resume: teamd built at ${moved:0:7}
+team-resume: teamd is running and current
+"
+  assert_equal "$(stub_calls cargo | wc -l)" 1
+}
+
+@test "the code checkout's lock held past the wait refuses the resume at the code step, moving nothing" {
+  hand_off
+  push_to_dev "$CODE_ORIGIN" README.md >/dev/null
+  before=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
+  lock=$laptop/home/.local/state/agent-team/merge/code-follow.lock
+  mkdir -p "${lock%/*}"
+  # Shared, as a running team-merge holds it.
+  exec {held}>>"$lock"
+  flock -s "$held"
+
+  TEAM_MERGE_CODE_WAIT=1 on_machine laptop run_bin -1 --separate-stderr team-resume
+  exec {held}>&-
+  assert_equal "$stderr" "team-resume: code: another run held $lock past a wait of 1 seconds; run team-resume again once it ends"
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
+  assert_equal "$(lease_json | jq -r .state)" released
+
+  # A lock that cannot be opened is said as that, not as held.
+  rm "$lock"
+  mkdir "$lock"
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: code: cannot open the lock $lock; fix it, then run team-resume again"
+  assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
+}
+
 @test "a code checkout that has diverged refuses the resume before the config and the lease" {
   hand_off
   push_to_dev "$CODE_ORIGIN" README.md >/dev/null
@@ -546,9 +590,24 @@ team-doctor-trust-home"
   git -C "${CODE_CHECKOUT:?}" add mine.txt
   git -C "${CODE_CHECKOUT:?}" commit -q -m "chore: a commit of its own"
   before=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
+  # A process the fetch leaves behind, which has the code checkout's lock open.
+  cat >"$CODE_CHECKOUT/.git/hooks/reference-transaction" <<SH
+#!/usr/bin/env bash
+[[ -e "$BATS_TEST_TMPDIR/left" ]] && exit 0
+sleep 60 >/dev/null 2>&1 3>&- &
+echo \$! >"$BATS_TEST_TMPDIR/left"
+SH
+  chmod +x "$CODE_CHECKOUT/.git/hooks/reference-transaction"
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
   assert_contains "$output" "team home: dev fast-forwarded to"
+  # The refusal lets the lock go, though that process still runs.
+  kill -0 "$(<"$BATS_TEST_TMPDIR/left")"
+  run flock -n -x "$laptop/home/.local/state/agent-team/merge/code-follow.lock" true
+  kill "$(<"$BATS_TEST_TMPDIR/left")"
+  assert_equal "$status" 0
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$output" "team home: "
   assert_equal "$stderr" "team-resume: code: dev has diverged from origin's; bring $CODE_CHECKOUT level with origin's dev, then run team-resume again"
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
   [[ ! -e $laptop/home/.claude/CLAUDE.md ]]
@@ -591,9 +650,34 @@ team-doctor-trust-home"
   before=$(laptop_state)
 
   on_machine laptop run_bin -75 --separate-stderr team-resume
-  assert_contains "$stderr" "team-resume: GitHub unreachable; no resume while offline"
+  grep -q '^team-resume: GitHub is unreachable (.*; no resume while the lease is unconfirmed$' <<<"$stderr"
   [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
   assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
+@test "with no teamd serving, the resume exits 75 in the lease command's own words, changing nothing" {
+  hand_off
+  local before
+  before=$(laptop_state)
+  # The binary itself, whose call starts no teamd for the test.
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  on_machine laptop teamd_test_stop
+
+  on_machine laptop run_bin -75 --separate-stderr team-resume
+  assert_equal "$stderr" "team-resume: teamd is not running for $laptop/team: teamd service start, or team-timers enable to install it; showing the last known lease, unconfirmed; no resume while the lease is unconfirmed"
+  [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
+  assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
+@test "a take that exits 75 stops the resume with the command's own words" {
+  hand_off
+
+  TEAM_CLI=$REPO_ROOT/tests/helpers/team-lease-75 TEAM_TEST_LEASE_75=take \
+    on_machine laptop run_bin -75 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: team lease take exited 75 and said nothing; no resume while the lease is unconfirmed"
+  assert_equal "$(lease_json | jq -r .state)" released
   assert_equal "$(coordinator_launches)" ""
 }
 
@@ -739,9 +823,7 @@ TOML
   assert_equal "$stderr" "team-resume: home-pc holds the lease, but has not renewed it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
   assert_equal "$(lease_json | jq -r .holder)" home-pc
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .stolen_from]')" '["laptop",2,"home-pc"]'
   assert_equal "$(jq -r .stolen_from "$report")" home-pc
@@ -772,9 +854,8 @@ TOML
   git -C "${wt:?}" commit -q -m "feat: c"
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty lt=$laptop/home/slots/home/1
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  local lt=$laptop/home/slots/home/1
+  resume_by_stealing
   report=$(reported)
   assert_equal "$stderr" ""
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .stolen_from]')" '["laptop",2,"home-pc"]'
@@ -819,9 +900,8 @@ TOML
   run -1 git -C "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse -q --verify refs/heads/feat/T1-work
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty lt=$laptop/home/slots/home/1
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  local lt=$laptop/home/slots/home/1
+  resume_by_stealing
   report=$(reported)
   assert_equal "$stderr" ""
   assert_contains "$output" "T1 home: feat/T1-work is not on origin; it is taken from wip/home/T1, at ${head:0:7}"
@@ -857,9 +937,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" push -q origin dev
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_contains "$output" "T1 home: wip/home/T1 not applied: the team home's origin has no wip/home/T1: no checkpoint saved this task's work"
   assert_contains "$output" "T1: crashed on home-pc, with no handoff since its last launch; no checkpoint of it was found, to relaunch: builder, reviewer"
@@ -899,9 +977,7 @@ as_topic() {
   git -C "${TEAM_HOME:?}" push -q origin dev
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_contains "$output" "T1: crashed on home-pc, with no handoff since its last launch; no checkpoint of it was found, to relaunch: topic"
   assert_equal "$(jq -c '.tasks[0].crashed.roles' "$report")" '["topic"]'
@@ -926,9 +1002,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" push -q origin dev
   age_lease 75
 
-  local tty=$BATS_TEST_TMPDIR/steal-tty
-  echo home-pc >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine laptop run_bin -0 --separate-stderr team-resume --steal
+  resume_by_stealing
   report=$(reported)
   assert_contains "$output" "T1: crashed on home-pc, with no handoff since its last launch; no checkpoint of it was found, to relaunch: no role"
   assert_equal "$(jq -c '.tasks[0].crashed.roles' "$report")" '[]'

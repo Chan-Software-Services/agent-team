@@ -61,16 +61,19 @@ For agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by n
 
 ## The checks no merge waits on
 
-`bin/lib/advisory-checks` names the checks of the team's own project that block nothing: today `rust-macos`, the job of `.github/workflows/rust-macos.yml`, which runs the Rust check on macOS on every PR to `dev` and to `main` and by hand, and `rust-macos-rerun`, the job of `.github/workflows/rust-macos-rerun.yml`, which reruns once a run of it that no macOS runner took.
+`bin/lib/advisory-checks` names the checks of the team's own project that block nothing: today `rust-paths` and `rust-macos`, the jobs of `.github/workflows/rust-macos.yml`, and `rust-macos-rerun`, the job of `.github/workflows/rust-macos-rerun.yml`, which reruns once a run of the first workflow whose `rust-macos` no runner took.
+`rust-macos.yml` runs on every PR to `dev` and to `main`, on every merge queue's trial commit and by hand: `rust-macos` passes from a Linux runner when `rust-paths` answers that no Rust path changed, and else, by hand too, runs the Rust check on macOS.
+It also names every check of `.github/workflows/comment-check-release.yml`, which publishes the comment checker on a push to `dev` that changes it or `Cargo.lock`, and by hand: two of its builds run on macOS, and its checks land on `dev`'s tip, the head of a release pull request.
 
 - No merge waits on one, red or pending: `team-merge`, `team-catch-up` and, through `team-merge --holds`, `team-land` leave it out of the checks they hold a head to, and `team-ci-wait` neither waits on it nor fails on it, on a head or on a trial commit.
-  Neither workflow runs on a merge queue's trial commit.
+  `rust-macos` reports on every head and trial commit, so requiring it is a settings change alone; `rust-paths`, which only chooses its runner, is never to be required.
+  Once it is required, a `rust-macos` that reads skipped is no pass, though GitHub counts it as one: its run was cancelled, and is to be rerun (`gh run rerun <id> --repo <owner>/<name>`).
 - A name the project's `required_checks`, the PR's server-required checks or the base's rules require is never left out of a merge's checks, and no other project's check of the name is.
   `team-ci-wait` counts the project's `required_checks`, and the base's rules once a read of them has succeeded, on a head and with `--merge-group`, so only a PR's head's `--look`, which reads no rules, or a wait whose every read of them failed passes over a name only the rules require, which `team-merge` still holds.
 - A red one is a finding fixed in the background: the coordinator opens a task of its own for it, and it never holds the PR that showed it, nor becomes a round of that PR's builder.
-  A `rust-macos` that is red because no macOS runner took its job, which the run's annotation says (`gh run view <id> --repo <owner>/<name>`), is no finding in the code.
-  `rust-macos-rerun` reruns such a first attempt once, unless a newer run of its branch and event exists; one whose rerun failed, or whose rerun no runner took either, stays red.
-- The coordinator reads it in `team-next T<n> --ci`'s merge line, as `team-ci-wait`'s passing or pending end names it too; for one that line said was still running, the coordinator reads its end later with `gh run list --repo <owner>/<name> --workflow rust-macos.yml`, which lists the job's runs.
+  A `rust-macos` that is red because no runner took its job, which the run's annotation says (`gh run view <id> --repo <owner>/<name>`), is no finding in the code.
+  `rust-macos-rerun` reruns such a first attempt once, unless a newer run of its branch and event exists; one whose rerun failed, or whose rerun no runner took either, stays as it ended.
+- The coordinator reads it in `team-next T<n> --ci`'s merge line, as `team-ci-wait`'s passing or pending end names it too; for one that line said was still running, the coordinator reads its end later with `gh run list --repo <owner>/<name> --workflow <its workflow file>`, which lists that workflow's runs.
 - Changing the list is a PR on this repository: the list is code, on the short list as a guardrail.
 
 ## Through the merge queue

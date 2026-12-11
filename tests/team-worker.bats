@@ -1086,6 +1086,7 @@ login_line() {
   open_task T7
   # With no lease held, a launch the login lets through is refused for the lease instead.
   run_bin -0 team lease release
+  : >"$STUB_CALLS/claude.log"
   local dir=$HOME/.config/agent-team/gh-worker shown=\~/.config/agent-team/gh-worker role reason
   for reason in "$shown/hosts.yml is mode 644, not 600" "$shown/hosts.yml is empty" \
     "$shown/hosts.yml is missing" "$shown is missing"; do
@@ -1618,6 +1619,7 @@ logged_choices() {
   open_task T7
   # With no lease held, a launch the config lets through is refused for the lease instead.
   run_bin -0 team lease release
+  : >"$STUB_CALLS/claude.log"
   local role
   for role in planner builder reviewer; do
     refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team-models --check" \
@@ -1903,6 +1905,7 @@ logged_choices() {
   make_machine laptop
   run_bin -0 team lease release
   on_machine laptop run_bin -0 team lease take
+  : >"$STUB_CALLS/claude.log"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_equal "$output" ""
   assert_contains "$stderr" "home-pc no longer holds the lease: laptop holds it (epoch 2"
@@ -1918,8 +1921,7 @@ logged_choices() {
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -1 --separate-stderr team-worker T7 planner "$wt1" -- go
   assert_equal "$output" ""
-  assert_contains "$stderr" "GitHub is unreachable"
-  assert_contains "$stderr" "team-worker: GitHub unreachable; a worker never starts offline"
+  grep -q '^team-worker: GitHub is unreachable (.*; a worker never starts while the lease is unconfirmed$' <<<"$stderr"
   assert_equal "$(stub_calls claude)" ""
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before"
 }
@@ -1927,11 +1929,14 @@ logged_choices() {
 @test "with the lease released, or no team name for this machine, it refuses" {
   open_task T7
   run_bin -0 team lease release
+  : >"$STUB_CALLS/claude.log"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_contains "$stderr" "the lease is released (last held by home-pc, epoch 1)"
   assert_contains "$stderr" "team-worker: a worker starts only on the machine that holds the lease"
+  assert_equal "$(stub_calls claude)" ""
 
   run_bin -0 team lease take
+  : >"$STUB_CALLS/claude.log"
   echo Home-PC >"$HOME/.config/agent-team/machine"
   run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
   assert_contains "$stderr" "not a lower-case kebab-case name like home-pc"
@@ -4469,6 +4474,7 @@ bg_windows() {
   # With no lease held, a task's launch the mark lets through is refused for the lease instead (T0's
   # takes no lease).
   run_bin -0 team lease release
+  : >"$STUB_CALLS/claude.log"
   for bad in tokens=250 tokens=250500 tokens=99000 tokens=0250000 tokens=1000000000 tokens=abc "tokens=250000 " window=250000 \
     $'tokens=250000\ntokens=250000' $'tokens=250000\nother=1' '' unreadable missing; do
     case $bad in

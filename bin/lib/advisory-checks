@@ -2,17 +2,31 @@
 # their findings show on a PR and are fixed in a task of their own, and neither a red nor a pending
 # one holds a PR, a merge or the merge queue. A committed constant, never a registry key, since
 # the registry is a record any session can edit.
-# One line each: the workflow's file name under .github/workflows/, one space, the check's name
-# (its job's). On a PR's head or a trial commit, team-ci-wait neither waits on such a check or its
+# One line each: the workflow's file name under .github/workflows/, one space, the check's name as
+# GitHub gives it, which every reader matches whole: its job's id, and for a matrix job the id with
+# the matrix values in parentheses.
+# On a PR's head or a trial commit, team-ci-wait neither waits on such a check or its
 # workflow's run nor fails on it (with --run it passes over none), and pr_part (team-state,
 # team-merge, team-catch-up) keeps it out of the passed, failing and pending checks. No other
 # project's check of the same name is passed over, and neither is a name the project's
 # required_checks require; pr_part holds one the PR's server-required checks or the base's rules
 # require too, and team-ci-wait holds the rules' once it has read them, on a PR's head (but with
 # --look) and with --merge-group, the modes that read them.
-# No workflow listed runs on a merge queue's trial commit, and no job of one is a required check,
-# which tests/repo.bats holds. rust-macos.yml runs on pull requests and by hand.
-# rust-macos-rerun.yml runs when a run of rust-macos.yml ends, and its own check lands on dev's
-# tip, a release pull request's head.
+# No job of a workflow listed is a required check, which tests/repo.bats holds. rust-macos.yml runs
+# on pull requests, on a merge queue's trial commits and by hand, so that its check can be made
+# required by a settings change alone: rust-macos only, never rust-paths, which just chooses its
+# runner. rust-macos-rerun.yml runs when a run of rust-macos.yml ends, and its own check lands on
+# dev's tip, a release pull request's head.
+# comment-check-release.yml runs on a push to dev that changes the comment checker or Cargo.lock,
+# and by hand, so its checks land on dev's tip too, two of them builds on macOS. Its matrix job,
+# release-build, is also listed by its id alone, its check's name when it is skipped or cancelled
+# before its matrix expands.
+rust-macos.yml rust-paths
 rust-macos.yml rust-macos
 rust-macos-rerun.yml rust-macos-rerun
+comment-check-release.yml release-version
+comment-check-release.yml release-build
+comment-check-release.yml release-build (x86_64-unknown-linux-musl, linux-amd64, ubuntu-24.04)
+comment-check-release.yml release-build (aarch64-apple-darwin, darwin-arm64, macos-15)
+comment-check-release.yml release-build (x86_64-apple-darwin, darwin-amd64, macos-15)
+comment-check-release.yml release-publish

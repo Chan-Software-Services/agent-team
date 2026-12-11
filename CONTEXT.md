@@ -131,6 +131,12 @@ A seam inside the process: a trait the core calls, with adapters and a fake.
 **Adapter**:
 One implementation of a port, for one outside system.
 
+**Fetcher**:
+An adapter of the Fetchers port, which turns one kind of link into text and a record.
+
+**Stage**:
+One program run in a fetch's sandbox.
+
 **The API**:
 The seam between processes, `team-api`, which the `team` command and every door use.
 _Avoid_: interface seam
@@ -158,6 +164,12 @@ A task held on Daniel's answer at a PR's 3rd, 6th or later third review with fin
 
 **ADR**:
 One recorded decision under `docs/adr/`, cited by its number.
+
+**Comment checker**:
+`comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.
+
+**Comment baseline**:
+The committed count of each file's comment lines, which only goes down.
 
 ## Retired senses
 

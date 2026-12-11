@@ -49,6 +49,7 @@ fn unserved(what: &str) -> Error {
 const MACHINE: &str = "home-pc";
 const NOW: &str = "2026-12-01T00:00:00Z";
 const FRESH: &str = "2026-11-30T23:50:00Z";
+const CALLER: u32 = 4_100_001;
 const UID: u32 = 4242;
 const LEDGER_ONE: &str = "{\"n\":1}\n";
 const LEDGER_TWO: &str = "{\"n\":1}\n{\"n\":2}\n";
@@ -128,8 +129,9 @@ impl Teamd {
         platform.set_peer(Some(Peer {
             uid: UID,
             gid: UID,
-            pid: None,
+            pid: Some(CALLER),
         }));
+        platform.set_parent(CALLER, 1);
         let config = platform.config_dir();
         fs::create_dir_all(&config).expect("the config directory");
         fs::write(config.join("machine"), format!("{MACHINE}\n")).expect("the machine is named");
@@ -503,6 +505,16 @@ fn accept(lines: Option<&str>) -> LeaseTakeRequest {
     }
 }
 
+fn both(holder: Option<&str>, lines: Option<&str>) -> LeaseTakeRequest {
+    LeaseTakeRequest {
+        steal: Some(LeaseSteal {
+            shown: holder.map(str::to_owned),
+            holder: holder.map(str::to_owned),
+        }),
+        ..accept(lines)
+    }
+}
+
 fn anchor_json(text: &str) -> Value {
     let anchor = Anchor::of(text.as_bytes());
     json!({"lines": anchor.lines, "head": anchor.head})
@@ -736,61 +748,101 @@ fn a_take_with_accept_ledger_asks_for_the_count_then_takes_and_appends_ledger_ac
 #[test]
 fn a_take_with_accept_ledger_whose_line_is_not_appended_is_taken_with_a_warning_and_the_whole_line_in_the_log()
  {
-    let teamd = Teamd::start();
-    teamd.origin(&anchored(released("laptop", 3), LEDGER_THREE));
-    teamd.ledger_on_disk(LEDGER_ONE);
-    teamd.refuse_appends.store(true, Ordering::SeqCst);
-    let answer = teamd
-        .client()
-        .lease_take(&accept(Some("1")))
-        .expect("taken");
-    assert_eq!(answer.outcome, LeaseOutcome::Written);
-    assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
-    let warning = &answer.warnings[0];
-    assert!(
-        warning
-            .starts_with("the lease is taken, but teamd did not append its ledger-accepted line: "),
-        "{warning}"
-    );
-    assert!(
-        warning.ends_with("the test refuses appends; its log holds the line"),
-        "{warning}"
-    );
-    let log = teamd.log.text();
-    let warned: Vec<&str> = log
-        .lines()
-        .filter(|line| line.contains(" WARN ") && line.contains("ledger-accepted"))
-        .collect();
-    assert_eq!(warned.len(), 1, "{log}");
-    let at = warned[0].find('{').expect("the line in the log");
-    assert_eq!(
-        serde_json::from_str::<Value>(&warned[0][at..]).expect("the whole line"),
-        json!({
-            "ts": NOW,
-            "task": "team",
-            "event": "ledger-accepted",
-            "machine": MACHINE,
-            "epoch": 4,
-            "anchor": anchor_json(LEDGER_THREE),
-            "ledger": anchor_json(LEDGER_ONE),
-        })
-    );
-    assert_eq!(teamd.on_origin().holder.as_deref(), Some(MACHINE));
+    for (lease, request) in [
+        (released("laptop", 3), accept(Some("1"))),
+        (held("laptop", 3, FRESH), both(Some("laptop"), Some("1"))),
+    ] {
+        let teamd = Teamd::start();
+        teamd.origin(&anchored(lease, LEDGER_THREE));
+        teamd.ledger_on_disk(LEDGER_ONE);
+        teamd.refuse_appends.store(true, Ordering::SeqCst);
+        let answer = teamd.client().lease_take(&request).expect("taken");
+        assert_eq!(answer.outcome, LeaseOutcome::Written);
+        assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
+        let warning = &answer.warnings[0];
+        assert!(
+            warning.starts_with(
+                "the lease is taken, but teamd did not append its ledger-accepted line: "
+            ),
+            "{warning}"
+        );
+        assert!(
+            warning.ends_with("the test refuses appends; its log holds the line"),
+            "{warning}"
+        );
+        let log = teamd.log.text();
+        let warned: Vec<&str> = log
+            .lines()
+            .filter(|line| line.contains(" WARN ") && line.contains("ledger-accepted"))
+            .collect();
+        assert_eq!(warned.len(), 1, "{log}");
+        let at = warned[0].find('{').expect("the line in the log");
+        assert_eq!(
+            serde_json::from_str::<Value>(&warned[0][at..]).expect("the whole line"),
+            json!({
+                "ts": NOW,
+                "task": "team",
+                "event": "ledger-accepted",
+                "machine": MACHINE,
+                "epoch": 4,
+                "anchor": anchor_json(LEDGER_THREE),
+                "ledger": anchor_json(LEDGER_ONE),
+            })
+        );
+        assert_eq!(teamd.on_origin().holder.as_deref(), Some(MACHINE));
+    }
 }
 
 #[test]
-fn a_take_asking_for_both_steal_and_accept_ledger_is_refused() {
+fn a_take_with_both_asks_for_the_holder_then_the_count_and_appends_ledger_accepted_on_both() {
     let teamd = Teamd::start();
-    let tip = teamd.origin(&held("laptop", 3, FRESH));
-    let error = teamd
-        .client()
-        .lease_take(&LeaseTakeRequest {
-            steal: Some(LeaseSteal::default()),
-            ..accept(Some("1"))
-        })
-        .expect_err("refused");
-    assert_eq!(refused(&error), (Class::Refused, "request_unreadable"));
+    let tip = teamd.origin(&anchored(held("laptop", 3, FRESH), LEDGER_THREE));
+    teamd.ledger_on_disk(LEDGER_ONE);
+    let client = teamd.client();
+    let asked = client.lease_take(&both(None, None)).expect("asked");
+    assert_eq!(
+        (asked.outcome, asked.holder.as_deref(), asked.lines),
+        (LeaseOutcome::Ask, Some("laptop"), None)
+    );
+    let asked = client
+        .lease_take(&both(Some("laptop"), None))
+        .expect("asked again");
+    assert_eq!(
+        (asked.outcome, asked.holder.as_deref(), asked.lines),
+        (LeaseOutcome::Ask, None, Some(1))
+    );
+    let error = client
+        .lease_take(&both(Some("laptop"), Some("2")))
+        .expect_err("a wrong count");
+    assert_eq!(error.class, Class::Refused);
     assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
+    assert_eq!(teamd.appended(), Vec::new());
+    assert_eq!(
+        client
+            .lease_take(&both(Some("laptop"), Some("1")))
+            .expect("taken"),
+        written(
+            "home-pc holds the lease, epoch 4, stolen from laptop, accepting the ledger at line 1"
+        )
+    );
+    let lease = teamd.on_origin();
+    assert_eq!(lease.stolen_from.as_deref(), Some("laptop"));
+    assert_eq!(lease.anchor, Some(Anchor::of(LEDGER_ONE.as_bytes())));
+    assert_eq!(
+        teamd.appended(),
+        vec![(
+            "teamd".to_owned(),
+            json!({
+                "ts": NOW,
+                "task": "team",
+                "event": "ledger-accepted",
+                "machine": MACHINE,
+                "epoch": 4,
+                "anchor": anchor_json(LEDGER_THREE),
+                "ledger": anchor_json(LEDGER_ONE),
+            })
+        )]
+    );
 }
 
 #[test]
@@ -851,6 +903,28 @@ fn a_release_releases_the_lease_and_one_with_a_commit_anchors_it_there() {
         anchoring.on_origin().anchor,
         Some(Anchor::of(LEDGER_THREE.as_bytes()))
     );
+}
+
+#[test]
+fn a_lease_write_by_a_caller_the_socket_names_no_process_of_is_refused_and_moves_nothing() {
+    let teamd = Teamd::start();
+    let tip = teamd.mine(&held(MACHINE, 4, FRESH));
+    teamd.platform.set_peer(Some(Peer {
+        uid: UID,
+        gid: UID,
+        pid: None,
+    }));
+    let client = teamd.client();
+    let error = client.lease_renew().expect_err("a renew by who knows whom");
+    assert_eq!(refused(&error), (Class::Refused, "post_refused"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("teamd cannot tell who calls: the socket names no process"),
+        "{error}"
+    );
+    client.lease_status().expect("a status resolves nobody");
+    assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
 }
 
 #[test]

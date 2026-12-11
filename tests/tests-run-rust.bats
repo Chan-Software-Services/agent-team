@@ -126,7 +126,7 @@ rust: cargo clippy --workspace --all-targets --locked -- -D warnings failed"
   mv "$STUB_FIXTURES/cargo.sh.new" "$STUB_FIXTURES/cargo.sh"
   run -1 --separate-stderr "$copy/tests/run" rust
   assert_contains "$output" "rust: the crate rules hold
-team-core depends on team-platform-linux: team-core depends on no adapter
+team-core depends on team-platform-linux: team-core depends on team-model and the ports alone
 rust: the crate rules hold failed"
   [[ $output != *"rust: the Rust tree"* ]]
 }
@@ -257,12 +257,14 @@ rust: cargo fmt --all --check"
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
-    bin/lib/repo-moves.json tests/crate-rules tests/rust-tree-rules tests/fixtures/fold/ledger.jsonl; do
+    bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules \
+    tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl; do
     mkdir -p "$copy/$(dirname "$path")"
     rm -f "${copy:?}/$path"
     echo x >"$copy/$path"
   done
-  mkdir -p "$copy/tests/fixtures/rust-denied" "$copy/toolkits/rusty" "$copy/crates-old"
+  mkdir -p "$copy/tests/fixtures/rust-denied" "$copy/tests/fixtures/comment-checked" "$copy/toolkits/rusty" "$copy/crates-old"
+  echo x >"$copy/tests/fixtures/comment-checked/lib.rs"
   echo x >"$copy/tests/fixtures/rust-denied/Cargo.toml"
   echo x >"$copy/toolkits/rusty/x"
   echo x >"$copy/crates-old/x"
@@ -277,6 +279,7 @@ rust: cargo fmt --all --check"
 .github/workflows/rust-macos.yml
 Cargo.lock
 Cargo.toml
+bin/lib/fence_rules.py
 bin/lib/ledger-contract.json
 bin/lib/lifecycle.json
 bin/lib/repo-moves.json
@@ -285,6 +288,7 @@ crates/new/Cargo.toml
 deny.toml
 rust-toolchain.toml
 tests/crate-rules
+tests/fixtures/comment-check/baseline/src/lib.rs
 tests/fixtures/fold/ledger.jsonl
 tests/fixtures/rust-deny/Cargo.toml
 tests/rust-tree-rules

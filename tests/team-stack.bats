@@ -1734,10 +1734,12 @@ SH
 }
 
 # A process whose command line names team-stack, as a seed's team-stack does (bash
-# .../team-stack), running until the test ends it; its process ID in LIVE_SEED.
+# .../team-stack), running until the test ends it; its process ID in LIVE_SEED. It waits in bash's
+# own read, on a pipe nothing writes to, so it has no child to outlive it.
 live_team_stack() {
   mkdir -p "$BATS_TEST_TMPDIR/fake"
-  echo 'sleep 120' >"$BATS_TEST_TMPDIR/fake/team-stack"
+  mkfifo "$BATS_TEST_TMPDIR/fake/never"
+  printf 'read -r -t 120 <>%q\n' "$BATS_TEST_TMPDIR/fake/never" >"$BATS_TEST_TMPDIR/fake/team-stack"
   bash "$BATS_TEST_TMPDIR/fake/team-stack" >/dev/null 2>&1 3>&- &
   LIVE_SEED=$!
 }

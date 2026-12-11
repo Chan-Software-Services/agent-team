@@ -32,12 +32,14 @@
 # itself retries a transient failure (curl --retry); the toolkits job's downloads by tools.lock's
 # own commands do not.
 # Each job has a time limit (timeout-minutes), about twice its longest recent run, so a hang ends
-# long before GitHub's 6-hour default; each that runs bats has one above tests/run's file limit
+# long before GitHub's 6-hour default; each that runs tests/run bats has one above its file limit
 # (TESTS_FILE_MINUTES), so tests/run names a hung file before the job is stopped.
 # Every job of this workflow runs on Linux, so no required check waits on GitHub's macOS runners;
-# the one macOS job a PR runs, rust-macos in rust-macos.yml, is required by nothing. The
+# the one macOS job a PR or a trial commit runs, rust-macos in rust-macos.yml, which runs on Linux
+# instead for a change known to reach no Rust path, is required by nothing. The
 # toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
-# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo. The rust job checks
+# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, and then
+# tests/code-follow-cargo.bats, which builds the workspace with it. The rust job checks
 # the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
 # a trial commit, passing at once otherwise, and whole by hand; then the lease's Quint spec with
 # Apalache (tests/lease-spec), on a pull request only when a change reaches a lease path, and
@@ -389,6 +391,14 @@ jobs:
           rustup toolchain install
           cargo --version
       - run: tests/run toolkits
+      # What a binary built beside the code checkout takes for its code directory, which only the
+      # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
+      # file skip it.
+      - name: Follow the code checkout with the real cargo
+        timeout-minutes: 10
+        env:
+          AGENT_TEAM_REAL_CARGO: "1"
+        run: tests/vendor/bats-core/bin/bats tests/code-follow-cargo.bats
 
   # The Cargo workspace, by tests/run rust's seven steps (fmt, clippy, nextest, doc tests, cargo-deny,
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules). On a pull request and on a
@@ -396,6 +406,8 @@ jobs:
   # one the data job reads its range from, and otherwise passes at once, so the required check
   # reports on every PR and a new advisory fails only a PR that touches Rust; by hand it checks the
   # whole workspace.
+  # Before a check that runs, it installs bubblewrap from Ubuntu's archive and lets unprivileged
+  # user namespaces start, which the link fetcher's sandbox needs and its tests require here.
   # Then the lease's Quint spec (tests/lease-spec: quint typecheck, and quint verify with Apalache
   # on each invariant in a run of its own, as many at once as the runner has CPUs): on a pull
   # request only when a change reaches a lease path (tests/lease-spec --changed), installing Java,
@@ -455,6 +467,18 @@ jobs:
         run: |
           echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"
           [[ -n ${BASE_SHA:-$QUEUE_BASE_SHA} ]]
+      # The sandbox a link is fetched in, whose tests fail under CI when it does not start. The
+      # runner's Ubuntu keeps a program AppArmor does not name from starting a user namespace.
+      - name: Install bubblewrap and let unprivileged namespaces start
+        run: |
+          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version
       - name: Check what the change reaches
         if: github.event_name != 'workflow_dispatch'
         run: tests/run rust --changed "$RUST_BASE"

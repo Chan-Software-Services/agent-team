@@ -5,8 +5,9 @@
 # directory. Tested by outcome: what git printed, its exit, the repository's object directory and
 # TMPDIR after it. The kernel's side is tests/confine.bats'.
 
+load helpers/common
+
 setup() {
-  load helpers/common
   sandbox
   repo=$(make_repo home)
   cat >"$TEAM_HOME/projects.toml" <<'EOF'

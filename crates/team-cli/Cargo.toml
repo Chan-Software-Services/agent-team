@@ -1,7 +1,7 @@
 [package]
 name = "team-cli"
 version = "0.1.0"
-description = "The agent team's team command: status, the lease, sessions, report show, the team's MCP server, its guard hooks, the hook that only informs, a launch's rendered config and CodeGraph's uptake"
+description = "The agent team's team command: status, the lease, sessions, report show, the team's MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,8 +12,11 @@ name = "team"
 path = "src/main.rs"
 
 [dependencies]
+fetch-sites = { path = "../fetch-sites", version = "0.1.0" }
 harness-claude-code = { path = "../harness-claude-code", version = "0.1.0" }
 team-api = { path = "../team-api", version = "0.1.0" }
+team-clock = { path = "../team-clock", version = "0.1.0" }
+team-fetch = { path = "../team-fetch", version = "0.1.0" }
 team-guard = { path = "../team-guard", version = "0.1.0" }
 team-model = { path = "../team-model", version = "0.1.0" }
 team-platform = { path = "../team-platform", version = "0.1.0" }
@@ -21,6 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
 jiff.workspace = true
+getrandom.workspace = true
 
 # Each OS takes its own Platform adapter alone, the one main.rs's `platform` picks there.
 [target.'cfg(target_os = "linux")'.dependencies]

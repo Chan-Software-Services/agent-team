@@ -16,7 +16,8 @@ use team_model::lease::{
     Call, Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
     LocalLease, LocalRecords, Offline, Outcome, POSTS, Probe, Reading, Role, Seen, State, Status,
     TABLE, TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_ask,
-    anchor, decide, fence_verdict, observe, release, renew, steal, table_row, take,
+    anchor, decide, fence_verdict, observe, release, renew, steal, steal_accepting, table_row,
+    take,
 };
 
 const ME: &str = "box";
@@ -512,6 +513,192 @@ fn a_steal_whose_holder_changed_since_the_prompt_asks_again() {
     );
 }
 
+fn typing(shown: &str, typed: &str) -> Typed {
+    Typed {
+        shown: shown.to_owned(),
+        typed: typed.to_owned(),
+    }
+}
+
+fn held_off_the_anchor(holder: &str, epoch: u64, minutes: i64) -> Seen {
+    let mut lease = held(holder, epoch, minutes);
+    lease.anchor = Some(Anchor::of(BASE));
+    seen(lease, None)
+}
+
+#[test]
+fn a_steal_that_accepts_the_ledger_asks_for_the_holder_then_the_count_and_writes_on_both() {
+    let before = held_off_the_anchor(OTHER, 4, 90);
+    let ledger = rewritten();
+    let holder = typing(OTHER, OTHER);
+    assert_eq!(
+        steal_accepting(&before, &ledger, None, None),
+        Ok(Outcome::Ask(Ask::steal(&before)))
+    );
+    assert_eq!(
+        steal_accepting(&before, &ledger, None, Some("3")),
+        Ok(Outcome::Ask(Ask::steal(&before))),
+        "a count alone never takes another machine's lease"
+    );
+    assert_eq!(
+        steal_accepting(&before, &ledger, Some(&holder), None),
+        Ok(Outcome::Ask(Ask::accept_ledger(&before, &ledger)))
+    );
+    match steal_accepting(&before, &ledger, Some(&holder), Some("3")) {
+        Ok(Outcome::Write {
+            lease,
+            message,
+            done,
+            accepted: Some(accepted),
+        }) => {
+            assert_eq!(
+                lease,
+                Lease {
+                    holder: Some(ME.to_owned()),
+                    epoch: 5,
+                    state: State::Held,
+                    taken_at: Some(NOW.to_owned()),
+                    renewed_at: Some(NOW.to_owned()),
+                    ttl_minutes: TTL_MINUTES,
+                    stolen_from: Some(OTHER.to_owned()),
+                    anchor: Some(Anchor::of(&ledger)),
+                }
+            );
+            assert_eq!(
+                message,
+                "lease: box steal from mac, epoch 5, accepting the ledger at line 3"
+            );
+            assert_eq!(
+                done,
+                "box holds the lease, epoch 5, stolen from mac, accepting the ledger at line 3"
+            );
+            assert_eq!(
+                serde_json::to_value(accepted).expect("serializes"),
+                json!({
+                    "machine": ME, "epoch": 5,
+                    "anchor": {"lines": 2, "head": Anchor::of(BASE).head},
+                    "ledger": {"lines": 3, "head": Anchor::of(&ledger).head}
+                })
+            );
+        }
+        other => panic!("not an accepting write: {other:?}"),
+    }
+}
+
+#[test]
+fn a_steal_that_accepts_the_ledger_writes_nothing_on_a_wrong_name_or_count() {
+    let before = held_off_the_anchor(OTHER, 4, 90);
+    let ledger = rewritten();
+    for lines in [None, Some("3")] {
+        assert_eq!(
+            refusal(&steal_accepting(
+                &before,
+                &ledger,
+                Some(&typing(OTHER, "mca")),
+                lines
+            )),
+            (
+                Class::Refused,
+                "'mca' is not the holder's name, mac; nothing stolen".to_owned()
+            )
+        );
+    }
+    let holder = typing(OTHER, OTHER);
+    for (typed, why) in [
+        ("2", "the anchor's count"),
+        ("", "an empty answer"),
+        ("3 ", "a count with a trailing space"),
+    ] {
+        assert_eq!(
+            refusal(&steal_accepting(
+                &before,
+                &ledger,
+                Some(&holder),
+                Some(typed)
+            )),
+            (
+                Class::Refused,
+                format!("'{typed}' is not the ledger's line count, 3; nothing taken")
+            ),
+            "{why}"
+        );
+    }
+    let mut grew = ledger;
+    grew.extend_from_slice(b"{\"seq\":4}\n");
+    assert_eq!(
+        refusal(&steal_accepting(&before, &grew, Some(&holder), Some("3"))).1,
+        "'3' is not the ledger's line count, 4; nothing taken",
+        "a ledger that grew since the prompt"
+    );
+}
+
+#[test]
+fn a_steal_that_accepts_the_ledger_asks_again_for_a_holder_that_changed() {
+    let before = held_off_the_anchor("pi", 6, 5);
+    for lines in [None, Some("3")] {
+        assert_eq!(
+            steal_accepting(&before, &rewritten(), Some(&typing(OTHER, OTHER)), lines),
+            Ok(Outcome::Ask(Ask::steal(&before)))
+        );
+    }
+}
+
+#[test]
+fn a_steal_that_accepts_the_ledger_is_an_accept_when_no_other_machine_holds_the_lease() {
+    let ledger = rewritten();
+    let mut free = released_by(OTHER, 4);
+    free.anchor = Some(Anchor::of(BASE));
+    let mut own = mine(3);
+    own.lease.anchor = Some(Anchor::of(BASE));
+    let gone = typing(OTHER, OTHER);
+    for before in [seen(free, None), own] {
+        for holder in [None, Some(&gone)] {
+            assert_eq!(
+                steal_accepting(&before, &ledger, holder, None),
+                accept_ledger_ask(&before, &ledger)
+            );
+            for typed in ["3", "2"] {
+                assert_eq!(
+                    steal_accepting(&before, &ledger, holder, Some(typed)),
+                    accept_ledger(&before, &ledger, typed)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn each_flag_alone_names_both_when_the_other_is_needed_too() {
+    let before = held_off_the_anchor(OTHER, 4, 90);
+    let ledger = rewritten();
+    assert_eq!(
+        refusal(&steal(&before, &ledger, None)),
+        (
+            Class::Refused,
+            format!(
+                "the team home's ledger does not extend the lease's anchor (line 2, head {}): it has 3 lines, the last with head {}; pull the team home, or pass it with team lease take --steal --accept-ledger on Daniel's terminal",
+                &Anchor::of(BASE).head[..12],
+                &Anchor::of(&ledger).head[..12]
+            )
+        )
+    );
+    assert_eq!(
+        refusal(&accept_ledger(&before, &ledger, "3")),
+        (
+            Class::Refused,
+            "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal".to_owned()
+        )
+    );
+    let mut free = released_by(OTHER, 4);
+    free.anchor = Some(Anchor::of(BASE));
+    let free = seen(free, None);
+    assert_eq!(
+        steal(&free, &ledger, None),
+        take(&free, &ledger),
+        "a steal with no other holder is a plain take"
+    );
+}
+
 #[test]
 fn renew_renews_its_own_lease_and_refuses_another_s() {
     let result = renew(&mine(3));
@@ -597,6 +784,14 @@ fn every_read_of_a_lost_lease_that_writes_nothing_fences_this_machine() {
         ("an anchored release", release(&lost, Some((COMMIT, BASE)))),
         ("an accept retried", accept_ledger(&lost, BASE, "2")),
         ("a miscounted accept", accept_ledger(&released, BASE, "9")),
+        (
+            "a mistyped accepting steal",
+            steal_accepting(&lost, BASE, Some(&mistyped), None),
+        ),
+        (
+            "a miscounted accepting steal",
+            steal_accepting(&lost, BASE, Some(&typing(OTHER, OTHER)), Some("9")),
+        ),
         ("a check", observe(&lost)),
     ];
     for (read, result) in fences {
@@ -617,6 +812,16 @@ fn every_read_of_a_lost_lease_that_writes_nothing_fences_this_machine() {
         (
             "an accept's prompt",
             accept_ledger_ask(&lost, BASE),
+            Ask::accept_ledger(&lost, BASE),
+        ),
+        (
+            "an accepting steal's first prompt",
+            steal_accepting(&lost, BASE, None, None),
+            Ask::steal(&lost),
+        ),
+        (
+            "an accepting steal's second prompt",
+            steal_accepting(&lost, BASE, Some(&typing(OTHER, OTHER)), None),
             Ask::accept_ledger(&lost, BASE),
         ),
     ];

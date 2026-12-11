@@ -1,8 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
-use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
@@ -12,16 +9,13 @@ use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, DoorResultAnswer};
 use team_clock::{Clock, SystemClock};
 use team_core::door::{Job, JobKind, Jobs};
 use team_model::authority::Principal;
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, Reason};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
-use team_platform::files::unavailable;
 use tokio::sync::{mpsc, oneshot};
 
 const TOKEN_BYTES: usize = 32;
 const JOB_ID_BYTES: usize = 16;
-const DIRECTORY_MODE: u32 = 0o700;
-const TOKEN_MODE: u32 = 0o600;
 
 pub type JobSender = mpsc::UnboundedSender<DoorJob>;
 
@@ -67,13 +61,15 @@ impl Doors {
         let mut problems = Vec::new();
         for door in DoorKind::ALL {
             let path = token_path(platform, *door);
-            match fs::read_to_string(&path) {
-                Ok(text) => tokens.push((*door, text.trim().as_bytes().to_vec())),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => problems.push(format!(
-                    "{door}'s token at {} could not be read: {error}",
-                    path.display()
-                )),
+            match platform.read(&path) {
+                Ok(None) => {}
+                Ok(Some(bytes)) => match String::from_utf8(bytes) {
+                    Ok(text) => tokens.push((*door, text.trim().as_bytes().to_vec())),
+                    Err(_) => {
+                        problems.push(format!("{door}'s token at {} is not text", path.display()))
+                    }
+                },
+                Err(error) => problems.push(format!("{door}'s token is unreadable: {error}")),
             }
         }
         *self.tokens.write().unwrap_or_else(PoisonError::into_inner) = tokens;
@@ -260,16 +256,10 @@ pub fn write_token(platform: &dyn Platform, door: DoorKind, rotate: bool) -> Res
     let directory = path
         .parent()
         .map_or_else(|| platform.state_dir(), Path::to_path_buf);
-    DirBuilder::new()
-        .recursive(true)
-        .mode(DIRECTORY_MODE)
-        .create(&directory)
-        .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
-    fs::set_permissions(&directory, Permissions::from_mode(DIRECTORY_MODE))
-        .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
-    if !rotate && fs::read_to_string(&path).is_ok_and(|kept| !kept.trim().is_empty()) {
-        fs::set_permissions(&path, Permissions::from_mode(TOKEN_MODE))
-            .map_err(|error| unavailable(FileAction::Replace, &path, &error))?;
+    platform.create_dir_all(&directory)?;
+    platform.make_private(&directory)?;
+    if !rotate && holds_a_token(platform, &path) {
+        platform.make_private(&path)?;
         return Ok(false);
     }
     let mut bytes = [0_u8; TOKEN_BYTES];
@@ -278,20 +268,15 @@ pub fn write_token(platform: &dyn Platform, door: DoorKind, rotate: bool) -> Res
             "no random bytes for {door}'s token: {error}"
         )))
     })?;
-    let fresh = directory.join(format!(".{}.token.{}", door.name(), std::process::id()));
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(TOKEN_MODE)
-        .open(&fresh)
-        .and_then(|mut file| {
-            file.write_all(format!("{}\n", hex(&bytes)).as_bytes())?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&fresh, &path));
-    if let Err(error) = written {
-        let _left = fs::remove_file(&fresh);
-        return Err(unavailable(FileAction::Replace, &path, &error));
-    }
+    platform.replace_private(&path, format!("{}\n", hex(&bytes)).as_bytes())?;
     Ok(true)
+}
+
+fn holds_a_token(platform: &dyn Platform, path: &Path) -> bool {
+    platform
+        .read(path)
+        .ok()
+        .flatten()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .is_some_and(|kept| !kept.trim().is_empty())
 }

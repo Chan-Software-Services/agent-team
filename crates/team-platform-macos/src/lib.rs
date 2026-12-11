@@ -16,10 +16,10 @@ use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
 use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::{self, FileIdentity, unavailable};
-use team_platform::service::check_name;
+use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
-    Capabilities, Child, Environment, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
-    ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
+    Capabilities, Child, Environment, FileState, Listener, LockGuard, Notice, Peer, Platform,
+    ProcessSpec, ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 use crate::launchd::{Job, LIMIT};
@@ -31,6 +31,9 @@ const PS: &str = "ps";
 const LSOF: &str = "/usr/sbin/lsof";
 const ANCESTRY_PS: &str = "/bin/ps";
 const BOOTOUT_POLL: Duration = Duration::from_millis(100);
+const BOOTOUT_WAIT: Duration = Duration::from_secs(30);
+const BOOTSTRAP_TRIES: u32 = 3;
+const BOOTSTRAP_PAUSE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MacPlatform {
@@ -130,17 +133,28 @@ impl MacPlatform {
         }
         let target = target(name);
         self.launchctl(&["bootout", &target])?;
-        let deadline = Instant::now() + LIMIT;
+        let deadline = Instant::now() + BOOTOUT_WAIT;
         while self.job(name)? != Job::NotLoaded {
             if Instant::now() >= deadline {
                 return Err(Error::unavailable(Reason::ServiceCommandFailed {
                     command: format!("launchctl bootout {target}"),
-                    cause: format!("the job was still loaded after {}s", LIMIT.as_secs()),
+                    cause: format!("the job was still loaded after {}s", BOOTOUT_WAIT.as_secs()),
                 }));
             }
             thread::sleep(BOOTOUT_POLL);
         }
         Ok(())
+    }
+
+    fn reload(&self, name: &str, plist: &Path) -> Result<(), Error> {
+        self.bootout(name)?;
+        for _ in 1..BOOTSTRAP_TRIES {
+            if self.bootstrap(plist).is_ok() {
+                return Ok(());
+            }
+            thread::sleep(BOOTSTRAP_PAUSE);
+        }
+        self.bootstrap(plist)
     }
 
     fn running_program(&self, pid: u32) -> Option<FileIdentity> {
@@ -208,6 +222,19 @@ fn sync_directory_of(path: &Path) -> Result<(), Error> {
     full_sync(&opened, FileAction::Replace, path)
 }
 
+fn replace(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<(), Error> {
+    let temporary = files::write_temporary_beside(path, bytes, mode)?;
+    let synced = File::open(&temporary)
+        .map_err(|error| unavailable(FileAction::Replace, path, &error))
+        .and_then(|file| full_sync(&file, FileAction::Replace, path));
+    if let Err(error) = synced {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    files::rename_over(&temporary, path)?;
+    sync_directory_of(path)
+}
+
 impl Platform for MacPlatform {
     fn team_home(&self) -> Result<PathBuf, Error> {
         self.environment.team_home()
@@ -223,6 +250,10 @@ impl Platform for MacPlatform {
 
     fn state_dir(&self) -> PathBuf {
         self.environment.state_dir()
+    }
+
+    fn data_dir(&self) -> PathBuf {
+        self.environment.data_dir()
     }
 
     fn runtime_dir(&self) -> PathBuf {
@@ -265,16 +296,27 @@ impl Platform for MacPlatform {
     }
 
     fn replace_atomically(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
-        let temporary = files::write_temporary_beside(path, bytes)?;
-        let synced = File::open(&temporary)
-            .map_err(|error| unavailable(FileAction::Replace, path, &error))
-            .and_then(|file| full_sync(&file, FileAction::Replace, path));
-        if let Err(error) = synced {
-            let _ = fs::remove_file(&temporary);
-            return Err(error);
-        }
-        files::rename_over(&temporary, path)?;
-        sync_directory_of(path)
+        replace(path, bytes, None)
+    }
+
+    fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error> {
+        files::state(path)
+    }
+
+    fn remove(&self, path: &Path) -> Result<(), Error> {
+        files::remove(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> Result<(), Error> {
+        files::create_dir_all(path)
+    }
+
+    fn make_private(&self, path: &Path) -> Result<(), Error> {
+        files::make_private(path)
+    }
+
+    fn replace_private(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+        replace(path, bytes, Some(files::PRIVATE_FILE_MODE))
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -294,9 +336,7 @@ impl Platform for MacPlatform {
             fs::create_dir_all(directory)
                 .map_err(|error| unavailable(FileAction::CreateDirectory, directory, &error))?;
         }
-        self.bootout(&spec.name)?;
-        self.replace_atomically(&path, text.as_bytes())?;
-        self.bootstrap(&path)
+        self.replace_atomically(&path, text.as_bytes())
     }
 
     fn service_uninstall(&self, name: &str) -> Result<(), Error> {
@@ -320,7 +360,8 @@ impl Platform for MacPlatform {
         let path = self.installed_plist(name)?;
         match self.job(name)? {
             Job::NotLoaded => self.bootstrap(&path),
-            Job::Loaded { .. } => self.launchctl(&["kickstart", &target(name)]).map(drop),
+            Job::Loaded { pid: Some(_), .. } => Ok(()),
+            Job::Loaded { pid: None, .. } => self.reload(name, &path),
         }
     }
 
@@ -331,11 +372,10 @@ impl Platform for MacPlatform {
 
     fn service_restart(&self, name: &str) -> Result<(), Error> {
         let path = self.installed_plist(name)?;
-        if self.job(name)? == Job::NotLoaded {
-            self.bootstrap(&path)?;
+        match self.job(name)? {
+            Job::NotLoaded => self.bootstrap(&path),
+            Job::Loaded { .. } => self.reload(name, &path),
         }
-        self.launchctl(&["kickstart", "-k", &target(name)])
-            .map(drop)
     }
 
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
@@ -346,7 +386,7 @@ impl Platform for MacPlatform {
             installed: true,
             ..ServiceStatus::NOT_INSTALLED
         };
-        let Job::Loaded { pid: Some(pid) } = self.job(name)? else {
+        let Job::Loaded { pid: Some(pid), .. } = self.job(name)? else {
             return Ok(installed);
         };
         Ok(ServiceStatus {
@@ -361,9 +401,16 @@ impl Platform for MacPlatform {
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
         let path = self.plist_path(&spec.name)?;
         let wanted = launchd::plist(spec, &self.state_dir())?;
-        Ok(self
-            .read(&path)?
-            .is_some_and(|text| text == wanted.as_bytes()))
+        if !definition_is_current(&path, wanted.as_bytes(), || self.service_status(&spec.name))? {
+            return Ok(false);
+        }
+        Ok(match self.job(&spec.name)? {
+            Job::Loaded {
+                pid: Some(_),
+                definition,
+            } => definition == launchd::definition(&wanted),
+            Job::Loaded { pid: None, .. } | Job::NotLoaded => true,
+        })
     }
 
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
