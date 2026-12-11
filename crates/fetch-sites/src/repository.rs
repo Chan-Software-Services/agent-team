@@ -125,22 +125,13 @@ impl Api<'_> {
             Reach::of(Kind::Repository),
             LIMIT,
             curl::user_agent(self.link),
-            [
-                "--location",
-                "--max-redirs",
-                "5",
-                "--proto",
-                "=https",
-                "--max-filesize",
-                MOST_PAGE_BYTES,
+            curl::answering(accept, MOST_PAGE_BYTES).into_iter().chain([
                 "--fail-with-body",
-                "--header",
-                accept,
                 "--write-out",
                 "\n%{http_code} %header{x-ratelimit-remaining}",
                 "--",
                 &address,
-            ],
+            ]),
         );
         let ran = self.runs.run(&stage)?;
         let end = ran.output.iter().rposition(|byte| *byte == b'\n');

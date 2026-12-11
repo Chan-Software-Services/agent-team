@@ -190,6 +190,8 @@ fn each_part_is_asked_of_githubs_api_by_the_fetchers_own_name() {
         assert_eq!(value_of(stage, "--user-agent"), "link-fetcher/1");
         assert_eq!(value_of(stage, "--proto"), "=https");
         assert!(arguments(stage).contains(&"--fail-with-body"));
+        assert!(arguments(stage).contains(&"--location"));
+        assert_eq!(value_of(stage, "--max-redirs"), "5");
         assert_eq!(value_of(stage, "--max-filesize"), "20971520");
     }
 }

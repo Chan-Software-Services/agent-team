@@ -63,6 +63,21 @@ pub fn followed(most_bytes: &str) -> [&str; 12] {
 }
 
 #[must_use]
+pub fn answering<'a>(accept: &'a str, most_bytes: &'a str) -> [&'a str; 9] {
+    [
+        "--location",
+        "--max-redirs",
+        "5",
+        "--proto",
+        "=https",
+        "--max-filesize",
+        most_bytes,
+        "--header",
+        accept,
+    ]
+}
+
+#[must_use]
 pub fn redirect(reach: Reach, limit: Duration, user_agent: &str, link: &Link) -> Stage {
     stage(
         reach,

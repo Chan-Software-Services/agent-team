@@ -42,20 +42,9 @@ fn registered(reader: &mut Reader<'_>, doi: &Link) -> Result<Page, Failure> {
         Reach::of(Kind::Paper),
         LIMIT,
         curl::user_agent(doi),
-        [
-            "--location",
-            "--max-redirs",
-            "5",
-            "--proto",
-            "=https",
-            "--max-filesize",
-            MOST_PAGE_BYTES,
-            "--fail",
-            "--header",
-            ACCEPT,
-            "--",
-            doi.address(),
-        ],
+        curl::answering(ACCEPT, MOST_PAGE_BYTES)
+            .into_iter()
+            .chain(["--fail", "--", doi.address()]),
     );
     let ran = reader.run(&stage)?;
     ran.ended_well(&stage, doi.host(), curl::NAME)?;
