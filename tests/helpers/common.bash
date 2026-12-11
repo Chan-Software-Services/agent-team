@@ -500,8 +500,9 @@ teamd_test_stop() {
 # hex), under the shell that calls it, which the test's teamd serve lists for the while as that
 # launch's Claude process (tests/helpers/teamd-bin/claude), its session id
 # <session>-0000-4000-8000-000000000000, as CLAUDE_CODE_SESSION_ID says too: so teamd takes a report
-# the command's team mcp sends over its socket as that launch's. Run it under run, whose subshell is
-# a new process each time, so no listing teamd cached names it for another launch:
+# the command's team mcp sends over its socket, or its team lease command, as that launch's. Run it
+# under run, whose subshell is a new process each time, so no listing teamd cached names it for
+# another launch:
 # run [-N] as_launch <session> <command>...
 as_launch() {
   local list=$BATS_TEST_TMPDIR/teamd-sessions.json session=$1 status=0
@@ -1082,12 +1083,21 @@ fake_main_start() {
   echo "$!" >"$1/$2.MainPID"
 }
 
-# fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any.
+# fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
+# and return once it is gone, as systemd's stop does: a new teamd is refused the home while the old
+# one holds it. One still there 10 seconds after TERM ends the stub as failed.
 fake_main_stop() {
-  local pid
+  local pid tick
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
-  if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
+  [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
+  # command -p keeps a test's sleep stub out of the wait.
+  for ((tick = 0; tick < 200; tick++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    command -p sleep 0.05
+  done
+  echo "fake_main_stop: $2's main process $pid still runs 10 seconds after TERM" >&2
+  exit 1
 }
 
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
@@ -1615,13 +1625,46 @@ on_machine() {
   HOME=$root/home TEAM_HOME=$root/team "${@:2}"
 }
 
+# typed [<expect> <line>]... -- <command> [<arg>...]: runs <command>, a program and never a function,
+# on a pseudo-terminal of its own (tests/helpers/terminal.py), which its /dev/tty opens, and types
+# each <line> once the terminal shows its <expect>. What the terminal showed is left in
+# $BATS_TEST_TMPDIR/terminal, and the command's own stdout, stderr and exit code are typed's, so a
+# test runs it under run and reads the two apart. A command with no terminal is setsid --wait's.
+typed() {
+  local steps=() status=0 out=$BATS_TEST_TMPDIR/typed-stdout err=$BATS_TEST_TMPDIR/typed-stderr
+  guard_sandbox || return 1
+  while [[ $1 != -- ]]; do
+    steps+=(--expect "$1" --send "$2"$'\n')
+    shift 2
+  done
+  shift
+  : >"$out"
+  : >"$err"
+  # shellcheck disable=SC2016 # the inner bash expands them
+  python3 -I "$REPO_ROOT/tests/helpers/terminal.py" "${steps[@]}" -- bash -c '
+    out=$1 err=$2
+    shift 2
+    exec "$@" >"$out" 2>"$err"
+  ' typed "$out" "$err" "$@" >"$BATS_TEST_TMPDIR/terminal" || status=$?
+  cat "$out"
+  cat "$err" >&2
+  return "$status"
+}
+
+# What a steal asks on the terminal: typed's <expect> for one.
+STEAL_PROMPT="Type the holder's name to steal the lease: "
+
 # Steal the lease on machine <name> (make_machine) from its holder <holder>, typing the holder's
 # name on the steal's terminal as Daniel would: steal_lease <name> <holder>
 steal_lease() {
-  local tty
-  tty=$BATS_TEST_TMPDIR/steal-tty
-  echo "$2" >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine "$1" "$REPO_ROOT/bin/team" lease take --steal >/dev/null
+  on_machine "$1" typed "$STEAL_PROMPT" "$2" -- "$REPO_ROOT/bin/team" lease take --steal >/dev/null
+}
+
+# Resume on laptop by stealing home-pc's lease, as Daniel would: team-resume --steal, from the
+# test's own code checkout (code_checkout), with home-pc's name typed on its terminal. It leaves
+# bats's run's output and stderr, and fails unless it exits 0.
+resume_by_stealing() {
+  on_machine laptop run -0 --separate-stderr typed "$STEAL_PROMPT" home-pc -- "${CODE_CHECKOUT:?}/bin/team-resume" --steal
 }
 
 # The subcommands of <command>, one per line and trimmed: its parts between the ;, &, && , | and

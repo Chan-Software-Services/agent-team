@@ -4,7 +4,7 @@ kind: adr
 describes: [tests/run, .github/workflows/ci.yml]
 verified: 2026-12-03
 sources: [memory/coordinator/agent-team-design-decisions.md]
-status: superseded by 0023
+status: superseded by 0027
 ---
 
 # The whole test suite runs in CI on free runners, never on the machine

@@ -887,6 +887,7 @@ pub fn paths_follow_the_environment<S: Subject>() {
     let home = &environment.home;
     assert_eq!(subject.config_dir(), home.join(".config/agent-team"));
     assert_eq!(subject.state_dir(), home.join(".local/state/agent-team"));
+    assert_eq!(subject.data_dir(), home.join(".local/share/agent-team"));
     assert_eq!(subject.runtime_dir(), root.path().join("run/agent-team"));
     assert_eq!(subject.temp_dir(), root.path().join("tmp"));
 }

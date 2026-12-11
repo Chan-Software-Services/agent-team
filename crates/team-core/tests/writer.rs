@@ -765,7 +765,8 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_appends_nothing_with_the_tak
         error.reason,
         Reason::LedgerNotExtending {
             anchor: unextended.anchor.clone(),
-            ledger: unextended.ledger.clone()
+            ledger: unextended.ledger.clone(),
+            stealing: false,
         }
     );
     assert_eq!(
@@ -805,7 +806,8 @@ fn a_ledger_rewritten_below_the_anchor_after_an_append_refuses_the_next_one() {
         error.reason,
         Reason::LedgerNotExtending {
             anchor,
-            ledger: unextended.ledger.clone()
+            ledger: unextended.ledger.clone(),
+            stealing: false,
         }
     );
     assert_eq!(writer.unextended(), Some(&unextended));
@@ -839,7 +841,8 @@ fn an_anchor_check_that_could_not_read_the_ledger_is_made_again_on_the_next_appe
         error.reason,
         Reason::LedgerNotExtending {
             anchor,
-            ledger: Anchor::of(one.as_bytes())
+            ledger: Anchor::of(one.as_bytes()),
+            stealing: false,
         }
     );
     assert_eq!(home.text(), one);

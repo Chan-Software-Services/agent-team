@@ -29,7 +29,7 @@ impl Env {
         Self {
             assistant: std::env::var_os("AGENT_TEAM_ROLE").is_some_and(|role| role == "assistant"),
             tty: std::env::var_os("TEAM_LEASE_TTY")
-                .filter(|tty| !tty.is_empty())
+                .filter(|tty| cfg!(debug_assertions) && !tty.is_empty())
                 .map_or_else(|| PathBuf::from(DEFAULT_TTY), PathBuf::from),
         }
     }
@@ -236,59 +236,51 @@ fn take(
         steal: steal.then(LeaseSteal::default),
         accept_ledger: accept_ledger.then(LeaseAccept::default),
     };
-    let mut asked: Option<String> = None;
+    let mut counted = None;
     loop {
         let answer = client.lease_take(&request)?;
         if answer.outcome != LeaseOutcome::Ask {
             return answered(&answer, out);
         }
-        let asking = if accept_ledger {
-            answer.lines.map(|lines| lines.to_string())
-        } else {
-            answer.holder.clone()
-        };
-        let problem = if asking.is_none() {
-            let unnamed = if accept_ledger {
-                "line count"
-            } else {
-                "holder"
-            };
-            Some(format!(
-                "its ask names no {unnamed}, as a teamd of another build's may not: {}",
-                answer.text
-            ))
-        } else if asking == asked {
-            Some(format!("teamd asked again: {}", answer.text))
-        } else {
-            None
-        };
-        if let Some(problem) = problem {
-            return Err(Error::bug(Reason::TeamdAnswerUnreadable {
+        let unreadable = |problem: String| {
+            Error::bug(Reason::TeamdAnswerUnreadable {
                 socket: client.socket().to_owned(),
                 problem,
-            }));
+            })
+        };
+        let asked_again = || unreadable(format!("teamd asked again: {}", answer.text));
+        match (
+            &answer.holder,
+            answer.lines,
+            &mut request.steal,
+            &mut request.accept_ledger,
+        ) {
+            (Some(holder), _, Some(steal), _) => {
+                if steal.shown.as_ref() == Some(holder) {
+                    return Err(asked_again());
+                }
+                steal.holder = Some(ask(&env.tty, &answer.text, Reason::StealNoTerminal)?);
+                steal.shown = Some(holder.clone());
+            }
+            (_, Some(lines), _, Some(accept)) => {
+                if counted == Some(lines) {
+                    return Err(asked_again());
+                }
+                accept.lines = Some(ask(&env.tty, &answer.text, Reason::AcceptNoTerminal)?);
+                counted = Some(lines);
+            }
+            _ => {
+                let unnamed = match (steal, accept_ledger) {
+                    (true, true) => "holder or line count",
+                    (_, false) => "holder",
+                    (false, true) => "line count",
+                };
+                return Err(unreadable(format!(
+                    "its ask names no {unnamed}, as a teamd of another build's may not: {}",
+                    answer.text
+                )));
+            }
         }
-        let terminal = if accept_ledger {
-            Reason::AcceptNoTerminal
-        } else {
-            Reason::StealNoTerminal
-        };
-        let typed = ask(&env.tty, &answer.text, terminal)?;
-        request = if accept_ledger {
-            LeaseTakeRequest {
-                accept_ledger: Some(LeaseAccept { lines: Some(typed) }),
-                ..LeaseTakeRequest::default()
-            }
-        } else {
-            LeaseTakeRequest {
-                steal: Some(LeaseSteal {
-                    shown: answer.holder.clone(),
-                    holder: Some(typed),
-                }),
-                ..LeaseTakeRequest::default()
-            }
-        };
-        asked = asking;
     }
 }
 

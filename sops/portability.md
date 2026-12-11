@@ -52,6 +52,7 @@ Two repositories hold the team, each checked out on every machine:
   `git log origin/lease` is its history.
 - The lease also holds an anchor, the ledger's line count and chain head at a commit origin has, which `team-checkpoint` writes (`team lease anchor`) once it pushed the records and `team-handoff`'s release writes as well.
   A take refuses a team home whose ledger does not extend the anchor, so a machine that takes the team carries every line the last holder pushed; accepting such a ledger anyway is `team lease take --accept-ledger` on Daniel's terminal, which takes only on the ledger's line count typed there and logs `ledger-accepted`.
+  With another machine still the holder, it is `team lease take --steal --accept-ledger` there, which asks for the holder's name, then the line count, and takes on both.
 - A machine takes the lease only on a code checkout at or after the one that released it, with `team` and `teamd` built from that checkout: an older checkout refuses a registry key or a ledger line of a newer schema version whole, and a binary is bound to the checkout that built it.
   `team-resume` fast-forwards the code checkout to origin's before it takes the lease and refuses a diverged one, `--wait` checks that before the release, and its doctor step refuses a `teamd` older than its sources.
   Nothing checks the take itself, a bare `team lease take`, which compares the ledger with the anchor and nothing of the taker's code, or that the running `teamd` was built from the checkout `team-resume` has just pulled, since it ensured the service before the pull: so before the take, bring the checkout level with the releasing machine's and build `team` and `teamd` from it; step 7's third phase has the lease carry the releaser's commit and schema version, so the take can check it.
@@ -59,6 +60,11 @@ Two repositories hold the team, each checked out on every machine:
   Stale (not renewed for 60 minutes, or renewed more than 60 seconds ahead of this machine's clock) changes that message and makes the refusal final (exit 1) where a fresh one is to retry (exit 75): taking it still needs `take --steal` and the holder's name typed on a terminal, which the coordinator's deny rules and the workers' `command-guard` keep every team session from doing.
   `team-resume --wait` stops on a lease not renewed for 60 minutes, naming that steal; on one renewed ahead it says by how many minutes, asks that both clocks be checked, names no steal and goes on waiting.
 - `claude-coordinator` and `team-worker` (all but the load check's `T0`) refuse unless `team lease check` confirms against origin that this machine holds it; offline, they refuse too.
+- `teamd` refuses `team lease take`, `renew`, `release` and `anchor`, with `--steal`, `--accept-ledger` or both too, from a caller it finds under a launch the ledger holds, as a worker's process is: it looks the calling process up in `claude agents --json`.
+  A caller that the list or the ledger does not name passes as Daniel's, the load check's sessions included, whose launches the ledger never holds.
+  While the list cannot be read, it refuses every one of the four, whoever calls: with exit 75, or with exit 1 a caller that its reading of the last 10 seconds already places under a launch.
+  The heartbeat's renewal, the one that ends a GitHub outage too, then fails its `lease` step and tries again in 5 minutes, and while `team lease check` still finds this machine the holder, the run goes on to the checkpoint, the later steps and the alerts.
+  `team lease status` and `team lease check` look nobody up and answer any session.
 - Team sessions run with `isolatePeerMachines`, so a message to a session on another machine asks first.
 
 ## The heartbeat
@@ -209,6 +215,7 @@ Taking the PC down for a while (an update, a restart, a night off) is a handoff 
 ## A crash
 
 - The surviving machine: Daniel runs `team-resume --steal` in their own terminal and types the dead holder's name.
+  If it stops because this machine's ledger does not extend the lease's anchor, they run the command its refusal names, `team lease take --steal --accept-ledger`, type the dead holder's name and then the ledger's line count, and run `team-resume` again.
 - A task crashed when its latest `stowed`, `stow-failed`, `launch` or `worktree-moved` is a launch on another machine (or one naming none, as an old launch); one last launched on this machine did not, since this machine only restarted, so its live worktree gets no crash's snapshot.
   On a crashed task, `team-open --resume` resumes it from the later of origin's branch and the head `wip/<project>/T<n>` holds, and applies the snapshot as uncommitted changes only when its parent is that head.
 - The resume brief tells each worker the checkpoint it starts from and what may be missing, as "Checkpoints" says, with any no-mistakes run in flight, so it checks before building on it.

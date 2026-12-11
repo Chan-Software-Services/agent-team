@@ -183,6 +183,15 @@ impl<'a> Leases<'a> {
         })
     }
 
+    pub fn steal_accepting(
+        &self,
+        holder: Option<&Typed>,
+        lines: Option<&str>,
+    ) -> Result<Done, Error> {
+        let ledger = self.ledger_on_disk()?;
+        self.run(|seen| model::steal_accepting(seen, &ledger, holder, lines))
+    }
+
     pub fn probe(&self) -> Result<Done, Error> {
         self.run(model::observe)
     }
