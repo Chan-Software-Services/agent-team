@@ -74,6 +74,39 @@ service_pid() {
   assert_equal "$status" 1
 }
 
+@test "a call of teamd's gate is left a name and a probe as a watch leaves them, never over the test's own, and no other call is" {
+  local name=$HOME/.config/agent-team/machine probe=$HOME/.local/state/agent-team/probe.json age
+  printf 'the text\n' >"$BATS_TEST_TMPDIR/q.md"
+  rm -f "$name"
+  run_bin -0 team status
+  TEAMD_TEST_PROBE=none run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  [[ ! -e $name && ! -e $probe ]]
+
+  # T9 has no thread, so the post is refused whatever the gate finds.
+  run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$(<"$name")" home-pc
+  assert_equal "$(jq -c 'del(.checked_at)' "$probe")" '{"reachable":true,"tip":null,"lease":null,"seeded":true}'
+  age=$(jq -r 'now - (.checked_at | fromdate) | floor' "$probe")
+  ((age >= 65 && age < 95))
+
+  jq -c '.checked_at = "2026-10-22T14:00:00Z"' "$probe" >"$probe.old"
+  mv "$probe.old" "$probe"
+  run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  age=$(jq -r 'now - (.checked_at | fromdate) | floor' "$probe")
+  ((age >= 65 && age < 95))
+
+  assert_equal "$(state_but_teamd)" ""
+  [[ $(home_files) != *probe.json* ]]
+
+  echo laptop >"$name"
+  echo '{"checked_at": "2026-10-22T14:00:00Z", "reachable": false}' >"$probe"
+  run_bin -1 team post T9 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$(<"$name")" laptop
+  assert_equal "$(<"$probe")" '{"checked_at": "2026-10-22T14:00:00Z", "reachable": false}'
+  assert_equal "$(state_but_teamd)" probe.json
+  [[ $(home_files) == *probe.json* ]]
+}
+
 @test "two team homes in one test get two services, each appending to its own ledger" {
   thread T1
   local first second

@@ -232,6 +232,7 @@ pub enum Reason {
         epoch: u64,
         stale: bool,
         age_minutes: Option<i64>,
+        unchanged_minutes: i64,
         accepting: bool,
     },
     StealMistyped {
@@ -308,6 +309,12 @@ pub enum Reason {
         state: String,
         epoch: u64,
         does: String,
+    },
+    LeaseRefusalUnread {
+        machine: String,
+        cause: String,
+        does: String,
+        remedy: String,
     },
     OfflineHold {
         clock: String,
@@ -553,6 +560,7 @@ impl Reason {
             Reason::LeaseLockHeld { .. } => "lease_lock_held",
             Reason::LeaseRefusalFenced { .. } => "lease_refusal_fenced",
             Reason::LeaseRefusalLost { .. } => "lease_refusal_lost",
+            Reason::LeaseRefusalUnread { .. } => "lease_refusal_unread",
             Reason::OfflineHold { .. } => "offline_hold",
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
@@ -1005,10 +1013,11 @@ impl fmt::Display for Reason {
                 epoch,
                 stale,
                 age_minutes,
+                unchanged_minutes,
                 accepting,
             } => write!(
                 formatter,
-                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}; release it there first (team lease release, or a handoff), or steal it with {} in your own terminal",
+                "the lease is held by {holder} (epoch {epoch}), {}: renewed {}, seen unchanged here for {unchanged_minutes} minutes; release it there first (team lease release, or a handoff), or steal it with {} in your own terminal",
                 if *stale { "stale" } else { "fresh" },
                 Age(*age_minutes),
                 if *accepting {
@@ -1137,6 +1146,15 @@ impl fmt::Display for Reason {
             } => write!(
                 formatter,
                 "{machine} no longer holds the lease: origin names {holder} ({state}, epoch {epoch}): a machine that lost the lease {does}"
+            ),
+            Reason::LeaseRefusalUnread {
+                machine,
+                cause,
+                does,
+                remedy,
+            } => write!(
+                formatter,
+                "{machine} cannot tell whether it still holds the lease ({cause}), and until it can it {does} {remedy}"
             ),
             Reason::OfflineHold { clock, assistant } => write!(
                 formatter,
@@ -1984,9 +2002,10 @@ mod tests {
                     epoch: 4,
                     stale: false,
                     age_minutes: Some(3),
+                    unchanged_minutes: 2,
                     accepting: false,
                 },
-                "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
+                "the lease is held by mac (epoch 4), fresh: renewed 3 minutes ago, seen unchanged here for 2 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal in your own terminal",
             ),
             (
                 Reason::LeaseHeld {
@@ -1994,9 +2013,10 @@ mod tests {
                     epoch: 4,
                     stale: true,
                     age_minutes: Some(90),
+                    unchanged_minutes: 75,
                     accepting: true,
                 },
-                "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal",
+                "the lease is held by mac (epoch 4), stale: renewed 90 minutes ago, seen unchanged here for 75 minutes; release it there first (team lease release, or a handoff), or steal it with team lease take --steal --accept-ledger in your own terminal",
             ),
             (
                 Reason::StealMistyped {
@@ -2152,6 +2172,16 @@ mod tests {
                     does: "archives no thread; the coordinator on the holder does.".to_owned(),
                 },
                 "arch no longer holds the lease: origin names mac (held, epoch 7): a machine that lost the lease archives no thread; the coordinator on the holder does.",
+            ),
+            (
+                Reason::LeaseRefusalUnread {
+                    machine: "arch".to_owned(),
+                    cause: "this machine has no team name".to_owned(),
+                    does: "archives no thread; the coordinator on the holder does.".to_owned(),
+                    remedy: "Name this machine in ~/.config/agent-team/machine, then try again."
+                        .to_owned(),
+                },
+                "arch cannot tell whether it still holds the lease (this machine has no team name), and until it can it archives no thread; the coordinator on the holder does. Name this machine in ~/.config/agent-team/machine, then try again.",
             ),
             (
                 Reason::OfflineHold {

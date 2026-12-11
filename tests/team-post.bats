@@ -186,6 +186,8 @@ run_of() {
 }
 
 @test "a fenced machine posts, attaches, retracts and archives nothing" {
+  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
+  export TEAMD_TEST_PROBE=none
   interview_task
   png "$IMAGES/one.png"
   mkdir -p "$HOME/.local/state/agent-team"
@@ -205,6 +207,25 @@ run_of() {
   assert_equal "$stderr" "$fenced: a fenced machine archives no thread; the coordinator on the holder does."
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" 6
+}
+
+@test "a machine whose probe is ten minutes old posts and logs nothing until team lease status reads origin again" {
+  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
+  export TEAMD_TEST_PROBE=none
+  hold_lease >/dev/null
+  local probe=$HOME/.local/state/agent-team/probe.json old before
+  old=$(date -u -d '10 minutes ago' +%FT%TZ)
+  jq -c --arg at "$old" '.checked_at = $at' "$probe" >"$BATS_TEST_TMPDIR/probe.json"
+  mv "$BATS_TEST_TMPDIR/probe.json" "$probe"
+  before=$(<"$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team post T7 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "home-pc cannot tell whether it still holds the lease (this machine's lease probe $probe was last written at $old, over 180 seconds ago, so teamd's lease watch is not running), and until it can it posts nothing to Discord; the coordinator on the holder answers there. Run \`team lease status\`, which reads origin's lease again and says what is wrong, then try again."
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
+  assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$before"
+  run_bin -0 team lease status
+  run_bin -0 team post T7 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$(channels)" 2222
 }
 
 @test "a refusal from Discord exits 1 with the door's reason and settles the claim failed; no output holds the token" {

@@ -40,16 +40,33 @@ pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
     .lease_refusal(does)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    Here,
+    Elsewhere,
+    Unread,
+}
+
 #[must_use]
-pub fn holds_here(platform: &dyn Platform) -> bool {
+pub fn holds_here(platform: &dyn Platform) -> Holds {
     let Ok(machine) = platform.machine() else {
-        return false;
+        return Holds::Elsewhere;
     };
-    let held = match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
-        Reading::Read(lease) => lease.held_by(&machine),
-        Reading::Absent | Reading::Unreadable => false,
+    let named = match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
+        Reading::Read(lease) => {
+            if !lease.held_by(&machine) {
+                return Holds::Elsewhere;
+            }
+            true
+        }
+        Reading::Absent => return Holds::Elsewhere,
+        Reading::Unreadable => false,
     };
-    held && lease_refusal(platform, "").is_none()
+    match lease_refusal(platform, "") {
+        None if named => Holds::Here,
+        Some(Reason::LeaseRefusalUnread { .. }) => Holds::Unread,
+        _ => Holds::Elsewhere,
+    }
 }
 
 pub(crate) fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {

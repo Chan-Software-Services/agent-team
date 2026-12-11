@@ -563,16 +563,24 @@ teamd_test_instance() {
   printf '%s\n' "$HOME/.local/state/agent-team/teamd-${key:0:12}.lock"
 }
 
+# seeded_probe: the path of the lease watch's probe when tests/helpers/team-for-tests wrote it, which
+# it does afresh at each call of teamd's gate; nothing when there is none or the test wrote it.
+seeded_probe() {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  if [[ -e $probe && $(<"$probe") =~ '"seeded":'\ ?true ]]; then printf '%s\n' "$probe"; fi
+}
+
 # state_but_teamd: the names in ~/.local/state/agent-team, one a line, but those of the teamd
 # serve the test's appends start: TEAM_HOME's instance lock and the teamd directory of its logs,
-# and those of its door (discord_stub): doors/ of its token and door-discord/ of its logs; nothing when the directory is gone. For a test that a script keeps no state of its own there:
-# assert_equal "$(state_but_teamd)" "".
+# those of its door (discord_stub): doors/ of its token and door-discord/ of its logs, and the
+# seeded_probe; nothing when the directory is gone. For a test that a script keeps no state of its
+# own there: assert_equal "$(state_but_teamd)" "".
 state_but_teamd() {
   local state=$HOME/.local/state/agent-team instance
   [[ -d $state ]] || return 0
   instance=$(teamd_test_instance) || instance=''
   find "$state" -mindepth 1 -maxdepth 1 ! -path "$instance" ! -path "$state/teamd" ! -path "$state/doors" \
-    ! -path "$state/door-discord" -printf '%f\n' | sort
+    ! -path "$state/door-discord" ! -path "$(seeded_probe)" -printf '%f\n' | sort
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code
@@ -1059,14 +1067,15 @@ EOF
 # daily logs under HOME and TEAM_HOME's instance lock (teamd_test_instance), since a test's service
 # logs and stops when it has been idle, however long the run takes, and the next one takes the lock
 # afresh; the test door's daily logs (tests/helpers/door-for-tests), which logs and exits when idle
-# too; and the log of a uname stub, which the library calls as it is sourced (bin/lib/platform.sh):
+# too; the seeded_probe; and the log of a uname stub, which the library calls as it is sourced
+# (bin/lib/platform.sh):
 # files_under <dir>...
 files_under() {
   local instance state=$HOME/.local/state/agent-team
   instance=$(teamd_test_instance) || instance=''
   find "$@" -type f ! -path "$state/teamd/teamd.log.*" \
     ! -path "$state/door-discord/door-discord.log.*" ! -path "$instance" \
-    ! -path "$STUB_CALLS/uname.log" -print0 | sort -z | xargs -0r sha256sum
+    ! -path "$STUB_CALLS/uname.log" ! -path "$(seeded_probe)" -print0 | sort -z | xargs -0r sha256sum
 }
 
 # files_under of the team home and HOME, for a run that may call stubs: home_files
@@ -1678,7 +1687,7 @@ ledger_anchor() {
 }
 
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
-# commit on the branch.
+# commit on the branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
   local origin blob tree commit
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
@@ -1687,6 +1696,16 @@ age_lease() {
   tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
   git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+}
+
+# Make this machine have seen the lease on the team home's origin unrenewed for <minutes>: it reads
+# the lease, then its probe counts those minutes, e.g. `on_machine laptop unrenewed 75`. The count
+# ends at the next commit of the lease, so call it after age_lease.
+unrenewed() {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  "$REPO_ROOT/bin/team" lease status >/dev/null
+  jq -c --argjson m "$1" '.unchanged_seconds = $m * 60' "$probe" >"$probe.next"
+  mv "$probe.next" "$probe"
 }
 
 # Build a second machine named <name> (make_team_home first): its own HOME, with this HOME's git
