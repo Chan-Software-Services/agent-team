@@ -13,7 +13,8 @@
 #                   reboot since does not start them itself, a line for each. One that fails
 #                   refuses with nothing of the team's changed, a service ensured before it left
 #                   so, with no line for it. Before the lease read, which with no teamd serving
-#                   exits 75, and before the doctor, which fails a stopped teamd.
+#                   exits 75, and before the doctor, which fails a stopped teamd: the
+#                   ensure returns once teamd serves.
 #   2. github       team lease status reads the lease from origin, and fences this machine when
 #                   it reads the lease lost, as its read in step 4 does too: a lease it cannot
 #                   confirm is exit 75 with nothing changed, in team lease's own words, as is

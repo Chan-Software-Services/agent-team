@@ -270,6 +270,11 @@ impl LocalLease {
             written_at: now.iso(),
         }
     }
+
+    #[must_use]
+    pub fn held_by(&self, machine: &str) -> bool {
+        self.state == State::Held && self.holder.as_deref() == Some(machine)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,6 +397,51 @@ impl<T> Reading<T> {
         match self {
             Reading::Read(value) => Some(value),
             Reading::Absent | Reading::Unreadable => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotHolding {
+    Elsewhere { holder: String },
+    Released,
+    Unreadable(PathBuf),
+    Unnamed,
+    NeverTaken,
+}
+
+#[must_use]
+pub fn append_refusal(
+    machine: Option<&str>,
+    record: &Reading<LocalLease>,
+    probe: &Reading<Probe>,
+    state_dir: &Path,
+) -> Option<NotHolding> {
+    match record {
+        Reading::Absent => match probe {
+            Reading::Absent => None,
+            Reading::Unreadable => Some(NotHolding::Unreadable(state_dir.join(PROBE))),
+            Reading::Read(probe) => probe
+                .tip
+                .as_deref()
+                .is_some_and(|tip| !tip.is_empty())
+                .then_some(NotHolding::NeverTaken),
+        },
+        Reading::Unreadable => Some(NotHolding::Unreadable(state_dir.join(RECORD))),
+        Reading::Read(record) => {
+            let Some(machine) = machine else {
+                return Some(NotHolding::Unnamed);
+            };
+            if record.held_by(machine) {
+                return None;
+            }
+            Some(match (record.state, &record.holder) {
+                (State::Released, _) => NotHolding::Released,
+                (State::Held, Some(holder)) => NotHolding::Elsewhere {
+                    holder: holder.clone(),
+                },
+                (State::Held, None) => NotHolding::Unreadable(state_dir.join(RECORD)),
+            })
         }
     }
 }

@@ -7,6 +7,7 @@
 #     waits (stalled, below); sends <signal> to the command alone for TERM and HUP, as a hook's
 #     timeout or a closed terminal does, and to its process group for INT, as Ctrl-C does; then
 #     releases the stub and waits for the command, setting status to its exit status, as run does.
+#     A command that never makes <started> fails the test with its exit status and its stderr.
 #     The command starts with <signal> at its default (env --default-signal), whatever this shell
 #     has ignored (INT in a script's background job, HUP under nohup), since Bash cannot take an
 #     ignored signal back and the command would run on past it; <command> is therefore a program
@@ -31,8 +32,9 @@ signalled() {
   until [[ -e $started ]]; do
     if ((++tries > 400)); then
       signalled_release
-      wait "$pid" || true
-      echo "signalled: $* never reached the stalled call ($started)" >&2
+      status=0 && wait "$pid" || status=$?
+      echo "signalled: $* never reached the stalled call ($started); it exited $status, its stderr:" >&2
+      cat "$BATS_TEST_TMPDIR/signalled.err" >&2
       return 1
     fi
     sleep 0.05

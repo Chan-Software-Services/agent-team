@@ -14,10 +14,10 @@ use team_model::error::{Class, Error, Reason};
 use team_model::lease::{
     ANSWERS, ARCHIVES, ASSISTANT_POSTS, ASSISTANT_PUSHES, Act, Anchor, Ask, COORDINATOR_PUSHES,
     Call, Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
-    LocalLease, LocalRecords, Offline, Outcome, POSTS, Probe, Reading, Role, Seen, State, Status,
-    TABLE, TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger, accept_ledger_ask,
-    anchor, decide, fence_verdict, observe, release, renew, steal, steal_accepting, table_row,
-    take,
+    LocalLease, LocalRecords, NotHolding, Offline, Outcome, POSTS, Probe, Reading, Role, Seen,
+    State, Status, TABLE, TTL_MINUTES, Time, Typed, Unread, Verdict, WAITS, accept_ledger,
+    accept_ledger_ask, anchor, append_refusal, decide, fence_verdict, observe, release, renew,
+    steal, steal_accepting, table_row, take,
 };
 
 const ME: &str = "box";
@@ -1911,4 +1911,125 @@ fn lease_refusal_passes_an_unreachable_origin_alone() {
         unchanged_seconds: 0,
     });
     assert_eq!(gate(&fixture), None);
+}
+
+#[test]
+fn a_record_holds_for_the_machine_it_names_while_it_says_held() {
+    assert!(record(ME, 4, State::Held).held_by(ME));
+    assert!(!record(OTHER, 4, State::Held).held_by(ME));
+    assert!(!record(ME, 4, State::Released).held_by(ME));
+    let nobody = LocalLease {
+        holder: None,
+        ..record(ME, 4, State::Held)
+    };
+    assert!(!nobody.held_by(ME));
+}
+
+fn appends(
+    machine: Option<&str>,
+    record: &Reading<LocalLease>,
+    probe: &Reading<Probe>,
+) -> Option<NotHolding> {
+    append_refusal(machine, record, probe, Path::new(STATE))
+}
+
+fn every_probe() -> [Reading<Probe>; 5] {
+    [
+        Reading::Absent,
+        Reading::Unreadable,
+        tipped(None, Some(Lease::released())),
+        tipped(Some(COMMIT), Some(held(ME, 4, 5))),
+        tipped(Some(COMMIT), Some(held(OTHER, 5, 5))),
+    ]
+}
+
+fn tipped(tip: Option<&str>, lease: Option<Lease>) -> Reading<Probe> {
+    Reading::Read(Probe {
+        checked_at: NOW.to_owned(),
+        reachable: true,
+        tip: tip.map(str::to_owned),
+        lease,
+        unchanged_seconds: 0,
+    })
+}
+
+#[test]
+fn a_lease_record_alone_says_who_may_append_whatever_the_probe_says() {
+    let unreadable = || NotHolding::Unreadable(PathBuf::from("/state/lease.json"));
+    let nobody = LocalLease {
+        holder: None,
+        ..record(ME, 4, State::Held)
+    };
+    let rows = [
+        (Reading::Read(record(ME, 4, State::Held)), None),
+        (
+            Reading::Read(record(OTHER, 4, State::Held)),
+            Some(NotHolding::Elsewhere {
+                holder: OTHER.to_owned(),
+            }),
+        ),
+        (
+            Reading::Read(record(ME, 4, State::Released)),
+            Some(NotHolding::Released),
+        ),
+        (
+            Reading::Read(record(OTHER, 4, State::Released)),
+            Some(NotHolding::Released),
+        ),
+        (Reading::Unreadable, Some(unreadable())),
+        (Reading::Read(nobody), Some(unreadable())),
+    ];
+    for probe in every_probe() {
+        for (record, refusal) in &rows {
+            assert_eq!(
+                appends(Some(ME), record, &probe),
+                *refusal,
+                "{record:?} {probe:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_machine_with_a_lease_record_and_no_name_appends_nothing() {
+    for probe in every_probe() {
+        for state in [State::Held, State::Released] {
+            assert_eq!(
+                appends(None, &Reading::Read(record(ME, 4, state)), &probe),
+                Some(NotHolding::Unnamed),
+                "{state:?} {probe:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_machine_with_no_lease_record_appends_until_its_probe_has_seen_a_lease() {
+    for machine in [Some(ME), None] {
+        for (probe, refusal) in [
+            (Reading::Absent, None),
+            (tipped(None, None), None),
+            (tipped(None, Some(Lease::released())), None),
+            (tipped(Some(""), None), None),
+            (
+                tipped(Some(COMMIT), Some(released_by(OTHER, 4))),
+                Some(NotHolding::NeverTaken),
+            ),
+            (
+                tipped(Some(COMMIT), Some(held(ME, 4, 5))),
+                Some(NotHolding::NeverTaken),
+            ),
+            (tipped(Some(COMMIT), None), Some(NotHolding::NeverTaken)),
+            (
+                Reading::Unreadable,
+                Some(NotHolding::Unreadable(PathBuf::from("/state/probe.json"))),
+            ),
+        ] {
+            assert_eq!(
+                appends(machine, &Reading::Absent, &probe),
+                refusal,
+                "{machine:?} {probe:?}"
+            );
+        }
+    }
 }

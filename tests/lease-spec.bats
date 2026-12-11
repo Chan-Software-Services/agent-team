@@ -225,6 +225,7 @@ SH
   echo x >"$copy/crates/team-model/src/lib.rs"
   echo x >"$copy/crates/team-core/specs/lease.qnt"
   echo x >"$copy/crates/team-core/src/release.rs"
+  echo x >"$copy/crates/team-core/src/writer.rs.orig"
   echo x >"$copy/tests/lease-spec.bats"
   mkdir -p "$copy/crates/team-core/tests"
   echo x >"$copy/crates/team-core/tests/lease_spec.rs.orig"
@@ -237,6 +238,7 @@ SH
   # alone and checks nothing.
   echo x >"$copy/crates/team-core/src/lease.rs"
   echo x >"$copy/crates/team-core/src/leases/mod.rs"
+  echo x >"$copy/crates/team-core/src/writer.rs"
   git -C "${copy:?}" switch -qc work
   git -C "${copy:?}" add crates/team-core/src/lease.rs
   git -C "${copy:?}" commit -qm 'change the lease'
@@ -249,6 +251,7 @@ SH
 crates/team-core/spec/notes.md
 crates/team-core/src/lease.rs
 crates/team-core/src/leases/mod.rs
+crates/team-core/src/writer.rs
 crates/team-core/tests/lease_spec.rs
 crates/team-model/src/lease.rs"
   # The script itself is a lease path: here a link to a shared changed copy, since a file of the

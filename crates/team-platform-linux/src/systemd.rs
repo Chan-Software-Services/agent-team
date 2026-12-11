@@ -203,17 +203,25 @@ pub fn parse_status(text: &str) -> ServiceStatus {
     if field("LoadState") != "loaded" {
         return ServiceStatus::NOT_INSTALLED;
     }
+    let main_pid = field("MainPID").parse().ok().filter(|pid| *pid != 0);
     let stopped = ServiceStatus {
         installed: true,
         watchdog: time_span(field("WatchdogUSec")).filter(|span| !span.is_zero()),
         ..ServiceStatus::NOT_INSTALLED
     };
-    if field("ActiveState") != "active" {
-        return stopped;
+    match field("ActiveState") {
+        "active" => {}
+        "activating" => {
+            return ServiceStatus {
+                main_pid,
+                ..stopped
+            };
+        }
+        _ => return stopped,
     }
     ServiceStatus {
         active: true,
-        main_pid: field("MainPID").parse().ok().filter(|pid| *pid != 0),
+        main_pid,
         since: field("ExecMainStartTimestamp")
             .strip_prefix('@')
             .and_then(|seconds| seconds.parse().ok())

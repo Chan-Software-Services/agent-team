@@ -76,13 +76,11 @@ fn an_answered_job_is_gone_and_a_second_answer_is_refused_naming_it() {
     let mut jobs = Jobs::new();
     jobs.connect(DoorKind::Discord);
     jobs.queue(job("j-1", JobKind::Edit, "the edit"));
-    let answered = jobs
-        .answer(Some(DoorKind::Discord), "j-1")
-        .expect("answered");
+    let answered = jobs.answer(DoorKind::Discord, "j-1").expect("answered");
     assert_eq!(answered.what, "the edit");
     assert_eq!(jobs.delivery("j-1"), None);
     let again = jobs
-        .answer(Some(DoorKind::Discord), "j-1")
+        .answer(DoorKind::Discord, "j-1")
         .expect_err("answered already");
     assert_eq!(again.class, Class::Refused);
     assert_eq!(again.reason, Reason::NoSuchDoorJob("j-1".to_owned()));
@@ -100,7 +98,7 @@ fn a_job_no_door_took_by_its_deadline_answers_unavailable_with_the_specs_words()
         "door-discord is not connected: the read of message 7 was not done; nothing is logged"
     );
     assert_eq!(jobs.expire("j-1"), None);
-    assert!(jobs.answer(Some(DoorKind::Discord), "j-1").is_err());
+    assert!(jobs.answer(DoorKind::Discord, "j-1").is_err());
 }
 
 #[test]
@@ -129,7 +127,7 @@ fn a_job_taken_and_not_answered_is_sent_again_on_reconnect_in_queue_order() {
         Some(Delivery::Sent { connection: first })
     );
     assert_eq!(jobs.queue(job("j-3", JobKind::Edit, "the edit")), None);
-    jobs.answer(Some(DoorKind::Discord), "j-2")
+    jobs.answer(DoorKind::Discord, "j-2")
         .expect("a late answer counts");
     let (second, sent) = jobs.connect(DoorKind::Discord);
     assert_ne!(first, second);
@@ -137,26 +135,6 @@ fn a_job_taken_and_not_answered_is_sent_again_on_reconnect_in_queue_order() {
     assert_eq!(
         jobs.delivery("j-3"),
         Some(Delivery::Sent { connection: second })
-    );
-}
-
-#[test]
-fn an_answer_naming_a_door_reaches_only_that_doors_job_and_one_naming_none_reaches_any() {
-    let mut jobs = Jobs::new();
-    jobs.queue(job("j-1", JobKind::Post, "the post"));
-    jobs.queue(job("j-2", JobKind::Post, "the second post"));
-    assert_eq!(
-        jobs.answer(Some(DoorKind::Discord), "j-1")
-            .expect("its own door")
-            .id,
-        "j-1"
-    );
-    assert_eq!(jobs.answer(None, "j-2").expect("any door").id, "j-2");
-    assert_eq!(
-        jobs.answer(None, "j-3")
-            .expect_err("no such job")
-            .to_string(),
-        "no door job j-3 waits for its result: it was answered already, its caller stopped waiting, or teamd restarted since"
     );
 }
 

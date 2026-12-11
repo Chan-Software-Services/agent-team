@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use team_model::error::Reason;
 use team_model::lease::{
-    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
+    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
 };
 use team_platform::{FileKind, Platform};
 
@@ -54,7 +54,7 @@ pub fn holds_here(platform: &dyn Platform) -> Holds {
     };
     let named = match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
         Reading::Read(lease) => {
-            if lease.state != State::Held || lease.holder.as_deref() != Some(machine.as_str()) {
+            if !lease.held_by(&machine) {
                 return Holds::Elsewhere;
             }
             true
@@ -69,7 +69,7 @@ pub fn holds_here(platform: &dyn Platform) -> Holds {
     }
 }
 
-fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {
+pub(crate) fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {
     match platform.read(path) {
         Ok(bytes) => Reading::of(bytes.as_deref()),
         Err(_) => Reading::Unreadable,

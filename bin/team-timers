@@ -17,7 +17,7 @@
 # Usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]
 #   enable   Runs `teamd service ensure --path`, which installs, rewrites (with this shell's PATH),
 #            starts or restarts teamd, then door-discord, as needed and says which, a line each,
-#            and writes heartbeat-enabled.
+#            and writes heartbeat-enabled once teamd serves.
 #            On Linux it then stops and removes the old timer's agent-team-heartbeat timer and service
 #            units when present (a run of that service in progress ends on its own; heartbeat.lock
 #            keeps a teamd run from overlapping it). It then says "the heartbeat is enabled: teamd
@@ -430,9 +430,13 @@
 #                     (~/.local/state/agent-team/janitor/<date>.md; a dry run's is none):
 #                     team-janitor, the daily Docker reap, report and alerts. A run of it that
 #                     failed still wrote the day's report, so it runs again the next day.
-#            The checkpoint, current, queue, uptime, tmp, disk, capacity, level, stacks and janitor
-#            steps log one line per line their command prints (a good capacity step prints only the
-#            sessions it placed, and a level step only a change); a step that is off logs nothing. A
+#              suite  On the holder, after the janitor step, the last, on macOS only: lib/nightly-suite
+#                     step, which starts the night's run of the bats suite and files how the newest
+#                     night went on the coordinator's list (its own header). One that fails is
+#                     logged as "suite: failed: <reason>" and fails no run.
+#            The checkpoint, current, queue, uptime, tmp, disk, capacity, level, stacks, janitor and
+#            suite steps log one line per line their command prints (a good capacity step prints only
+#            the sessions it placed, and a level step only a change); a step that is off logs nothing. A
 #            checkpoint, ledger, uptime, quota, tmp, disk, capacity, level, stacks, pack or janitor
 #            step that fails, or whose stack.json (capacity.json for the capacity and level steps)
 #            is malformed, is logged as "<step>: failed: <reason>", the steps after it still run (the
@@ -442,14 +446,14 @@
 #            the current step (whose pr conditions ask GitHub) after 120 s, the queue step (whose
 #            commit pushes) after 60 s, the uptime step after 180 s, the quota step's usage read
 #            after 60 s (logged as "quota: usage read timed out after 60 s", failing nothing) and
-#            its status after 60 s, the github step's read after 20 s, the tmp, threads and digest
-#            steps after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
+#            its status after 60 s, the github step's read after 20 s, the tmp, threads, digest and
+#            suite steps after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
 #            level step, the sweep and the pack after 300 s and the janitor after 1200 s, each
 #            logged as "<step>: failed: timed out after <n> s" (the quota step's as "quota: failed:
 #            team-quota status timed out after 60 s"; a janitor stopped so wrote no report, so the
 #            next run starts it again),
-#            and a whole run, on Linux and macOS alike, after 70 minutes, with everything it
-#            started, logged as "run: failed: timed out after 4200 s" (exit 1), so the next run
+#            and a whole run, on Linux and macOS alike, after 72 minutes, with everything it
+#            started, logged as "run: failed: timed out after 4320 s" (exit 1), so the next run
 #            takes the lock. The
 #            sweep, the janitor and the level step need docker on the PATH enable captured (the
 #            sweep and the capacity step claude too), and the reading counts the team's stacks as
@@ -524,7 +528,7 @@
 # session lists' too), the coordinator step's 60 s for its sweep, the uptime step's 180 s, the quota
 # step's 60 s for its status and 60 s for its usage read, the github step's 20 s, the tmp step's,
 # the threads step's and the digest step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its
-# commands, the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4200 s,
+# commands, the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4320 s,
 # enable's 60 s wait for the run's lock and the 10 s after a time limit at which a command still
 # running is killed, TEAM_TIMERS_FAILURES_DAYS the failures log's 30 days, and
 # TEAM_TIMERS_HEALTH_RUNS, TEAM_TIMERS_HEALTH_STALE_MINUTES, TEAM_TIMERS_HEALTH_STEP_RUNS and
@@ -570,15 +574,16 @@ INBOX_TIMEOUT=120
 # (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
 # FINISHED_CALL_TIMEOUT, and no stop started once FINISHED_TIMEOUT has passed, so at most 90 s and
 # one last stop's 30), the capacity step's sample and place 60 each, the level step 300, the sweep
-# 300, the pack 300 and the janitor 1200. That is 3890 s in all, 4100 s with the kills (10 s each
-# for the other steps' twenty commands and the finished step's last stop), about 68 minutes. The
+# 300, the pack 300, the janitor 1200 and, on macOS only, the suite step 120 (SUITE_TIMEOUT). That is
+# 4010 s in all, 4230 s with the kills (10 s each for the other steps' twenty-one commands and the
+# finished step's last stop), about 71 minutes; on Linux, 120 s and one kill less. The
 # lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
-# with it about 82 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
+# with it about 85 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
 # starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
 # read of origin. Another machine that has seen no renewal for that hour reads the lease as stale:
 # team lease take is refused there with exit 1, not 75, and team-resume there stops and names
 # --steal, with --wait too. The holder still holds it, and the renewal makes it fresh again.
-# RUN_TIMEOUT, 70 minutes, stops a run that outlasts all of that (a hang before the steps, or in a
+# RUN_TIMEOUT, 72 minutes, stops a run that outlasts all of that (a hang before the steps, or in a
 # command no step's limit reaches), so one hang never ends the renewals and checkpoints for good.
 CHECKPOINT_TIMEOUT=${TEAM_TIMERS_CHECKPOINT_SECONDS:-300}
 # Seconds past which the checkpoint begins no worktree, two fifths of its limit (120 of 300): one
@@ -601,9 +606,10 @@ CAPACITY_TIMEOUT=${TEAM_TIMERS_CAPACITY_SECONDS:-60}
 LEVEL_TIMEOUT=${TEAM_TIMERS_LEVEL_SECONDS:-300}
 SWEEP_TIMEOUT=${TEAM_TIMERS_SWEEP_SECONDS:-300}
 JANITOR_TIMEOUT=${TEAM_TIMERS_JANITOR_SECONDS:-1200}
+SUITE_TIMEOUT=120
 # Seconds: how long after its time limit's SIGTERM a command still running is killed.
 KILL_SECONDS=${TEAM_TIMERS_KILL_SECONDS:-10}
-RUN_TIMEOUT=${TEAM_TIMERS_RUN_SECONDS:-4200}
+RUN_TIMEOUT=${TEAM_TIMERS_RUN_SECONDS:-4320}
 # Seconds: the most enable waits for a run in progress before it leaves the old launchd heartbeat
 # job to unload itself, kept under the Bash tool's 120 s, since team-resume may run enable in a
 # session.
@@ -980,21 +986,21 @@ fence_step() {
 }
 
 # Ask origin for its lease branch once: 0 it answered; 1 a network failure, 2 GitHub refused the
-# login, 3 anything else, each with the reason in PROBE_REASON (credentials in a URL cut out).
+# login, 3 anything else, each with the reason in PROBE_REASON (credentials in a URL cut out): that
+# no answer came in time, else the records login's helper's own line when it has no login to give,
+# else git's last, or its exit code when it printed none.
 probe_once() {
   local rc=0
   GIT_TERMINAL_PROMPT=0 timeout "$PROBE_TIMEOUT" git -C "$TEAM_HOME" ls-remote origin refs/heads/lease \
     >/dev/null 2>"$err" </dev/null {run_fd}>&- || rc=$?
   ((rc)) || return 0
-  PROBE_REASON=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1 | sed -E 's/^(fatal|error|remote): //; s#//[^/@[:space:]]*@#//#g')
+  PROBE_REASON=$({ grep '^error: records login: ' "$err" || grep -v '^[[:space:]]*$' "$err"; } | tail -n 1 | sed -E 's/^(fatal|error|remote): //; s#//[^/@[:space:]]*@#//#g')
   if ((rc == 124)); then
     PROBE_REASON="no answer in ${PROBE_TIMEOUT}s"
     return 1
   fi
   [[ -n $PROBE_REASON ]] || PROBE_REASON="git ls-remote exited $rc"
-  if grep -qiE 'authentication failed|could not read (username|password)|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$err"; then
-    return 2
-  fi
+  if login_refused_by "$err"; then return 2; fi
   if grep -qiE 'could not resolve|name resolution|name or service not known|failed to connect|connect(ion)? (refused|timed out)|connection (reset|closed)|timed out|network is unreachable|no route to host|ssl|tls|gnutls|certificate|handshake|returned error: 5[0-9][0-9]|kex_exchange_identification|hung up unexpectedly|early eof|rpc failed' "$err"; then
     return 1
   fi
@@ -1792,6 +1798,14 @@ janitor_step() {
   run_step janitor "$JANITOR_TIMEOUT" team-janitor
 }
 
+# The suite step, last on the holder, on macOS only, CI running the bats suite on Linux alone:
+# lib/nightly-suite step, which starts the night's run and files a night that ended. Its failure
+# fails the step and never the run.
+suite_step() {
+  [[ $(team_os) == macos ]] || return 0
+  run_step --fails-no-run suite "$SUITE_TIMEOUT" lib/nightly-suite step
+}
+
 # Whether the step <step>'s key <key> is true in the machine's stack settings, read as team-stack
 # reads them (bin/lib/stack.jq); a malformed file fails the step, logged with the reason.
 step_on() {
@@ -2121,6 +2135,7 @@ run_heartbeat() {
     stacks_step
     pack_step
     janitor_step
+    suite_step
   fi
   ((!failed)) || exit 1
 }
