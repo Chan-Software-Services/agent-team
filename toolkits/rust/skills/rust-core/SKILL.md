@@ -34,7 +34,7 @@ A missing or wrong one is `team-doctor`'s line to report: quote its `tool` line 
 
 ## 4. What is decided
 
-Steps 2 and 3 settled the root `[workspace.dependencies]`: serialization is `serde` and `serde_json`; the command line parser is `clap`; async is `tokio` on one thread with `hyper` over a Unix socket and no HTTP framework; logging is `tracing` to a daily file; JSON Schema is `schemars`; `rustix` is taken by the three platform crates, `team-api`, `teamd` and `fetch-sites` alone; and no error helper crate.
+Steps 2 and 3 settled, in the root `[workspace.dependencies]`: serialization is `serde` and `serde_json`; the command line parser is `clap`; async is `tokio` on one thread with `hyper` over a Unix socket and no HTTP framework; logging is `tracing` to a daily file; JSON Schema is `schemars`; `rustix` is taken by the three platform crates, `team-api`, `teamd` and `fetch-sites` alone; and no error helper crate.
 A session that needs a crate or feature the workspace does not take stops and asks with a `QUESTION` to the coordinator, naming the options, and writes none in by habit.
 
 ## 5. Reading the real interface
