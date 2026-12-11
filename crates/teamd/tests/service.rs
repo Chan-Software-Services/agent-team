@@ -1107,6 +1107,16 @@ fn failure(machine: &Machine, limit: Duration) -> Error {
     service::wait_until_it_serves(&machine.platform, limit).expect_err("it does not serve")
 }
 
+fn ensure_teamd(machine: &Machine) -> Result<(), Error> {
+    service::ensure_all(
+        &machine.platform,
+        &machine.spec(),
+        &machine.door_spec(),
+        UnitPath::Kept,
+    )
+    .map(drop)
+}
+
 fn ended(machine: &Machine) -> String {
     format!(
         "teamd was started and ended before it served its socket; its log is in {}",
@@ -1151,6 +1161,61 @@ fn start_restart_and_ensure_return_only_once_the_started_teamd_answers() {
             assert_eq!(Some(client.hello().pid), machine.pid(), "{verb}");
         });
     }
+}
+
+#[test]
+fn a_start_the_service_manager_does_not_finish_in_time_is_waited_for_like_any_other() {
+    type Verb = fn(&Machine) -> Result<(), Error>;
+    let verbs: [(&str, Verb); 5] = [
+        ("start", |machine| {
+            machine.platform.service_install(&machine.spec())?;
+            service::start(&machine.platform).map(drop)
+        }),
+        ("restart", |machine| {
+            machine.platform.service_install(&machine.spec())?;
+            service::restart(&machine.platform).map(drop)
+        }),
+        ("ensure, not installed", |machine| ensure_teamd(machine)),
+        ("ensure, stopped", |machine| {
+            machine.platform.service_install(&machine.spec())?;
+            ensure_teamd(machine)
+        }),
+        ("ensure, another unit", |machine| {
+            machine.platform.service_install(&ServiceSpec {
+                args: vec!["other".to_owned()],
+                ..machine.spec()
+            })?;
+            ensure_teamd(machine)
+        }),
+    ];
+    for (verb, run) in verbs {
+        let machine = Machine::new();
+        machine.platform.time_out_starts();
+        machine
+            .while_serving(LATE, || run(&machine))
+            .unwrap_or_else(|error| panic!("{verb}: {error}"));
+    }
+}
+
+#[test]
+fn a_door_start_the_service_manager_does_not_finish_in_time_is_the_doors_error() {
+    let machine = Machine::new();
+    machine.platform.time_out_starts();
+    let (teamd, door) = machine
+        .while_serving(AT_ONCE, || {
+            service::ensure_all(
+                &machine.platform,
+                &machine.spec(),
+                &machine.door_spec(),
+                UnitPath::Kept,
+            )
+        })
+        .expect("teamd ensured");
+    assert_eq!(teamd, Ensured::Installed);
+    assert_eq!(
+        door.expect_err("the door's start").reason.id(),
+        "command_timed_out"
+    );
 }
 
 #[test]

@@ -138,8 +138,25 @@ pub fn wait_until_it_serves(platform: &dyn Platform, limit: Duration) -> Result<
     }
 }
 
+fn left_to_the_wait(name: &str, answer: Result<(), Error>) -> Result<(), Error> {
+    match answer {
+        Err(error) if name == NAME && matches!(error.reason, Reason::CommandTimedOut { .. }) => {
+            Ok(())
+        }
+        answer => answer,
+    }
+}
+
+fn start_unit(platform: &dyn Platform, name: &str) -> Result<(), Error> {
+    left_to_the_wait(name, platform.service_start(name))
+}
+
+fn restart_unit(platform: &dyn Platform, name: &str) -> Result<(), Error> {
+    left_to_the_wait(name, platform.service_restart(name))
+}
+
 pub fn start(platform: &dyn Platform) -> Result<String, Error> {
-    platform.service_start(NAME)?;
+    start_unit(platform, NAME)?;
     wait_until_it_serves(platform, SERVE_LIMIT)?;
     Ok(format!("{NAME} started"))
 }
@@ -160,7 +177,7 @@ pub fn stop(platform: &dyn Platform) -> Result<String, Error> {
 }
 
 pub fn restart(platform: &dyn Platform) -> Result<String, Error> {
-    platform.service_restart(NAME)?;
+    restart_unit(platform, NAME)?;
     wait_until_it_serves(platform, SERVE_LIMIT)?;
     Ok(format!("{NAME} restarted"))
 }
@@ -254,7 +271,7 @@ pub fn ensure(
     }
     if !status.installed {
         platform.service_install(spec)?;
-        platform.service_start(name)?;
+        start_unit(platform, name)?;
         return Ok(Ensured::Installed);
     }
     let spec = &match path {
@@ -264,20 +281,20 @@ pub fn ensure(
     if !platform.service_matches(spec)? {
         platform.service_install(spec)?;
         if status.active {
-            platform.service_restart(name)?;
+            restart_unit(platform, name)?;
         } else {
-            platform.service_start(name)?;
+            start_unit(platform, name)?;
         }
         return Ok(Ensured::Rewritten {
             restarted: status.active,
         });
     }
     if !status.active {
-        platform.service_start(name)?;
+        start_unit(platform, name)?;
         return Ok(Ensured::Started);
     }
     if runs_installed(&spec.program, &status) == Some(false) {
-        platform.service_restart(name)?;
+        restart_unit(platform, name)?;
         return Ok(Ensured::Restarted);
     }
     Ok(Ensured::Current)
@@ -295,7 +312,7 @@ pub fn ensure_all(
     }
     let mut teamd = ensure(platform, spec, path)?;
     if written && teamd == Ensured::Current {
-        platform.service_restart(NAME)?;
+        restart_unit(platform, NAME)?;
         teamd = Ensured::TokenRead;
     }
     wait_until_it_serves(platform, SERVE_LIMIT)?;
