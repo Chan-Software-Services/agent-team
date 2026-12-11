@@ -597,15 +597,19 @@ lease_decided_refused() {
   assert_equal "$(probes)" 0
 }
 
-@test "team post, team ask and team-inbox are blocked for workers and the coordinator alike when fenced or when origin names another holder" {
+@test "team post, team ask and team inbox --post are blocked for workers and the coordinator alike when fenced or when origin names another holder" {
+  # shellcheck disable=SC2016 # the command as an agent types it
   local command posts=("team post T7 --file q.md" "/home/x/agent-team/bin/team post --coordinator --file q.md"
     "cd wt && team post T7 --file q.md" $'team-log T7 note\nteam post T7 --file q.md'
     "team post --interview T7 --file q.md --attach a.png --attach b.png"
     "/home/x/agent-team/bin/team post --interview T7 --retract 1564000000000000001"
     "team ask T7 sign-in --file q.md" "TZ=UTC ~/agent-team/bin/team ask T7 sign-in --file q.md --from planner"
-    "team-inbox" "/home/x/agent-team/bin/team-inbox")
+    "team inbox --post" "/home/x/agent-team/bin/team inbox --post --assistant --head h.md --tail t.md"
+    "team inbox --adopt" 'X=--post; team inbox $X' 'team inbox "$(cat f)"' 'team inbox --item 3 "$X"'
+    'cat f | xargs team inbox')
   local others=("echo team post" "grep -rn 'team post' bin" "team poster T7" "team-log T7 note"
-    "team asked T7" "team-inboxes" "cat bin/team-inbox" "team status --json > tasks/T7/ask.md")
+    "team asked T7" "team inbox" "team inbox --json" "team inbox --lines"
+    "team inbox --item 3" "team inbox --help" "team-inboxes" "cat bin/team-inbox" "team status --json > tasks/T7/ask.md")
   for command in "${posts[@]}" "${others[@]}"; do
     bash_call -0 "$command"
     coordinator_call -0 "$command"

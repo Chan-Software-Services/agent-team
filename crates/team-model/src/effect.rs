@@ -173,9 +173,17 @@ impl EffectInput {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Order {
+    claimed: usize,
+    settled: Option<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Effects {
     keys: Vec<(EffectKey, EffectState)>,
+    orders: Vec<Order>,
+    steps: usize,
 }
 
 impl Effects {
@@ -208,9 +216,31 @@ impl Effects {
         let to = transition(from, input)
             .unwrap_or(Err(EffectRefusal::NoClaimStanding))
             .map_err(|refusal| refusal.error(key))?;
-        match self.keys.iter_mut().find(|(known, _)| known == key) {
-            Some(entry) => entry.1 = to,
-            None => self.keys.push((key.clone(), to)),
+        let at = self.steps;
+        self.steps += 1;
+        let known = self.keys.iter_mut().zip(&mut self.orders);
+        match known.into_iter().find(|((known, _), _)| known == key) {
+            Some((entry, order)) => {
+                entry.1 = to;
+                match input {
+                    EffectInput::Claim => {
+                        *order = Order {
+                            claimed: at,
+                            settled: None,
+                        }
+                    }
+                    EffectInput::SettleDone | EffectInput::SettleFailed => {
+                        order.settled = Some(at);
+                    }
+                }
+            }
+            None => {
+                self.keys.push((key.clone(), to));
+                self.orders.push(Order {
+                    claimed: at,
+                    settled: None,
+                });
+            }
         }
         Ok(to)
     }
@@ -222,6 +252,20 @@ impl Effects {
     #[must_use]
     pub fn keys(&self) -> &[(EffectKey, EffectState)] {
         &self.keys
+    }
+
+    #[must_use]
+    pub fn done_since_settled(&self, key: &EffectKey, again: impl Fn(&EffectKey) -> bool) -> bool {
+        let known = || self.keys.iter().zip(&self.orders);
+        let Some(settled) = known()
+            .find(|((known, _), _)| known == key)
+            .and_then(|(_, order)| order.settled)
+        else {
+            return false;
+        };
+        known().any(|((later, state), order)| {
+            *state == EffectState::Done && order.claimed > settled && again(later)
+        })
     }
 
     #[must_use]

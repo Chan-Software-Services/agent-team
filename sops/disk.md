@@ -79,7 +79,7 @@ Why a size cap on every run, over a weekly trim or a doctor warning alone: a wee
 
 ## The heartbeat's step
 
-- The heartbeat runs `team-janitor disk` on the lease holder at every run, as its `disk` step, right after the `tmp` step and before the inbox step, with no setting and no lease needed by the command itself, which by hand runs on any machine.
+- The heartbeat runs `team-janitor disk` on the lease holder at every run, as its `disk` step, right after the `tmp` step and before the threads step, with no setting and no lease needed by the command itself, which by hand runs on any machine.
 - The step never runs on a machine that is off the lease, fenced or offline, as no step on the holder does.
 - The step logs each line the command prints (`disk: cleared the job tmp of T422's builder 0f178ea8 (9.5 GiB; done and idle 26 h)`), and nothing on a quiet run.
 - A run that fails, or runs past its 180 s and is killed 10 s later, logs `disk: failed: <reason>`, the command's first line on stderr or `timed out after 180 s`; the later steps still run, the heartbeat run exits 1, and 12 failing runs in a row are the `step-disk` alert.

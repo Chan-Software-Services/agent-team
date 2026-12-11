@@ -254,7 +254,7 @@ walk_events() {
   jq -r --arg task "$1" 'select(.task == $task and .event == "walk") | .state' "$TEAM_HOME/ledger.jsonl"
 }
 
-@test "--walk start and stop log the walk's state once each, status reads it, a repeat changes nothing, and waiting.md lists the walk while it is on" {
+@test "--walk start and stop log the walk's state once each, status reads it, a repeat changes nothing, and the inbox lists the walk while it is on" {
   local ts='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
   run_bin -0 --separate-stderr team-ui T7 --walk status
   assert_equal "$output" "walk off for T7"
@@ -263,7 +263,8 @@ walk_events() {
   assert_equal "$output" "walk on for T7"
   assert_equal "$stderr" ""
   assert_equal "$(walk_events T7)" "on"
-  # waiting.md lists the walk by the end of the command.
+  # The inbox lists the walk, in the waiting.md teamd writes.
+  run_bin -0 team inbox
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 the More... button height: walk under way - unblocks 1 (1 task)"
   local since
   since=$(jq -r 'select(.event == "walk") | .ts' "$TEAM_HOME/ledger.jsonl")
@@ -278,6 +279,7 @@ walk_events() {
   assert_equal "$stderr" ""
   assert_equal "$(walk_events T7)" "on
 off"
+  run_bin -0 team inbox
   assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
 Nothing waits on you."
   run_bin -0 team-ui T7 --walk stop
@@ -484,6 +486,7 @@ walk_note_count() {
   assert_equal "$output" "walk on for T7 in its interview thread"
   assert_equal "$(jq -c 'select(.event == "walk") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" '{"task":"T7","event":"walk","state":"on","conversation_kind":"interview"}'
   # The interview's item is the walk's while it runs in that thread.
+  run_bin -0 team inbox
   assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** T7 the More... button height: walk under way <#1563000000000000009> - unblocks 1 (1 task)"
   run_bin -0 team-log --check
   local since

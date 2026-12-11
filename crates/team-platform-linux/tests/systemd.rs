@@ -432,15 +432,28 @@ fn sleeper_running(copy: &std::path::Path) -> Sleeper {
             Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
                 thread::sleep(Duration::from_millis(10));
             }
-            spawned => return Sleeper(spawned.expect("a running copy")),
+            spawned => return executed(Sleeper(spawned.expect("a running copy"))),
         }
     }
-    Sleeper(
+    executed(Sleeper(
         Command::new(copy)
             .arg("300")
             .spawn()
             .expect("a running copy"),
-    )
+    ))
+}
+
+fn executed(sleeper: Sleeper) -> Sleeper {
+    let comm = format!("/proc/{}/comm", sleeper.0.id());
+    let started = std::time::Instant::now();
+    while fs::read_to_string(&comm).unwrap_or_default() != "sleep\n" {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the copy of sleep never ran"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    sleeper
 }
 
 #[test]

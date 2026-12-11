@@ -35,7 +35,7 @@ door_log() {
   assert_equal "$status" 0
   local old
   old=$(<"$BATS_TEST_TMPDIR/door-discord.pid")
-  echo $((EPOCHSECONDS - 5)) >"$BATS_TEST_TMPDIR/door-discord.started"
+  echo $((EPOCHSECONDS - 30)) >"$BATS_TEST_TMPDIR/door-discord.started"
   run --separate-stderr "$REPO_ROOT/tests/helpers/door-for-tests"
   assert_equal "$status" 0
   run ! kill -0 "$old"

@@ -16,13 +16,15 @@ use tokio::task::JoinHandle;
 
 use crate::verbs::{Method, Target};
 use crate::wire::{
-    AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer, AskRequest,
-    ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello,
+    AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
+    AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello, InboxAnswer,
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
+    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
+    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
     ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery, canonical_home, socket_path,
+    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -31,6 +33,11 @@ const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
+const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
+const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + 30 + 30));
+const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
@@ -198,8 +205,68 @@ impl Client {
         self.call(&Target::Post, Some(body(request, &self.socket)?), POST_WAIT)
     }
 
+    pub fn list_inbox(&self) -> Result<InboxAnswer, Error> {
+        self.call(&Target::ListInbox, None, INBOX_WAIT)
+    }
+
+    pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, Error> {
+        self.call(
+            &Target::PostInbox,
+            Some(body(request, &self.socket)?),
+            POST_INBOX_WAIT,
+        )
+    }
+
+    pub fn notice_judge(&self, request: &NoticeJudgeRequest) -> Result<NoticeJudgeAnswer, Error> {
+        self.call(
+            &Target::NoticeJudge,
+            Some(body(request, &self.socket)?),
+            NOTICE_JUDGE_WAIT,
+        )
+    }
+
+    pub fn notice_list(&self) -> Result<NoticeListAnswer, Error> {
+        self.call(&Target::NoticeList, None, INBOX_WAIT)
+    }
+
+    pub fn uptime_status(&self) -> Result<UptimeStatusAnswer, Error> {
+        self.call(&Target::UptimeStatus, None, INBOX_WAIT)
+    }
+
+    pub fn uptime_run(&self) -> Result<UptimeRunAnswer, Error> {
+        self.call(&Target::UptimeRun, Some(Vec::new()), UPTIME_RUN_WAIT)
+    }
+
+    pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, Error> {
+        self.call(&Target::AdoptInbox, Some(Vec::new()), INBOX_WAIT)
+    }
+
     pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {
         self.call(&Target::Ask, Some(body(request, &self.socket)?), ASK_WAIT)
+    }
+
+    pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, Error> {
+        self.call(
+            &Target::OweAdd,
+            Some(body(request, &self.socket)?),
+            OWE_WAIT,
+        )
+    }
+
+    pub fn owe_done(&self, request: &OweDoneRequest) -> Result<OweDoneAnswer, Error> {
+        self.call(
+            &Target::OweDone,
+            Some(body(request, &self.socket)?),
+            OWE_WAIT,
+        )
+    }
+
+    pub fn owe_renew(&self, request: &OweRenewRequest) -> Result<OweRenewAnswer, Error> {
+        self.call(
+            &Target::OweRenew,
+            Some(body(request, &self.socket)?),
+            OWE_WAIT,
+        )
     }
 
     pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, Error> {

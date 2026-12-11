@@ -16,10 +16,10 @@
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, verdict_facts, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, refresh_inbox, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, LEDGER_INBOX_DUE for refresh_inbox, and TEAMD_OUT for teamd_run.
+# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
 # and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
 # and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path, teamd_build, teamd_stale,
@@ -242,10 +242,9 @@ ledger_refused_data() {
   printf '%s' "$out"
 }
 
-# The tasks and kinds this script appended to the ledger, in order, whether one of them makes a
-# push due (ledger_append), for ledger_push, and whether one is of a kind the contract marks inbox,
-# for team-log's refresh_inbox.
-LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
+# The tasks and kinds this script appended to the ledger, in order, and whether one of them makes a
+# push due (ledger_append), for ledger_push.
+LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE=''
 
 # Append one JSON object as one line to the ledger through teamd ledger append (crates/teamd,
 # bin/lib/teamd.sh), which takes an exclusive lock beside the ledger, ledger.jsonl.lock, the one
@@ -279,13 +278,12 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE='' LEDGER_INBOX_DUE=''
 # ends one "could not reach the teamd at <socket>: no answer within <n> seconds", nothing appended.
 # Every refusal of teamd's, and a build of it that fails, dies with its last line on stderr, exit 1,
 # whatever teamd's exit (teamd_run). An event of a kind the contract marks push (Daniel's word, or
-# an outside fact) makes a push due, which the script's ledger_push makes, and one of a kind it
-# marks inbox sets LEDGER_INBOX_DUE. The writer is the calling script's name, but in
-# bin/hooks/ledger-relay itself, which appends each relayed event as the script that spooled it,
-# LEDGER_WRITER, so no other caller names another writer. In a write-confined session
-# (AGENT_TEAM_CONFINE_WRITES=1, which confine.py sets) it appends nothing: ledger_relay_spool
-# (bin/lib/ledger-relay.sh) checks the event as above, before the lock, and spools it for that hook,
-# or refuses it: ledger_append <event> [<seconds>]
+# an outside fact) makes a push due, which the script's ledger_push makes. The writer is the calling
+# script's name, but in bin/hooks/ledger-relay itself, which appends each relayed event as the
+# script that spooled it, LEDGER_WRITER, so no other caller names another writer. In a
+# write-confined session (AGENT_TEAM_CONFINE_WRITES=1, which confine.py sets) it appends nothing:
+# ledger_relay_spool (bin/lib/ledger-relay.sh) checks the event as above, before the lock, and
+# spools it for that hook, or refuses it: ledger_append <event> [<seconds>]
 ledger_append() {
   if [[ ${AGENT_TEAM_CONFINE_WRITES:-} == 1 ]]; then
     # shellcheck source=bin/lib/ledger-relay.sh
@@ -295,7 +293,7 @@ ledger_append() {
   fi
   # Every local is prefixed, since a caller's exit action that runs from a die in here sees these
   # in place of its own variables of the same names (a task, an event).
-  local append_object append_refused append_push append_inbox append_task append_kind
+  local append_object append_refused append_push append_task append_kind
   local append_writer=${0##*/} append_build_wait=() append_lock_wait=()
   if [[ $append_writer == ledger-relay && $0 -ef $TEAM_LIB/../hooks/ledger-relay ]]; then
     append_writer=${LEDGER_WRITER:-}
@@ -314,12 +312,10 @@ ledger_append() {
       die "refusing a ledger event: $append_refused, which the records never take and the append-only ledger could never drop; give it without the address"
   fi
   teamd_run "${append_build_wait[@]}" ledger append --writer "$append_writer" "${append_lock_wait[@]}" <<<"$1"
-  read -r append_push append_inbox append_task append_kind <<<"$TEAMD_OUT"
+  read -r append_push append_task append_kind <<<"$TEAMD_OUT"
   [[ " ${LEDGER_TASKS[*]} " == *" $append_task "* ]] || LEDGER_TASKS+=("$append_task")
   [[ " ${LEDGER_KINDS[*]} " == *" $append_kind "* ]] || LEDGER_KINDS+=("$append_kind")
   [[ $append_push != true ]] || LEDGER_PUSH_DUE=1
-  # shellcheck disable=SC2034 # read by team-log
-  [[ $append_inbox != true ]] || LEDGER_INBOX_DUE=1
 }
 
 # Run teamd (teamd_path, built first when it is missing or stale) with <args>, TEAM_HOME in its
@@ -965,11 +961,10 @@ lease_refusal() {
 # assistant's; Daniel's own shell and the heartbeat set none) may not, except a planner or a topic
 # session on its own task (its settings' AGENT_TEAM_TASK) when the caller passes --interview, for
 # the interview thread's post, wait and history, and the assistant
-# when the caller passes --read, for a read-only form of a coordinator's script (team-inbox --item,
-# team-queue list, waits and index --check, team-log --check and --check-lifecycle), which reads what the
+# when the caller passes --read, for a read-only form of a coordinator's script (team-queue list, waits and index --check, team-log --check and --check-lifecycle), which reads what the
 # coordinator reads and writes nothing; a call passes one or the other. Worker settings
 # deny most of the same commands by their bare name, and command-guard refuses team ask,
-# team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved by any path where a command
+# team answer, team inbox --post and --adopt, team-thread T<n>, team-thread archive and team-run-approved by any path where a command
 # starts; this holds where both miss a spelling:
 # worker_refusal <task or ""> <does> [--interview | --read]
 worker_refusal() {
@@ -2307,15 +2302,6 @@ answer_message() {
     | ((.message | if type == "object" then .id else . end | strings | select(test("^[1-9][0-9]{0,18}$"))) // .ts // empty)' <<<"$events") ||
     return 1
   daniel_message "$message" script-yes "$task" ${since:+--since "$since"}
-}
-
-# Bring the team home's waiting.md up to date with this checkout's team-inbox, at the end of a
-# script that changed what waits on Daniel; a failure is one line on stderr, "<script>: waiting.md
-# is not updated: <why>", and never the caller's: refresh_inbox
-refresh_inbox() {
-  local error
-  error=$(TEAM_HOME=$TEAM_HOME "$TEAM_LIB/../team-inbox" 2>&1 >/dev/null) && return 0
-  echo "${0##*/}: waiting.md is not updated: $(grep -m 1 . <<<"$error" | sed 's/^team-inbox: //' || echo "team-inbox failed")" >&2
 }
 
 # The project registry, through this checkout's team-project: team_project [<arguments>...]

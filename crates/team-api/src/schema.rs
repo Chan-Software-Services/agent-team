@@ -6,13 +6,16 @@ use team_model::report::{Report, Verdict};
 
 use crate::verbs::route;
 use crate::wire::{
-    API_VERSION, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
-    AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, EventsQuery, Hello,
-    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, PostAnswer, PostRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery,
+    API_VERSION, AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest,
+    AskAnswer, AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
+    ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
+    ErrorEnvelope, EventsQuery, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
+    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
+    LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
+    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer, ReadWordRequest,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
+    UptimeRunAnswer, UptimeStatusAnswer,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -157,6 +160,46 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::LogWord => (
             Some(generator.subschema_for::<LogWordRequest>().to_value()),
             Some(generator.subschema_for::<LogWordAnswer>().to_value()),
+        ),
+        Verb::ListInbox => (
+            None,
+            Some(generator.subschema_for::<InboxAnswer>().to_value()),
+        ),
+        Verb::AdoptInbox => (
+            None,
+            Some(generator.subschema_for::<AdoptInboxAnswer>().to_value()),
+        ),
+        Verb::PostInbox => (
+            Some(generator.subschema_for::<PostInboxRequest>().to_value()),
+            Some(generator.subschema_for::<PostInboxAnswer>().to_value()),
+        ),
+        Verb::NoticeJudge => (
+            Some(generator.subschema_for::<NoticeJudgeRequest>().to_value()),
+            Some(generator.subschema_for::<NoticeJudgeAnswer>().to_value()),
+        ),
+        Verb::NoticeList => (
+            None,
+            Some(generator.subschema_for::<NoticeListAnswer>().to_value()),
+        ),
+        Verb::UptimeStatus => (
+            None,
+            Some(generator.subschema_for::<UptimeStatusAnswer>().to_value()),
+        ),
+        Verb::UptimeRun => (
+            None,
+            Some(generator.subschema_for::<UptimeRunAnswer>().to_value()),
+        ),
+        Verb::OweAdd => (
+            Some(generator.subschema_for::<OweAddRequest>().to_value()),
+            Some(generator.subschema_for::<OweAddAnswer>().to_value()),
+        ),
+        Verb::OweDone => (
+            Some(generator.subschema_for::<OweDoneRequest>().to_value()),
+            Some(generator.subschema_for::<OweDoneAnswer>().to_value()),
+        ),
+        Verb::OweRenew => (
+            Some(generator.subschema_for::<OweRenewRequest>().to_value()),
+            Some(generator.subschema_for::<OweRenewAnswer>().to_value()),
         ),
     }
 }

@@ -142,6 +142,10 @@ fn the_triggers_see_through_quotes_backslashes_continuations_escapes_and_braces(
         "team a's'k T7 sign-in --file q.md",
         "team answer T7 sign-in 1564000000000000001",
         "team answer --item 3 1564000000000000001",
+        "team inbox --post",
+        "team inbox --ad'o'pt",
+        "team inbox \"$(cat f)\"",
+        "team inbox --json",
         "g''h pr list",
         "pu\\sh",
         "p\"u\"sh",
@@ -159,6 +163,7 @@ fn the_triggers_see_through_quotes_backslashes_continuations_escapes_and_braces(
         "echo {a}",
         "echo a,b}",
         "team status",
+        "cat crates/teamd/src/inbox.rs",
         "cat tasks/T7/brief.md",
         "grep -n asks.rs answered.md",
     ] {

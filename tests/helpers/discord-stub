@@ -25,6 +25,8 @@
 # A <dir>/answer-<METHOD>-<path, its slashes as _>.json, {status, body, retry_after?}, answers that
 # route in place of the rules, removed once answered unless it holds "keep": true; with "after": <n>
 # the route's next <n> calls take the rules first, each counting it down.
+# While a <dir>/hold-<METHOD>-<path, its slashes as _> exists, a call of that route is done and kept in
+# calls.jsonl, and its answer waits.
 # Each call is one JSON line of <dir>/calls.jsonl, {method, path, authorized, body?, files?}:
 # authorized is whether its Authorization was "Bot " and DISCORD_STUB_TOKEN; body is a JSON body, or
 # multipart's payload_json, and files multipart's file names. The ids it gives count up from
@@ -106,6 +108,9 @@ def main():
                 with open(os.path.join(directory, "calls.jsonl"), "a", encoding="utf-8") as calls:
                     calls.write(json.dumps(call, separators=(",", ":")) + "\n")
                 status, answer, headers = route(directory, state, method, path, body, files)
+            held = os.path.join(directory, f"hold-{method}-{path.replace('/', '_')}")
+            while os.path.exists(held):
+                time.sleep(0.02)
             payload = b"" if answer is None else json.dumps(answer).encode()
             self.send_response(status)
             for name, value in headers:

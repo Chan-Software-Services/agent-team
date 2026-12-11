@@ -14,10 +14,6 @@ setup() {
   printf '%s\n' '[proj]' 'repo = "owner/proj"' 'path = "projects/proj"' 'base = "main"' 'delivery = "direct-pr"' \
     'merge_method = "merge"' 'required_checks = []' 'task_dir = ".scratch/task"' 'docs = []' 'toolkits = []' \
     '[proj.pool]' 'provider = "git"' 'slots = ["slots/proj/1"]' >"$TEAM_HOME/projects.toml"
-  # #coordinator's guild, as team-inbox keeps it after its first read, so team-log's refresh of the
-  # waiting list calls Discord for nothing.
-  mkdir -p "$HOME/.local/state/agent-team"
-  echo '{"channel":"1562486564871995482","guild":"1560000000000000000"}' >"$HOME/.local/state/agent-team/inbox.json"
 }
 
 # ledger_line [jq options...] <filter>: append the line jq builds, standing in for its writer.
@@ -3382,6 +3378,18 @@ handoff_sent() {
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$output" "current: 1 item names a closed task: $id (T9, closed 2026-11-04), $id (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
+}
+
+@test "current-stale: an open owe of the coordinator's whose task closed is named as its items are" {
+  opened T8
+  ledger_line '{ts: "2026-11-03T04:00:00Z", task: "T8", event: "closed", archive: [], returned: [], kept: []}'
+  local owe='owe T8 the report on it | ledger 2026-11-01T07:08:11Z | review 2026-11-18 | added 2026-11-15T09:00:00Z'
+  mkdir -p "$TEAM_HOME/tasks"
+  printf '# Current items\n' >"$TEAM_HOME/tasks/current.md"
+  run_bin -0 team owe import --list coordinator "- $owe"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" "current: 1 item names a closed task: $(printf '%s' "$owe" | sha256sum | cut -c1-6) (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
 }
 
 @test "current-due and assistant-handoff: each due item of the coordinator's list and each hand-off to it waiting past 30 minutes, after current-stale" {

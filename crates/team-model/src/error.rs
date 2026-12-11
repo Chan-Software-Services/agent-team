@@ -348,6 +348,13 @@ pub enum Reason {
     ItemAnsweredAlready(String),
     ItemExpiredAlready(String),
     ItemClosedAlready(String),
+    NoticeSourceUnknown(String),
+    NoticeRefused(String),
+    UptimeUnread(String),
+    NotLeaseHolder {
+        machine: String,
+        does: String,
+    },
     WordNeverLogged(String),
     WordLoggedAlready(String),
     WordDeferredAlready(String),
@@ -403,6 +410,8 @@ pub enum Reason {
     AskNotLogged(String),
     AnswerRefused(String),
     WordRefused(String),
+    InboxRefused(String),
+    OweRefused(String),
     DoorFailed {
         door: DoorKind,
         what: String,
@@ -576,6 +585,10 @@ impl Reason {
             Reason::ItemAnsweredAlready(..) => "item_answered_already",
             Reason::ItemExpiredAlready(..) => "item_expired_already",
             Reason::ItemClosedAlready(..) => "item_closed_already",
+            Reason::NoticeSourceUnknown(..) => "notice_source_unknown",
+            Reason::NoticeRefused(..) => "notice_refused",
+            Reason::UptimeUnread(..) => "uptime_unread",
+            Reason::NotLeaseHolder { .. } => "not_lease_holder",
             Reason::WordNeverLogged(..) => "word_never_logged",
             Reason::WordLoggedAlready(..) => "word_logged_already",
             Reason::WordDeferredAlready(..) => "word_deferred_already",
@@ -602,6 +615,8 @@ impl Reason {
             Reason::AskNotLogged(_) => "ask_not_logged",
             Reason::AnswerRefused(_) => "answer_refused",
             Reason::WordRefused(_) => "word_refused",
+            Reason::InboxRefused(_) => "inbox_refused",
+            Reason::OweRefused(_) => "owe_refused",
             Reason::DoorFailed { .. } => "door_failed",
             Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
@@ -1209,7 +1224,7 @@ impl fmt::Display for Reason {
             },
             Reason::InvalidItemId(id) => write!(
                 formatter,
-                "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, notice/<source> or notice/<source>/<key>"
+                "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>"
             ),
             Reason::InvalidWordId(id) => write!(
                 formatter,
@@ -1224,6 +1239,18 @@ impl fmt::Display for Reason {
             Reason::ItemAnsweredAlready(id) => write!(formatter, "item {id} is answered already"),
             Reason::ItemExpiredAlready(id) => write!(formatter, "item {id} has expired"),
             Reason::ItemClosedAlready(id) => write!(formatter, "item {id} is closed"),
+            Reason::NoticeRefused(why) => write!(formatter, "team notice judge refused: {why}"),
+            Reason::NotLeaseHolder { machine, does } => write!(
+                formatter,
+                "{machine} does not hold the lease: a machine that does not hold it {does}"
+            ),
+            Reason::UptimeUnread(why) => {
+                write!(formatter, "the production checks cannot be read: {why}")
+            }
+            Reason::NoticeSourceUnknown(source) => write!(
+                formatter,
+                "'{source}' is no notice source: a source is one of health, offline, login-refused, quota, github or tmp, which team notice judge takes, or teamd's own uptime, door and word"
+            ),
             Reason::WordNeverLogged(id) => write!(formatter, "word {id} was never logged"),
             Reason::WordLoggedAlready(id) => write!(formatter, "word {id} was logged already"),
             Reason::WordDeferredAlready(id) => write!(formatter, "word {id} is deferred already"),
@@ -1296,7 +1323,9 @@ impl fmt::Display for Reason {
             | Reason::AskRefused(why)
             | Reason::AskNotLogged(why)
             | Reason::AnswerRefused(why)
-            | Reason::WordRefused(why) => formatter.write_str(why),
+            | Reason::WordRefused(why)
+            | Reason::InboxRefused(why)
+            | Reason::OweRefused(why) => formatter.write_str(why),
             Reason::DoorFailed { door, what, reason } => {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
@@ -2238,7 +2267,7 @@ mod tests {
             ),
             (
                 Reason::InvalidItemId("request/T1".to_owned()),
-                "'request/T1' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, notice/<source> or notice/<source>/<key>",
+                "'request/T1' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>",
             ),
             (
                 Reason::InvalidWordId("held/T1/2".to_owned()),
@@ -2267,6 +2296,25 @@ mod tests {
             (
                 Reason::ItemClosedAlready("notice/ci".to_owned()),
                 "item notice/ci is closed",
+            ),
+            (
+                Reason::NoticeRefused("no text".to_owned()),
+                "team notice judge refused: no text",
+            ),
+            (
+                Reason::NotLeaseHolder {
+                    machine: "laptop".to_owned(),
+                    does: "checks no production; the holder's teamd checks it.".to_owned(),
+                },
+                "laptop does not hold the lease: a machine that does not hold it checks no production; the holder's teamd checks it.",
+            ),
+            (
+                Reason::UptimeUnread("bin/team-project exited 1".to_owned()),
+                "the production checks cannot be read: bin/team-project exited 1",
+            ),
+            (
+                Reason::NoticeSourceUnknown("disk".to_owned()),
+                "'disk' is no notice source: a source is one of health, offline, login-refused, quota, github or tmp, which team notice judge takes, or teamd's own uptime, door and word",
             ),
             (
                 Reason::WordNeverLogged("resumed/T1/2".to_owned()),
@@ -2366,6 +2414,12 @@ mod tests {
             (
                 Reason::PostRefused("nothing to post: /t/post is blank".to_owned()),
                 "nothing to post: /t/post is blank",
+            ),
+            (
+                Reason::InboxRefused(
+                    "waiting.json cannot be read: its schema is not team-waiting/1".to_owned(),
+                ),
+                "waiting.json cannot be read: its schema is not team-waiting/1",
             ),
             (
                 Reason::LinkRefused("example.org has nothing public at this link (404)".to_owned()),

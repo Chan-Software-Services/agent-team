@@ -20,8 +20,8 @@ team_next_sandbox() {
   sandbox
   login_off_checkout
   hold_lease home-pc >/dev/null
-  # #coordinator's guild, as team-inbox keeps it after its first read, so team-log's refresh of the
-  # waiting list calls Discord for nothing.
+  # #coordinator's guild in inbox.json, which a default merge's link to Daniel's message reads, so it
+  # calls Discord for nothing.
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"channel":"1562486564871995482","guild":"1560000000000000000"}' >"$HOME/.local/state/agent-team/inbox.json"
   primary=$(make_repo proj)

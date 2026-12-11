@@ -213,6 +213,15 @@ fake_slow_service() {
   assert_equal "$status" 1
 }
 
+@test "a service that takes over 5 seconds to start, as on a loaded CI runner, is waited for" {
+  local slow=$BATS_TEST_TMPDIR/slow-teamd
+  printf '#!%s\nif [[ $1 == serve ]]; then %q 6; fi\nexec %q "$@"\n' "$(command -v bash)" "$PAUSE_SLEEP" "$TEAMD_FOR_TESTS" >"$slow"
+  chmod +x "$slow"
+  TEAMD_FOR_TESTS=$slow run_bin -0 --separate-stderr team status
+  assert_equal "$stderr" ""
+  kill -0 "$(service_pid)"
+}
+
 @test "the service holds none of the test's descriptors and ends by itself once idle" {
   thread T1
   local pid tick

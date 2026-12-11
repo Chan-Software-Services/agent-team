@@ -303,6 +303,10 @@ impl Platform for MacPlatform {
         files::state(path)
     }
 
+    fn real_path(&self, path: &Path) -> Result<Option<PathBuf>, Error> {
+        files::real(path)
+    }
+
     fn remove(&self, path: &Path) -> Result<(), Error> {
         files::remove(path)
     }

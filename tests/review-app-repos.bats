@@ -198,7 +198,7 @@ repo_is() {
   done
 }
 
-@test "own_in reads an object with no listed, as team-sweep's and team-inbox's fallbacks write, as listing none" {
+@test "own_in reads an object with no listed, as team-sweep's and inbox-rules' fallbacks write, as listing none" {
   review_app_on
   library "ledger_jq '[own_in(\$own; \"proj\"), own_in(\$own; \"agent-team\"), own_in(\$own2; \"proj\")]' -nc \
     --argjson own '{\"projects\": [], \"app\": null}' --argjson own2 '{\"projects\": [], \"app\": 123456}'"

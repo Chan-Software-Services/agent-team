@@ -13,7 +13,7 @@
 # latest pass's checks no wait has ended (team-state's checks_wait waiting or pending): "Checks
 # waits to arm unless running: team-next T<n> --ci (<url> at <short>, since <ts>)", none when there
 # is none. The resources line follows, as the list
-# team-inbox --post posts says it: "Resources: manual, minor (30%): 9.2 GiB and 3.6
+# team inbox --post posts says it: "Resources: manual, minor (30%): 9.2 GiB and 3.6
 # cores for the team; 6.1 GiB reserved; T171 stowed, waiting to resume", from team-level status
 # --stored --json (it takes no reading), naming each open task whose latest stowed (for the level
 # or a handoff) names roles to relaunch and that no launch has followed. After it, one line per
@@ -21,26 +21,26 @@
 # or merge-default-restored, of any task, covering some PR; default_withdrawals in
 # bin/lib/ledger.jq), in ledger order: "Default merge word withdrawn for <the task, project
 # <name> or every project> since <ts> (Discord message <id>, <the task it was logged under>)", and
-# none while no withdrawal stands. The Production line follows them, team-uptime status --json's
-# line (it makes no request): "Production: all 2 checks up, last checked 14:05", or each check not
-# up, such as "Production: conventioner api down since 13:40: HTTP 503; 1 more up, last checked
-# 14:05", "Production unreadable: <error>" when team-uptime fails, and no line when no project has a
-# check. The denials line follows it: "Denials gone past in the last day: <n>: T<n> <role> <what>:
+# none while no withdrawal stands. The Production line follows them, team uptime --json's line
+# (teamd's last counts; it makes no request): "Production: all 2 checks up, last checked 14:05",
+# or each check not up, such as "Production: conventioner api down since 13:40: HTTP 503; 1 more
+# up, last checked 14:05", "Production unreadable: <error>" when team uptime fails, and no line
+# when no project has a check. The denials line follows it: "Denials gone past in the last day: <n>: T<n> <role> <what>:
 # <why>; ...", the open tasks' denied events of the last 24 hours (a refusal a worker went past by
 # its allowed way, or a denial auto mode made), newest first, and no line when there is none. Live
 # team sessions are the sessions claude agents --json lists named like a team worker
 # (T<n>-<role>) whose task is open, marked when no launch in the ledger names them; strays are those
 # whose task is closed or not in the ledger, and the load check's T0 sessions. Open PRs come from gh
-# pr list for each project in projects.toml (the first 100). What waits on Daniel is the team
-# home's waiting.json, as team-inbox last wrote it, ranked by what each answer unblocks: the text
+# pr list for each project in projects.toml (the first 100). What waits on Daniel is teamd's
+# inbox (team inbox --json), ranked by what each answer unblocks: the text
 # shows "Waiting on Daniel (<n>), ranked by what each answer unblocks:" and its first five items'
 # lines, then "and <k> more in waiting.md" when there are more, or "Waiting on Daniel: nothing",
-# then each reply owed to Daniel as "Owed you: <its text>". With no waiting.json, or one it cannot
-# read ("Waiting on Daniel unreadable: <why>"), it shows the pending asks instead, the open tasks'
+# then each reply owed to Daniel as "Owed you: <its text>". With an inbox it cannot read ("Waiting
+# on Daniel unreadable: <why>"), it shows the pending asks instead, the open tasks'
 # asks with no answer, with their text. Current items are the lines of the team home's
 # tasks/current.md that start with "- " (what the coordinator holds that the ledger has no event
 # for), none when the file is missing; the text leaves out the queued ones, which are the queued
-# index's, and, while the waiting list is read, the ask and owe ones, which are its. Then the
+# index's. Then the
 # queue's line, from team-queue list --json (which reads team-capacity plan and costs itself):
 # "Queue: <r> ready, <w> waiting, <o> opened; <the room's line>; next: <file> (<project>, priority
 # <p>, <size>): <summary>", "Queue: nothing ready; <w> waiting, <o> opened; <the room's line>", or
@@ -56,14 +56,14 @@
 # tasks stowed, waiting to resume, in task number order), resources (the resources line, null when
 # level is {error}), default_withdrawn (each withdrawal of the default merge word that stands, as
 # its merge-default-withdrawn event in version 2's names, as ledger_events reads it, in ledger
-# order), production (team-uptime status --json's object, its line null with no check, or {error}
-# with the last line team-uptime said when it fails), denials (the denials line's events, each {task, ts, role, what, why}, newest first),
+# order), production (team uptime --json's object, its line null with no check, or {error}
+# with the last line team uptime said when it fails), denials (the denials line's events, each {task, ts, role, what, why}, newest first),
 # sessions ({task, role, name, session, status, state, logged}, with ticket after role
 # for a ticket's builder, T<n>-builder-NN), strays (the same with
 # task_state closed, unknown or load-check instead of logged), prs ({project, repo, prs: [{number,
 # title, url, branch, base, draft, task}]}, or {project, repo, error}), pending_asks ({task, id,
-# text, ts}), waiting ({lines, total, owed}: waiting.json's first five items' lines, how many it
-# holds, and the owed replies as text; {error} when it cannot be read; null with none), items
+# text, ts}), waiting ({lines, total, owed}: the inbox's first five items' lines, how many it
+# holds, and the owed replies as text; {error} when it cannot be read), items
 # (every current item, its "- " left off, as a string), queued (the files of tasks/queued/ but the
 # index) and queue (team-queue list --json's object less its findings, {error} when it cannot be
 # read, null with no tasks/queued/).
@@ -92,18 +92,17 @@ tmp=$(team_mktemp -d)
 team_exit_trap 'kill $(jobs -p) 2>/dev/null || true'
 export TMPDIR=$tmp
 
-# The production checks' last results, team-uptime status --json's object, or {error} with the last
-# line it said on stderr, its "team-uptime: " cut and $HOME as ~: production_status
+# The production checks' last results, team uptime --json's object, or {error} with the last line
+# it said on stderr, $HOME as ~: production_status
 production_status() {
   local out err line
   out=$(team_mktemp)
   err=$(team_mktemp)
-  if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-uptime" status --json >"$out" 2>"$err" </dev/null &&
+  if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" uptime --json >"$out" 2>"$err" </dev/null &&
     jq -ce 'select(.schema == "team-uptime/1")' "$out" 2>/dev/null; then
     :
   else
-    line=$(grep . "$err" | tail -n 1) || line="team-uptime failed with no reason given"
-    line=${line#team-uptime: }
+    line=$(grep . "$err" | tail -n 1) || line="team uptime failed with no reason given"
     jq -cn --arg error "${line//"$HOME/"/"~/"}" '{error: $error}'
   fi
   team_tmp_rm "$out" "$err"
@@ -190,15 +189,15 @@ jq -cs . "${prs[@]}" </dev/null >"$tmp/prs"
 current=$TEAM_HOME/tasks/current.md
 [[ -f $current ]] || current=/dev/null
 ledger_jq 'current_items' -nRc "$current" >"$tmp/items"
-# What waits on Daniel, ranked, as team-inbox last wrote it in waiting.json: {lines (its first five
-# items' lines), total, owed (the replies owed to Daniel, as text)}, {error} when it cannot be read,
-# null when there is none; and how many files of queued work tasks/queued/ holds, its index aside.
-waiting=null
-if [[ -e $TEAM_HOME/waiting.json ]]; then
-  waiting=$(ledger_jq 'if length == 1 and (.[0] | type == "object" and .schema == "team-waiting/1")
-    then .[0] | {lines: [.items[:5][].line], total: (.items | length), owed: [(.owed // [])[] | note_text]}
-    else {error: "waiting.json is not team-waiting/1"} end' -sc <"$TEAM_HOME/waiting.json" 2>"$tmp/waiting") ||
-    waiting=$(jq -cn --arg error "$(grep -m 1 . "$tmp/waiting" || echo "jq failed")" '{error: $error}')
+# What waits on Daniel, ranked, from teamd's inbox (team inbox --json): {lines (its first five
+# items' lines), total, owed (the replies owed to Daniel, as text with no link)}, {error} when it
+# cannot be read; and how many files of queued work tasks/queued/ holds, its index aside.
+if inbox=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>"$tmp/waiting" </dev/null) &&
+  waiting=$(jq -ce 'select((.items | type) == "array")
+    | {lines: [.items[:5][].line], total: (.items | length), owed: [(.owes // [])[].line | sub("^-# Owed you: "; "") | sub(" <https?://[^ >]+>$"; "")]}' <<<"$inbox" 2>/dev/null); then
+  :
+else
+  waiting=$(jq -cn --arg error "$(grep -v '^team inbox: the derived items are as of ' "$tmp/waiting" | grep -m 1 . | sed 's/^team inbox: //' || echo "team inbox --json printed no inbox")" '{error: $error}')
 fi
 queued=0
 [[ ! -d $TEAM_HOME/tasks/queued ]] ||
