@@ -147,21 +147,16 @@ if [[ $mode == retire ]]; then
   sessions=$(read_sessions)
   mapfile -t ids < <(jq -r '.[] | select(.name == "coordinator") | .id // ((.sessionId // "")[:8])' <<<"$sessions")
   ((${#ids[@]})) || die "no live session is named coordinator"
-  # The detached process: its own session, so stopping the coordinator's process tree spares it,
-# and no descriptor of the caller's but the log, so nothing waits on it.
+  # Detached, so stopping the coordinator's process tree spares it.
   # shellcheck disable=SC2016 # the script runs in the detached bash
-  python3 -c 'import os, sys
-if os.fork() == 0:
-    os.setsid()
-    os.closerange(3, 1024)
-    os.execvp(sys.argv[1], sys.argv[1:])' bash -c '
+  detached "$state/retire.log" bash -c '
     sleep "$1"
     shift
     for id; do
       echo "$(date -u +%FT%TZ) retiring $id"
       claude stop "$id" || echo "$(date -u +%FT%TZ) claude stop $id failed"
       claude rm "$id" || echo "$(date -u +%FT%TZ) claude rm $id failed"
-    done' team-handoff-retire "$RETIRE_SECONDS" "${ids[@]}" </dev/null >>"$state/retire.log" 2>&1 ||
+    done' team-handoff-retire "$RETIRE_SECONDS" "${ids[@]}" ||
     die "cannot start the process that retires the coordinator"
   echo "the coordinator (${ids[*]}) is stopped and removed in ${RETIRE_SECONDS}s; see ~/.local/state/agent-team/retire.log"
   exit 0

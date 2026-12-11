@@ -787,7 +787,7 @@ A line that also names the decision superseding it is history, and is never repo
 A `lands_in` of `nowhere` with a reason is never reported.
 
 CI checks the workspace on Linux, and that check is required.
-No macOS test runs on a Mac, and no macOS CI is required until Daniel says (T370 d1).
+The bash suite runs each night on the MacBook while it holds the team, its failures an item for the coordinator (T767 Q18), and no macOS CI is required until Daniel says (T370 d1).
 One macOS job, `rust-macos`, reports on every PR and trial commit and does its work on a Mac, one of GitHub's runners, unless `rust-paths` answers that no Rust path changed; it is required by nothing yet, and a red run of it is fixed without blocking a merge (H194).
 The comment checker's release workflow also builds on macOS, on `dev`; no merge waits on any of its checks, which `bin/lib/advisory-checks` names beside `rust-macos`'s.
 
@@ -904,6 +904,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5a | `team check` refuses two toolkits shipping one skill, agent or server name | T764 ticket 03 |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
+| 5b | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite` |
 | 5b | A plan's approval records the sha256 of each ticket file beside `plan.md`'s, `spec.md`'s and `scope.txt`'s, and a done ticket whose file changed since opens an attention item naming it and the tickets it blocks; the engine never undoes a done ticket (T767 Q4) | New |
 | 5b | An event kind the enum does not name is refused at every schema version but the two historical kinds of version 0, which are named (T767 Q19) | New |
 | 5b | With `teamd` down, `team` reads the records through a `teamd` one-shot, as `teamd ledger fold` is, never by a replay of its own (T767 Q25) | New |
@@ -1083,7 +1084,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |
-| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, the inbox, `team-current`, `team-queue`, `team-uptime` and `team-thread archive` at 4 (its reading of a conversation at 6), the health alert step at 5b, the checkpoint and GitHub steps at 5d, and the quota, `team-capacity`, `team-level`, `team-stack` and `team-janitor` steps at 5c, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5c with the launch and the janitor; the `ledger` step (the ledger scan), which runs no script of its own, and the `coordinator` step, whose live-session look runs none and whose findings run `team-sweep --json` (that half has `team-sweep`'s steps), are not placed yet |
+| `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, the inbox, `team-current`, `team-queue`, `team-uptime` and `team-thread archive` at 4 (its reading of a conversation at 6), the health alert and `lib/nightly-suite` steps at 5b, the checkpoint and GitHub steps at 5d, and the quota, `team-capacity`, `team-level`, `team-stack` and `team-janitor` steps at 5c, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5c with the launch and the janitor; the `ledger` step (the ledger scan), which runs no script of its own, and the `coordinator` step, whose live-session look runs none and whose findings run `team-sweep --json` (that half has `team-sweep`'s steps), are not placed yet |
 | `bin/team-tokens` | `team-cli` | `harness` | 5c | Reads each session's transcript into the usage record |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
@@ -1177,6 +1178,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5b | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
+| `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5b | The MacBook's nightly bats run and its item |
 | `bin/lib/notice.jq` | `team-model` | `none` | 4 | Notices, a kind of item |
 | `bin/lib/notices.sh` | `team-core` | `api` | 4 | |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
@@ -1367,6 +1369,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/gh-worker/` | the machine | `vcs-github` | `vcs` | 3 | The worker login |
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5c | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota and uptime readings, locks; its `notices.json` and inbox become projections at step 4 |
+| `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5b | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
 | `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, kept 90 days; its `log.jsonl` is a declared metric, with no title and no text |
 | `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock` and `speech.lock`, and `instagram.last`, the time of the last request to Instagram |
 | `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place |
@@ -1560,6 +1563,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T767 Q7 | The gate gets no port of its own: 5d's plan says how it is reached through the Vcs port, as a git remote and a status read | - | [The order of work](#the-order-of-work) |
 | T767 Q13 | `team lease take --steal --accept-ledger` takes a lost holder's lease on a ledger that does not extend the anchor, on the holder's name and then the line count typed on Daniel's terminal | - | [The record](#the-record) |
 | T767 Q16 | `teamd` refuses the lease's writing verbs to a process under a launch, by the caller's ancestry, until sessions hold tokens | - | [Authority](#authority) |
+| T767 Q18 | The bash suite runs each night on the MacBook while it holds the team, and its failures are an item for the coordinator | T370 d1's "No macOS test run on a Mac" | [Verification](#verification) |
 | T767 Q19 | The open `Unknown` kind becomes a closed legacy kind naming the two historical kinds | - | [The order of work](#the-order-of-work) |
 | T767 Q24 | The drill is step 5's, beside the health probes | - | [The order of work](#the-order-of-work) |
 | T767 Q25 | With `teamd` down, `team` reads the records through a `teamd` one-shot, which keeps one replay | - | [The order of work](#the-order-of-work) |

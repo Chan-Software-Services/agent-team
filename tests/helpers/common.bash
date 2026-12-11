@@ -305,10 +305,15 @@ sandbox() {
 
   # The scripts' clock seams stand at one instant, 2026-11-15T12:00:00Z, so no fixture date (a
   # review date, an until, an age, a queue item's after:) falls due on the real clock:
-  # team-current's, team-sweep's, the compact hold's and team-digest's, in epoch seconds as
-  # compact-hold.sh and team-digest read them, and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
-  # TEAM_*_NOW and TEAM_*_TODAY seam of bin/ is here.
+  # team-current's, team-sweep's, the nightly suite's, the compact hold's and team-digest's, the
+  # last two in epoch seconds as compact-hold.sh and team-digest read them, and team-queue's day.
+  # A test of the real clock unsets one; tests/repo.bats holds that every TEAM_*_NOW and
+  # TEAM_*_TODAY seam of bin/ is here. The time zone is UTC, as CI's is, so that instant is
+  # noon on every machine, outside the hours from 01:00 to 03:59 local time in which the
+  # heartbeat's suite step starts a run.
+  export TZ=UTC0
   export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
+  export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T12:00:00Z
   export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
 
   # git reads only the sandbox's config: user.name "Team Test", user.email
