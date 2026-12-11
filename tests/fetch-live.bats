@@ -14,6 +14,7 @@ REPOSITORY=https://github.com/yt-dlp/yt-dlp
 LOGIN=https://www.instagram.com/accounts/edit/
 NO_SOUND="no transcript: the site gave no sound, so this is the caption alone"
 NO_BODY="only the abstract could be had"
+NO_SPEECH="no speech was found in the audio"
 
 # The stub team answers team fetch <link> --json from ANSWERS, by the link's last part: <name>.exit
 # is its exit status; on 0 it prints the record <name>.json, else it says <name>.said on stderr.
@@ -38,7 +39,7 @@ SH
   fetched Rust-1.0.html web Chrome "[]" "$(printf 'SECRET%.0s ' {1..100})"
   fetched 1706.03762 paper arxiv.org "[]" "$(printf 'SECRET%.0s ' {1..100})"
   fetched nature14539 paper doi.org "[\"$NO_BODY\"]" "$(printf 'SECRET%.0s ' {1..100})"
-  fetched 'watch?v=jNQXAC9IVRw' video "yt-dlp captions, made by a person" "[]" "SECRET words"
+  fetched 'watch?v=jNQXAC9IVRw' video "yt-dlp captions, made by a person" "[]" $'SECRET description\n\nTranscript:\nSECRET words'
   fetched yt-dlp repository api.github.com "[]" $'SECRET description\n\nREADME:\nSECRET readme'
   fails edit 1 "www.instagram.com asks for a login to show this, and the fetcher never logs in: paste the text instead"
   fails 127.0.0.1 1 "127.0.0.1 is an address of this machine or a private network, which the fetcher never reads"
@@ -51,7 +52,8 @@ fetched() {
   printf '%s\n' "$5" >"$ANSWERS/$1.text"
   jq -nc --arg file "$ANSWERS/$1.text" --arg kind "$2" --arg source "$3" --argjson missing "$4" \
     '{version: 1, kind: $kind, title: "SECRET title", text_file: $file, source: $source,
-      missing: [$missing[] | {name: (if startswith("only the abstract") then "body" else "transcript" end), sentence: .}]}' >"$ANSWERS/$1.json"
+      missing: [$missing[] | {name: (if startswith("only the abstract") then "body"
+        elif startswith("no speech") then "speech" else "transcript" end), sentence: .}]}' >"$ANSWERS/$1.json"
 }
 
 # The stub's fetch of <name> fails: fails <name> <exit status> <stderr>
@@ -172,14 +174,20 @@ PASS http://192.168.1.1/: refused as a private address"
 }
 
 @test "the YouTube video passes on its captions or its speech, and is a FAIL without a transcript or as another kind" {
-  fetched 'watch?v=jNQXAC9IVRw' video "yt-dlp audio" "[]" "SECRET speech"
+  fetched 'watch?v=jNQXAC9IVRw' video "yt-dlp audio" "[]" $'SECRET description\n\nTranscript:\nSECRET speech'
   run -0 --separate-stderr "$live" "$GIVEN"
   assert_equal "${lines[5]}" "PASS the YouTube video: fetched with its transcript"
   fetched 'watch?v=jNQXAC9IVRw' video "yt-dlp description" "[\"$NO_SOUND\"]" "SECRET description"
   run -1 --separate-stderr "$live" "$GIVEN"
   assert_equal "${lines[5]}" "FAIL the YouTube video: fetched without its transcript; $NO_SOUND"
   assert_equal "$(grep -c ^PASS <<<"$output")" 9
-  fetched 'watch?v=jNQXAC9IVRw' web "page source" "[]" "SECRET page"
+  fetched 'watch?v=jNQXAC9IVRw' video "yt-dlp description" "[\"$NO_SPEECH\"]" "SECRET description"
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[5]}" "FAIL the YouTube video: fetched without its transcript; $NO_SPEECH"
+  fetched 'watch?v=jNQXAC9IVRw' video "yt-dlp audio" "[\"$NO_SOUND\"]" $'SECRET description\n\nTranscript:\nSECRET speech'
+  run -1 --separate-stderr "$live" "$GIVEN"
+  assert_equal "${lines[5]}" "FAIL the YouTube video: fetched without its transcript; $NO_SOUND"
+  fetched 'watch?v=jNQXAC9IVRw' web "page source" "[]" $'SECRET page\n\nTranscript:\nSECRET words'
   run -1 --separate-stderr "$live" "$GIVEN"
   assert_equal "${lines[5]}" "FAIL the YouTube video: fetched without its transcript"
 }

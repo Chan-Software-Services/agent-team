@@ -111,7 +111,10 @@ has_body() {
 }
 # shellcheck disable=SC2329 # fetched calls it by its name
 has_words() {
-  [[ $(of_record 'any(.missing[]; .name == "transcript")') == false ]]
+  local file
+  file=$(of_record .text_file)
+  [[ $(of_record 'any(.missing[]; .name == "transcript")') == false && -f $file ]] &&
+    grep -qx 'Transcript:' "$file"
 }
 # Only a repository with a README has the heading on a line of its own.
 # shellcheck disable=SC2329 # fetched calls it by its name
