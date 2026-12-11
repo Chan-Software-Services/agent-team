@@ -331,10 +331,20 @@ assistant: started, with its stow note and its digest"
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 4 min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 4 min ago, seen unchanged here for 0 min): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
   assert_equal "$(laptop_state)" "$before"
   [[ ! -e $laptop/home/.claude/CLAUDE.md ]]
   assert_equal "$(coordinator_launches)" ""
+}
+
+@test "a lease last renewed 5 hours ago, which this machine has just begun to watch, is refused with both times and no --steal" {
+  age_lease 300
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 300 min ago, seen unchanged here for 0 min): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+
+  on_machine laptop unrenewed 20
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$stderr" "(renewed 300 min ago, seen unchanged here for 20 min)"
 }
 
 @test "a holder whose clock is 8 minutes ahead is refused as a clock to check, never as one to take over" {
@@ -343,7 +353,7 @@ assistant: started, with its stow note and its digest"
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease, and its clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks, then run \`team-resume --wait\` here and say 'hand off' to the coordinator there once it says this machine is ready"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (seen unchanged here for 0 min), and its clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks, then run \`team-resume --wait\` here and say 'hand off' to the coordinator there once it says this machine is ready"
   assert_equal "$(laptop_state)" "$before"
   assert_equal "$(coordinator_launches)" ""
 }
@@ -361,7 +371,7 @@ assistant: started, with its stow note and its digest"
   sleep 2
   kill -0 "$pid"
   assert_equal "$(grep '^lease: ' "$out")" "lease: home-pc's clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks
-lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
+lease: home-pc holds the lease (seen unchanged here for 0 min); this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
 
   hand_off
   wait "$pid"
@@ -391,7 +401,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
 @test "a renewal stamped under a minute ahead is a fresh one, renewed 0 minutes ago" {
   age_lease -0.5
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 0 min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 0 min ago, seen unchanged here for 0 min): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
 }
 
 @test "--wait, started before the handoff, says once the doctor passed that this machine is ready, then resumes on the release" {
@@ -399,6 +409,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   # origin's code is ahead: the check before the wait says so, and moves nothing.
   code_head=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
   moved=$(push_to_dev "$CODE_ORIGIN" bin/team-new)
+  age_lease 300
   TEAM_RESUME_POLL_SECONDS=1 on_machine laptop "$CODE_CHECKOUT/bin/team-resume" --wait >"$out" 2>&1 3>&- &
   pid=$!
   for ((i = 0; i < 60; i++)); do
@@ -410,7 +421,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   assert_equal "$(grep -A3 '^doctor: [0-9]' "$out")" "doctor: 1 passed, 1 warned
 team home: before the wait: dev is up to date at $(git -C "${laptop:?}/team" rev-parse --short=7 HEAD)
 code: before the wait: dev can fast-forward to ${moved:0:7}
-lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
+lease: home-pc holds the lease (renewed 300 min ago, seen unchanged here for 0 min); this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
   # Still waiting a few reads later: nothing taken, nothing pulled.
   sleep 2
   assert_equal "$(lease_json | jq -r .holder)" home-pc
