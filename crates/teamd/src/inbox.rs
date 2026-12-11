@@ -12,7 +12,7 @@ use team_api::wire::{
     AdoptInboxAnswer, AdoptedNumber, InboxAnswer, InboxItem, InboxLine, InboxPost, InboxShownItem,
     Unblocks,
 };
-use team_core::fence;
+use team_core::fence::{self, Holds};
 use team_core::items::inbox::{self, Adoption, Candidate, Plan, Posted};
 use team_core::items::owes::Owe;
 use team_core::writer::{Batch, Writer};
@@ -159,7 +159,7 @@ pub struct Planned {
     posted: Option<Posted>,
     refused: Option<String>,
     owed: Vec<Owe>,
-    writes: bool,
+    kept_from: Option<String>,
 }
 
 pub fn planned(
@@ -168,13 +168,16 @@ pub fn planned(
     planning: Planning,
     ready: Result<(), Error>,
 ) -> Result<Planned, Error> {
-    let on_lease = if planning.asked {
+    let holds = if planning.asked {
         fence::held_or_unleased(platform)
     } else {
         fence::holds_here(platform)
     };
-    let logs = on_lease && ready.is_ok();
-    let mut refused = on_lease
+    let kept_from = holds
+        .why_not()
+        .map(str::to_owned)
+        .or_else(|| ready.as_ref().err().map(ToString::to_string));
+    let mut refused = (holds == Holds::Here)
         .then(|| ready.and_then(|()| owes::close_met(platform, writer)).err())
         .flatten()
         .map(|error| error.to_string());
@@ -186,7 +189,7 @@ pub fn planned(
             posted: replay.inbox.posted().cloned(),
             refused,
             owed,
-            writes: logs,
+            kept_from,
         });
     };
     candidates.extend(replay.owes.asks());
@@ -205,7 +208,7 @@ pub fn planned(
         .chain(&plan.events)
         .map(Value::to_string)
         .collect();
-    if logs && !events.is_empty() {
+    if kept_from.is_none() && !events.is_empty() {
         let batch = Batch {
             writer: WRITER.to_owned(),
             events,
@@ -221,7 +224,7 @@ pub fn planned(
         posted: writer.replay().inbox.posted().cloned(),
         refused,
         owed,
-        writes: logs,
+        kept_from,
     })
 }
 
@@ -290,10 +293,8 @@ async fn list_with(
     Ok(answer(shared, kept, planned))
 }
 
-fn off_lease() -> Error {
-    refused(format!(
-        "{LEFT} is kept, since this machine does not hold the lease"
-    ))
+fn left_kept(why: &str) -> Error {
+    refused(format!("{LEFT} is kept, since {why}"))
 }
 
 pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
@@ -310,15 +311,16 @@ pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
         Err(error) => return Err(refused(format!("{LEFT} cannot be read: {error}"))),
     };
     let left = left(&bytes)?;
-    if !posts::on_lease(&shared, fence::held_or_unleased).await {
-        return Err(off_lease());
+    if let Some(why) = posts::on_lease(&shared, fence::held_or_unleased)
+        .await
+        .why_not()
+    {
+        return Err(left_kept(why));
     }
     let mut kept = shared.inbox.kept.lock().await;
     run_rules(&shared, &mut kept, true).await;
     if let Some(why) = &kept.failure {
-        return Err(refused(format!(
-            "{LEFT} is kept, since {RULES} failed: {why}"
-        )));
+        return Err(left_kept(&format!("{RULES} failed: {why}")));
     }
     let candidates = kept
         .answer
@@ -332,12 +334,12 @@ pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
         .collect();
     let planned = plan(&shared, &kept, Some(left.adoption), first, true).await?;
     if let Some(why) = &planned.refused {
-        return Err(refused(format!(
-            "{LEFT} is kept, since its numbers could not be logged: {why}"
+        return Err(left_kept(&format!(
+            "its numbers could not be logged: {why}"
         )));
     }
-    if !planned.writes {
-        return Err(off_lease());
+    if let Some(why) = &planned.kept_from {
+        return Err(left_kept(why));
     }
     fs::remove_file(&path).map_err(|error| {
         refused(format!(
@@ -434,17 +436,17 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
         posted,
         refused,
         owed,
-        writes,
+        kept_from,
     } = planned;
     for warning in &plan.warnings {
         tracing::warn!("the inbox leaves an item out: {warning}");
     }
     let shown: Vec<String> = owed.iter().map(Owe::owed).collect();
     let text = inbox::text(&plan.listed, &shown, &plan.withdrawals);
-    if !writes {
+    if kept_from.is_some() {
         kept.written = None;
     }
-    if writes && kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
+    if kept_from.is_none() && kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
         match shared.platform.team_home() {
             Ok(home) => match shared
                 .platform
@@ -525,7 +527,7 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
         text,
         as_of,
         failure,
-        unwritten: !writes,
+        unwritten: kept_from,
         posted: posted.map(|posted| InboxPost {
             at: posted.at.as_str().to_owned(),
             place: posted.place,

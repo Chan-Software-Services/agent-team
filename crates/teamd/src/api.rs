@@ -172,6 +172,7 @@ pub struct Shared {
     pub keep_alive: Duration,
     pub rechecks: Rechecks,
     pub inbox: inbox::Keeper,
+    pub interrupted: notices::Interrupted,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;

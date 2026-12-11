@@ -417,11 +417,11 @@ jobs:
   # release's standalone binary, Apalache its release's archive and the Rust evaluator quint run
   # uses its release's archive, each checked by its sha256 and unpacked where Quint looks for its
   # version (QUINT_HOME), so Quint downloads nothing.
-  # No sccache and no cache action: the workspace builds in well under the limit; add one, and
-  # raise the limit, when its runs near it.
+  # Where the lease's spec runs, it takes most of the job, and its time swings with the runner.
+  # No sccache and no cache action: the workspace builds in well under the limit.
   rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       CARGO_NEXTEST_VERSION: 0.9.152
       CARGO_NEXTEST_SHA256: 521c5f790ed07ee69d0a88403d9d86a8c8ab27977f12fc73f22aa4e7e14a0f71

@@ -226,6 +226,7 @@ mod tests {
                     epoch: 3,
                     renewed_at: None,
                     age_minutes: None,
+                    unchanged_minutes: 75,
                     stale: true,
                 },
                 Some("laptop"),

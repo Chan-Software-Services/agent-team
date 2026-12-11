@@ -17,8 +17,9 @@ use team_api::wire::{
 use team_clock::{Clock, SystemClock};
 use team_core::conversations::TaskConversations;
 use team_core::door::{self, DEADLINE, JobKind};
+use team_core::fence::{self, Holds};
 use team_core::writer::{Batch, Batched, Request};
-use team_core::{door_post, effects, fence};
+use team_core::{door_post, effects};
 use team_model::authority::Principal;
 use team_model::effect::EffectKey;
 use team_model::error::{Error, Reason};
@@ -482,11 +483,11 @@ fn conversation_refused(why: &str) -> Error {
     Error::refused(Reason::ConversationRefused(why.to_owned()))
 }
 
-pub(crate) async fn on_lease(shared: &Arc<Shared>, judge: fn(&dyn Platform) -> bool) -> bool {
+pub(crate) async fn on_lease(shared: &Arc<Shared>, judge: fn(&dyn Platform) -> Holds) -> Holds {
     let platform = Arc::clone(&shared.platform);
     tokio::task::spawn_blocking(move || judge(platform.as_ref()))
         .await
-        .unwrap_or(false)
+        .unwrap_or(Holds::Unread)
 }
 
 pub(crate) async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> Result<(), Error> {

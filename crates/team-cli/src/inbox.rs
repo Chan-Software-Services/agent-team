@@ -24,7 +24,7 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
             let _ignored = writeln!(stderr, "team inbox: {warning}");
         }
         after("team inbox", posted.push.as_ref(), stderr);
-        let mut text = written(posted.items, posted.unwritten);
+        let mut text = written(posted.items, posted.unwritten.as_deref());
         for link in &posted.links {
             text.push_str(&format!("posted {link}\n"));
         }
@@ -40,7 +40,7 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
             .iter()
             .map(|number| format!("adopted {} for {}\n", number.number, number.item))
             .collect();
-        text.push_str(&written(inbox.items.len(), inbox.unwritten));
+        text.push_str(&written(inbox.items.len(), inbox.unwritten.as_deref()));
         say_failure(&inbox, stderr);
         return Ok(text);
     }
@@ -63,17 +63,16 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
                 ))));
             }
             say_failure(&inbox, stderr);
-            Ok(written(inbox.items.len(), inbox.unwritten))
+            Ok(written(inbox.items.len(), inbox.unwritten.as_deref()))
         }
     }
 }
 
-fn written(count: usize, unwritten: bool) -> String {
-    let says = if unwritten {
-        "waiting.md is not written, since this machine does not hold the lease"
-    } else {
-        "wrote waiting.md"
-    };
+fn written(count: usize, unwritten: Option<&str>) -> String {
+    let says = unwritten.map_or_else(
+        || "wrote waiting.md".to_owned(),
+        |why| format!("waiting.md is not written, since {why}"),
+    );
     format!(
         "{says}: {count} item{}\n",
         if count == 1 { "" } else { "s" }

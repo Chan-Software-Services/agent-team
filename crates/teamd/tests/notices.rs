@@ -65,6 +65,7 @@ impl Home {
         fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
         let home = Home { root, runtime };
         home.machine(FIRST);
+        home.watched();
         home
     }
 
@@ -80,6 +81,15 @@ impl Home {
         let config = self.root.join(".config/agent-team");
         fs::create_dir_all(&config).expect("the config directory");
         fs::write(config.join("machine"), format!("{name}\n")).expect("the machine is named");
+    }
+
+    fn watched(&self) {
+        fs::create_dir_all(self.state()).expect("the state directory");
+        fs::write(
+            self.state().join("probe.json"),
+            json!({"checked_at": now(), "reachable": true, "tip": null, "lease": null}).to_string(),
+        )
+        .expect("the lease watch's probe");
     }
 
     fn hold(&self, holder: &str, taken_at: &str) {
@@ -355,12 +365,8 @@ fn a_takeover_reads_the_last_holders_notices_from_the_ledger_and_closes_them_as_
     stop(&mut service);
 }
 
-#[test]
-fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_leaves_no_record()
- {
-    let home = Home::new();
-    home.hold(FIRST, "2026-12-01T00:00:00Z");
-    let record = json!({"schema": "team-notices/1", "written": "2026-12-02T00:00:00Z",
+fn left_record() -> Value {
+    json!({"schema": "team-notices/1", "written": "2026-12-02T00:00:00Z",
     "upgraded": ["uptime"],
     "notices": {
         "health/checkpoint": {"source": "health", "key": "checkpoint", "state": "posted",
@@ -375,8 +381,45 @@ fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too
             "since": "2026-12-02T00:00:00Z", "text": "site is down", "detail": null,
             "holding": "2026-12-01T00:00:00Z", "opened": "2026-12-02T00:00:00Z",
             "posted": "2026-12-02T00:01:00Z", "message": "1561000000000001002"}
-    }});
-    fs::write(home.state().join("notices.json"), record.to_string()).expect("the left record");
+    }})
+}
+
+#[test]
+fn a_left_notices_json_kept_at_a_start_that_cannot_read_the_lease_moves_before_the_next_judging() {
+    let home = Home::new();
+    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    fs::write(home.state().join("notices.json"), left_record().to_string())
+        .expect("the left record");
+    fs::remove_file(home.state().join("probe.json")).expect("the probe goes");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    assert!(listed(&client).is_empty());
+    assert!(home.events().is_empty(), "{:?}", home.events());
+    assert!(home.state().join("notices.json").exists());
+
+    home.watched();
+    let kept = judge(
+        &client,
+        "health",
+        vec![problem("checkpoint", "checkpoint fails")],
+    );
+    assert_eq!(
+        (kept.opened, kept.closed.len()),
+        (Vec::<String>::new(), 0),
+        "the notice the last posts opened stands"
+    );
+    assert_eq!(listed(&client).len(), 3);
+    assert!(home.state().join("notices.json.moved").exists());
+    stop(&mut service);
+}
+
+#[test]
+fn the_holders_first_start_opens_a_left_notices_json_once_its_uptime_outages_too_and_leaves_no_record()
+ {
+    let home = Home::new();
+    home.hold(FIRST, "2026-12-01T00:00:00Z");
+    fs::write(home.state().join("notices.json"), left_record().to_string())
+        .expect("the left record");
 
     home.hold(SECOND, "2026-12-02T00:00:00Z");
     let mut service = home.serve();

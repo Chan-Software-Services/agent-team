@@ -102,6 +102,7 @@ impl Home {
             reachable: true,
             tip: tip.map(str::to_owned),
             lease,
+            unchanged_seconds: 0,
         };
         self.state(
             PROBE,

@@ -1777,6 +1777,14 @@
           ],
           "format": "int64"
         },
+        "unchanged_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
         "mine": {
           "type": "boolean"
         },
@@ -2556,7 +2564,10 @@
           ]
         },
         "unwritten": {
-          "type": "boolean"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2821,7 +2832,10 @@
           "minimum": 0
         },
         "unwritten": {
-          "type": "boolean"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "messages": {
           "type": "array",

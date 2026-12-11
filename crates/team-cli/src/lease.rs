@@ -336,6 +336,7 @@ mod tests {
             }),
             stale: false,
             age_minutes: Some(5),
+            unchanged_minutes: Some(4),
             mine: false,
             lost: false,
             fenced: None,
@@ -367,6 +368,7 @@ stolen_from: none
 anchor: {\"lines\":3,\"head\":\"ab12\"}
 stale: false
 age_minutes: 5
+unchanged_minutes: 4
 mine: false
 lost: false
 fenced: none

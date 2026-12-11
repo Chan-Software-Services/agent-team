@@ -66,24 +66,39 @@ impl Home {
         )
         .expect("the channels");
         home.rules(&json!([]));
+        let config = home.root.join(".config/agent-team");
+        fs::create_dir_all(&config).expect("the config directory");
+        fs::write(config.join("machine"), "m1\n").expect("the machine is named");
+        home.watched();
         home
+    }
+
+    fn watched(&self) {
+        let state = self.root.join(".local/state/agent-team");
+        fs::create_dir_all(&state).expect("the state directory");
+        fs::write(
+            state.join("probe.json"),
+            json!({"checked_at": format!("{:.0}", team_clock::Timestamp::now()),
+                "reachable": true, "tip": null, "lease": null})
+            .to_string(),
+        )
+        .expect("the lease watch's probe");
+    }
+
+    fn unwatched(&self) {
+        fs::remove_file(self.root.join(".local/state/agent-team/probe.json"))
+            .expect("the probe goes");
     }
 
     fn lease(&self, state: &str) {
         let at = format!("{:.0}", team_clock::Timestamp::now());
-        for (path, text) in [
-            (".config/agent-team/machine", "m1\n".to_owned()),
-            (
-                ".local/state/agent-team/lease.json",
-                json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": state,
-                    "taken_at": at, "written_at": at})
-                .to_string(),
-            ),
-        ] {
-            let path = self.root.join(path);
-            fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
-            fs::write(path, text).expect("the machine's record");
-        }
+        fs::write(
+            self.root.join(".local/state/agent-team/lease.json"),
+            json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": state,
+                "taken_at": at, "written_at": at})
+            .to_string(),
+        )
+        .expect("the machine's record");
     }
 
     fn stub(&self, path: &Path, script: &str) {
@@ -392,6 +407,42 @@ fn a_service_keeping_the_inbox_runs_the_rules_at_its_start_with_no_request() {
 }
 
 #[test]
+fn while_the_lease_cannot_be_read_the_inbox_answers_and_writes_nothing_and_says_why() {
+    let home = Home::new();
+    home.unwatched();
+    home.rules(&json!([interview()]));
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let unread = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&unread), [(1, INTERVIEW.to_owned())]);
+    assert_eq!(
+        (unread.unwritten.as_deref(), unread.failure),
+        (
+            Some("who holds the lease could not be read (run `team lease status`, which says why)"),
+            None
+        )
+    );
+    assert_eq!(home.events(), Vec::<Value>::new());
+    assert_eq!(home.waiting(), "");
+
+    home.lease("released");
+    home.watched();
+    let off = client.list_inbox().expect("the inbox");
+    assert_eq!(
+        off.unwritten.as_deref(),
+        Some("this machine does not hold the lease")
+    );
+    assert_eq!(home.events(), Vec::<Value>::new());
+
+    home.lease("held");
+    let read = client.list_inbox().expect("the inbox");
+    assert_eq!(read.unwritten, None);
+    assert_eq!(home.waiting(), read.text);
+    assert_eq!(home.events().len(), 2);
+    stop(&mut service);
+}
+
+#[test]
 fn adopt_numbers_once_from_a_left_waiting_json_keeps_its_post_and_deletes_it() {
     let home = Home::new();
     home.rules(&json!([walk(), interview()]));
@@ -487,6 +538,16 @@ fn adopt_keeps_a_waiting_json_it_cannot_read_whose_rules_fail_or_that_is_off_the
         "waiting.json is kept, since bin/lib/inbox-rules failed: inbox-rules: no ledger"
     );
     home.rules(&json!([]));
+    home.unwatched();
+    let error = client.adopt_inbox().expect_err("refused");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (
+            Class::Refused,
+            "waiting.json is kept, since who holds the lease could not be read (run `team lease status`, which says why)".to_owned()
+        )
+    );
+    home.watched();
     home.lease("released");
     let error = client.adopt_inbox().expect_err("refused");
     assert_eq!(

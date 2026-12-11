@@ -936,7 +936,8 @@ offline_hold() {
 # team lease writes) and names another holder or a higher epoch, so an old coordinator or worker
 # acts on nothing the holder owns, even before its heartbeat fences it. Origin is asked at most once
 # a minute (team lease status, whose teamd caches it in ~/.local/state/agent-team/probe.json:
-# {"checked_at": "<UTC time>", "reachable": true, "tip": "<commit>", "lease": {...}}); a machine
+# {"checked_at": "<UTC time>", "reachable": true, "tip": "<commit>", "lease": {...},
+# "unchanged_seconds": <how long this machine has seen that tip>}); a machine
 # with no name or no origin, no reading from team lease status, an unreachable origin, a lease
 # commit whose lease.json teamd could not read, a lease it cannot judge, or a lease record it cannot
 # read while origin names this machine, passes the lease part, since the heartbeat owns offline;

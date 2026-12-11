@@ -201,6 +201,7 @@ async fn listen(
         keep_alive: stream::KEEP_ALIVE,
         rechecks,
         inbox: Keeper::new(&serving.code),
+        interrupted: teamd::notices::Interrupted::default(),
     });
     let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(

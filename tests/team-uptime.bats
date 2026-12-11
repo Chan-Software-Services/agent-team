@@ -237,7 +237,7 @@ conventioner/slow: failed: no answer in 10 s'
       "--write-out", "%{http_code}", $url]')"
 }
 
-@test "a machine that does not hold the lease, or is fenced, checks nothing" {
+@test "a machine that does not hold the lease, cannot read who does, or is fenced, checks nothing" {
   api_check 200 '{"status":"ok"}'
   rm "$HOME/.local/state/agent-team/lease.json"
   run_bin --separate-stderr -1 team uptime run
@@ -247,6 +247,10 @@ conventioner/slow: failed: no answer in 10 s'
   run_bin --separate-stderr -1 team uptime run
   assert_contains "$stderr" "checks no production; the holder's teamd checks it."
   uptime_holder home-pc
+  mv "$HOME/.local/state/agent-team/probe.json" "$BATS_TEST_TMPDIR/probe.json"
+  TEAMD_TEST_PROBE=none run_bin --separate-stderr -1 team uptime run
+  assert_contains "$stderr" "home-pc cannot tell whether it still holds the lease ("
+  mv "$BATS_TEST_TMPDIR/probe.json" "$HOME/.local/state/agent-team/probe.json"
   echo '{"since": "2026-11-10T10:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
   run_bin --separate-stderr -1 team uptime run
   assert_equal "$stderr" "home-pc is fenced since 2026-11-10T10:00:00Z (holder seen laptop, epoch 2): a fenced machine checks no production; the holder's teamd checks it."

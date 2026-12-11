@@ -10,8 +10,16 @@
 # (tests/helpers/door-for-tests). team ask, team answer, team word, team inbox --post, team notice
 # judge and team uptime run run with the test's PATH, stubs and all, as the scripts they replaced
 # did, since the client runs bin/lib/ledger-push after an append teamd answers with push, which a
-# test stubs as it stubbed it then. A help request starts nothing. A test of one with no service runs TEAM_CLI_FOR_TESTS
-# itself.
+# test stubs as it stubbed it then.
+# Those commands, team inbox's other forms and team owe, but for team word read and the opening of a
+# task's own conversation or an #assistant thread, are refused, or write nothing, on a machine that
+# cannot tell who holds the lease, and the test's service runs no lease watch, so for them alone it
+# first writes the machine name home-pc, when the test named none, and the probe a watch could have
+# left: of an origin that holds no lease, stamped 65 seconds ago, so that a reader that trusts a
+# probe under 60 seconds old still asks origin. It marks that probe seeded and writes it afresh at
+# each call, and never touches a probe without the mark, which is the test's or a lease command's.
+# TEAMD_TEST_PROBE=none turns both off, for a test of that refusal.
+# A help request starts nothing. A test of one with no service runs TEAM_CLI_FOR_TESTS itself.
 # team-for-tests <team arguments>
 set -euo pipefail
 
@@ -23,14 +31,34 @@ for word in "$@"; do
   if [[ $word == -h || $word == --help || $word == --help=* ]]; then exec "$team" "$@"; fi
 done
 posts=''
+[[ $1 != @(post|ask|answer|word|conversation) ]] || posts=1
 [[ $1 != inbox || " $* " != *" --post "* ]] || posts=1
 [[ $1 != notice || ${2:-} != judge ]] || posts=1
 [[ $1 != uptime || ${2:-} != run ]] || posts=1
+
+seed_lease_watch() {
+  local name=$HOME/.config/agent-team/machine state=$HOME/.local/state/agent-team probe at
+  probe=$state/probe.json
+  if [[ ! -e $name ]]; then
+    mkdir -p "${name%/*}"
+    echo home-pc >"$name"
+  fi
+  if [[ -e $probe && ! $(<"$probe") =~ '"seeded":'\ ?true ]]; then return 0; fi
+  TZ=UTC0 printf -v at '%(%Y-%m-%dT%H:%M:%SZ)T' "$((EPOCHSECONDS - 65))"
+  mkdir -p "$state"
+  printf '{"checked_at": "%s", "reachable": true, "tip": null, "lease": null, "seeded": true}\n' "$at" \
+    >"$probe.$BASHPID"
+  mv "$probe.$BASHPID" "$probe"
+}
+
 test_path=$PATH
 source "$(dirname "${BASH_SOURCE[0]}")/teamd-start.bash"
 teamd_test_start "${TEAMD_FOR_TESTS:?team-for-tests: TEAMD_FOR_TESTS names no teamd}"
-if [[ ($1 == @(post|ask|answer|word|conversation) || -n $posts) && -n ${DOOR_DISCORD_FOR_TESTS:-} && -n ${TEAM_DISCORD_API:-} ]]; then
+if [[ -n $posts || $1 == @(inbox|owe) ]] && [[ ${TEAMD_TEST_PROBE:-} != none ]]; then
+  seed_lease_watch
+fi
+if [[ -n $posts && -n ${DOOR_DISCORD_FOR_TESTS:-} && -n ${TEAM_DISCORD_API:-} ]]; then
   "$(dirname "${BASH_SOURCE[0]}")/door-for-tests" >&2
 fi
-if [[ $1 == @(ask|answer|word) || -n $posts ]]; then PATH=$test_path; fi
+if [[ -n $posts && $1 != @(post|conversation) ]]; then PATH=$test_path; fi
 exec "$team" "$@"

@@ -59,24 +59,39 @@ impl Home {
             "coordinator=1\nassistant=1570965039278596199\n",
         )
         .expect("the channels");
+        let config = home.root.join(".config/agent-team");
+        fs::create_dir_all(&config).expect("the config directory");
+        fs::write(config.join("machine"), "m1\n").expect("the machine is named");
+        home.watched();
         home
+    }
+
+    fn watched(&self) {
+        let state = self.root.join(".local/state/agent-team");
+        fs::create_dir_all(&state).expect("the state directory");
+        fs::write(
+            state.join("probe.json"),
+            json!({"checked_at": format!("{:.0}", team_clock::Timestamp::now()),
+                "reachable": true, "tip": null, "lease": null})
+            .to_string(),
+        )
+        .expect("the lease watch's probe");
+    }
+
+    fn unwatched(&self) {
+        fs::remove_file(self.root.join(".local/state/agent-team/probe.json"))
+            .expect("the probe goes");
     }
 
     fn lease(&self, state: &str) {
         let at = format!("{:.0}", team_clock::Timestamp::now());
-        for (path, text) in [
-            (".config/agent-team/machine", "m1\n".to_owned()),
-            (
-                ".local/state/agent-team/lease.json",
-                json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": state,
-                    "taken_at": at, "written_at": at})
-                .to_string(),
-            ),
-        ] {
-            let path = self.root.join(path);
-            fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
-            fs::write(path, text).expect("the machine's record");
-        }
+        fs::write(
+            self.root.join(".local/state/agent-team/lease.json"),
+            json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": state,
+                "taken_at": at, "written_at": at})
+            .to_string(),
+        )
+        .expect("the machine's record");
     }
 
     fn stub(&self, path: &str, script: &str) {
@@ -417,6 +432,19 @@ fn an_imported_ask_is_a_numbered_item_an_imported_owe_is_owed_and_a_rerun_moves_
     let home = Home::new();
     let mut service = home.serve(false);
     let client = home.connect(&mut service);
+
+    home.unwatched();
+    let unread = client
+        .owe_add(&importing("coordinator", ASK))
+        .expect_err("no line moves while the lease cannot be read")
+        .to_string();
+    assert!(
+        unread.starts_with("m1 cannot tell whether it still holds the lease (")
+            && unread.contains(" keeps no owe; "),
+        "{unread}"
+    );
+    assert_eq!(home.events(), Vec::<Value>::new());
+    home.watched();
 
     let ask = client
         .owe_add(&importing("coordinator", ASK))

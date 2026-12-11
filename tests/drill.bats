@@ -443,8 +443,9 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   assert_contains "$stderr" "the lease is held by home-pc (epoch 1), fresh: renewed 0 minutes ago"
 
   age_lease 61
+  on_machine laptop unrenewed 61
   on_machine laptop run_bin -1 --separate-stderr team lease take
-  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago"
+  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago, seen unchanged here for 61 minutes"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["home-pc",1]'
 
   steal_lease laptop home-pc
@@ -492,7 +493,7 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   daniel_said "$approval"
   run_bin -0 team-log T1 plan-approved by=Daniel ask=plan message="$approval"
   run_bin -0 team-log T1 paused cause=worker reason="waiting on Daniel"
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   assert_equal "$stderr" ""
@@ -555,7 +556,7 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   run_bin -0 team inbox --json
   assert_equal "$(jq -c '[.posted.items[] | [.number, (.item | split("/")[2])]]' <<<"$output")" '[[1,"a"]]'
   run_bin -0 team-log T1 answered id=a answer=yes
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   # laptop asks B: 1 is still the number Daniel saw on A, so B takes 2.

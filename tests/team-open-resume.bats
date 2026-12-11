@@ -803,8 +803,8 @@ restored_from() {
   assert_contains "$output" "--add and --resume do not go together"
   run_bin -2 team-open --task T1 --resume nowhere
   assert_contains "$output" "unknown project 'nowhere'"
-  rm "$HOME/.config/agent-team/machine"
   run_bin -0 team-open home feature feat work "Work in home"
+  rm "$HOME/.config/agent-team/machine"
   run_bin -1 team-open --task T1 --resume home
   assert_contains "$output" "echo <name> > ~/.config/agent-team/machine"
 }

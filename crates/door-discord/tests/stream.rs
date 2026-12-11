@@ -210,6 +210,7 @@ fn serve_teamd(
             keep_alive: Duration::from_secs(15),
             rechecks: teamd::words::Rechecks::channel().0,
             inbox: teamd::inbox::Keeper::new(home),
+            interrupted: teamd::notices::Interrupted::default(),
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {

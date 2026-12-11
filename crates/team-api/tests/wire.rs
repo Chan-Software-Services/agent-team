@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use team_api::wire::{
     API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, InboxAnswer,
-    StreamFrame, exit_code, http_status, socket_path,
+    LeaseStatus, StreamFrame, exit_code, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, Reason};
@@ -315,6 +315,22 @@ fn a_status_without_the_replays_break_and_unreadable_counts_reads_them_as_0() {
 
     assert_eq!((status.replay.breaks, status.replay.unreadable), (0, 0));
     assert_eq!(status.replay.bad, 1);
+}
+
+#[test]
+fn a_lease_status_without_the_unchanged_minutes_of_this_machine_reads_them_as_none() {
+    let older = serde_json::json!({
+        "holder": "box-1", "epoch": 3, "state": "held",
+        "taken_at": "2026-12-01T09:00:00Z", "renewed_at": "2026-12-01T09:30:00Z",
+        "ttl_minutes": 60, "stolen_from": null, "anchor": null,
+        "stale": false, "age_minutes": 5, "mine": false, "lost": false,
+        "fenced": null, "offline_since": null, "confirmed": true, "fenced_now": null,
+    });
+    let status: LeaseStatus = serde_json::from_value(older).expect("an older teamd's answer");
+    assert_eq!(
+        (status.age_minutes, status.unchanged_minutes),
+        (Some(5), None)
+    );
 }
 
 #[test]

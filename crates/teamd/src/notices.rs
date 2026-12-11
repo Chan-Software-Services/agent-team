@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -11,12 +11,13 @@ use team_api::wire::{
     NoticeProblem, NoticeShown,
 };
 use team_core::door::JobKind;
+use team_core::door_post;
 use team_core::effects::{self, Claim, Settle};
+use team_core::fence::{self, Holds};
 use team_core::items::notices::{
     self, Action, Do, Judging, Notice, State, Wanted, closed_line, digest_line, effect_key,
     ended_line, opened_line, reminded_line, surfaced_line,
 };
-use team_core::{door_post, fence};
 use team_model::effect::{EffectKey, EffectState};
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorRef, TaskId};
@@ -119,7 +120,7 @@ async fn run(
     (ends, dropped): (&BTreeMap<String, String>, &[String]),
     remind: Option<u64>,
 ) -> Result<NoticeJudgeAnswer, Error> {
-    let _judging = JUDGING.lock().await;
+    let _judging = judging(shared).await;
     let standing = shared.snapshot.borrow().notices.clone();
     let taken_at = if row.holding {
         taken_at(shared.platform.as_ref())
@@ -542,12 +543,31 @@ fn append_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.write_all(bytes)
 }
 
+#[derive(Debug, Default)]
+pub struct Interrupted(std::sync::Mutex<Vec<Claim>>);
+
+impl Interrupted {
+    fn owe(&self, claims: Vec<Claim>) {
+        self.claims().extend(claims);
+    }
+
+    fn take(&self) -> Vec<Claim> {
+        std::mem::take(&mut self.claims())
+    }
+
+    fn claims(&self) -> std::sync::MutexGuard<'_, Vec<Claim>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
-    let platform = Arc::clone(&shared.platform);
-    let holds = tokio::task::spawn_blocking(move || fence::holds_here(platform.as_ref()))
-        .await
-        .unwrap_or(false);
-    if !holds {
+    shared.interrupted.owe(interrupted);
+    let holds = posts::on_lease(&shared, fence::holds_here).await;
+    if holds == Holds::Unread {
+        return;
+    }
+    let interrupted = shared.interrupted.take();
+    if holds == Holds::Elsewhere {
         return;
     }
     let (door, word, standing) = {
@@ -725,7 +745,7 @@ fn plan_left(shared: &Shared) -> Option<Left> {
     let left = directory.join(LEFT);
     if directory.join(MOVED).exists()
         || !left.exists()
-        || !fence::holds_here(shared.platform.as_ref())
+        || fence::holds_here(shared.platform.as_ref()) != Holds::Here
     {
         return None;
     }
@@ -801,7 +821,19 @@ pub async fn move_and_own(
     interrupted: Vec<Claim>,
     held: Option<MutexGuard<'static, ()>>,
 ) {
-    let mover = Arc::clone(&shared);
+    move_left(&shared).await;
+    drop(held);
+    own(shared, interrupted).await;
+}
+
+pub(crate) async fn judging(shared: &Arc<Shared>) -> MutexGuard<'static, ()> {
+    let held = JUDGING.lock().await;
+    move_left(shared).await;
+    held
+}
+
+async fn move_left(shared: &Arc<Shared>) {
+    let mover = Arc::clone(shared);
     let left = tokio::task::spawn_blocking(move || plan_left(&mover))
         .await
         .ok()
@@ -811,7 +843,7 @@ pub async fn move_and_own(
             Ok(())
         } else {
             append_all(
-                &shared,
+                shared,
                 left.lines.clone(),
                 &format!("notices-moved-{}", posts::random_hex().unwrap_or_default()),
             )
@@ -820,7 +852,7 @@ pub async fn move_and_own(
         };
         match logged {
             Ok(()) => {
-                let finisher = Arc::clone(&shared);
+                let finisher = Arc::clone(shared);
                 let _finished =
                     tokio::task::spawn_blocking(move || finish_left(&finisher, &left)).await;
             }
@@ -829,6 +861,4 @@ pub async fn move_and_own(
             }
         }
     }
-    drop(held);
-    own(shared, interrupted).await;
 }

@@ -383,6 +383,7 @@ fn serve(
             keep_alive: KEEP_ALIVE,
             rechecks,
             inbox: teamd::inbox::Keeper::new(home),
+            interrupted: teamd::notices::Interrupted::default(),
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {

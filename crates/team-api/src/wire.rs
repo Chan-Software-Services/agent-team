@@ -119,6 +119,8 @@ pub struct LeaseStatus {
     pub anchor: Option<LeaseAnchor>,
     pub stale: bool,
     pub age_minutes: Option<i64>,
+    #[serde(default)]
+    pub unchanged_minutes: Option<i64>,
     pub mine: bool,
     pub lost: bool,
     pub fenced: Option<String>,
@@ -149,6 +151,7 @@ impl LeaseStatus {
             }),
             stale: view.stale,
             age_minutes: view.age_minutes,
+            unchanged_minutes: view.unchanged_minutes,
             mine: view.mine,
             lost: view.lost,
             fenced: view.fenced.clone(),
@@ -834,8 +837,8 @@ pub struct InboxAnswer {
     pub failure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posted: Option<InboxPost>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unwritten: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<String>,
 }
 
 impl InboxAnswer {
@@ -892,8 +895,8 @@ pub struct PostInboxRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PostInboxAnswer {
     pub items: usize,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unwritten: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<String>,
     pub messages: Vec<String>,
     pub links: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

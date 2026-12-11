@@ -1,6 +1,7 @@
 #![cfg(test)]
 #![cfg(target_os = "linux")]
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::os::linux::net::SocketAddrExt;
@@ -8,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{SocketAddr, UnixDatagram, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,15 +20,28 @@ use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
     LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordRequest, NamedSession, PostRequest, PostTo,
-    ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame, Unextended, UptakeQuery,
-    UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
+    ReadWordAnswer, ReadWordRequest, ReplayStatus, ScheduleStatus, StreamFrame, Unextended,
+    UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
 };
+use team_clock::{Clock, SystemClock};
+use team_core::effects::Claim;
+use team_core::sessions::Poll;
 use team_model::chain;
-use team_model::error::{Class, Error};
-use team_model::ids::TaskId;
+use team_model::effect::EffectKey;
+use team_model::error::{Class, Error, Reason};
+use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
+use team_platform::Platform;
+use team_platform::fake::{FakePlatform, Operation};
+use team_platform::paths::Environment;
+use teamd::api::{self, Identity, Job, Shared, Snapshot};
+use teamd::doors::Doors;
+use teamd::lease::LeaseService;
+use teamd::stream::KEEP_ALIVE;
+use teamd::words::{self, Recheck, Rechecks};
+use tokio::sync::{mpsc, watch};
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/fold/ledger.jsonl");
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
@@ -37,7 +52,18 @@ const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
 const CUTTING_THREADS: usize = 4;
 
+const FRESH: Duration = Duration::ZERO;
+const STALE: Duration = Duration::from_mins(10);
+
 static HOMES: AtomicUsize = AtomicUsize::new(0);
+
+fn ago(age: Duration) -> String {
+    let at = SystemClock
+        .now()
+        .checked_sub(age)
+        .expect("a time before now");
+    format!("{at:.0}")
+}
 
 struct Home {
     root: PathBuf,
@@ -103,10 +129,9 @@ impl Home {
         .expect("the fence");
     }
 
-    fn probe(&self, anchor: Anchor) {
-        fs::create_dir_all(self.state()).expect("the state directory");
-        let probe = Probe {
-            checked_at: "2026-12-01T09:30:00Z".to_owned(),
+    fn probe(&self, age: Duration, anchor: Anchor) {
+        self.write_probe(&Probe {
+            checked_at: ago(age),
             reachable: true,
             tip: Some("c1".to_owned()),
             lease: Some(Lease {
@@ -116,10 +141,26 @@ impl Home {
                 anchor: Some(anchor),
                 ..Lease::released()
             }),
-        };
+            unchanged_seconds: 0,
+        });
+    }
+
+    fn watched(&self, age: Duration, reachable: bool) {
+        self.name_machine("box-1");
+        self.write_probe(&Probe {
+            checked_at: ago(age),
+            reachable,
+            tip: None,
+            lease: None,
+            unchanged_seconds: 0,
+        });
+    }
+
+    fn write_probe(&self, probe: &Probe) {
+        fs::create_dir_all(self.state()).expect("the state directory");
         fs::write(
             self.state().join(PROBE),
-            serde_json::to_vec(&probe).expect("the probe's bytes"),
+            serde_json::to_vec(probe).expect("the probe's bytes"),
         )
         .expect("the probe");
     }
@@ -996,10 +1037,13 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
     home.name_machine("box-1");
     home.lease_record("box-1", State::Held);
     let head = "a".repeat(64);
-    home.probe(Anchor {
-        lines: 2,
-        head: head.clone(),
-    });
+    home.probe(
+        FRESH,
+        Anchor {
+            lines: 2,
+            head: head.clone(),
+        },
+    );
     let mut service = home.serve(SAFETY_IDLE);
     let client = home.connect(&mut service);
     let error: Error = client
@@ -1021,7 +1065,7 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
         })
     );
     assert_eq!(home.text(), "");
-    home.probe(Anchor::of(b""));
+    home.probe(FRESH, Anchor::of(b""));
     assert_eq!(client.status().expect("the status").unextended, None);
     client.append(&append(RAN, None)).expect("the append");
     assert_eq!(home.text().lines().count(), 1);
@@ -2543,6 +2587,7 @@ fn door_home() -> (Home, String) {
     )
     .expect("its markers");
     fs::write(home.ledger(), "").expect("the ledger");
+    home.watched(FRESH, true);
     home.append_outside(CONVERSATION);
     let made = said(&home.one_shot(&["door", "token", "--door", "discord"], ""));
     assert_eq!(made.0, Some(0), "{}", made.2);
@@ -2741,6 +2786,45 @@ fn a_post_refused_before_the_door_logs_nothing_and_says_why() {
         "{fenced}"
     );
     assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_machine_that_slept_posts_nothing_until_its_probe_is_fresh_and_posts_while_origin_is_unreachable()
+ {
+    let (home, token) = door_home();
+    home.watched(STALE, true);
+    let mut service = serve_holding(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let before = home.text();
+    let slept = client
+        .post(&post_to_t1(&home, "sent after the sleep", Vec::new()))
+        .expect_err("a machine whose probe is stale posts nothing");
+    assert_eq!(slept.class, Class::Refused);
+    let text = slept.to_string();
+    assert!(
+        text.starts_with("box-1 cannot tell whether it still holds the lease (")
+            && text.ends_with(
+                "and until it can it posts nothing to Discord; the coordinator on the holder answers there. Run `team lease status`, which reads origin's lease again and says what is wrong, then try again."
+            ),
+        "{text}"
+    );
+    assert_eq!(home.text(), before);
+
+    home.watched(FRESH, false);
+    let caller = post_in_thread(&home, post_to_t1(&home, "sent offline", Vec::new()));
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.fields["text"], json!("sent offline"));
+    door.door_result(
+        &job.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
+    )
+    .expect("the result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the post");
+    assert_eq!(answer.messages, ["601"]);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -3857,10 +3941,10 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
-fn hold_here(home: &Home) {
+fn hold_here(home: &Home, probe_age: Duration) {
     home.name_machine("box-1");
     home.lease_record("box-1", State::Held);
-    home.probe(Anchor::unanchored());
+    home.probe(probe_age, Anchor::unanchored());
 }
 
 fn word_lines(home: &Home) -> Vec<Value> {
@@ -3942,7 +4026,7 @@ fn the_holders_start_reads_each_word_in_force_again_voiding_an_edited_or_deleted
     home.append_outside(&format!(
         r#"{{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"plan-approved","by":"Daniel","ask":"plan","plan":{{"plan.md":"0"}},"message":{{"door":"discord","id":"{PLAN_WORD}"}}}}"#
     ));
-    hold_here(&home);
+    hold_here(&home, FRESH);
     let mut service = serve_holding(&home);
     home.connect(&mut service);
     let door =
@@ -4024,4 +4108,215 @@ fn a_machine_that_holds_no_lease_reads_no_word_again_at_its_start() {
     caller.join().expect("the caller ends").expect("the word");
     assert_eq!(word_lines(&home), Vec::<Value>::new());
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn in_process(
+    home: &Home,
+    platform: Arc<FakePlatform>,
+    rechecks: Rechecks,
+) -> (Arc<Shared>, mpsc::Receiver<Job>) {
+    let unserved = |what: &str| {
+        Error::conflict(Reason::RequestUnreadable(format!(
+            "the re-check's test serves no {what}"
+        )))
+    };
+    let (jobs, queue) = mpsc::channel(16);
+    let shared = Shared {
+        platform,
+        identity: Identity {
+            team_home: canonical_home(&home.records()).expect("the home"),
+            started_at: ago(FRESH),
+            uid: 4242,
+            user: "daniel".to_owned(),
+        },
+        jobs,
+        snapshot: watch::channel(Arc::new(Snapshot {
+            lines: 0,
+            chain_head: None,
+            replay: ReplayStatus {
+                total: 0,
+                bad: 0,
+                versions: BTreeMap::new(),
+                breaks: 0,
+                unreadable: 0,
+            },
+            standing: 0,
+            unextended: false,
+            sessions: Vec::new(),
+            known: Vec::new(),
+            effects: team_core::replay::replay(home.text().as_bytes())
+                .expect("the ledger replays")
+                .effects,
+            kinds: HashMap::new(),
+            notices: team_core::items::notices::Notices::default(),
+            deferred: Vec::new(),
+            over: HashSet::new(),
+        }))
+        .1,
+        schedule: watch::channel(ScheduleStatus {
+            last_run: None,
+            last_exit: None,
+        })
+        .1,
+        beating: watch::channel(None).1,
+        activity: api::Activity::new(tokio::time::Instant::now()),
+        lease: LeaseService::new(
+            Arc::new(move || Err(unserved("lease"))),
+            home.records(),
+            home.root.clone(),
+        ),
+        observe: Arc::new(|| Ok(Vec::new())),
+        poll: tokio::sync::Mutex::new(Poll::new()),
+        code: home.root.clone(),
+        intake: tokio::sync::Mutex::new(()),
+        vcs: Arc::new(move || Err(unserved("GitHub"))),
+        harness: Arc::new(move || Err(unserved("harness"))),
+        doors: Doors::new(),
+        staging: home.root.join("staged"),
+        keep_alive: KEEP_ALIVE,
+        rechecks,
+        inbox: teamd::inbox::Keeper::new(&home.root),
+        interrupted: teamd::notices::Interrupted::default(),
+    };
+    (Arc::new(shared), queue)
+}
+
+async fn wait_for_passes(platform: &FakePlatform, probe: &Path, passes: usize) {
+    let start = Instant::now();
+    loop {
+        let read = platform
+            .operations()
+            .iter()
+            .filter(|operation| matches!(operation, Operation::Read { path } if path == probe))
+            .count();
+        if read == passes {
+            return;
+        }
+        assert!(
+            read < passes && start.elapsed() < START_WAIT,
+            "the re-check read the probe {read} times, not {passes}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn fake_platform(home: &Home) -> Arc<FakePlatform> {
+    let platform = FakePlatform::with_environment(
+        &home.root,
+        Environment {
+            home: home.root.clone(),
+            team_home: Some(home.records().into_os_string()),
+            ..Environment::inside(&home.root)
+        },
+    )
+    .expect("the platform");
+    assert_eq!(platform.state_dir(), home.state());
+    Arc::new(platform)
+}
+
+fn current_thread() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+}
+
+#[test]
+fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_the_first_beat_that_can()
+ {
+    let (home, _token) = asking_home();
+    home.append_outside(CLAIMED);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"post-0a1b2c3d","outcome":"failed","reason":"{INTERRUPTED}"}}"#
+    ));
+    hold_here(&home, STALE);
+    let cut_off = Claim {
+        task: "T1".to_owned(),
+        key: EffectKey {
+            effect: "door-post".to_owned(),
+            target: "500".to_owned(),
+            key: "post-0a1b2c3d".to_owned(),
+        },
+    };
+    current_thread().block_on(async {
+        let (shared, mut appends) = in_process(&home, fake_platform(&home), Rechecks::channel().0);
+        let _door = shared.doors.connect(DoorKind::Discord);
+
+        teamd::notices::own(Arc::clone(&shared), vec![cut_off]).await;
+        teamd::notices::beat(Arc::clone(&shared)).await;
+        assert!(appends.try_recv().is_err(), "no notice opens unread");
+
+        hold_here(&home, FRESH);
+        tokio::spawn(teamd::notices::beat(Arc::clone(&shared)));
+        let asked = tokio::time::timeout(START_WAIT, appends.recv())
+            .await
+            .expect("the owed notice opens")
+            .expect("a job");
+        let Job::AppendAll(batch, _reply) = asked else {
+            panic!("the beat asked for another job: {asked:?}");
+        };
+        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        assert_eq!(
+            (&opened["event"], &opened["item"]),
+            (
+                &json!("item-opened"),
+                &json!("notice/door/500/post-0a1b2c3d")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_re_check_asked_at_a_start_with_a_stale_probe_runs_whole_at_the_first_beat_after_it_reads_and_once()
+ {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/7","head":"abcdef1234567","message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    ));
+    hold_here(&home, STALE);
+    let probe = home.state().join(PROBE);
+    let platform = fake_platform(&home);
+    current_thread().block_on(async {
+        let (rechecks, wanted) = Rechecks::channel();
+        let (shared, mut appends) = in_process(&home, Arc::clone(&platform), rechecks);
+        let mut door = shared.doors.connect(DoorKind::Discord);
+        let (_stop, stopping) = watch::channel(false);
+        tokio::spawn(words::rechecking(Arc::clone(&shared), wanted, stopping));
+
+        shared.rechecks.want(Recheck::All);
+        wait_for_passes(&platform, &probe, 1).await;
+        shared.rechecks.want(Recheck::Deferred);
+        wait_for_passes(&platform, &probe, 2).await;
+        assert!(door.jobs.try_recv().is_err(), "no word is read unheld");
+
+        hold_here(&home, FRESH);
+        shared.rechecks.want(Recheck::Deferred);
+        let read = tokio::time::timeout(START_WAIT, door.jobs.recv())
+            .await
+            .expect("the owed re-check reads the word")
+            .expect("a job");
+        assert_eq!(
+            read.fields["message"],
+            json!({"door": "discord", "id": MERGE_WORD})
+        );
+        shared
+            .doors
+            .answer(
+                DoorKind::Discord,
+                &read.id,
+                door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+            )
+            .expect("the read's result is taken");
+
+        shared.rechecks.want(Recheck::Deferred);
+        wait_for_passes(&platform, &probe, 4).await;
+        shared.rechecks.want(Recheck::Deferred);
+        wait_for_passes(&platform, &probe, 5).await;
+        assert!(door.jobs.try_recv().is_err(), "the re-check ran once");
+        assert!(
+            appends.try_recv().is_err(),
+            "an unchanged word logs nothing"
+        );
+    });
 }

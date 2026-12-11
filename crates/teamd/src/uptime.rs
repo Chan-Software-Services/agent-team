@@ -9,7 +9,7 @@ use team_api::wire::{
 };
 use team_core::door_post;
 use team_core::effects::{self, Settle};
-use team_core::fence;
+use team_core::fence::{self, Holds};
 use team_core::items::notices::{
     self, Closed, Do, Judging, Notice, Plan, State, Wanted, Why, closed_line, effect_key,
     ended_line, opened_line, reminded_line, surfaced_line,
@@ -783,28 +783,31 @@ pub async fn status_of(shared: Arc<Shared>) -> Result<UptimeStatusAnswer, Error>
 
 pub async fn run(shared: Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
     posts::lease_refusal(&shared, DOES).await?;
-    if !holds(&shared).await {
-        return Err(Error::refused(Reason::NotLeaseHolder {
-            machine: shared
-                .platform
-                .machine()
-                .unwrap_or_else(|_| "this machine".to_owned()),
-            does: DOES.to_owned(),
-        }));
+    let holds = posts::on_lease(&shared, fence::holds_here).await;
+    if holds == Holds::Here {
+        return round(&shared).await;
     }
-    round(&shared).await
-}
-
-async fn holds(shared: &Arc<Shared>) -> bool {
-    let platform = Arc::clone(&shared.platform);
-    tokio::task::spawn_blocking(move || fence::holds_here(platform.as_ref()))
-        .await
-        .unwrap_or(false)
+    let machine = shared
+        .platform
+        .machine()
+        .unwrap_or_else(|_| "this machine".to_owned());
+    let does = DOES.to_owned();
+    Err(Error::refused(if holds == Holds::Unread {
+        Reason::LeaseRefusalUnread {
+            machine,
+            cause: "its lease changed while it was read".to_owned(),
+            does,
+            remedy: "Try again.".to_owned(),
+        }
+    } else {
+        Reason::NotLeaseHolder { machine, does }
+    }))
 }
 
 pub async fn beat(shared: Arc<Shared>) {
-    if !holds(&shared).await {
-        return;
+    match posts::on_lease(&shared, fence::holds_here).await {
+        Holds::Here => {}
+        Holds::Elsewhere | Holds::Unread => return,
     }
     match round(&shared).await {
         Ok(answer) => {
@@ -876,7 +879,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
             return Ok(answer);
         }
     }
-    let _judging = JUDGING.lock().await;
+    let _judging = teamd_notices::judging(shared).await;
     let counted = count(&counts(), &checks, &results, &now);
     keep(counted.counts.clone());
     let row = row()?;

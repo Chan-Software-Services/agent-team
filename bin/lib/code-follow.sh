@@ -45,12 +45,12 @@
 #                       <reason>; run team inbox --adopt". A list that did not all move keeps the
 #                       waiting.json beside it, its numbers with it, its line ending ", then team
 #                       inbox --adopt". teamd refuses both on a machine that does not hold the
-#                       lease. Then, while the old heartbeat is still installed (the
-#                       agent-team-heartbeat timer unit on Linux, the agent-team.heartbeat
-#                       LaunchAgent's plist on macOS), it moves the heartbeat into teamd once with
-#                       team-timers enable, which writes heartbeat-enabled and removes the old timer
-#                       or job, saying "the heartbeat moved into teamd", or "the heartbeat did not
-#                       move into teamd: <reason>; run team-timers enable".
+#                       lease or cannot read who does. Then, while the old heartbeat is still
+#                       installed (the agent-team-heartbeat timer unit on Linux, the
+#                       agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat
+#                       into teamd once with team-timers enable, which writes heartbeat-enabled and
+#                       removes the old timer or job, saying "the heartbeat moved into teamd", or
+#                       "the heartbeat did not move into teamd: <reason>; run team-timers enable".
 #                       Every line goes to stderr behind the calling script's name, and nothing
 #                       after the move fails the caller.
 #   code_follow_lock <seconds>

@@ -6,7 +6,7 @@ use team_api::wire::{
     OweAddAnswer, OweAddRequest, OweAdding, OweDoneAnswer, OweDoneRequest, OweEnd, OweRenewAnswer,
     OweRenewRequest,
 };
-use team_core::fence;
+use team_core::fence::{self, Holds};
 use team_core::items::owes::{self, Adding, Ending, Kind, List, Opened, Owe, Places};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, Reason};
@@ -87,11 +87,13 @@ pub async fn add(shared: Arc<Shared>, request: OweAddRequest) -> Result<OweAddAn
     };
     lease_refusal(&shared, OWES).await?;
     if matches!(change, Change::Import { .. })
-        && !posts::on_lease(&shared, fence::held_or_unleased).await
+        && let Some(why) = posts::on_lease(&shared, fence::held_or_unleased)
+            .await
+            .why_not()
     {
-        return Err(Error::refused(Reason::OweRefused(
-            "the line is kept, since this machine does not hold the lease".to_owned(),
-        )));
+        return Err(Error::refused(Reason::OweRefused(format!(
+            "the line is kept, since {why}"
+        ))));
     }
     match run(&shared, change).await? {
         Changed::Opened(opened) => Ok(OweAddAnswer {
@@ -189,8 +191,9 @@ pub async fn unasked(shared: &Arc<Shared>, key: &str) -> Result<(), Error> {
 }
 
 pub async fn merged(shared: Arc<Shared>) {
-    if !posts::on_lease(&shared, fence::holds_here).await {
-        return;
+    match posts::on_lease(&shared, fence::holds_here).await {
+        Holds::Here => {}
+        Holds::Elsewhere | Holds::Unread => return,
     }
     let prs = match run(&shared, Change::Prs).await {
         Ok(Changed::Prs(prs)) => prs,
