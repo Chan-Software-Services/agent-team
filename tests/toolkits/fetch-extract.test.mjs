@@ -50,6 +50,8 @@ describe("a page with an article", () => {
       title: "The harbour wall",
       author: "Ada Example",
       published: "2026-05-03",
+      abstract: null,
+      pdf: null,
       citation: {},
       subscribers: false,
       password: false,
@@ -205,6 +207,24 @@ describe("what a page says of itself", () => {
     for (const head of ["", data({ isAccessibleForFree: true }), data({ isAccessibleForFree: "True" }), data(null)]) {
       assert.equal(extracted(article("", head)).subscribers, false, head);
     }
+  });
+
+  test("gives its abstract by the first tag that holds one, and no mere description", () => {
+    const tags = [
+      '<meta name="description" content="Read it here.">',
+      '<meta name="dc.description" content="By the Dublin Core.">',
+      '<meta name="DCTERMS.abstract" content="By its terms.">',
+      '<meta name="citation_abstract" content="By the citation.">',
+    ];
+    const abstracts = tags.map((_, at) => extracted(article("", tags.slice(0, at + 1).join(""))).abstract);
+    assert.deepEqual(abstracts, [null, "By the Dublin Core.", "By its terms.", "By the citation."]);
+  });
+
+  test("gives the whole address of its PDF, and none it cannot read", () => {
+    const pdf = (named) => extracted(article("", `<meta name="citation_pdf_url" content="${named}">`)).pdf;
+    assert.equal(pdf("/walls.pdf"), "https://news.example/walls.pdf");
+    assert.equal(pdf("https://files.example/a(1).pdf"), "https://files.example/a(1).pdf");
+    assert.equal(pdf("http://["), null);
   });
 
   test("gives each citation tag with all its values", () => {

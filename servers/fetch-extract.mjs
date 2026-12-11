@@ -7,6 +7,8 @@
 //   published       YYYY-MM-DD, or the date as the page words it, or null
 //   text            the article Readability finds, or the whole page when it finds none, as simple
 //                   Markdown with each link's whole address; empty when the page holds none
+//   abstract        the abstract its tags give, as one line, or null
+//   pdf             the whole address of the PDF its citation_pdf_url names, or null
 //   citation        the page's citation_* tags, each name with the list of its values
 //   subscribers     whether the page's data says its text is for subscribers (isAccessibleForFree)
 //   password        whether the page asks for a password; the form that does is no text of the page,
@@ -44,6 +46,8 @@ console.log(
     author: byline.author,
     published: dated(line(article?.publishedTime) ?? said.published) ?? byline.published,
     text: password && !holdsMoreThanALogin(text) ? "" : text,
+    abstract: said.abstract,
+    pdf: said.pdf,
     citation: said.citation,
     subscribers: said.subscribers,
     password,
@@ -105,9 +109,15 @@ function saidOf(document) {
     published:
       first("article:published_time", "citation_publication_date", "citation_date", "dcterms.date", "dc.date", "date") ??
       line(time?.getAttribute("datetime")),
+    abstract: first("citation_abstract", "dcterms.abstract", "dc.description"),
+    pdf: wholeAddress(citation.citation_pdf_url?.[0]),
     citation,
     subscribers: forSubscribers(document),
   };
+}
+
+function wholeAddress(named) {
+  return named && URL.canParse(named, base) ? new URL(named, base).href : null;
 }
 
 function forSubscribers(document) {
