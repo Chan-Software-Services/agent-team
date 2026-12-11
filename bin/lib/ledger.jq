@@ -56,9 +56,10 @@ def canonical_event: if type == "object" and (.url | type) == "string" then .url
 # one): .message | door_id.
 def door_id: if type == "object" then .id else . end;
 
-# The task of the team's own lines (item-numbered, inbox-posted, ledger-accepted, and an item's or
-# a word's of the team's own), the one task that is not T<n>: the lifecycle neither checks nor
-# folds its lines, and every reader that lists tasks skips it.
+# The task of the team's own lines (item-numbered, inbox-posted, each kind of a proposal's but
+# proposal-opened, ledger-accepted, and an item's or a word's of the team's own), the one task that
+# is not T<n>: the lifecycle neither checks nor folds its lines, and every reader that lists tasks
+# skips it.
 def team_task: "team";
 
 # A jq type, or a field type of the contract, as a noun: "a list", "a number", "null".
@@ -73,7 +74,7 @@ def whole_number: type == "number" and . >= 0 and . == floor;
 def whole_number_string: type == "string" and test("^[0-9]{1,15}$");
 
 # The field types a kind's line may carry: its required and optional fields, and note.
-def field_types($kind): $kind.required + ($kind.optional // {}) + {note: "string"};
+def field_types($kind): {note: "string"} + $kind.required + ($kind.optional // {});
 
 # A value team-log was given for field $name, whose contract type is $want (null for a field the
 # contract does not type), as {value} or {problems}. A list (array, numbers) or an object that

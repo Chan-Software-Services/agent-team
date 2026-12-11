@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
-use crate::ids::{DoorRef, ItemId, TaskId, Ts, WordId, digits};
+use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -65,6 +65,30 @@ impl WireField for ItemId {
 
 impl WireField for WordId {
     const FIELD_TYPE: FieldType = FieldType::String;
+}
+
+impl WireField for ProposalId {
+    const FIELD_TYPE: FieldType = FieldType::String;
+}
+
+impl WireField for FindingId {
+    const FIELD_TYPE: FieldType = FieldType::String;
+}
+
+impl WireField for BodyHash {
+    const FIELD_TYPE: FieldType = FieldType::String;
+}
+
+impl WireField for Vec<String> {
+    const FIELD_TYPE: FieldType = FieldType::Array;
+}
+
+impl WireField for Vec<TaskId> {
+    const FIELD_TYPE: FieldType = FieldType::Array;
+}
+
+impl WireField for Vec<ProposalId> {
+    const FIELD_TYPE: FieldType = FieldType::Array;
 }
 
 impl WireField for Digits {
@@ -170,6 +194,24 @@ macro_rules! one_of {
             }
         )+
     };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum ProposalSize {
+    #[serde(rename = "S")]
+    Small,
+    #[serde(rename = "M")]
+    Medium,
+    #[serde(rename = "L")]
+    Large,
+}
+
+impl ProposalSize {
+    pub const CHOICES: &[&str] = &["S", "M", "L"];
+}
+
+impl WireField for ProposalSize {
+    const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
 pub type FieldSpec = (&'static str, FieldType, bool);
@@ -311,6 +353,28 @@ one_of! {
         Task = "task",
         Worker = "worker",
         Denial = "denial",
+    },
+    ProposalKind {
+        Work = "work",
+        ReviewNotes = "review-notes",
+        Redesign = "redesign",
+        Fact = "fact",
+        Rule = "rule",
+    },
+    ProposalApprovedBy {
+        Daniel = "daniel",
+        Coordinator = "coordinator",
+        Rule = "rule",
+        Import = "import",
+    },
+    FindingNote {
+        Change = "change",
+        Before = "before",
+    },
+    FindingFate {
+        Patch = "patch",
+        Design = "design",
+        Drop = "drop",
     },
     HeldCause {
         DanielHold = "daniel-hold",
@@ -962,6 +1026,73 @@ events! {
     },
     WordConfirmed = "word-confirmed" {
         word: WordId = "word",
+        note: Option<String> = "note",
+    },
+    ProposalProposed = "proposal-proposed" {
+        proposal: ProposalId = "proposal",
+        kind: ProposalKind = "kind",
+        project: String = "project",
+        summary: String = "summary",
+        priority: Number = "priority",
+        size: ProposalSize = "size",
+        body: BodyHash = "body",
+        after: Option<Vec<String>> = "after",
+        waits: Option<String> = "waits",
+        from: Option<Vec<TaskId>> = "from",
+        guarded: Option<String> = "guarded",
+        alone: Option<bool> = "alone",
+        takes: Option<Vec<ProposalId>> = "takes",
+        note: Option<String> = "note",
+    },
+    ProposalAmended = "proposal-amended" {
+        proposal: ProposalId = "proposal",
+        kind: Option<ProposalKind> = "kind",
+        project: Option<String> = "project",
+        summary: Option<String> = "summary",
+        priority: Option<Number> = "priority",
+        size: Option<ProposalSize> = "size",
+        body: Option<BodyHash> = "body",
+        after: Option<Vec<String>> = "after",
+        waits: Option<String> = "waits",
+        from: Option<Vec<TaskId>> = "from",
+        guarded: Option<String> = "guarded",
+        alone: Option<bool> = "alone",
+        takes: Option<Vec<ProposalId>> = "takes",
+        note: Option<String> = "note",
+    },
+    ProposalApproved = "proposal-approved" {
+        proposal: ProposalId = "proposal",
+        by: ProposalApprovedBy = "by",
+        message: Option<DoorRef> = "message",
+        note: Option<String> = "note",
+    },
+    ProposalOpened = "proposal-opened" {
+        proposal: ProposalId = "proposal",
+        note: Option<String> = "note",
+    },
+    ProposalDropped = "proposal-dropped" {
+        proposal: ProposalId = "proposal",
+        reason: String = "reason",
+        note: Option<String> = "note",
+    },
+    ProposalExpired = "proposal-expired" {
+        proposal: ProposalId = "proposal",
+        note: Option<String> = "note",
+    },
+    FindingRecorded = "finding-recorded" {
+        finding: FindingId = "finding",
+        proposal: ProposalId = "proposal",
+        note: FindingNote = "note",
+        design: bool = "design",
+    },
+    FindingTriaged = "finding-triaged" {
+        finding: FindingId = "finding",
+        fate: FindingFate = "fate",
+        proposal: Option<ProposalId> = "proposal",
+        note: Option<String> = "note",
+    },
+    FindingExpired = "finding-expired" {
+        finding: FindingId = "finding",
         note: Option<String> = "note",
     },
     LedgerAccepted = "ledger-accepted" {

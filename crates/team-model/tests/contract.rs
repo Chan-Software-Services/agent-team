@@ -568,6 +568,99 @@ fn the_teamd_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
     assert!(!bash_writers.contains("teamd"));
 }
 
+fn fields_of(kind: &str) -> Value {
+    let mut spec = CONTRACT
+        .kind(kind)
+        .map(KindSpec::to_json)
+        .unwrap_or_default();
+    if let Some(object) = spec.as_object_mut() {
+        object.shift_remove("about");
+    }
+    spec
+}
+
+#[test]
+fn the_proposal_and_finding_kinds_have_the_specs_fields() {
+    let kind = json!(["work", "review-notes", "redesign", "fact", "rule"]);
+    let size = json!(["S", "M", "L"]);
+    for (name, want) in [
+        (
+            "proposal-proposed",
+            json!({"writer": "teamd",
+                   "required": {"proposal": "string", "kind": kind, "project": "string",
+                                "summary": "string", "priority": "number", "size": size,
+                                "body": "string"},
+                   "optional": {"after": "array", "waits": "string", "from": "array",
+                                "guarded": "string", "alone": "boolean", "takes": "array"}}),
+        ),
+        (
+            "proposal-amended",
+            json!({"writer": "teamd",
+                   "required": {"proposal": "string"},
+                   "optional": {"kind": kind, "project": "string", "summary": "string",
+                                "priority": "number", "size": size, "body": "string",
+                                "after": "array", "waits": "string", "from": "array",
+                                "guarded": "string", "alone": "boolean", "takes": "array"}}),
+        ),
+        (
+            "proposal-approved",
+            json!({"writer": "teamd", "push": true,
+                   "required": {"proposal": "string",
+                                "by": ["daniel", "coordinator", "rule", "import"]},
+                   "optional": {"message": "id"},
+                   "field_when": {"message": {"by": ["daniel"]}}}),
+        ),
+        (
+            "proposal-opened",
+            json!({"writer": "teamd", "required": {"proposal": "string"}}),
+        ),
+        (
+            "proposal-dropped",
+            json!({"writer": "teamd", "required": {"proposal": "string", "reason": "string"}}),
+        ),
+        (
+            "proposal-expired",
+            json!({"writer": "teamd", "required": {"proposal": "string"}}),
+        ),
+        (
+            "finding-recorded",
+            json!({"writer": "teamd",
+                   "required": {"finding": "string", "proposal": "string",
+                                "note": ["change", "before"], "design": "boolean"}}),
+        ),
+        (
+            "finding-triaged",
+            json!({"writer": "teamd",
+                   "required": {"finding": "string", "fate": ["patch", "design", "drop"]},
+                   "optional": {"proposal": "string"},
+                   "field_when": {"proposal": {"fate": ["patch", "design"]}}}),
+        ),
+        (
+            "finding-expired",
+            json!({"writer": "teamd", "required": {"finding": "string"}}),
+        ),
+    ] {
+        assert_eq!(fields_of(name), want, "{name}");
+    }
+}
+
+#[test]
+fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_is_whole() {
+    let line = |note: &str| {
+        json!({"ts": "2026-12-11T00:00:00Z", "task": "T680", "event": "finding-recorded",
+               "finding": "T680/2026-12-10T09:30:00Z/3", "proposal": "agent-team-t680-review-notes",
+               "note": note, "design": false})
+    };
+    assert_eq!(
+        CONTRACT.append_problems(&line("before"), "teamd"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line("a free text"), "teamd"),
+        ["note must be one of change, before"]
+    );
+}
+
 #[test]
 fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is() {
     let schedule = CONTRACT
@@ -636,7 +729,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 71);
+    assert_eq!(table.len(), 80);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -662,7 +755,9 @@ fn each_structs_fields_are_its_kinds_fields_and_note_optional_exactly_where_the_
                 .iter()
                 .map(|(name, want)| (*name, *want, true)),
         );
-        expected.push((NOTE_FIELD.0, NOTE_FIELD.1, true));
+        if !expected.iter().any(|(name, _, _)| *name == NOTE_FIELD.0) {
+            expected.push((NOTE_FIELD.0, NOTE_FIELD.1, true));
+        }
         assert_eq!(fields.to_vec(), expected, "{kind}");
     }
 }
@@ -696,6 +791,14 @@ fn narrow_sample(name: &str, want: FieldType) -> Option<Value> {
     match (name, want) {
         ("item", FieldType::String) => Some(json!("notice/ci/run-7")),
         ("word", FieldType::String) => Some(json!("merge-approved/T1/1234567890123456789")),
+        ("proposal", FieldType::String) => Some(json!("agent-team-t680-review-notes")),
+        ("finding", FieldType::String) => Some(json!("T680/2026-12-01T00:00:00Z/3")),
+        ("body", FieldType::String) => Some(json!(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        )),
+        ("after", FieldType::Array) => Some(json!(["T7 merged", "2026-12-19"])),
+        ("from", FieldType::Array) => Some(json!(["T7"])),
+        ("takes", FieldType::Array) => Some(json!(["agent-team-t681-review-notes"])),
         ("messages", FieldType::Array) => {
             Some(json!([{"door": "discord", "id": "1234567890123456789"}]))
         }

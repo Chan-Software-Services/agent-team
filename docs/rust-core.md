@@ -97,8 +97,8 @@ The enum's names and its opaque references are door-neutral from step 2 (`thread
 The append also reads each line back through the typed reader (`upcast`), at the current version, before it is written, and refuses one it cannot read, so no stored line is one the next replay skips.
 
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
-The team ids are a task's, a ticket's, an ask's, a park's, a hand-off's, an item's and a word's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`, and from step 4 `ItemId` and `WordId`).
-A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which `ledger-accepted`, `item-numbered` and `inbox-posted` always carry, and which the effect kinds and an item's or a word's kinds carry for an effect, an item or a word of the team's own: the ledger contract refuses it on any other kind and `T<n>` on those three, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
+The team ids are a task's, a ticket's, an ask's, a park's, a hand-off's, an item's, a word's, a proposal's and a finding's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`, and from step 4 `ItemId`, `WordId`, `ProposalId` and `FindingId`).
+A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which `ledger-accepted`, `item-numbered`, `inbox-posted` and a proposal's kinds but `proposal-opened` always carry, and which the effect kinds and an item's or a word's kinds carry for an effect, an item or a word of the team's own: the ledger contract refuses it on any other kind and `T<n>` on those it always goes on, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
 From step 5c the `action-*` kinds carry `team` too, for an action of the team's own, as the coordinator's launch is.
 An outside id is typed as an `ExternalRef`, its adapter (`DoorDiscord`, `HarnessClaudeCode` or `VcsGithub`) and its id, and a door's message, conversation or channel is a `DoorRef`, an `ExternalRef` whose adapter is a door; at step 2 only the door references in the event enum are typed so, a session and a PR staying strings.
 The session machine is keyed by the task and the harness's own session id, a string, and a session's team id, with the type that maps it to an `ExternalRef` of its harness, comes at step 5c, as the ask's, the park's, the hand-off's and the ticket's ids are typed and built but constructed nowhere yet; a word's with the word's machine at step 4, and an effect's id is its effect key.
@@ -153,9 +153,9 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Task lifecycle | The statuses and phases of the lifecycle table, with its park causes; the table is `team-model`'s, generated as `bin/lib/lifecycle.json` | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
 | Plan | Drafted (no approval yet); approved, a version with its files' hashes and its scope; withdrawn; a version replaced by a later approval whose files differ | Stored | `plan-approved` and its withdrawal | 2 |
 | Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5b |
-| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read | 4 |
+| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read; `team_model::proposal`, built, which nothing writes yet | 4 |
 | Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
-| Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes | 4 |
+| Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes; `team_model::finding`, built, which nothing writes yet | 4 |
 | Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
 | Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
 | Word | Logged, voided, deferred | Stored | `team_model::word`, built | 4 |
@@ -1266,6 +1266,9 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `effect-claimed` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
 | `effect-settled` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
 | `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
+| `finding-expired` | none: in the contract from step 4 and built in `team_model::finding`, with no script or service writing it | an unmet triage's expiry (step 4) | `none` |
+| `finding-recorded` | none: in the contract from step 4 and built in `team_model::finding`, with no script or service writing it | `team findings record` (step 4) | `none` |
+| `finding-triaged` | none: in the contract from step 4 and built in `team_model::finding`, with no script or service writing it | `team findings triage` (step 4) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
 | `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
 | `handoff` | `team-assistant` | a hand-off item's opening (step 6) | `api` |
@@ -1292,6 +1295,12 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | `plan-approved` | `team-log` (the coordinator's), `teamd` (Daniel's, `team word log`, which `team-log` runs) | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
+| `proposal-amended` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue amend` (step 4) | `none` |
+| `proposal-approved` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
+| `proposal-dropped` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue drop` (step 4) | `none` |
+| `proposal-expired` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | an unapproved proposal's expiry (step 4) | `none` |
+| `proposal-opened` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue take` (step 4) | `none` |
+| `proposal-proposed` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue propose` (step 4) | `none` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
 | `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
@@ -1321,7 +1330,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 #### Kinds the design adds
 
-The effect kinds, which step 2 added, and the item and word kinds, which step 4 added, are in the contract and have their rows above, so their rows here say only what is still to build; each other kind is named by the step that adds it.
+The effect kinds, which step 2 added, and the item, word, proposal and finding kinds, which step 4 added, are in the contract and have their rows above, so their rows here say only what is still to build; each other kind is named by the step that adds it.
 
 <!-- data: port-map-new-kinds -->
 
@@ -1333,7 +1342,7 @@ The effect kinds, which step 2 added, and the item and word kinds, which step 4 
 | An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5b (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
 | A word voided or deferred at its source | The re-check of a word; `word-voided`, `word-deferred` and `word-confirmed` are in the contract from step 4 | 4 |
-| A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files | 4 |
+| A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files; the `proposal-*` and `finding-*` kinds are in the contract from step 4, and nothing writes them yet | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
 | A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
@@ -1553,7 +1562,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T716 Q4 | A take refuses a ledger that does not extend the lease's anchor, and only `team lease take --accept-ledger`, typed on Daniel's terminal, passes it, as a `ledger-accepted` line | - | [The record](#the-record) |
 | T716 Q5 | macOS workers run on the text guards alone until step 8 researches and decides their confinement | - | [Ports and adapters](#ports-and-adapters) |
 | T716 Q6 | Two sittings at the Mac: T258's drills once step 7's phase 1 merges, then step 7's after step 3's phase 2 and its cutover | - | [The order of work](#the-order-of-work) |
-| T716 q11 | `ledger-accepted` lines carry the reserved task id `team`, a `TaskId` of its own that the ledger contract allows on `ledger-accepted`, `item-numbered`, `inbox-posted` and the effect, item and word kinds alone and every task reader skips | - | [The record](#the-record) |
+| T716 q11 | `ledger-accepted` lines carry the reserved task id `team`, a `TaskId` of its own that the ledger contract allows on `ledger-accepted`, `item-numbered`, `inbox-posted`, the proposal kinds but `proposal-opened`, and the effect, item and word kinds alone and every task reader skips | - | [The record](#the-record) |
 | T716 q3-fence | Every read that finds the lease lost fences the machine at once, not only a renew or the probe | - | [ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md) |
 | T716 team-guard | `team-guard` is a library crate, run as `team guard`, a subcommand of the `team` binary, and not a binary of its own | - | [ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md) |
 | T734 | `teamd` runs the heartbeat at wall-clock five-minute marks waited for on a monotonic clock, each mark an alive notice to the service manager; its service is restarted by `SIGTERM` when marks stop for 15 minutes (macOS: `teamd`'s own stall guard) and when its process does not run the built file, told by device and inode | - | [The engine and its processes](#the-engine-and-its-processes) |

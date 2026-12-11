@@ -1531,11 +1531,20 @@ JSON
 {"task": "team", "event": "item-closed", "item": "request/team/0a1b2c", "reason": "done"}
 {"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "post-1f"}
 {"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "ask-1f"}
+{"task": "team", "event": "proposal-approved", "proposal": "a-slug", "by": "coordinator"}
+{"task": "T1", "event": "finding-triaged", "finding": "T1/2026-12-10T09:30:00Z/3", "fate": "drop"}
+JSON
+  # What teamd writes of its own accord, a rule's approval and an expiry, is no one attending.
+  while IFS= read -r line; do
+    assert_equal "$line $(jq -c '{ts: "t"} + .' <<<"$line" | scan)" "$line null"
+  done <<'JSON'
+{"task": "team", "event": "proposal-approved", "proposal": "a-slug", "by": "rule"}
+{"task": "team", "event": "proposal-expired", "proposal": "a-slug"}
 JSON
   # A kind the contract gains is placed here or among the attending kinds, so neither is forgotten.
   assert_equal "$(jq -rn 'include "health"; input.kinds | keys - health_attending | join(" ")' -L "$REPO_ROOT/bin/lib" \
     "$REPO_ROOT/bin/lib/ledger-contract.json")" \
-    "denied effect-claimed effect-settled inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn word-confirmed word-deferred word-voided"
+    "denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn proposal-approved proposal-expired word-confirmed word-deferred word-voided"
 }
 
 @test "a finding that cleared for one run is dated from its return, and none is unattended while no coordinator is live, which the coordinator alert says" {

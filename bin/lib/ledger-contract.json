@@ -11,7 +11,7 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "item-numbered, inbox-posted and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.",
+    "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.",
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
@@ -1391,6 +1391,157 @@
       "about": "a deferred word read back unchanged, so it counts again; written by teamd alone, from step 4",
       "required": {
         "word": "string"
+      }
+    },
+    "proposal-proposed": {
+      "writer": "teamd",
+      "about": "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
+      "required": {
+        "proposal": "string",
+        "kind": [
+          "work",
+          "review-notes",
+          "redesign",
+          "fact",
+          "rule"
+        ],
+        "project": "string",
+        "summary": "string",
+        "priority": "number",
+        "size": [
+          "S",
+          "M",
+          "L"
+        ],
+        "body": "string"
+      },
+      "optional": {
+        "after": "array",
+        "waits": "string",
+        "from": "array",
+        "guarded": "string",
+        "alone": "boolean",
+        "takes": "array"
+      }
+    },
+    "proposal-amended": {
+      "writer": "teamd",
+      "about": "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits or guarded, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
+      "required": {
+        "proposal": "string"
+      },
+      "optional": {
+        "kind": [
+          "work",
+          "review-notes",
+          "redesign",
+          "fact",
+          "rule"
+        ],
+        "project": "string",
+        "summary": "string",
+        "priority": "number",
+        "size": [
+          "S",
+          "M",
+          "L"
+        ],
+        "body": "string",
+        "after": "array",
+        "waits": "string",
+        "from": "array",
+        "guarded": "string",
+        "alone": "boolean",
+        "takes": "array"
+      }
+    },
+    "proposal-approved": {
+      "writer": "teamd",
+      "push": true,
+      "about": "a proposal may be opened (a fact or a rule may be filed): by daniel, with message, a door's reference to their message, a word bound to the body the proposal held at this line, the coordinator, whose reason is the note, a rule of the team's, or the import of the queue files; written by teamd alone, from step 4",
+      "required": {
+        "proposal": "string",
+        "by": [
+          "daniel",
+          "coordinator",
+          "rule",
+          "import"
+        ]
+      },
+      "optional": {
+        "message": "id"
+      },
+      "field_when": {
+        "message": {
+          "by": [
+            "daniel"
+          ]
+        }
+      }
+    },
+    "proposal-opened": {
+      "writer": "teamd",
+      "about": "an approved proposal was taken by the task, which builds it; written by teamd alone, from step 4",
+      "required": {
+        "proposal": "string"
+      }
+    },
+    "proposal-dropped": {
+      "writer": "teamd",
+      "about": "a proposal left the queue unbuilt, with the reason; written by teamd alone, from step 4",
+      "required": {
+        "proposal": "string",
+        "reason": "string"
+      }
+    },
+    "proposal-expired": {
+      "writer": "teamd",
+      "about": "a proposal nobody approved in time left the queue; written by teamd alone, from step 4",
+      "required": {
+        "proposal": "string"
+      }
+    },
+    "finding-recorded": {
+      "writer": "teamd",
+      "about": "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), waiting in proposal, the task's review-notes proposal, for its fate; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; written by teamd alone, from step 4",
+      "required": {
+        "finding": "string",
+        "proposal": "string",
+        "note": [
+          "change",
+          "before"
+        ],
+        "design": "boolean"
+      }
+    },
+    "finding-triaged": {
+      "writer": "teamd",
+      "about": "a recorded finding's fate: patch or design keeps it, in proposal when given, else in the one it was recorded in, and drop lets it go; written by teamd alone, from step 4",
+      "required": {
+        "finding": "string",
+        "fate": [
+          "patch",
+          "design",
+          "drop"
+        ]
+      },
+      "optional": {
+        "proposal": "string"
+      },
+      "field_when": {
+        "proposal": {
+          "fate": [
+            "patch",
+            "design"
+          ]
+        }
+      }
+    },
+    "finding-expired": {
+      "writer": "teamd",
+      "about": "a recorded finding no triage reached in time; written by teamd alone, from step 4",
+      "required": {
+        "finding": "string"
       }
     },
     "ledger-accepted": {
