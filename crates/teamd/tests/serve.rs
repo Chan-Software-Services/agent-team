@@ -217,6 +217,12 @@ impl Home {
     }
 
     fn append_outside(&self, event: &str) {
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.records().join("ledger.jsonl.lock"))
+            .expect("the lock file opens");
+        lock.lock().expect("the outside writer takes the lock");
         let text = self.text();
         let mut object: serde_json::Map<String, Value> =
             serde_json::from_str(event).expect("an event");
