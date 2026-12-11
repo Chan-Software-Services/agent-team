@@ -17,7 +17,9 @@ use team_api::wire::{
     DoorJobResult, LeaseAnchorRequest, LeaseReleaseRequest, LeaseSteal, LeaseTakeRequest,
     PostAnswer, PostRequest, PostTo, StreamFrame,
 };
+use team_clock::{Clock, SystemClock};
 use team_model::error::{Class, Error};
+use team_model::lease::{PROBE, Probe};
 
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
@@ -75,7 +77,25 @@ impl Home {
         .collect::<String>();
         fs::write(home.ledger(), ledger).expect("the ledger");
         home.stub_claude();
+        home.watched();
         home
+    }
+
+    fn watched(&self) {
+        let state = self.root.join(".local/state/agent-team");
+        fs::create_dir_all(&state).expect("the state directory");
+        fs::write(self.root.join(".config/agent-team/machine"), "box-1\n").expect("the machine");
+        let probe = Probe {
+            checked_at: format!("{:.0}", SystemClock.now()),
+            reachable: true,
+            tip: None,
+            lease: None,
+        };
+        fs::write(
+            state.join(PROBE),
+            serde_json::to_vec(&probe).expect("the probe's bytes"),
+        )
+        .expect("the probe");
     }
 
     fn scannable(&self) {

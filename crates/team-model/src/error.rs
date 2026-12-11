@@ -289,6 +289,12 @@ pub enum Reason {
         epoch: u64,
         does: String,
     },
+    LeaseRefusalUnread {
+        machine: String,
+        cause: String,
+        does: String,
+        remedy: String,
+    },
     OfflineHold {
         clock: String,
         assistant: bool,
@@ -527,6 +533,7 @@ impl Reason {
             Reason::LeaseLockHeld { .. } => "lease_lock_held",
             Reason::LeaseRefusalFenced { .. } => "lease_refusal_fenced",
             Reason::LeaseRefusalLost { .. } => "lease_refusal_lost",
+            Reason::LeaseRefusalUnread { .. } => "lease_refusal_unread",
             Reason::OfflineHold { .. } => "offline_hold",
             Reason::GuardHomeless { .. } => "guard_homeless",
             Reason::GuardLeaseUnread { .. } => "guard_lease_unread",
@@ -1066,6 +1073,15 @@ impl fmt::Display for Reason {
             } => write!(
                 formatter,
                 "{machine} no longer holds the lease: origin names {holder} ({state}, epoch {epoch}): a machine that lost the lease {does}"
+            ),
+            Reason::LeaseRefusalUnread {
+                machine,
+                cause,
+                does,
+                remedy,
+            } => write!(
+                formatter,
+                "{machine} cannot tell whether it still holds the lease ({cause}), and until it can it {does} {remedy}"
             ),
             Reason::OfflineHold { clock, assistant } => write!(
                 formatter,
@@ -1990,6 +2006,16 @@ mod tests {
                     does: "archives no thread; the coordinator on the holder does.".to_owned(),
                 },
                 "arch no longer holds the lease: origin names mac (held, epoch 7): a machine that lost the lease archives no thread; the coordinator on the holder does.",
+            ),
+            (
+                Reason::LeaseRefusalUnread {
+                    machine: "arch".to_owned(),
+                    cause: "this machine has no team name".to_owned(),
+                    does: "archives no thread; the coordinator on the holder does.".to_owned(),
+                    remedy: "Name this machine in ~/.config/agent-team/machine, then try again."
+                        .to_owned(),
+                },
+                "arch cannot tell whether it still holds the lease (this machine has no team name), and until it can it archives no thread; the coordinator on the holder does. Name this machine in ~/.config/agent-team/machine, then try again.",
             ),
             (
                 Reason::OfflineHold {

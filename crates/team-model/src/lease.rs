@@ -1721,6 +1721,26 @@ impl Unread {
         }
     }
 
+    fn remedy(&self) -> Option<&'static str> {
+        match self {
+            Unread::Homeless(..) => Some("Fix the team home, then try again."),
+            Unread::NoName => {
+                Some("Name this machine in ~/.config/agent-team/machine, then try again.")
+            }
+            Unread::ProbeAbsent(..)
+            | Unread::ProbeUnreadable(..)
+            | Unread::ProbeStale { .. }
+            | Unread::ProbeAhead { .. }
+            | Unread::LeaseUnreadable { .. } => Some(
+                "Run `team lease status`, which reads origin's lease again and says what is wrong, then try again.",
+            ),
+            Unread::RecordUnreadable(..) => {
+                Some("`team lease take` on the holder writes it again, with Daniel's yes.")
+            }
+            Unread::Unreachable { .. } => None,
+        }
+    }
+
     fn reason(&self, machine: &str) -> Reason {
         match self {
             Unread::Homeless(homeless) => Reason::GuardHomeless {
@@ -1815,7 +1835,15 @@ impl FenceInput<'_> {
         }
         match self.lease_block(does) {
             Err(Block::Refuse(reason)) => Some(reason),
-            Ok(()) | Err(Block::Unread(_)) => None,
+            Err(Block::Unread(unread)) => {
+                unread.remedy().map(|remedy| Reason::LeaseRefusalUnread {
+                    machine: self.name().to_owned(),
+                    cause: unread.to_string(),
+                    does: does.to_owned(),
+                    remedy: remedy.to_owned(),
+                })
+            }
+            Ok(()) => None,
         }
     }
 

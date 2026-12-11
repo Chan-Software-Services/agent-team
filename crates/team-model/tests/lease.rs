@@ -1689,30 +1689,125 @@ fn input(fixture: &Fixture) -> FenceInput<'_> {
     }
 }
 
+const READ_AGAIN: &str = "Run `team lease status`, which reads origin's lease again and says what is wrong, then try again.";
+
+fn gate(fixture: &Fixture) -> Option<String> {
+    input(fixture)
+        .lease_refusal(POSTS)
+        .map(|reason| Error::refused(reason).to_string())
+}
+
 #[test]
-fn lease_refusal_refuses_a_fenced_machine_or_one_that_lost_the_lease_and_passes_the_rest() {
-    let words = |fixture: &Fixture| {
-        input(fixture)
-            .lease_refusal(POSTS)
-            .map(|reason| Error::refused(reason).to_string())
-    };
-    assert_eq!(words(&holding()), None);
-    assert_eq!(words(&lost()), Some(lost_words(POSTS)));
-    assert_eq!(words(&fenced()), Some(fenced_words(POSTS)));
-    assert_eq!(words(&probe_checked(600)), None);
-    let unread = Fixture {
-        probe: Reading::Unreadable,
-        ..holding()
-    };
-    assert_eq!(words(&unread), None);
+fn lease_refusal_refuses_a_fenced_machine_or_one_that_lost_the_lease_and_passes_the_holder() {
+    assert_eq!(gate(&holding()), None);
+    assert_eq!(gate(&lost()), Some(lost_words(POSTS)));
+    assert_eq!(gate(&fenced()), Some(fenced_words(POSTS)));
     let homeless_fenced = Fixture {
         homeless: Some("no team home"),
         ..fenced()
     };
-    assert_eq!(words(&homeless_fenced), Some(fenced_words(POSTS)));
-    let homeless = Fixture {
-        homeless: Some("no team home"),
-        ..lost()
+    assert_eq!(gate(&homeless_fenced), Some(fenced_words(POSTS)));
+}
+
+#[test]
+fn lease_refusal_refuses_each_lease_it_cannot_read_with_its_cause_and_its_remedy() {
+    let dated = |checked_at: &str| Fixture {
+        probe: Reading::Read(Probe {
+            checked_at: checked_at.to_owned(),
+            reachable: true,
+            tip: None,
+            lease: None,
+        }),
+        ..holding()
     };
-    assert_eq!(words(&homeless), None);
+    let stale = minutes_ago(10);
+    let rows: [(&str, Fixture, String, &str); 8] = [
+        (
+            "no team home",
+            Fixture {
+                homeless: Some("the team home is not set"),
+                ..lost()
+            },
+            "the team home is not set".to_owned(),
+            "Fix the team home, then try again.",
+        ),
+        (
+            "no name",
+            Fixture {
+                machine: None,
+                ..lost()
+            },
+            "this machine has no team name".to_owned(),
+            "Name this machine in ~/.config/agent-team/machine, then try again.",
+        ),
+        (
+            "a probe absent",
+            Fixture {
+                probe: Reading::Absent,
+                ..holding()
+            },
+            "this machine's lease probe /state/probe.json is missing".to_owned(),
+            READ_AGAIN,
+        ),
+        (
+            "a probe unreadable",
+            Fixture {
+                probe: Reading::Unreadable,
+                ..holding()
+            },
+            "this machine's lease probe /state/probe.json could not be read".to_owned(),
+            READ_AGAIN,
+        ),
+        (
+            "a probe stale",
+            dated(&stale),
+            format!(
+                "this machine's lease probe /state/probe.json was last written at {stale}, over 180 seconds ago, so teamd's lease watch is not running"
+            ),
+            READ_AGAIN,
+        ),
+        (
+            "a probe ahead",
+            dated("2026-12-04T12:10:00Z"),
+            "this machine's lease probe /state/probe.json was last written at 2026-12-04T12:10:00Z, ahead of this machine's clock, so teamd's lease watch has not written it since the clock went back".to_owned(),
+            READ_AGAIN,
+        ),
+        (
+            "a lease commit with no lease",
+            fixture_with_tip("fedcba9876543210fedcba9876543210fedcba98", None),
+            "origin's lease commit fedcba987654 holds no lease.json it can read".to_owned(),
+            READ_AGAIN,
+        ),
+        (
+            "a record unreadable",
+            Fixture {
+                record: Reading::Unreadable,
+                ..holding()
+            },
+            "this machine's lease record /state/lease.json could not be read".to_owned(),
+            "`team lease take` on the holder writes it again, with Daniel's yes.",
+        ),
+    ];
+    for (name, fixture, cause, remedy) in rows {
+        let machine = fixture.machine.unwrap_or("this machine");
+        assert_eq!(
+            gate(&fixture),
+            Some(format!(
+                "{machine} cannot tell whether it still holds the lease ({cause}), and until it can it {POSTS} {remedy}"
+            )),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn lease_refusal_passes_an_unreachable_origin_alone() {
+    let mut fixture = holding();
+    fixture.probe = Reading::Read(Probe {
+        checked_at: NOW.to_owned(),
+        reachable: false,
+        tip: None,
+        lease: None,
+    });
+    assert_eq!(gate(&fixture), None);
 }
