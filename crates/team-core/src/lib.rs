@@ -1,14 +1,18 @@
 #![forbid(unsafe_code)]
 
+pub mod bodies;
 pub mod conversations;
 pub mod door;
 pub mod door_post;
 pub mod effects;
 pub mod fence;
+pub mod findings;
 pub mod items;
 pub mod lease;
 pub mod ledger;
+pub mod memory;
 pub mod notice;
+pub mod queue;
 pub mod replay;
 pub mod reports;
 pub mod sessions;

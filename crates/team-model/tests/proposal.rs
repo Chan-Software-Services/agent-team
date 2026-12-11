@@ -481,6 +481,13 @@ fn the_kinds_and_sizes_are_the_specs() {
         ["work", "review-notes", "redesign", "fact", "rule"]
     );
     assert_eq!(ProposalSize::CHOICES, ["S", "M", "L"]);
+    for name in ProposalSize::CHOICES {
+        assert_eq!(
+            ProposalSize::from_name(name).map(ProposalSize::as_str),
+            Some(*name)
+        );
+    }
+    assert_eq!(ProposalSize::from_name("XL"), None);
     assert_eq!(
         ProposalApprovedBy::CHOICES,
         ["daniel", "coordinator", "rule", "import"]

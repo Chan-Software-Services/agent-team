@@ -55,7 +55,7 @@ use crate::stream::{self, EventBody};
 use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
-use crate::{inbox, inbox_post, notices, owes};
+use crate::{findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -462,7 +462,28 @@ async fn answer(
         Target::NoticeList => json(&detached(shared, notices::list).await?),
         Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
         Target::UptimeRun => json(&detached(shared, uptime::run).await?),
+        Target::Queue => queue::list(shared),
+        Target::QueuePropose => queue_verbs::propose(shared),
+        Target::QueueAmend => queue_verbs::amend(shared),
+        Target::QueueApprove => queue_verbs::approve(shared),
+        Target::QueueDrop => queue_verbs::drop(shared),
+        Target::QueueTake => queue_verbs::take(shared),
+        Target::QueueSet => queue_verbs::set(shared),
+        Target::QueueTidy => queue_verbs::tidy(shared),
+        Target::QueueImport => queue_verbs::import(shared),
+        Target::FindingsRecord => findings::record(shared),
+        Target::FindingsTriage => findings::triage(shared),
+        Target::FindingsList => findings::list(shared),
+        Target::MemoryCollect => memory::collect(shared),
+        Target::MemoryList => memory::list(shared),
+        Target::MemoryApprove => memory::approve(shared),
+        Target::MemoryDrop => memory::drop(shared),
+        Target::MemoryTicket => memory::ticket(shared),
     }
+}
+
+pub fn not_built(verb: Verb) -> Error {
+    Error::bug(Reason::NotBuiltYet(format!("teamd's {}", verb.name())))
 }
 
 async fn sender(

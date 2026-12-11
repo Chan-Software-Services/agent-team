@@ -208,6 +208,26 @@ pub enum ProposalSize {
 
 impl ProposalSize {
     pub const CHOICES: &[&str] = &["S", "M", "L"];
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProposalSize::Small => "S",
+            ProposalSize::Medium => "M",
+            ProposalSize::Large => "L",
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<ProposalSize> {
+        [
+            ProposalSize::Small,
+            ProposalSize::Medium,
+            ProposalSize::Large,
+        ]
+        .into_iter()
+        .find(|size| size.as_str() == name)
+    }
 }
 
 impl WireField for ProposalSize {

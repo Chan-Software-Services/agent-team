@@ -39,6 +39,23 @@ const NOTICE_JUDGE: &str = "/v1/notices/judge";
 const NOTICE_LIST: &str = "/v1/notices";
 const UPTIME_STATUS: &str = "/v1/uptime";
 const UPTIME_RUN: &str = "/v1/uptime/run";
+const QUEUE: &str = "/v1/queue";
+const QUEUE_PROPOSE: &str = "/v1/queue/propose";
+const QUEUE_AMEND: &str = "/v1/queue/amend";
+const QUEUE_APPROVE: &str = "/v1/queue/approve";
+const QUEUE_DROP: &str = "/v1/queue/drop";
+const QUEUE_TAKE: &str = "/v1/queue/take";
+const QUEUE_SET: &str = "/v1/queue/set";
+const QUEUE_TIDY: &str = "/v1/queue/tidy";
+const QUEUE_IMPORT: &str = "/v1/queue/import";
+const FINDINGS_RECORD: &str = "/v1/findings/record";
+const FINDINGS_TRIAGE: &str = "/v1/findings/triage";
+const FINDINGS_LIST: &str = "/v1/findings";
+const MEMORY_COLLECT: &str = "/v1/memory/collect";
+const MEMORY_LIST: &str = "/v1/memory";
+const MEMORY_APPROVE: &str = "/v1/memory/approve";
+const MEMORY_DROP: &str = "/v1/memory/drop";
+const MEMORY_TICKET: &str = "/v1/memory/ticket";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -75,6 +92,23 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::NoticeList => (Method::Get, NOTICE_LIST),
         Verb::UptimeStatus => (Method::Get, UPTIME_STATUS),
         Verb::UptimeRun => (Method::Post, UPTIME_RUN),
+        Verb::Queue => (Method::Get, QUEUE),
+        Verb::QueuePropose => (Method::Post, QUEUE_PROPOSE),
+        Verb::QueueAmend => (Method::Post, QUEUE_AMEND),
+        Verb::QueueApprove => (Method::Post, QUEUE_APPROVE),
+        Verb::QueueDrop => (Method::Post, QUEUE_DROP),
+        Verb::QueueTake => (Method::Post, QUEUE_TAKE),
+        Verb::QueueSet => (Method::Post, QUEUE_SET),
+        Verb::QueueTidy => (Method::Post, QUEUE_TIDY),
+        Verb::QueueImport => (Method::Post, QUEUE_IMPORT),
+        Verb::FindingsRecord => (Method::Post, FINDINGS_RECORD),
+        Verb::FindingsTriage => (Method::Post, FINDINGS_TRIAGE),
+        Verb::FindingsList => (Method::Get, FINDINGS_LIST),
+        Verb::MemoryCollect => (Method::Post, MEMORY_COLLECT),
+        Verb::MemoryList => (Method::Get, MEMORY_LIST),
+        Verb::MemoryApprove => (Method::Post, MEMORY_APPROVE),
+        Verb::MemoryDrop => (Method::Post, MEMORY_DROP),
+        Verb::MemoryTicket => (Method::Post, MEMORY_TICKET),
     }
 }
 
@@ -141,6 +175,23 @@ pub enum Target {
     NoticeList,
     UptimeStatus,
     UptimeRun,
+    Queue,
+    QueuePropose,
+    QueueAmend,
+    QueueApprove,
+    QueueDrop,
+    QueueTake,
+    QueueSet,
+    QueueTidy,
+    QueueImport,
+    FindingsRecord,
+    FindingsTriage,
+    FindingsList,
+    MemoryCollect,
+    MemoryList,
+    MemoryApprove,
+    MemoryDrop,
+    MemoryTicket,
 }
 
 impl Target {
@@ -179,6 +230,23 @@ impl Target {
             Target::NoticeList => Verb::NoticeList,
             Target::UptimeStatus => Verb::UptimeStatus,
             Target::UptimeRun => Verb::UptimeRun,
+            Target::Queue => Verb::Queue,
+            Target::QueuePropose => Verb::QueuePropose,
+            Target::QueueAmend => Verb::QueueAmend,
+            Target::QueueApprove => Verb::QueueApprove,
+            Target::QueueDrop => Verb::QueueDrop,
+            Target::QueueTake => Verb::QueueTake,
+            Target::QueueSet => Verb::QueueSet,
+            Target::QueueTidy => Verb::QueueTidy,
+            Target::QueueImport => Verb::QueueImport,
+            Target::FindingsRecord => Verb::FindingsRecord,
+            Target::FindingsTriage => Verb::FindingsTriage,
+            Target::FindingsList => Verb::FindingsList,
+            Target::MemoryCollect => Verb::MemoryCollect,
+            Target::MemoryList => Verb::MemoryList,
+            Target::MemoryApprove => Verb::MemoryApprove,
+            Target::MemoryDrop => Verb::MemoryDrop,
+            Target::MemoryTicket => Verb::MemoryTicket,
         }
     }
 
@@ -221,7 +289,24 @@ impl Target {
             | Target::NoticeJudge
             | Target::NoticeList
             | Target::UptimeStatus
-            | Target::UptimeRun => route(self.verb()).1.to_owned(),
+            | Target::UptimeRun
+            | Target::Queue
+            | Target::QueuePropose
+            | Target::QueueAmend
+            | Target::QueueApprove
+            | Target::QueueDrop
+            | Target::QueueTake
+            | Target::QueueSet
+            | Target::QueueTidy
+            | Target::QueueImport
+            | Target::FindingsRecord
+            | Target::FindingsTriage
+            | Target::FindingsList
+            | Target::MemoryCollect
+            | Target::MemoryList
+            | Target::MemoryApprove
+            | Target::MemoryDrop
+            | Target::MemoryTicket => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -258,6 +343,23 @@ impl Target {
             NOTICE_LIST => Target::NoticeList,
             UPTIME_STATUS => Target::UptimeStatus,
             UPTIME_RUN => Target::UptimeRun,
+            QUEUE => Target::Queue,
+            QUEUE_PROPOSE => Target::QueuePropose,
+            QUEUE_AMEND => Target::QueueAmend,
+            QUEUE_APPROVE => Target::QueueApprove,
+            QUEUE_DROP => Target::QueueDrop,
+            QUEUE_TAKE => Target::QueueTake,
+            QUEUE_SET => Target::QueueSet,
+            QUEUE_TIDY => Target::QueueTidy,
+            QUEUE_IMPORT => Target::QueueImport,
+            FINDINGS_RECORD => Target::FindingsRecord,
+            FINDINGS_TRIAGE => Target::FindingsTriage,
+            FINDINGS_LIST => Target::FindingsList,
+            MEMORY_COLLECT => Target::MemoryCollect,
+            MEMORY_LIST => Target::MemoryList,
+            MEMORY_APPROVE => Target::MemoryApprove,
+            MEMORY_DROP => Target::MemoryDrop,
+            MEMORY_TICKET => Target::MemoryTicket,
             other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)

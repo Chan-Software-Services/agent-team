@@ -287,6 +287,74 @@
       "answer": {
         "$ref": "#/$defs/UptimeRunAnswer"
       }
+    },
+    "queue": {
+      "method": "GET",
+      "path": "/v1/queue"
+    },
+    "queue_propose": {
+      "method": "POST",
+      "path": "/v1/queue/propose"
+    },
+    "queue_amend": {
+      "method": "POST",
+      "path": "/v1/queue/amend"
+    },
+    "queue_approve": {
+      "method": "POST",
+      "path": "/v1/queue/approve"
+    },
+    "queue_drop": {
+      "method": "POST",
+      "path": "/v1/queue/drop"
+    },
+    "queue_take": {
+      "method": "POST",
+      "path": "/v1/queue/take"
+    },
+    "queue_set": {
+      "method": "POST",
+      "path": "/v1/queue/set"
+    },
+    "queue_tidy": {
+      "method": "POST",
+      "path": "/v1/queue/tidy"
+    },
+    "queue_import": {
+      "method": "POST",
+      "path": "/v1/queue/import"
+    },
+    "findings_record": {
+      "method": "POST",
+      "path": "/v1/findings/record"
+    },
+    "findings_triage": {
+      "method": "POST",
+      "path": "/v1/findings/triage"
+    },
+    "findings_list": {
+      "method": "GET",
+      "path": "/v1/findings"
+    },
+    "memory_collect": {
+      "method": "POST",
+      "path": "/v1/memory/collect"
+    },
+    "memory_list": {
+      "method": "GET",
+      "path": "/v1/memory"
+    },
+    "memory_approve": {
+      "method": "POST",
+      "path": "/v1/memory/approve"
+    },
+    "memory_drop": {
+      "method": "POST",
+      "path": "/v1/memory/drop"
+    },
+    "memory_ticket": {
+      "method": "POST",
+      "path": "/v1/memory/ticket"
     }
   },
   "error": {

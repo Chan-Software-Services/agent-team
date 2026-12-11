@@ -201,6 +201,23 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<OweRenewRequest>().to_value()),
             Some(generator.subschema_for::<OweRenewAnswer>().to_value()),
         ),
+        Verb::Queue
+        | Verb::QueuePropose
+        | Verb::QueueAmend
+        | Verb::QueueApprove
+        | Verb::QueueDrop
+        | Verb::QueueTake
+        | Verb::QueueSet
+        | Verb::QueueTidy
+        | Verb::QueueImport
+        | Verb::FindingsRecord
+        | Verb::FindingsTriage
+        | Verb::FindingsList
+        | Verb::MemoryCollect
+        | Verb::MemoryList
+        | Verb::MemoryApprove
+        | Verb::MemoryDrop
+        | Verb::MemoryTicket => (None, None),
     }
 }
 

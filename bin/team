@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
+# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, the queue, findings and memories, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -19,6 +19,14 @@
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
 #   team uptime [--json] | run
+#   team queue propose <id> --project <project> --summary <text> --body <file> [--priority <1-4>] [--size S|M|L] [--after <conditions>] [--waits <text>] [--from <tasks>] [--guarded <text>]
+#   team queue amend <id> [a field's option]... [--body <file>]
+#   team queue approve <id> (--message <message id> | --by coordinator --reason <text>) | drop <id> --reason <text>
+#   team queue take T<n> <id>... [--part] | set <table> | tidy | import
+#   team queue list [--json] [--plan <file>] | waits [--older <days>] [--json] | check
+#   team findings record T<n> <project> <review ts> <findings file or ->
+#   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending] [--json]
+#   team memory collect T<n> | list [T<n>] [--json] | approve <id> [--rule] | drop <id> --reason <text> | ticket <id>
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
