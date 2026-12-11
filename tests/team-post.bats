@@ -242,14 +242,14 @@ run_of() {
   assert_equal "$(discord_calls POST /messages$ | jq -r .authorized | uniq)" true
 }
 
-@test "a 429 on a later part exits 75 naming the part posted and its id, and logs only its settle and its images" {
+@test "a 429 on a later part exits 1, final, naming the part posted and its id, and logs only its settle and its images" {
   interview_task
   png "$IMAGES/one.png"
   body "$(run_of a 1500)"$'\n\n'"$(run_of b 1500)"$'\n\n'"$(run_of c 1500)"
   discord_answers POST 2222 '{"status": 429, "body": {"message": "You are being rate limited.", "retry_after": 3600, "global": false}, "retry_after": 3600, "after": 1}'
   local before
   before=$(($(wc -l <"$TEAM_HOME/ledger.jsonl") + 1))
-  run_bin -75 --separate-stderr team post T7 --file "$BATS_TEST_TMPDIR/body.md" --attach "$IMAGES/one.png"
+  run_bin -1 --separate-stderr team post T7 --file "$BATS_TEST_TMPDIR/body.md" --attach "$IMAGES/one.png"
   # The part posted is named with its id in the reason; nothing goes to stdout.
   local reason="Discord is rate-limiting the bot (429) on POST channels/2222/messages: try again in 3600 s, past the job's deadline; 1 of 3 parts was posted: 1561000000000001001"
   assert_equal "$output" ""

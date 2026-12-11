@@ -3045,6 +3045,149 @@ fn with_no_door_a_post_waits_its_deadline_and_is_unavailable_with_only_its_faile
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+fn sleep_past(deadline: &str, past: Duration) {
+    let deadline: team_clock::Timestamp = deadline.parse().expect("the job's deadline is a time");
+    let left = deadline.as_millisecond() - SystemClock.now().as_millisecond();
+    let past = i64::try_from(past.as_millis()).expect("a short time");
+    thread::sleep(Duration::from_millis(
+        u64::try_from(left + past).unwrap_or(0),
+    ));
+}
+
+#[test]
+fn a_part_done_post_answered_just_past_its_deadline_is_refused_as_final_naming_the_part_that_went()
+{
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
+
+    let job = door_job(&door, &mut jobs);
+    sleep_past(&job.deadline, Duration::from_millis(500));
+    let reason = "Discord did not answer part 2 of the post before the job's deadline; 1 of 2 parts was posted";
+    door.door_result(
+        &job.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": "601"}],
+            "failure": {"class": "unavailable", "reason": reason},
+        })),
+    )
+    .expect("the result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a part-done post fails");
+    assert_eq!(
+        (error.class, error.exit_code(), error.to_string()),
+        (
+            Class::Refused,
+            1,
+            format!("door-discord could not do the post to T1's thread: {reason}: 601")
+        )
+    );
+    let lines = effect_lines(&home);
+    assert_eq!(
+        lines.last(),
+        Some(&json!({
+            "task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500",
+            "outcome": "failed", "detail": format!("{reason}: 601"),
+        }))
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_post_with_a_file_of_5_mib_reaches_the_door_with_its_deadline_40_seconds_away_in_milliseconds()
+{
+    let (home, token) = door_home();
+    let image = home.root.join("big.png");
+    let mut bytes = IMAGE.to_vec();
+    bytes.resize(5 * 1024 * 1024, 0);
+    fs::write(&image, &bytes).expect("the image");
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = post_in_thread(&home, post_to_t1(&home, "the text", vec![image]));
+
+    let job = door_job(&door, &mut jobs);
+    let deadline: team_clock::Timestamp = job.deadline.parse().expect("a time");
+    let left = deadline.as_millisecond() - SystemClock.now().as_millisecond();
+    assert!(
+        (38_000..=40_000).contains(&left),
+        "{} is {left} ms away",
+        job.deadline
+    );
+    let fraction = job
+        .deadline
+        .rsplit_once('.')
+        .map(|(_, fraction)| fraction.to_owned());
+    assert!(
+        fraction
+            .as_deref()
+            .is_some_and(|fraction| fraction.len() == 4
+                && fraction.ends_with('Z')
+                && fraction[..3].bytes().all(|byte| byte.is_ascii_digit())),
+        "{}",
+        job.deadline
+    );
+    door.door_result(
+        &job.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": "601"}],
+            "attachments": [{"message": {"door": "discord", "id": "601"}, "name": "big.png"}],
+        })),
+    )
+    .expect("the result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the post");
+    assert_eq!(answer.messages, ["601"]);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_conversation_id_that_is_no_discord_id_is_refused_before_any_door_job() {
+    let (home, _token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let before = home.text();
+    let long = "9".repeat(21);
+    let started = Instant::now();
+    for id in ["abc", "0123", long.as_str()] {
+        let error = client
+            .conversation_archive(&ConversationArchiveRequest {
+                conversation: id.to_owned(),
+            })
+            .expect_err("no conversation of that id is archived");
+        assert_eq!(
+            (error.class, error.exit_code(), error.to_string()),
+            (
+                Class::Refused,
+                1,
+                format!("{id} is no Discord conversation id")
+            )
+        );
+        let error = client
+            .conversation_open(&ConversationOpenRequest {
+                kind: ConversationKind::Assistant,
+                task: None,
+                name: "a thread".to_owned(),
+                from: Some(id.to_owned()),
+            })
+            .expect_err("no thread opens from that message");
+        assert_eq!(
+            (error.class, error.exit_code(), error.to_string()),
+            (Class::Refused, 1, format!("{id} is no Discord message id"))
+        );
+    }
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
 #[test]
 fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_next_start() {
     let (home, token) = door_home();
@@ -3525,6 +3668,99 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, Error>> {
+    let file = home.root.join("question.md");
+    fs::write(&file, "Which name?\n").expect("the question");
+    let request = AskRequest {
+        task: "T1".to_owned(),
+        id: id.to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        attach: Vec::new(),
+    };
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+}
+
+#[test]
+fn an_ask_with_a_message_posted_and_then_a_failure_is_refused_as_final_whatever_the_doors_class() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let cut = "Discord did not answer part 2 of the post before the job's deadline; 1 of 2 parts was posted";
+
+    let caller = ask_in_thread(&home, "q1");
+    let question = door_job(&door, &mut jobs);
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": "601"}],
+            "failure": {"class": "unavailable", "reason": cut},
+        })),
+    )
+    .expect("the question's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a part-done question fails");
+    assert_eq!(
+        (error.class, error.exit_code(), error.to_string()),
+        (
+            Class::Refused,
+            1,
+            format!("door-discord could not do the post to T1's thread: {cut}: 601")
+        )
+    );
+
+    let caller = ask_in_thread(&home, "q2");
+    let question = door_job(&door, &mut jobs);
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": "602"}]})),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    let down = "Discord answered 503";
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({
+            "messages": [],
+            "failure": {"class": "unavailable", "reason": down},
+        })),
+    )
+    .expect("the ping's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("an ask with no ping fails");
+    assert_eq!(
+        (error.class, error.exit_code(), error.to_string()),
+        (
+            Class::Refused,
+            1,
+            format!(
+                "door-discord could not do the post to #coordinator: {down}; the question is posted in T1's thread as 602, but the ping in #coordinator was not, so nothing is logged"
+            )
+        )
+    );
+    let settles: Vec<Value> = effect_lines(&home)
+        .into_iter()
+        .filter(|line| line["event"] == json!("effect-settled"))
+        .map(|line| line["detail"].clone())
+        .collect();
+    assert_eq!(
+        settles,
+        [json!(format!("{cut}: 601")), json!(format!("{down}: 602"))]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
 #[test]
 fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coordinator() {
     let (home, token) = asking_home();
@@ -3693,6 +3929,41 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
             "message": {"door": "discord", "id": REPLY},
         })
     );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_doors_bug_answer_to_a_read_reaches_the_caller_in_the_doors_words() {
+    let (home, token) = asking_home();
+    home.append_outside(ASKED);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = answer_q1(&home);
+    let read = door_job(&door, &mut jobs);
+    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    let reason = "the read-source job's deadline, soon, is no time, so nothing was done";
+    door.door_result(
+        &read.id,
+        &door_answer(&json!({"failure": {"class": "bug", "reason": reason}})),
+    )
+    .expect("the read's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a bug reads nothing");
+    assert_eq!(
+        (error.class, error.exit_code(), error.to_string()),
+        (
+            Class::Bug,
+            70,
+            format!("door-discord could not do the read of message {REPLY}: {reason}")
+        )
+    );
+    assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

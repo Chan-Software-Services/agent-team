@@ -29,14 +29,17 @@ use crate::wire::{
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const REPORT_WAIT: Duration = Duration::from_secs(150);
-const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
-const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
-const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
-const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+const DOOR_JOB: u64 = 30 + 5;
+const POST_JOB: u64 = 30 + 120 + 5;
+const POST_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + 30);
+const CONVERSATION_WAIT: Duration = Duration::from_secs(30 + 30 + DOOR_JOB + 30);
+const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + DOOR_JOB + 30 + 30);
+const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + DOOR_JOB + 30);
+const WORD_WAIT: Duration = Duration::from_secs(60 + DOOR_JOB + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
-const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
-const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
-const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + 30 + 30));
+const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + DOOR_JOB * 8);
+const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + DOOR_JOB * 8 + 30);
+const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + DOOR_JOB + 30));
 const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
@@ -300,7 +303,7 @@ impl Client {
         self.call(
             &Target::ConversationOpen,
             Some(body(request, &self.socket)?),
-            POST_WAIT,
+            CONVERSATION_WAIT,
         )
     }
 
@@ -311,7 +314,7 @@ impl Client {
         self.call(
             &Target::ConversationArchive,
             Some(body(request, &self.socket)?),
-            POST_WAIT,
+            CONVERSATION_WAIT,
         )
     }
 
@@ -587,5 +590,18 @@ fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
             "HTTP {} without an error envelope ({cause})",
             status.as_u16()
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ASK_WAIT, CONVERSATION_WAIT, POST_WAIT, WORD_WAIT};
+
+    #[test]
+    fn a_wait_that_holds_door_jobs_gives_each_its_deadline_and_5_seconds_more() {
+        assert_eq!(POST_WAIT.as_secs(), 245);
+        assert_eq!(ASK_WAIT.as_secs(), 310);
+        assert_eq!(CONVERSATION_WAIT.as_secs(), 125);
+        assert_eq!(WORD_WAIT.as_secs(), 125);
     }
 }
