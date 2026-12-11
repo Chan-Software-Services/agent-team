@@ -399,7 +399,7 @@ impl GuardCommand {
 enum LeaseCommand {
     #[command(
         about = "Print the lease, one \"field: value\" line each",
-        after_long_help = "Reads teamd's lease answer: the lease on origin's lease branch, with its anchor, stale, age_minutes, unchanged_minutes, mine, lost, fenced, offline_since, confirmed and fenced_now.\nOn a machine not yet fenced whose lease it confirms lost teamd fences it, as any lost reading does: fenced says so, and fenced_now holds that fence's line, at this reading only; otherwise it writes nothing but stdout.\nWith GitHub unreachable it prints the last known lease marked unconfirmed and exits 75.\nWith no teamd answering it prints this machine's local records of the lease marked unconfirmed and exits 75."
+        after_long_help = "Reads teamd's lease answer: the lease on origin's lease branch, with its anchor, stale, age_minutes, unchanged_minutes, mine, lost, fenced, offline_since, confirmed and fenced_now.\nOn a machine not yet fenced whose lease it confirms lost teamd fences it, as any lost reading does: fenced says so, and fenced_now holds that fence's line, at this reading only; otherwise the reading changes only this machine's probe.\nWith GitHub unreachable it prints the last known lease marked unconfirmed and exits 75.\nWith no teamd answering it prints this machine's local records of the lease marked unconfirmed and exits 75."
     )]
     Status {
         #[arg(long, help = "Print one JSON object, the API's lease")]
