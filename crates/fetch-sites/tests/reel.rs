@@ -8,7 +8,10 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use common::Machine;
+use common::{
+    Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
+    value_of,
+};
 use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::pins::{WHISPER, YT_DLP};
 use fetch_sites::reel::Reel;
@@ -93,30 +96,6 @@ fn answer(name: &str) -> Recorded {
     Recorded::printing(recorded(name)).reaching("www.instagram.com")
 }
 
-fn arguments(stage: &Stage) -> Vec<&str> {
-    stage.args.iter().map(|arg| arg.to_str().unwrap()).collect()
-}
-
-fn value_of<'a>(stage: &'a Stage, flag: &str) -> &'a str {
-    let args = arguments(stage);
-    args[args.iter().position(|arg| *arg == flag).unwrap() + 1]
-}
-
-fn programs(stages: &[Stage]) -> Vec<&str> {
-    stages
-        .iter()
-        .map(|stage| stage.program.file_name().unwrap().to_str().unwrap())
-        .collect()
-}
-
-fn missing(fetched: &Fetched) -> Vec<&'static str> {
-    fetched.missing.iter().map(|part| part.sentence()).collect()
-}
-
-const SPOKEN: &str = " Start with a square sheet.\n Fold it in half.\n";
-const A_SECOND: u64 = 32_000;
-const WAV_HEADER: u64 = 44;
-
 fn altered(name: &str, alter: impl FnOnce(&mut Value)) -> Recorded {
     let mut answer = serde_json::from_str(&recorded(name)).unwrap();
     alter(&mut answer);
@@ -127,21 +106,6 @@ fn audio(number: usize) -> Recorded {
     Recorded::printing("")
         .leaving(format!("audio-{number}"), "sound")
         .reaching("scontent-a.cdninstagram.com")
-}
-
-fn probed() -> Recorded {
-    Recorded::printing("audio\n")
-}
-
-fn converted(number: usize, seconds: u64) -> Recorded {
-    Recorded::printing("").leaving_length(
-        format!("audio-{number}.wav"),
-        WAV_HEADER + seconds * A_SECOND,
-    )
-}
-
-fn spoken(words: &str) -> Recorded {
-    Recorded::printing(words)
 }
 
 const NO_SOUND: &str = "no transcript: the site gave no sound, so this is the caption alone";
@@ -176,6 +140,18 @@ fn a_reel_whose_formats_all_say_no_sound_is_the_caption_alone_and_nothing_is_dow
     assert_eq!(fetched.hosts.len(), 1);
     assert_eq!(fetched.tools["yt-dlp"].as_str(), "2026.12.06");
     assert_eq!(programs(&visit.stages()), ["yt-dlp"]);
+}
+
+#[test]
+fn a_reel_with_no_time_of_day_still_has_its_date() {
+    let reel = altered("silent.json", |answer| {
+        answer["timestamp"] = Value::Null;
+        answer["upload_date"] = "20260920".into();
+    });
+
+    let fetched = Visit::new([reel]).fetch(REEL).unwrap();
+
+    assert_eq!(fetched.published.unwrap().as_str(), "2026-09-20");
 }
 
 #[test]
@@ -220,23 +196,10 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
         programs(&stages),
         ["yt-dlp", "yt-dlp", "ffprobe", "ffmpeg", "whisper-cli"]
     );
-    let common = [
-        "--ignore-config",
-        "--no-plugin-dirs",
-        "--no-remote-components",
-        "--no-cache-dir",
-        "--no-playlist",
-        "--proxy",
-        "http://127.0.0.1:3128",
-        "--socket-timeout",
-        "20",
-        "--retries",
-        "2",
-    ];
     assert_eq!(
         arguments(&stages[0]),
         [
-            common.as_slice(),
+            YT_DLP_FLAGS.as_slice(),
             &[
                 "-J",
                 "--ignore-no-formats-error",
@@ -249,7 +212,7 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
     assert_eq!(
         arguments(&stages[1]),
         [
-            common.as_slice(),
+            YT_DLP_FLAGS.as_slice(),
             &[
                 "--load-info-json",
                 "-",
@@ -833,7 +796,7 @@ fn nothing_is_asked_without_the_sandbox_or_yt_dlp() {
 fn a_state_directory_that_cannot_be_made_is_not_called_a_sandbox_that_does_not_start() {
     let visit = Visit::new([answer("silent.json")]);
     let state = visit.machine.platform.state_dir();
-    fs::create_dir_all(&state).unwrap();
+    fs::remove_dir_all(state.join("fetch")).unwrap();
     fs::write(state.join("fetch"), "a file in its place").unwrap();
 
     let failure = visit.fetch(REEL).unwrap_err();
@@ -876,6 +839,7 @@ fn a_share_link_is_followed_once_to_its_reel() {
         arguments(&stages[0]),
         [
             "-q",
+            "--globoff",
             "--silent",
             "--show-error",
             "--proxy",

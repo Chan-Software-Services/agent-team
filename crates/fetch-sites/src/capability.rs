@@ -1,14 +1,20 @@
+use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 
-use team_fetch::failure::Tool;
+use serde_json::Value;
+use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Extent};
 use team_fetch::link::Kind;
+use team_fetch::text::Line;
 use team_platform::{Platform, paths};
 
 use crate::install;
+use crate::pdf;
 use crate::pins::{PINS, Pin, SPEECH_MODEL, VOICE_MODEL, WHISPER, YT_DLP};
 use crate::sandbox::{BASH, BUBBLEWRAP};
-use crate::stage::Runner;
+use crate::stage::{ReadOnly, Runner};
+use crate::versions::Versions;
 
 pub const CHROME: [&str; 4] = [
     "google-chrome-stable",
@@ -35,10 +41,14 @@ const SPEECH: [Need; 5] = [
     Need::Pinned(SPEECH_MODEL),
     Need::Pinned(VOICE_MODEL),
 ];
+pub const NODE_PROGRAM: &str = "node";
+pub(crate) const NODE_INSIDE: &str = "/opt/node";
 const NODE: Need = Need::OnPath {
     name: "Node",
-    programs: &["node"],
+    programs: &[NODE_PROGRAM],
 };
+
+const PDFTOTEXT: Need = Need::System(pdf::NAME);
 
 #[derive(Debug, Clone, Copy)]
 enum Need {
@@ -119,6 +129,73 @@ impl<'a> Capabilities<'a> {
         Capability { extent, missing }
     }
 
+    pub(crate) fn suffice_for(&self, kind: Kind) -> Result<Option<Failure>, Failure> {
+        let Capability { extent, missing } = self.of(kind);
+        let lacking = missing
+            .first()
+            .map(|tool| Failure::MissingTool { kind, tool: *tool });
+        match (extent, lacking) {
+            (Extent::None, Some(why)) => Err(why),
+            (_, lacking) => Ok(lacking),
+        }
+    }
+
+    pub(crate) fn node(&self) -> ReadOnly {
+        ReadOnly {
+            from: self
+                .platform
+                .find_program(NODE_PROGRAM)
+                .unwrap_or_else(|| NODE_PROGRAM.into()),
+            to: NODE_INSIDE.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn yt_dlp(&self) -> Versions<'_> {
+        let pin = self.pins.iter().find(|held| held.name == YT_DLP.name);
+        Versions::new(self.platform, pin.unwrap_or(&YT_DLP))
+    }
+
+    #[must_use]
+    pub fn chrome(&self) -> Option<PathBuf> {
+        CHROME
+            .iter()
+            .find_map(|program| self.platform.find_program(program))
+    }
+
+    #[must_use]
+    pub fn pdftotext_missing(&self) -> Option<Tool> {
+        self.lacking(&[PDFTOTEXT]).pop()
+    }
+
+    #[must_use]
+    pub fn servers(&self) -> &Path {
+        &self.servers
+    }
+
+    #[must_use]
+    pub fn package_versions(&self) -> BTreeMap<&'static str, Line> {
+        PACKAGES
+            .into_iter()
+            .filter_map(|need| {
+                let Need::Package { place, .. } = need else {
+                    return None;
+                };
+                let package = fs::read(self.package(place)).ok()?;
+                let package: Value = serde_json::from_slice(&package).ok()?;
+                let version = package.get("version")?.as_str().and_then(Line::read)?;
+                Some((place.rsplit('/').next()?, version))
+            })
+            .collect()
+    }
+
+    fn package(&self, place: &str) -> PathBuf {
+        self.servers
+            .join("node_modules")
+            .join(place)
+            .join("package.json")
+    }
+
     fn sandbox(&self) -> Vec<Tool> {
         let missing = self.lacking(&[
             Need::OnPath {
@@ -155,17 +232,13 @@ impl<'a> Capabilities<'a> {
             Need::System(program) => {
                 paths::find_program(Some(self.system.as_os_str()), program).is_some()
             }
+            Need::Pinned(pin) if pin.name == YT_DLP.name => self.yt_dlp().in_use().is_some(),
             Need::Pinned(pin) => self
                 .pins
                 .iter()
                 .find(|held| held.name == pin.name)
                 .is_some_and(|held| held.is_installed(&install::tools(self.platform))),
-            Need::Package { place, .. } => self
-                .servers
-                .join("node_modules")
-                .join(place)
-                .join("package.json")
-                .is_file(),
+            Need::Package { place, .. } => self.package(place).is_file(),
         }
     }
 }
@@ -184,11 +257,7 @@ fn needs(kind: Kind) -> (Vec<Need>, Vec<Need>, Extent) {
             SPEECH.to_vec(),
             Extent::Whole,
         ),
-        Kind::Paper => (
-            [page, vec![Need::System("pdftotext")]].concat(),
-            Vec::new(),
-            Extent::Whole,
-        ),
+        Kind::Paper => ([page, vec![PDFTOTEXT]].concat(), Vec::new(), Extent::Whole),
         Kind::Repository => (vec![curl], Vec::new(), Extent::Whole),
         Kind::Web => (
             page,

@@ -799,6 +799,59 @@ EVENTS
 )" '["reviewer"]'
 }
 
+@test "a builder whose launch ended is unfinished again once a round is handed to it, until its next report" {
+  local delivered='{"event": "launch", "role": "builder", "session": "b1"}
+{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1, 2]}'
+  local merge='{"event": "resumed", "brief": "brief-merge-base-1"}'
+  local merged='{"event": "done", "role": "builder", "session": "b1", "report": "merged dev abc1235"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1236"}'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent"$'\n'"$pr")" '[]'
+  # A merge of the base is a round too, and the done that ends it leaves the builder to the next.
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$merged")" '[]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$merged"$'\n'"$sent")" '["builder"]'
+  # A builder whose ticket-done ended its launch before its pr holds the round as well.
+  assert_equal "$(unfinished_roles <<<"${delivered/$'\n'/$'\n{"event": "ticket-done", "ticket": "01", "commits": []}\n'}"$'\n'"$sent")" '["builder"]'
+  # Nothing sent back, a pass and a park's end hand nobody a round.
+  local none
+  for none in '{"event": "review", "verdict": "findings", "head": "abc1234"}' \
+    '{"event": "review", "verdict": "pass", "head": "abc1234", "sent_back": []}' \
+    '{"event": "resumed", "all": true}'; do
+    assert_equal "$none $(unfinished_roles <<<"$delivered"$'\n'"$none")" "$none []"
+  done
+  # A fresh builder launched for the round replaces the one the round brought back, so the role
+  # counts once.
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
+    map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | lifecycle.running | map([.role, .session])' \
+    <<<"$delivered"$'\n'"$sent"$'\n''{"event": "launch", "role": "builder", "session": "b2"}'$'\n'"$sent")" '[["builder","b2"]]'
+}
+
+@test "a round is over, its builder no longer unfinished, once a merge leaves no open PR or a planner is launched to redesign" {
+  local launch='{"event": "launch", "role": "builder", "session": "b1"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local other='{"event": "pr", "url": "https://github.com/o/s/pull/4", "head": "def1234"}'
+  local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1]}'
+  local merged='{"event": "merged", "url": "https://github.com/o/r/pull/3"}'
+  local merged_other='{"event": "merged", "url": "https://github.com/o/s/pull/4"}'
+  local planner='{"event": "launch", "role": "planner", "session": "p1"}'
+  roles_after() { printf '%s\n' "$@" | unfinished_roles; }
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" "$merged")" '[]'
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" "${merged%\}}, \"phases_left\": [2]}")" '[]'
+  # Another repository's PR still open keeps the round, until it merges too.
+  assert_equal "$(roles_after "$launch" "$other" "$pr" "$sent" "$merged")" '["builder"]'
+  assert_equal "$(roles_after "$launch" "$other" "$pr" "$sent" "$merged" "$merged_other")" '[]'
+  # A merge ends no launch of its own: a builder launched and still at work stays.
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" "${launch/b1/b2}" "$merged")" '["builder"]'
+  # A redesign's planner takes the round's builder out, whether its plan was approved or not, and
+  # leaves a launched builder; a later round finds the builder again.
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" "$planner")" '["planner"]'
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" '{"event": "plan-approval-withdrawn"}' "$planner")" '["planner"]'
+  assert_equal "$(roles_after "$launch" "$planner")" '["builder","planner"]'
+  assert_equal "$(roles_after "$launch" "$pr" "$sent" "$planner" "$sent")" '["planner","builder"]'
+}
+
 # The library's handed_on_launches over a task's events, given one JSON event per line, each as
 # [session, handed_on]: handed_on <role of the new launch, or "" for none>
 handed_on() {

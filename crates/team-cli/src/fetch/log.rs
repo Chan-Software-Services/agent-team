@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use fetch_sites::pins::YT_DLP;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use team_clock::Timestamp;
@@ -31,6 +30,7 @@ impl Entry {
         link: &Link,
         fetched: &Result<Fetched, Failure>,
         milliseconds: u64,
+        yt_dlp: String,
     ) -> Self {
         let result = match fetched {
             Ok(fetched) if fetched.missing.is_empty() && !fetched.text.was_cut() => "whole",
@@ -47,7 +47,7 @@ impl Entry {
                 .map(|fetched| fetched.source.to_owned()),
             result: result.to_owned(),
             milliseconds,
-            yt_dlp: YT_DLP.version.to_owned(),
+            yt_dlp,
         }
     }
 

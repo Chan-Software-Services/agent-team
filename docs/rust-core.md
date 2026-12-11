@@ -659,11 +659,13 @@ At each start on a machine that holds the lease or has read none yet, and otherw
 
 - **Purpose**: the content behind a link Daniel shares, by its kind, so the link inbox names no site or tool.
 - **Operations**: `kind`, the kind of link the adapter reads; `capability`, what this machine can do for that kind and what it lacks; `fetch`, one link into text and a short record, sandboxed, with no login anywhere.
-- **Adapters**: `fetch-sites`, one adapter per kind, built ahead of the core (H335), reels first, by T782; Linux alone.
+- **Adapters**: `fetch-sites`, one adapter per kind, built ahead of the core (H335) by T782: reels, web pages, papers, YouTube videos and GitHub repositories; Linux alone.
   `team fetch` runs them with no `teamd`, and refuses every role but the assistant and the coordinator ([ADR 0023](adr/0023-a-fetch-runs-in-bubblewrap-with-one-checked-way-out.md) holds the sandbox).
+  Before a reel or a video, at most once in 24 hours, yt-dlp updates itself from its signed releases, inside the sandbox (T782 Q2): a newer one is used only when its signature, its sha256 and the version it prints all hold, and else the one in place stays.
 - **The fake**: `FakeFetcher`, canned answers: a text, hostile text, a login wall or a private address; a tool can be taken from it, and it keeps the arguments its stages would have had.
 - **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments.
 - **The capabilities report**: each kind as whole, caption alone or none, with the tools it lacks and whether `team fetch --install` brings each; for a reel it does not check `curl`, which a share link needs.
+  It also says yt-dlp's version and when its newest release was last looked for.
 - **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text; macOS has no sandbox for a fetch, so it fetches nothing; text shown only as a picture is not read.
 
 ### The API and its doors
@@ -947,7 +949,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | The engine launches a builder of one ticket at most three times, then opens an attention item for the coordinator's recovery judgment (T767 Q5) | New |
 | 5c | A session has a team id, minted by its launch, with its mapping to the harness's own reference (T767 Q26) | New |
 | 5c | The launch's rendered config and the search reminder hook are operations of the Harness port, in its trait, its fake and its suite, before a second adapter is built (T767 Q27) | New |
-| 5c | A stow counts as unfinished a builder that holds a fix round sent by message, until its next `pr`, `done` or `review-ready`, so a handoff's stowed roles and the resume relaunch it | Ported with a fix: the queued stow item |
+| 5c | A stow counts as unfinished a builder that holds a round sent by message for a review's findings or a merge of the base, until its next `pr`, `done` or `review-ready`, the merge of the task's last open PR or the launch of a redesign's planner, so a handoff's stowed roles and the resume relaunch it | Kept: T807, in both folds; a round for failed CI checks is not counted |
 | 5c | A reviewer's notes are typed parts of its report, so no note is read back from free Markdown | New: T725's review notes |
 | 5c | A builder is told its context use and the mark at which it is replaced, as a trial whose arms, measures and end 5c's plan sets; the review rounds and the guards stay as they are | New: a small trial, after parity |
 | 5c | `teamd` takes a caller's session from its process's cgroup, and a caller it cannot place has no verbs; Daniel's own shell, the coordinator, the assistant and the team's services and timers are placed by name first | New: T779 |
@@ -1400,8 +1402,8 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log, the torn ledger lines it cut (`ledger-torn-*`) and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota readings, locks |
 | `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5b | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
 | `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, kept 90 days; its `log.jsonl` is a declared metric, with no title and no text |
-| `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock` and `speech.lock`, and `instagram.last`, the time of the last request to Instagram |
-| `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place |
+| `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock`, `speech.lock` and `yt-dlp.lock`; `instagram.last`, the time of the last request to Instagram; and `yt-dlp.last`, when yt-dlp's newest release was last looked for |
+| `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place; yt-dlp's later releases; and `yt-dlp.versions`, which names the one taken last and the one before it, each with its sha256 |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |
@@ -1606,6 +1608,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T768 confinement | A session's process is its harness's own: Platform adopts it into a limit and gives its shell a confinement as a wrapper program, and each harness reports whether the session's process and its file tools are confined | - | [Ports and adapters](#ports-and-adapters) |
 | T779 Q1, T779 Q2, T779 Q3 | No session holds a GitHub login, step 8 needs Linux 7.1 or later, and what a session sends out over the network is a known gap at step 8 | T648 Q1's "eighteen sections"; H322's walk of the peer's parents, on Linux from step 5 | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 | T782 spec | The fetchers' crates, `team-fetch` and `fetch-sites`, and the dependency `url` | - | [Crates and their rules](#crates-and-their-rules) |
+| T782 Q2 | yt-dlp updates itself from its signed releases, inside the sandbox | - | [Ports and adapters](#ports-and-adapters) |
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
 
 <!-- /data: decisions -->

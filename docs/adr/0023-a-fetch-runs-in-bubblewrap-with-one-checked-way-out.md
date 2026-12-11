@@ -2,14 +2,14 @@
 layer: implementation
 kind: adr
 describes: [crates/fetch-sites/]
-verified: 2026-12-10
+verified: 2026-12-11
 sources: [H335, T782 spec, T779]
 status: accepted
 ---
 
 # A fetch runs in bubblewrap with one checked way out, not in the team's Landlock wrapper
 
-The link fetcher runs large parsers (ffmpeg and yt-dlp, and a browser once web pages are read) over content strangers wrote, so a page that takes one over must find nothing: no file of Daniel's, no credential, no socket of the team's, no device at home.
+The link fetcher runs large parsers (ffmpeg, yt-dlp and a browser among them) over content strangers wrote, so a page that takes one over must find nothing: no file of Daniel's, no credential, no socket of the team's, no device at home.
 The team already confines sessions with Landlock, through `bin/lib/confine.py`.
 
 Landlock at ABI 7, the home PC's, refuses no connect to a Unix socket by its path and no UDP, and the wrapper holds writes alone, so a parser inside it could read the home directory and ask Docker or systemd to act for it.
