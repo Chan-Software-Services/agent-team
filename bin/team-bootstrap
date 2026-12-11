@@ -50,8 +50,9 @@
 #              Homebrew's GNU tools if it lacked them.
 #   tools      Every other failing tool line, by its fix in bin/lib/tools.lock: nvm (installed
 #              first when missing) with Node and the global npm tools, Bun, Claude Code, the
-#              treehouse release archive for this OS and CPU, no-mistakes built from Daniel's
-#              fork at its pinned commit (with the packages stage's Go and make), rustup and then
+#              treehouse and comment-check release archives for this OS and CPU (comment-check
+#              into ~/.local/bin, no sudo), no-mistakes built from Daniel's fork at its pinned
+#              commit (with the packages stage's Go and make), rustup and then
 #              the Rust toolchain rust-toolchain.toml pins (its tool rust-toolchain line's fix, after
 #              rustup's in the doctor's order), cargo-nextest, sccache and cargo-deny from their
 #              release archives into ~/.cargo/bin, mongodump, mongorestore and mongoimport from
