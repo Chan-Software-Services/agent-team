@@ -18,7 +18,7 @@ use crate::{curl, pdf, work};
 const PAGE_LIMIT: Duration = Duration::from_secs(60);
 const BROWSER_LIMIT: Duration = Duration::from_secs(120);
 const READER_LIMIT: Duration = Duration::from_secs(120);
-const MOST_PAGE_BYTES: &str = "20971520";
+pub(crate) const MOST_PAGE_BYTES: &str = "20971520";
 const MOST_PAGE_BYTES_READ: u64 = 20 * 1024 * 1024;
 const OVER_MOST_BYTES: i32 = 63;
 const ENOUGH_CHARACTERS: usize = 500;
@@ -193,7 +193,7 @@ impl<'a> Reader<'a> {
     fn page(&mut self, said: Extracted, source: &'static str) -> Result<Page, Failure> {
         let body = match &said.pdf {
             Some(pdf) if said.is_paper && self.capabilities.pdftotext_missing().is_none() => {
-                if_had(self.pdf(pdf))?.flatten()
+                unless_it_ends(self.pdf(pdf))?.flatten()
             }
             _ => None,
         };
@@ -249,19 +249,7 @@ impl<'a> Reader<'a> {
             Reach::AnyPublicHost,
             PAGE_LIMIT,
             curl::user_agent(link),
-            [
-                "--proxytunnel",
-                "--location",
-                "--max-redirs",
-                "5",
-                "--proto",
-                "=http,https",
-                "--proto-redir",
-                "=http,https",
-                "--max-filesize",
-                MOST_PAGE_BYTES,
-                "--cookie",
-                "",
+            curl::followed(MOST_PAGE_BYTES).into_iter().chain([
                 "--compressed",
                 "--fail-with-body",
                 "--output",
@@ -270,7 +258,7 @@ impl<'a> Reader<'a> {
                 "%{http_code}\n%{url_effective}\n%{content_type}",
                 "--",
                 link.address(),
-            ],
+            ]),
         );
         let ran = self.run(&stage)?;
         let told = String::from_utf8_lossy(&ran.output);
@@ -575,7 +563,7 @@ fn is_long(text: &Text) -> bool {
     text.characters() >= ENOUGH_CHARACTERS
 }
 
-pub(crate) fn decides(why: &Failure) -> bool {
+pub(crate) fn ends_the_fetch(why: &Failure) -> bool {
     matches!(
         why,
         Failure::PrivateAddress { .. }
@@ -585,9 +573,9 @@ pub(crate) fn decides(why: &Failure) -> bool {
     )
 }
 
-pub(crate) fn if_had<T>(got: Result<T, Failure>) -> Result<Option<T>, Failure> {
+pub(crate) fn unless_it_ends<T>(got: Result<T, Failure>) -> Result<Option<T>, Failure> {
     match got {
-        Err(why) if decides(&why) => Err(why),
+        Err(why) if ends_the_fetch(&why) => Err(why),
         got => Ok(got.ok()),
     }
 }

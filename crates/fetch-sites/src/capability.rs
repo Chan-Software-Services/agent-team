@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use team_fetch::failure::Tool;
+use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Extent};
 use team_fetch::link::Kind;
 use team_fetch::text::Line;
@@ -125,6 +125,14 @@ impl<'a> Capabilities<'a> {
         };
         missing.extend(lessened);
         Capability { extent, missing }
+    }
+
+    pub(crate) fn suffice_for(&self, kind: Kind) -> Result<(), Failure> {
+        let Capability { extent, missing } = self.of(kind);
+        match (extent, missing.first()) {
+            (Extent::None, Some(tool)) => Err(Failure::MissingTool { kind, tool: *tool }),
+            _ => Ok(()),
+        }
     }
 
     #[must_use]

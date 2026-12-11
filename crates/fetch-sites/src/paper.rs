@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use team_fetch::failure::Failure;
-use team_fetch::fetcher::{Capability, Extent, Fetcher};
+use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Kind, Link, Place};
 use team_fetch::record::Fetched;
 
@@ -41,13 +41,7 @@ impl Fetcher for Paper<'_> {
             return Err(Failure::KindNotRead(link.kind()));
         }
         self.runner.ready()?;
-        let Capability { extent, missing } = self.capability();
-        if let (Extent::None, Some(tool)) = (extent, missing.first()) {
-            return Err(Failure::MissingTool {
-                kind: Kind::Paper,
-                tool: *tool,
-            });
-        }
+        self.capabilities.suffice_for(Kind::Paper)?;
         let mut reader = Reader::new(self.runner, &self.capabilities, &self.work);
         let page = if let Place::Doi = link.place() {
             doi::read(&mut reader, link)?

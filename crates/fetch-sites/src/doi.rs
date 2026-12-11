@@ -8,12 +8,11 @@ use team_fetch::text::Line;
 
 use crate::curl;
 use crate::hosts::Reach;
-use crate::page::{Page, Reader, decides, if_had};
+use crate::page::{MOST_PAGE_BYTES, Page, Reader, ends_the_fetch, unless_it_ends};
 
 const LIMIT: Duration = Duration::from_secs(60);
 const NAME: &str = "doi.org";
 const ACCEPT: &str = "Accept: application/vnd.citationstyles.csl+json";
-const MOST_BYTES: &str = "20971520";
 const JATS_AS_HTML: [(&str, &str); 4] = [
     ("<jats:title", "<h2"),
     ("</jats:title", "</h2"),
@@ -30,8 +29,8 @@ pub(crate) fn read(reader: &mut Reader<'_>, doi: &Link) -> Result<Page, Failure>
     };
     match landing {
         Ok(page) if page.kind == Kind::Paper => Ok(page),
-        Err(why) if decides(&why) => Err(why),
-        landing => match if_had(registered(reader, doi))? {
+        Err(why) if ends_the_fetch(&why) => Err(why),
+        landing => match unless_it_ends(registered(reader, doi))? {
             Some(page) => Ok(page),
             None => landing.and_then(Page::into_paper),
         },
@@ -50,7 +49,7 @@ fn registered(reader: &mut Reader<'_>, doi: &Link) -> Result<Page, Failure> {
             "--proto",
             "=https",
             "--max-filesize",
-            MOST_BYTES,
+            MOST_PAGE_BYTES,
             "--fail",
             "--header",
             ACCEPT,

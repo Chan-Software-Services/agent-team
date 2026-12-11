@@ -45,6 +45,24 @@ pub fn stage<'a>(
 }
 
 #[must_use]
+pub fn followed(most_bytes: &str) -> [&str; 12] {
+    [
+        "--proxytunnel",
+        "--location",
+        "--max-redirs",
+        "5",
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "--max-filesize",
+        most_bytes,
+        "--cookie",
+        "",
+    ]
+}
+
+#[must_use]
 pub fn redirect(reach: Reach, limit: Duration, user_agent: &str, link: &Link) -> Stage {
     stage(
         reach,

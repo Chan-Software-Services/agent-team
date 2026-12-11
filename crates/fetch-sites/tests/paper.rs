@@ -336,6 +336,26 @@ fn what_stops_the_machine_or_leads_into_a_private_network_decides_the_fetch() {
 }
 
 #[test]
+fn a_pdf_a_page_names_inside_a_private_network_is_never_asked_for() {
+    for pdf in [
+        "http://10.0.0.1/kettles.pdf",
+        "http://localhost/kettles.pdf",
+    ] {
+        let desk = Desk::new([
+            leading_to(LANDING),
+            page_at(LANDING),
+            said(&cited(Some(pdf))),
+        ]);
+
+        let fetched = desk.fetch(DOI).unwrap();
+
+        assert_eq!(fetched.text.as_str(), SUMMARY);
+        assert_eq!(missing(&fetched), ["body"]);
+        assert_eq!(desk.programs(), ["curl", "curl", "node"]);
+    }
+}
+
+#[test]
 fn a_doi_gives_the_journals_words_and_the_pdf_its_page_names() {
     let pdf = "https://files.example.org/kettles.pdf";
     let desk = Desk::new([

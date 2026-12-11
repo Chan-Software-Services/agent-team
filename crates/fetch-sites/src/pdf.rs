@@ -24,25 +24,9 @@ pub fn download(link: &Link) -> Stage {
         Reach::AnyPublicHost,
         DOWNLOAD_LIMIT,
         curl::user_agent(link),
-        [
-            "--proxytunnel",
-            "--location",
-            "--max-redirs",
-            "5",
-            "--proto",
-            "=http,https",
-            "--proto-redir",
-            "=http,https",
-            "--max-filesize",
-            MOST_BYTES,
-            "--cookie",
-            "",
-            "--fail",
-            "--output",
-            DOWNLOAD,
-            "--",
-            &address,
-        ],
+        curl::followed(MOST_BYTES)
+            .into_iter()
+            .chain(["--fail", "--output", DOWNLOAD, "--", &address]),
     )
 }
 
