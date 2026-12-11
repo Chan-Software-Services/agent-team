@@ -24,7 +24,9 @@ print)
     exit 113
   fi
   ;;
-bootout) rm -f "$dir/loaded-${2##*/}" ;;
+bootout)
+  [ ! -f "$dir/bootout-hangs" ] || exec sleep 15
+  rm -f "$dir/loaded-${2##*/}" ;;
 bootstrap) : >"$dir/loaded-$(basename "$3" .plist)" ;;
 *) exit 127 ;;
 esac
@@ -47,7 +49,11 @@ impl Drop for Root {
 
 impl Root {
     fn new() -> Root {
-        let root = Root::empty("loaded");
+        Root::loaded("loaded")
+    }
+
+    fn loaded(name: &str) -> Root {
+        let root = Root::empty(name);
         fs::write(
             root.0.join("Library/LaunchAgents/agent-team-teamd.plist"),
             "<plist/>\n",
@@ -125,6 +131,24 @@ fn teamd_reaches_launchctl_and_ps_on_its_path() {
 }
 
 #[test]
+fn a_restart_whose_bootout_outlasts_its_limit_fails_in_that_commands_words() {
+    let root = Root::loaded("hangs");
+    fs::write(root.0.join("stubs/bootout-hangs"), "").expect("a bootout that hangs");
+    let restart = root.teamd(&["service", "restart"]);
+    assert_eq!(restart.status.code(), Some(75), "{restart:?}");
+    let said = String::from_utf8_lossy(&restart.stderr);
+    assert!(
+        said.contains("launchctl bootout") && said.contains("did not end within 10s"),
+        "{said}"
+    );
+    assert!(
+        !root.calls("launchctl").contains("bootstrap"),
+        "{}",
+        root.calls("launchctl")
+    );
+}
+
+#[test]
 fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_and_status_names_both()
  {
     let root = Root::empty("ensure");
@@ -139,7 +163,7 @@ fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_
         &root.0.join(".local/state/agent-team/run"),
         &root.0.join("records"),
         LATE,
-        || 4242,
+        || answers::hello(&root.0.join("records"), 4242),
         || root.teamd(&["service", "ensure", "--code", code]),
     );
     assert!(began.elapsed() >= LATE, "{ensure:?}");

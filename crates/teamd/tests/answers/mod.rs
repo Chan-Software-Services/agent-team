@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use team_api::wire::{canonical_home, socket_path};
 
 struct Raised<'a>(&'a AtomicBool);
@@ -17,7 +17,18 @@ impl Drop for Raised<'_> {
     }
 }
 
-fn answer(home: &Path, mut asked: UnixStream, pid: u32) {
+pub fn hello(home: &Path, pid: u32) -> Value {
+    json!({
+        "api": 1,
+        "team_home": canonical_home(home).expect("the home"),
+        "machine": "home-pc",
+        "pid": pid,
+        "started_at": "2026-12-01T00:00:00Z",
+        "version": "0.1.0"
+    })
+}
+
+fn answer(mut asked: UnixStream, hello: &Value) {
     asked.set_nonblocking(false).expect("a blocking stream");
     let mut request = Vec::new();
     let mut part = [0_u8; 512];
@@ -27,15 +38,7 @@ fn answer(home: &Path, mut asked: UnixStream, pid: u32) {
             Ok(_) | Err(_) => return,
         }
     }
-    let hello = json!({
-        "api": 1,
-        "team_home": canonical_home(home).expect("the home"),
-        "machine": "home-pc",
-        "pid": pid,
-        "started_at": "2026-12-01T00:00:00Z",
-        "version": "0.1.0"
-    })
-    .to_string();
+    let hello = hello.to_string();
     let _ignored = write!(
         asked,
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{hello}",
@@ -47,7 +50,7 @@ pub fn while_answering<T>(
     runtime_dir: &Path,
     home: &Path,
     after: Duration,
-    pid: impl Fn() -> u32 + Sync,
+    hello: impl Fn() -> Value + Sync,
     body: impl FnOnce() -> T,
 ) -> T {
     fs::create_dir_all(runtime_dir).expect("the runtime directory");
@@ -63,7 +66,7 @@ pub fn while_answering<T>(
                 .expect("a listener that polls");
             while !over.load(Ordering::SeqCst) {
                 match listener.accept() {
-                    Ok((asked, _)) => answer(home, asked, pid()),
+                    Ok((asked, _)) => answer(asked, &hello()),
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(5));
                     }

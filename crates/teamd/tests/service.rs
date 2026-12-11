@@ -4,7 +4,7 @@
 mod answers;
 
 use std::fs::{self, File};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -72,7 +72,7 @@ impl Machine {
             &self.platform.runtime_dir(),
             &self.records(),
             after,
-            || pid().unwrap_or(ANOTHER_PID),
+            || answers::hello(&self.records(), pid().unwrap_or(ANOTHER_PID)),
             body,
         )
     }
@@ -1119,7 +1119,7 @@ fn ensure_teamd(machine: &Machine) -> Result<(), Error> {
 
 fn ended(machine: &Machine) -> String {
     format!(
-        "teamd was started and ended before it served its socket; its log is in {}",
+        "teamd ended before it served its socket; its log is in {}",
         machine.log().display()
     )
 }
@@ -1198,6 +1198,70 @@ fn a_start_the_service_manager_does_not_finish_in_time_is_waited_for_like_any_ot
 }
 
 #[test]
+fn a_restart_cut_before_the_service_manager_took_it_is_the_commands_own_error() {
+    type Verb = fn(&Machine) -> Result<(), Error>;
+    let verbs: [(&str, Verb); 2] = [
+        ("restart", |machine| {
+            service::restart(&machine.platform).map(drop)
+        }),
+        ("ensure, a new token", |machine| ensure_teamd(machine)),
+    ];
+    for (verb, run) in verbs {
+        let machine = Machine::new();
+        running_current(&machine);
+        machine.platform.time_out_starts();
+        machine.platform.leave_starts_undone(true);
+        let before = machine.pid();
+        let began = Instant::now();
+        let error = machine
+            .while_serving(AT_ONCE, || run(&machine))
+            .expect_err(verb);
+        assert_eq!(error.reason.id(), "command_timed_out", "{verb}: {error}");
+        assert!(began.elapsed() < SOON, "{verb}");
+        assert_eq!(machine.pid(), before, "{verb}");
+    }
+}
+
+#[test]
+fn a_cut_restart_is_under_way_only_where_the_service_manager_goes_on_alone() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    machine.platform.time_out_starts();
+    machine.platform.set_capabilities(Capabilities {
+        service_command_goes_on: false,
+        ..Capabilities::ALL
+    });
+    let error = machine
+        .while_serving(AT_ONCE, || service::restart(&machine.platform))
+        .expect_err("nothing goes on with it");
+    assert_eq!(error.reason.id(), "command_timed_out", "{error}");
+}
+
+#[test]
+fn a_cut_restart_is_waited_for_while_the_old_teamd_still_stops() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let before = machine.pid();
+    machine.platform.time_out_starts();
+    machine.platform.leave_starts_undone(true);
+    let said = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(LATE);
+            machine.platform.service_stop(NAME).expect("it stops");
+            thread::sleep(Duration::from_secs(8));
+            machine.platform.leave_starts_undone(false);
+            let _cut = machine.platform.service_start(NAME);
+        });
+        machine.while_serving(AT_ONCE, || {
+            service::restart(&machine.platform).map(|said| (said, machine.pid()))
+        })
+    });
+    let (said, serves) = said.expect("restarted");
+    assert_eq!(said, "agent-team-teamd restarted");
+    assert!(serves.is_some() && serves != before, "{serves:?}");
+}
+
+#[test]
 fn a_door_start_the_service_manager_does_not_finish_in_time_is_the_doors_error() {
     let machine = Machine::new();
     machine.platform.time_out_starts();
@@ -1255,10 +1319,75 @@ fn a_started_teamd_that_never_answers_fails_at_the_limit_with_where_its_log_is()
             Class::Unavailable,
             "teamd_serves_late",
             format!(
-                "teamd was started and did not serve its socket within 1 s; its log is in {}",
+                "teamd did not serve its socket within 1 s; its log is in {}",
                 machine.log().display()
             )
         )
+    );
+}
+
+#[test]
+fn a_wait_that_fails_says_why_the_last_look_at_the_socket_gave_no_answer() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let hello = || {
+        let mut hello = answers::hello(&machine.records(), machine.pid().expect("a process"));
+        hello.as_object_mut().expect("an object").remove("version");
+        hello
+    };
+    let error = answers::while_answering(
+        &machine.platform.runtime_dir(),
+        &machine.records(),
+        AT_ONCE,
+        hello,
+        || failure(&machine, Duration::from_secs(1)),
+    )
+    .to_string();
+    let late = format!(
+        "teamd did not serve its socket within 1 s; its log is in {}; \
+         the last look at its socket: the teamd at ",
+        machine.log().display()
+    );
+    assert!(error.starts_with(&late), "{error}");
+    assert!(
+        error.contains("answered what this client cannot read: ") && error.contains("version"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_socket_that_takes_a_call_and_never_answers_is_told_at_the_limit() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let runtime_dir = machine.platform.runtime_dir();
+    fs::create_dir_all(&runtime_dir).expect("the runtime directory");
+    let _silent =
+        UnixListener::bind(socket_path(&runtime_dir, &machine.records()).expect("the path"))
+            .expect("the socket");
+    let began = Instant::now();
+    let error = failure(&machine, Duration::from_secs(2));
+    assert!(began.elapsed() < Duration::from_secs(5), "{error}");
+    assert_eq!(error.reason.id(), "teamd_serves_late");
+    assert!(error.to_string().contains("no answer within"), "{error}");
+}
+
+#[test]
+fn a_teamd_that_was_current_and_ends_is_not_called_started() {
+    let machine = Machine::new();
+    running_current(&machine);
+    ensure_all(&machine);
+    let started = machine.lifecycle();
+    let error = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(LATE);
+            machine.platform.service_stop(NAME).expect("it ends");
+        });
+        ensure_teamd(&machine).expect_err("it ended")
+    });
+    assert_eq!(error.to_string(), ended(&machine));
+    assert_eq!(
+        machine.lifecycle(),
+        [started, vec!["stop".to_owned()]].concat()
     );
 }
 
@@ -1274,7 +1403,7 @@ fn a_teamd_the_service_does_not_run_is_not_taken_for_the_one_started() {
     assert_eq!(
         error.to_string(),
         format!(
-            "teamd was started and did not serve its socket within 1 s; its log is in {}; \
+            "teamd did not serve its socket within 1 s; its log is in {}; \
              a teamd the service does not run answers there (pid {ANOTHER_PID})",
             machine.log().display()
         )

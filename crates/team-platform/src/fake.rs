@@ -154,6 +154,7 @@ struct Tables {
     failing_read: Option<PathBuf>,
     keep_running_on_stop: bool,
     time_out_starts: bool,
+    leave_starts_undone: bool,
     capabilities: Option<Capabilities>,
 }
 
@@ -257,6 +258,10 @@ impl FakePlatform {
 
     pub fn time_out_starts(&self) {
         self.tables().time_out_starts = true;
+    }
+
+    pub fn leave_starts_undone(&self, undone: bool) {
+        self.tables().leave_starts_undone = undone;
     }
 
     fn start_answer(&self, command: &str) -> Result<(), Error> {
@@ -524,8 +529,9 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceStart {
             name: name.to_owned(),
         });
+        let undone = self.tables().leave_starts_undone;
         self.with_service(name, |service, next_pid| {
-            if !service.status.active {
+            if !undone && !service.status.active {
                 service.start(next_pid);
             }
         })?;
@@ -548,7 +554,12 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceRestart {
             name: name.to_owned(),
         });
-        self.with_service(name, FakeService::start)?;
+        let undone = self.tables().leave_starts_undone;
+        self.with_service(name, |service, next_pid| {
+            if !undone {
+                service.start(next_pid);
+            }
+        })?;
         self.start_answer("restart")
     }
 

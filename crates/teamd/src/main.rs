@@ -180,7 +180,7 @@ enum ServiceCommand {
     Uninstall,
     #[command(
         about = "Start the service",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nReturns once teamd serves its socket, and exits 75 when it does not within 90 seconds, or sooner when it ended or the service manager failed the start.\nRefuses when the unit is not installed."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nReturns once teamd serves its socket, and exits 75 when it does not within 90 seconds of the service manager's command, or sooner when it ended or that command failed.\nRefuses when the unit is not installed."
     )]
     Start,
     #[command(
@@ -190,7 +190,7 @@ enum ServiceCommand {
     Stop,
     #[command(
         about = "Restart the service",
-        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nReturns once teamd serves its socket, and exits 75 when it does not within 90 seconds, or sooner when it ended or the service manager failed the start.\nRefuses when the unit is not installed."
+        after_long_help = "Reads the user unit agent-team-teamd.\nWrites nothing but the service's state.\nReturns once teamd serves its socket, and exits 75 when it does not within 90 seconds of the service manager's command, or sooner when it ended or that command failed.\nRefuses when the unit is not installed."
     )]
     Restart,
     #[command(
@@ -203,7 +203,7 @@ enum ServiceCommand {
     },
     #[command(
         about = "Install, start or restart the services as they need, saying which",
-        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord, their state, and the file each process runs and the teamd and door-discord binaries, by device and inode.\nWrites each door's token file when it is missing or blank, as teamd door token does, then teamd's unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, then door-discord's unit when it is missing or differs, and each service's state, saying a line for teamd and then one for door-discord.\nA unit written in a later second than the one its running process started in counts as differing, as on macOS does one that launchd has not loaded into the running job, so a service left on an older unit is rewritten and restarted.\nNeither installs, starts nor restarts a service whose binary is not built, stops an installed one that is not active, and refuses naming the build.\nRestarts a running, current teamd when it wrote a token, since teamd reads the tokens only at its start and on SIGHUP.\nTurns to door-discord once teamd serves its socket, and exits 75 when it does not within 90 seconds, or sooner when it ended or the service manager failed the start.\nRefuses on a machine with no service manager."
+        after_long_help = "Reads the user units agent-team-teamd and agent-team-door-discord, their state, and the file each process runs and the teamd and door-discord binaries, by device and inode.\nWrites each door's token file when it is missing or blank, as teamd door token does, then teamd's unit when it is missing or differs but for its PATH, which an installed unit keeps unless --path is given, then door-discord's unit when it is missing or differs, and each service's state, saying a line for teamd and then one for door-discord.\nA unit written in a later second than the one its running process started in counts as differing, as on macOS does one that launchd has not loaded into the running job, so a service left on an older unit is rewritten and restarted.\nNeither installs, starts nor restarts a service whose binary is not built, stops an installed one that is not active, and refuses naming the build.\nRestarts a running, current teamd when it wrote a token, since teamd reads the tokens only at its start and on SIGHUP.\nTurns to door-discord once teamd serves its socket, and exits 75 when it does not within 90 seconds of the service manager's command, or sooner when it ended or that command failed.\nRefuses on a machine with no service manager."
     )]
     Ensure {
         #[arg(

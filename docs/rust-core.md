@@ -338,8 +338,11 @@ A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ens
 `teamd service start`, `restart` and `ensure` succeed only once the process the service runs answers `hello` on its team home's socket, the pid in the answer being the service's, so a command run right after one reaches it (T802).
 The wait is in `crates/teamd/src/service.rs` and the same on both systems, since systemd's `Type=notify` start returns once `teamd` is ready and launchd's once it has the job; a `teamd` that answers already costs one look.
 It ends after `SERVE_LIMIT`, 90 seconds, what systemd gives a unit to start by default, and at once when that process ends or its service runs another in its place; a service that shows no process gets 5 seconds.
-A start or restart of `teamd` that the service manager's command does not finish in its own limit, 10 seconds, goes on to the wait, as systemd goes on with the start, and the status shows a starting unit's process.
-A wait that fails exits 75 and names the log's directory, and the pid of a `teamd` the service does not run when one answers on the socket; a start the service manager itself calls failed exits 75 at once with that command's words.
+Each look at the socket has what is left of that limit, 1 second at the least, so a socket that takes a call and never answers ends the wait at most about a second late.
+A start or restart of `teamd` whose command is cut at its own limit, 10 seconds, goes on to the wait only where the adapter's `service_command_goes_on` says the service manager goes on alone, as systemd does, whose status shows a starting unit's process; on macOS it fails in the cut `launchctl` call's words.
+After a cut restart only another process than the one that ran before counts as started: while the old one is gone and no new one shows, the wait goes on to its limit.
+When 5 seconds change nothing after the cut, the manager never took the start or restart, and it fails in the cut command's words.
+A wait that fails exits 75 and names the log's directory, and what the last look at the socket found: the pid of a `teamd` the service does not run, or why it gave no answer when that is more than nothing listening; a start the service manager itself calls failed exits 75 at once with that command's words.
 The ensure waits for `teamd` before it turns to the door, and does not wait for the door.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
@@ -420,6 +423,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **The capabilities report**: whether roots, denies and limits are enforced, and whether a service survives a logout.
   Step 3's entries are `service_lifecycle`, `peer_credentials`, `process_trees` and `service_survives_logout`, the last true on Linux when the user lingers and false on macOS, where a LaunchAgent runs only while the user is logged in.
   T734 adds `service_watchdog`, true on Linux and false on macOS, where launchd keeps no watchdog and `teamd` runs its own stall guard.
+  T802 adds `service_command_goes_on`, whether a start or restart whose command is cut goes on alone: true on Linux, where systemd has the job, and false on macOS, where `teamd` itself makes the `launchctl` calls one after another.
 - **Known gaps**: a macOS worker runs on the text guards alone until its drill passes on a Mac and the switch of the Seatbelt backend in `bin/lib/confine.py` goes on (T716 Q5); no hard memory limit holds the team on macOS, only admission, stow, Docker Desktop's own cap and, from step 8, a watcher; the macOS adapter runs in `rust-macos`, which reports on every PR and trial commit and which Daniel may require ([Verification](#verification)); Windows is not built; the macOS stall guard is a thread in `teamd`, so it cannot catch a process stopped whole (`SIGSTOP`), which systemd's watchdog does, T734; while the Mac sleeps (its lid closed, its battery flat, or idle with the heartbeat off) nothing runs: no mark, checkpoint, lease renewal or post, and nothing says so on wake until step 7's phase 3 names the gap, T780.
 
 ### Vcs

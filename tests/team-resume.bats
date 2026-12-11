@@ -688,7 +688,7 @@ SH
   # The binary itself, whose call starts no teamd for the test.
   TEAM_CLI=$TEAM_CLI_FOR_TESTS on_machine laptop run_bin -1 --separate-stderr team-resume {held}>&-
   exec {held}>&-
-  assert_contains "$stderr" "team-resume: teamd: teamd was started and ended before it served its socket; its log is in "
+  assert_contains "$stderr" "team-resume: teamd: teamd ended before it served its socket; its log is in "
   assert_contains "$stderr" "; fix it, then run team-resume again"
   [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
   assert_equal "$(laptop_state)" "$before"
