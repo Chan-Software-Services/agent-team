@@ -90,6 +90,22 @@ pub struct Page {
     pub tools: BTreeMap<&'static str, Line>,
 }
 
+impl Page {
+    pub(crate) fn into_paper(self) -> Result<Self, Failure> {
+        if self.kind == Kind::Paper {
+            return Ok(self);
+        }
+        if !is_long(&self.text) {
+            return Err(Failure::NothingReadable);
+        }
+        Ok(Self {
+            kind: Kind::Paper,
+            missing: [Missing::Body].into_iter().chain(self.missing).collect(),
+            ..self
+        })
+    }
+}
+
 pub struct Reader<'a> {
     runner: &'a dyn Runner,
     capabilities: &'a Capabilities<'a>,
@@ -210,7 +226,7 @@ impl<'a> Reader<'a> {
             text: text.ok_or(Failure::NothingReadable)?,
             source,
             missing,
-            tools: self.capabilities.package_versions(),
+            tools: self.tools(),
         })
     }
 
@@ -363,6 +379,14 @@ impl<'a> Reader<'a> {
             .map(|answer| Extracted::read(&answer, at)))
     }
 
+    pub(crate) fn text_in(&mut self, html: Vec<u8>, at: &Link) -> Result<Option<Text>, Failure> {
+        Ok(self.extract(html, at, Some(UTF_8))??.text)
+    }
+
+    pub(crate) fn tools(&self) -> BTreeMap<&'static str, Line> {
+        self.capabilities.package_versions()
+    }
+
     fn browse(&mut self, link: &Link, at: &Link) -> Result<Option<Extracted>, Failure> {
         let Some(chrome) = self.capabilities.chrome() else {
             return Ok(None);
@@ -409,7 +433,7 @@ impl<'a> Reader<'a> {
         Ok(self.extract(ran.output, at, Some(UTF_8))?.ok())
     }
 
-    fn run(&mut self, stage: &Stage) -> Result<Ran, Failure> {
+    pub(crate) fn run(&mut self, stage: &Stage) -> Result<Ran, Failure> {
         let ran = self.runner.run(stage, self.work)?;
         for host in &ran.traffic.hosts {
             if !self.hosts.contains(host) {
@@ -551,16 +575,20 @@ fn is_long(text: &Text) -> bool {
     text.characters() >= ENOUGH_CHARACTERS
 }
 
-fn if_had<T>(got: Result<T, Failure>) -> Result<Option<T>, Failure> {
-    match got {
-        Ok(got) => Ok(Some(got)),
-        Err(
-            why @ (Failure::PrivateAddress { .. }
+pub(crate) fn decides(why: &Failure) -> bool {
+    matches!(
+        why,
+        Failure::PrivateAddress { .. }
             | Failure::SandboxNotStarted { .. }
             | Failure::LocalError { .. }
-            | Failure::NoSandboxHere { .. }),
-        ) => Err(why),
-        Err(_) => Ok(None),
+            | Failure::NoSandboxHere { .. }
+    )
+}
+
+pub(crate) fn if_had<T>(got: Result<T, Failure>) -> Result<Option<T>, Failure> {
+    match got {
+        Err(why) if decides(&why) => Err(why),
+        got => Ok(got.ok()),
     }
 }
 

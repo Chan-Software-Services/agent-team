@@ -69,36 +69,13 @@ impl<'a> Reel<'a> {
     }
 
     fn reel_shared(&self, share: &Link, hosts: &mut Vec<Host>) -> Result<Link, Failure> {
-        let stage = curl::stage(
-            Reach::of(Kind::Reel),
-            SHARE_LIMIT,
-            curl::AS_CHROME,
-            [
-                "--proto",
-                "=https",
-                "--output",
-                "/dev/null",
-                "--write-out",
-                "%{http_code} %{redirect_url}",
-                "--",
-                share.address(),
-            ],
-        );
+        let reach = Reach::of(Kind::Reel);
+        let stage = curl::redirect(reach, SHARE_LIMIT, curl::AS_CHROME, share);
         let ran = self.ask(&stage, hosts)?;
-        ran.ended_well(&stage, share.host(), curl::NAME)?;
         let host = share.host().clone();
-        let answer = String::from_utf8_lossy(&ran.output);
-        let (status, address) = answer.split_once(' ').unwrap_or_default();
-        match status.parse() {
-            Ok(401 | 407) => return Err(Failure::LoginWall { host }),
-            Ok(429) => return Err(Failure::RateLimit { host }),
-            Ok(status @ (404 | 410)) => return Err(Failure::NothingThere { host, status }),
-            _ => {}
-        }
-        match Link::parse(address) {
-            Ok(link) if matches!(link.place(), Place::Reel { .. }) => Ok(link),
-            Ok(link) if is_login_wall(&link) => Err(Failure::LoginWall { host }),
-            Err(why @ Failure::PrivateAddress { .. }) => Err(why),
+        match curl::redirected(&ran, &stage, share)? {
+            Some(link) if matches!(link.place(), Place::Reel { .. }) => Ok(link),
+            Some(link) if is_login_wall(&link) => Err(Failure::LoginWall { host }),
             _ => Err(Failure::NoUsableAnswer {
                 host,
                 tool: curl::NAME,

@@ -386,7 +386,7 @@ impl Runner for ChromeOn<'_> {
     }
 }
 
-fn site(body: &'static str) -> SocketAddrV4 {
+fn site(kind: &'static str, body: &'static str) -> SocketAddrV4 {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     thread::spawn(move || {
@@ -395,7 +395,7 @@ fn site(body: &'static str) -> SocketAddrV4 {
             let _ = stream.read(&mut [0; 4096]);
             let _ = write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
         }
@@ -407,6 +407,7 @@ fn site(body: &'static str) -> SocketAddrV4 {
 fn a_page_that_needs_javascript_is_read_by_the_real_tools() {
     let Some(mut desk) = Desk::open() else { return };
     desk.way_out.dialer = Arc::new(ToServer(site(
+        "text/html",
         "<title>Kettles</title><main><p>Turn JavaScript on.</p></main>",
     )));
     let sandbox = desk.sandbox();
@@ -432,4 +433,39 @@ fn a_page_that_needs_javascript_is_read_by_the_real_tools() {
     let text = fetched.text.as_str();
     assert_eq!(text.matches("A kettle boils").count(), 20, "{text}");
     assert_eq!(fetched.hosts, [Host::parse("example.org").unwrap()]);
+}
+
+#[test]
+fn a_link_to_a_pdf_is_read_by_the_real_tools() {
+    let Some(mut desk) = Desk::open() else { return };
+    desk.way_out.dialer = Arc::new(ToServer(site(
+        "application/pdf",
+        "%PDF-1.4
+1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Resources <</Font <</F1 5 0 R>>>>>> endobj
+4 0 obj <</Length 58>> stream
+BT /F1 12 Tf 20 50 Td (Walls are rebuilt in winter.) Tj ET
+endstream endobj
+5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj
+trailer <</Root 1 0 R>>
+",
+    )));
+    let sandbox = desk.sandbox();
+    let servers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../servers");
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, &servers);
+    let paper = capabilities.of(Kind::Paper);
+    if !paper.missing.is_empty() {
+        println!("skipped: a paper needs {:?} here", paper.missing);
+        return;
+    }
+    let link = Link::parse("http://example.org/walls.pdf").unwrap();
+
+    let fetched = Web::new(&sandbox, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    assert_eq!(fetched.kind, Kind::Paper);
+    assert_eq!(fetched.text.as_str().trim(), "Walls are rebuilt in winter.");
+    assert_eq!(fetched.missing, []);
 }

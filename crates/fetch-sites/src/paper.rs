@@ -2,10 +2,11 @@ use std::path::{Path, PathBuf};
 
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Extent, Fetcher};
-use team_fetch::link::{Kind, Link};
+use team_fetch::link::{Kind, Link, Place};
 use team_fetch::record::Fetched;
 
 use crate::capability::Capabilities;
+use crate::doi;
 use crate::page::Reader;
 use crate::stage::Runner;
 
@@ -48,7 +49,11 @@ impl Fetcher for Paper<'_> {
             });
         }
         let mut reader = Reader::new(self.runner, &self.capabilities, &self.work);
-        let page = reader.read(link)?;
+        let page = if let Place::Doi = link.place() {
+            doi::read(&mut reader, link)?
+        } else {
+            reader.read(link)?.into_paper()?
+        };
         Ok(reader.fetched(link, page))
     }
 }

@@ -150,6 +150,11 @@ describe("a page with no article", () => {
     assert.deepEqual({ title, text }, { title: "Short", text: "One line.\n\nAnother line." });
   });
 
+  test("gives a lone abstract whole, as doi.org hands it over", () => {
+    const { text } = extracted("<h2>Abstract</h2><p>We boil water in <i>H</i><sub>2</sub>O.</p>");
+    assert.equal(text, "## Abstract\n\nWe boil water in H2O.");
+  });
+
   test("is called by its first heading when it has no title of its own", () => {
     assert.equal(extracted(html("<h1>Boats <i>for hire</i></h1><p>Two of them.</p>")).title, "Boats for hire");
   });

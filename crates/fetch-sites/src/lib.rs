@@ -2,6 +2,7 @@
 
 pub mod capability;
 pub mod curl;
+mod doi;
 pub mod fake;
 pub mod hosts;
 pub mod in_use;
