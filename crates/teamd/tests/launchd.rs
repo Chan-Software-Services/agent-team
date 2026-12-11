@@ -1,10 +1,13 @@
 #![cfg(test)]
 #![cfg(target_os = "macos")]
 
+mod answers;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -26,6 +29,8 @@ bootstrap) : >"$dir/loaded-$(basename "$3" .plist)" ;;
 *) exit 127 ;;
 esac
 "#;
+
+const LATE: Duration = Duration::from_millis(1500);
 
 const PS: &str = r#"#!/bin/sh
 echo "$*" >> "$(dirname "$0")/ps-calls"
@@ -53,8 +58,7 @@ impl Root {
     }
 
     fn empty(name: &str) -> Root {
-        let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("teamd-launchd-{name}-{}", std::process::id()));
+        let path = Path::new("/tmp").join(format!("teamd-launchd-{name}-{}", std::process::id()));
         let _ignored = fs::remove_dir_all(&path);
         fs::create_dir_all(path.join("records")).expect("the team home");
         fs::create_dir_all(path.join("stubs")).expect("the stubs");
@@ -130,7 +134,15 @@ fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_
         fs::write(release.join(binary), "").expect("a built binary");
     }
     let code = root.0.to_str().expect("a UTF-8 path");
-    let ensure = root.teamd(&["service", "ensure", "--code", code]);
+    let began = Instant::now();
+    let ensure = answers::while_answering(
+        &root.0.join(".local/state/agent-team/run"),
+        &root.0.join("records"),
+        LATE,
+        || 4242,
+        || root.teamd(&["service", "ensure", "--code", code]),
+    );
+    assert!(began.elapsed() >= LATE, "{ensure:?}");
     assert!(ensure.status.success(), "{ensure:?}");
     assert_eq!(
         String::from_utf8_lossy(&ensure.stdout),

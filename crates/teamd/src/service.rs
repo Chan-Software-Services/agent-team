@@ -1,6 +1,9 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use team_api::client::Client;
 use team_clock::Timestamp;
 use team_model::error::{Error, Reason};
 use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
@@ -12,6 +15,9 @@ use crate::watchdog;
 
 pub const NAME: &str = "agent-team-teamd";
 pub const DOOR_NAME: &str = "agent-team-door-discord";
+pub const SERVE_LIMIT: Duration = Duration::from_secs(90);
+const NO_PROCESS_LIMIT: Duration = Duration::from_secs(5);
+const RETRY_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
@@ -86,8 +92,55 @@ pub fn uninstall(platform: &dyn Platform) -> Result<String, Error> {
     Ok(format!("{NAME} uninstalled"))
 }
 
+#[must_use]
+pub fn log_directory(platform: &dyn Platform) -> PathBuf {
+    platform.state_dir().join("teamd")
+}
+
+fn served_home(platform: &dyn Platform) -> Result<PathBuf, Error> {
+    let named = platform
+        .service_environment(NAME)?
+        .unwrap_or_default()
+        .into_iter()
+        .find_map(|(name, value)| (name == "TEAM_HOME").then(|| PathBuf::from(value)));
+    named.map_or_else(|| platform.team_home(), Ok)
+}
+
+pub fn wait_until_it_serves(platform: &dyn Platform, limit: Duration) -> Result<(), Error> {
+    let home = served_home(platform)?;
+    let runtime_dir = platform.runtime_dir();
+    let began = Instant::now();
+    let mut started = None;
+    loop {
+        let pid = platform.service_status(NAME)?.main_pid;
+        started = started.or(pid);
+        let answers = Client::connect(&runtime_dir, &home)
+            .ok()
+            .map(|client| client.hello().pid);
+        if answers.is_some() && answers == pid {
+            return Ok(());
+        }
+        let waited = began.elapsed();
+        if pid != started || (started.is_none() && waited >= NO_PROCESS_LIMIT) {
+            return Err(Error::unavailable(Reason::TeamdEndedAtStart {
+                log: log_directory(platform),
+                answers,
+            }));
+        }
+        if waited >= limit {
+            return Err(Error::unavailable(Reason::TeamdServesLate {
+                seconds: limit.as_secs(),
+                log: log_directory(platform),
+                answers,
+            }));
+        }
+        thread::sleep(RETRY_EVERY);
+    }
+}
+
 pub fn start(platform: &dyn Platform) -> Result<String, Error> {
     platform.service_start(NAME)?;
+    wait_until_it_serves(platform, SERVE_LIMIT)?;
     Ok(format!("{NAME} started"))
 }
 
@@ -108,6 +161,7 @@ pub fn stop(platform: &dyn Platform) -> Result<String, Error> {
 
 pub fn restart(platform: &dyn Platform) -> Result<String, Error> {
     platform.service_restart(NAME)?;
+    wait_until_it_serves(platform, SERVE_LIMIT)?;
     Ok(format!("{NAME} restarted"))
 }
 
@@ -241,9 +295,10 @@ pub fn ensure_all(
     }
     let mut teamd = ensure(platform, spec, path)?;
     if written && teamd == Ensured::Current {
-        restart(platform)?;
+        platform.service_restart(NAME)?;
         teamd = Ensured::TokenRead;
     }
+    wait_until_it_serves(platform, SERVE_LIMIT)?;
     Ok((teamd, ensure(platform, door_spec, UnitPath::Kept)))
 }
 

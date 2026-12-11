@@ -161,6 +161,15 @@ pub enum Reason {
         name: String,
         pid: Option<u32>,
     },
+    TeamdEndedAtStart {
+        log: PathBuf,
+        answers: Option<u32>,
+    },
+    TeamdServesLate {
+        seconds: u64,
+        log: PathBuf,
+        answers: Option<u32>,
+    },
     ServiceBinaryMissing {
         binary: String,
         checkout: PathBuf,
@@ -485,6 +494,8 @@ impl Reason {
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::ServiceNotifyFailed { .. } => "service_notify_failed",
             Reason::ServiceStillActive { .. } => "service_still_active",
+            Reason::TeamdEndedAtStart { .. } => "teamd_ended_at_start",
+            Reason::TeamdServesLate { .. } => "teamd_serves_late",
             Reason::ServiceBinaryMissing { .. } => "service_binary_missing",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::PlistUnwritable(..) => "plist_unwritable",
@@ -839,6 +850,26 @@ impl fmt::Display for Reason {
             }
             Reason::ServiceStillActive { name, pid: None } => {
                 write!(formatter, "{name} is still active after its stop")
+            }
+            Reason::TeamdEndedAtStart { log, answers } => {
+                write!(
+                    formatter,
+                    "teamd was started and ended before it served its socket; its log is in {}",
+                    log.display()
+                )?;
+                write_other_teamd(formatter, *answers)
+            }
+            Reason::TeamdServesLate {
+                seconds,
+                log,
+                answers,
+            } => {
+                write!(
+                    formatter,
+                    "teamd was started and did not serve its socket within {seconds} s; its log is in {}",
+                    log.display()
+                )?;
+                write_other_teamd(formatter, *answers)
             }
             Reason::ServiceBinaryMissing { binary, checkout } => write!(
                 formatter,
@@ -1214,6 +1245,15 @@ impl fmt::Display for Reason {
             }
         }
     }
+}
+
+fn write_other_teamd(formatter: &mut fmt::Formatter<'_>, answers: Option<u32>) -> fmt::Result {
+    answers.map_or(Ok(()), |pid| {
+        write!(
+            formatter,
+            "; a teamd the service does not run answers there (pid {pid})"
+        )
+    })
 }
 
 struct Short<'a>(&'a str);
@@ -1702,6 +1742,36 @@ mod tests {
                     pid: None,
                 },
                 "agent-team-teamd is still active after its stop",
+            ),
+            (
+                Reason::TeamdEndedAtStart {
+                    log: PathBuf::from("/h/state/teamd"),
+                    answers: None,
+                },
+                "teamd was started and ended before it served its socket; its log is in /h/state/teamd",
+            ),
+            (
+                Reason::TeamdEndedAtStart {
+                    log: PathBuf::from("/h/state/teamd"),
+                    answers: Some(17),
+                },
+                "teamd was started and ended before it served its socket; its log is in /h/state/teamd; a teamd the service does not run answers there (pid 17)",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    answers: None,
+                },
+                "teamd was started and did not serve its socket within 90 s; its log is in /h/state/teamd",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    answers: Some(17),
+                },
+                "teamd was started and did not serve its socket within 90 s; its log is in /h/state/teamd; a teamd the service does not run answers there (pid 17)",
             ),
             (
                 Reason::ServiceBinaryMissing {
