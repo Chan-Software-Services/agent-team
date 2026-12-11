@@ -13,7 +13,6 @@ fn print(vcs: &impl Vcs, url: &str, streams: &mut Streams<'_>) -> Result<(), Err
     say(streams.stdout, &json_line(&pr))
 }
 
-/// The GitHub adapter of the checkout at `code`, whose `bin/lib/worker-login` names its login.
 pub fn github(code: &Path, platform: SharedPlatform) -> Result<GitHub, Error> {
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())

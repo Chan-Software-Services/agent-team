@@ -39,8 +39,6 @@ fn mirror(from: &Path, to: &Path, kept: &str) {
     }
 }
 
-/// A checkout of its own beside the one teamd was built in: its scripts are the built
-/// checkout's, its `bin/lib/worker-login` is the test's to write or take away.
 fn served_checkout(root: &Path) -> PathBuf {
     let built = built_checkout().join("bin");
     let served = root.join("served");
@@ -71,8 +69,6 @@ fn stub(bin: &Path, name: &str, script: &str) {
     panic!("{} stayed open for writing", path.display());
 }
 
-/// A `gh` that writes the login config each call was given, then fails while `down` is
-/// there and answers the PR once it is gone.
 fn stub_gh(bin: &Path, calls: &Path, down: &Path) {
     let answer = json!({
         "html_url": PR_URL,
