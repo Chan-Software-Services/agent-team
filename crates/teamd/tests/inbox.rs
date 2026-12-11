@@ -499,6 +499,45 @@ fn adopt_keeps_a_waiting_json_it_cannot_read_whose_rules_fail_or_that_is_off_the
 }
 
 #[test]
+fn adopt_keeps_the_waiting_json_when_the_lease_leaves_while_the_rules_run() {
+    let home = Home::new();
+    home.lease("held");
+    home.stub(
+        &home.code().join("bin/lib/inbox-rules"),
+        &format!(
+            "#!/bin/sh\nsed -i 's/\"held\"/\"released\"/' '{lease}'\ncat '{answer}'\n",
+            lease = home
+                .root
+                .join(".local/state/agent-team/lease.json")
+                .display(),
+            answer = home.root.join("answer.json").display(),
+        ),
+    );
+    home.rules(&json!([interview()]));
+    let left = home.records().join("waiting.json");
+    fs::write(
+        &left,
+        json!({"schema": "team-waiting/1",
+            "items": [{"n": 4, "key": "interview T9 9999", "line": "- **4** T9 Nine"}]})
+        .to_string(),
+    )
+    .expect("the left waiting.json");
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let error = client.adopt_inbox().expect_err("refused");
+    assert_eq!(
+        (error.class, error.to_string()),
+        (
+            Class::Refused,
+            "waiting.json is kept, since this machine does not hold the lease".to_owned()
+        )
+    );
+    assert!(left.exists());
+    assert_eq!(home.events(), Vec::<Value>::new());
+    stop(&mut service);
+}
+
+#[test]
 fn the_kinds_that_trigger_the_rules_are_read_from_their_header_and_a_header_naming_none_names_none()
 {
     let header =

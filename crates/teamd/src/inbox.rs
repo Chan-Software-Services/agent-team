@@ -290,6 +290,12 @@ async fn list_with(
     Ok(answer(shared, kept, planned))
 }
 
+fn off_lease() -> Error {
+    refused(format!(
+        "{LEFT} is kept, since this machine does not hold the lease"
+    ))
+}
+
 pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
     let path = shared.platform.team_home()?.join(LEFT);
     let bytes = match fs::read(&path) {
@@ -305,9 +311,7 @@ pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
     };
     let left = left(&bytes)?;
     if !posts::on_lease(&shared, fence::held_or_unleased).await {
-        return Err(refused(format!(
-            "{LEFT} is kept, since this machine does not hold the lease"
-        )));
+        return Err(off_lease());
     }
     let mut kept = shared.inbox.kept.lock().await;
     run_rules(&shared, &mut kept, true).await;
@@ -331,6 +335,9 @@ pub async fn adopt(shared: Arc<Shared>) -> Result<AdoptInboxAnswer, Error> {
         return Err(refused(format!(
             "{LEFT} is kept, since its numbers could not be logged: {why}"
         )));
+    }
+    if !planned.writes {
+        return Err(off_lease());
     }
     fs::remove_file(&path).map_err(|error| {
         refused(format!(
