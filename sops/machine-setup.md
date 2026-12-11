@@ -81,7 +81,7 @@ So after the tools stage, `cargo` and `rustc` everywhere are rustup's, from `~/.
 An OS package's `cargo` and `rustc` (Arch's `rust`) may stay installed, but `~/.cargo/bin` comes before them on `PATH`, so they are reached only by their path (`/usr/bin/cargo`).
 The MacBook gets them from this stage at its next setup; no task installs them there ahead of it.
 Then, while the doctor's `gate-agent` line asks for it (on any gate but a Claude one), it installs the gate's opencode wrapper, `~/.no-mistakes/bin/opencode-gate`, from `bin/lib/opencode-gate`: it gives every opencode the gate starts the gate-only config and the code's `command-guard` plugin, on Arch and macOS alike.
-Last, `servers/install` puts the pinned MCP servers in `~/agent-team/servers/node_modules/` while the doctor's `servers` line fails: the toolkits' servers, and the `chrome-devtools-mcp` every session's `chrome-devtools-axi` runs.
+Last, `servers/install` puts the pinned MCP servers in `~/agent-team/servers/node_modules/` while the doctor's `servers` line fails: the toolkits' servers, the `chrome-devtools-mcp` every session's `chrome-devtools-axi` runs, and the packages `team fetch` reads a web page with.
 Once the tools stage is done, `~/agent-team/bin/team-bootstrap --stage teamd` builds the code checkout's `teamd`, the binary the scripts run, `team`, its client, and `door-discord`, its Discord door, with that toolchain while the doctor's `teamd` line fails (`cargo build --release --locked --bin teamd --bin team --bin door-discord`, under `target/teamd-build.lock`); a build that fails stops it with the last lines of `~/.local/state/agent-team/bootstrap.log`.
 
 - On Arch, treehouse and `op` install with `sudo`: the same stop and the same request as stage 3, with `--stage tools`.
