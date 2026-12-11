@@ -842,7 +842,7 @@ case $command in
     for item in "${lines[@]}"; do
       [[ $item == '- '* ]] && printf '%s %s\n' "$(item_id "$item")" "${item#- }"
     done
-    printf '%s\n' ${owes[@]+"${owes[@]}"}
+    ((${#owes[@]} == 0)) || printf '%s\n' "${owes[@]}"
     ;;
   due)
     json=''

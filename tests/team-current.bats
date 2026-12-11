@@ -69,6 +69,8 @@ $third"
   assert_equal "$output" "$(id_of "$first") ${first#- }
 $(id_of "$second") ${second#- }
 $(id_of "$third") ${third#- }"
+  # With no open owe nothing follows the items, not even an empty line.
+  assert_equal "$("$REPO_ROOT/bin/team-current" list | wc -l)" 3
 }
 
 @test "add takes exactly one end, refusing none, two, a review date out of range and each malformed condition" {
