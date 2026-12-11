@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -23,10 +24,12 @@ use team_api::wire::{
 };
 use team_core::conversations::TaskConversations;
 use team_core::effects::Claim;
+use team_core::items::notices::Notices;
 use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
 use team_core::sessions::{self, Listed, NamedView, Poll, View};
+use team_core::words::Word;
 use team_core::writer::{self, Answer, Batch, Batched, Request, THIS_MACHINE, Writer};
 use team_harness::harness::Harness;
 use team_harness::listing::{RunningCall, StallLimit};
@@ -35,6 +38,7 @@ use team_model::effect::Effects;
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
 use team_model::session::TaskSession;
+use team_model::word::WordState;
 use team_platform::socket::Hangup;
 use team_platform::{Platform, UnixStream};
 use team_vcs::vcs::Vcs;
@@ -49,7 +53,9 @@ use crate::posts;
 use crate::reports;
 use crate::stream::{self, EventBody};
 use crate::uptake;
+use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
+use crate::{inbox, inbox_post, notices, owes};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -76,6 +82,11 @@ pub enum Job {
         task: String,
         reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
     },
+    Inbox(
+        inbox::Planning,
+        oneshot::Sender<Result<inbox::Planned, Error>>,
+    ),
+    Owes(owes::Change, oneshot::Sender<Result<owes::Changed, Error>>),
     Stop,
 }
 
@@ -95,6 +106,10 @@ pub struct Snapshot {
     pub sessions: Vec<TaskSession>,
     pub known: Vec<TaskSession>,
     pub effects: Effects,
+    pub kinds: HashMap<String, u64>,
+    pub notices: Notices,
+    pub deferred: Vec<Word>,
+    pub over: HashSet<String>,
 }
 
 impl Snapshot {
@@ -116,6 +131,16 @@ impl Snapshot {
             sessions: replay.sessions.standing().cloned().collect(),
             known: replay.sessions.all().to_vec(),
             effects: replay.effects.clone(),
+            kinds: replay.inbox.seen().clone(),
+            notices: replay.notices.clone(),
+            deferred: replay
+                .words
+                .all()
+                .iter()
+                .filter(|word| word.state == WordState::Deferred)
+                .cloned()
+                .collect(),
+            over: replay.over(),
         }
     }
 }
@@ -133,6 +158,7 @@ pub struct Shared {
     pub jobs: mpsc::Sender<Job>,
     pub snapshot: watch::Receiver<Arc<Snapshot>>,
     pub schedule: watch::Receiver<ScheduleStatus>,
+    pub beating: watch::Receiver<Option<u32>>,
     pub activity: Activity,
     pub lease: LeaseService,
     pub observe: Observe,
@@ -145,6 +171,8 @@ pub struct Shared {
     pub staging: PathBuf,
     pub keep_alive: Duration,
     pub rechecks: Rechecks,
+    pub inbox: inbox::Keeper,
+    pub interrupted: notices::Interrupted,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
@@ -409,6 +437,31 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| words::log(shared, request)).await?)
         }
+        Target::ListInbox => json(&detached(shared, inbox::list).await?),
+        Target::AdoptInbox => json(&detached(shared, inbox::adopt).await?),
+        Target::PostInbox => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| inbox_post::post(shared, request)).await?)
+        }
+        Target::OweAdd => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| owes::add(shared, request)).await?)
+        }
+        Target::OweDone => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| owes::done(shared, request)).await?)
+        }
+        Target::OweRenew => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| owes::renew(shared, request)).await?)
+        }
+        Target::NoticeJudge => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| notices::judge(shared, request)).await?)
+        }
+        Target::NoticeList => json(&detached(shared, notices::list).await?),
+        Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
+        Target::UptimeRun => json(&detached(shared, uptime::run).await?),
     }
 }
 
@@ -421,7 +474,11 @@ async fn sender(
     let (Principal::DanielAtCommandLine, Some(does)) = (principal, verb.sender()) else {
         return Ok(principal.clone());
     };
-    let sender = post_sender::sender(shared, pid).await?;
+    let sender = if verb == Verb::NoticeJudge {
+        post_sender::judge(shared, pid).await?
+    } else {
+        post_sender::sender(shared, pid).await?
+    };
     if let Err(refused) = authorize(&sender, verb) {
         asks::worker_refusal(&sender, does)?;
         return Err(refused);

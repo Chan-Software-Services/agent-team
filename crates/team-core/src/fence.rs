@@ -47,6 +47,19 @@ pub enum Holds {
     Unread,
 }
 
+impl Holds {
+    #[must_use]
+    pub const fn why_not(self) -> Option<&'static str> {
+        match self {
+            Holds::Here => None,
+            Holds::Elsewhere => Some("this machine does not hold the lease"),
+            Holds::Unread => Some(
+                "who holds the lease could not be read (run `team lease status`, which says why)",
+            ),
+        }
+    }
+}
+
 #[must_use]
 pub fn holds_here(platform: &dyn Platform) -> Holds {
     let Ok(machine) = platform.machine() else {
@@ -66,6 +79,18 @@ pub fn holds_here(platform: &dyn Platform) -> Holds {
         None if named => Holds::Here,
         Some(Reason::LeaseRefusalUnread { .. }) => Holds::Unread,
         _ => Holds::Elsewhere,
+    }
+}
+
+#[must_use]
+pub fn held_or_unleased(platform: &dyn Platform) -> Holds {
+    match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
+        Reading::Absent => match lease_refusal(platform, "") {
+            None => Holds::Here,
+            Some(Reason::LeaseRefusalUnread { .. }) => Holds::Unread,
+            Some(_) => Holds::Elsewhere,
+        },
+        Reading::Read(_) | Reading::Unreadable => holds_here(platform),
     }
 }
 
@@ -94,7 +119,7 @@ fn homeless(platform: &dyn Platform) -> Option<String> {
     }
 }
 
-fn utc_offset() -> i64 {
+pub fn utc_offset() -> i64 {
     i64::from(
         jiff::tz::TimeZone::system()
             .to_offset(jiff::Timestamp::now())

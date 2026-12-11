@@ -33,10 +33,7 @@
 # events as teamd logged them, its pending review and, for a verdict, its target), and an id the
 # ledger does not hold for the task is refused with team's words ("no report <id> is logged in
 # T<n>: teamd logs a report before its notice names it, and a refused report logs nothing"), exit
-# 1. When the events teamd logged for it hold a kind the contract marks inbox, which teamd's append
-# leaves waiting.md behind on, it brings waiting.md up to date (refresh_inbox in bin/lib/team.sh:
-# team-inbox; a failure is one
-# line on stderr, and the run goes on), even on a rerun or a refusal below. Then launch_refusal in
+# 1. Then launch_refusal in
 # bin/lib/ledger.jq, the one guard team-worker checks too, takes a launch of the role the hand-off launches (a builder for a
 # ticket, a findings round, a stow's round or --fill, a reviewer for a review, none for a report
 # that launches nothing): the task is open ("T<n> is closed", "T<n> is not open: the ledger has no
@@ -1091,11 +1088,6 @@ parsed='[]' report_kind='' report='null'
 if [[ -z $fill ]]; then
   report=$(sibling team report show "$task" "$report_id" --json) || exit
   json_vars report_kind=.kind <<<"$report"
-  # teamd's append runs no team-inbox, so an inbox kind it logged reaches waiting.md from here.
-  if jq -e --slurpfile contract "$TEAM_LIB/ledger-contract.json" \
-    'any(.events[]; $contract[0].kinds[.event].inbox == true)' <<<"$report" >/dev/null; then
-    refresh_inbox
-  fi
   if [[ -n $sent_back ]] && ! jq -e 'any(.pending[]; .event == "review")' <<<"$report" >/dev/null; then
     usage_error "--sent-back is taken only with a reviewer's verdict report, not a $report_kind report"
   fi

@@ -23,7 +23,7 @@ setup() {
   github_heartbeat_stub
   as_macos
   state=$HOME/.local/state/agent-team
-  inbox_discord alerts
+  inbox_discord
   inbox_guild_kept
   export TEAM_TIMERS_RUN_SECONDS=120
 }

@@ -212,6 +212,22 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
         ),
         ("request/topic/T7/1562000000000000001", ItemKind::Request),
         ("request/walk/T7/2026-12-07T09:30:00Z", ItemKind::Request),
+        (
+            "request/pr/https://github.com/Chan-Software-Services/agent-team/pull/360/2026-12-08T01:00:00Z",
+            ItemKind::Request,
+        ),
+        (
+            "request/interview/T7/1562000000000000001/2026-12-08T01:00:00Z",
+            ItemKind::Request,
+        ),
+        (
+            "request/topic/T7/1562000000000000001/2026-12-08T01:00:00Z",
+            ItemKind::Request,
+        ),
+        (
+            "request/walk/T7/2026-12-07T09:30:00Z/2026-12-08T01:00:00Z",
+            ItemKind::Request,
+        ),
         ("notice/door-discord/outage", ItemKind::Notice),
         ("notice/ci/run:42", ItemKind::Notice),
         ("notice/janitor", ItemKind::Notice),
@@ -248,6 +264,11 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
         "request/interview/team/1",
         "request/topic/T7",
         "request/walk/T7/yesterday",
+        "request/pr/https://github.com/a/b/pull/1/yesterday",
+        "request/pr/https://github.com/a/b/pull/1/2026-12-08T01:00:00Z/2026-12-08T02:00:00Z",
+        "request/interview/T7/1562/later",
+        "request/walk/T7/2026-12-07T09:30:00Z/",
+        "request/T12/plan/2026-12-07T10:00:00Z/2026-12-08T01:00:00Z",
         "notice/",
         "notice/Door/outage",
         "notice/door/",
@@ -261,9 +282,41 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
         );
     }
     let refused = ItemId::new("request").map_err(|error| error.to_string());
-    assert!(refused.is_err_and(|words| words.starts_with(
-        "'request' is not an item id, which looks like request/<task>/<ask id>/<asked's time>"
-    )));
+    assert_eq!(
+        refused,
+        Err("'request' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>".to_owned())
+    );
+    Ok(())
+}
+
+#[test]
+fn a_derived_item_listed_again_after_it_closed_is_its_id_and_the_time_it_opened_again()
+-> Result<(), String> {
+    let at: Ts = "2026-12-08T01:00:00Z"
+        .parse()
+        .map_err(|error: team_model::error::Error| error.to_string())?;
+    for base in [
+        "request/pr/https://github.com/a/b/pull/1",
+        "request/interview/T7/1562",
+        "request/topic/T7/1562",
+        "request/walk/T7/2026-12-07T09:30:00Z",
+    ] {
+        let again = id(base)?.again(&at).map_err(|error| error.to_string())?;
+        assert_eq!(again.as_str(), format!("{base}/2026-12-08T01:00:00Z"));
+        assert_eq!(again.base().as_str(), base);
+        assert_eq!(id(base)?.base().as_str(), base);
+    }
+    for ask in [
+        "request/T12/plan/2026-12-07T10:00:00Z",
+        "request/T12/a0f3c9",
+        "notice/ci",
+    ] {
+        assert_eq!(
+            id(ask)?.again(&at).map_err(|error| error.reason),
+            Err(Reason::InvalidItemId(format!("{ask}/2026-12-08T01:00:00Z")))
+        );
+        assert_eq!(id(ask)?.base().as_str(), ask);
+    }
     Ok(())
 }
 

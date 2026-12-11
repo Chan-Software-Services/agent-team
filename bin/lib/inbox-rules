@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# The inbox's candidates, what waits on Daniel by the ledger, as one JSON array on one line, in
+# the inbox's rank order: each ask not settled (settles in bin/lib/ledger.jq), each PR ready to
+# merge, each interview, topic and walk under way, then each standing withdrawal of the default
+# merge word. Each is {key, rule, item, task, text, link, since, unblocks, name}: key the inbox's
+# ("ask T<n> <id> <asked's ts>", "pr <url>", "interview T<n> <thread>", "walk T<n> <start>",
+# "withdrawal T<n> <ts>"); rule ask, merge-ready, interview, topic, walk or withdrawal; item the
+# request's id (request/T<n>/<id>/<asked's ts>, request/pr/<url>,
+# request/interview|topic/T<n>/<thread>, request/walk/T<n>/<start>), null for a withdrawal; text
+# the line's words before its link; link what the line shows in <>, or null; since when it began;
+# unblocks {tasks, tickets, prs}, as the inbox counts them, with team-tickets run once per task;
+# name the words team inbox --item prints for it, null for a withdrawal. inbox_candidates in
+# bin/lib/ledger.jq reads them from the ledger.
+# teamd runs it, with TEAM_HOME set and bounded at 60 seconds, at its start, at each heartbeat
+# mark, after an append of a kind below (once 30 seconds have passed since its last background run),
+# and at once when a client asks for the inbox after such an append or before it has answered once;
+# it is the jq oracle's reading until step 5 ports the fold, as bin/lib/verdict-facts is.
+# Triggers:
+#   asked answered resumed opened closed conversation interview-conversation launch done failed
+#   paused held waiting blocked stowing stowed stow-failed pr review merged queued dequeued
+#   trial-marked trial-unmarked ticket-done plan-approved plan-approval-withdrawn merge-approved
+#   merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn
+#   merge-default-withdrawn merge-default-restored word-voided word-deferred word-confirmed walk
+#   walk-message
+#
+# Usage: inbox-rules
+# Reads the ledger, the registry when an open task awaits merge with its plan approved
+# (own_projects), team-tickets for each task with a candidate, and the guild for #coordinator in
+# ~/.local/state/agent-team/inbox.json, which team-inbox wrote and nothing writes now; with no guild there, an ask links to its
+# thread. Writes nothing but stdout, and on stderr one line for each part it counts without
+# (a registry it cannot read lists every PR ready to merge; a task whose tickets cannot be read
+# counts none).
+# Exit 0 printed, 1 the ledger could not be read, 2 a malformed command line.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+(($# == 0)) || usage_error "takes no arguments"
+
+scratch=$(team_mktemp -d)
+ledger=$TEAM_HOME/ledger.jsonl
+[[ -e $ledger ]] || ledger=/dev/null
+
+guild=$(jq -r --arg channel "$COORDINATOR_CHANNEL" '
+  select(type == "object" and (.channel | tostring) == $channel) | .guild // "" | tostring
+  | select(test("^[0-9]+$"))' "$HOME/.local/state/agent-team/inbox.json" 2>/dev/null | head -n 1) || guild=''
+
+own='{"projects": [], "app": null}'
+if ledger_jq 'ledger_events | default_may_hold' -nRe "$ledger" >/dev/null; then
+  if ! own=$(own_projects 2>"$scratch/registry"); then
+    own=null
+    echo "inbox-rules: lists every PR ready to merge, the default word aside, since the registry cannot be read: $(grep -m 1 . "$scratch/registry" || echo "team-project failed")" >&2
+  fi
+fi
+
+tickets='{}'
+while IFS= read -r task; do
+  if list=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json 2>"$scratch/tickets" </dev/null); then
+    tickets=$(jq -c --arg task "$task" --argjson list "$list" '.[$task] = ([$list[] | select(.state == "ready")] | length)' <<<"$tickets")
+  else
+    echo "inbox-rules: counts no ready tickets for $task, since team-tickets failed: $(grep . "$scratch/tickets" | tail -n 1 || echo "it said nothing")" >&2
+  fi
+done < <(ledger_jq 'ledger_events | inbox_items($own; {}) | [.items[].task] | unique[]' -nRr --argjson own "$own" "$ledger")
+
+ledger_jq 'ledger_events | inbox_candidates($own; $tickets; $guild | if . == "" then null else . end)' \
+  -nRc --argjson own "$own" --argjson tickets "$tickets" --arg guild "$guild" "$ledger"

@@ -46,8 +46,8 @@
 #                    builder waits on, such as "ci.yml", its presence saying the project's
 #                    builders run CI on their branch; it needs changed_tests and
 #                    delivery = "direct-pr" (default none)
-#   uptime           optional: the project's production checks, which the heartbeat's uptime
-#                    step runs (team-uptime), an array of tables ([[<name>.uptime]]), each with
+#   uptime           optional: the project's production checks, which the lease holder's teamd
+#                    runs at each heartbeat mark (team uptime), an array of tables ([[<name>.uptime]]), each with
 #                    exactly three strings (default none):
 #                      name     the check's name, lowercase letters, digits and dashes, once in
 #                               the project
@@ -56,7 +56,7 @@
 #                               with no user name or password, on one line with no spaces
 #                      expect   the text a good answer's body holds, one line of 1 to 200
 #                               characters
-#                    the projects together list at most 10, which fit the uptime step's time
+#                    the projects together list at most 10, which fit one teamd round's time
 #   task_dir         a task's scratch directory
 #   docs             what a worker reads first
 #   toolkits         the toolkits a worker of this project may be given, an allow list
@@ -163,7 +163,7 @@ RETIRED = {
     "models": "moved to the team home's models.toml (sops/models.md)",
 }
 # A production check's keys, every one required and a string, and the most checks the registry
-# may list in all, so the heartbeat's uptime step fits its time limit.
+# may list in all, so one teamd round of them (team uptime run) fits its time limit.
 UPTIME_KEYS = ("name", "url", "expect")
 UPTIME_LIMIT = 10
 # The hosts a check may reach over plain http://: this machine's loopback, the tests' stub server.
@@ -450,7 +450,7 @@ def check(registry):
         if "stack" in project:
             check_stack(name, project["stack"], problems)
     if uptime_checks > UPTIME_LIMIT:
-        problems.append(f"uptime: {uptime_checks} checks in all; at most {UPTIME_LIMIT} fit the heartbeat's uptime step")
+        problems.append(f"uptime: {uptime_checks} checks in all; at most {UPTIME_LIMIT} fit one round of teamd's production checks")
     return problems
 
 

@@ -82,7 +82,7 @@
 # it is there, and commits and pushes it alone as "chore: topic <id> closed" (a commit or push that
 # fails is one line on stderr, "the close of topic <id> is not on origin yet (<why>); the next
 # checkpoint pushes it", and the close stands). Then it archives the thread when bin/lib/threads.sh's
-# rule allows it now (thread_settle: waiting.json names nothing of it, and its last message is a day old),
+# rule allows it now (thread_settle: teamd's inbox names nothing of it, and its last message is a day old),
 # printing "closed <id>; archived its thread"; else it prints "closed <id>; its thread stays in
 # view: <why>; the heartbeat archives it once the rule allows (team-thread archive)", the
 # heartbeat's threads step archiving it later ("closed <id> already" when the close was there; "its

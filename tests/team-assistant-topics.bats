@@ -33,15 +33,16 @@ topics() {
   assert_equal "$(archived_threads)" "$TOPIC"
 }
 
-@test "a topic with its last message under a day old, or an item of waiting.md in it, stays in view until the heartbeat's pass" {
+@test "a topic with its last message under a day old, or an item of the inbox in it, stays in view until the heartbeat's pass" {
   thread "$TOPIC" "$ASSISTANT" "Release" 3600
   AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant thread --close "$TOPIC"
   assert_equal "$output" "closed $TOPIC; its thread stays in view: its last message is 1 h old, under a day; the heartbeat archives it once the rule allows (team-thread archive)"
   assert_equal "$(archived_threads)" ""
 
-  # A second close records nothing more; the item of waiting.md in it keeps it.
+  # A second close records nothing more; the inbox's item in it keeps it.
   thread "$TOPIC" "$ASSISTANT" "Release" $((2 * DAY))
-  waiting "[{\"n\": 4, \"key\": \"note a\", \"kind\": \"note\", \"task\": \"-\", \"id\": \"a\", \"where\": \"$TOPIC\", \"list\": \"assistant\"}]"
+  waiting "[{\"number\": 4, \"item\": \"request/T3/a/x\", \"rule\": \"ask\", \"task\": \"T3\", \"text\": \"T3 a: Ship?\",
+    \"link\": \"https://discord.com/channels/1/$TOPIC/9\", \"line\": \"- **4** T3 a: Ship? <https://discord.com/channels/1/$TOPIC/9>\"}]"
   AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant thread --close "$TOPIC"
   assert_equal "$output" "closed $TOPIC already; its thread stays in view: item 4 of waiting.md waits on Daniel in it; the heartbeat archives it once the rule allows (team-thread archive)"
   assert_equal "$(topics | wc -l)" "1"

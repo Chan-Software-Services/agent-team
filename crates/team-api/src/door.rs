@@ -112,6 +112,8 @@ pub struct EditJob {
     pub message: DoorRef,
     pub place: DoorPlace,
     pub text: String,
+    #[serde(default)]
+    pub mentions: DoorMentions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

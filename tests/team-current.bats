@@ -53,8 +53,8 @@ subjects_since() {
 }
 
 @test "add prints the item's id and appends its line with its end and added; list prints each item with its id" {
-  run_bin -0 --separate-stderr team-current add owe - the T4 summary, my move --where https://discord.com/channels/1/2/3 --review
-  local first="- owe - the T4 summary, my move | https://discord.com/channels/1/2/3$TAIL"
+  run_bin -0 --separate-stderr team-current add next - the T4 summary, my move --where https://discord.com/channels/1/2/3 --review
+  local first="- next - the T4 summary, my move | https://discord.com/channels/1/2/3$TAIL"
   assert_equal "${lines[0]}" "$(id_of "$first")"
   [[ ${lines[0]} =~ ^[0-9a-f]{6}$ ]]
   run_bin -0 team-current add next T4 "once it merges, open the Node pin task" --until "task T4 merged" --where tasks/queued/node-pin.md
@@ -69,6 +69,8 @@ $third"
   assert_equal "$output" "$(id_of "$first") ${first#- }
 $(id_of "$second") ${second#- }
 $(id_of "$third") ${third#- }"
+  # With no open owe nothing follows the items, not even an empty line.
+  assert_equal "$("$REPO_ROOT/bin/team-current" list | wc -l)" 3
 }
 
 @test "add takes exactly one end, refusing none, two, a review date out of range and each malformed condition" {
@@ -116,7 +118,7 @@ $(id_of "$third") ${third#- }"
 }
 
 @test "done with the id or a unique 4-digit prefix removes exactly that line" {
-  local a="- ask - which domain for the docs site, Daniel's move | 1563000000000000045$TAIL"
+  local a="- watch - which domain for the docs site, Daniel's move | 1563000000000000045$TAIL"
   local b="- watch T4 the CI wait on PR 7, re-arm with team-ci-wait | ledger 2026-11-01T07:08:11Z$TAIL"
   local c="- next - the Node pin | ~/team/tasks/queued/node-pin.md | until task T4 closed | $ADDED"
   printf '%s\n' "# Current items" "" "$a" "$b" "$c" >"$current"
@@ -128,6 +130,19 @@ $(id_of "$third") ${third#- }"
   prefix=$(id_of "$a")
   run_bin -0 team-current "done" "${prefix:0:4}"
   assert_equal "$(cat "$current")" "$(printf '%s\n' "# Current items" "" "$c")"
+}
+
+@test "add refuses an ask or an owe, which teamd keeps as requests, before anything else, file unchanged" {
+  local before head
+  before=$(cat "$current") head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  for kind in ask owe; do
+    run_bin -1 --separate-stderr team-current add "$kind" - a thing --where tasks/queued/node-pin.md --review
+    assert_equal "$stderr" "team-current: an ask is team ask, and an owe team owe add (T738 Q1)"
+    AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-current add "$kind" T4 a thing --where nowhere
+    assert_equal "$stderr" "team-current: an ask is team ask, and an owe team owe add (T738 Q1)"
+  done
+  assert_equal "$(cat "$current")" "$before"
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
 }
 
 @test "add refuses each line the manual does not allow, file unchanged and nothing committed" {
@@ -147,7 +162,7 @@ $(id_of "$third") ${third#- }"
     assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
     assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
   }
-  check_refusal "kind 'todo' is not ask, owe, next or watch" todo - a thing --where tasks/queued/node-pin.md
+  check_refusal "kind 'todo' is not next or watch" todo - a thing --where tasks/queued/node-pin.md
   check_refusal "queued work is a file in tasks/queued/ with front matter, which team-queue index lists, never a current item" \
     queued - the Node pin --where tasks/queued/node-pin.md
   check_refusal "task 'T4a' is not T<n> or -" next T4a a thing --where tasks/queued/node-pin.md
@@ -194,7 +209,7 @@ b" --where tasks/queued/node-pin.md
 
 @test "done refuses an id that matches no item or two, file unchanged" {
   local item="- next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL"
-  printf '%s\n' "# Current items" "$item" "$item" "- owe - a reply | 1563000000000000045$TAIL" >"$current"
+  printf '%s\n' "# Current items" "$item" "$item" "- next - a reply | 1563000000000000045$TAIL" >"$current"
   commit_all
   local before
   before=$(cat "$current")
@@ -206,10 +221,13 @@ b" --where tasks/queued/node-pin.md
   assert_equal "$(cat "$current")" "$before"
   run_bin -2 team-current "done" abc
   run_bin -2 team-current "done" 12345g
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
+  # An id no line holds is looked for among the owes, whose read lists teamd's inbox, which writes
+  # waiting.md; nothing else changes.
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" "?? waiting.md"
 }
 
 @test "check names each bad line with its reason and exits 1, never writing; a clean file passes" {
+  # check reads the owes, whose read has teamd write waiting.md; nothing else changes.
   cat >"$current" <<EOF
 # Current items
 
@@ -217,26 +235,27 @@ b" --where tasks/queued/node-pin.md
 - next -: branch cleanup | tasks/queued/node-pin.md$TAIL
 - next T4 a progress line | ledger$TAIL
 - todo - something | tasks/queued/node-pin.md$TAIL
-- ask - two wheres | tasks/queued/node-pin.md | ledger 2026-11-01T07:08:11Z | $REVIEW | $ADDED
-- owe - no where at all
+- watch - two wheres | tasks/queued/node-pin.md | ledger 2026-11-01T07:08:11Z | $REVIEW | $ADDED
+- next - no where at all
 - watch - the scratch | /tmp/watch.log$TAIL
 - next T4 open the Node pin task | tasks/queued/node-pin.md | until task T4 merged | $ADDED
 Not an item: a note under the list.
-- owe - the old form | 1563000000000000045
-- owe - no added | 1563000000000000045 | $REVIEW
-- owe - no end | 1563000000000000045 | $ADDED
-- owe - an unknown condition | 1563000000000000045 | until it is done | $ADDED
-- owe - a bad end | 1563000000000000045 | soon | $ADDED
-- owe - a bad added | 1563000000000000045 | $REVIEW | added yesterday
-- owe - a review too far | 1563000000000000045 | review 2026-11-23 | $ADDED
-- owe - a review a week out | 1563000000000000045 | review 2026-11-22 | $ADDED
-- owe - a review long past | 1563000000000000045 | review 2026-10-02 | added 2026-09-30T08:00:00Z
+- next - the old form | 1563000000000000045
+- next - no added | 1563000000000000045 | $REVIEW
+- next - no end | 1563000000000000045 | $ADDED
+- next - an unknown condition | 1563000000000000045 | until it is done | $ADDED
+- next - a bad end | 1563000000000000045 | soon | $ADDED
+- next - a bad added | 1563000000000000045 | $REVIEW | added yesterday
+- next - a review too far | 1563000000000000045 | review 2026-11-23 | $ADDED
+- next - a review a week out | 1563000000000000045 | review 2026-11-22 | $ADDED
+- next - a review long past | 1563000000000000045 | review 2026-10-02 | added 2026-09-30T08:00:00Z
+- ask - a question left | 1563000000000000045$TAIL
 EOF
   commit_all
   run_bin -1 team-current check
   assert_equal "$output" "tasks/current.md:4: task '-:' is not T<n> or -
 tasks/current.md:5: the where 'ledger' is not a file in the team home
-tasks/current.md:6: kind 'todo' is not ask, owe, next or watch
+tasks/current.md:6: kind 'todo' is not next or watch
 tasks/current.md:7: the line holds ' | ' more than 3 times
 tasks/current.md:8: the line has no ' | <where>'
 tasks/current.md:9: the where '/tmp/watch.log' is a temp path
@@ -248,16 +267,20 @@ tasks/current.md:14: the line has no end (| until <condition> or | review <YYYY-
 tasks/current.md:15: the condition 'it is done' is not one of: handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind>, pr <GitHub PR URL> merged, or file <path>
 tasks/current.md:16: the end 'soon' is not until <condition> or review <YYYY-MM-DD>
 tasks/current.md:17: the added 'added yesterday' is not added <UTC time>
-tasks/current.md:18: the review date 2026-11-23 is more than 7 days after the item was added (2026-11-15)"
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
+tasks/current.md:18: the review date 2026-11-23 is more than 7 days after the item was added (2026-11-15)
+tasks/current.md:21: an ask is team ask, and an owe team owe add (T738 Q1): team-current reconcile --migrate-requests moves it"
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" ""
   printf '%s\n' "# Current items" "" "- next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL" >"$current"
   run_bin -0 team-current check
   assert_equal "$output" ""
   printf '%s\n' "# Current items" "- next - the hosts | /etc/hosts$TAIL" >"$current"
   run_bin -1 team-current check
   assert_equal "$output" "tasks/current.md:2: the where '/etc/hosts' is not a file in the team home"
-  # A path under TMPDIR is a temp path, wherever TMPDIR is.
-  TMPDIR=/etc run_bin -1 team-current check
+  # A path under TMPDIR is a temp path, wherever TMPDIR is. team, which check reads the owes
+  # through, needs one it can write, so it alone keeps the sandbox's.
+  # shellcheck disable=SC2016 # team's own shell expands $0
+  printf '[[ $0 != */bin/team ]] || TMPDIR=%q\n' "$TMPDIR" >"$BATS_TEST_TMPDIR/team-env"
+  BASH_ENV=$BATS_TEST_TMPDIR/team-env TMPDIR=/etc run_bin -1 team-current check
   assert_equal "$output" "tasks/current.md:2: the where '/etc/hosts' is a temp path"
   rm "$current"
   run_bin -0 team-current check
@@ -277,16 +300,16 @@ closed_task() {
   closed_task T9 2026-11-05T10:00:00Z
   local a="- next T181 open the rest of the refactor | tasks/queued/node-pin.md$TAIL"
   local b="- watch T4 the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z$TAIL"
-  local c="- owe - a reply | 1563000000000000045$TAIL"
+  local c="- next - a reply | 1563000000000000045$TAIL"
   local d="- watch T9 the scratch | /tmp/watch.log$TAIL"
-  local e="- ask T77 a task the ledger does not hold | 1563000000000000045$TAIL"
+  local e="- watch T77 a task the ledger does not hold | 1563000000000000045$TAIL"
   printf '%s\n' "# Current items" "" "$a" "$b" "$c" "$d" "$e" >"$current"
   commit_all
   run_bin -1 team-current check
   assert_equal "$output" "tasks/current.md:3: T181 closed at 2026-11-02T01:31:49Z; done it (team-current done $(id_of "$a")) or add it again under an open task
 tasks/current.md:6: the where '/tmp/watch.log' is a temp path
 tasks/current.md:6: T9 closed at 2026-11-05T10:00:00Z; done it (team-current done $(id_of "$d")) or add it again under an open task"
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" ""
   # With no closed task named, the file passes.
   printf '%s\n' "# Current items" "$b" "$c" "$e" >"$current"
   run_bin -0 team-current check
@@ -302,15 +325,15 @@ tasks/current.md:6: T9 closed at 2026-11-05T10:00:00Z; done it (team-current don
   opened_task T4
   local a="- next T181 open the rest of the refactor | tasks/queued/node-pin.md$TAIL"
   local b="- todo T4 something | tasks/queued/node-pin.md$TAIL"
-  printf '%s\n' "# Current items" "$a" "$b" "Not an item." "- ask - no where" >"$current"
+  printf '%s\n' "# Current items" "$a" "$b" "Not an item." "- watch - no where" >"$current"
   commit_all
   run_bin -1 --separate-stderr team-current check --json
   assert_equal "$stderr" ""
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg a "${a#- }" --arg ida "$(id_of "$a")" \
-    --arg b "${b#- }" --arg idb "$(id_of "$b")" --arg e "ask - no where" --arg ide "$(id_of "- ask - no where")" '
+    --arg b "${b#- }" --arg idb "$(id_of "$b")" --arg e "watch - no where" --arg ide "$(id_of "- watch - no where")" '
     {schema: "team-current-check/1",
      problems: [
-       {line: 3, id: $idb, item: $b, reasons: ["kind '\''todo'\'' is not ask, owe, next or watch"]},
+       {line: 3, id: $idb, item: $b, reasons: ["kind '\''todo'\'' is not next or watch"]},
        {line: 4, id: null, item: "Not an item.", reasons: ["not an item line (- <kind> <task or -> <text> | <where> | <end> | added <UTC time>)"]},
        {line: 5, id: $ide, item: $e, reasons: ["the line has no '\'' | <where>'\''"]}],
      closed: [{line: 2, id: $ida, item: $a, task: "T181", closed_at: "2026-11-02T01:31:49Z"}]}')"
@@ -318,7 +341,7 @@ tasks/current.md:6: T9 closed at 2026-11-05T10:00:00Z; done it (team-current don
   printf '%s\n' "# Current items" "- todo T4a something | /etc/hosts" >"$current"
   run_bin -1 team-current check --json
   assert_equal "$(jq -c '.problems[0].reasons' <<<"$output")" \
-    "[\"kind 'todo' is not ask, owe, next or watch\",\"task 'T4a' is not T<n> or -\",\"the where '/etc/hosts' is not a file in the team home\",\"the line is in the old form, with no end and no added time: team-current reconcile moves it over\"]"
+    "[\"kind 'todo' is not next or watch\",\"task 'T4a' is not T<n> or -\",\"the where '/etc/hosts' is not a file in the team home\",\"the line is in the old form, with no end and no added time: team-current reconcile moves it over\"]"
   # A clean file, and no file, print empty lists and exit 0.
   printf '%s\n' "# Current items" "- next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL" >"$current"
   run_bin -0 team-current check --json
@@ -326,7 +349,7 @@ tasks/current.md:6: T9 closed at 2026-11-05T10:00:00Z; done it (team-current don
   rm "$current"
   run_bin -0 team-current check --json
   assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-current-check/1","problems":[],"closed":[]}'
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" " D tasks/current.md"
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" " D tasks/current.md"
 }
 
 @test "check names an until item 'task T<m> merged' whose task closed with no merge; merged or open, nothing" {
@@ -347,7 +370,7 @@ tasks/current.md:4: T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5
     --arg c "${c#- }" --arg idc "$(id_of "$c")" '
     [{line: 2, id: $ida, item: $a, task: "T5", closed_at: "2026-11-14T08:00:00Z", unmet: true},
      {line: 4, id: $idc, item: $c, task: "T5", closed_at: "2026-11-14T08:00:00Z", unmet: true}]')"
-  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain -- ':!waiting.md')" ""
 
   # With T5 merged before its close, check names no until item as unmet, only the item whose own
   # task closed, as before, and reconcile closes both.
@@ -371,6 +394,34 @@ tasks/current.md:4: T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5
   opened_task T4
   opened_task T5
   printf '%s\n' "# Current items" "$a" >"$current"
+  run_bin -0 team-current check
+  assert_equal "$output" ""
+}
+
+@test "check names each open owe of the list's whose task closed, or whose 'task T<m> merged' never holds, as it names an item" {
+  closed_task T5 2026-11-14T08:00:00Z
+  opened_task T4
+  local own="- owe T5 the report on it | tasks/T4/plan.md | review 2026-11-18 | added 2026-11-12T09:00:00Z"
+  local unmet="- owe T4 the merge news | tasks/T4/plan.md | until task T5 merged | added 2026-11-12T09:01:00Z"
+  local open="- owe T4 the plan's news | tasks/T4/plan.md | review 2026-11-18 | added 2026-11-12T09:02:00Z"
+  local theirs="- owe T5 the walkthrough | tasks/T4/plan.md | review 2026-11-18 | added 2026-11-12T09:03:00Z"
+  local line
+  for line in "$own" "$unmet" "$open"; do run_bin -0 team owe import --list coordinator "$line"; done
+  run_bin -0 team owe import --list assistant "$theirs"
+  run_bin -1 team-current check
+  assert_equal "$output" "owe $(id_of "$own"): T5 closed at 2026-11-14T08:00:00Z; done it (team-current done $(id_of "$own")) or add it again (team owe add) under an open task
+owe $(id_of "$unmet"): T5 closed at 2026-11-14T08:00:00Z with no merge, so 'task T5 merged' never holds; done it (team-current done $(id_of "$unmet")), or add it again (team owe add) on what carried its change (pr <url> merged)"
+  run_bin -1 --separate-stderr team-current check --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.problems, .closed]' <<<"$output")" "$(jq -cn --arg a "${own#- }" --arg ida "$(id_of "$own")" \
+    --arg b "${unmet#- }" --arg idb "$(id_of "$unmet")" '
+    [[], [{line: null, id: $ida, item: $a, task: "T5", closed_at: "2026-11-14T08:00:00Z"},
+     {line: null, id: $idb, item: $b, task: "T5", closed_at: "2026-11-14T08:00:00Z", unmet: true}]]')"
+  AGENT_TEAM_ROLE=assistant run_bin -1 team-current check
+  assert_contains "$output" "owe $(id_of "$theirs"): T5 closed"
+  # Once each is done, nothing.
+  run_bin -0 team-current "done" "$(id_of "$own")"
+  run_bin -0 team-current "done" "$(id_of "$unmet")"
   run_bin -0 team-current check
   assert_equal "$output" ""
 }
@@ -416,20 +467,20 @@ tasks/current.md"
 
 @test "add creates the file with its title when there is none, each list's own" {
   rm "$current"
-  run_bin -0 team-current add owe - the T4 summary --where 1563000000000000045 --review
+  run_bin -0 team-current add next - the T4 summary --where 1563000000000000045 --review
   assert_equal "$(cat "$current")" "# Current items
-- owe - the T4 summary | 1563000000000000045$TAIL"
+- next - the T4 summary | 1563000000000000045$TAIL"
   rm -r "${TEAM_HOME:?}/assistant"
-  AGENT_TEAM_ROLE=assistant run_bin -0 team-current add owe - the login walkthrough --where 1563000000000000045 --review
+  AGENT_TEAM_ROLE=assistant run_bin -0 team-current add next - the login walkthrough --where 1563000000000000045 --review
   assert_equal "$(cat "$mine")" "# Assistant items
-- owe - the login walkthrough | 1563000000000000045$TAIL"
-  assert_equal "$(last_commit)" "chore: current owe -
+- next - the login walkthrough | 1563000000000000045$TAIL"
+  assert_equal "$(last_commit)" "chore: current next -
 assistant/current.md"
 }
 
 @test "--list picks the list, defaulting by role, and each session is refused edits of the other's" {
   local theirs="- next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL"
-  local own="- owe - the login walkthrough | 1563000000000000045$TAIL"
+  local own="- next - the login walkthrough | 1563000000000000045$TAIL"
   printf '%s\n' "# Current items" "$theirs" >"$current"
   printf '%s\n' "# Assistant items" "$own" >"$mine"
   commit_all
@@ -473,19 +524,19 @@ assistant/current.md"
 }
 
 @test "renew sets a new review date, added now, with its reason in the commit; it refuses an until item, an old-form one and no reason" {
-  local item="- owe - the T4 summary | 1563000000000000045 | review 2026-11-14 | added 2026-11-11T09:00:00Z"
+  local item="- next - the T4 summary | 1563000000000000045 | review 2026-11-14 | added 2026-11-11T09:00:00Z"
   local until="- next T4 open the Node pin task | tasks/queued/node-pin.md | until task T4 merged | $ADDED"
   local old="- watch - the CI wait | ledger 2026-11-01T07:08:11Z"
   printf '%s\n' "# Current items" "$item" "$until" "$old" >"$current"
   commit_all
   run_bin -0 --separate-stderr team-current renew "$(id_of "$item")" --review --reason "Daniel is away until Tuesday"
-  local renewed="- owe - the T4 summary | 1563000000000000045$TAIL"
+  local renewed="- next - the T4 summary | 1563000000000000045$TAIL"
   assert_contains "$output" "renewed $(id_of "$item") as $(id_of "$renewed"): ${renewed#- }"
   assert_equal "$(last_commit)" "chore: current renew $(id_of "$item") to 2026-11-18: Daniel is away until Tuesday
 tasks/current.md"
   assert_equal "$(cat "$current")" "$(printf '%s\n' "# Current items" "$renewed" "$until" "$old")"
   run_bin -0 team-current renew "$(id_of "$renewed")" --review-by 2026-11-22 --reason "a week more"
-  renewed="- owe - the T4 summary | 1563000000000000045 | review 2026-11-22 | $ADDED"
+  renewed="- next - the T4 summary | 1563000000000000045 | review 2026-11-22 | $ADDED"
   assert_equal "$(sed -n 2p "$current")" "$renewed"
   local before head
   before=$(cat "$current") head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
@@ -512,8 +563,8 @@ b"
 }
 
 @test "due lists the items whose review date has come, as list prints them, and --json says them" {
-  local past="- owe - the T4 summary | 1563000000000000045 | review 2026-11-12 | added 2026-11-11T09:00:00Z"
-  local today="- ask - which domain | 1563000000000000045 | review 2026-11-15 | added 2026-11-12T09:00:00Z"
+  local past="- next - the T4 summary | 1563000000000000045 | review 2026-11-12 | added 2026-11-11T09:00:00Z"
+  local today="- watch - which domain | 1563000000000000045 | review 2026-11-15 | added 2026-11-12T09:00:00Z"
   local later="- next - the Node pin | tasks/queued/node-pin.md$TAIL"
   local until="- next T4 open it | tasks/queued/node-pin.md | until task T4 merged | added 2026-11-01T09:00:00Z"
   local old="- watch - the CI wait | ledger 2026-11-01T07:08:11Z"
@@ -533,6 +584,49 @@ $(id_of "$today") ${today#- }"
   run_bin -0 team-current due --list assistant --json
   assert_equal "$(jq -c .items <<<"$output")" "[]"
   run_bin -2 team-current due extra
+}
+
+@test "list and due name the list's open owes, which teamd keeps, and done and renew of an owe's id go to team owe" {
+  local next="- next - the T4 summary | 1563000000000000045 | review 2026-11-12 | added 2026-11-11T09:00:00Z"
+  local due="- owe - the weekly report | 1563000000000000046 | review 2026-11-14 | added 2026-11-11T09:00:00Z"
+  local later="- owe T4 the plan's news | tasks/T4/plan.md | review 2026-11-18 | added 2026-11-15T09:00:00Z"
+  local until="- owe T4 the merge news | tasks/T4/plan.md | until task T4 merged | added 2026-11-01T09:00:00Z"
+  local theirs="- owe - the walkthrough | 1563000000000000047 | review 2026-11-13 | added 2026-11-11T09:00:00Z"
+  printf '%s\n' "# Current items" "$next" >"$current"
+  local line
+  for line in "$due" "$later" "$until"; do run_bin -0 team owe import --list coordinator "$line"; done
+  run_bin -0 team owe import --list assistant "$theirs"
+  run_bin -0 team-current list
+  assert_equal "$output" "$(id_of "$next") ${next#- }
+$(id_of "$due") ${due#- }
+$(id_of "$later") ${later#- }
+$(id_of "$until") ${until#- }"
+  run_bin -0 team-current due
+  assert_equal "$output" "$(id_of "$next") ${next#- }
+$(id_of "$due") ${due#- }"
+  # A due owe is one of due --json's items, with no line number, as team-sweep reads them.
+  run_bin -0 team-current due --json --list coordinator
+  assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg n "${next#- }" --arg in "$(id_of "$next")" --arg d "${due#- }" --arg id "$(id_of "$due")" '
+    {schema: "team-current-due/1", list: "coordinator", file: "tasks/current.md", today: "2026-11-15",
+     items: [{line: 2, id: $in, item: $n, review: "2026-11-12"}, {line: null, id: $id, item: $d, review: "2026-11-14"}]}')"
+  AGENT_TEAM_ROLE=assistant run_bin -0 team-current due --list assistant
+  assert_equal "$output" "$(id_of "$theirs") ${theirs#- }"
+  # done and renew of an owe's id are team owe's, its list's session's alone.
+  run_bin -1 --separate-stderr team-current "done" "$(id_of "$theirs")" --list assistant
+  assert_contains "$stderr" "assistant/current.md is the assistant's list"
+  run_bin -0 team-current renew "$(id_of "$due" | cut -c1-4)" --review --reason "Daniel is away"
+  [[ $output == "renewed $(id_of "$due") as "* ]]
+  run_bin -0 team-current "done" "$(id_of "$later")"
+  assert_equal "$output" "removed $(id_of "$later") ${later#- }"
+  run_bin -1 --separate-stderr team-current "done" abcdef
+  assert_equal "$stderr" "team-current: abcdef matches no item in tasks/current.md"
+  run_bin -0 team-current list
+  # The renewed owe, its review 3 days from teamd's today, comes last.
+  assert_equal "$(cut -d' ' -f2- <<<"$output")" "${next#- }
+${until#- }
+owe - the weekly report | 1563000000000000046 | review $(date -u -d '+3 days' +%F) | added $(sed -n '3s/.* | added //p' <<<"$output")"
+  assert_equal "$(cat "$current")" "# Current items
+$next"
 }
 
 @test "reconcile closes each until item whose condition holds, one commit each, and keeps each that does not" {
@@ -597,8 +691,8 @@ EOF
 echo "error connecting to api.github.com" >&2
 exit 1
 EOF
-  local pr="- owe - the merge news | https://github.com/owner/proj/pull/7 | until pr https://github.com/owner/proj/pull/7 merged | $ADDED"
-  local bad="- owe - a bad one | 1563000000000000045 | until soon | $ADDED"
+  local pr="- next - the merge news | https://github.com/owner/proj/pull/7 | until pr https://github.com/owner/proj/pull/7 merged | $ADDED"
+  local bad="- next - a bad one | 1563000000000000045 | until soon | $ADDED"
   printf '%s\n' "# Current items" "$pr" "$bad" >"$current"
   commit_all
   local head
@@ -621,10 +715,10 @@ team-current: kept $(id_of "$pr"): cannot check pr https://github.com/owner/proj
 echo "error connecting to api.github.com" >&2
 exit 1
 EOF
-  local pr="- owe - the merge news | https://github.com/owner/proj/pull/7 | until pr https://github.com/owner/proj/pull/7 merged | $ADDED"
-  local task="- ask T4 the news of T4 | 1563000000000000045 | until task T4 merged | $ADDED"
-  local theirs="- owe T4 tell Daniel T4 merged | 1563000000000000046 | until task T4 merged | $ADDED"
-  local old="- owe - the login walkthrough | 1563000000000000047"
+  local pr="- next - the merge news | https://github.com/owner/proj/pull/7 | until pr https://github.com/owner/proj/pull/7 merged | $ADDED"
+  local task="- watch T4 the news of T4 | 1563000000000000045 | until task T4 merged | $ADDED"
+  local theirs="- next T4 tell Daniel T4 merged | 1563000000000000046 | until task T4 merged | $ADDED"
+  local old="- next - the login walkthrough | 1563000000000000047"
   printf '%s\n' "# Current items" "$pr" "$task" >"$current"
   printf '%s\n' "# Assistant items" "$old" "$theirs" >"$mine"
   commit_all
@@ -637,7 +731,7 @@ EOF
 chore: current closed $(id_of "$theirs"): task T4 merged
 chore: current migrated 1 item"
   assert_equal "$(cat "$current")" "$(printf '%s\n' "# Current items" "$pr")"
-  # waiting.md was brought up to date for the closed ask, whatever GitHub did after.
+  # waiting.md was brought up to date for the closed item, whatever GitHub did after.
   [[ $(cat "$TEAM_HOME/waiting.md") != *"the news of T4"* ]]
 }
 
@@ -658,11 +752,11 @@ team-current: kept $(id_of "$handoff"): cannot check handoff H1 answered: the re
   assert_equal "$(cat "$current")" "$(printf '%s\n' "# Current items" "$task" "$handoff")"
 }
 
-@test "reconcile moves each list's old-form lines over once, one commit per list, and brings waiting.md up to date" {
-  local a="- ask - which domain for the docs site | https://discord.com/channels/1/2/3"
+@test "reconcile moves each list's old-form lines over once, one commit per list, and writes no waiting.md" {
+  local a="- watch - which domain for the docs site | https://discord.com/channels/1/2/3"
   local b="- next T4 open the Node pin task | tasks/queued/node-pin.md"
-  local c="- owe - a reply | 1563000000000000045$TAIL"
-  local d="- owe - the login walkthrough | 1563000000000000046"
+  local c="- next - a reply | 1563000000000000045$TAIL"
+  local d="- next - the login walkthrough | 1563000000000000046"
   printf '%s\n' "# Current items" "$a" "$b" "$c" >"$current"
   printf '%s\n' "# Assistant items" "$d" >"$mine"
   commit_all
@@ -677,7 +771,8 @@ migrated $(id_of "$d") as $(id_of "$d$TAIL"): $REVIEW"
 chore: current migrated 1 item"
   assert_equal "$(cat "$current")" "$(printf '%s\n' "# Current items" "$a$TAIL" "$b$TAIL" "$c")"
   assert_equal "$(cat "$mine")" "$(printf '%s\n' "# Assistant items" "$d$TAIL")"
-  assert_contains "$(cat "$TEAM_HOME/waiting.md")" "which domain for the docs site"
+  # teamd keeps the inbox and writes waiting.md.
+  [[ ! -e $TEAM_HOME/waiting.md ]]
   run_bin -0 team-current check
   # A second run finds nothing to move.
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
@@ -688,7 +783,7 @@ chore: current migrated 1 item"
 
 @test "reconcile --list reads and edits that list alone, whatever the role" {
   local a="- next T4 open the Node pin task | tasks/queued/node-pin.md"
-  local d="- owe - the login walkthrough | 1563000000000000046"
+  local d="- next - the login walkthrough | 1563000000000000046"
   printf '%s\n' "# Current items" "$a" >"$current"
   printf '%s\n' "# Assistant items" "$d" >"$mine"
   commit_all
@@ -721,16 +816,16 @@ slots = ["slots/proj/1"]
 TOML
   stub_reply claude '[]'
   stub_reply gh '[]'
-  run_bin -0 team-current add owe - the T4 summary --where 1563000000000000045 --review
+  run_bin -0 team-current add next - the T4 summary --where 1563000000000000045 --review
   run_bin -0 team-current add next T4 open the Node pin task --where tasks/queued/node-pin.md --review
   run_bin -0 team-snapshot
-  # The owed reply is the waiting list's, which team-current brought up to date.
+  # teamd's inbox holds no owe, so the snapshot shows no Owed you line, and the list's items as they are.
   assert_contains "$output" "Waiting on Daniel: nothing
-  Owed you: the T4 summary
-Current items (1):
+Current items (2):
+  - next - the T4 summary | 1563000000000000045$TAIL
   - next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c .items <<<"$output")" "[\"owe - the T4 summary | 1563000000000000045$TAIL\",\"next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL\"]"
+  assert_equal "$(jq -c .items <<<"$output")" "[\"next - the T4 summary | 1563000000000000045$TAIL\",\"next T4 open the Node pin task | tasks/queued/node-pin.md$TAIL\"]"
 }
 
 @test "it refuses a malformed command line" {
@@ -755,14 +850,12 @@ Current items (1):
   TEAM_CURRENT_NOW=today run_bin -2 team-current list
 }
 
-@test "an ask or owe item added or done brings waiting.md up to date, and a next or watch item leaves it" {
+@test "an item added or done writes no waiting.md, which teamd keeps" {
   run_bin -0 team-current add next T4 open the Node pin task --where tasks/queued/node-pin.md --review
-  [[ ! -e $TEAM_HOME/waiting.md ]]
-  run_bin -0 --separate-stderr team-current add ask - which domain for the docs site --where https://discord.com/channels/1/2/3 --review
+  run_bin -0 --separate-stderr team-current add watch - which domain for the docs site --where https://discord.com/channels/1/2/3 --review
   local id=${lines[0]}
   assert_equal "$stderr" ""
-  assert_contains "$(cat "$TEAM_HOME/waiting.md")" "- **1** which domain for the docs site <https://discord.com/channels/1/2/3> - unblocks 0"
-  run_bin -0 team-current "done" "$id"
-  assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
-Nothing waits on you."
+  run_bin -0 --separate-stderr team-current "done" "$id"
+  assert_equal "$stderr" ""
+  [[ ! -e $TEAM_HOME/waiting.md ]]
 }

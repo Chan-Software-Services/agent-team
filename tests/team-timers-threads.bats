@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# team-timers' threads step: on the holder after the inbox step and before the finished step, the
+# team-timers' threads step: on the holder after the disk step and before the digest step, the
 # real team-thread archive, on the fake Discord of helpers/discord-threads. The heartbeat suite's
 # setup: home-pc holds the lease on a bare origin, the stub claude lists the coordinator and the
 # assistant, a usage read of the model windows was just taken (usage_read_now), so the quota step
@@ -46,7 +46,7 @@ LEDGER
   thread 1563000000000000701 "$COORDINATOR" "T7 · agent-team · Done" "$1"
 }
 
-@test "on the holder the threads step runs after the inbox step, archiving each thread the rule allows, one line each" {
+@test "on the holder the threads step runs after the disk step, archiving each thread the rule allows, one line each" {
   closed_task 172800
   run_bin -0 team-timers run
   assert_equal "$output" "$(cat "$log")"
@@ -83,16 +83,15 @@ LEDGER
   assert_equal "$(archived_threads)" ""
 }
 
-@test "after an inbox step that failed, a waiting.json older than a list it reads archives nothing, and the step says why" {
+@test "an inbox teamd cannot answer, or whose rules last failed, archives nothing, and the step says why" {
   closed_task 172800
-  waiting '[]'
-  # A reply owed in T7's thread, added since waiting.json was written; the inbox step cannot take it in.
-  mkdir -p "$TEAM_HOME/tasks"
-  printf '%s\n' "# Current items" "- owe T7 the closing summary, mine to send | 1563000000000000999" >"$TEAM_HOME/tasks/current.md"
-  touch -d '+1 second' "$TEAM_HOME/tasks/current.md"
-  mkdir -p "$state/inbox.lock"
+  waiting_unread "could not reach the teamd"
   run_bin -0 team-timers run
-  assert_contains "$output" " inbox: failed: "
-  assert_equal "$(threads_lines "$output")" "failed: archives no thread: waiting.json is older than tasks/current.md, so what waits on Daniel may have changed since it was written: team-inbox writes it afresh"
+  assert_equal "$(threads_lines "$output")" "failed: archives no thread: team inbox could not be read, so what waits on Daniel is not known: could not reach the teamd"
+  assert_equal "$(archived_threads)" ""
+
+  waiting_unread --stale "the ledger could not be read"
+  run_bin -0 team-timers run
+  assert_equal "$(threads_lines "$output")" "failed: archives no thread: what waits on Daniel may have changed since the list was kept: the derived items are as of 2026-11-15T12:00:00Z: the ledger could not be read"
   assert_equal "$(archived_threads)" ""
 }

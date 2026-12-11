@@ -195,7 +195,7 @@ impl Home {
     }
 
     fn serve(&self) -> Child {
-        self.command(&["serve", "--idle-exit", "60"])
+        self.command(&["serve", "--no-inbox", "--idle-exit", "60"])
             .spawn()
             .expect("teamd serve starts")
     }

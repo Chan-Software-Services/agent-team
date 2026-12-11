@@ -7,11 +7,9 @@
 #               as salvage/records/<machine>-<epoch>, the epoch of the lease this machine last held,
 #               for Daniel to run before the team home is brought level with origin. Passes when
 #               there is neither, or that branch holds the head and nothing is uncommitted.
-#               Uncommitted changes to waiting.md and waiting.json count for nothing: the new
-#               holder's team-inbox writes the items again from the ledger, and a post pushed
-#               the numbers it showed at once; what is lost is the numbers plain runs gave new
-#               items since the last checkpoint (and a post's whose push failed), which the new
-#               holder gives afresh.
+#               Uncommitted changes to waiting.md, and to a waiting.json left for team inbox
+#               --adopt, count for nothing: the new holder's teamd writes waiting.md again from
+#               the ledger, whose item-numbered and inbox-posted lines hold the numbers.
 # salvage       On a fenced machine only: fails for each open task's worktree here with
 #               commits on no origin branch (a checkpoint's wip/<project>/T<n> aside) or
 #               uncommitted changes, the fix being the commands that push them to the team
@@ -44,8 +42,8 @@ if [[ -n $fenced ]]; then
     mapfile -t record_specs < <(records_pathspecs)
     mapfile -d '' -t changed < <(git -C "$TEAM_HOME" status --porcelain -z --no-renames -- "${record_specs[@]}")
     changed=("${changed[@]#???}")
-    # The waiting list is left out: the new holder's team-inbox writes its items again from the
-    # ledger, and numbers afresh the items no pushed waiting.json numbered (see the header).
+    # The waiting list is left out: the new holder's teamd writes it again from the ledger (see the
+    # header).
     for record_i in "${!changed[@]}"; do
       [[ ${changed[record_i]} != waiting.md && ${changed[record_i]} != waiting.json ]] || unset 'changed[record_i]'
     done

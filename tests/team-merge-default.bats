@@ -693,7 +693,7 @@ CASES
   assert_equal "$(merged_events | jq -c '[.approval, .local_checks]')" '["default",["./check.sh"]]'
 }
 
-@test "a default merge on the coordinator's plan posts to the task's thread alone once merged is logged, before the inbox refresh" {
+@test "a default merge on the coordinator's plan posts to the task's thread alone once merged is logged" {
   default_word
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(jq -r .merge <<<"$output")" "$MERGE_SHA"
@@ -702,16 +702,15 @@ CASES
   assert_equal "$(merged_events | jq -r .merge)" "$MERGE_SHA"
   assert_equal "$(posted_after_merged)" after
   [[ $stderr != *post* ]]
-  # No guild is read for a post that links no message; team-inbox reads it, and posts nothing.
-  assert_equal "$(inbox_calls)" "GET channels/$COORDINATOR"
+  # No guild is read for a post that links no message.
+  assert_equal "$(inbox_calls)" ""
 }
 
 @test "a default merge on Daniel's plan links their message, with the guild read from #coordinator's channel" {
   default_word Daniel
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(posts)" "1563 $(merge_post "$(daniel_plan)" "\`git revert $MERGE_SHA\`" | jq -Rsc 'rtrimstr("\n")')"
-  assert_equal "$(inbox_calls)" "GET channels/$COORDINATOR
-GET channels/$COORDINATOR"
+  assert_equal "$(inbox_calls)" "GET channels/$COORDINATOR"
 }
 
 @test "the post's revert is the project's merge method's: git revert -m 1 for a merge, the rebased commits' range for a rebase" {
@@ -743,11 +742,12 @@ GET channels/$COORDINATOR"
   assert_contains "$stderr" "team-merge: T14 has no Discord thread, so Daniel hears of the merge in the posted digest alone"
 }
 
-@test "a default merge's post links Daniel's message with the guild the inbox kept, and names it when no guild is known" {
+@test "a default merge's post links Daniel's message with the guild inbox.json keeps, and names it when no guild is known" {
   default_word Daniel
-  inbox_kept
+  inbox_guild_kept
   run_bin -0 team-merge T14
-  assert_equal "$(inbox_calls)" "PATCH channels/$COORDINATOR/messages/1569000000000000000"
+  # The guild is kept, so Discord is called for nothing.
+  assert_equal "$(inbox_calls)" ""
   assert_equal "$(posted | jq -r .content | head -n 1)" "$(merge_post "$(daniel_plan)" x | head -n 1)"
 
   # A guild Discord does not name leaves the message named, not linked, saying why.

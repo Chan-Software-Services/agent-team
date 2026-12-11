@@ -107,12 +107,15 @@ impl Home {
 
     fn spawn(&self, environment: &[(&str, &str)]) -> Service {
         Service(
-            self.command(&["serve", "--idle-exit", SAFETY_IDLE], environment)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("teamd serve starts"),
+            self.command(
+                &["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE],
+                environment,
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("teamd serve starts"),
         )
     }
 
@@ -205,7 +208,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
     let _service = home.serve(&[]);
     assert_eq!(
         said(&home.append("team-run-approved", None, &format!("{RAN}\n"))),
-        (Some(0), "true false T1 ran\n".to_owned(), String::new())
+        (Some(0), "true T1 ran\n".to_owned(), String::new())
     );
     let line = format!(
         "{},\"v\":2,\"prev\":\"{NOTHING}\"}}",
@@ -251,7 +254,7 @@ fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environmen
         )),
         (
             Some(0),
-            "false true T1 done\n".to_owned(),
+            "false T1 done\n".to_owned(),
             format!(
                 "team-log: lifecycle: {DONE_PROBLEM} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, not set yet)\n"
             )
@@ -333,7 +336,7 @@ fn an_append_waits_for_a_service_that_starts_within_its_wait() {
     let output = child.wait_with_output().expect("teamd ends");
     assert_eq!(
         said(&output),
-        (Some(0), "true false T1 ran\n".to_owned(), String::new())
+        (Some(0), "true T1 ran\n".to_owned(), String::new())
     );
     assert_eq!(home.text().lines().count(), 1);
 }

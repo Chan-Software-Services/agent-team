@@ -27,7 +27,7 @@ GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-det
 # every other posting script to the scan.
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
-GUARD_SCANNED=("team post" "team ask" team-review-comment team-inbox team-thread team-assistant)
+GUARD_SCANNED=("team post" "team ask" "team inbox" team-review-comment team-thread team-assistant)
 # The sessions of T12's planner and topic launches, under which a scanner case of either role runs
 # its command (as_launch), so the test's teamd takes the post as a worker's.
 PLANNER_SESSION=a0000012
@@ -58,8 +58,8 @@ PR_URL=https://github.com/Chan-Software-Services/agent-team/pull/5
 # each conversation open go, and TEAM_GUARD_REPORT exported to the report file run_hook and
 # run_command read, so the teamd the first call starts runs the content scan with it; T12 open in the ledger in that worktree, with its
 # thread and interview thread, and the owner's chat id in the Discord plugin's allowFrom, so the
-# posting scripts post; #coordinator's guild kept in inbox.json, so a post of the waiting list
-# reads no channel; the worktree a git checkout, so a review in its task directory is one
+# posting scripts post; #coordinator's guild kept in inbox.json, so a post of the inbox links
+# its messages; the worktree a git checkout, so a review in its task directory is one
 # team-review-comment posts, and a gh that answers its pr comment with the comment's URL, failing
 # as the stub does on any other call; a report the assistant may attach, and a link beside it to
 # the Discord token, which it may not; the content scanner's values (guard_scan_values); and each text of the

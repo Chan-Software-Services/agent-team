@@ -12,8 +12,8 @@
 # paths (team-temp.<pid>.<random>, a line of the list) goes alone, as a regular file whose pid is
 # no live process of this user's, never the paths it names.
 # After the sweep, a run reads the /tmp root's file system and judges the notice of the tmp source
-# (bin/lib/notice.jq, through bin/lib/notices.sh, which team-janitor sources first): wanted while a
-# memory file system is at least 50% full, or 45% once it stands, kept for the posted digest with
+# through team notice judge, which teamd keeps in the ledger: wanted while a memory file system is
+# at least 50% full, or 45% once it stands (team notice list), kept for the posted digest with
 # each run's text, never posted, and closed once no longer wanted.
 # Test seams: TEAM_SYSTEM_ROOT stands for / in both roots, as in the library's tool_dirs;
 # TEAM_TMP_UID for the uid whose entries are the sweep's to judge (id -u), so a test shows another
@@ -445,7 +445,8 @@ tmp_status() {
   esac
   tmp_uid=${TEAM_TMP_UID:-$(id -u)}
   tmp_reading || die "could not read the file system of /tmp: $TMP_FS_ERROR"
-  tmp_record=$(notices_read 2>/dev/null) || die "$NOTICES is not a team-notices/1 record"
+  TMP_WORK=$(team_mktemp -d)
+  tmp_record=$(tmp_notices) || die "cannot list teamd's notices: $(tmp_last_line "$TMP_WORK/notices.err")"
   tmp_largest_lines=$(tmp_largest)
   tmp_today
   if [[ -n $tmp_json ]]; then
@@ -454,7 +455,7 @@ tmp_status() {
       --argjson quota "$([[ -n $TMP_FS_QUOTA ]] && echo true || echo false)" --argjson record "$tmp_record" \
       --arg largest "$tmp_largest_lines" --argjson removed "$tmp_removed" --arg report "$tmp_report" \
       '{schema: "team-tmp/1", root: $root, type: $type, judged: $judged, size: $size, used: $used,
-        percent: $percent, quota: $quota, warning: ($record.notices.tmp != null),
+        percent: $percent, quota: $quota, warning: any($record.notices[]; .source == "tmp"),
         largest: [$largest | splits("\n") | select(. != "") | capture("^(?<kb>[0-9]+) (?<name>.*)$")
           | {name, bytes: ((.kb | tonumber) * 1024)}],
         removed_today: $removed, report: (if $report == "" then null else $report end)}'
@@ -482,19 +483,18 @@ tmp_warning_text() {
   printf '%s\n' "${tmp_text:0:2000}"
 }
 
-# Say each line the notice record's I/O said on stderr (a record set aside), failing the run.
-tmp_notices_said() {
-  local tmp_line
-  while IFS= read -r tmp_line; do
-    [[ -z $tmp_line ]] || { echo "${0##*/}: $tmp_line" >&2; TMP_FAILED=1; }
-  done <"$TMP_WORK/notices.err"
+# teamd's notices, as team notice list --json prints them; fails, its last line on stderr in
+# notices.err of the run's scratch.
+tmp_notices() {
+  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" notice list --json 2>"$TMP_WORK/notices.err" </dev/null
 }
 
-# Judge the tmp notice at this run's reading: a notice of a digest source, so the judging takes no
-# action; one it opened is said once, and a standing one takes this run's text.
+# Judge the tmp notice at this run's reading through team notice judge: a notice of a digest
+# source, so the judging takes no action; one it opened is said once, and a standing one takes
+# this run's text.
 # shellcheck disable=SC2016 # jq's variables
 tmp_warn() {
-  local tmp_plan tmp_rc=0
+  local tmp_rc=0 tmp_stands tmp_answer
   tmp_reading || tmp_rc=$?
   # With no /tmp root, as the sweep skips it, there is nothing to judge.
   ((tmp_rc != 2)) || return 0
@@ -503,23 +503,24 @@ tmp_warn() {
     TMP_FAILED=1
     return 0
   fi
-  if ! tmp_plan=$(notices_update notice '
-      (.notices.tmp != null) as $stands
-      | (if $judged and ($percent >= $warn or ($stands and $percent >= $keep))
-         then [{key: "tmp", since: null, text: $text, detail: {percent: $percent, size: $size, used: $used}}]
-         else [] end) as $wanted
-      | notice_plan("tmp"; $wanted; $taken_at; now; null)
-      | if .record.notices.tmp != null then .record.notices.tmp += {text: $text} else . end' \
-    --argjson judged "$([[ -n $TMP_FS_JUDGED ]] && echo true || echo false)" --argjson percent "$TMP_FS_PERCENT" \
-    --argjson size "$TMP_FS_SIZE" --argjson used "$TMP_FS_USED" --argjson warn "$TMP_WARN_PERCENT" \
-    --argjson keep "$TMP_KEEP_PERCENT" --arg text "$(tmp_warning_text)" \
-    --argjson taken_at "$(notices_taken_at)" 2>"$TMP_WORK/notices.err"); then
-    echo "${0##*/}: cannot write $NOTICES: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
+  if ! tmp_stands=$(tmp_notices | jq 'any(.notices[]; .source == "tmp")'); then
+    echo "${0##*/}: cannot list teamd's notices, so the fill of /tmp was not judged: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
     TMP_FAILED=1
     return 0
   fi
-  tmp_notices_said
-  ! jq -e '.opened | index("tmp")' <<<"$tmp_plan" >/dev/null || echo "kept for the digest: /tmp is $TMP_FS_PERCENT% full"
+  jq -n --argjson judged "$([[ -n $TMP_FS_JUDGED ]] && echo true || echo false)" --argjson percent "$TMP_FS_PERCENT" \
+    --argjson size "$TMP_FS_SIZE" --argjson used "$TMP_FS_USED" --argjson warn "$TMP_WARN_PERCENT" \
+    --argjson keep "$TMP_KEEP_PERCENT" --arg text "$(tmp_warning_text)" --argjson stands "$tmp_stands" '
+      if $judged and ($percent >= $warn or ($stands and $percent >= $keep))
+      then [{key: "tmp", text: $text, detail: {percent: $percent, size: $size, used: $used}}]
+      else [] end' >"$TMP_WORK/problems.json"
+  if ! tmp_answer=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" notice judge --source tmp \
+    --problems "$TMP_WORK/problems.json" 2>"$TMP_WORK/notices.err" </dev/null); then
+    echo "${0##*/}: team notice judge did not judge the fill of /tmp: $(tmp_last_line "$TMP_WORK/notices.err")" >&2
+    TMP_FAILED=1
+    return 0
+  fi
+  ! jq -e '.opened | length > 0' <<<"$tmp_answer" >/dev/null || echo "kept for the digest: /tmp is $TMP_FS_PERCENT% full"
 }
 
 # The run: tmp_main [--dry-run | status [--json]]

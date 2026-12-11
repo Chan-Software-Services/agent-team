@@ -496,6 +496,32 @@ teamd_test_stop() {
   return 1
 }
 
+# One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
+# run over five minutes old starts team-timers run at once, as its child. Returns when that run has
+# ended; its lines are the last in heartbeat.log. The test has made heartbeat-enabled.
+teamd_heartbeat() {
+  local tick ended state=$HOME/.local/state/agent-team record
+  record=$state/health.json
+  teamd_test_stop
+  if [[ -e $record ]]; then
+    jq '.last_run.start = (now - 6 * 60 | floor | todate)' "$record" >"$record.new"
+    mv "$record.new" "$record"
+  fi
+  ended=$(heartbeats_ended)
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  for ((tick = 0; tick < 600; tick++)); do
+    (($(heartbeats_ended) == ended)) || return 0
+    pause 0.1
+  done
+  echo "teamd's heartbeat did not end in a minute" >&2
+  return 1
+}
+
+# How many heartbeats the test's teamds have logged the end of.
+heartbeats_ended() {
+  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
+}
+
 # as_launch <session> <command>...: runs <command> as a process of the launch of <session> (its 8
 # hex), under the shell that calls it, which the test's teamd serve lists for the while as that
 # launch's Claude process (tests/helpers/teamd-bin/claude), its session id
@@ -513,6 +539,24 @@ as_launch() {
   CLAUDE_CODE_SESSION_ID=$session-0000-4000-8000-000000000000 "${@:2}" || status=$?
   rm -f "$list"
   return "$status"
+}
+
+# refuses_workers <does> <command>...: runs <command> as a planner, a builder, a reviewer and an ops
+# worker of T7 (as_launch), and holds that it exits 1, says that such a session <does>, and adds
+# nothing to the ledger but the launches this logs on its first call in a test.
+refuses_workers() {
+  local ledger=$TEAM_HOME/ledger.jsonl role session before launches
+  launches='["planner", "a0000007"], ["builder", "c0000007"], ["reviewer", "d0000007"], ["ops", "e0000007"]'
+  grep -qs '"session":"a0000007"' "$ledger" || jq -cn "($launches) as [\$role, \$session]
+    | {ts: \"2026-10-01T10:00:06Z\", task: \"T7\", event: \"launch\", role: \$role, session: \$session, worktree: \"/w/7\", toolkits: []}" \
+    >>"$ledger"
+  before=$(cat "$ledger")
+  while read -r role session; do
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run -1 --separate-stderr as_launch "$session" "${@:2}"
+    # shellcheck disable=SC2154 # stderr is bats' run's
+    assert_equal "$stderr" "$([[ $role == ops ]] && echo an || echo a) $role session $1: that is the coordinator's; send it your message"
+  done < <(jq -rn "($launches) | join(\" \")")
+  assert_equal "$(cat "$ledger")" "$before"
 }
 
 # mcp_report <task> <session> <name> <arguments JSON>: one report tool call as the launch of
@@ -1160,7 +1204,7 @@ fake_main_start() {
   local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
   [[ -n $3 ]] || return 0
   if [[ ${2%.service} == agent-team-teamd ]]; then
-    serving+=(--no-heartbeat --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
+    serving+=(--no-heartbeat --no-inbox --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
     home=${4:-$home} path=$TESTS_DIR/helpers/teamd-bin:$PATH
     if [[ -e $1/serves-after ]]; then
       late=(bash -c '"$1" "$2"; exec "${@:3}"' late "$PAUSE_SLEEP" "$(<"$1/serves-after")")
@@ -1674,6 +1718,29 @@ loose_count() {
 lease_json() {
   local origin=${1:-$BATS_TEST_TMPDIR/origin/agent-team.git}
   git -C "${origin:?}" show lease:lease.json
+}
+
+# date_ledger <minutes> [<filter>]: date every event of the ledger <minutes> ago, as if it had always
+# been so, with the jq <filter> applied to each, $at that time: the lease's anchor (on origin's lease
+# branch and in probe.json) moves to the rewritten ledger, so teamd still appends to it.
+date_ledger() {
+  local file=$TEAM_HOME/ledger.jsonl probe=$HOME/.local/state/agent-team/probe.json anchor origin blob tree commit
+  [[ -s $file ]] || return 0
+  jq -c --argjson m "$1" "(now - \$m * 60 | floor | todate) as \$at | .ts = \$at | ${2:-.}" "$file" >"$file.new"
+  mv "$file.new" "$file"
+  anchor=$(jq -cn --argjson lines "$(grep -c '' "$file")" --arg head "$(tail -n 1 "$file" | tr -d '\n' | sha256sum | cut -d ' ' -f 1)" \
+    '{lines: $lines, head: $head}')
+  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
+  if lease_json | jq -e '.anchor | objects' >/dev/null; then
+    blob=$(lease_json | jq -c --argjson a "$anchor" '.anchor = $a' | git -C "${origin:?}" hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+    commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: date the ledger")
+    git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+  fi
+  if jq -e '.lease.anchor | objects' "$probe" >/dev/null 2>&1; then
+    jq --argjson a "$anchor" '.lease.anchor = $a' "$probe" >"$probe.new"
+    mv "$probe.new" "$probe"
+  fi
 }
 
 # ledger_anchor <rev>: the anchor the lease takes from ledger.jsonl at <rev> on the team home's

@@ -33,7 +33,10 @@ const READERS: &[Verb] = &[
     Verb::Status,
     Verb::Sessions,
     Verb::ReportShow,
+    Verb::ListInbox,
+    Verb::NoticeList,
     Verb::Uptake,
+    Verb::UptimeStatus,
 ];
 
 #[test]
@@ -86,7 +89,7 @@ fn a_door_holds_hello_events_and_door_result() {
 }
 
 #[test]
-fn the_verbs_are_steps_three_to_five_and_phase_twos_by_their_wire_names() {
+fn the_verbs_are_steps_three_to_five_and_phase_two_and_threes_by_their_wire_names() {
     let names: Vec<&str> = Verb::ALL.iter().map(|verb| verb.name()).collect();
     assert_eq!(
         names,
@@ -113,6 +116,16 @@ fn the_verbs_are_steps_three_to_five_and_phase_twos_by_their_wire_names() {
             "answer_ask",
             "read_word",
             "log_word",
+            "list_inbox",
+            "adopt_inbox",
+            "post_inbox",
+            "owe_add",
+            "owe_done",
+            "owe_renew",
+            "notice_judge",
+            "notice_list",
+            "uptime_status",
+            "uptime_run",
         ]
     );
 }
@@ -148,6 +161,16 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("answer_ask", Some("logs no answer of Daniel's")),
             ("read_word", Some("reads no word of Daniel's")),
             ("log_word", Some("logs no word of Daniel's")),
+            ("list_inbox", None),
+            ("adopt_inbox", Some("adopts no inbox")),
+            ("post_inbox", Some("edits nothing in Discord")),
+            ("owe_add", Some("keeps no owe")),
+            ("owe_done", Some("keeps no owe")),
+            ("owe_renew", Some("keeps no owe")),
+            ("notice_judge", Some("judges no notice")),
+            ("notice_list", None),
+            ("uptime_status", None),
+            ("uptime_run", Some("checks no production")),
         ]
     );
 }

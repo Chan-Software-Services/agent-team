@@ -636,7 +636,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 69);
+    assert_eq!(table.len(), 71);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -699,6 +699,10 @@ fn narrow_sample(name: &str, want: FieldType) -> Option<Value> {
         ("messages", FieldType::Array) => {
             Some(json!([{"door": "discord", "id": "1234567890123456789"}]))
         }
+        ("items", FieldType::Array) => Some(json!([
+            {"number": 3, "item": "request/T1/plan/2026-12-01T00:00:00Z", "line": "- **3** T1 plan: Approve? - unblocks 1 (1 task)"},
+            {"number": 4, "line": "- **4** T2 Two: interview under way <#22> - unblocks 1 (1 task)"}
+        ])),
         _ => None,
     }
 }

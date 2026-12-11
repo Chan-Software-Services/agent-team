@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde::Serialize;
@@ -8,7 +8,7 @@ use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
 use team_model::effect::{EffectInput, EffectKey, Effects};
 use team_model::error::Error;
-use team_model::lifecycle::{LifecycleState, TABLE};
+use team_model::lifecycle::{LifecycleState, Status, TABLE};
 use team_model::plan::{Plan, PlanEvent};
 use team_model::rename::wire_upcast;
 use team_model::session::Sessions;
@@ -17,6 +17,9 @@ use team_platform::Platform;
 
 use crate::conversations::Conversations;
 use crate::items::Items;
+use crate::items::inbox::Inbox;
+use crate::items::notices::Notices;
+use crate::items::owes::Owes;
 use crate::ledger::{Appended, not_newer, read_ledger, reader_problem, torn};
 use crate::reports::recorded::{self, Recorded};
 use crate::words::Words;
@@ -79,11 +82,23 @@ pub struct Replay {
     pub sessions: Sessions,
     pub reports: BTreeMap<String, Recorded>,
     pub items: Items,
+    pub notices: Notices,
+    pub inbox: Inbox,
+    pub owes: Owes,
     pub words: Words,
     pub conversations: Conversations,
 }
 
 impl Replay {
+    #[must_use]
+    pub fn over(&self) -> HashSet<String> {
+        self.lifecycles
+            .iter()
+            .filter(|(_, state)| state.status == Status::Closed)
+            .map(|(task, _)| task.clone())
+            .collect()
+    }
+
     #[must_use]
     pub fn empty() -> Replay {
         Replay {
@@ -103,6 +118,9 @@ impl Replay {
             sessions: Sessions::new(),
             reports: BTreeMap::new(),
             items: Items::new(),
+            notices: Notices::new(),
+            inbox: Inbox::new(),
+            owes: Owes::new(),
             words: Words::new(),
             conversations: Conversations::new(),
         }
@@ -139,6 +157,9 @@ impl Replay {
         let value = &RepoMoves::embedded().canonical_event(&wire_upcast(value));
         let task = text(value, "task");
         let kind = text(value, "event");
+        if !kind.is_empty() {
+            self.inbox.saw(kind, number);
+        }
         if let Some(report) = value.get("report_id").and_then(Value::as_str) {
             self.keys
                 .entry(report.to_owned())
@@ -190,6 +211,9 @@ impl Replay {
                 if let Some(Err(error)) = self.items.apply(number, &event) {
                     refusal(Machine::Item, vec![error.to_string()]);
                 }
+                self.notices.apply(&event);
+                self.inbox.apply(number, &event);
+                self.owes.apply(&event);
                 if let Some(Err(error)) = self.words.apply(number, &event) {
                     refusal(Machine::Word, vec![error.to_string()]);
                 }

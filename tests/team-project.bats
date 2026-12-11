@@ -681,7 +681,7 @@ beta.uptime[5].expect: must be a string"
 beta.uptime: must be a list of tables"
 }
 
-@test "--check refuses more than 10 uptime checks across the registry, the heartbeat step's limit" {
+@test "--check refuses more than 10 uptime checks across the registry, the limit of one round" {
   local n project
   for n in $(seq 1 11); do
     project=alpha
@@ -695,7 +695,7 @@ expect = "ok"
 TOML
   done
   run_bin -1 --separate-stderr team-project --check
-  assert_equal "$(problems <<<"$stderr")" "uptime: 11 checks in all; at most 10 fit the heartbeat's uptime step"
+  assert_equal "$(problems <<<"$stderr")" "uptime: 11 checks in all; at most 10 fit one round of teamd's production checks"
   # Ten fit: the last check's five lines go.
   head -n -5 "$TEAM_HOME/projects.toml" >"$TEAM_HOME/ten.toml"
   mv "$TEAM_HOME/ten.toml" "$TEAM_HOME/projects.toml"

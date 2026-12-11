@@ -710,6 +710,8 @@ EOF
     rc=0
     wait "${pids[n - 1]}" || rc=$?
     echo "$rc" >"$race/$n.rc"
+    # Shown only when the test fails, which is when the reason is needed.
+    ((rc == 0)) || echo "run $n exited $rc: $(cat "$race/$n.err")" >&2
   done
   rm "$BATS_TEST_TMPDIR/stubs/git"
 }

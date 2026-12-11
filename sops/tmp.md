@@ -65,7 +65,7 @@ To add a source, add one line to that file in a PR on this repository:
 
 ## The warning
 
-- After its removals, a run reads the `/tmp` root's file system (`findmnt` and `df`) and judges one notice of the `tmp` source in the notice record (`bin/lib/notice.jq`).
+- After its removals, a run reads the `/tmp` root's file system (`findmnt` and `df`) and judges one notice of the `tmp` source through `team notice judge`, which `teamd` keeps in the ledger (`team notice list`).
 - It is judged only on a tmpfs, never on macOS, where `/tmp` is on the disk the janitor's daily disk alert already watches.
 - It is wanted at 50% full and over, the file system's own use, well under the 80% quota, and, once it stands, while the use is at least 45%, so a reading that hovers at 50% opens it once.
 - Its alert goes to the digest: the notice is never posted, and the assistant's posted digest lists its text under "Usage and warnings" while it stands (`sops/digest.md`).

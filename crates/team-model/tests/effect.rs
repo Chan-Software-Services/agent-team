@@ -237,3 +237,35 @@ proptest! {
         prop_assert_eq!(got, interrupted);
     }
 }
+
+#[test]
+fn a_later_effect_counts_only_once_done_and_claimed_after_the_first_was_settled() {
+    let first = key("door-post", "coordinator", "ask-0a1b");
+    let second = key("door-post", "coordinator", "ask-3e4f");
+    let done = EffectSettledOutcome::Done;
+    let failed = EffectSettledOutcome::Failed;
+    let since = |events: &[EventKind]| {
+        Effects::fold(events).done_since_settled(&first, |later| *later == second)
+    };
+    let unsettled = [claimed(&first), claimed(&second), settled(&second, done)];
+    assert!(!since(&unsettled), "the first has no settlement yet");
+    let claimed_before = [
+        claimed(&first),
+        claimed(&second),
+        settled(&first, failed),
+        settled(&second, done),
+    ];
+    assert!(!since(&claimed_before));
+    let mut claimed_after = vec![
+        claimed(&second),
+        settled(&second, failed),
+        claimed(&first),
+        settled(&first, failed),
+        claimed(&second),
+    ];
+    assert!(!since(&claimed_after), "the second is not done yet");
+    claimed_after.push(settled(&second, done));
+    assert!(since(&claimed_after), "the second's last claim counts");
+    claimed_after.push(claimed(&first));
+    assert!(!since(&claimed_after), "the first is claimed again");
+}

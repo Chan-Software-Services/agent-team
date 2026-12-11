@@ -362,9 +362,8 @@ impl Door {
                     format!("an edit is one message of 1 to {LIMIT} characters, not {length}"),
                 ));
             }
-            let body = Body::Json(
-                json!({"content": text, "allowed_mentions": mentions(DoorMentions::Users)}),
-            );
+            let body =
+                Body::Json(json!({"content": text, "allowed_mentions": mentions(job.mentions)}));
             self.api.call(
                 &token,
                 &Method::PATCH,

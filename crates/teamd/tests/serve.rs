@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 #[cfg(target_os = "linux")]
@@ -27,9 +27,10 @@ use team_api::wire::{
     UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
 };
 use team_clock::{Clock, SystemClock};
+use team_core::effects::Claim;
 use team_core::sessions::Poll;
 use team_model::chain;
-use team_model::effect::Effects;
+use team_model::effect::EffectKey;
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
@@ -186,7 +187,7 @@ impl Home {
     }
 
     fn serving(&self, idle_exit: &str) -> Command {
-        let mut command = self.command(&["serve", "--idle-exit", idle_exit]);
+        let mut command = self.command(&["serve", "--no-inbox", "--idle-exit", idle_exit]);
         command.stdin(Stdio::null());
         command
     }
@@ -251,6 +252,12 @@ impl Home {
     }
 
     fn append_outside(&self, event: &str) {
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.records().join("ledger.jsonl.lock"))
+            .expect("the lock file opens");
+        lock.lock().expect("the outside writer takes the lock");
         let text = self.text();
         let mut object: serde_json::Map<String, Value> =
             serde_json::from_str(event).expect("an event");
@@ -891,7 +898,13 @@ fn no_heartbeat_runs_no_heartbeat_even_when_heartbeat_enabled_says_to() {
     fs::create_dir_all(home.state()).expect("the state directory");
     fs::write(home.state().join("heartbeat-enabled"), "").expect("the flag");
     let mut service = home
-        .command(&["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"])
+        .command(&[
+            "serve",
+            "--no-inbox",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+        ])
         .stdin(Stdio::null())
         .spawn()
         .expect("teamd serve starts");
@@ -966,7 +979,13 @@ fn serves_lease_watch_reads_origin_at_once_writing_an_unreachable_probe() {
     unreachable_origin(&home);
     let mut service = watched(
         &home,
-        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+        &[
+            "serve",
+            "--no-inbox",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+        ],
     );
     let _client = home.connect(&mut service);
     let probe = home.state().join(PROBE);
@@ -992,6 +1011,7 @@ fn no_lease_watch_reads_no_origin_and_writes_no_probe() {
         &home,
         &[
             "serve",
+            "--no-inbox",
             "--idle-exit",
             SAFETY_IDLE,
             "--no-heartbeat",
@@ -1134,7 +1154,13 @@ fn serve_until_the_watch_read_origin(home: &Home) -> (Child, Client) {
     assert!(!probe.exists());
     let mut service = watched(
         home,
-        &["serve", "--idle-exit", SAFETY_IDLE, "--no-heartbeat"],
+        &[
+            "serve",
+            "--no-inbox",
+            "--idle-exit",
+            SAFETY_IDLE,
+            "--no-heartbeat",
+        ],
     );
     let client = home.connect(&mut service);
     let started = Instant::now();
@@ -1471,11 +1497,7 @@ fn an_append_in_flight_at_a_term_is_answered_or_never_written() {
     let (code, stdout, stderr) = said(&output);
     let lines = home.text().lines().count();
     if code == Some(0) {
-        assert_eq!(
-            (stdout.as_str(), lines),
-            ("true false T1 ran\n", 1),
-            "{stderr}"
-        );
+        assert_eq!((stdout.as_str(), lines), ("true T1 ran\n", 1), "{stderr}");
     } else {
         assert_eq!(
             lines, 0,
@@ -1546,7 +1568,7 @@ fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_wait
     let (code, stdout, stderr) = said(&finish(&mut client));
     assert_eq!(
         (code, stdout.as_str()),
-        (Some(0), "true false T1 ran\n"),
+        (Some(0), "true T1 ran\n"),
         "{stderr}"
     );
     assert!(
@@ -1624,7 +1646,7 @@ fn sessions_answers_each_standing_session_and_the_named_two_from_one_list_in_ten
     ]);
     let bin = home.stub_claude(&list);
     let mut service = home
-        .command(&["serve", "--idle-exit", SAFETY_IDLE])
+        .command(&["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE])
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .stdin(Stdio::null())
         .spawn()
@@ -1786,7 +1808,7 @@ fn assert_no_report_file(home: &Home, worktrees: &[&Path]) {
 }
 
 fn serve_with(home: &Home, bin: &Path) -> Child {
-    home.command(&["serve", "--idle-exit", SAFETY_IDLE])
+    home.command(&["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE])
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .stdin(Stdio::null())
         .spawn()
@@ -3154,6 +3176,38 @@ fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_
 }
 
 #[test]
+fn a_post_cut_off_before_a_start_without_the_lease_opens_its_notice_once_the_lease_is_taken() {
+    let (home, token) = door_home();
+    home.append_outside(CLAIMED);
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    lease_on_origin(
+        &home,
+        &released_on_origin(Anchor::of(home.text().as_bytes())),
+    );
+    let mut service = serve_holding_beside(&home, &listed(1));
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    client
+        .lease_take(&LeaseTakeRequest::default())
+        .expect("the take");
+    let post = door_job(&door, &mut jobs);
+    assert_eq!(post.kind, team_api::wire::DoorJobKind::Post);
+    let opened: Vec<Value> = ledger_lines(&home)
+        .into_iter()
+        .filter(|line| line["event"] == "item-opened")
+        .collect();
+    assert_eq!(opened.len(), 1, "{}", home.text());
+    assert_eq!(
+        (&opened[0]["source"], &opened[0]["key"]),
+        (&json!("door"), &json!("500/post-0a1b2c3d"))
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn a_post_whose_claim_was_asked_for_as_the_lease_was_taken_is_never_settled_as_an_old_one() {
     let (home, token) = door_home();
     home.name_machine("box-1");
@@ -3427,6 +3481,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
             question: vec![QUESTION.to_owned()],
             ping: PING.to_owned(),
             push: None,
+            item: None,
         }
     );
 
@@ -3465,6 +3520,125 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
             }),
             json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
         ]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coordinator() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    let asking = |id: &str, tickets: Vec<String>, text: &str| {
+        fs::write(&file, text).expect("the question");
+        AskRequest {
+            task: "team".to_owned(),
+            id: id.to_owned(),
+            file: file.clone(),
+            from: None,
+            script: None,
+            tickets,
+            attach: Vec::new(),
+        }
+    };
+    let client = Client::connect(&home.agent_runtime(), &home.records()).expect("a client");
+    let ticketed = client
+        .ask(&asking("q1", vec!["03".to_owned()], "Which name?\n"))
+        .expect_err("a team ask holds no ticket");
+    assert_eq!(
+        ticketed.to_string(),
+        "an ask of the team's takes only --file: --from, --script, --tickets and --attach are a task's"
+    );
+    let piped = client
+        .ask(&asking("q1", Vec::new(), "This | that?\n"))
+        .expect_err("a first line the request cannot hold");
+    assert!(piped.to_string().contains("holds ' | '"), "{piped}");
+
+    let request = asking(
+        "q1",
+        Vec::new(),
+        "Which name?\n\nThe old one or the new one.\n",
+    );
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+    let post = door_job(&door, &mut jobs);
+    assert_eq!(
+        Value::Object(post.fields.clone()),
+        json!({
+            "place": "coordinator",
+            "text": "<@111> <@222> Which name?\n\nThe old one or the new one.",
+            "attachments": [],
+            "mentions": "users",
+            "flags": 0,
+        })
+    );
+    door.door_result(
+        &post.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": QUESTION}]})),
+    )
+    .expect("the post's result is taken");
+    let answer = caller.join().expect("the caller ends").expect("the ask");
+    let hex = answer.item.clone().expect("the request's id");
+    assert_eq!(
+        (
+            answer.task.as_str(),
+            answer.question.clone(),
+            answer.ping.as_str()
+        ),
+        ("team", vec![QUESTION.to_owned()], QUESTION)
+    );
+    let item = format!("request/team/{hex}");
+    let lines = effect_lines(&home)[1..].to_vec();
+    let key = lines[0]["key"].clone();
+    let mut opened = lines[1].clone();
+    assert!(opened["since"].is_string(), "{opened}");
+    opened.as_object_mut().expect("an object").remove("since");
+    assert_eq!(
+        lines[..1],
+        [
+            json!({"task": "team", "event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": key})
+        ]
+    );
+    assert_eq!(
+        opened,
+        json!({"task": "team", "event": "item-opened", "item": item, "kind": "request",
+            "owes": "daniel", "waits": "coordinator", "text": "Which name?",
+            "where": format!("Discord {QUESTION}")})
+    );
+    assert!(
+        ledger_lines(&home)
+            .iter()
+            .any(|line| line["event"] == "item-opened" && line["key"] == "ask q1")
+    );
+    assert_eq!(
+        lines[2..],
+        [
+            json!({"task": "team", "event": "item-surfaced", "item": item, "place": "coordinator",
+                "messages": [{"door": "discord", "id": QUESTION}]}),
+            json!({"task": "team", "event": "effect-settled", "effect": "door-post", "target": "coordinator", "outcome": "done"}),
+        ]
+    );
+    let inbox = client.list_inbox().expect("the inbox");
+    assert_eq!(
+        inbox
+            .items
+            .iter()
+            .map(|listed| (listed.item.as_str(), listed.name.clone()))
+            .collect::<Vec<_>>(),
+        [(item.as_str(), format!("note team {hex}"))]
+    );
+
+    let again = client
+        .ask(&asking("q1", Vec::new(), "Which name again?\n"))
+        .expect_err("the team's ask q1 is open");
+    assert_eq!(
+        again.to_string(),
+        "the team's ask q1 is open still: team owe done its id first, or ask with another id"
     );
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
@@ -3801,6 +3975,7 @@ fn serve_holding_beside(home: &Home, sessions: &Value) -> Child {
     let bin = home.stub_claude(sessions);
     let mut command = home.command(&[
         "serve",
+        "--no-inbox",
         "--idle-exit",
         SAFETY_IDLE,
         "--no-heartbeat",
@@ -3971,7 +4146,13 @@ fn in_process(
             unextended: false,
             sessions: Vec::new(),
             known: Vec::new(),
-            effects: Effects::default(),
+            effects: team_core::replay::replay(home.text().as_bytes())
+                .expect("the ledger replays")
+                .effects,
+            kinds: HashMap::new(),
+            notices: team_core::items::notices::Notices::default(),
+            deferred: Vec::new(),
+            over: HashSet::new(),
         }))
         .1,
         schedule: watch::channel(ScheduleStatus {
@@ -3979,6 +4160,7 @@ fn in_process(
             last_exit: None,
         })
         .1,
+        beating: watch::channel(None).1,
         activity: api::Activity::new(tokio::time::Instant::now()),
         lease: LeaseService::new(
             Arc::new(move || Err(unserved("lease"))),
@@ -3995,6 +4177,8 @@ fn in_process(
         staging: home.root.join("staged"),
         keep_alive: KEEP_ALIVE,
         rechecks,
+        inbox: teamd::inbox::Keeper::new(&home.root),
+        interrupted: teamd::notices::Interrupted::default(),
     };
     (Arc::new(shared), queue)
 }
@@ -4018,6 +4202,72 @@ async fn wait_for_passes(platform: &FakePlatform, probe: &Path, passes: usize) {
     }
 }
 
+fn fake_platform(home: &Home) -> Arc<FakePlatform> {
+    let platform = FakePlatform::with_environment(
+        &home.root,
+        Environment {
+            home: home.root.clone(),
+            team_home: Some(home.records().into_os_string()),
+            ..Environment::inside(&home.root)
+        },
+    )
+    .expect("the platform");
+    assert_eq!(platform.state_dir(), home.state());
+    Arc::new(platform)
+}
+
+fn current_thread() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+}
+
+#[test]
+fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_the_first_beat_that_can()
+ {
+    let (home, _token) = asking_home();
+    home.append_outside(CLAIMED);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"post-0a1b2c3d","outcome":"failed","reason":"{INTERRUPTED}"}}"#
+    ));
+    hold_here(&home, STALE);
+    let cut_off = Claim {
+        task: "T1".to_owned(),
+        key: EffectKey {
+            effect: "door-post".to_owned(),
+            target: "500".to_owned(),
+            key: "post-0a1b2c3d".to_owned(),
+        },
+    };
+    current_thread().block_on(async {
+        let (shared, mut appends) = in_process(&home, fake_platform(&home), Rechecks::channel().0);
+        let _door = shared.doors.connect(DoorKind::Discord);
+
+        teamd::notices::own(Arc::clone(&shared), vec![cut_off]).await;
+        teamd::notices::beat(Arc::clone(&shared)).await;
+        assert!(appends.try_recv().is_err(), "no notice opens unread");
+
+        hold_here(&home, FRESH);
+        tokio::spawn(teamd::notices::beat(Arc::clone(&shared)));
+        let asked = tokio::time::timeout(START_WAIT, appends.recv())
+            .await
+            .expect("the owed notice opens")
+            .expect("a job");
+        let Job::AppendAll(batch, _reply) = asked else {
+            panic!("the beat asked for another job: {asked:?}");
+        };
+        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        assert_eq!(
+            (&opened["event"], &opened["item"]),
+            (
+                &json!("item-opened"),
+                &json!("notice/door/500/post-0a1b2c3d")
+            )
+        );
+    });
+}
+
 #[test]
 fn a_re_check_asked_at_a_start_with_a_stale_probe_runs_whole_at_the_first_beat_after_it_reads_and_once()
  {
@@ -4028,23 +4278,8 @@ fn a_re_check_asked_at_a_start_with_a_stale_probe_runs_whole_at_the_first_beat_a
     ));
     hold_here(&home, STALE);
     let probe = home.state().join(PROBE);
-    let platform = Arc::new(
-        FakePlatform::with_environment(
-            &home.root,
-            Environment {
-                home: home.root.clone(),
-                team_home: Some(home.records().into_os_string()),
-                ..Environment::inside(&home.root)
-            },
-        )
-        .expect("the platform"),
-    );
-    assert_eq!(platform.state_dir(), home.state());
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
-    runtime.block_on(async {
+    let platform = fake_platform(&home);
+    current_thread().block_on(async {
         let (rechecks, wanted) = Rechecks::channel();
         let (shared, mut appends) = in_process(&home, Arc::clone(&platform), rechecks);
         let mut door = shared.doors.connect(DoorKind::Discord);

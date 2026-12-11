@@ -195,7 +195,7 @@ fn homeless(platform: &dyn Platform) -> Option<String> {
     }
 }
 
-fn utc_offset() -> i64 {
+pub(crate) fn utc_offset() -> i64 {
     i64::from(
         jiff::tz::TimeZone::system()
             .to_offset(jiff::Timestamp::now())

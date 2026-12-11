@@ -6,8 +6,8 @@
 #
 # Discord no longer archives a thread on its auto_archive_duration, which now says only how long a
 # quiet thread stays in the channel list, so the team archives its own threads once their work is
-# done, under one rule: a thread is archived only when the team home's waiting.json (the list
-# waiting.md shows, its owed replies included) names nothing of it and its last message is at
+# done, under one rule: a thread is archived only when the inbox teamd keeps (the list waiting.md
+# shows, its owed replies included) names nothing of it and its last message is at
 # least a day old. An archived thread stays readable and searchable, and a new message opens it
 # again. It provides:
 #   THREAD_QUIET_SECONDS    how old a thread's last message must be before it is archived: a day.
@@ -15,14 +15,12 @@
 #                           lease_refusal: "archives no thread; the coordinator on the holder does."
 #   THREAD_LATER            what becomes of a thread kept in view: "the heartbeat archives it once
 #                           the rule allows (team-thread archive)".
-#   thread_waiting          reads waiting.json's items and owed replies into THREAD_WAITING, one
-#                           JSON list; fails, saying why on stderr, when the file is missing, is no
-#                           team-waiting/1 record or cannot be read, or is older than a file
-#                           team-inbox writes it from (the ledger, tasks/current.md,
-#                           assistant/current.md), as it is when team-inbox failed after that file
-#                           changed: "waiting.json is older than <file>, so what waits on Daniel may
-#                           have changed since it was written: team-inbox writes it afresh". So
-#                           nothing is archived on a list that cannot be known, or may be stale.
+#   thread_waiting          reads team inbox --json's items and owed replies into THREAD_WAITING,
+#                           one JSON list; fails, saying why on stderr, when teamd cannot answer,
+#                           or the rules it keeps the list by last failed ("what waits on Daniel
+#                           may have changed since the list was kept: the derived items are as of
+#                           <time>: <why>"). So nothing is archived on a list that cannot be
+#                           known, or may be stale.
 #   thread_hold <thread> <task or ""> <last message id or "">
 #                           prints why the thread stays in view, or fails when the rule archives
 #                           it: "item <n> of waiting.md waits on Daniel in it" for an item of its
@@ -40,7 +38,7 @@
 #                           succeeds; else prints why it stays in view and fails: the fence's
 #                           refusal (lease_refusal, THREAD_FENCE), or, each followed by
 #                           "; THREAD_LATER", no token, a thread Discord could not read
-#                           ("Discord could not be read: <why>"), a waiting.json thread_waiting
+#                           ("Discord could not be read: <why>"), an inbox thread_waiting
 #                           refuses, thread_hold's why, or "the archive was not done: <why>",
 #                           the last line team conversation archive said.
 #                           Reads the thread from Discord unless <channel JSON> is given, and
@@ -57,29 +55,22 @@ THREAD_FENCE="archives no thread; the coordinator on the holder does."
 THREAD_LATER="the heartbeat archives it once the rule allows (team-thread archive)"
 
 thread_waiting() {
-  local file=$TEAM_HOME/waiting.json read source
-  [[ -e $file ]] || {
-    echo "there is no waiting.json, so what waits on Daniel is not known: team-inbox writes it" >&2
+  local read
+  if ! read=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>&1 </dev/null); then
+    echo "team inbox could not be read, so what waits on Daniel is not known: $(grep -m 1 . <<<"$read" | sed -E 's/^team inbox: //' || echo "it printed nothing")" >&2
     return 1
-  }
-  if ! read=$(jq -sc 'if length == 1 and (.[0] | type == "object" and .schema == "team-waiting/1")
-    then .[0] | [(.items // [])[] | {item: .}] + [(.owed // [])[] | {owed: .}] else "its schema is not team-waiting/1" end' \
-    "$file" 2>&1); then
-    read="it is not JSON: $(grep -m 1 . <<<"$read" | sed -E 's/^jq: error \(at [^)]*\): //')"
+  fi
+  if ! read=$(jq -c 'select(type == "object" and (.items | type) == "array")
+    | if .failure != null then "the derived items are as of \(.as_of): \(.failure)"
+      else [.items[] | {item: (. + {n: .number})}] + [(.owes // [])[] | {owed: .}] end' <<<"$read" 2>/dev/null) ||
+    [[ -z $read ]]; then
+    echo "team inbox --json printed no inbox, so what waits on Daniel is not known" >&2
+    return 1
   fi
   if [[ $read != \[* ]]; then
-    echo "waiting.json cannot be read, so what waits on Daniel is not known: $(jq -r 'strings // .' <<<"$read" 2>/dev/null || echo "$read")" >&2
+    echo "what waits on Daniel may have changed since the list was kept: $(jq -r . <<<"$read")" >&2
     return 1
   fi
-  # team-inbox writes waiting.json on every run, so one older than a file it reads may miss what
-  # that file added since. A file's time is only as fine as the kernel's clock tick, so a file of
-  # the same time as waiting.json is taken as read by it.
-  for source in ledger.jsonl tasks/current.md assistant/current.md; do
-    if [[ $TEAM_HOME/$source -nt $file ]]; then
-      echo "waiting.json is older than $source, so what waits on Daniel may have changed since it was written: team-inbox writes it afresh" >&2
-      return 1
-    fi
-  done
   THREAD_WAITING=$read
 }
 
@@ -94,7 +85,7 @@ thread_hold() {
       or any(.. | strings; test("(^|[^0-9])" + $id + "([^0-9]|$)"));
     [(.[] | select(.item and (.item | names)) | "item \(.item.n) of waiting.md waits on Daniel in it"),
       (.[] | select(.owed and (.owed | names)) | "a reply owed to Daniel in waiting.md is of it")]
-    | first // empty' <<<"$THREAD_WAITING" 2>/dev/null) || why="waiting.json's list cannot be read"
+    | first // empty' <<<"$THREAD_WAITING" 2>/dev/null) || why="the inbox's list cannot be read"
   if [[ -n $why ]]; then
     echo "$why"
     return 0

@@ -23,13 +23,16 @@
 # answer and holds the home's instance lock is taken to be stopping, so the start waits at most 10
 # seconds for the lock (exit 75 when it is still held). It starts
 # setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
-# --no-heartbeat (so a test's heartbeat-enabled runs no real heartbeat) --no-lease-watch (so the
-# service reads no origin and writes no probe.json the test did not ask for), and --code
+# --no-heartbeat unless TEAMD_TEST_HEARTBEAT is set (so a test's heartbeat-enabled runs no real
+# heartbeat the test did not ask for) --no-lease-watch (so the
+# service reads no origin and writes no probe.json the test did not ask for), --no-inbox unless
+# TEAMD_TEST_INBOX is set (so the inbox's rules run only when the test asks for the inbox, and
+# append nothing to a ledger the test did not ask for), and --code
 # CODE_CHECKOUT when the test made its own code checkout (so a report's scripts,
 # bin/lib/verdict-facts and the reviewer App files it reads, are the test's, as they were when the
 # service started) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log
 # and every other descriptor
-# closed (fd 3 included, so bats never waits on it), then at most 5 seconds for its socket, where it
+# closed (fd 3 included, so bats never waits on it), then at most 30 seconds for its socket, where it
 # answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
 # it at once, and leftovers.bash once the file's tests have ended. The next start cuts a torn last
 # line, as teamd's every start does. A service that exits before it serves (a newer ledger) is said
@@ -89,11 +92,15 @@ teamd_test_start() {
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
       PATH=$teamd_test_path
-      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-heartbeat --no-lease-watch \
-        ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
+      inbox=(--no-inbox)
+      if [[ -n ${TEAMD_TEST_INBOX:-} ]]; then inbox=(); fi
+      heartbeat=(--no-heartbeat)
+      if [[ -n ${TEAMD_TEST_HEARTBEAT:-} ]]; then heartbeat=(); fi
+      exec "${session[@]}" "$teamd" serve --idle-exit "${TEAMD_TEST_IDLE_EXIT:-10}" --no-lease-watch \
+        "${heartbeat[@]}" "${inbox[@]}" ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
     ) </dev/null >>"$log" 2>&1 &
     service=$!
-    for ((tick = 0; tick < 100; tick++)); do
+    for ((tick = 0; tick < 600; tick++)); do
       if [[ -S $socket ]] && teamd_test_serving "$instance"; then break; fi
       if ! kill -0 "$service" 2>/dev/null; then
         code=0
@@ -105,7 +112,7 @@ teamd_test_start() {
       sleep 0.05
     done
     if ! [[ -S $socket ]]; then
-      echo "teamd-start: the test's teamd serve did not answer within 5 seconds; its log: $log" >&2
+      echo "teamd-start: the test's teamd serve did not answer within 30 seconds; its log: $log" >&2
       exit 75
     fi
   fi

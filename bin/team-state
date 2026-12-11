@@ -81,7 +81,7 @@
 # bin/lib/team.sh); the text form says, after the checks wait, "in the merge queue since <since>,
 # team-merge is waiting", or ", no team-merge waits on it: run team-merge T<n>".
 # merge_authority is the words the PR may merge on, as merge_authority in bin/lib/ledger.jq
-# derives them for team-merge, team-sweep, team-next and team-inbox alike: null for a PR of no
+# derives them for team-merge, team-sweep, team-next and teamd's inbox alike: null for a PR of no
 # registered project, else {words, word}, words the per-head word and then the default word, each
 # {word: "head" or "default", applies, holds, reasons, facts}, and word the first that holds, or
 # null. It is read from the task's events, every task's merge-default-withdrawn and
@@ -115,7 +115,7 @@
 # interview is the task's interview under way (team-thread T<n> --interview), {since, thread}, the
 # ts and thread of its latest interview-conversation, while the task is not closed and no planner's done
 # and no plan-approved is logged after it (a topic's, team-topic's, whatever is logged until its
-# close), whatever the phase, else null (qc_interview in bin/lib/ledger.jq, the rule team-inbox
+# close), whatever the phase, else null (qc_interview in bin/lib/ledger.jq, the rule the inbox
 # lists an interview by); the text form says nothing of it.
 # rehome_failures are the worktrees team-resume could not re-home and nothing has made since: the
 # latest rehome-failed of each project and ticket, as {project, branch, machine, reason, since},
