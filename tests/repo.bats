@@ -440,9 +440,8 @@ unknown"
 # on a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment,
 # create, edit or review, a gh api call with --method or -X POST, PATCH or PUT, a gh api graphql
 # mutation, a review_app_api call of any method but GET and DELETE) and runs no outbound content
-# scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>, or alert_scan <kind> <its
-# name>), a line each with its first such line, but for the calls that carry no text: the merge
-# queue's enqueue in team-land and dequeue in lib/team.sh, whose mutations take ids alone. A post
+# scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>), a line each with its first
+# such line, but for the calls that carry no text: the merge queue's enqueue in team-land and dequeue in lib/team.sh, whose mutations take ids alone. A post
 # through team post or team conversation is teamd's, which scans it there: unscanned_posts <root>
 unscanned_posts() {
   local file name writes n line
@@ -454,7 +453,7 @@ unscanned_posts() {
     [[ $file == *.sh ]] || head -n 1 "$file" | grep -q '^#!.*bash' || continue
     writes=$(grep -nE "$re" "$file" | grep -vE '^[0-9]+:[[:space:]]*#') || continue
     name=${file##*/}
-    ! grep -qE "^[^#]*(\"\\\$TEAM_LIB/content-scan\" --what $name|alert_scan [A-Z][a-z]+ $name) " "$file" || continue
+    ! grep -qE "^[^#]*\"\\\$TEAM_LIB/content-scan\" --what $name " "$file" || continue
     case ${file#"$1"/} in
       bin/team-land | bin/lib/team.sh)
         while IFS=: read -r n line; do
@@ -477,15 +476,15 @@ unscanned_posts() {
   # Each posting script the test knows is found: with its scan line gone, each is named.
   local root=$BATS_TEST_TMPDIR/copy script
   mkdir -p "$root/bin/lib"
-  for script in team-review-comment team-review-check team-review-status team-inbox team-timers team-uptime; do
-    grep -vE '^[^#]*("\$TEAM_LIB/content-scan" --what|alert_scan [A-Z][a-z]+ team-)' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
+  for script in team-review-comment team-review-check team-review-status; do
+    grep -vE '^[^#]*"\$TEAM_LIB/content-scan" --what' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
   done
   # A queue mutation that takes text is named too.
   sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
-    "bin/lib/team.sh bin/team-inbox bin/team-land bin/team-review-check bin/team-review-comment bin/team-review-status bin/team-timers bin/team-uptime"
+    "bin/lib/team.sh bin/team-land bin/team-review-check bin/team-review-comment bin/team-review-status"
 }
 
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {
@@ -634,28 +633,29 @@ probe_denies() {
   done
 }
 
-# The kinds the contract marks inbox change what waits on Daniel or how it ranks: every script the
-# contract names as a writer of one brings waiting.md up to date (refresh_inbox) before it ends;
-# teamd, which is no script, stands for team-next, whose --report takes each of its reports on.
-@test "every writer of an inbox kind calls refresh_inbox" {
-  local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
+# The kinds the contract marks inbox change what waits on Daniel or how it ranks: teamd runs
+# bin/lib/inbox-rules again after an append of a kind its header names, so each is among them.
+@test "every inbox kind is a trigger of bin/lib/inbox-rules" {
+  local contract=$REPO_ROOT/bin/lib/ledger-contract.json kind missing=() triggers
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.inbox == true) | .key] | sort | join(" ")' "$contract")" \
     "answered asked blocked closed dequeued done interview-conversation merge-approved merge-default-restored merge-default-withdrawn merged plan-approval-withdrawn plan-approved pr queued resumed review ticket-done waiting walk"
-  for writer in $(jq -r '[.kinds[] | select(.inbox == true) | .writer] | flatten | unique | map(if . == "teamd" then "team-next" else . end) | .[]' "$contract"); do
-    grep -qE '^[[:space:]]*refresh_inbox$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
+  triggers=" $(sed -n '/^# Triggers:$/,/^#$/p' "$REPO_ROOT/bin/lib/inbox-rules" | sed -n 's/^#   //p' | tr '\n' ' ') "
+  for kind in $(jq -r '.kinds | to_entries[] | select(.value.inbox == true) | .key' "$contract"); do
+    [[ $triggers == *" $kind "* ]] || missing+=("$kind")
   done
   assert_equal "${missing[*]}" ""
   assert_equal "$(jq -r '[.kinds[] | select(has("inbox") and .inbox != true)] | length' "$contract")" 0
 }
 
-# The kinds the contract marks push, Daniel's word and outside facts, are on origin the moment
-# they are logged: every script the contract names as a writer of one calls ledger_push, on a
-# line of its own, which commits and pushes the ledger before it ends; teamd's, which it answers
-# with push, are pushed by bin/lib/ledger-push, which the team commands run after such an append.
+# The kinds the contract marks push, Daniel's word, outside facts and the inbox's posted numbers,
+# are on origin the moment they are logged: every script the contract names as a writer of one
+# calls ledger_push, on a line of its own, which commits and pushes the ledger before it ends;
+# teamd's, which it answers with push, are pushed by bin/lib/ledger-push, which the team commands
+# run after such an append.
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered architecture-schedule closed merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved ran retro-schedule"
+    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved ran retro-schedule"
   for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done
@@ -974,8 +974,8 @@ bin/team-x:2"
       'team-doctor' 'team-secrets check' 'team-bootstrap --stage machine'; do
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
-    # The log of the heartbeat's and the uptime rounds' withheld posts holds the texts the content
-    # scan refused, so it gets the same rules; bin/lib/alert-scan.sh writes it from bash.
+    # The log of the withheld posts of teamd's notices, the production checks' among them, holds the
+    # texts the content scan refused, so it gets the same rules.
     for rule in 'Read(~/.local/state/agent-team/withheld-alerts*)' 'Edit(~/.local/state/agent-team/withheld-alerts*)'; do
       jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
         { echo "$file does not deny $rule" >&2; return 1; }
@@ -1248,12 +1248,12 @@ bad.settings.json: Bash(a:*b:*)'
 @test "no worker role gains Discord: none runs its scripts or reads the bot's files, and only a planner's file leaves it the interview post and wait" {
   local bin=$REPO_ROOT/bin role settings command
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
-  role_matrix "git add crates/teamd/src/asks.rs bin/team tests/team-ask.bats" "grep -n die bin/team-inbox" \
+  role_matrix "git add crates/teamd/src/asks.rs bin/team tests/team-ask.bats" "grep -n die bin/team-digest" \
     "tests/vendor/bats-core/bin/bats tests/team-post.bats" "shellcheck bin/lib/ledger-push bin/team-thread" \
     "git commit -m 'feat(team-cli): team post --interview T7'" "$bin/team-thread --help" -- \
     "$bin/team ask T7 sign-in --file q.md" "team ask T7 sign-in --file q.md --from planner" \
     "$bin/team answer T7 sign-in 1564000000000000001" "~/agent-team/bin/team answer T7 sign-in 1" \
-    "$bin/team-inbox" "team-inbox" "$bin/team-thread T7 --interview" "team-thread T7 conventioner title" \
+    "$bin/team inbox --post" "team inbox" "$bin/team-thread T7 --interview" "team-thread T7 conventioner title" \
     "$bin/team post --coordinator --file q.md" "$bin/team post T7 --file q.md" \
     "cat ~/.claude/channels/discord/.env" "jq . $HOME/.claude/channels/discord/access.json" \
     "grep TOKEN ~/.claude/channels/discord/.env"
@@ -3101,7 +3101,7 @@ installs_comment_check() {
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
   [[ -n $block ]] || { echo "ci.yml has no rust job" >&2; return 1; }
   grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
-  grep -qx '    timeout-minutes: 20' <<<"$block"
+  grep -qx '    timeout-minutes: 40' <<<"$block"
   # The checkout has the whole history, for the base, and keeps no credential.
   grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
   grep -qxF '          fetch-depth: 0' <<<"$block"

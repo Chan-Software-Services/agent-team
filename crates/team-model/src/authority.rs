@@ -179,6 +179,16 @@ pub enum Verb {
     AnswerAsk,
     ReadWord,
     LogWord,
+    ListInbox,
+    AdoptInbox,
+    PostInbox,
+    OweAdd,
+    OweDone,
+    OweRenew,
+    NoticeJudge,
+    NoticeList,
+    UptimeStatus,
+    UptimeRun,
 }
 
 impl Verb {
@@ -205,6 +215,16 @@ impl Verb {
         Verb::AnswerAsk,
         Verb::ReadWord,
         Verb::LogWord,
+        Verb::ListInbox,
+        Verb::AdoptInbox,
+        Verb::PostInbox,
+        Verb::OweAdd,
+        Verb::OweDone,
+        Verb::OweRenew,
+        Verb::NoticeJudge,
+        Verb::NoticeList,
+        Verb::UptimeStatus,
+        Verb::UptimeRun,
     ];
 
     #[must_use]
@@ -232,6 +252,16 @@ impl Verb {
             Verb::AnswerAsk => "answer_ask",
             Verb::ReadWord => "read_word",
             Verb::LogWord => "log_word",
+            Verb::ListInbox => "list_inbox",
+            Verb::AdoptInbox => "adopt_inbox",
+            Verb::PostInbox => "post_inbox",
+            Verb::OweAdd => "owe_add",
+            Verb::OweDone => "owe_done",
+            Verb::OweRenew => "owe_renew",
+            Verb::NoticeJudge => "notice_judge",
+            Verb::NoticeList => "notice_list",
+            Verb::UptimeStatus => "uptime_status",
+            Verb::UptimeRun => "uptime_run",
         }
     }
 
@@ -249,6 +279,11 @@ impl Verb {
             Verb::AnswerAsk => Some("logs no answer of Daniel's"),
             Verb::ReadWord => Some("reads no word of Daniel's"),
             Verb::LogWord => Some("logs no word of Daniel's"),
+            Verb::AdoptInbox => Some("adopts no inbox"),
+            Verb::PostInbox => Some("edits nothing in Discord"),
+            Verb::OweAdd | Verb::OweDone | Verb::OweRenew => Some("keeps no owe"),
+            Verb::NoticeJudge => Some("judges no notice"),
+            Verb::UptimeRun => Some("checks no production"),
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -258,6 +293,9 @@ impl Verb {
             | Verb::Report
             | Verb::LeaseStatus
             | Verb::LeaseCheck
+            | Verb::ListInbox
+            | Verb::NoticeList
+            | Verb::UptimeStatus
             | Verb::Events
             | Verb::DoorResult => None,
         }
@@ -292,6 +330,16 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::AnswerAsk,
     Verb::ReadWord,
     Verb::LogWord,
+    Verb::ListInbox,
+    Verb::AdoptInbox,
+    Verb::PostInbox,
+    Verb::OweAdd,
+    Verb::OweDone,
+    Verb::OweRenew,
+    Verb::NoticeJudge,
+    Verb::NoticeList,
+    Verb::UptimeStatus,
+    Verb::UptimeRun,
 ];
 
 const READERS: &[Verb] = &[
@@ -299,7 +347,10 @@ const READERS: &[Verb] = &[
     Verb::Status,
     Verb::Sessions,
     Verb::ReportShow,
+    Verb::ListInbox,
+    Verb::NoticeList,
     Verb::Uptake,
+    Verb::UptimeStatus,
 ];
 
 const WORK: &[Verb] = &[Verb::Post];

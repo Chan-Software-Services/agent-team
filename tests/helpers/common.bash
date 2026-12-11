@@ -496,6 +496,32 @@ teamd_test_stop() {
   return 1
 }
 
+# One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
+# run over five minutes old starts team-timers run at once, as its child. Returns when that run has
+# ended; its lines are the last in heartbeat.log. The test has made heartbeat-enabled.
+teamd_heartbeat() {
+  local tick ended state=$HOME/.local/state/agent-team record
+  record=$state/health.json
+  teamd_test_stop
+  if [[ -e $record ]]; then
+    jq '.last_run.start = (now - 6 * 60 | floor | todate)' "$record" >"$record.new"
+    mv "$record.new" "$record"
+  fi
+  ended=$(heartbeats_ended)
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  for ((tick = 0; tick < 600; tick++)); do
+    (($(heartbeats_ended) == ended)) || return 0
+    pause 0.1
+  done
+  echo "teamd's heartbeat did not end in a minute" >&2
+  return 1
+}
+
+# How many heartbeats the test's teamds have logged the end of.
+heartbeats_ended() {
+  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
+}
+
 # as_launch <session> <command>...: runs <command> as a process of the launch of <session> (its 8
 # hex), under the shell that calls it, which the test's teamd serve lists for the while as that
 # launch's Claude process (tests/helpers/teamd-bin/claude), its session id
@@ -513,6 +539,24 @@ as_launch() {
   CLAUDE_CODE_SESSION_ID=$session-0000-4000-8000-000000000000 "${@:2}" || status=$?
   rm -f "$list"
   return "$status"
+}
+
+# refuses_workers <does> <command>...: runs <command> as a planner, a builder, a reviewer and an ops
+# worker of T7 (as_launch), and holds that it exits 1, says that such a session <does>, and adds
+# nothing to the ledger but the launches this logs on its first call in a test.
+refuses_workers() {
+  local ledger=$TEAM_HOME/ledger.jsonl role session before launches
+  launches='["planner", "a0000007"], ["builder", "c0000007"], ["reviewer", "d0000007"], ["ops", "e0000007"]'
+  grep -qs '"session":"a0000007"' "$ledger" || jq -cn "($launches) as [\$role, \$session]
+    | {ts: \"2026-10-01T10:00:06Z\", task: \"T7\", event: \"launch\", role: \$role, session: \$session, worktree: \"/w/7\", toolkits: []}" \
+    >>"$ledger"
+  before=$(cat "$ledger")
+  while read -r role session; do
+    AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run -1 --separate-stderr as_launch "$session" "${@:2}"
+    # shellcheck disable=SC2154 # stderr is bats' run's
+    assert_equal "$stderr" "$([[ $role == ops ]] && echo an || echo a) $role session $1: that is the coordinator's; send it your message"
+  done < <(jq -rn "($launches) | join(\" \")")
+  assert_equal "$(cat "$ledger")" "$before"
 }
 
 # mcp_report <task> <session> <name> <arguments JSON>: one report tool call as the launch of
@@ -563,16 +607,24 @@ teamd_test_instance() {
   printf '%s\n' "$HOME/.local/state/agent-team/teamd-${key:0:12}.lock"
 }
 
+# seeded_probe: the path of the lease watch's probe when tests/helpers/team-for-tests wrote it, which
+# it does afresh at each call of teamd's gate; nothing when there is none or the test wrote it.
+seeded_probe() {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  if [[ -e $probe && $(<"$probe") =~ '"seeded":'\ ?true ]]; then printf '%s\n' "$probe"; fi
+}
+
 # state_but_teamd: the names in ~/.local/state/agent-team, one a line, but those of the teamd
 # serve the test's appends start: TEAM_HOME's instance lock and the teamd directory of its logs,
-# and those of its door (discord_stub): doors/ of its token and door-discord/ of its logs; nothing when the directory is gone. For a test that a script keeps no state of its own there:
-# assert_equal "$(state_but_teamd)" "".
+# those of its door (discord_stub): doors/ of its token and door-discord/ of its logs, and the
+# seeded_probe; nothing when the directory is gone. For a test that a script keeps no state of its
+# own there: assert_equal "$(state_but_teamd)" "".
 state_but_teamd() {
   local state=$HOME/.local/state/agent-team instance
   [[ -d $state ]] || return 0
   instance=$(teamd_test_instance) || instance=''
   find "$state" -mindepth 1 -maxdepth 1 ! -path "$instance" ! -path "$state/teamd" ! -path "$state/doors" \
-    ! -path "$state/door-discord" -printf '%f\n' | sort
+    ! -path "$state/door-discord" ! -path "$(seeded_probe)" -printf '%f\n' | sort
 }
 
 # ci_wait_ends <outcome> <head> [<status>] [<text>] [<failures as JSON>]: run_bin runs from a code
@@ -1059,14 +1111,15 @@ EOF
 # daily logs under HOME and TEAM_HOME's instance lock (teamd_test_instance), since a test's service
 # logs and stops when it has been idle, however long the run takes, and the next one takes the lock
 # afresh; the test door's daily logs (tests/helpers/door-for-tests), which logs and exits when idle
-# too; and the log of a uname stub, which the library calls as it is sourced (bin/lib/platform.sh):
+# too; the seeded_probe; and the log of a uname stub, which the library calls as it is sourced
+# (bin/lib/platform.sh):
 # files_under <dir>...
 files_under() {
   local instance state=$HOME/.local/state/agent-team
   instance=$(teamd_test_instance) || instance=''
   find "$@" -type f ! -path "$state/teamd/teamd.log.*" \
     ! -path "$state/door-discord/door-discord.log.*" ! -path "$instance" \
-    ! -path "$STUB_CALLS/uname.log" -print0 | sort -z | xargs -0r sha256sum
+    ! -path "$STUB_CALLS/uname.log" ! -path "$(seeded_probe)" -print0 | sort -z | xargs -0r sha256sum
 }
 
 # files_under of the team home and HOME, for a run that may call stubs: home_files
@@ -1151,7 +1204,7 @@ fake_main_start() {
   local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
   [[ -n $3 ]] || return 0
   if [[ ${2%.service} == agent-team-teamd ]]; then
-    serving+=(--no-heartbeat --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
+    serving+=(--no-heartbeat --no-inbox --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
     home=${4:-$home} path=$TESTS_DIR/helpers/teamd-bin:$PATH
     if [[ -e $1/serves-after ]]; then
       late=(bash -c '"$1" "$2"; exec "${@:3}"' late "$PAUSE_SLEEP" "$(<"$1/serves-after")")
@@ -1667,6 +1720,29 @@ lease_json() {
   git -C "${origin:?}" show lease:lease.json
 }
 
+# date_ledger <minutes> [<filter>]: date every event of the ledger <minutes> ago, as if it had always
+# been so, with the jq <filter> applied to each, $at that time: the lease's anchor (on origin's lease
+# branch and in probe.json) moves to the rewritten ledger, so teamd still appends to it.
+date_ledger() {
+  local file=$TEAM_HOME/ledger.jsonl probe=$HOME/.local/state/agent-team/probe.json anchor origin blob tree commit
+  [[ -s $file ]] || return 0
+  jq -c --argjson m "$1" "(now - \$m * 60 | floor | todate) as \$at | .ts = \$at | ${2:-.}" "$file" >"$file.new"
+  mv "$file.new" "$file"
+  anchor=$(jq -cn --argjson lines "$(grep -c '' "$file")" --arg head "$(tail -n 1 "$file" | tr -d '\n' | sha256sum | cut -d ' ' -f 1)" \
+    '{lines: $lines, head: $head}')
+  origin=$BATS_TEST_TMPDIR/origin/agent-team.git
+  if lease_json | jq -e '.anchor | objects' >/dev/null; then
+    blob=$(lease_json | jq -c --argjson a "$anchor" '.anchor = $a' | git -C "${origin:?}" hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
+    commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: date the ledger")
+    git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+  fi
+  if jq -e '.lease.anchor | objects' "$probe" >/dev/null 2>&1; then
+    jq --argjson a "$anchor" '.lease.anchor = $a' "$probe" >"$probe.new"
+    mv "$probe.new" "$probe"
+  fi
+}
+
 # ledger_anchor <rev>: the anchor the lease takes from ledger.jsonl at <rev> on the team home's
 # origin (make_team_home), compact as lease.json holds it: {"lines":<its line count>,"head":<the
 # sha256 of its last line, without the newline>}.
@@ -1678,7 +1754,7 @@ ledger_anchor() {
 }
 
 # Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
-# commit on the branch.
+# commit on the branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
   local origin blob tree commit
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
@@ -1687,6 +1763,16 @@ age_lease() {
   tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
   git -C "${origin:?}" update-ref refs/heads/lease "$commit"
+}
+
+# Make this machine have seen the lease on the team home's origin unrenewed for <minutes>: it reads
+# the lease, then its probe counts those minutes, e.g. `on_machine laptop unrenewed 75`. The count
+# ends at the next commit of the lease, so call it after age_lease.
+unrenewed() {
+  local probe=$HOME/.local/state/agent-team/probe.json
+  "$REPO_ROOT/bin/team" lease status >/dev/null
+  jq -c --argjson m "$1" '.unchanged_seconds = $m * 60' "$probe" >"$probe.next"
+  mv "$probe.next" "$probe"
 }
 
 # Build a second machine named <name> (make_team_home first): its own HOME, with this HOME's git

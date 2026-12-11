@@ -155,6 +155,18 @@ laptop_state() {
     -name sessions.json -prune -o -print 2>/dev/null | sort
 }
 
+# A cargo whose build leaves the three binaries, each a program that does nothing.
+cargo_builds() {
+  stub_command cargo
+  stub_script cargo <<'SH'
+mkdir -p target/release
+for binary in teamd team door-discord; do
+  printf '#!/bin/sh\n' >"target/release/$binary"
+  chmod +x "target/release/$binary"
+done
+SH
+}
+
 @test "after a handoff, laptop resumes: teamd, doctor, pull, code, config, lease, heartbeat, worktree, report and coordinator" {
   hand_off
 
@@ -331,10 +343,20 @@ assistant: started, with its stow note and its digest"
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 4 min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 4 min ago, seen unchanged here for 0 min): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
   assert_equal "$(laptop_state)" "$before"
   [[ ! -e $laptop/home/.claude/CLAUDE.md ]]
   assert_equal "$(coordinator_launches)" ""
+}
+
+@test "a lease last renewed 5 hours ago, which this machine has just begun to watch, is refused with both times and no --steal" {
+  age_lease 300
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 300 min ago, seen unchanged here for 0 min): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+
+  on_machine laptop unrenewed 20
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$stderr" "(renewed 300 min ago, seen unchanged here for 20 min)"
 }
 
 @test "a holder whose clock is 8 minutes ahead is refused as a clock to check, never as one to take over" {
@@ -343,7 +365,7 @@ assistant: started, with its stow note and its digest"
   before=$(laptop_state)
 
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease, and its clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks, then run \`team-resume --wait\` here and say 'hand off' to the coordinator there once it says this machine is ready"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (seen unchanged here for 0 min), and its clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks, then run \`team-resume --wait\` here and say 'hand off' to the coordinator there once it says this machine is ready"
   assert_equal "$(laptop_state)" "$before"
   assert_equal "$(coordinator_launches)" ""
 }
@@ -361,7 +383,7 @@ assistant: started, with its stow note and its digest"
   sleep 2
   kill -0 "$pid"
   assert_equal "$(grep '^lease: ' "$out")" "lease: home-pc's clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks
-lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
+lease: home-pc holds the lease (seen unchanged here for 0 min); this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
 
   hand_off
   wait "$pid"
@@ -369,10 +391,29 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   [[ $(cat "$out") != *--steal* ]]
 }
 
+@test "--wait on a dead holder whose clock was 8 minutes ahead ends naming --steal, once the lease has gone unrenewed here past its TTL" {
+  local out=$BATS_TEST_TMPDIR/wait.out pid i rc=0
+  age_lease -8
+  TEAM_RESUME_POLL_SECONDS=1 on_machine laptop "$CODE_CHECKOUT/bin/team-resume" --wait >"$out" 2>&1 3>&- &
+  pid=$!
+  for ((i = 0; i < 60; i++)); do
+    grep -q 'waiting for its release' "$out" && break
+    sleep 0.5
+  done
+  assert_contains "$(cat "$out")" "lease: home-pc's clock is ahead of this machine's (its last renewal is stamped 8 min ahead): check both clocks"
+  [[ $(cat "$out") != *--steal* ]]
+
+  on_machine laptop unrenewed 75
+  wait "$pid" || rc=$?
+  assert_equal "$rc" 1
+  assert_contains "$(tail -n 1 "$out")" "team-resume: home-pc holds the lease, but this machine has seen no renewal of it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
+  assert_equal "$(lease_json | jq -r .holder)" home-pc
+}
+
 @test "a renewal stamped under a minute ahead is a fresh one, renewed 0 minutes ago" {
   age_lease -0.5
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 0 min ago): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease (renewed 0 min ago, seen unchanged here for 0 min): run \`team-resume --wait\` here first, then say 'hand off' to the coordinator there once it says this machine is ready"
 }
 
 @test "--wait, started before the handoff, says once the doctor passed that this machine is ready, then resumes on the release" {
@@ -380,6 +421,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   # origin's code is ahead: the check before the wait says so, and moves nothing.
   code_head=$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)
   moved=$(push_to_dev "$CODE_ORIGIN" bin/team-new)
+  age_lease 300
   TEAM_RESUME_POLL_SECONDS=1 on_machine laptop "$CODE_CHECKOUT/bin/team-resume" --wait >"$out" 2>&1 3>&- &
   pid=$!
   for ((i = 0; i < 60; i++)); do
@@ -391,7 +433,7 @@ lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coo
   assert_equal "$(grep -A3 '^doctor: [0-9]' "$out")" "doctor: 1 passed, 1 warned
 team home: before the wait: dev is up to date at $(git -C "${laptop:?}/team" rev-parse --short=7 HEAD)
 code: before the wait: dev can fast-forward to ${moved:0:7}
-lease: home-pc holds the lease; this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
+lease: home-pc holds the lease (renewed 300 min ago, seen unchanged here for 0 min); this machine is ready: say 'hand off' to the coordinator there now (waiting for its release, reading it every 1s; Ctrl+C stops, changing nothing)"
   # Still waiting a few reads later: nothing taken, nothing pulled.
   sleep 2
   assert_equal "$(lease_json | jq -r .holder)" home-pc
@@ -542,14 +584,7 @@ team-doctor-trust-home"
 @test "a code checkout moved to a commit that changes a build source has its binaries built and teamd ensured" {
   hand_off
   moved=$(push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs)
-  stub_command cargo
-  stub_script cargo <<'SH'
-mkdir -p target/release
-for binary in teamd team door-discord; do
-  printf '#!/bin/sh\n' >"target/release/$binary"
-  chmod +x "target/release/$binary"
-done
-SH
+  cargo_builds
 
   on_machine laptop run_bin -0 --separate-stderr team-resume
   assert_contains "$output" "code: dev fast-forwarded to ${moved:0:7}"
@@ -557,6 +592,48 @@ SH
 team-resume: teamd is running and current
 "
   assert_equal "$(stub_calls cargo | wc -l)" 1
+}
+
+@test "a follow before the lease is taken moves no ask and adopts no waiting.json, says what to run, and the resume goes on" {
+  mkdir -p "$TEAM_HOME/tasks"
+  local ask="- ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z"
+  printf '%s\n' "# Current items" "$ask" >"$TEAM_HOME/tasks/current.md"
+  hand_off
+  push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs >/dev/null
+  cargo_builds
+  echo '{"schema": "team-waiting/1", "items": [], "withdrawn": [], "owed": [], "posted": null}' >"$laptop/team/waiting.json"
+
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: the current lists' asks and owes did not all move into requests: "
+  assert_contains "$stderr" "laptop no longer holds the lease: "
+  assert_contains "$stderr" "on the holder keep them; run team-current reconcile --migrate-requests, then team inbox --adopt"
+  assert_equal "$(<"$laptop/team/tasks/current.md")" "# Current items
+$ask"
+  [[ -e $laptop/team/waiting.json ]]
+  assert_contains "$output" "lease: laptop holds the lease, epoch 2"
+}
+
+@test "a follow on the machine that released the lease itself moves no ask and adopts no waiting.json either" {
+  mkdir -p "$TEAM_HOME/tasks"
+  local ask="- ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z"
+  printf '%s\n' "# Current items" "$ask" >"$TEAM_HOME/tasks/current.md"
+  hand_off
+  assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","released"]'
+  push_to_dev "$CODE_ORIGIN" crates/teamd/src/main.rs >/dev/null
+  cargo_builds
+  echo '{"schema": "team-waiting/1", "items": [], "withdrawn": [], "owed": [], "posted": null}' >"$TEAM_HOME/waiting.json"
+  # The sessions that handed off have ended.
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: the current lists' asks and owes did not all move into requests: "
+  assert_contains "$stderr" "this machine does not hold the lease"
+  assert_contains "$stderr" "run team-current reconcile --migrate-requests, then team inbox --adopt"
+  assert_equal "$(<"$TEAM_HOME/tasks/current.md")" "# Current items
+$ask"
+  [[ -e $TEAM_HOME/waiting.json ]]
+  assert_equal "$(jq -c 'select(.event == "item-opened")' "$TEAM_HOME/ledger.jsonl")" ""
+  assert_contains "$output" "lease: home-pc holds the lease, epoch 1"
 }
 
 @test "the code checkout's lock held past the wait refuses the resume at the code step, moving nothing" {
@@ -875,9 +952,9 @@ TOML
   git -C "${TEAM_HOME:?}" add machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: capture the config"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
   on_machine laptop run_bin -1 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: home-pc holds the lease, but has not renewed it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
+  assert_equal "$stderr" "team-resume: home-pc holds the lease, but this machine has seen no renewal of it for 75 min: if home-pc is gone for good, run \`team-resume --steal\` here, typing its name when asked"
   assert_equal "$(lease_json | jq -r .holder)" home-pc
 
   resume_by_stealing
@@ -909,7 +986,7 @@ TOML
   echo "c" >"$wt/c.txt"
   git -C "${wt:?}" add c.txt
   git -C "${wt:?}" commit -q -m "feat: c"
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   local lt=$laptop/home/slots/home/1
   resume_by_stealing
@@ -955,7 +1032,7 @@ TOML
   echo "edited" >"$wt/a.txt"
   run_bin -0 team-checkpoint --force
   run -1 git -C "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse -q --verify refs/heads/feat/T1-work
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   local lt=$laptop/home/slots/home/1
   resume_by_stealing
@@ -992,7 +1069,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" add ledger.jsonl machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   report=$(reported)
@@ -1032,7 +1109,7 @@ as_topic() {
   git -C "${TEAM_HOME:?}" add ledger.jsonl machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   report=$(reported)
@@ -1057,7 +1134,7 @@ EVENTS
   git -C "${TEAM_HOME:?}" add ledger.jsonl machine
   git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
   git -C "${TEAM_HOME:?}" push -q origin dev
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   report=$(reported)

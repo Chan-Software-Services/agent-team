@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
-# team-timers' quota step: on the holder after the uptime step, team-quota status --json, each
-# window past a threshold a notice of the quota source (bin/lib/notice.jq), kept in the notice
-# record for the posted digest, never posted, and closed once its window resets. The heartbeat suite's setup:
+# team-timers' quota step: on the holder after the alert step, team-quota status --json, each
+# window past a threshold a notice of the quota source, judged by the test's teamd (team notice
+# judge) and kept for the posted digest, never posted, and closed once its window resets. The heartbeat suite's setup:
 # home-pc holds the lease on a bare origin, the stub claude lists the coordinator and the assistant,
-# the service managers are fakes, and Discord is the inbox helper's fake, which keeps each alert's body. A
+# the service managers are fakes, and the alerts teamd posts go through the test's door to the stub
+# Discord. A
 # reading is this machine's quota state file, as team-quota line writes it; its resets are in 2036,
 # so it never rots, and a reset window is one whose resets_at has passed. Before the status, the step
 # runs team-quota usage --if-due, which every test but those of a fake team-quota finds not due:
@@ -27,8 +28,9 @@ setup() {
   stub_reply uname Linux
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
-  inbox_discord alerts
-  inbox_guild_kept
+  inbox_discord
+  # The alerts teamd posts go through the test's door to the stub Discord.
+  discord_stub
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.
   github_heartbeat_stub
   # The posts' times are this machine's local time: a zone off UTC by a half hour shows it.
@@ -52,11 +54,9 @@ reading() {
     >"$state/quota.json"
 }
 
-# The texts of the alerts the fake Discord was sent, one per line, in order.
+# The texts of the alerts teamd posted to the stub Discord, one per line, in order.
 alerts_posted() {
-  local id
-  [[ -f $STUB_FIXTURES/inbox/alerts ]] || return 0
-  while read -r id; do jq -r .content "$STUB_FIXTURES/inbox/$id.json"; done <"$STUB_FIXTURES/inbox/alerts"
+  door_alerts
 }
 
 # A reset time as the posts show it: this machine's local day and time.
@@ -64,14 +64,25 @@ local_clock() {
   LC_ALL=C date -d "$1" '+%a %H:%M'
 }
 
-# The quota notices the record holds, their keys sorted.
-quota_keys() {
-  jq -c '[.notices[] | select(.source == "quota") | .key] | sort' "$state/notices.json"
+# The quota notices teamd keeps, as team notice list --json shows them.
+quota_notices() {
+  "$REPO_ROOT/bin/team" notice list --json | jq -c '[.notices[] | select(.source == "quota")] | sort_by(.key)'
 }
 
-# The texts of the quota notices the record holds, one per line, by key.
+# The quota notices' keys, sorted.
+quota_keys() {
+  quota_notices | jq -c 'map(.key)'
+}
+
+# The texts of the quota notices, one per line, by key.
 quota_texts() {
-  jq -r '[.notices[] | select(.source == "quota")] | sort_by(.key) | .[].text' "$state/notices.json"
+  quota_notices | jq -r '.[].text'
+}
+
+# Keep a quota notice of <key> with <text>, as a run long past would have: keep_quota <key> <text>
+keep_quota() {
+  jq -cn --arg key "$1" --arg text "$2" '[{key: $key, text: $text}]' >"$BATS_TEST_TMPDIR/quota-problems.json"
+  "$REPO_ROOT/bin/team" notice judge --source quota --problems "$BATS_TEST_TMPDIR/quota-problems.json" >/dev/null
 }
 
 # Replace team-quota with the bash read from stdin, in a code checkout of the test's own, the real
@@ -127,31 +138,12 @@ quota_log() {
   grep ' quota: ' "$log" | sed -E 's/^[0-9T:-]+Z //' || true
 }
 
-@test "notice.jq's table has the quota source for the digest, no end action, and its judging takes no action" {
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice"; notice_sources.quota'
-  assert_equal "$output" '{"post":"digest","retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
-  # A new notice and one posted before the move, reminded or not, give no action.
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice";
-    notice_empty | .notices["quota/a"] = {source: "quota", key: "a", state: "posted", posted: "2026-01-01T00:00:00Z"}
-    | notice_plan("quota"; [{key: "a"}, {key: "b", text: "B"}]; null; "2026-02-01T00:00:00Z"; 60)
-    | {actions, opened, b: .record.notices["quota/b"] | {state, text}}'
-  assert_equal "$output" '{"actions":[],"opened":["quota/b"],"b":{"state":"open","text":"B"}}'
-}
-
-@test "notice.jq's coordinator sources keep posting, and every source names where it goes" {
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice"; notice_sources | map_values(.post)'
-  assert_equal "$output" '{"health":"coordinator","offline":"coordinator","login-refused":"coordinator","uptime":"coordinator","quota":"digest","github":"digest","tmp":"digest"}'
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice";
-    notice_plan("health"; [{key: "k", text: "T"}]; null; "2026-02-01T00:00:00Z"; null) | [.actions[].do, .opened[]]'
-  assert_equal "$output" '["post","health/k"]'
-}
-
 @test "with no reading the step keeps no notice, posts nothing, logs nothing and passes" {
   run_bin -0 team-timers run
   assert_equal "$(alerts_posted)" ""
   run grep ' quota: ' "$log"
   assert_equal "$status" 1
-  assert_equal "$(jq -c '[.notices[] | select(.source == "quota")]' "$state/notices.json" 2>/dev/null || echo '[]')" '[]'
+  assert_equal "$(quota_notices)" '[]'
 }
 
 @test "the week past 70% is kept for the digest with its local reset time, never posted; the same or a higher reading below 90% keeps it as it is" {
@@ -162,7 +154,7 @@ quota_log() {
   assert_equal "$(alerts_posted)" ""
   assert_equal "$(quota_keys)" "[\"seven_day/70/$WEEK_RESETS\"]"
   assert_equal "$(quota_texts)" "$text"
-  assert_equal "$(jq -r '.notices[] | select(.source == "quota") | "\(.state) \(.posted)"' "$state/notices.json")" "open null"
+  assert_equal "$(quota_notices | jq -r '.[] | "\(.state) \(.posted)"')" "open null"
   assert_equal "$(quota_log)" "quota: seven_day/70/$WEEK_RESETS: kept for the digest"
 
   run_bin -0 team-timers run
@@ -221,10 +213,8 @@ Claude usage: the week is at 91%, past 90%; it resets $week."
 }
 
 @test "a kept crossing whose window reset with no higher one is closed as reset, not as passed by a higher one" {
-  reading 72
-  run_bin -0 team-timers run
-  # Its reset comes, and the next week's reading is below 70%.
-  sed -i "s/$WEEK_RESETS/2026-01-05T09:00:00Z/g" "$state/notices.json"
+  # A crossing kept a week ago, whose reset has come, and the next week's reading is below 70%.
+  keep_quota seven_day/70/2026-01-05T09:00:00Z "Claude usage: the week is at 72%, past 70%; it resets Mon 14:30."
   week_resets=2036-11-24T09:00:00Z reading 60
   run_bin -0 team-timers run
   assert_equal "$(alerts_posted)" ""
@@ -233,15 +223,13 @@ Claude usage: the week is at 91%, past 90%; it resets $week."
 }
 
 @test "a reading whose window has reset closes the old notice, and the new week is kept afresh" {
-  reading 75
-  run_bin -0 team-timers run
-  # Its reset comes: the record's notice now names a time that has passed, as the reading does.
-  sed -i "s/$WEEK_RESETS/2026-01-05T09:00:00Z/g" "$state/notices.json"
+  # A crossing kept a week ago, whose reset has come, as the reading's has.
+  keep_quota seven_day/70/2026-01-05T09:00:00Z "Claude usage: the week is at 75%, past 70%; it resets Mon 14:30."
   week_resets=2026-01-05T09:00:00Z reading 75
   run_bin -0 team-timers run
   assert_equal "$(quota_keys)" "[]"
   grep -E "quota: seven_day/70/2026-01-05T09:00:00Z: closed \(its window reset\)$" "$log"
-  assert_equal "$(cat "$STUB_FIXTURES/inbox/calls" 2>/dev/null | grep -c '^PATCH ' || true)" 0
+  assert_equal "$(door_calls | grep -c '^PATCH ' || true)" 0
 
   # The next week's crossing is a new key, so it is kept again.
   week_resets=2036-11-24T09:00:00Z reading 71
@@ -250,17 +238,22 @@ Claude usage: the week is at 91%, past 90%; it resets $week."
   assert_equal "$(alerts_posted)" ""
 }
 
-@test "a notice posted before the move to the digest is kept as it is, never reminded or posted again" {
+@test "a notice posted before the move to the digest, left in notices.json, is moved once and kept as it is, never reminded or posted again" {
   reading 72
   mkdir -p "$state"
   jq -n --arg key "seven_day/70/$WEEK_RESETS" '{schema: "team-notices/1", written: null, upgraded: ["health", "offline", "login-refused", "uptime"],
     notices: {("quota/" + $key): {source: "quota", key: $key, state: "posted", since: null, text: "old text", holding: null,
       opened: "2026-01-01T00:00:00Z", tried: null, posted: "2026-01-01T00:00:00Z", message: "1", reminded: null, ended: null, detail: null}}}' \
     >"$state/notices.json"
+  # teamd moves a left notices.json at its start, so the test's, started by setup's lease take,
+  # starts again.
+  teamd_test_stop
   run_bin -0 team-timers run
   assert_equal "$(quota_texts)" "old text"
+  assert_equal "$(quota_notices | jq -r '.[] | "\(.state) \(.message)"')" "posted 1"
   assert_equal "$(alerts_posted)" ""
   assert_equal "$(quota_log)" ""
+  [[ -e $state/notices.json.moved ]]
 }
 
 @test "a failing team-quota is the step failing, and 12 runs in a row raise step-quota in the health view" {

@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use std::fs;
 use std::path::Path;
 
@@ -7,21 +5,25 @@ use team_guard::World;
 use team_model::error::{Error, Reason};
 use team_model::lease::{Reading, Role};
 use team_platform::Environment;
-use team_platform_linux::LinuxPlatform;
+use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
 use super::{Host, Settings, fence, held, named, refuse_arguments};
 
 const GH: &str = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr list"}}"#;
 
-fn platform(home: &Path) -> LinuxPlatform {
-    LinuxPlatform::new(Environment {
-        home: home.to_path_buf(),
-        team_home: Some(home.join("records").into_os_string()),
-        runtime: None,
-        temp: Some(home.join("tmp")),
-        search_path: None,
-    })
+fn platform(home: &Path) -> FakePlatform {
+    FakePlatform::with_environment(
+        home,
+        Environment {
+            home: home.to_path_buf(),
+            team_home: Some(home.join("records").into_os_string()),
+            runtime: None,
+            temp: Some(home.join("tmp")),
+            search_path: None,
+        },
+    )
+    .expect("a fake platform inside the home")
 }
 
 fn home() -> TempDir {

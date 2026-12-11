@@ -241,8 +241,8 @@ Live team sessions (1):
 Stray sessions: none
 Open PRs:
   drill (example/drill): none
-Pending asks (1):
-  T91 q1: Which licence should the drill project ship under, MIT or Apache 2.0?
+Waiting on Daniel (1), ranked by what each answer unblocks:
+  - **1** T91 q1: Which licence should the drill project ship under, MIT or Apache 2.0? - unblocks 1 (1 task)
 Current items (2):
   - owe - the weekly status report Daniel asked for, mine to send | https://discord.com/channels/1100000000000000000/1200000000000000000/1300000000000000001
   - next T91 open the licence file task once Daniel answers q1, mine | ledger T91 asked q1
@@ -398,6 +398,8 @@ API Error: the stub's turn 2 failed"
 
 @test "a refused record says why on stderr and leaves the drill's exit status: a machine with no team name" {
   full_answer
+  # The test's team writes a name back for a machine with none, unless told not to.
+  export TEAMD_TEST_PROBE=none
   rm "$HOME/.config/agent-team/machine"
   run -0 --separate-stderr "$REPO_ROOT/tests/compaction-drill"
   assert_equal "${lines[-1]}" "== 10 of 10 checks passed"

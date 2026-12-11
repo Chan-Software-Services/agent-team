@@ -109,10 +109,11 @@ pub fn ask(platform: &dyn Platform, asked: Asked, stderr: &mut dyn Write) -> Res
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.ask(&request)?;
     after("team ask", answer.push.as_ref(), stderr);
-    Ok(format!(
-        "{}\n",
-        json!({"task": answer.task, "id": answer.id, "question": answer.question, "ping": answer.ping})
-    ))
+    let mut printed = json!({"task": answer.task, "id": answer.id, "question": answer.question, "ping": answer.ping});
+    if let Some(item) = answer.item {
+        printed["item"] = json!(item);
+    }
+    Ok(format!("{printed}\n"))
 }
 
 pub struct Answered {
@@ -173,22 +174,6 @@ pub(crate) fn after(command: &str, push: Option<&PushDue>, stderr: &mut dyn Writ
             }
         }
     }
-    let said = Command::new(lib.join("../team-inbox"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .output();
-    let why = match said {
-        Ok(output) if output.status.success() => return,
-        Ok(output) => String::from_utf8_lossy(&output.stderr)
-            .lines()
-            .find(|line| !line.trim().is_empty())
-            .map_or_else(
-                || "team-inbox failed".to_owned(),
-                |line| line.strip_prefix("team-inbox: ").unwrap_or(line).to_owned(),
-            ),
-        Err(error) => format!("team-inbox could not run: {error}"),
-    };
-    let _ignored = writeln!(stderr, "{command}: waiting.md is not updated: {why}");
 }
 
 pub(crate) fn lib() -> PathBuf {
@@ -197,7 +182,7 @@ pub(crate) fn lib() -> PathBuf {
         .map_or_else(|| code_dir().join("bin/lib"), PathBuf::from)
 }
 
-fn absolute(path: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn absolute(path: &Path) -> Result<PathBuf, Error> {
     std::path::absolute(path).map_err(|error| {
         Error::unavailable(Reason::PathUnavailable {
             action: FileAction::Read,

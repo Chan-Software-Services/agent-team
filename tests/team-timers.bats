@@ -8,7 +8,6 @@
 load helpers/common
 load helpers/docker
 load helpers/inbox
-load helpers/uptime
 load helpers/github-api
 
 # The live session list with only the coordinator and the assistant in it, which the coordinator
@@ -33,8 +32,7 @@ setup() {
   units=$HOME/.config/systemd/user agents=$HOME/Library/LaunchAgents
   log=$HOME/.local/state/agent-team/heartbeat.log
   failures=$HOME/.local/state/agent-team/heartbeat-failures.log
-  notices=$HOME/.local/state/agent-team/notices.json
-  inbox_discord alerts
+  inbox_discord
   inbox_guild_kept
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.
   github_heartbeat_stub
@@ -427,8 +425,11 @@ SH
   local uid hung=$BATS_TEST_TMPDIR/hung
   uid=$(id -u)
   old_heartbeat_job
+  # Only the run's own session list hangs: teamd's, read when the alerts are judged after the
+  # time limit, answers.
   stub_script claude <<SH
 [[ \$1 == agents ]] || exit 0
+[[ -s '$hung' ]] && { echo '[]'; exit 0; }
 rm -f '$agents/agent-team.heartbeat.plist'
 trap '' TERM
 echo "\$\$" >>'$hung'
@@ -451,9 +452,11 @@ SH
   run_bin -0 team-timers enable
   old_heartbeat_job
   # A session list deaf to SIGTERM that marks it in $hung.term, its sleep deaf to it too: the time
-  # limit's stop TERMs both, then kills both KILL_SECONDS later.
+  # limit's stop TERMs both, then kills both KILL_SECONDS later. Only that first one hangs: teamd's,
+  # read when the alerts are judged after the time limit, answers.
   stub_script claude <<SH
 [[ \$1 == agents ]] || exit 0
+[[ -s '$hung' ]] && { echo '[]'; exit 0; }
 trap "echo TERM >>'$hung.term'" TERM
 echo "\$\$" >>'$hung'
 (trap '' TERM; command -p sleep 30) &
@@ -764,12 +767,9 @@ EOF
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
   [[ $(tail -n 2 <<<"$output") =~ ^[0-9T:Z-]+" checkpoint: team home: committed "[0-9a-f]+" chore: checkpoint and pushed dev"$'\n'[0-9T:Z-]+" checkpoint: lease: the lease is already anchored at line 0"$ ]]
-  # It takes the waiting list the first run's inbox step wrote, a record too.
-  assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "memory/home/MEMORY.md
-waiting.json
-waiting.md"
+  assert_equal "$(git -C "${origin:?}" diff-tree -r --no-commit-id --name-only dev)" "memory/home/MEMORY.md"
   assert_equal "$(tail -n 1 "$log")" "$(tail -n 1 <<<"$output")"
-  # The waiting list, which did not change, is not committed again.
+  # The memory note, which did not change, is not committed again.
   echo "steps" >"$TEAM_HOME/manual-steps.md"
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -0 team-timers run
@@ -849,8 +849,7 @@ provider = "git"
 slots = ["slots/home/1"]
 TOML
   scan_values_empty
-  # The task's thread opens through the door on the stub Discord; team-inbox's calls go to the fake
-  # Discord.
+  # The task's thread opens through the door on the stub Discord.
   discord_stub 1563000000000000001
   stub_script curl <<'SH'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
@@ -996,10 +995,12 @@ SH
 
 @test "a run still going at its time limit is stopped with everything it started, logged, exits 1, and the next run takes the lock" {
   # A session list that never answers and is deaf to SIGTERM, under a step's own timeout, whose
-  # process group the run's own signal does not reach.
+  # process group the run's own signal does not reach. Only that first one hangs: teamd's, read
+  # when the alerts are judged after the time limit, answers.
   local hung=$BATS_TEST_TMPDIR/hung
   stub_script claude <<SH
 [[ \$1 == agents ]] || exit 0
+[[ -s '$hung' ]] && { echo '[]'; exit 0; }
 trap '' TERM
 echo "\$\$" >>'$hung'
 command -p sleep 30
@@ -1066,69 +1067,11 @@ SH
   assert_equal "$(leftover_timers)" ""
 }
 
-@test "the inbox step writes waiting.md once a run on the holder, logging only the old message's retire, a numbering afresh or a failure, which never fails the run" {
+@test "a run on the holder runs no inbox step and writes no waiting.json, teamd keeping the inbox" {
   run_bin -0 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint"
   assert_equal "$(inbox_calls)" ""
-  assert_equal "$(waiting_items_shown)" "Nothing waits on you."
-
-  # The old Waiting on you message is retired once, and that is logged.
-  inbox_kept
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  [[ $(grep ' inbox: ' <<<"$output") =~ ^[0-9T:Z-]+" inbox: retired https://discord.com/channels/$INBOX_GUILD/1562486564871995482/1569000000000000000"$ ]]
-  assert_equal "$(inbox_calls)" "PATCH channels/1562486564871995482/messages/1569000000000000000"
-  : >"$STUB_FIXTURES/inbox/calls"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-  assert_equal "$(inbox_calls)" ""
-
-  # A waiting.json it cannot read is numbered afresh, which the next run would not show, so it is
-  # logged.
-  echo '{"schema": "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  [[ $(grep ' inbox: ' <<<"$output") =~ ^[0-9T:Z-]+" inbox: numbers the list afresh, since waiting.json cannot be read: its schema is not team-waiting/1"$ ]]
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-
-  waiting_unwritable
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  [[ $(grep ' inbox: ' <<<"$output") =~ ^[0-9T:Z-]+" inbox: failed: cannot write $TEAM_HOME/waiting.md: it is a directory"$ ]]
-
-  # A run that numbers afresh and then fails names the failure's own cause, and logs the
-  # numbering too, since waiting.json was written before waiting.md failed.
-  echo '{"schema": "team-waiting/0"}' >"$TEAM_HOME/waiting.json"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint inbox"
-  assert_equal "$(grep ' inbox: ' <<<"$output" | sed -E 's/^[0-9T:Z-]+ //')" "inbox: numbers the list afresh, since waiting.json cannot be read: its schema is not team-waiting/1
-inbox: failed: cannot write $TEAM_HOME/waiting.md: it is a directory"
-}
-
-@test "the inbox step never runs off the lease, offline or on a fenced machine, and runs after the back step" {
-  inbox_kept
-  make_machine laptop
-  on_machine laptop run_bin -0 team-timers run
-  assert_equal "$(inbox_calls)" ""
-
-  stub_sleep </dev/null
-  discord_answers
-  cut_origin
-  run_bin -75 team-timers run
-  run_bin -75 team-timers run
-  assert_equal "$(inbox_calls)" ""
-  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "back checkpoint inbox"
-  assert_equal "$(inbox_calls)" "PATCH channels/1562486564871995482/messages/1569000000000000000"
-
-  steal_lease laptop home-pc
-  run_bin -0 team-timers run
-  assert_contains "$output" "fenced home-pc"
-  run_bin -0 team-timers run
-  assert_contains "$output" "home-pc is fenced since "
-  assert_equal "$(inbox_calls | wc -l)" 1
+  [[ ! -e $TEAM_HOME/waiting.json ]]
 }
 
 # Append T<n>'s thread and opened, of project agent-team, to <team home>'s ledger (default
@@ -1153,6 +1096,21 @@ opened_item() {
   [[ ${3:-} != --merged ]] ||
     jq -cn --arg task "$2" '{ts: "2026-01-01T00:00:00Z", task: $task, event: "merged", url: "https://github.com/owner/proj/pull/1", phases_left: []}' \
       >>"$home/ledger.jsonl"
+}
+
+# The next heartbeat round, five minutes after the last: teamd's last read of the session list,
+# kept 10 s (team_core::sessions::POLL_EVERY), is stale by then, so the round's first team notice
+# judge reads the list afresh. The test's runs come seconds apart, so the next team call starts a
+# fresh teamd in its stead.
+next_round() {
+  teamd_test_stop
+}
+
+# laptop's team home drops what the test wrote in it and pulls, as a machine about to steal must:
+# the outage's notice lines moved home-pc's ledger, and the lease's anchor with it.
+laptop_pulls() {
+  git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" reset -q --hard
+  git -C "${BATS_TEST_TMPDIR:?}/machines/laptop/team" pull -q
 }
 
 # The queue step's lines of a run's output, without their times.
@@ -1214,6 +1172,7 @@ wrote tasks/queued/index.md: 0 files"
   assert_equal "$(steps "$output")" "back checkpoint queue"
   [[ ! -e $TEAM_HOME/tasks/queued/node-pin.md ]]
 
+  laptop_pulls
   steal_lease laptop home-pc
   opened_item fenced.md T6 --merged
   run_bin -0 team-timers run
@@ -1288,8 +1247,15 @@ SH
   chmod +x "$CODE_CHECKOUT/bin/team-digest" "$CODE_CHECKOUT/bin/team-thread"
 }
 
+# How many messages the stub Discord holds in #assistant.
+assistant_messages() {
+  find "$DISCORD_STUB_DIR" -name 'message-1570965039278596199-*.json' | wc -l
+}
+
 @test "on the holder the digest step runs team-digest run after the threads step, posting the due digest in #assistant, each line logged" {
-  # The real team-digest: a check-in at 12:00 UTC, the sandbox's now.
+  # The real team-digest: a check-in at 12:00 UTC, the sandbox's now, posted by team inbox through
+  # the test's door to the stub Discord.
+  discord_stub 1569000000000000001
   mkdir -p "$TEAM_HOME/assistant"
   echo '{"zone": "UTC", "times": ["12:00"]}' >"$TEAM_HOME/assistant/digest.json"
   run_bin -0 team-timers run
@@ -1297,14 +1263,14 @@ SH
   local posted
   posted=$(digest_lines "$output" | grep '^posted ')
   [[ $posted =~ ^posted\ the\ check-in\ digest\ due\ 2026-11-15\ 12:00\ UTC:\ https://discord\.com/channels/1560000000000000000/1570965039278596199/1569[0-9]{15}$ ]]
-  assert_equal "$(grep -c 'POST channels/1570965039278596199/messages' "$STUB_FIXTURES/inbox/calls")" 1
+  assert_equal "$(assistant_messages)" 1
   jq -se 'map(.state) == ["posting", "posted"] and .[1].machine == "home-pc"' "$TEAM_HOME/assistant/digests.jsonl"
   jq -e '(.steps | has("digest") | not) and .last_run.ended == "ok"' "$HOME/.local/state/agent-team/health.json"
 
   # The next run finds the slot posted and logs nothing.
   run_bin -0 team-timers run
   assert_equal "$(digest_lines "$output")" ""
-  assert_equal "$(grep -c 'POST channels/1570965039278596199/messages' "$STUB_FIXTURES/inbox/calls")" 1
+  assert_equal "$(assistant_messages)" 1
 
   # After the threads step and before the next step that logs.
   digest_stub
@@ -1380,175 +1346,6 @@ failed: timed out after 1 s"
   run_bin -0 team-timers run
   assert_contains "$output" "home-pc is fenced since "
   [[ ! -e $BATS_TEST_TMPDIR/digest-calls ]]
-}
-
-# Conventioner's API as a production check on the stub production, answering <status> with <body>,
-# the known-good site on the stub too, and curl as the fake Discord or the machine's own:
-# production <status> <body>
-production() {
-  uptime_curl
-  base=$(uptime_server)
-  export TEAM_UPTIME_SECONDS=1 TEAM_UPTIME_KNOWN_GOOD=$base/known-good
-  uptime_answer known-good 200 ''
-  uptime_check conventioner api "$base/api" '"status":"ok"'
-  uptime_answer api "$1" "$2"
-}
-
-# The production posts that reached the fake Discord, in order.
-production_posts() {
-  uptime_posts | grep '^Production' || true
-}
-
-# The uptime step's lines of <output>, each without its time.
-uptime_lines() {
-  sed -n 's/^[^ ]* uptime: //p' <<<"$1"
-}
-
-@test "the uptime step makes no fetch and logs nothing with no production check in the registry" {
-  uptime_curl
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint"
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(stub_calls curl | jq -r '.[-1]' | grep -v '^https://discord\.com/' || true)" ""
-  [[ ! -e $HOME/.local/state/agent-team/uptime.json ]]
-}
-
-@test "the uptime step posts one Production down on the second failing run, none on the third, and one Production back once it answers" {
-  production 503 'Service Unavailable'
-  local since at url
-  run_bin -0 team-timers run
-  since=$(jq -r '.checks["conventioner/api"].since' "$HOME/.local/state/agent-team/uptime.json")
-  at=$(date -d "$since" +%H:%M) url=$base/api
-  assert_equal "$(uptime_lines "$output")" "conventioner/api: failed: HTTP 503 (1 in a row, since $since)"
-  assert_equal "$(production_posts)" ""
-
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" "conventioner/api: failed: HTTP 503 (2 in a row, since $since)
-posted to #coordinator (message 1569000000000000001): down: conventioner/api"
-  assert_equal "$(production_posts)" "Production down: conventioner api (<$url>) since $at, 2 checks in a row from home-pc: HTTP 503."
-  # Production down is not a failure of the step.
-  jq -e '(.steps | has("uptime") | not) and .last_run.ended == "ok"' "$HOME/.local/state/agent-team/health.json"
-
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" "conventioner/api: failed: HTTP 503 (3 in a row, since $since)"
-  assert_equal "$(production_posts | wc -l)" 1
-
-  uptime_answer api 200 '{"status":"ok"}'
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" "posted to #coordinator (message 1569000000000000002): back: conventioner/api"
-  assert_equal "$(production_posts | wc -l)" 2
-  [[ $(production_posts | tail -n 1) =~ ^"Production back: conventioner api (<$url>) answers again at "[0-9]{2}:[0-9]{2}", down since $at (" ]]
-  run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(production_posts | wc -l)" 2
-}
-
-@test "with the known-good site unreachable the uptime step fails the run and counts nothing, posting no production post" {
-  production 503 'Service Unavailable'
-  export TEAM_UPTIME_KNOWN_GOOD=http://127.0.0.1:9/
-  run_bin -1 team-timers run
-  run_bin -1 team-timers run
-  [[ $(uptime_lines "$output") =~ ^"cannot reach the internet: http://127.0.0.1:9/: "[^$'\n']+"; 1 failing check(s) not counted"$'\n'"failed: this machine cannot reach the internet (http://127.0.0.1:9/: "[^$'\n']+"), so 1 failing check(s) were not counted"$ ]]
-  # Both runs' failures, curl's reason aside, which may name how many ms its connect took.
-  assert_equal "$(problems | grep -c -xE '^uptime: failed: this machine cannot reach the internet \(http://127\.0\.0\.1:9/: .+\), so 1 failing check\(s\) were not counted$')" 2
-  assert_equal "$(production_posts)" ""
-  jq -e '.steps.uptime.runs == 2 and (.steps.uptime.reason | startswith("this machine cannot reach the internet (http://127.0.0.1:9/: "))' \
-    "$HOME/.local/state/agent-team/health.json"
-  jq -e '.checks["conventioner/api"] == null' "$HOME/.local/state/agent-team/uptime.json"
-}
-
-@test "two unreachable runs whose curl names another connect time each are both counted in the failures log" {
-  production 503 'Service Unavailable'
-  # The known-good fetch refused as curl 8 says it, after 0 ms and then after 1 ms.
-  { cat <<'EOF'
-if [[ ${*: -1} == http://127.0.0.1:9/ ]]; then
-  ms=$(cat "$STUB_FIXTURES/connect-ms" 2>/dev/null || echo 0)
-  echo $((ms + 1)) >"$STUB_FIXTURES/connect-ms"
-  printf 000
-  echo "curl: (7) Failed to connect to 127.0.0.1 port 9 after $ms ms: Couldn't connect to server" >&2
-  exit 7
-fi
-EOF
-    cat "$STUB_FIXTURES/curl.sh"; } >"$STUB_FIXTURES/curl.sh.new"
-  mv "$STUB_FIXTURES/curl.sh.new" "$STUB_FIXTURES/curl.sh"
-  TEAM_UPTIME_KNOWN_GOOD=http://127.0.0.1:9/ run_bin -1 team-timers run
-  TEAM_UPTIME_KNOWN_GOOD=http://127.0.0.1:9/ run_bin -1 team-timers run
-  local fixed='uptime: failed: this machine cannot reach the internet (http://127.0.0.1:9/: Failed to connect to 127.0.0.1 port 9 after'
-  assert_equal "$(problems | grep -F "$fixed")" "$fixed 0 ms: Couldn't connect to server), so 1 failing check(s) were not counted
-$fixed 1 ms: Couldn't connect to server), so 1 failing check(s) were not counted"
-  # So the second run's whole line is in the log once, and the line's fixed part twice.
-  assert_equal "$(problems | grep -c -xF "$(grep ' uptime: failed: ' <<<"$output" | cut -d' ' -f2-)")" 1
-  assert_equal "$(problems | grep -c -xE '^uptime: failed: this machine cannot reach the internet \(http://127\.0\.0\.1:9/: .+\), so 1 failing check\(s\) were not counted$')" 2
-}
-
-@test "the uptime step logs after the alert step's lines and before the inbox step's" {
-  production 503 'Service Unavailable'
-  # ledger: a line no reader can parse, alerted at once; inbox: the old Waiting on you message,
-  # retired.
-  echo 'not json' >>"$TEAM_HOME/ledger.jsonl"
-  inbox_kept
-  run_bin -1 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint ledger alert uptime inbox"
-}
-
-@test "the uptime step never runs off the lease, offline or on a fenced machine, and runs after the back step" {
-  production 503 'Service Unavailable'
-  make_machine laptop
-  TEAM_HOME=$BATS_TEST_TMPDIR/machines/laptop/team uptime_check conventioner api "$base/api" '"status":"ok"'
-  on_machine laptop run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output")" ""
-
-  stub_sleep </dev/null
-  cut_origin
-  run_bin -75 team-timers run
-  run_bin -75 team-timers run
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(uptime_requests)" ""
-  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  run_bin -0 team-timers run
-  assert_equal "$(steps "$output")" "back checkpoint uptime"
-  assert_equal "$(uptime_requests | jq -r .path | paste -sd ' ')" "/api /known-good"
-
-  steal_lease laptop home-pc
-  run_bin -0 team-timers run
-  assert_contains "$output" "fenced home-pc"
-  run_bin -0 team-timers run
-  assert_contains "$output" "home-pc is fenced since "
-  assert_equal "$(uptime_lines "$output")" ""
-  assert_equal "$(uptime_requests | wc -l)" 2
-}
-
-@test "TEAM_TIMERS_UPTIME_SECONDS replaces the uptime step's 180 s, after which it is stopped and fails the run" {
-  production 503 'Service Unavailable'
-  uptime_hang api
-  export TEAM_TIMERS_UPTIME_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 TEAM_UPTIME_SECONDS=30
-  local start=$SECONDS
-  run_bin -1 team-timers run
-  ((SECONDS - start < 20))
-  assert_equal "$(uptime_lines "$output")" "failed: timed out after 1 s"
-  assert_contains "$(problems)" "uptime: failed: timed out after 1 s"
-  grep -q '^UPTIME_TIMEOUT=${TEAM_TIMERS_UPTIME_SECONDS:-180}$' "$REPO_ROOT/bin/team-timers"
-}
-
-@test "at the registry's 10 checks, every one hanging, the uptime step's limit fits the fetches, the probe and the down post" {
-  # The defaults' ratio, read from the scripts: the step's seconds over a fetch's, with a fetch of 1 s.
-  local step fetch i
-  step=$(sed -n 's/^UPTIME_TIMEOUT=${TEAM_TIMERS_UPTIME_SECONDS:-\([0-9]*\)}$/\1/p' "$REPO_ROOT/bin/team-timers")
-  fetch=$(sed -n 's/^FETCH_SECONDS=${TEAM_UPTIME_SECONDS:-\([0-9]*\)}$/\1/p' "$REPO_ROOT/bin/team-uptime")
-  production 200 ''
-  uptime_hang api
-  for i in 1 2 3 4 5 6 7 8 9; do
-    uptime_check conventioner "check-$i" "$base/check-$i" '"status":"ok"'
-    uptime_hang "check-$i"
-  done
-  local limit=$((step / fetch))
-  TEAM_TIMERS_UPTIME_SECONDS=$limit TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  assert_equal "$(production_posts)" ""
-  TEAM_TIMERS_UPTIME_SECONDS=$limit TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
-  assert_equal "$(uptime_lines "$output" | grep -c "^failed: timed out" || true)" 0
-  assert_equal "$(grep -c " uptime: posted to #coordinator (message [0-9]*): down: " <<<"$output")" 1
-  assert_equal "$(uptime_posts | grep -c '^Production down: conventioner .*: no answer in 1 s\.$')" 10
-  assert_equal "$(production_posts | wc -l)" 10
 }
 
 # One ledger line per line on stdin, in order: "launch <task> <role> <session> <worktree>" or
@@ -1745,14 +1542,20 @@ finished: stopped T9-builder 44444444: its work is handed on"
   assert_equal "$(steps "$output")" "lease checkpoint finished"
 
   # The coordinator, capacity and level steps read the same list; the coordinator step's failure
-  # fails no run, and the capacity and level steps' are what fail this one.
+  # fails no run, and the capacity and level steps' are what fail this one. teamd reads it too, to
+  # name who calls team notice judge, so the alert, quota and github steps cannot judge their
+  # notices either: each is a line, and the notices wait for a run whose list reads.
   touch "$STUB_FIXTURES/agents-fail"
   : >"$STUB_CALLS/claude.log"
   run_bin -1 team-timers run
-  assert_equal "$(steps "$output")" "lease checkpoint coordinator finished capacity level"
+  assert_equal "$(steps "$output")" "lease checkpoint coordinator alert quota github finished capacity level alert"
   assert_equal "$(grep ' finished: ' <<<"$output" | cut -d ' ' -f 2-)" \
     "finished: warning: cannot read the live session list (claude agents --json), so no finished session was stopped"
-  assert_equal "$(grep -c ': failed: ' <<<"$output")" 3
+  assert_equal "$(grep -E ' (alert|quota|github): ' <<<"$output" | cut -d ' ' -f 2-)" "alert: cannot judge the alerts: claude agents --json failed: exit 1: cannot reach the daemon
+quota: failed: cannot judge the quota notices: claude agents --json failed: exit 1: cannot reach the daemon
+github: failed: cannot judge the github notices: claude agents --json failed: exit 1: cannot reach the daemon
+alert: cannot judge the alerts: claude agents --json failed: exit 1: cannot reach the daemon"
+  assert_equal "$(grep -c ': failed: ' <<<"$output")" 5
   [[ $(grep ' capacity: \| level: ' <<<"$output") == *"failed: "*"failed: "* ]]
   assert_equal "$(stops)" ""
 }
@@ -1823,27 +1626,23 @@ stub_sleep() {
   stub_script sleep
 }
 
-# Discord answers each post (curl) with a message id, or with <status> and an error when given;
-# team-inbox's calls go to the fake Discord of helpers/inbox.
+# The stub Discord, which teamd's door posts the notices to, answers each post to #coordinator,
+# or refuses each with a 503 when given 503: discord_answers [503]
 discord_answers() {
-  if [[ -z ${1:-} ]]; then
-    stub_script curl <<'EOF'
-[[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
-echo '{"id":"1563000000000000001"}'
-EOF
-  else
-    stub_script curl <<EOF
-[[ ! -f \$STUB_FIXTURES/inbox.sh ]] || source "\$STUB_FIXTURES/inbox.sh"
-echo "curl: (22) The requested URL returned error: $1" >&2
-exit 22
-EOF
-  fi
+  discord_stub
+  if [[ -z ${1:-} ]]; then door_answers; else door_refuses POST; fi
 }
 
-# The content of each post to #coordinator, one JSON string per line, team-inbox's left out.
+# The content of each post to #coordinator the stub Discord took, oldest first, one JSON string
+# per line.
 posts() {
-  stub_calls curl | jq -c 'select(.[-1] == "https://discord.com/api/v10/channels/1562486564871995482/messages")
-    | index("-d") as $i | select($i) | .[$i + 1] | fromjson | .content'
+  local id
+  for id in $(door_alert_ids); do jq -c .content "$DISCORD_STUB_DIR/message-$DOOR_COORDINATOR-$id.json"; done
+}
+
+# The notice of <source> teamd keeps, as team notice list --json shows it, or null.
+notice_of() {
+  "$REPO_ROOT/bin/team" notice list --json | jq -c --arg source "$1" 'first(.notices[] | select(.source == $source)) // null'
 }
 
 # A UTC time as the heartbeat writes it in a post: this machine's local hours and minutes.
@@ -1905,7 +1704,7 @@ EOF
   (($(date -d "$since" +%s) >= before && $(date -d "$since" +%s) <= $(date -u +%s)))
   # The flag is the hold alone; that #coordinator was told is the offline notice's.
   jq -e 'keys == ["since"]' "$flag"
-  jq -e --arg since "$since" '.notices.offline | .state == "posted" and .since == $since' "$notices"
+  jq -e --arg since "$since" '.state == "posted" and .since == $since' <<<"$(notice_of offline)"
   assert_contains "$(sed -n 2p <<<"$output")" " probe: GitHub unreachable since $since (unable to access 'https://127.0.0.1:9/agent-team.git/': Failed to connect"
   assert_contains "$(sed -n 2p <<<"$output")" "); the team is holding; #coordinator is told"
   assert_equal "$(posts)" "$(jq -n --arg t "GitHub unreachable since $(clock "$since") on home-pc; holding the team" '$t')"
@@ -1962,8 +1761,8 @@ EOF
   stub_reply claude "$COORDINATOR"
   cut_origin
   run_bin -75 team-timers run
-  assert_contains "$output" "the team is holding; the post to #coordinator failed (curl: (22) The requested URL returned error: 503); it goes with the back message"
-  jq -e '.notices.offline | .state == "open" and (.tried | type) == "string" and .posted == null' "$notices"
+  assert_contains "$output" "the team is holding; the post to #coordinator failed (Discord failed POST channels/1562486564871995482/messages (503 Service Unavailable): Service Unavailable; nothing was posted); it goes with the back message"
+  jq -e '.state == "open" and (.tried | type) == "string" and .posted == null' <<<"$(notice_of offline)"
   local since
   since=$(jq -r .since "$HOME/.local/state/agent-team/offline")
 
@@ -1972,10 +1771,10 @@ EOF
   run_bin -0 team-timers run
   local back
   back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
-  assert_equal "$(posts | sed -n 2p)" "$(jq -n --arg t "GitHub unreachable since $(clock "$since") on home-pc; holding the team
+  assert_equal "$(posts)" "$(jq -n --arg t "GitHub unreachable since $(clock "$since") on home-pc; holding the team
 GitHub back at $(clock "$back") (unreachable from $(clock "$since")); no worker was live, so none was held" '$t')"
   [[ ! -e $HOME/.local/state/agent-team/offline ]]
-  jq -e '.notices.offline == null' "$notices"
+  assert_equal "$(notice_of offline)" null
 }
 
 @test "with a session list that never answers, the back post is still made, saying the list could not be read" {
@@ -2038,9 +1837,10 @@ SH
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
   run_bin -0 team-timers run
   assert_contains "$(sed -n 1p <<<"$output")" " probe: GitHub accepts home-pc's login again"
-  jq -e '.notices["login-refused"] == null' "$notices"
+  assert_equal "$(notice_of login-refused)" null
   [[ ! -e $HOME/.local/state/agent-team/login-refused ]]
-  assert_equal "$(lease_tip)" "$tip"
+  # No run renewed the lease; the checkpoint anchors it, the notices being ledger lines.
+  assert_equal "$(git -C "${origin:?}" log --format=%s "$tip..lease" | grep -vc ' anchor, ' || true)" 0
 }
 
 @test "a records login whose file is missing is a refused login, not offline: no flag, no second try, and one post" {
@@ -2061,83 +1861,18 @@ SH
   stub_sleep </dev/null
   discord_answers 503
   run_bin -1 team-timers run
-  [[ $output == *"); not offline; the post to #coordinator failed (curl: (22) The requested URL returned error: 503); it is tried again next run" ]]
-  jq -e '.notices["login-refused"] | .state == "open" and (.tried | type) == "string"' "$notices"
+  [[ $output == *"); not offline; the post to #coordinator failed (Discord failed POST channels/1562486564871995482/messages (503 Service Unavailable): Service Unavailable; nothing was posted); it is tried again next run" ]]
+  jq -e '.state == "open" and (.tried | type) == "string"' <<<"$(notice_of login-refused)"
 
   discord_answers
-  : >"$STUB_CALLS/curl.log"
   run_bin -1 team-timers run
   [[ $output == *"); not offline; #coordinator is told" ]]
   assert_equal "$(posts | wc -l)" 1
   [[ $(posts | jq -r .) == "GitHub refuses home-pc's login ("*"); the heartbeat cannot renew the lease until it is fixed there (team-doctor)" ]]
-  jq -e '.notices["login-refused"].state == "posted"' "$notices"
+  jq -e '.state == "posted"' <<<"$(notice_of login-refused)"
   run_bin -1 team-timers run
   [[ $output == *"); not offline" ]]
   assert_equal "$(posts | wc -l)" 1
-}
-
-@test "a login-refused file from before the notice record is moved without a second post while the refusal lasts, and closed silently when GitHub accepts the login" {
-  local file=$HOME/.local/state/agent-team/login-refused since
-  since=$(date -u +%FT%TZ)
-  mkdir -p "${file%/*}"
-  jq -n --arg since "$since" '{since: $since, reason: "The requested URL returned error: 403"}' >"$file"
-  git -C "${TEAM_HOME:?}" remote set-url origin "$(http_origin 403)"
-  stub_sleep </dev/null
-  discord_answers
-  run_bin -1 team-timers run
-  [[ $output == *"); not offline" ]]
-  assert_equal "$(posts)" ""
-  [[ ! -e $file ]]
-  jq -e --arg since "$since" '(.upgraded | index("login-refused") != null)
-    and (.notices["login-refused"] | .state == "posted" and .since == $since)' "$notices"
-  # The health view reads the refusal from the notice record, dated from the old file.
-  run_bin -1 team-timers health --json
-  jq -e --arg since "$since" '[.problems[] | select(.key == "login-refused") | .since] == [$since]' <<<"$output"
-
-  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  run_bin -0 team-timers run
-  assert_contains "$(sed -n 1p <<<"$output")" " probe: GitHub accepts home-pc's login again"
-  assert_equal "$(posts)" ""
-  jq -e '.notices["login-refused"] == null' "$notices"
-  [[ ! -e $file ]]
-}
-
-@test "an offline flag from before the notice record is moved by the back step: told, the back post has no outage line; not told, it carries it; the flag goes either way" {
-  local flag=$HOME/.local/state/agent-team/offline since back
-  since=$(date -u +%FT%TZ)
-  discord_answers
-  mkdir -p "${flag%/*}"
-  jq -n --arg since "$since" '{since: $since, posted: true}' >"$flag"
-  run_bin -0 team-timers run
-  [[ ! -e $flag ]]
-  back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
-  assert_equal "$(posts)" "$(jq -n --arg t "GitHub back at $(clock "$back") (unreachable from $(clock "$since")); no worker was live, so none was held" '$t')"
-  jq -e '(.upgraded | index("offline") != null) and .notices.offline == null' "$notices"
-
-  # The same from a machine with no notice record yet, whose outage post failed.
-  rm "$notices"
-  : >"$STUB_CALLS/curl.log"
-  jq -n --arg since "$since" '{since: $since, posted: false}' >"$flag"
-  run_bin -0 team-timers run
-  [[ ! -e $flag ]]
-  back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
-  assert_equal "$(posts)" "$(jq -n --arg t "GitHub unreachable since $(clock "$since") on home-pc; holding the team
-GitHub back at $(clock "$back") (unreachable from $(clock "$since")); no worker was live, so none was held" '$t')"
-  jq -e '.notices.offline == null' "$notices"
-}
-
-@test "an offline flag from before the notice record is rewritten as the hold alone, and a run still offline posts nothing" {
-  local flag=$HOME/.local/state/agent-team/offline since
-  since=$(date -u +%FT%TZ)
-  stub_sleep </dev/null
-  discord_answers
-  mkdir -p "${flag%/*}"
-  jq -n --arg since "$since" '{since: $since, posted: false}' >"$flag"
-  cut_origin
-  run_bin -75 team-timers run
-  assert_equal "$(posts)" ""
-  jq -e --arg since "$since" '. == {since: $since}' "$flag"
-  jq -e --arg since "$since" '.notices.offline | .state == "open" and .tried == $since' "$notices"
 }
 
 @test "GitHub answering 5xx is a network failure, tried again and then offline" {
@@ -2187,7 +1922,7 @@ EOF
   assert_equal "$(lease_tip)" "$tip"
 }
 
-@test "a machine the back step's renew fences posts nothing and leaves no offline notice" {
+@test "a machine the back step's renew fences posts nothing and leaves its offline notice to the next holder, which closes it with no post" {
   stub_sleep </dev/null
   discord_answers
   stub_script claude <<'SH'
@@ -2200,15 +1935,25 @@ SH
   run_bin -0 team-timers enable
   cut_origin
   run_bin -75 team-timers run
-  jq -e '.notices.offline.state == "posted"' "$notices"
+  jq -e '.state == "posted"' <<<"$(notice_of offline)"
   make_machine laptop
   steal_lease laptop home-pc
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
-  : >"$STUB_CALLS/curl.log"
+  # The outage post is forgotten, so any post this run makes shows.
+  rm "$DISCORD_STUB_DIR/message-$DOOR_COORDINATOR-$(door_alert_ids)".json
   run_bin -0 team-timers run
   [[ -e $HOME/.local/state/agent-team/fenced && ! -e $HOME/.local/state/agent-team/offline ]]
   assert_equal "$(posts)" ""
-  jq -e '.notices | has("offline") | not' "$notices"
+  # A fenced machine judges no notice, so its holding's offline notice stands for the next holder.
+  jq -e '.state == "posted"' <<<"$(notice_of offline)"
+  # Daniel takes the lease back here, a new holding, whose first judging closes it with no post.
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease release
+  run -0 "$REPO_ROOT/bin/team" lease take
+  echo '[]' >"$BATS_TEST_TMPDIR/problems.json"
+  run -0 "$REPO_ROOT/bin/team" notice judge --source offline --problems "$BATS_TEST_TMPDIR/problems.json"
+  jq -e '[.closed[] | {key, why, told: (.posted | type == "string")}] == [{key: "offline", why: "earlier-holding", told: true}] and .actions == []' <<<"$output"
+  assert_equal "$(notice_of offline)" null
+  assert_equal "$(posts)" ""
 }
 
 @test "A holds, B steals: A's next run fences A, stops only its team sessions, disables the heartbeat and posts nothing" {
@@ -2405,7 +2150,7 @@ SH
 }
 
 @test "GitHub back while the session list cannot be read: the holder clears the hold, tells #coordinator and checkpoints, its lease step failed" {
-  local tip since back why="not renewed: claude agents --json failed: exit 1: claude: the session list is down"
+  local tip since back logged why="not renewed: claude agents --json failed: exit 1: claude: the session list is down"
   stub_sleep </dev/null
   discord_answers
   stub_reply claude "$COORDINATOR"
@@ -2417,10 +2162,24 @@ SH
   checkpoint_due
   unreadable_session_list </dev/null
   tip=$(lease_tip)
-  run_bin -1 team-timers run
+  # A run by hand, whose team notice judge teamd refuses for the same list: the hold stays, for the
+  # next run teamd can tell to end.
+  run_bin -75 team-timers run
+  assert_equal "$(jq -r .since "$HOME/.local/state/agent-team/offline")" "$since"
+  assert_equal "$(posts | wc -l)" 1
+  assert_contains "$(sed -n 1p <<<"$output")" " back: GitHub answers; $why"
+  assert_equal "$(sed -n 2p <<<"$output" | cut -d' ' -f2-)" "back: team notice judge did not end the offline notice (${why#not renewed: }); the team is still holding"
+  assert_equal "$(wc -l <<<"$output")" 2
+
+  # The heartbeat teamd itself starts, the one caller it can tell with no session list.
+  touch "$HOME/.local/state/agent-team/heartbeat-enabled"
+  logged=$(wc -l <"$log")
+  teamd_heartbeat
+  output=$(tail -n "+$((logged + 1))" "$log")
+  assert_contains "$(cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* | grep 'heartbeat: the run started at ' | tail -n 1)" " with exit 1"
   assert_equal "$(lease_tip)" "$tip"
   [[ ! -e $HOME/.local/state/agent-team/offline ]]
-  jq -e '.notices.offline == null' "$notices"
+  assert_equal "$(notice_of offline)" null
   back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
   assert_contains "$(sed -n 1p <<<"$output")" " back: GitHub answers; $why"
   assert_equal "$(sed -n 2p <<<"$output" | cut -d' ' -f2-)" "back: the lease is not renewed; GitHub back at $back (unreachable from $since); #coordinator is told"
@@ -2430,7 +2189,7 @@ SH
 }
 
 @test "GitHub back while the session list cannot be read: the hold stays when another machine took the lease, or origin cannot say who holds it" {
-  local offline=$HOME/.local/state/agent-team/offline
+  local outage offline=$HOME/.local/state/agent-team/offline
   local refused=" back: GitHub answers, but the renew did not: claude agents --json failed: exit 1: claude: the session list is down; the team is still holding"
   stub_sleep </dev/null
   discord_answers
@@ -2438,7 +2197,7 @@ SH
   cut_origin
   run_bin -75 team-timers run
   checkpoint_due
-  : >"$STUB_CALLS/curl.log"
+  outage=$(posts)
 
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
   unreadable_session_list <<SH
@@ -2461,17 +2220,17 @@ SH
   [[ -e $offline ]]
   # The check that found the theft fenced this machine, as every lease command's read does.
   [[ -e $HOME/.local/state/agent-team/fenced ]]
-  assert_equal "$(posts)" ""
+  assert_equal "$(posts)" "$outage"
 }
 
 @test "the failures log keeps 30 days: a line 31 days old is gone after the next run, one 29 days old stays" {
   mkdir -p "${log%/*}"
   {
     echo "$(date -u -d '-31 days' +%FT%TZ) checkpoint: failed: an old failure"
-    echo "$(date -u -d '-29 days' +%FT%TZ) inbox: failed: a recent failure"
+    echo "$(date -u -d '-29 days' +%FT%TZ) tmp: failed: a recent failure"
   } >"$failures"
   run_bin -0 team-timers run
-  assert_equal "$(problems)" "inbox: failed: a recent failure"
+  assert_equal "$(problems)" "tmp: failed: a recent failure"
   assert_equal "$(find "${failures%/*}" -name "heartbeat-failures.log.*")" ""
 
   # TEAM_TIMERS_FAILURES_DAYS is the age kept.
@@ -2532,12 +2291,7 @@ janitor_files() {
 
 @test "every step that logs on the holder logs in one run, in the heartbeat's order" {
   docker_machine
-  # uptime: a production check failing once.
-  production 503 'Service Unavailable'
-  uptime_curl answers
   stack_json '{"heartbeat_sweep": true, "heartbeat_janitor": true}'
-  # inbox: the old Waiting on you message, retired.
-  inbox_kept
   # coordinator: no session named coordinator is listed; finished: T7's idle reviewer, handed on
   # by its done, stopped; capacity: the same session, still listed by the stub and outside its
   # slice, placed.
@@ -2561,13 +2315,14 @@ LINES
   mkdir -p "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
   touch -d '125 minutes ago' "$TEAM_SYSTEM_ROOT/tmp/nm-cli-home-1"
   echo "tmpfs 17179869184 1717986919 rw,usrquota" >"$BATS_TEST_TMPDIR/df"
+  # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/df
   # stacks: the sweep stops the idle conventioner-2; checkpoint: always a line; pack: 200 loose
   # objects; janitor: no report of today yet.
   add_loose 200
   run_bin -0 team-timers run
   assert_equal "$output" "$(cat "$log")"
-  assert_equal "$(steps "$output")" "lease checkpoint coordinator uptime tmp inbox finished capacity level stacks pack janitor"
+  assert_equal "$(steps "$output")" "lease checkpoint coordinator tmp finished capacity level stacks pack janitor"
 }
 
 @test "the stacks and janitor steps are off without stack.json, without their keys and while they are false: no line, no call" {
@@ -2631,7 +2386,7 @@ exit 1
 EOF
   run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
-  assert_equal "$(steps "$output")" "lease checkpoint coordinator finished capacity level stacks janitor"
+  assert_equal "$(steps "$output")" "lease checkpoint coordinator alert quota github finished capacity level stacks janitor alert"
   # The coordinator step cannot look for a coordinator, which fails the step, never the run.
   assert_equal "$(grep -E '^[^ ]+ coordinator: ' <<<"$output" | cut -d ' ' -f 2-)" \
     "coordinator: failed: cannot read the live session list (claude agents --json): claude: the session list is down"
@@ -2647,6 +2402,8 @@ EOF
   assert_equal "$(jq -c .sessions "$HOME/.local/state/agent-team/capacity/readings.jsonl")" false
   [[ $(grep ' stacks: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: failed: ".*"the session list is down" ]]
   assert_contains "$(grep ' janitor: ' <<<"$output")" "No alerts."
+  # teamd names team notice judge's caller from the same list, so no step judges its notices.
+  assert_equal "$(grep -cE ' (alert: cannot judge the alerts|(quota|github): failed: cannot judge the [a-z]+ notices): claude agents --json failed: ' <<<"$output")" 4
   [[ -s $(day_report) ]]
 
   # Docker not answering: the sweep has nothing to sweep, which it logs nothing for, and the
@@ -2655,6 +2412,7 @@ EOF
   stub_reply claude "$COORDINATOR"
   rm "$(day_report)"
   docker_down
+  next_round
   run_bin -1 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint janitor"
   [[ $(tail -n 1 <<<"$output") =~ ^[0-9T:Z-]+" janitor: failed: Docker does not answer: " ]]
@@ -2791,7 +2549,12 @@ EOF
   local file=$HOME/.config/agent-team/capacity.json
   mkdir -p "${file%/*}"
   echo '{"minor_share": "a third"}' >"$file"
-  : >"$STUB_CALLS/claude.log"
+  # Each read of the session list notes who made it: the run's steps, or teamd naming who calls
+  # team notice judge.
+  stub_script claude <<SH
+printf '%s\\n' "\$(ps -o comm= -p "\$PPID")" >>'$BATS_TEST_TMPDIR/readers'
+echo '$COORDINATOR'
+SH
   run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level"
@@ -2799,7 +2562,7 @@ EOF
   [[ $(grep ' level: ' <<<"$output") =~ ^[0-9T:Z-]+" level: failed: $file: minor_share must be a number above 0 and at most 1, not \"a third\""$ ]]
   [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl ]]
   # The coordinator step's session list and its sweep's, the finished step's and the place's.
-  assert_equal "$(stub_calls claude)" $'["agents","--json"]\n["agents","--json"]\n["agents","--json"]\n["agents","--json"]'
+  assert_equal "$(grep -vcx teamd "$BATS_TEST_TMPDIR/readers")" 4
 }
 
 @test "neither step runs off the lease, while another run holds the lock, offline or on a fenced machine; both run after the back step" {
@@ -2817,6 +2580,7 @@ EOF
   assert_equal "$(steps "$output")" "run"
 
   stub_sleep </dev/null
+  discord_answers
   cut_origin
   run_bin -75 team-timers run
   assert_equal "$(steps "$output")" "probe"
@@ -2830,6 +2594,7 @@ EOF
   assert_equal "$(steps "$output")" "back checkpoint stacks janitor"
   assert_equal "$(readings | wc -l)" 1
 
+  laptop_pulls
   steal_lease laptop home-pc
   calls=$(docker_calls | wc -l)
   run_bin -0 team-timers run
@@ -3084,17 +2849,17 @@ failed: timed out after 8 s"
 echo "closed 3f9a1c: task T5 merged"
 echo "team-current: kept 4b2d7e: cannot check pr https://github.com/o/r/pull/9 merged: gh: Not Found" >&2
 echo >&2
-echo "team-current: waiting.md is not updated: team-inbox failed" >&2
+echo "team-current: kept 5c3e8f: cannot check task T6 closed: the ledger could not be read" >&2
 SH
   chmod +x "$CODE_CHECKOUT/bin/team-current"
   run_bin -0 team-timers run
   assert_equal "$(current_lines "$output")" "closed 3f9a1c: task T5 merged
 kept 4b2d7e: cannot check pr https://github.com/o/r/pull/9 merged: gh: Not Found
-waiting.md is not updated: team-inbox failed"
+kept 5c3e8f: cannot check task T6 closed: the ledger could not be read"
   assert_equal "$(current_lines "$(cat "$log")")" "$(current_lines "$output")"
   # The lines from stderr are problems, kept in the failures log; the step itself went well.
   assert_contains "$(problems)" "current: kept 4b2d7e: cannot check pr https://github.com/o/r/pull/9 merged: gh: Not Found"
-  assert_contains "$(problems)" "current: waiting.md is not updated: team-inbox failed"
+  assert_contains "$(problems)" "current: kept 5c3e8f: cannot check task T6 closed: the ledger could not be read"
   [[ $(problems) != *"closed 3f9a1c"* ]]
   jq -e '.steps.current == null or .steps.current.reason == null' "$HOME/.local/state/agent-team/health.json"
 }
@@ -3156,6 +2921,7 @@ SH
   run_bin -0 team-timers run
   assert_equal "$(cat "$BATS_TEST_TMPDIR/current.ran")" "ran"
 
+  laptop_pulls
   steal_lease laptop home-pc
   run_bin -0 team-timers run
   assert_contains "$output" "fenced home-pc"

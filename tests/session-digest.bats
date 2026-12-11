@@ -97,7 +97,7 @@ Stray sessions (1):
   T4-reviewer 77777777 idle: T4 is closed
 Open PRs:
   proj (owner/proj): none
-Pending asks: none
+Waiting on Daniel: nothing
 Current items: none
 
 $(reconcile_line)
@@ -159,7 +159,7 @@ $(watch_lines)"
   local source
   for source in startup resume compact; do
     start -0 "$source"
-    assert_contains "$output" "Pending asks: none
+    assert_contains "$output" "Waiting on Daniel: nothing
 Current items (2):
   - ask - which domain for the docs site, Daniel's move | https://discord.com/channels/1/2/3
   - next T12 once it merges, open the Node pin task | tasks/queued/node-pin.md

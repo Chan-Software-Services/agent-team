@@ -34,10 +34,7 @@ pub fn append(
     }
     say(
         streams.stdout,
-        &format!(
-            "{} {} {} {}",
-            answer.push, answer.inbox, answer.task, answer.kind
-        ),
+        &format!("{} {} {}", answer.push, answer.task, answer.kind),
     )
 }
 

@@ -202,6 +202,91 @@
       "answer": {
         "$ref": "#/$defs/LogWordAnswer"
       }
+    },
+    "list_inbox": {
+      "method": "GET",
+      "path": "/v1/inbox",
+      "answer": {
+        "$ref": "#/$defs/InboxAnswer"
+      }
+    },
+    "adopt_inbox": {
+      "method": "POST",
+      "path": "/v1/inbox/adopt",
+      "answer": {
+        "$ref": "#/$defs/AdoptInboxAnswer"
+      }
+    },
+    "post_inbox": {
+      "method": "POST",
+      "path": "/v1/inbox/post",
+      "request": {
+        "$ref": "#/$defs/PostInboxRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/PostInboxAnswer"
+      }
+    },
+    "owe_add": {
+      "method": "POST",
+      "path": "/v1/owes",
+      "request": {
+        "$ref": "#/$defs/OweAddRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/OweAddAnswer"
+      }
+    },
+    "owe_done": {
+      "method": "POST",
+      "path": "/v1/owes/done",
+      "request": {
+        "$ref": "#/$defs/OweDoneRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/OweDoneAnswer"
+      }
+    },
+    "owe_renew": {
+      "method": "POST",
+      "path": "/v1/owes/renew",
+      "request": {
+        "$ref": "#/$defs/OweRenewRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/OweRenewAnswer"
+      }
+    },
+    "notice_judge": {
+      "method": "POST",
+      "path": "/v1/notices/judge",
+      "request": {
+        "$ref": "#/$defs/NoticeJudgeRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/NoticeJudgeAnswer"
+      }
+    },
+    "notice_list": {
+      "method": "GET",
+      "path": "/v1/notices",
+      "answer": {
+        "$ref": "#/$defs/NoticeListAnswer"
+      }
+    },
+    "uptime_status": {
+      "method": "GET",
+      "path": "/v1/uptime",
+      "answer": {
+        "$ref": "#/$defs/UptimeStatusAnswer"
+      }
+    },
+    "uptime_run": {
+      "method": "POST",
+      "path": "/v1/uptime/run",
+      "answer": {
+        "$ref": "#/$defs/UptimeRunAnswer"
+      }
     }
   },
   "error": {
@@ -1692,6 +1777,14 @@
           ],
           "format": "int64"
         },
+        "unchanged_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
         "mine": {
           "type": "boolean"
         },
@@ -2202,6 +2295,12 @@
         "ping": {
           "type": "string"
         },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "push": {
           "anyOf": [
             {
@@ -2413,6 +2512,1059 @@
       },
       "required": [
         "word"
+      ]
+    },
+    "InboxAnswer": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxItem"
+          }
+        },
+        "owes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxLine"
+          }
+        },
+        "withdrawals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxLine"
+          }
+        },
+        "ranking": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failure": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InboxPost"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unwritten": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "owes",
+        "withdrawals",
+        "ranking",
+        "text"
+      ]
+    },
+    "InboxItem": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unblocks": {
+          "$ref": "#/$defs/Unblocks"
+        },
+        "name": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "item",
+        "key",
+        "rule",
+        "task",
+        "text",
+        "unblocks",
+        "name",
+        "line"
+      ]
+    },
+    "Unblocks": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "tickets": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "prs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tasks",
+        "tickets",
+        "prs"
+      ]
+    },
+    "InboxLine": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "review": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "listed": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "line"
+      ]
+    },
+    "InboxPost": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "place": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxShownItem"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "place",
+        "items"
+      ]
+    },
+    "InboxShownItem": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "line"
+      ]
+    },
+    "AdoptInboxAnswer": {
+      "type": "object",
+      "properties": {
+        "found": {
+          "type": "boolean"
+        },
+        "adopted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AdoptedNumber"
+          }
+        },
+        "inbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InboxAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "found",
+        "adopted"
+      ]
+    },
+    "AdoptedNumber": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "item": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "item"
+      ]
+    },
+    "PostInboxRequest": {
+      "type": "object",
+      "properties": {
+        "assistant": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DigestPost"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DigestPost": {
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "string"
+        },
+        "tail": {
+          "type": "string"
+        },
+        "unblocks": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "head",
+        "tail"
+      ]
+    },
+    "PostInboxAnswer": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unwritten": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "messages",
+        "links"
+      ]
+    },
+    "OweAddRequest": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "list": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "adding": {
+          "$ref": "#/$defs/OweAdding"
+        }
+      },
+      "required": [
+        "by",
+        "adding"
+      ]
+    },
+    "OweAdding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "new": {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string"
+                },
+                "end": {
+                  "$ref": "#/$defs/OweEnd"
+                }
+              },
+              "required": [
+                "task",
+                "text",
+                "where",
+                "end"
+              ]
+            }
+          },
+          "required": [
+            "new"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "import": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line"
+              ]
+            }
+          },
+          "required": [
+            "import"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "OweEnd": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "review"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "until": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "until"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "review_by": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_by"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "OweAddAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        },
+        "moved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "item",
+        "line",
+        "moved"
+      ]
+    },
+    "OweDoneRequest": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "id"
+      ]
+    },
+    "OweDoneAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "item",
+        "line"
+      ]
+    },
+    "OweRenewRequest": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "end": {
+          "$ref": "#/$defs/OweEnd"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "id",
+        "end",
+        "reason"
+      ]
+    },
+    "OweRenewAnswer": {
+      "type": "object",
+      "properties": {
+        "old": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "old",
+        "id",
+        "item",
+        "line"
+      ]
+    },
+    "NoticeJudgeRequest": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeProblem"
+          }
+        },
+        "ends": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "close": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remind": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "source",
+        "problems"
+      ]
+    },
+    "NoticeProblem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": true
+      },
+      "required": [
+        "key"
+      ]
+    },
+    "NoticeJudgeAnswer": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "opened": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeClosed"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeActed"
+          }
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeShown"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "opened",
+        "closed",
+        "actions",
+        "notices"
+      ]
+    },
+    "NoticeClosed": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "posted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "key",
+        "why"
+      ]
+    },
+    "NoticeActed": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withheld": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "told": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "do",
+        "id",
+        "key",
+        "ok",
+        "told"
+      ]
+    },
+    "NoticeShown": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "detail": true,
+        "opened": {
+          "type": "string"
+        },
+        "tried": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reminded": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "digest": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "key",
+        "state",
+        "text",
+        "opened",
+        "digest"
+      ]
+    },
+    "NoticeListAnswer": {
+      "type": "object",
+      "properties": {
+        "notices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoticeShown"
+          }
+        }
+      },
+      "required": [
+        "notices"
+      ]
+    },
+    "UptimeStatusAnswer": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "string"
+        },
+        "written": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UptimeCheckShown"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "checks"
+      ]
+    },
+    "UptimeCheckShown": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "expect": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "checked": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failures": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "alert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UptimeAlert"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "name",
+        "url",
+        "expect",
+        "state",
+        "failures"
+      ]
+    },
+    "UptimeAlert": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "posted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reminded": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "back": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "UptimeRunAnswer": {
+      "type": "object",
+      "properties": {
+        "skipped": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "posts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UptimePosted"
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "skipped",
+        "lines",
+        "posts",
+        "problems"
+      ]
+    },
+    "UptimePosted": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withheld": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "keys",
+        "ok"
       ]
     },
     "ErrorEnvelope": {

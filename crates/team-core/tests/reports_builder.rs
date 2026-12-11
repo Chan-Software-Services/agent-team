@@ -1,5 +1,4 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
 
 mod common;
 
@@ -16,8 +15,7 @@ use team_core::reports::{Context, Sender, Unlogged, events};
 use team_model::error::Class;
 use team_model::ids::TaskId;
 use team_model::report::Body;
-use team_platform::paths::Environment;
-use team_platform_linux::LinuxPlatform;
+use team_platform::fake::FakePlatform;
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, Pr, PrState, RateLimit};
 
@@ -213,7 +211,7 @@ impl World {
             })
             .unwrap_or_default();
         let vcs = vcs(prs, github.as_str() != Some("unreachable"));
-        let platform = LinuxPlatform::new(Environment::inside(&self.root));
+        let platform = FakePlatform::new(&self.root).unwrap();
         let home = self.home();
         events(
             &Context {

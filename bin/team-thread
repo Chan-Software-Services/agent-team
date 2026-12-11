@@ -22,8 +22,6 @@
 #             under the topic channel (TOPIC_CHANNEL), named as its thread from its opened event
 #             (team conversation open T<n> --name <name> --interview, or --topic), logs it as
 #             interview-conversation and prints its id, or prints the one already logged.
-#             A new one brings the team home's waiting.md up to date (refresh_inbox in
-#             bin/lib/team.sh: team-inbox; a failure is one line on stderr, and the exit stays 0).
 #             The plugin delivers nothing from that channel, so the coordinator never hears what
 #             is said there: a planner whose brief is planner-interview or planner-walk talks with Daniel there.
 #   wait      Blocks until Daniel posts in the open task's interview thread, then prints each of
@@ -62,7 +60,7 @@
 #             the newest message 100 at a time until a page short of 100, with wait's waits on a
 #             429, a failed connection or a 5xx, and writes and logs nothing.
 #   archive   Archives each of the team's threads whose work is done that bin/lib/threads.sh's rule
-#             allows: the team home's waiting.json (what waiting.md lists, its owed replies
+#             allows: teamd's inbox (team inbox --json: what waiting.md lists, its owed replies
 #             included) names nothing of it, by its task or its id, and its last message is at
 #             least a day old. Its work is done when a task's closed event names it (team-close
 #             logs the task's thread and interview thread as conversations, and archives each the rule
@@ -80,9 +78,9 @@
 #             waiting.md waits on Daniel in it", "a reply owed to Daniel in waiting.md is of it",
 #             "its last message is 5 h old, under a day"), and last "would archive <n> threads,
 #             keeps <n>" ("1 thread" for one). With no thread whose work is done it asks Discord
-#             nothing and needs no waiting.json, exiting 0. The heartbeat's threads step runs it
-#             with neither option. Otherwise a waiting.json that is missing, cannot be read or is
-#             older than the ledger or a list team-inbox reads (thread_waiting) archives nothing
+#             nothing and reads no inbox, exiting 0. The heartbeat's threads step runs it
+#             with neither option. Otherwise an inbox teamd cannot answer, or whose rules last
+#             failed, so it may be stale (thread_waiting), archives nothing
 #             (exit 1), as does a Discord that cannot be read; in a worker session it is refused
 #             (worker_refusal), and on a machine that is fenced or that lost the lease
 #             (lease_refusal), as a post is.
@@ -454,20 +452,13 @@ if [[ $# -eq 2 && $2 == --interview ]]; then
   events=$(open_task_events "$task")
   thread_parent "$events" >/dev/null
   # Printing the thread already logged calls no one, so only a new one is fenced.
-  opened=1
-  if jq -e 'any(.[]; .event == "interview-conversation")' <<<"$events" >/dev/null; then
-    opened=0
-  else
+  if ! jq -e 'any(.[]; .event == "interview-conversation")' <<<"$events" >/dev/null; then
     fenced "opens no interview thread; the coordinator on the holder does."
   fi
   kind=interview
   if ledger_jq 'is_topic' -e <<<"$events" >/dev/null; then kind=topic; fi
   open_thread "$task" "$kind" \
     "$(jq -r 'map(select(.event == "opened")) | last | "\(.task) · \(.project) · \(.title)"' <<<"$events")"
-  # The interview is listed in waiting.md once its thread is logged; one already logged changed nothing.
-  if ((opened)); then
-    refresh_inbox
-  fi
   exit 0
 fi
 

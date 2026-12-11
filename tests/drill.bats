@@ -163,10 +163,11 @@ fence_hook() {
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: $tool, tool_input: $input}')"
 }
 
-# The content of each post to #coordinator, one JSON string per line.
+# The content of each of the bot's messages in #coordinator on the stub Discord, where teamd posts
+# the heartbeat's notices, oldest first, one JSON string per line.
 posts() {
-  stub_calls curl | jq -c 'select(.[-1] == "https://discord.com/api/v10/channels/1562486564871995482/messages")
-    | .[index("-d") + 1] | fromjson | .content'
+  find "${DISCORD_STUB_DIR:?}" -maxdepth 1 -name 'message-1562486564871995482-*.json' -print0 |
+    xargs -0r jq -c 'select(.author.bot == true) | {id, content}' | jq -sc 'sort_by((.id | length), .id) | .[].content'
 }
 
 @test "handoff and resume: home-pc stows T1 and releases; laptop takes the lease at epoch 2, T1's worktree and its coordinator" {
@@ -442,8 +443,9 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   assert_contains "$stderr" "the lease is held by home-pc (epoch 1), fresh: renewed 0 minutes ago"
 
   age_lease 61
+  on_machine laptop unrenewed 61
   on_machine laptop run_bin -1 --separate-stderr team lease take
-  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago"
+  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), stale: renewed 61 minutes ago, seen unchanged here for 61 minutes"
   assert_equal "$(lease_json | jq -c '[.holder, .epoch]')" '["home-pc",1]'
 
   steal_lease laptop home-pc
@@ -491,7 +493,7 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   daniel_said "$approval"
   run_bin -0 team-log T1 plan-approved by=Daniel ask=plan message="$approval"
   run_bin -0 team-log T1 paused cause=worker reason="waiting on Daniel"
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   assert_equal "$stderr" ""
@@ -550,16 +552,17 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
   mkdir -p "$state"
   jq -n '{channel: "1562486564871995482", guild: "1560000000000000000"}' >"$state/inbox.json"
   run_bin -0 team-log T1 asked id=a text="Approve A?"
-  run_bin -0 team-inbox --post
-  assert_equal "$(jq -c '.posted.items | map([.n, .id])' "$TEAM_HOME/waiting.json")" '[[1,"a"]]'
+  run_bin -0 team inbox --post
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -c '[.posted.items[] | [.number, (.item | split("/")[2])]]' <<<"$output")" '[[1,"a"]]'
   run_bin -0 team-log T1 answered id=a answer=yes
-  age_lease 75
+  on_machine laptop unrenewed 75
 
   resume_by_stealing
   # laptop asks B: 1 is still the number Daniel saw on A, so B takes 2.
   on_machine laptop run_bin -0 team-log T1 asked id=b text="Approve B?"
-  on_machine laptop run_bin -0 team-inbox
-  assert_equal "$(jq -c '.items | map([.n, .id])' "$laptop/team/waiting.json")" '[[2,"b"]]'
+  on_machine laptop run_bin -0 team inbox --json
+  assert_equal "$(jq -c '[.items[] | [.number, (.item | split("/")[2])]]' <<<"$output")" '[[2,"b"]]'
 }
 
 @test "outage: home-pc's heartbeat holds the team offline, posting once and changing nothing on origin; when GitHub is back it renews, clears the hold and posts the window" {

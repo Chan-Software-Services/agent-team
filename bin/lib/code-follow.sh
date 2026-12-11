@@ -33,12 +33,24 @@
 #                       lines it said, then "teamd service ensure failed: <reason>; once that is
 #                       fixed, run teamd service ensure"; a fenced machine runs none, saying "teamd
 #                       service ensure skipped: this machine is <fence>". After an ensure that
-#                       worked, while the old heartbeat is still installed (the agent-team-heartbeat
-#                       timer unit on Linux, the agent-team.heartbeat LaunchAgent's plist on macOS),
-#                       it moves the heartbeat into teamd once with team-timers enable, which writes
-#                       heartbeat-enabled and removes the old timer or job, saying "the heartbeat
-#                       moved into teamd", or "the heartbeat did not move into teamd: <reason>; run
-#                       team-timers enable".
+#                       worked, while tasks/current.md or assistant/current.md holds an ask or owe
+#                       line, it runs team-current reconcile --migrate-requests, which moves them
+#                       into requests teamd keeps, so it runs once, saying "the current lists' asks
+#                       and owes moved into requests", or "the current lists' asks and owes did not
+#                       all move into requests: <reason>; run team-current reconcile
+#                       --migrate-requests". Then, while the team home holds a waiting.json, it runs
+#                       team inbox --adopt, which numbers teamd's inbox from it, those requests
+#                       included, and deletes it, so it runs once, saying "the inbox adopted
+#                       waiting.json's numbers", or "the inbox did not adopt waiting.json's numbers:
+#                       <reason>; run team inbox --adopt". A list that did not all move keeps the
+#                       waiting.json beside it, its numbers with it, its line ending ", then team
+#                       inbox --adopt". teamd refuses both on a machine that does not hold the
+#                       lease or cannot read who does. Then, while the old heartbeat is still
+#                       installed (the agent-team-heartbeat timer unit on Linux, the
+#                       agent-team.heartbeat LaunchAgent's plist on macOS), it moves the heartbeat
+#                       into teamd once with team-timers enable, which writes heartbeat-enabled and
+#                       removes the old timer or job, saying "the heartbeat moved into teamd", or
+#                       "the heartbeat did not move into teamd: <reason>; run team-timers enable".
 #                       Every line goes to stderr behind the calling script's name, and nothing
 #                       after the move fails the caller.
 #   code_follow_lock <seconds>
@@ -92,10 +104,12 @@ _code_move() {
   teamd_move "$2" "$prebuilt"
 }
 
-# teamd service ensure, then the heartbeat's once-only move from the systemd timer or the launchd
-# job into teamd, its files in <dir>: _ensure_teamd <dir>
+# teamd service ensure, then the current lists' once-only move of their asks and owes into
+# requests, the inbox's once-only adopt of a left waiting.json, which can number an ask only once it
+# is a request, and the heartbeat's once-only move from the systemd timer or the launchd job into
+# teamd, its files in <dir>: _ensure_teamd <dir>
 _ensure_teamd() {
-  local dir=$1 say=${0##*/} fenced said old teamd failed=''
+  local dir=$1 say=${0##*/} fenced said old teamd failed='' lists_left='' then=''
   case $(uname -s) in
     Linux) old=$HOME/.config/systemd/user/agent-team-heartbeat.timer ;;
     Darwin) old=$HOME/Library/LaunchAgents/agent-team.heartbeat.plist ;;
@@ -113,6 +127,26 @@ _ensure_teamd() {
     said=$(grep . "$dir/ensure-error" | tail -n 1) || said='teamd said nothing'
     echo "$say: teamd service ensure failed: $said; once that is fixed, run teamd service ensure" >&2
     return 0
+  fi
+  if grep -qsE '^- (ask|owe) ' "$TEAM_HOME/tasks/current.md" "$TEAM_HOME/assistant/current.md"; then
+    if TEAM_HOME=$TEAM_HOME "$CODE_FOLLOW_CHECKOUT/bin/team-current" reconcile --migrate-requests >/dev/null 2>"$dir/migrate-error" </dev/null &&
+      ! grep -qsE '^- (ask|owe) ' "$TEAM_HOME/tasks/current.md" "$TEAM_HOME/assistant/current.md"; then
+      echo "$say: the current lists' asks and owes moved into requests" >&2
+    else
+      lists_left=1
+      [[ ! -e $TEAM_HOME/waiting.json ]] || then=', then team inbox --adopt'
+      said=$(grep . "$dir/migrate-error" | tail -n 1) || said='team-current reconcile --migrate-requests failed'
+      said=${said%.}
+      echo "$say: the current lists' asks and owes did not all move into requests: ${said#team-current: }; run team-current reconcile --migrate-requests$then" >&2
+    fi
+  fi
+  if [[ -z $lists_left && -e $TEAM_HOME/waiting.json ]]; then
+    if TEAM_HOME=$TEAM_HOME "$CODE_FOLLOW_CHECKOUT/bin/team" inbox --adopt >/dev/null 2>"$dir/adopt-error" </dev/null; then
+      echo "$say: the inbox adopted waiting.json's numbers" >&2
+    else
+      said=$(grep . "$dir/adopt-error" | tail -n 1) || said='team inbox --adopt failed'
+      echo "$say: the inbox did not adopt waiting.json's numbers: ${said#team: }; run team inbox --adopt" >&2
+    fi
   fi
   [[ -e $old ]] || return 0
   if TEAM_HOME=$TEAM_HOME "$CODE_FOLLOW_CHECKOUT/bin/team-timers" enable >/dev/null 2>"$dir/cutover-error"; then

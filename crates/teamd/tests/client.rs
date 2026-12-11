@@ -1,12 +1,12 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+
+mod common;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,7 @@ use serde_json::json;
 use team_api::client::Client;
 use team_api::wire::{canonical_home, socket_path};
 use team_model::chain::sha256_hex;
+use tempfile::TempDir;
 
 const NOTHING: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
@@ -24,18 +25,9 @@ const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
 
-static HOMES: AtomicUsize = AtomicUsize::new(0);
-
 struct Home {
     root: PathBuf,
-    runtime: PathBuf,
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.root);
-        let _ignored = fs::remove_dir_all(&self.runtime);
-    }
+    _dir: TempDir,
 }
 
 struct Service(Child);
@@ -59,15 +51,11 @@ impl Drop for Service {
 
 impl Home {
     fn new() -> Home {
-        let number = HOMES.fetch_add(1, Ordering::SeqCst);
-        let name = format!("teamd-client-{}-{number}", std::process::id());
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-        let runtime = std::env::temp_dir().join(&name);
-        let _ignored = fs::remove_dir_all(&root);
-        let _ignored = fs::remove_dir_all(&runtime);
+        let dir = common::home();
+        let root = dir.path().to_path_buf();
         fs::create_dir_all(root.join("records")).expect("the team home");
-        fs::create_dir_all(&runtime).expect("the runtime directory");
-        Home { root, runtime }
+        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
+        Home { root, _dir: dir }
     }
 
     fn records(&self) -> PathBuf {
@@ -83,7 +71,7 @@ impl Home {
     }
 
     fn agent_runtime(&self) -> PathBuf {
-        self.runtime.join("agent-team")
+        common::runtime_dir(&self.root)
     }
 
     fn socket(&self) -> PathBuf {
@@ -107,7 +95,7 @@ impl Home {
             .env_clear()
             .env("HOME", &self.root)
             .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -119,12 +107,15 @@ impl Home {
 
     fn spawn(&self, environment: &[(&str, &str)]) -> Service {
         Service(
-            self.command(&["serve", "--idle-exit", SAFETY_IDLE], environment)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .expect("teamd serve starts"),
+            self.command(
+                &["serve", "--no-inbox", "--idle-exit", SAFETY_IDLE],
+                environment,
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("teamd serve starts"),
         )
     }
 
@@ -217,7 +208,7 @@ fn append_prints_the_bookkeeping_and_writes_a_chained_line_through_the_service()
     let _service = home.serve(&[]);
     assert_eq!(
         said(&home.append("team-run-approved", None, &format!("{RAN}\n"))),
-        (Some(0), "true false T1 ran\n".to_owned(), String::new())
+        (Some(0), "true T1 ran\n".to_owned(), String::new())
     );
     let line = format!(
         "{},\"v\":2,\"prev\":\"{NOTHING}\"}}",
@@ -263,7 +254,7 @@ fn lifecycle_warnings_go_to_stderr_and_lifecycle_from_is_the_services_environmen
         )),
         (
             Some(0),
-            "false true T1 done\n".to_owned(),
+            "false T1 done\n".to_owned(),
             format!(
                 "team-log: lifecycle: {DONE_PROBLEM} (logged anyway; bin/lib/lifecycle.json refuses it from its lifecycle_from, not set yet)\n"
             )
@@ -345,7 +336,7 @@ fn an_append_waits_for_a_service_that_starts_within_its_wait() {
     let output = child.wait_with_output().expect("teamd ends");
     assert_eq!(
         said(&output),
-        (Some(0), "true false T1 ran\n".to_owned(), String::new())
+        (Some(0), "true T1 ran\n".to_owned(), String::new())
     );
     assert_eq!(home.text().lines().count(), 1);
 }

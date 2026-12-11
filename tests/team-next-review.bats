@@ -36,9 +36,8 @@ reviewed_once() {
   refused "T7 has no review yet, so its first reviewer needs --checks <file>, the review's checks" T7 --report "$id"
   echo stale >"$TEAM_HOME/waiting.md"
   run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
-  # teamd's append of the pr ran no team-inbox, so team-next brings waiting.md up to date.
-  assert_equal "$(cat "$TEAM_HOME/waiting.md")" "**Waiting on you**
-Nothing waits on you."
+  # team-next writes no waiting.md, which teamd keeps.
+  assert_equal "$(cat "$TEAM_HOME/waiting.md")" stale
   assert_equal "$(grep -c 'waiting.md' <<<"$stderr")" 0
   assert_equal "$output" "already logged pr url=$url head=$sha
 brief $TEAM_HOME/tasks/T7/brief-review.md

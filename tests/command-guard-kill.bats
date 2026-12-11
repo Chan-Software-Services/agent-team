@@ -203,16 +203,16 @@ refuses_wrapped() {
   AGENT_TEAM_ROLE=assistant guard -2 "pkill -f vite"
   assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
   # A row with no allowed way keeps its suffix, with a role or without.
-  local today="Blocked by command-guard: the coordinator's commands (team ask, team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
-  AGENT_TEAM_ROLE=builder guard -2 "team-inbox"
+  local today="Blocked by command-guard: the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+  AGENT_TEAM_ROLE=builder guard -2 "team-run-approved"
   assert_equal "$stderr" "$today"
-  guard -2 "team-inbox"
+  guard -2 "team-run-approved"
   assert_equal "$stderr" "$today"
 }
 
 @test "a kill comes after the existing rows, so a call with both names the earlier row" {
-  guard -2 "pkill -f x; team-inbox"
-  assert_equal "$stderr" "Blocked by command-guard: the coordinator's commands (team ask, team answer, team-inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
+  guard -2 "pkill -f x; team-run-approved"
+  assert_equal "$stderr" "Blocked by command-guard: the coordinator's commands (team ask, team answer, team inbox, team-thread T<n>, team-thread archive and team-run-approved); a guardrail, so report it as BLOCKED and do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:coordinator-commands."
   guard -2 "kill \$P; pkill x"
   assert_equal "$stderr" "Blocked by command-guard: a kill by name or pattern (pkill), $BY_NAME; the allowed way: $KILL_WAY. A guardrail: do not reach it another way."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:kill-by-name."
 }

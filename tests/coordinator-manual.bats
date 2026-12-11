@@ -40,7 +40,7 @@ section() {
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8188
+ROLE_CAPS="assistant 8179
 assistant-read 4476
 builder 3882
 ops 5735
@@ -405,12 +405,13 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   grep -qF 'only in the hand-off forms and the stow reply' <<<"$(section assistant 'Talking to the coordinator')"
 }
 
-@test "the assistant's role keeps its asks and owed replies in its own list, pointing to team-current's help for each item's end" {
+@test "the assistant's role keeps its owed replies as owes and its promised steps in its own list, pointing to each help for an item's end" {
   local list
   list=$(section assistant 'Your list')
   grep -qF '`assistant/current.md`' <<<"$list"
-  grep -qF 'with `team-current add`: `ask` or `owe`, `next` for a step you promised on a trigger, `watch` for a command you left running' <<<"$list"
-  grep -qxF -- '- Before your first `team-current add`, read `team-current --help`: its kinds, its close conditions (`--until`) and its review dates, one of which each item takes.' <<<"$list"
+  grep -qxF -- '- Each reply or report you owe Daniel is a `team owe add` the turn you take it on; ask them questions in `#assistant`.' <<<"$list"
+  grep -qF '`team-current add` keeps `next` for a step promised on a trigger (their answer too), `watch` for a command left running' <<<"$list"
+  grep -qxF -- '- First read `team owe add --help=full` and `team-current --help`: the close conditions (`--until`) and review dates, one of which each takes.' <<<"$list"
   grep -qF 'renew a due one only with its reason' <<<"$list"
   # The grammar the role points to is in team-current's help: the kinds, each close condition,
   # both review dates and the renewal's reason.
@@ -418,7 +419,12 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   help=$("$REPO_ROOT/bin/team-current" --help)
   grep -qF 'team-current add <kind> <task or -> <text> --where <detail>' <<<"$help"
   grep -qF '(--until <condition> | --review | --review-by <YYYY-MM-DD>)' <<<"$help"
-  grep -qF 'a kind other than ask, owe, next or watch' <<<"$help"
+  grep -qF 'a kind other than next or watch' <<<"$help"
+  # team owe add's help holds the same grammar for an owe.
+  local owe_help
+  owe_help=$("$TEAM_CLI_FOR_TESTS" owe add --help=full)
+  grep -qF 'The close conditions: handoff H<n> answered, task T<n> opened|closed|merged' <<<"$owe_help"
+  grep -qF -- '--review is 3 days out, and --review-by a date from today to 7 days out' <<<"$owe_help"
   grep -qF -- '--review, 3 days out, or --review-by, at most 7' <<<"$help"
   grep -qF 'team-current renew <id> (--review | --review-by <YYYY-MM-DD>) --reason <text>' <<<"$help"
   local condition
@@ -807,7 +813,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
     grep -qF "\" | $line" "$REPO_ROOT/bin/lib/ledger.jq"
   done
   grep -qF '("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>")' "$sop"
-  grep -qF '"-# Default merge word withdrawn for \(default_scope_text) since "' "$REPO_ROOT/bin/lib/ledger.jq"
+  # The inbox's rules give the withdrawal's text, and team-core's withdrawal_line marks it -# before its link.
+  grep -qF 'text: ("Default merge word withdrawn for \(default_scope_text) since"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF 'format!("-# {}", candidate.shown())' "$REPO_ROOT/crates/team-core/src/items/inbox.rs"
   grep -qF '"Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)"' "$sop"
   grep -qF '"Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF '"on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>"' "$sop"
@@ -1207,25 +1215,25 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   # Pings narrow to what needs Daniel; the rest waits for the posted digest, which the assistant answers from.
   grep -qxF -- "- What reaches Daniel at once: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the health alerts, and GitHub offline or refusing the login; everything else waits for your next reply or the digest." <<<"$discord"
   section assistant 'What you do' | grep -qxF -- "- The heartbeat posts the digest in \`#assistant\`; when Daniel asks what waits or replies to a digest, answer from \`team-digest draft\` and the records, and a numbered answer goes to \`#coordinator\`, which you tell them."
-  grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`team-inbox\` writes, run by the heartbeat and by each script that changes the list, \`team-log\` included." <<<"$discord"
-  grep -qxF -- "  When Daniel asks what waits, \`team-inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
-  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team-inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
+  grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`teamd\` writes from the ledger whenever an event changes the list." <<<"$discord"
+  grep -qxF -- "  When Daniel asks what waits, \`team inbox --post\` posts it as a new message at the bottom of \`#coordinator\`; nothing edits an old one." <<<"$discord"
+  grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
   # Step 6 is the one that logs the merge word, as the routing line points.
   grep -qE '^6\. \*\*Merge\.\*\*' "$manual"
   grep -qF 'log the message it came in with `team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha you asked on>`' "$manual"
   # The status-report skill leads with the count and the item that unblocks the most, and posts the
   # ranked list once the answer is sent.
-  grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team-inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"
-  grep -qxF -- "- When Daniel asks only what waits on them, run \`team-inbox --post\` alone, with no status." "$skill"
-  # The commands those lines name are team-inbox's and team answer's forms.
-  "$REPO_ROOT/bin/team-inbox" --help | grep -qF -- '--item <n>'
-  "$REPO_ROOT/bin/team-inbox" --help | grep -qF -- '--post'
+  grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"
+  grep -qxF -- "- When Daniel asks only what waits on them, run \`team inbox --post\` alone, with no status." "$skill"
+  # The commands those lines name are team inbox's and team answer's forms.
+  "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--item <N>'
+  "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--post'
   "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message> with --item'
 }
 
-@test "no doc, prompt, skill or script but team-inbox names the Waiting on you message" {
+@test "no doc, prompt, skill or script names the Waiting on you message" {
   local found
-  found=$(cd "$REPO_ROOT" && grep -rlF 'Waiting on you message' bin roles plugins sops CLAUDE.md LAYOUT.md | grep -vxF bin/team-inbox || true)
+  found=$(cd "$REPO_ROOT" && grep -rlF 'Waiting on you message' bin roles plugins sops CLAUDE.md LAYOUT.md || true)
   assert_equal "$found" ""
 }
 

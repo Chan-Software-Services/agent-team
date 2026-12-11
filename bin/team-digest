@@ -34,7 +34,7 @@
 # sections, each after a blank line, each left out when empty but the first two:
 #   **Digest: <label>**, <local weekday, date and HH:MM> <zone>, the slot's time, or when late now's
 #     and " (late: due <HH:MM>)".
-#   The waiting list, team-inbox --lines, numbered as waiting.md numbers it: at the "before the
+#   The waiting list, team inbox --lines, numbered as waiting.md numbers it: at the "before the
 #     night" slot each item keeps its " - unblocks <n> (...)" when n is over 0, and at any other
 #     none; then, when anything waits, "-# Answer by number in #coordinator, or in the linked
 #     thread; the four words count only there."
@@ -44,11 +44,11 @@
 #     priority <p>, <size>): <summary>" or "- Queue: nothing ready".
 #   **Stuck**: team-sweep --json's findings standing now, "- <its text>", then each open task
 #     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
-#   team-uptime status --json's Production line, as it words it.
+#   team uptime --json's Production line, as it words it.
 #   **Usage and warnings**: team-quota status --json's week, "- Week: <n>% left, resets <ddd
 #     HH:MM>" in the zone, ", read <n> min ago" after it when the reading is stale, or "- Week: no
-#     quota reading yet"; then each open notice of a digest source (quota, github and tmp, which
-#     the heartbeat keeps in notices.json and never posts), oldest first, "- <its text>"; each
+#     quota reading yet"; then each notice of a digest source (quota, github and tmp, which teamd
+#     keeps and never posts), as team notice list --digest prints it, oldest first; each
 #     alert of this machine's janitor report of the day at now, janitor/<local date>.md, "- Docker:
 #     <kind>: <alert>"; and each level.jsonl change of the period, "- Resources: auto lowered (or
 #     raised) the team to <level> at <ddd HH:MM>: <reason>" or "- Resources: <by> set the team to
@@ -76,19 +76,18 @@
 # other one with no line at all gets a skipped line, {"slot", "skipped": "missed by over 3 h"}, or
 # "covered by the digest posted <at>" or "a later slot came due", and one line on stdout, "skipped
 # the <label> digest due <local date> <HH:MM> <zone>: <why>". The due slot posts as draft would show
-# it then, through team-inbox --post --assistant (with --unblocks at the "before the night" slot),
-# which posts in #assistant (retiring an old list message inbox.json still names, as every
-# team-inbox run does) and records the numbers shown: first a posting line {"slot", "state":
+# it then, through team inbox --post --assistant (with --unblocks at the "before the night" slot),
+# which has teamd post it in #assistant and record the numbers shown: first a posting line {"slot", "state":
 # "posting", "machine", "at", "head", "late"}, then on success a posted line {"slot", "state":
 # "posted", "machine", "at", "messages", "late"}, each committed and pushed to the team home's
 # origin as it is written (a push that fails is one stderr line, "team-digest: the <slot> <state>
 # line is not on origin yet (<why>); the next checkpoint pushes it", printed at the run's end, after
 # any "is not posted" line, and fails nothing), and "posted the <label> digest due <date> <HH:MM>
-# <zone>[, late]: <link>" after any "retired ..." line of team-inbox's. A slot is its UTC instant,
+# <zone>[, late]: <link>", each link as team inbox prints it. A slot is its UTC instant,
 # "2026-11-24T22:00:00Z"; machine is this machine's team name, null when it has none; at is now in
 # UTC; head is the post's first line. A refused post is one line, "team-digest: the <label> digest
-# due ... is not posted: <team-inbox's reason>", exit 75 when team-inbox's is (a 429), else 1, its
-# posting line left. A run that finds a posting with no posted line after it reads #assistant's
+# due ... is not posted: <team inbox's reason>", exit 75 when team inbox's is (teamd or the door
+# not connected, Discord rate-limiting or failing with a 5xx), else 1, its posting line left. A run that finds a posting with no posted line after it reads #assistant's
 # latest 50 messages (GET users/@me, then channels/<#assistant>/messages?limit=50): the bot's
 # message whose first line is the posting's head, with the bot's messages within 60 s after it, is
 # the post, recorded as posted, and pushed, with "found ... on Discord, posted by a run that stopped
@@ -317,30 +316,29 @@ week_line() {
   fi
 }
 
-# The lines of Usage and warnings after the week's, as one JSON array: each open notice of a digest
-# source (bin/lib/notice.jq's notice_sources), oldest first, "- <its text>", or the notice record's
-# unread line; each alert of this machine's janitor report of the day at now, "- Docker: <alert>";
-# and each level.jsonl change of the period after <since>, oldest first, its time in the zone:
-# warnings <since>
+# The lines of Usage and warnings after the week's, as one JSON array: each notice of a digest
+# source teamd keeps (team notice list --digest --json, its view in the scratch directory), oldest
+# first, "- <its text>", or its unread line; each alert of this machine's janitor report of the day
+# at now, "- Docker: <alert>"; and each level.jsonl change of the period after <since>, oldest
+# first, its time in the zone: warnings <since>
 # shellcheck disable=SC2016 # jq's variables
 warnings() {
   local notices report levels=$TEAM_HOME/level.jsonl
-  # shellcheck source=bin/lib/notices.sh
-  source "$TEAM_LIB/notices.sh"
-  notices=$(notices_read 2>"$scratch/notices.err") ||
-    notices=$(error_view "$scratch/notices.err" "the notice record cannot be read")
+  if [[ $(<"$scratch/notices.rc") != 0 ]] ||
+    ! notices=$(jq -ce 'select(.notices | type == "array")' "$scratch/notices.out" 2>/dev/null); then
+    notices=$(error_view "$scratch/notices.err" "team notice list printed no notices" "team notice list: ")
+  fi
   report=$STATE_DIR/janitor/$(date -d "@$NOW" +%F).md
   [[ -f $report ]] || report=/dev/null
   [[ -f $levels ]] || levels=/dev/null
   awk '$0 == "## Alerts" { on = 1; next } /^## / { on = 0 } on && /^- /' "$report" >"$scratch/alerts"
   TZ=$ZONE LC_ALL=C jq -nc -L "$TEAM_LIB" --argjson notices "$notices" --rawfile alerts "$scratch/alerts" \
     --rawfile levels "$levels" --argjson since "$1" --argjson now "$NOW" '
-    include "notice"; include "capacity"; include "stack";
+    include "capacity"; include "stack";
     def at: .ts | strings | try fromdateiso8601 catch null;
     def shown: at | strflocaltime("%a %H:%M");
     (if $notices.error != null then ["-# Usage and warnings unread: \($notices.error)"]
-     else [$notices.notices // {} | .[] | select(notice_sources[.source].post == "digest")]
-       | sort_by(.opened) | map("- \(.text)") end)
+     else $notices.notices | map("- \(.text)") end)
     + ($alerts | split("\n") | map(select(. != "") | "- Docker: " + .[2:]))
     + ([$levels | split("\n")[] | fromjson? | objects | select(well_formed_level)]
        | [foreach .[] as $r ({level: "full"}; {before: .level, level: $r.level, r: $r}; .)]
@@ -382,7 +380,7 @@ topics() {
 }
 
 # The digest of the slot at <instant> labelled <label>, late when <late> is 1, as draft prints it
-# whole, or with post, for team-inbox --post --assistant's tail, every section after the waiting
+# whole, or with post, for team inbox --post --assistant's tail, every section after the waiting
 # list: compose <instant> <label> <late, 1 or empty> <draft or post>
 compose() {
   # shellcheck source=bin/lib/error-view.sh
@@ -392,12 +390,14 @@ compose() {
   # The sources, all at once.
   local pids=() pid
   if [[ $4 == draft ]]; then
-    view inbox team-inbox --lines &
+    view inbox team inbox --lines &
     pids+=("$!")
   fi
+  view notices team notice list --digest --json &
+  pids+=("$!")
   view sweep team-sweep --json &
   pids+=("$!")
-  view uptime team-uptime status --json &
+  view uptime team uptime --json &
   pids+=("$!")
   view quota team-quota status --json &
   pids+=("$!")
@@ -411,16 +411,16 @@ compose() {
   topics "$scratch/tasks" >"$scratch/topics"
   for pid in "${pids[@]}"; do wait "$pid"; done
 
-  # The post's waiting list is team-inbox --post --assistant's own.
+  # The post's waiting list is team inbox --post --assistant's own.
   local inbox=null sweep uptime quota queue=null since
   if [[ $4 == draft && $(<"$scratch/inbox.rc") == 0 ]]; then
     inbox=$(jq -Rsc '{text: .}' "$scratch/inbox.out")
   elif [[ $4 == draft ]]; then
-    inbox=$(error_view "$scratch/inbox.err" "team-inbox --lines failed with no reason given" "team-inbox: ")
+    inbox=$(error_view "$scratch/inbox.err" "team inbox --lines failed with no reason given" "team inbox: ")
   fi
   # team-sweep exits 1 when it has findings, which it prints all the same.
   sweep=$(view_json sweep team-sweep "0 1" 'select(type == "array")' "team-sweep --json printed no list")
-  uptime=$(view_json uptime team-uptime 0 'select(.schema == "team-uptime/1")' "team-uptime status printed no team-uptime/1 object")
+  uptime=$(view_json uptime "team uptime" 0 'select(.schema == "team-uptime/1")' "team uptime --json printed no team-uptime/1 object")
   quota=$(view_json quota team-quota 0 'select(.schema == "team-quota/1")' "team-quota status printed no team-quota/1 object")
   [[ ! -e $scratch/queue.rc ]] ||
     queue=$(view_json queue team-queue 0 'select(type == "object" and .schema == "team-queue/1")' "team-queue list printed no team-queue/1 object")
@@ -523,7 +523,7 @@ record() {
 # Commit and push assistant/digests.jsonl as it stands, its last line the <slot>'s <state> line,
 # so a holder that steals the lease after a crash finds it on origin: when it is not on origin yet
 # (the next checkpoint pushes it), a line in PUSH_SAID, which said_pushes prints on stderr, never
-# failing the run, as team-inbox's push of waiting.json does. The push runs with digest.lock
+# failing the run, as team ask's push of the ledger does. The push runs with digest.lock
 # closed for it, so a git helper it leaves running never holds the lock: push_line <slot> <state>
 PUSH_SAID=()
 push_line() {
@@ -662,20 +662,21 @@ run() {
   compose "$instant" "$label" "$late" post >"$scratch/tail"
   args=(--post --assistant --head "$scratch/head" --tail "$scratch/tail")
   [[ $label != "before the night" ]] || args+=(--unblocks)
-  out=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-inbox" "${args[@]}" 2>"$scratch/post" </dev/null) || rc=$?
+  out=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox "${args[@]}" 2>"$scratch/post" </dev/null) || rc=$?
   if ((rc != 0)); then
-    why=$(grep . "$scratch/post" | tail -n 1 | sed 's/^team-inbox: //') || why="team-inbox exited $rc"
+    why=$(grep . "$scratch/post" | tail -n 1 | sed 's/^team inbox: //') || why="team inbox exited $rc"
     echo "team-digest: $what is not posted: $why" >&2
     said_pushes
     ((rc == 75)) && exit 75
     exit 1
   fi
-  ids=$(sed -nE 's#^posted https://discord\.com/channels/[0-9]+/[0-9]+/([0-9]+)$#\1#p' <<<"$out" | jq -Rsc 'split("\n") | map(select(. != ""))')
+  # team inbox links each message, or names it with no guild to link in.
+  ids=$(sed -nE 's#^posted (https://discord\.com/channels/[0-9]+/[0-9]+/|message )([0-9]+)( in \#assistant)?$#\2#p' <<<"$out" |
+    jq -Rsc 'split("\n") | map(select(. != ""))')
   record "$(jq -c --arg machine "$machine" --arg at "$at" --argjson ids "$ids" --argjson late "$([[ -n $late ]] && echo true || echo false)" \
     '{slot, state: "posted", machine: ($machine | select(. != "") // null), at: $at, messages: $ids, late: $late}' <<<"$due")"
   push_line "$slot" posted
   said_pushes
-  grep '^retired ' <<<"$out" || true
   echo "posted $what${late:+, late}: $(sed -n 's/^posted //p' <<<"$out" | paste -sd ' ')"
 }
 

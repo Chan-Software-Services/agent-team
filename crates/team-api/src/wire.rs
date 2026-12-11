@@ -119,6 +119,8 @@ pub struct LeaseStatus {
     pub anchor: Option<LeaseAnchor>,
     pub stale: bool,
     pub age_minutes: Option<i64>,
+    #[serde(default)]
+    pub unchanged_minutes: Option<i64>,
     pub mine: bool,
     pub lost: bool,
     pub fenced: Option<String>,
@@ -149,6 +151,7 @@ impl LeaseStatus {
             }),
             stale: view.stale,
             age_minutes: view.age_minutes,
+            unchanged_minutes: view.unchanged_minutes,
             mine: view.mine,
             lost: view.lost,
             fenced: view.fenced.clone(),
@@ -634,6 +637,8 @@ pub struct AskAnswer {
     pub question: Vec<String>,
     pub ping: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<PushDue>,
 }
 
@@ -696,6 +701,222 @@ pub struct LogWordAnswer {
     pub word: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push: Option<PushDue>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Unblocks {
+    pub tasks: u64,
+    pub tickets: u64,
+    pub prs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxItem {
+    pub number: u32,
+    pub item: String,
+    pub key: String,
+    pub rule: String,
+    pub task: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    pub unblocks: Unblocks,
+    pub name: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxLine {
+    pub task: String,
+    pub line: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listed: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OweEnd {
+    Until(String),
+    Review,
+    ReviewBy(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OweAdding {
+    New {
+        task: String,
+        text: String,
+        #[serde(rename = "where")]
+        place: String,
+        end: OweEnd,
+    },
+    Import {
+        line: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweAddRequest {
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
+    pub adding: OweAdding,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweAddAnswer {
+    pub id: String,
+    pub item: String,
+    pub line: String,
+    pub moved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweDoneRequest {
+    pub by: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweDoneAnswer {
+    pub id: String,
+    pub item: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweRenewRequest {
+    pub by: String,
+    pub id: String,
+    pub end: OweEnd,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweRenewAnswer {
+    pub old: String,
+    pub id: String,
+    pub item: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxShownItem {
+    pub number: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxPost {
+    pub at: String,
+    pub place: String,
+    pub items: Vec<InboxShownItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InboxAnswer {
+    pub items: Vec<InboxItem>,
+    pub owes: Vec<InboxLine>,
+    pub withdrawals: Vec<InboxLine>,
+    pub ranking: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_of: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<InboxPost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<String>,
+}
+
+impl InboxAnswer {
+    pub fn named(&self, number: u32) -> Result<&str, String> {
+        let shown = self.posted.as_ref().and_then(|posted| {
+            posted
+                .items
+                .iter()
+                .find(|shown| shown.number == number)
+                .map(|shown| (posted.at.as_str(), shown))
+        });
+        if let Some(item) = self.items.iter().find(|item| item.number == number) {
+            return match shown {
+                Some((at, shown)) if shown.item.as_ref().is_some_and(|was| *was != item.item) => {
+                    Err(format!(
+                        "item {number} is {} now, but the list posted {at} showed it as {}: post the list again before it is answered by number",
+                        item.name, shown.line
+                    ))
+                }
+                _ => Ok(&item.name),
+            };
+        }
+        if let Some((at, InboxShownItem { line, .. })) = shown {
+            return Err(format!(
+                "item {number} no longer waits: the list posted {at} showed it as {line}"
+            ));
+        }
+        let mut numbers: Vec<u32> = self.items.iter().map(|item| item.number).collect();
+        numbers.sort_unstable();
+        let words: Vec<String> = numbers.iter().map(u32::to_string).collect();
+        let holds = match words.split_last() {
+            None => "nothing waits".to_owned(),
+            Some((last, [])) => format!("the list holds {last}"),
+            Some((last, rest)) => format!("the list holds {} and {last}", rest.join(", ")),
+        };
+        Err(format!("no item {number} waits; {holds}"))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DigestPost {
+    pub head: PathBuf,
+    pub tail: PathBuf,
+    #[serde(default)]
+    pub unblocks: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct PostInboxRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<DigestPost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PostInboxAnswer {
+    pub items: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unwritten: Option<String>,
+    pub messages: Vec<String>,
+    pub links: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AdoptedNumber {
+    pub number: u32,
+    pub item: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AdoptInboxAnswer {
+    pub found: bool,
+    pub adopted: Vec<AdoptedNumber>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<InboxAnswer>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -815,4 +1036,149 @@ impl From<DoorJob> for serde_json::Value {
         object.insert("deadline".to_owned(), serde_json::Value::from(job.deadline));
         serde_json::Value::Object(object)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoticeProblem {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoticeJudgeRequest {
+    pub source: String,
+    pub problems: Vec<NoticeProblem>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ends: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub close: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoticeShown {
+    pub id: String,
+    pub source: String,
+    pub key: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
+    pub opened: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tried: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminded: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    pub digest: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoticeClosed {
+    pub id: String,
+    pub key: String,
+    pub why: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoticeActed {
+    #[serde(rename = "do")]
+    pub act: String,
+    pub id: String,
+    pub key: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub messages: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withheld: Option<String>,
+    pub told: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoticeJudgeAnswer {
+    pub source: String,
+    pub opened: Vec<String>,
+    pub closed: Vec<NoticeClosed>,
+    pub actions: Vec<NoticeActed>,
+    pub notices: Vec<NoticeShown>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NoticeListAnswer {
+    pub notices: Vec<NoticeShown>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeAlert {
+    pub since: Option<String>,
+    pub posted: Option<String>,
+    pub reminded: Option<String>,
+    pub message: Option<String>,
+    pub back: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeCheckShown {
+    pub project: String,
+    pub name: String,
+    pub url: String,
+    pub expect: String,
+    pub state: String,
+    pub checked: Option<String>,
+    pub since: Option<String>,
+    pub failures: u32,
+    pub reason: Option<String>,
+    pub alert: Option<UptimeAlert>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeStatusAnswer {
+    pub schema: String,
+    pub written: Option<String>,
+    pub line: Option<String>,
+    pub checks: Vec<UptimeCheckShown>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimePosted {
+    pub kind: String,
+    pub keys: Vec<String>,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withheld: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UptimeRunAnswer {
+    pub skipped: bool,
+    pub lines: Vec<String>,
+    pub posts: Vec<UptimePosted>,
+    pub problems: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
 }

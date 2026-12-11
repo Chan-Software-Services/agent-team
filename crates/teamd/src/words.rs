@@ -5,7 +5,8 @@ use serde_json::{Map, Value, json};
 use team_api::door::{DoorChannel, DoorPlace, ReadSourceJob, SourceAnswer};
 use team_api::wire::{LogWordAnswer, LogWordRequest, ReadWordAnswer, ReadWordRequest, WordMessage};
 use team_core::door::JobKind;
-use team_core::{fence, items, ledger, words};
+use team_core::fence::{self, Holds};
+use team_core::{items, ledger, words};
 use team_model::canonical::RepoMoves;
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorKind, DoorRef, TaskId, Ts, WordId};
@@ -303,6 +304,7 @@ pub async fn rechecking(
     mut wanted: mpsc::UnboundedReceiver<Recheck>,
     mut stopping: watch::Receiver<bool>,
 ) {
+    let mut owed = false;
     loop {
         let first = tokio::select! {
             recheck = wanted.recv() => match recheck {
@@ -311,34 +313,40 @@ pub async fn rechecking(
             },
             _ = stopping.changed() => return,
         };
-        let mut all = first == Recheck::All;
+        let mut all = owed || first == Recheck::All;
         while let Ok(more) = wanted.try_recv() {
             all |= more == Recheck::All;
         }
         let which = if all { Recheck::All } else { Recheck::Deferred };
         tokio::select! {
-            () = recheck(&shared, which) => {}
+            told = recheck(&shared, which) => owed = all && !told,
             _ = stopping.changed() => return,
         }
     }
 }
 
-pub async fn recheck(shared: &Arc<Shared>, which: Recheck) {
+pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
     let platform = Arc::clone(&shared.platform);
     let found = tokio::task::spawn_blocking(move || {
-        if !fence::holds_here(platform.as_ref()) {
-            return Ok(Vec::new());
+        match fence::holds_here(platform.as_ref()) {
+            Holds::Here => {}
+            Holds::Elsewhere => return Ok(Some(Vec::new())),
+            Holds::Unread => return Ok(None),
         }
         let path = ledger::ledger_path(&platform.team_home()?);
-        Ok(words::in_force(&ledger::by_task(platform.as_ref(), &path)?))
+        Ok(Some(words::in_force(&ledger::by_task(
+            platform.as_ref(),
+            &path,
+        )?)))
     })
     .await
     .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
     let held = match found {
-        Ok(held) => held,
+        Ok(Some(held)) => held,
+        Ok(None) => return false,
         Err(error) => {
             tracing::warn!("the re-check of Daniel's words could not read the ledger: {error}");
-            return;
+            return true;
         }
     };
     let held: Vec<_> = held
@@ -346,7 +354,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) {
         .filter(|word| which == Recheck::All || word.state == WordState::Deferred)
         .collect();
     if held.is_empty() {
-        return;
+        return true;
     }
     if which == Recheck::All {
         wait_for_door(shared).await;
@@ -363,9 +371,10 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) {
             tracing::warn!("the re-check of word {} wrote nothing: {error}", word.word);
         }
     }
+    true
 }
 
-async fn wait_for_door(shared: &Shared) {
+pub(crate) async fn wait_for_door(shared: &Shared) {
     let waited = tokio::time::timeout(DOOR_WAIT, async {
         while !shared.doors.connected(DoorKind::Discord) {
             tokio::time::sleep(DOOR_POLL).await;

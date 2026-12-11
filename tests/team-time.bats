@@ -397,7 +397,7 @@ merge_ready_rounds() {
     '02:00 done {role: "reviewer", session: "s2"}'
 }
 
-@test "a PR ready to merge with no ask logged waits on Daniel from its passing review, as team-inbox lists it" {
+@test "a PR ready to merge with no ask logged waits on Daniel from its passing review, as the inbox lists it" {
   local rounds
   mapfile -t rounds < <(merge_ready_rounds)
   assert_equal "$(t90_hours 06:00 "${rounds[@]}")" '{"building":1,"review":1,"wait:daniel":4}'
@@ -414,7 +414,7 @@ merge_ready_rounds() {
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
     '04:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", message: "1"}' \
     '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"unattributed":1.5,"wait:daniel":2}'
-  # A legacy word with no url names no PR, as team-inbox reads it: the PR still waits.
+  # A legacy word with no url names no PR, as the inbox reads it: the PR still waits.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
     '04:00 merge-approved {head: "aaaaaaa", message: "1"}' \
     '04:30 done {role: "builder", session: "s1"}')" '{"building":1,"review":1,"merging":0.5,"wait:daniel":3.5}'
@@ -423,7 +423,7 @@ merge_ready_rounds() {
     '{"building":1,"review":1,"unattributed":3,"wait:daniel":1}'
 }
 
-@test "the per-head word stands through a passing review of a new head, as team-inbox reads it, and a review that found something ends it" {
+@test "the per-head word stands through a passing review of a new head, as the inbox reads it, and a review that found something ends it" {
   local rounds word=(
     '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "aaaaaaa", message: "1"}'
     '03:30 pr {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb"}')
@@ -439,11 +439,11 @@ merge_ready_rounds() {
     '{"building":2,"review":1,"merging":1,"wait:daniel":2}'
 }
 
-@test "a per-head word on a head the ledger logs only after it stands from that head's review on, as team-inbox reads it" {
+@test "a per-head word on a head the ledger logs only after it stands from that head's review on, as the inbox reads it" {
   local rounds
   mapfile -t rounds < <(merge_ready_rounds)
   # Daniel's word names a fix head before its review logs it; a merge of the base then moves the
-  # head on and its re-review passes: team-inbox leaves the PR out, so no wait on Daniel after it.
+  # head on and its re-review passes: the inbox leaves the PR out, so no wait on Daniel after it.
   assert_equal "$(t90_hours 06:00 "${rounds[@]}" \
     '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", head: "bbbbbbb", message: "1"}' \
     '03:30 review {verdict: "pass", head: "bbbbbbb"}' \

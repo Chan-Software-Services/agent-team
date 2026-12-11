@@ -455,12 +455,12 @@ probe.jsonl: no-expect: its expect is not an object'
 
 # Each posting script of GUARD_SCANNED that has no case of the <scanner>'s injection <file> the
 # scanner refuses, or none it passes, a line each, a case's script being the last
-# @TEAM_CODE@/bin/<script> its command calls, or team post or team ask (team-inbox's cases put their text in
-# through team-current first): scanned_gaps <scanner> <file>
+# @TEAM_CODE@/bin/<script> its command calls, or team post, team ask or team inbox (team inbox's cases put
+# their text in through team-log first): scanned_gaps <scanner> <file>
 scanned_gaps() {
   local covered script kind
   covered=$(jq -r --arg s "$1" 'select(has("guard") | not)
-    | ([.input.command | scan("@TEAM_CODE@/bin/(team post|team ask|[^ ]+)")] | last | .[0]) + " "
+    | ([.input.command | scan("@TEAM_CODE@/bin/(team post|team ask|team inbox|[^ ]+)")] | last | .[0]) + " "
       + (.expect[$s] // "" | if . == "" then "pass" else "refused" end)' "$2")
   for script in "${GUARD_SCANNED[@]}"; do
     for kind in refused pass; do

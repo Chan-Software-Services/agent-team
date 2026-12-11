@@ -19,19 +19,12 @@ LEDGER
   export TEAM_ASSISTANT_CHANNEL=1570965039278596199
   discord_stub
   discord=$DISCORD_STUB_DIR
-  inbox_reads
-  inbox_discord
-  message 2222 1564000000000000001 757 $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
-}
-
-# team-inbox's reads go to the fake Discord of helpers/inbox through the stub curl; nothing else
-# reaches curl.
-inbox_reads() {
+  # Nothing reaches curl: each call fails as curl -f does on a 404.
   stub_script curl <<'EOF'
-[[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
 echo "curl: (22) The requested URL returned error: 404" >&2
 exit 22
 EOF
+  message 2222 1564000000000000001 757 $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
 }
 
 # A launch of T7 for each worker role, each with its own session, as team-worker logs them.
@@ -77,17 +70,19 @@ channel_reads() {
   assert_equal "$(looked_in)" "2222"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
-  # waiting.md no longer lists the ask by the end of the command.
+  # The inbox teamd writes to waiting.md no longer lists the ask.
+  run_bin -0 team inbox
   assert_equal "$(waiting_items_shown)" "Nothing waits on you."
 }
 
-@test "a waiting list team-inbox cannot write is a line on stderr, and the answer stands" {
+@test "the answer writes no waiting.md, which teamd keeps, so one that cannot be written leaves the answer standing and unsaid" {
   waiting_unwritable
   run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_equal "$output" $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
-  assert_equal "$stderr" "team answer: waiting.md is not updated: cannot write $TEAM_HOME/waiting.md: it is a directory"
+  assert_equal "$stderr" ""
   assert_equal "$(logged | jq -r .event)" "answered
 resumed"
+  [[ -d $TEAM_HOME/waiting.md ]]
 }
 
 @test "the message is read by the door with the bot's token, never in the output" {
@@ -332,6 +327,7 @@ LEDGER
   assert_equal "$(tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -r 'select(.event == "answered")')" ""
 }
 
+# shellcheck disable=SC2030 # each test is a subshell of its own
 @test "a malformed command line is a usage error, and nothing is read or logged" {
   local args
   for args in "" "T7" "T7 sign-in" "7 sign-in 1564000000000000001" "T7 'sign in' 1564000000000000001" \
@@ -347,9 +343,10 @@ LEDGER
 
 COORDINATOR=1562486564871995482
 
-# A waiting list as a post left it: T7's ask sign-in numbered 3, T8's ask port 5, T9's PR ready
-# to merge 2 and T10's interview 4, as team-inbox wrote it; the ledger's lines so far are kept in
-# $BATS_TEST_TMPDIR/ledger and waiting.json in $BATS_TEST_TMPDIR/waiting.json, for listed_again.
+# An inbox as a post left it: T7's ask sign-in numbered 3, T8's ask port 5, T9's PR ready to merge
+# 2 and T10's interview 4, the numbers teamd's inbox adopts from a waiting.json left so; the
+# ledger's lines so far, the numbers' among them, are kept in $BATS_TEST_TMPDIR/ledger for
+# listed_again.
 listed() {
   cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
 {"ts":"2026-10-01T10:00:00Z","task":"T8","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"y","branch":"feat/T8-y","base":"dev","base_sha":"0123456","worktree":"/w/8"}
@@ -362,17 +359,20 @@ listed() {
 {"ts":"2026-10-01T10:00:00Z","task":"T10","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Ten","branch":"feat/T10-w","base":"dev","base_sha":"0123456","worktree":"/w/10"}
 {"ts":"2026-10-01T10:00:01Z","task":"T10","event":"interview-conversation","conversation":"1010"}
 LEDGER
-  TEAM_HOME=$TEAM_HOME "$REPO_ROOT/bin/team-inbox" >/dev/null
-  jq '.items |= map(.n = ({T7: 3, T8: 5, T9: 2, T10: 4}[.task]))' "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/waiting.json"
-  cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
+  jq -n '{schema: "team-waiting/1", withdrawn: [], owed: [], posted: null, items: [
+    {n: 3, key: "ask T7 sign-in 2026-10-01T10:00:02Z"}, {n: 5, key: "ask T8 port 2026-10-01T10:00:02Z"},
+    {n: 2, key: "pr https://github.com/o/r/pull/9"}, {n: 4, key: "interview T10 1010"}]}' >"$TEAM_HOME/waiting.json"
+  run_bin -0 team inbox --adopt
+  run_bin -0 team inbox --json
+  # shellcheck disable=SC2031 # output is set by bats' run
+  assert_equal "$(jq -r '[.items[] | "\(.number) \(.task)"] | sort | join(", ")' <<<"$output")" "2 T9, 3 T7, 4 T10, 5 T8"
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger"
-  rm -f "$STUB_CALLS/curl.log"
 }
 
-# Put the ledger and the waiting list back as listed left them.
+# Put the ledger back as listed left it, with a teamd that reads it afresh.
 listed_again() {
+  teamd_test_stop
   cp "$BATS_TEST_TMPDIR/ledger" "$TEAM_HOME/ledger.jsonl"
-  cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
 }
 
 # The ledger's events since listed, without their ts.
@@ -391,9 +391,11 @@ logged_since() {
   assert_equal "$stderr" ""
   assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":3}
 {"task":"T7","event":"resumed","id":"waiting-1"}
+{"task":"team","event":"item-closed","item":"request/T7/sign-in/2026-10-01T10:00:02Z","reason":"settled"}
 {"task":"T8","event":"answered","id":"port","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":5}
 {"task":"T8","event":"resumed","id":"waiting-1"}'
-  # Each task's thread is looked in first, then #coordinator.
+  # The second --item's read of the inbox closes T7's answered ask. Each task's thread is looked in
+  # first, then #coordinator.
   assert_equal "$(looked_in)" "2222
 $COORDINATOR
 8888
@@ -401,7 +403,8 @@ $COORDINATOR"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   # The answered asks leave the list, and what stands keeps its number.
-  assert_equal "$(jq -r '[.items[] | "\(.n) \(.task)"] | join(", ")' "$TEAM_HOME/waiting.json")" "2 T9, 4 T10"
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -r '[.items[] | "\(.number) \(.task)"] | join(", ")' <<<"$output")" "2 T9, 4 T10"
   # A number answered leaves the list.
   run_bin -1 --separate-stderr team answer --item 5 1564000000000000010
   assert_equal "$stderr" "no item 5 waits; the list holds 2 and 4"
@@ -490,23 +493,29 @@ TABLE
   assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names no item by number); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
 }
 
-@test "a PR's, an interview's or a current item's number is refused, naming what to do instead, with nothing read or logged" {
+@test "a PR's, an interview's or a list's ask's number is refused, naming what to do instead, with nothing read or logged" {
   listed
-  # tasks/current.md's ask a1b2c3, numbered 6.
-  jq '.items += [{n: 6, key: "note a1b2c3", kind: "note", task: "-", title: null, id: "a1b2c3", text: "Open it?", where: "1563000000000000045"}]' \
-    "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/w" && mv "$BATS_TEST_TMPDIR/w" "$TEAM_HOME/waiting.json"
-  # assistant/current.md's ask d4e5f6, numbered 7: the assistant's to act on and done.
-  jq '.items += [{n: 7, key: "note d4e5f6", kind: "note", task: "-", title: null, id: "d4e5f6", text: "Which login?", where: "1563000000000000046", list: "assistant"}]' \
-    "$TEAM_HOME/waiting.json" >"$BATS_TEST_TMPDIR/w" && mv "$BATS_TEST_TMPDIR/w" "$TEAM_HOME/waiting.json"
-  message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes, 6 yes, 7 yes"
+  # The coordinator's ask a request with no asked, and the assistant's, moved from the lists.
+  local end=" | review 2026-10-04 | added 2026-10-01T10:00:00Z"
+  local ours="- ask - Open it? | 1563000000000000045$end" theirs="- ask - Which login? | 1563000000000000046$end"
+  run_bin -0 team owe import --list coordinator "$ours"
+  run_bin -0 team owe import --list assistant "$theirs"
+  run_bin -0 team inbox --json
+  local ours_n theirs_n ours_id theirs_id
+  ours_id=$(printf '%s' "${ours#- }" | sha256sum | cut -c1-6)
+  theirs_id=$(printf '%s' "${theirs#- }" | sha256sum | cut -c1-6)
+  ours_n=$(jq -r --arg name "note team $ours_id" '.items[] | select(.name == $name) | .number' <<<"$output")
+  theirs_n=$(jq -r --arg name "note team $theirs_id assistant" '.items[] | select(.name == $name) | .number' <<<"$output")
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger"
+  message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes, $ours_n yes, $theirs_n yes"
   run_bin -1 --separate-stderr team answer --item 2 1564000000000000010
   assert_equal "$stderr" "item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=<the full sha you asked on>, then run team-merge T9"
   run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
   assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
-  run_bin -1 --separate-stderr team answer --item 6 1564000000000000010
-  assert_equal "$stderr" "item 6 is the current item a1b2c3 of tasks/current.md, an ask with no asked, which no answer is logged for: act on the answer, then team-current done a1b2c3"
-  run_bin -1 --separate-stderr team answer --item 7 1564000000000000010
-  assert_equal "$stderr" "item 7 is the assistant's item d4e5f6 of assistant/current.md, an ask with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
+  run_bin -1 --separate-stderr team answer --item "$ours_n" 1564000000000000010
+  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for: act on the answer, then team owe done $ours_id"
+  run_bin -1 --separate-stderr team answer --item "$theirs_n" 1564000000000000010
+  assert_equal "$stderr" "item $theirs_n is the assistant's ask $theirs_id, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
   assert_equal "$(reads)" ""
   assert_equal "$(logged_since)" ""
 }
@@ -519,9 +528,8 @@ TABLE
 {"ts":"2026-10-01T10:00:00Z","task":"T12","event":"opened","project":"agent-team","path":"feature","type":"feat","title":"Twelve","branch":"feat/T12-u","base":"dev","base_sha":"0123456","worktree":"/w/12"}
 {"ts":"2026-10-01T10:00:02Z","task":"T12","event":"walk","state":"on"}
 LEDGER
-  TEAM_HOME=$TEAM_HOME "$REPO_ROOT/bin/team-inbox" >/dev/null
+  run_bin -0 team inbox
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger"
-  rm -f "$STUB_CALLS/curl.log"
   # T7's ask is item 1, and the walks follow it.
   message "$COORDINATOR" 1564000000000000010 757 "2 yes, 3 yes"
   run_bin -1 --separate-stderr team answer --item 2 1564000000000000010
@@ -532,10 +540,16 @@ LEDGER
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$(cat "$BATS_TEST_TMPDIR/ledger")"
 }
 
-@test "a number team-inbox --item refuses is refused with its reason, with nothing read or logged" {
+@test "a number team inbox --item refuses is refused with its reason, with nothing read or logged" {
   message "$COORDINATOR" 1564000000000000010 757 "3 yes"
   run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
-  assert_equal "$stderr" "no waiting list yet; team-inbox writes it"
+  assert_equal "$stderr" "no item 3 waits; the list holds 1"
+  run_bin -1 --separate-stderr team inbox --item 3
+  assert_equal "$stderr" "no item 3 waits; the list holds 1"
+  assert_equal "$(reads)" ""
+  assert_equal "$(logged | jq -r 'select(.event == "answered")')" ""
+  teamd_test_stop
+  head -n 4 "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/setup" && mv "$BATS_TEST_TMPDIR/setup" "$TEAM_HOME/ledger.jsonl"
   listed
   run_bin -1 --separate-stderr team answer --item 7 1564000000000000010
   assert_equal "$stderr" "no item 7 waits; the list holds 2, 3, 4 and 5"
@@ -555,18 +569,18 @@ LEDGER
   run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
   assert_equal "$stderr" "message 1564000000000000010 has no text"
   assert_equal "$(logged_since)" ""
-  # A message the plain form logged for the ask is a repeat by number too.
+  # An ask the plain form answered leaves the list, so its number is refused as one no longer
+  # listed.
   message "$COORDINATOR" 1564000000000000010 757 "3 yes"
   run_bin -0 team answer T7 sign-in 1564000000000000010
-  cp "$BATS_TEST_TMPDIR/waiting.json" "$TEAM_HOME/waiting.json"
   run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
-  assert_equal "$stderr" "T7 already logged answered id=sign-in from Discord message 1564000000000000010"
+  assert_equal "$stderr" "no item 3 waits; the list holds 2, 4 and 5"
   # A message sent before the ask it numbers: 1564000000000000010 was sent on 2026-10-25.
   listed_again
   echo '{"ts":"2026-10-30T10:00:00Z","task":"T7","event":"asked","id":"sign-in","text":"Again?"}' >>"$TEAM_HOME/ledger.jsonl"
-  TEAM_HOME=$TEAM_HOME "$REPO_ROOT/bin/team-inbox" >/dev/null
   local n before
-  n=$(jq -r '.items[] | select(.text == "Again?") | .n' "$TEAM_HOME/waiting.json")
+  run_bin -0 team inbox --json
+  n=$(jq -r '.items[] | select(.key | startswith("ask T7 sign-in 2026-10-30")) | .number' <<<"$output")
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   message "$COORDINATOR" 1564000000000000010 757 "$n yes"
   run_bin -1 --separate-stderr team answer --item "$n" 1564000000000000010

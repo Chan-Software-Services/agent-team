@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
+# The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and conversations through the door, the inbox, owes, notices and production checks, MCP server, its guard hooks, the hook that only informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -9,8 +9,16 @@
 #   team conversation open T<n> --name <name> [--interview | --topic]
 #   team conversation open --assistant --name <name> [--from <message id>]
 #   team conversation archive <id>
-#   team ask T<n> <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
+#   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
 #   team answer T<n> <id> <message id> [--channel <channel id>] | --item <n> <message id>
+#   team inbox [--lines | --item <n> | --json | --adopt]
+#   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
+#   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by <date>) [--list coordinator|assistant]
+#   team owe done <id> | renew <id> (--review | --review-by <date>) --reason <text>
+#   team owe import --list coordinator|assistant <line>, team-current reconcile --migrate-requests's move of one line
+#   team notice judge --source <source> --problems <file> [--remind <minutes>]
+#   team notice list [--digest] [--json]
+#   team uptime [--json] | run
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
@@ -22,10 +30,10 @@
 # A launcher: it runs team (crates/team-cli), TEAM_CLI when set (the tests' and CI's prebuilt
 # binary), else the code checkout's target/release/team, built first when missing or stale
 # (team_cli_path, bin/lib/teamd.sh), with every argument as given and TEAM_HOME in its
-# environment, and TEAM_LIB, the checkout's bin/lib, from which team ask and team answer run
-# ledger-push and ../team-inbox. team answers --help, -h and --help=brief|full, with --json,
-# itself, for every command; the launcher reads the line only to let a help request through with
-# no team home named.
+# environment, and TEAM_LIB, the checkout's bin/lib, from which team ask, team answer, team word
+# log, team inbox --post, team notice judge and team uptime run run ledger-push. team answers
+# --help, -h and --help=brief|full, with --json, itself, for every command; the launcher reads the
+# line only to let a help request through with no team home named.
 # team guard is a hook's (the settings' PreToolUse lease fence): it runs with no team home named,
 # which the guard judges itself, with TEAM_LIB exported for bin/lib/fence_rules.py. A missing or
 # stale team is never built (team_cli_path 5), since a hook never runs a build: while another

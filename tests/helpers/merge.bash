@@ -157,8 +157,8 @@ esac
 EOF
 }
 
-# The fake Discord API of the bot-token calls: team-inbox's go to the fake Discord of helpers/inbox,
-# and any other fails as curl -f does on a 404. team post's go through the door to the stub Discord
+# The fake Discord API of the bot-token calls: team-merge's read of #coordinator's guild goes to the
+# fake Discord of helpers/inbox, and any other fails as curl -f does on a 404. team post's go through the door to the stub Discord
 # (posted says what it took), as team word read's reads do.
 stub_discord() {
   stub_script curl <<'EOF'

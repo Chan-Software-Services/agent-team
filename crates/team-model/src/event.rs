@@ -35,6 +35,18 @@ impl WireField for Vec<u64> {
     const FIELD_TYPE: FieldType = FieldType::Numbers;
 }
 
+impl WireField for Vec<InboxShown> {
+    const FIELD_TYPE: FieldType = FieldType::Array;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxShown {
+    pub number: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<ItemId>,
+    pub line: String,
+}
+
 impl WireField for Map<String, Value> {
     const FIELD_TYPE: FieldType = FieldType::Object;
 }
@@ -379,6 +391,7 @@ one_of! {
         Coordinator = "coordinator",
         Assistant = "assistant",
         Inbox = "inbox",
+        Digest = "digest",
     },
     ItemClosedReason {
         Answered = "answered",
@@ -387,6 +400,10 @@ one_of! {
         Ended = "ended",
         Expired = "expired",
         Superseded = "superseded",
+    },
+    InboxPostedPlace {
+        Coordinator = "coordinator",
+        Assistant = "assistant",
     },
     WordVoidedReason {
         Edited = "edited",
@@ -895,6 +912,7 @@ events! {
         key: Option<String> = "key",
         since: Option<String> = "since",
         detail: Option<String> = "detail",
+        holding: Option<String> = "holding",
         note: Option<String> = "note",
     },
     ItemSurfaced = "item-surfaced" {
@@ -903,6 +921,7 @@ events! {
         messages: Vec<DoorRef> = "messages",
         conversation: Option<DoorRef> = "conversation",
         number: Option<Number> = "number",
+        text: Option<String> = "text",
         note: Option<String> = "note",
     },
     ItemReminded = "item-reminded" {
@@ -918,6 +937,17 @@ events! {
         item: ItemId = "item",
         reason: ItemClosedReason = "reason",
         message: Option<DoorRef> = "message",
+        note: Option<String> = "note",
+    },
+    ItemNumbered = "item-numbered" {
+        item: ItemId = "item",
+        number: Number = "number",
+        note: Option<String> = "note",
+    },
+    InboxPosted = "inbox-posted" {
+        place: InboxPostedPlace = "place",
+        messages: Vec<DoorRef> = "messages",
+        items: Vec<InboxShown> = "items",
         note: Option<String> = "note",
     },
     WordVoided = "word-voided" {

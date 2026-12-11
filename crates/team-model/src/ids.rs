@@ -220,9 +220,30 @@ fn pr_url(text: &str) -> bool {
         && ordinal(number)
 }
 
-fn item_id(text: &str) -> bool {
+fn derived_id(text: &str) -> bool {
     if let Some(url) = text.strip_prefix("request/pr/") {
         return pr_url(url);
+    }
+    match text.split('/').collect::<Vec<_>>()[..] {
+        ["request", "interview" | "topic", task, conversation] => {
+            prefixed_ordinal(task, 'T') && digits(conversation)
+        }
+        ["request", "walk", task, start] => prefixed_ordinal(task, 'T') && utc_second(start),
+        _ => false,
+    }
+}
+
+fn opened_again(text: &str) -> Option<&str> {
+    let (base, at) = text.rsplit_once('/')?;
+    (utc_second(at) && derived_id(base)).then_some(base)
+}
+
+fn item_id(text: &str) -> bool {
+    if derived_id(text) || opened_again(text).is_some() {
+        return true;
+    }
+    if text.starts_with("request/pr/") {
+        return false;
     }
     if let Some(notice) = text.strip_prefix("notice/") {
         return match notice.split_once('/') {
@@ -234,10 +255,7 @@ fn item_id(text: &str) -> bool {
         return false;
     };
     match request.split('/').collect::<Vec<_>>()[..] {
-        ["interview" | "topic", task, conversation] => {
-            prefixed_ordinal(task, 'T') && digits(conversation)
-        }
-        ["walk", task, start] => prefixed_ordinal(task, 'T') && utc_second(start),
+        ["interview" | "topic" | "walk", ..] => false,
         [task, key] => task_or_team(task) && hex6(key),
         [task, ask, asked] => prefixed_ordinal(task, 'T') && !ask.is_empty() && utc_second(asked),
         _ => false,
@@ -263,6 +281,20 @@ impl ItemKind {
 impl ItemId {
     pub fn ask(task: &TaskId, ask: &str, asked: &Ts) -> Result<ItemId, Error> {
         ItemId::new(format!("request/{task}/{ask}/{asked}"))
+    }
+
+    pub fn again(&self, at: &Ts) -> Result<ItemId, Error> {
+        let text = format!("{}/{at}", self.0);
+        if derived_id(&self.0) {
+            ItemId::new(text)
+        } else {
+            Err(Error::refused(Reason::InvalidItemId(text)))
+        }
+    }
+
+    #[must_use]
+    pub fn base(&self) -> ItemId {
+        opened_again(&self.0).map_or_else(|| self.clone(), |base| ItemId(base.to_owned()))
     }
 
     #[must_use]

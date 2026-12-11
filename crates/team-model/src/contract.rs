@@ -206,13 +206,15 @@ pub const TEAMD_KINDS: &[&str] = &[
     "item-reminded",
     "item-expired",
     "item-closed",
+    "item-numbered",
+    "inbox-posted",
     "word-voided",
     "word-deferred",
     "word-confirmed",
     "ledger-accepted",
 ];
 
-pub const TEAM_KINDS: &[&str] = &["ledger-accepted"];
+pub const TEAM_KINDS: &[&str] = &["item-numbered", "inbox-posted", "ledger-accepted"];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 
@@ -245,7 +247,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-confirmed",
 ];
 
-pub const TEAM_ABOUT: &str = "ledger-accepted is the team's, not a task's: its lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -634,7 +636,7 @@ const ABOUT: &[&str] = &[
     "The ledger contract: every event kind in ledger.jsonl, the script that writes it (or the list of scripts that do), and its fields.",
     "Each field's type is string, number, array (a list), numbers (a list of whole numbers, 0 or more), object, boolean, id (a door's reference: the object {\"door\": <its door's name, discord>, \"id\": <its id, for discord a string of digits>}, which teamd reads from a version 0 or 1 line's string of digits or whole number) or digits (any other whole number kept as a string of digits, as a GitHub run or job id is), or a list of the strings it may be.",
     "Every line has ts (UTC, like 2026-10-22T01:00:00Z), task (T<n>) and event; note (a string) is allowed on every kind, and other fields are allowed.",
-    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a merge word or its withdrawal, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview conversation, a walk's start or stop, a park or its end), so team-log runs team-inbox (refresh_inbox in bin/lib/team.sh) once after it logs one, as the other writers of one do at their end; a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) but is not marked, so the heartbeat's inbox step brings them up to date.",
+    "A kind marked inbox changes what waits on Daniel or how it ranks (an ask, an answer, a merge word or its withdrawal, a plan's approval, a PR, its review or merge, a close, a worker's done, a ticket done, an interview conversation, a walk's start or stop, a park or its end), so teamd runs bin/lib/inbox-rules again after one is appended, before it next answers list_inbox, and writes waiting.md; bin/lib/inbox-rules' header names the kinds it runs again on, a launch among them, since a launch also moves the counts (past an ask, onto a ready ticket, ending a park on another task) though it is not marked.",
     "A kind's field_writers names the one script that may append a line holding each field it lists, among the kind's writers; the others append the kind without it.",
     "A kind with push true records Daniel's word or an outside fact, so the script that appends it commits the ledger and pushes it to the team home's origin at once (ledger_push), not at the next checkpoint.",
     "A kind's field_when names, for each field it lists, the values another field must hold for a line to carry it, as {\"message\": {\"role\": [\"ops\"]}}: a line holding the field with any other value there is refused.",
@@ -1073,7 +1075,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team-inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
+            "a decision put to Daniel, which parks the task by itself until it is answered (the fold adds its wait, cause ask); message: a door's reference to the question's first message in the task's conversation, which team inbox links; script and sha256: a script Daniel is asked to OK and its sha256sum, which the question names, logged together by teamd for team ask --script, their one writer, which team-run-approved runs only once Daniel's latest answer to the ask, read back from Discord, has a line that starts with yes, or, when that answered names an item, a part with that number, every such part starting with yes, and only while the file hashes the same; tickets: the two-digit tickets the ask holds (team ask --tickets), so that until it is answered it refuses only the launches of those tickets' builders, and parks the task only while none of its work is unfinished, where an ask with none holds the whole task",
         ),
         required: &[("id", FieldType::String), ("text", FieldType::String)],
         optional: &[
@@ -1939,7 +1941,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since and detail, the kind's own data (a request's place and close condition, a notice's rule, source, key, start and detail); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since, detail and holding, the kind's own data (a request's place and close condition, a notice's rule, source, key, start, detail and holding, the lease's taken_at it opened in); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
@@ -1964,6 +1966,7 @@ const KINDS: &[KindSpec] = &[
             ("key", FieldType::String),
             ("since", FieldType::String),
             ("detail", FieldType::String),
+            ("holding", FieldType::String),
         ],
         field_writers: &[],
         field_when: &[],
@@ -1976,19 +1979,26 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant or the inbox); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; written by teamd alone, from step 4",
+            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant, the inbox, or the posted digest, for a notice of a digest source, whose line carries no messages and whose text is what the digest lists from then on); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; text, a notice's post as it went out, or the digest's text, when it is not item-opened's text; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
             (
                 "place",
-                FieldType::OneOf(&["conversation", "coordinator", "assistant", "inbox"]),
+                FieldType::OneOf(&[
+                    "conversation",
+                    "coordinator",
+                    "assistant",
+                    "inbox",
+                    "digest",
+                ]),
             ),
             ("messages", FieldType::Array),
         ],
         optional: &[
             ("conversation", FieldType::Id),
             ("number", FieldType::Number),
+            ("text", FieldType::String),
         ],
         field_writers: &[],
         field_when: &[],
@@ -2046,6 +2056,40 @@ const KINDS: &[KindSpec] = &[
             ),
         ],
         optional: &[("message", FieldType::Id)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "item-numbered",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "an item of the inbox took the number Daniel answers it by, when it was first listed (or from the last waiting.json, at team inbox --adopt); it keeps the number while it is listed, and a later item-numbered of the item replaces it; written by teamd alone, from step 4",
+        ),
+        required: &[("item", FieldType::String), ("number", FieldType::Number)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "inbox-posted",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: true,
+        retired: None,
+        about: Some(
+            "the inbox was posted, in #coordinator or as the digest's list in #assistant: messages, the door's references to its messages, and items, each {number, item, line} it showed, whose numbers no new item takes until the next post; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("place", FieldType::OneOf(&["coordinator", "assistant"])),
+            ("messages", FieldType::Array),
+            ("items", FieldType::Array),
+        ],
+        optional: &[],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -57,6 +57,10 @@ fn snapshot(lines: u64) -> Arc<Snapshot> {
         sessions: Vec::new(),
         known: Vec::new(),
         effects: Effects::default(),
+        kinds: HashMap::new(),
+        notices: team_core::items::notices::Notices::default(),
+        deferred: Vec::new(),
+        over: HashSet::new(),
     })
 }
 
@@ -223,6 +227,7 @@ fn serve(
             jobs,
             snapshot,
             schedule,
+            beating: watch::channel(None).1,
             activity: Activity::new(tokio::time::Instant::now()),
             lease: LeaseService::new(ports, home.to_path_buf(), home.to_path_buf()),
             observe: Arc::new(|| Ok(Vec::new())),
@@ -235,6 +240,8 @@ fn serve(
             staging: home.join("staged"),
             keep_alive,
             rechecks: teamd::words::Rechecks::channel().0,
+            inbox: teamd::inbox::Keeper::new(home),
+            interrupted: teamd::notices::Interrupted::default(),
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {
@@ -254,6 +261,12 @@ fn serve(
                     }
                     Job::Owed(reply) => {
                         let _ignored = reply.send(Err(unserved("a notice")));
+                    }
+                    Job::Inbox(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("the inbox")));
+                    }
+                    Job::Owes(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("an owe")));
                     }
                 }
             }

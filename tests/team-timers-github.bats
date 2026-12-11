@@ -1,13 +1,13 @@
 #!/usr/bin/env bats
 # team-timers' github step: on the holder after the quota step, gh api rate_limit (which GitHub
 # does not count), its core and graphql written to bin/lib/github-api.sh's budget.json, and each of
-# them past 70% or 90% of its hour's limit a notice of the github source (bin/lib/notice.jq), kept
-# for the posted digest, never posted, its text naming the top spenders of the reader's call log
+# them past 70% or 90% of its hour's limit a notice of the github source, judged by the test's
+# teamd (team notice judge) and kept for the posted digest, never posted, its text naming the top spenders of the reader's call log
 # and what no log accounts for, and closed once its reset passes. The heartbeat suite's setup, as
 # team-timers-quota.bats has it: home-pc holds the lease on a bare origin, the stub claude lists the
 # coordinator and the assistant, a usage read of the model windows was just taken
-# (usage_read_now), so the quota step starts no Claude Code, and Discord is the inbox helper's
-# fake. GitHub is helpers/github-api.bash's stub on its own clock, which the step reads as now.
+# (usage_read_now), so the quota step starts no Claude Code, and the alerts teamd posts go through
+# the test's door to the stub Discord. GitHub is helpers/github-api.bash's stub on its own clock, which the step reads as now.
 
 load helpers/common
 load helpers/inbox
@@ -28,8 +28,9 @@ setup() {
   state=$HOME/.local/state/agent-team
   log=$state/heartbeat.log
   github=$state/github
-  inbox_discord alerts
-  inbox_guild_kept
+  inbox_discord
+  # The alerts teamd posts go through the test's door to the stub Discord.
+  discord_stub
   # GitHub's answers: its rate_limit reading of the planned budgets, and nothing else.
   github_heartbeat_stub
   # The posts' times are this machine's local time: a zone off UTC by a half hour shows it.
@@ -39,21 +40,24 @@ setup() {
   reset=$((now + 1800))
 }
 
-# The texts of the alerts the fake Discord was sent, one per line, in order.
+# The texts of the alerts teamd posted to the stub Discord, one per line, in order.
 alerts_posted() {
-  local id
-  [[ -f $STUB_FIXTURES/inbox/alerts ]] || return 0
-  while read -r id; do jq -r .content "$STUB_FIXTURES/inbox/$id.json"; done <"$STUB_FIXTURES/inbox/alerts"
+  door_alerts
 }
 
-# The github notices the record holds, their keys sorted.
+# The github notices teamd keeps, as team notice list --json shows them, by key.
+github_notices() {
+  "$REPO_ROOT/bin/team" notice list --json | jq -c '[.notices[] | select(.source == "github")] | sort_by(.key)'
+}
+
+# The github notices' keys, sorted.
 github_keys() {
-  jq -c '[.notices[] | select(.source == "github") | .key] | sort' "$state/notices.json"
+  github_notices | jq -c 'map(.key)'
 }
 
-# The texts of the github notices the record holds, one per line, by key.
+# The texts of the github notices, one per line, by key.
 github_texts() {
-  jq -r '[.notices[] | select(.source == "github")] | sort_by(.key) | .[].text' "$state/notices.json"
+  github_notices | jq -r '.[].text'
 }
 
 # An epoch time as the notice keys write it, and as the posts show it.
@@ -77,14 +81,9 @@ gh_calls() {
   jq -r 'join(" ")' "$STUB_CALLS/gh.log"
 }
 
-@test "notice.jq's table has the github source for the digest, no end action" {
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "notice"; notice_sources.github'
-  assert_equal "$output" '{"post":"digest","retry_open":true,"end":null,"unposted_end":false,"retry_end":false}'
-}
-
-@test "health.jq's steps have github after quota, before inbox" {
-  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "health"; health_steps | .[index("quota"):index("inbox") + 1]'
-  assert_equal "$output" '["quota","github","inbox"]'
+@test "health.jq's steps have github after quota, before finished" {
+  run -0 jq -cn -L "$REPO_ROOT/bin/lib" 'include "health"; health_steps | .[index("quota"):index("finished") + 1]'
+  assert_equal "$output" '["quota","github","finished"]'
 }
 
 @test "a reading under 70% writes budget.json, posts nothing, logs nothing and passes" {
@@ -154,7 +153,7 @@ gh_calls() {
   assert_equal "$(github_keys)" "[]"
   grep -E "github: core/90/$(utc "$reset"): closed \(its window reset\)$" "$log"
   assert_equal "$(alerts_posted)" ""
-  assert_equal "$(cat "$STUB_FIXTURES/inbox/calls" 2>/dev/null | grep -c '^POST \|^PATCH ' || true)" 0
+  assert_equal "$(door_calls | grep -c '^POST \|^PATCH ' || true)" 0
 }
 
 @test "a first reading already past 90% keeps that one crossing alone, GraphQL points worded so, the rest left out when 0" {
@@ -298,23 +297,33 @@ EOF
   grep -E "github: failed: gh api rate_limit printed no rate limit reading$" "$log"
 }
 
-@test "a notice record it cannot write is the step failing" {
-  # A first run moves the old records in, so the next needs the record's lock only to judge.
-  run_bin -0 team-timers run
+@test "a judging team notice judge fails is the step failing" {
   github_budget core 5000 3600 "$reset"
-  # Another writer holds the record's lock past the wait for it.
-  (
-    exec 9>>"$state/notices.lock"
-    flock 9
-    exec sleep 30
-  ) 3>&- &
-  local holder=$! tries=0
-  while flock -n "$state/notices.lock" true && ((++tries < 300)); do command -p sleep 0.1; done
-  TEAM_NOTICES_LOCK_SECONDS=1 run_bin team-timers run
-  kill "$holder"
-  wait "$holder" || true
-  grep -E "github: failed: cannot judge the github notices in $state/notices.json: another writer held $state/notices.lock for 1 s$" "$log"
+  # A code checkout of the test's own, whose team fails the github source's judging alone.
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  mv "$CODE_CHECKOUT/bin/team" "$CODE_CHECKOUT/bin/team.real"
+  cat >"$CODE_CHECKOUT/bin/team" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == "notice judge --source github "* ]]; then
+  echo "team notice judge refused: the test refuses it" >&2
+  exit 1
+fi
+exec "${0%/team}/team.real" "$@"
+EOF
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  # It fails the step alone, never the run.
+  run_bin -0 team-timers run
+  grep -E "github: failed: cannot judge the github notices: team notice judge refused: the test refuses it$" "$log"
+  assert_equal "$(github_keys)" "[]"
   assert_equal "$(alerts_posted)" ""
+}
+
+@test "a worker session judges no notice" {
+  echo '[{"key": "github-core", "text": "GitHub is at 99%", "since": "2026-10-01T10:00:00Z"}]' >"$BATS_TEST_TMPDIR/problems.json"
+  teamd_test_stop
+  refuses_workers "judges no notice" "$REPO_ROOT/bin/team" notice judge --source github --problems "$BATS_TEST_TMPDIR/problems.json"
 }
 
 @test "an offline run and one off the lease make no read" {

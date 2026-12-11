@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The repositories that moved owner (bin/lib/repo-moves.json) across the ledger's readers: a PR
 # logged under the old owner and under the new one is one PR, under the new, for team-state,
-# merge_authority and team-inbox, with the ledger's own lines kept as written; and the rule of a
+# merge_authority and teamd's inbox, with the ledger's own lines kept as written; and the rule of a
 # table's chain of moves, on a table of the test's own in a copy of bin/.
 
 load helpers/common
@@ -93,7 +93,7 @@ all_new_owner() {
   assert_equal "$(jq -S 'del(.now)' <<<"$mixed")" "$(jq -S 'del(.now)' <<<"$output")"
 }
 
-@test "team-inbox lists a PR logged under both owners once, under the new, and an ask naming the old URL is settled by the new one's word" {
+@test "the inbox lists a PR logged under both owners once, under the new, and an ask naming the old URL is settled by the new one's word" {
   # T14: ready to merge, its pr logged under both owners.
   opened T14
   event T14 pr "{url: \"$old\", head: \"$head\", project: \"conv\"}"
@@ -108,15 +108,18 @@ all_new_owner() {
   opened T16
   event T16 asked "{id: \"merge\", text: \"Merge ${old%7}9 at ${head:0:7}?\"}"
   event T16 merge-approved "{url: \"${new%7}9\", message: \"1562661774950400002\"}"
-  run_bin -0 team-inbox
+  run_bin -0 team inbox
   assert_equal "$output" "wrote waiting.md: 1 item"
-  assert_equal "$(jq -r '.items[] | "\(.n) \(.key)"' "$TEAM_HOME/waiting.json")" "1 pr $new"
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -r '.items[] | "\(.number) \(.key)"' <<<"$output")" "1 pr $new"
   assert_equal "$(grep -c 'pull/7' "$TEAM_HOME/waiting.md")" 1
   [[ $(<"$TEAM_HOME/waiting.md") != *chanjdaniel* ]]
   local mixed
   mixed=$(<"$TEAM_HOME/waiting.md")
+  # A teamd that reads the rewritten ledger afresh.
+  teamd_test_stop
   all_new_owner
-  run_bin -0 team-inbox
+  run_bin -0 team inbox
   assert_equal "$(<"$TEAM_HOME/waiting.md")" "$mixed"
 }
 

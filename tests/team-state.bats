@@ -622,10 +622,11 @@ TOML
 }
 
 @test "merge_approved stays true once a word is given, though a review that found something since asks for it again" {
-  # The assistant's walk re-checks a PR it collected from waiting.json by team-state; waiting.json
-  # asks for the word again here (word_stands in bin/lib/ledger.jq), so a re-check on merge_approved
-  # would drop a PR that still waits on Daniel, and so would one on merge_authority's word, whose
-  # per-head word holds on the head it names; the latest approval's ts dates the word instead.
+  # The assistant's walk re-checks a PR it collected from team inbox --json by team-state; the
+  # inbox asks for the word again here (word_stands in bin/lib/ledger.jq), so a re-check on
+  # merge_approved would drop a PR that still waits on Daniel, and so would one on
+  # merge_authority's word, whose per-head word holds on the head it names; the latest approval's
+  # ts dates the word instead.
   open_task
   event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
   event T14 review '{verdict: "pass", head: "1111111"}'

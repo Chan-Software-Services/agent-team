@@ -196,8 +196,13 @@ checkout_state() {
   team_lease -0 take
   age_lease 75
 
+  # The holder's stamp alone makes it stale on no machine.
+  on_machine laptop team_lease -75 --separate-stderr take
+  assert_contains "$stderr" "held by home-pc (epoch 1), fresh: renewed 75 minutes ago, seen unchanged here for 0 minutes"
+
+  on_machine laptop unrenewed 75
   on_machine laptop team_lease -1 --separate-stderr take
-  assert_contains "$stderr" "held by home-pc (epoch 1), stale: renewed 75 minutes ago"
+  assert_contains "$stderr" "held by home-pc (epoch 1), stale: renewed 75 minutes ago, seen unchanged here for 75 minutes"
   assert_contains "$stderr" "team lease take --steal"
 
   # A wrong name, or none, refuses.
@@ -213,12 +218,21 @@ checkout_state() {
   # The terminal was shown the holder, the epoch and the last renewal, then asked for the name.
   shown=$(cat "$BATS_TEST_TMPDIR/terminal")
   assert_contains "$shown" "holder: home-pc, epoch 1, renewed"
-  assert_contains "$shown" "(75 minutes ago, stale)"
+  assert_contains "$shown" "(75 minutes ago, seen unchanged here for 75 minutes, stale)"
   assert_contains "$shown" "$STEAL_PROMPT"
 
   # A fresh lease can be stolen the same way.
   typed_lease "$STEAL_PROMPT" laptop -0 take --steal
   lease_json | jq -e '.holder == "home-pc" and .epoch == 3 and .stolen_from == "laptop"'
+}
+
+@test "a live holder whose clock is 8 minutes ahead is fresh: a take elsewhere is a conflict" {
+  team_lease -0 take
+  age_lease -8
+
+  on_machine laptop team_lease -75 --separate-stderr take
+  assert_contains "$stderr" "held by home-pc (epoch 1), fresh"
+  lease_json | jq -e '.holder == "home-pc" and .epoch == 1'
 }
 
 # The release binary opens the controlling terminal alone: TEAM_LEASE_TTY is for a debug build's
@@ -307,8 +321,9 @@ checkout_state() {
 @test "status --json carries every field, and check exits 0 held, 1 not held" {
   team_lease -0 status --json
   jq -e '. == {holder: null, epoch: 0, state: "released", taken_at: null, renewed_at: null,
-    ttl_minutes: 60, stolen_from: null, anchor: null, stale: false, age_minutes: null, mine: false,
-    lost: false, fenced: null, offline_since: null, confirmed: true, fenced_now: null}' <<<"$output"
+    ttl_minutes: 60, stolen_from: null, anchor: null, stale: false, age_minutes: null,
+    unchanged_minutes: null, mine: false, lost: false, fenced: null, offline_since: null,
+    confirmed: true, fenced_now: null}' <<<"$output"
   team_lease -1 --separate-stderr check
   assert_contains "$stderr" "the lease is released"
 
@@ -316,13 +331,14 @@ checkout_state() {
   team_lease -0 check
   assert_equal "$output" "home-pc holds the lease, epoch 1"
   age_lease 61
+  unrenewed 62
   team_lease -0 status --json
   jq -e '(keys | sort) == (["holder", "epoch", "state", "taken_at", "renewed_at", "ttl_minutes",
-      "stolen_from", "anchor", "stale", "age_minutes", "mine", "lost", "fenced", "offline_since",
-      "confirmed", "fenced_now"] | sort)
+      "stolen_from", "anchor", "stale", "age_minutes", "unchanged_minutes", "mine", "lost", "fenced",
+      "offline_since", "confirmed", "fenced_now"] | sort)
     and .holder == "home-pc" and .epoch == 1 and .state == "held" and .stale == true
-    and .age_minutes == 61 and .mine == true and .lost == false and .fenced == null and .offline_since == null
-    and .confirmed == true' <<<"$output"
+    and .age_minutes == 61 and .unchanged_minutes == 62 and .mine == true and .lost == false
+    and .fenced == null and .offline_since == null and .confirmed == true' <<<"$output"
   on_machine laptop team_lease -0 status --json
   jq -e '.mine == false and .holder == "home-pc"' <<<"$output"
   on_machine laptop team_lease -1 --separate-stderr check
