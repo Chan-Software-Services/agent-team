@@ -234,11 +234,14 @@ install_calls() {
 # the files under it say what changed there. teamd's own state is left out: every team lease status
 # rewrites its lease probe, that cache of origin's lease, as the doctor's lease line runs, and the
 # test's teamd, which exits after its idle seconds, takes its instance lock and logs afresh when the
-# next team lease starts it again.
+# next team lease starts it again. So are the logs of the services the fake service managers run,
+# where the door says again and again that no teamd answers it: a start or a restart shows in its
+# service's MainPID file.
 footprint() {
   local state=$HOME/.local/state/agent-team
   find "$HOME" "$TEAM_HOME" -path "$TEAM_HOME/.git" -prune \
     -o -path "$state/probe.json" -prune -o -path "$state/teamd" -prune -o -path "$state/teamd-*.lock" -prune \
+    -o -path "$state/door-discord/door-discord.log.*" -prune -o -path "$HOME/.fake-*/*-main.log" -prune \
     -o -type d -printf '%p/\n' -o -printf '%p %s %T@\n' | sort
   git -C "${TEAM_HOME:?}" status --porcelain
 }
