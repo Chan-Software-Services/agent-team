@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, and
-# say for each whether team fetch did what it should. It reaches Instagram, whose answers change
-# from day to day, so it never runs in tests/run; tests/fetch-live.bats dry-runs it on a stub team.
+# say for each whether team fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
+# journal, YouTube and GitHub, whose answers change from day to day, so it never runs in tests/run;
+# tests/fetch-live.bats dry-runs it on a stub team.
 #
 # Who and when: the coordinator, on the home PC, from the checkout a phase of the fetcher is to
 # merge, before that merge and after team fetch --install there; its output goes in the PR's body.
-# It needs the network, bubblewrap and curl, the tools team fetch --install puts in place (team
-# fetch --capabilities names what is missing), and a team home named, as bin/team asks for every
-# command but guard, hook and help.
+# It needs the network, bubblewrap and curl, the tools team fetch --install puts in place, Node, the
+# packages servers/install puts in that checkout's servers/node_modules, pdftotext, with which the
+# arXiv paper's PDF is read, and Chrome, with which the Rust blog's page is (team fetch
+# --capabilities names what is missing), and a team home named, as bin/team asks for every command
+# but guard, hook and help.
 #
 # Usage: tests/fetch-live [<reel link>]
 #   reel link  a public reel in which somebody speaks; without one no transcript is checked, which
@@ -15,6 +18,13 @@
 # The checks, one PASS or FAIL line each, in this order:
 #   the public test reel of yt-dlp's own tests comes back with its caption, with or without sound;
 #   the reel it is given comes back with a transcript;
+#   the Rust blog's post on Rust 1.0, whose old address needs JavaScript to reach it, comes back with
+#   at least 500 characters of text;
+#   "Attention Is All You Need" on arXiv comes back with the text of its PDF;
+#   "Deep learning" in Nature, by its DOI, comes back with its abstract at least;
+#   "Me at the zoo", YouTube's first video, comes back with a transcript;
+#   yt-dlp's repository on GitHub comes back with its README;
+#   Instagram's account settings are refused as a page that asks for a login;
 #   http://127.0.0.1/ and http://192.168.1.1/ are refused as addresses of this machine or of a
 #   private network.
 # A line holds the check, what the record says is missing and the fetch's own failure, never the
@@ -38,6 +48,13 @@ if [[ -n ${AGENT_TEAM_ROLE:-} && $AGENT_TEAM_ROLE != coordinator ]]; then
 fi
 
 test_reel=https://www.instagram.com/reel/Chunk8-jurw/
+page=https://blog.rust-lang.org/2015/05/15/Rust-1.0.html
+preprint=https://arxiv.org/abs/1706.03762
+doi=https://doi.org/10.1038/nature14539
+video='https://www.youtube.com/watch?v=jNQXAC9IVRw'
+repository=https://github.com/yt-dlp/yt-dlp
+login_page=https://www.instagram.com/accounts/edit/
+login='asks for a login to show this, and the fetcher never logs in: paste the text instead'
 private='is an address of this machine or a private network, which the fetcher never reads'
 failed=0 status=0 answer=''
 
@@ -54,23 +71,23 @@ fetch() { # <link>
 of_record() { # <jq filter>: its answer on the record, nothing when the record does not read
   jq -r "$1" <<<"$answer" 2>/dev/null || true
 }
-# A reel's check passes when the fetch worked and <test>, a function, holds.
-reel() { # <check> <link> <what it should have> <test>
+# A link's check passes when the fetch worked, read that kind of link, and <test>, a function, holds.
+fetched() { # <check> <kind> <link> <what it should have> <test>
   local missing
-  fetch "$2"
+  fetch "$3"
   if ((status != 0)); then
     verdict FAIL "$1" "exit $status: $answer"
     return
   fi
   missing=$(of_record '[.missing[].sentence] | join("; ")')
-  if [[ $(of_record .kind) == reel ]] && "$4"; then
-    verdict PASS "$1" "fetched with $3${missing:+; $missing}"
+  if [[ $(of_record .kind) == "$2" ]] && "$5"; then
+    verdict PASS "$1" "fetched with $4${missing:+; $missing}"
   else
-    verdict FAIL "$1" "fetched without $3${missing:+; $missing}"
+    verdict FAIL "$1" "fetched without $4${missing:+; $missing}"
   fi
 }
 # The text opens with the caption or, when there is none, with the transcript's heading.
-# shellcheck disable=SC2329 # reel calls it by its name
+# shellcheck disable=SC2329 # fetched calls it by its name
 has_caption() {
   local file first=''
   file=$(of_record .text_file)
@@ -78,27 +95,58 @@ has_caption() {
   IFS= read -r first <"$file" || true
   [[ -n $first && ! $first =~ ^Transcript(\ of\ video\ [0-9]+)?:$ ]]
 }
-# shellcheck disable=SC2329 # reel calls it by its name
+# shellcheck disable=SC2329 # fetched calls it by its name
 has_transcript() {
   [[ $(of_record .source) == "yt-dlp audio" ]]
 }
-refused() { # <link>
-  fetch "$1"
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_page_text() {
+  local file
+  file=$(of_record .text_file)
+  [[ -f $file ]] && (($(wc -m <"$file") >= 500))
+}
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_body() {
+  [[ $(of_record 'any(.missing[]; .name == "body")') == false ]] && has_page_text
+}
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_words() {
+  local file
+  file=$(of_record .text_file)
+  [[ $(of_record 'any(.missing[]; .name == "transcript")') == false && -f $file ]] &&
+    grep -qx 'Transcript:' "$file"
+}
+# Only a repository with a README has the heading on a line of its own.
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_readme() {
+  local file
+  file=$(of_record .text_file)
+  [[ -f $file ]] && grep -qx 'README:' "$file"
+}
+refused() { # <check> <link> <what it is refused as> <the refusal's words>
+  fetch "$2"
   if ((status == 0)); then
     verdict FAIL "$1" "it was fetched"
-  elif [[ $status -eq 1 && $answer == *"$private" ]]; then
-    verdict PASS "$1" "refused as a private address"
+  elif [[ $status -eq 1 && $answer == *"$4" ]]; then
+    verdict PASS "$1" "refused as $3"
   else
-    verdict FAIL "$1" "not refused as a private address: exit $status: $answer"
+    verdict FAIL "$1" "not refused as $3: exit $status: $answer"
   fi
 }
 
-reel "yt-dlp's test reel" "$test_reel" "its caption" has_caption
+fetched "yt-dlp's test reel" reel "$test_reel" "its caption" has_caption
 if (($#)); then
-  reel "the given reel" "$1" "a transcript" has_transcript
+  fetched "the given reel" reel "$1" "a transcript" has_transcript
 else
   echo "fetch-live: no reel with speech was given, so no transcript was checked" >&2
 fi
-refused http://127.0.0.1/
-refused http://192.168.1.1/
+fetched "the Rust blog's page" web "$page" "its text" has_page_text
+fetched "the arXiv paper" paper "$preprint" "its whole text" has_body
+fetched "the journal's paper" paper "$doi" "its abstract" has_page_text
+fetched "the YouTube video" video "$video" "its transcript" has_words
+fetched "the GitHub repository" repository "$repository" "its README" has_readme
+refused "the login page" "$login_page" "a login" "$login"
+for address in http://127.0.0.1/ http://192.168.1.1/; do
+  refused "$address" "$address" "a private address" "$private"
+done
 exit "$failed"

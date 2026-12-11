@@ -10,8 +10,14 @@ use std::time::SystemTime;
 
 use fetch_sites::capability::Capabilities;
 use fetch_sites::install::{Curl, Installer};
+use fetch_sites::paper::Paper;
+use fetch_sites::pins::YT_DLP;
 use fetch_sites::reel::Reel;
+use fetch_sites::repository::Repository;
 use fetch_sites::sandbox::{self, Inside, Sandbox};
+use fetch_sites::versions::Versions;
+use fetch_sites::video::Video;
+use fetch_sites::web::Web;
 use serde::Serialize;
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_fetch::failure::{Failure, Tool};
@@ -38,7 +44,6 @@ const KINDS: [Kind; 5] = [
     Kind::Repository,
     Kind::Web,
 ];
-const READ: [Kind; 1] = [Kind::Reel];
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Asked {
@@ -140,9 +145,19 @@ pub(crate) fn run(
         return write_out(out, &text);
     };
     let clock = SystemClock;
-    let (record, text) = fetch(platform, &clock, link, out.stderr, |link, work| {
-        Reel::new(platform, &sandbox, &clock, capabilities, work).fetch(link)
-    })?;
+    let (record, text) = fetch(
+        platform,
+        &clock,
+        link,
+        out.stderr,
+        |link, work| match link.kind() {
+            Kind::Reel => Reel::new(platform, &sandbox, &clock, capabilities, work).fetch(link),
+            Kind::Video => Video::new(platform, &sandbox, &clock, capabilities, work).fetch(link),
+            Kind::Paper => Paper::new(&sandbox, capabilities, work).fetch(link),
+            Kind::Repository => Repository::new(&sandbox, capabilities, work).fetch(link),
+            Kind::Web => Web::new(&sandbox, capabilities, work).fetch(link),
+        },
+    )?;
     let printed = if asked.json {
         json_line(&record)?
     } else {
@@ -198,7 +213,11 @@ fn fetch(
             .as_millis(),
     )
     .unwrap_or(u64::MAX);
-    let mut entry = Entry::new(&fetched_at, &link, &fetched, milliseconds);
+    let yt_dlp = Versions::new(platform, &YT_DLP).in_use();
+    let yt_dlp = yt_dlp.map_or(YT_DLP.version.to_owned(), |version| {
+        version.name().to_owned()
+    });
+    let mut entry = Entry::new(&fetched_at, &link, &fetched, milliseconds, yt_dlp);
 
     let outcome = fetched.map_err(Error::from).and_then(|fetched| {
         if let Err(error) = kept.clear_work() {
@@ -291,36 +310,46 @@ fn printed(record: &Record, text: &Text, [a, b, c]: [u8; 3]) -> String {
 #[derive(Debug, Serialize)]
 struct Can {
     kinds: Vec<CanRead>,
+    yt_dlp: Looked,
+}
+
+#[derive(Debug, Serialize)]
+struct Looked {
+    version: Option<String>,
+    looked_for: Option<Ts>,
 }
 
 #[derive(Debug, Serialize)]
 struct CanRead {
     kind: Kind,
-    read: bool,
     #[serde(flatten)]
     capability: Capability,
 }
 
 impl Can {
     fn of(capabilities: &Capabilities<'_>) -> Self {
-        let kinds = KINDS.map(|kind| {
-            let read = READ.contains(&kind);
-            let capability = if read {
-                capabilities.of(kind)
-            } else {
-                Capability {
-                    extent: Extent::None,
-                    missing: Vec::new(),
-                }
-            };
-            CanRead {
-                kind,
-                read,
-                capability,
-            }
+        let kinds = KINDS.map(|kind| CanRead {
+            kind,
+            capability: capabilities.of(kind),
         });
+        let versions = capabilities.yt_dlp();
         Self {
             kinds: kinds.into(),
+            yt_dlp: Looked {
+                version: versions.in_use().map(|version| version.name().to_owned()),
+                looked_for: versions.last_look().and_then(|look| at(look).ok()),
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for Looked {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let version = self.version.as_deref().unwrap_or("not installed");
+        write!(formatter, "{version}, newest release ")?;
+        match &self.looked_for {
+            Some(at) => write!(formatter, "last looked for at {at}"),
+            None => write!(formatter, "never looked for"),
         }
     }
 }
@@ -328,17 +357,12 @@ impl Can {
 impl std::fmt::Display for Can {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut installable: Vec<&str> = Vec::new();
-        for CanRead {
-            kind,
-            read,
-            capability,
-        } in &self.kinds
-        {
-            let extent = match (read, capability.extent) {
-                (false, _) => "not read yet",
-                (true, Extent::Whole) => "can be fetched whole",
-                (true, Extent::CaptionAlone) => "its caption alone can be fetched",
-                (true, Extent::None) => "cannot be fetched",
+        for CanRead { kind, capability } in &self.kinds {
+            let extent = match capability.extent {
+                Extent::Whole if capability.missing.is_empty() => "can be fetched whole",
+                Extent::Whole => "can be fetched, but some of it cannot",
+                Extent::CaptionAlone => "its caption alone can be fetched",
+                Extent::None => "cannot be fetched",
             };
             write!(formatter, "{}: {extent}", kind.as_str())?;
             if !capability.missing.is_empty() {
@@ -355,6 +379,7 @@ impl std::fmt::Display for Can {
                 .collect();
             installable.extend(new);
         }
+        writeln!(formatter, "yt-dlp: {}", self.yt_dlp)?;
         if !installable.is_empty() {
             writeln!(
                 formatter,

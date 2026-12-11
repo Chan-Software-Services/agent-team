@@ -635,6 +635,10 @@ impl Table {
                         }
                     }
                     state.review_phase(ts, REVIEW_FROM);
+                    let none = Value::Array(Vec::new());
+                    if alt(get(event, "sent_back"), none.clone()) != none {
+                        state.round();
+                    }
                 }
                 Effect::Rewrite => {
                     let old_head = get(event, "old_head");
@@ -658,6 +662,7 @@ impl Table {
                         }
                     }
                     if state.prs.iter().all(|pr| pr.merged) {
+                        state.round_over();
                         let left = matches!(get(event, "phases_left"), Value::Array(left) if !left.is_empty());
                         state.move_to(
                             if left {
@@ -674,7 +679,12 @@ impl Table {
                 Effect::Ask => self.ask(state, event, ts, index),
                 Effect::Settle => self.settle(state, event),
                 Effect::Park => self.park(state, event, ts, index),
-                Effect::Resume => state.parks.retain(|park| !self.resume_ends(park, event)),
+                Effect::Resume => {
+                    state.parks.retain(|park| !self.resume_ends(park, event));
+                    if !get(event, "brief").is_null() {
+                        state.round();
+                    }
+                }
                 Effect::Stowing => {
                     state.stow = Some(Stow::from_event(StowState::Stowing, event, index));
                 }
@@ -713,7 +723,13 @@ impl Table {
                 }
             }
         }
-        state.running.retain(|launch| !ends_launch(event, launch));
+        let (ended, running) = std::mem::take(&mut state.running)
+            .into_iter()
+            .partition(|launch| ends_launch(event, launch));
+        state.running = running;
+        if let Some(builder) = Vec::into_iter(ended).find(Running::own_builder) {
+            state.ended_builder = Some(builder.ended());
+        }
     }
 
     fn open(&self, state: &mut LifecycleState, event: &Value, ts: &Value) {
@@ -757,18 +773,26 @@ impl Table {
         {
             state.tickets.insert(session.clone(), ticket.clone());
         }
+        if is(role, "planner") && get(event, "ticket").is_null() {
+            state.round_over();
+        }
         if !is(role, "ops") {
             let ticket = or_null(get(event, "ticket"));
             state.running.retain(|launch| {
                 !launch.stowed && !(same(&launch.role, role) && same(&launch.ticket, &ticket))
             });
-            state.running.push(Running {
+            let launch = Running {
                 role: role.clone(),
                 ticket,
                 session: or_null(get(event, "session")),
                 builds: launch_ticket(get(event, "ticket"), get(event, "brief")),
                 stowed: false,
-            });
+                round: false,
+            };
+            if launch.own_builder() {
+                state.ended_builder = None;
+            }
+            state.running.push(launch);
         }
     }
 
@@ -1358,6 +1382,21 @@ pub struct Running {
     pub session: Value,
     pub builds: Option<String>,
     pub stowed: bool,
+    pub round: bool,
+}
+
+impl Running {
+    fn ended(self) -> Running {
+        Running {
+            stowed: false,
+            round: false,
+            ..self
+        }
+    }
+
+    fn own_builder(&self) -> bool {
+        is(&self.role, "builder") && self.ticket.is_null()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1419,6 +1458,7 @@ pub struct LifecycleState {
     pub stow: Option<Stow>,
     pub tickets: OrderedMap<String>,
     pub running: Vec<Running>,
+    pub ended_builder: Option<Running>,
     pub ticket_worktrees: Vec<String>,
     pub counts: OrderedMap<u64>,
     pub seen: u64,
@@ -1448,6 +1488,7 @@ impl LifecycleState {
             stow: None,
             tickets: OrderedMap::default(),
             running: Vec::new(),
+            ended_builder: None,
             ticket_worktrees: Vec::new(),
             counts: OrderedMap::default(),
             seen: 0,
@@ -1463,6 +1504,24 @@ impl LifecycleState {
         if self.phase != phase {
             self.phase = phase;
             self.since = ts.clone();
+        }
+    }
+
+    fn round(&mut self) {
+        self.running
+            .extend(self.ended_builder.take().map(|builder| Running {
+                round: true,
+                ..builder
+            }));
+    }
+
+    fn round_over(&mut self) {
+        let (returned, running): (Vec<Running>, Vec<Running>) = std::mem::take(&mut self.running)
+            .into_iter()
+            .partition(|launch| launch.round);
+        self.running = running;
+        if let Some(builder) = Vec::into_iter(returned).next() {
+            self.ended_builder = Some(builder.ended());
         }
     }
 

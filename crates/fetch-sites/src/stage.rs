@@ -101,6 +101,36 @@ pub trait Runner {
     fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure>;
 }
 
+pub(crate) struct Runs<'a> {
+    runner: &'a dyn Runner,
+    pub(crate) work: &'a Path,
+    pub(crate) hosts: Vec<Host>,
+}
+
+impl<'a> Runs<'a> {
+    pub(crate) fn new(runner: &'a dyn Runner, work: &'a Path) -> Self {
+        Self {
+            runner,
+            work,
+            hosts: Vec::new(),
+        }
+    }
+
+    pub(crate) fn having_asked(self, hosts: Vec<Host>) -> Self {
+        Self { hosts, ..self }
+    }
+
+    pub(crate) fn run(&mut self, stage: &Stage) -> Result<Ran, Failure> {
+        let ran = self.runner.run(stage, self.work)?;
+        for host in &ran.traffic.hosts {
+            if !self.hosts.contains(host) {
+                self.hosts.push(host.clone());
+            }
+        }
+        Ok(ran)
+    }
+}
+
 pub(crate) fn local_error(reason: impl Display) -> Failure {
     Failure::LocalError {
         line: Line::read(&reason.to_string()),

@@ -22,8 +22,8 @@ Each harness adapter's capabilities report is to say whether a session's process
 - It rules out a guarantee that rests on reading a shell command's text, as ADR 0007 did.
 - Step 8 keeps the file tools' path check and deletes only the shell-reading half of `scratch-only-edits`.
 - A harness that runs its sessions inside the domain whole needs no path check, and its report says so.
-- Whether a Claude Code session's whole process can run inside its domain is open: a launcher that Claude Code's `processWrapper` setting names can reach the whole process, and whether that holds has not been tested with a real session.
-  If it holds, the kernel is added and the check stays, which only narrows.
+- A Claude Code session's whole process can run inside its domain: a probe with a real session passed on 2026-12-11, through a launcher that Claude Code's `processWrapper` setting names.
+  Step 8a is to build that launcher; the kernel is then added and the file tools' check stays, which only narrows.
 
 ## Superseded
 
