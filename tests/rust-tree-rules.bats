@@ -210,7 +210,7 @@ Command::new(program);'
   named "${expected%$'\n'}"
 }
 
-@test "a test item is skipped to its own end, whatever its shape, and the code after it is read" {
+@test "a test item of each shape the check reads is skipped to its own end, and the code after it is read" {
   listed_copy
   local -A items=(
     [attributes]='#[expect(

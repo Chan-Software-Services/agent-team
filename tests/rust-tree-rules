@@ -32,8 +32,10 @@
 # It misses a module imported under another name, a macro that hides the call, a call through
 # another crate, a path that only a grouped import holds (use std::{os::fd::AsFd};), and a call of
 # a function imported by its own name (use std::fs::read;), counted at its use line alone. Nor does
-# it compare the list with the base's, so a raised count or a new line passes it. Those are
-# review's to catch.
+# it compare the list with the base's, so a raised count or a new line passes it. Where a test
+# item ends is read for the shapes above alone: code after a test-only call with a struct literal
+# in it (const CASES: Cases = Cases::new( ... Case { ... }, );) is not counted, and a plain string
+# of several lines with a } in column 1 ends a test module early. Those are review's to catch.
 # The tree's tests/rust-tree-exceptions, empty when the tree has none, says how many such lines
 # each file may keep: "<path> <kind> <count>", one a line, sorted by path then kind in the C
 # locale, under # lines at its top. A file with more of a kind than the list says is named with

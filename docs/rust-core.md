@@ -741,7 +741,7 @@ A port's trait, its types, its fake and its contract suite live in the port's ow
 An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
 That rule means that no behaviour of theirs is keyed on which adapter runs (T767 Q9).
-A text check in `tests/rust-tree-rules`, locked to today's exceptions so that their list can only shrink, is to hold it, and is not built.
+A text check in `tests/rust-tree-rules` holds it in part: each file of `team-core` is held to its count in `tests/rust-tree-exceptions` of lines that reach the machine directly or name an outside system, and a raised count or a new line of the list is left to review ([Crates and their rules](#crates-and-their-rules)).
 One exception is step 4's shape: the core composes an ask's ping and the inbox's lines, and `teamd` the rest of its posts, in Discord's markup, and `teamd` sends the door each one finished; it reads who to mention from the channel plugin's `access.json` and takes a time out of a Discord message id.
 Step 6 moves the rendering, the mention and that time into the door, step 5c moves the harness's words out of the core and step 5d the reading of a PR's address.
 Three small parts are to come before step 6, and none is built: the post job says to mention Daniel and the door fills in the ids, a word's time bound comes from the door's own read, and the fence's `Call::Discord` is renamed `Call::DoorPost`.
@@ -760,7 +760,7 @@ The same check reads the text of three crates' sources, tests apart, for what th
 It counts the lines of `team-core` that reach the machine directly (its files, processes, environment, network, OS calls or clock) or name an outside system, and the lines of `teamd`, which is the process, that reach its files directly.
 `team-model` does no I/O, so any such call there fails.
 What the other two still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
-A count only goes down: a file with more lines than its count fails, and so does one with fewer until the list says so.
+A file with more lines than its count fails, and so does one with fewer until the list says so, so a count goes down as the calls leave.
 A new line of the list is a ticket's to name, as a new crate is.
 A call that moves to another file, in a rename or a split too, takes its count along from one line of the list to the other, a new line included, and needs no ticket while the crate's total for that kind does not rise.
 The check reads text, so it misses a module imported under another name, a macro that hides the call, a call through another crate, a path that only a grouped import holds and a call of a function imported by its own name, whose `use` line alone is counted.

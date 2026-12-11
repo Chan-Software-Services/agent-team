@@ -1,7 +1,8 @@
 # The lines of team-core that reach the machine directly or name an outside system, and the lines
 # of teamd that reach its files directly, which tests/rust-tree-rules counts and its header
 # describes: "<path> <kind> <count>", sorted by path then kind in the C locale.
-# A count only goes down: the change that takes such a line away lowers it here.
+# A count goes down with the change that takes such a line away, which lowers it here; review
+# holds it from rising.
 # A new line is a ticket's to name, as a new crate is.
 # A call that moves to another file takes its count along, from one line to the other, a new one
 # included, and needs no ticket while its crate's total for that kind does not rise.
