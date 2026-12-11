@@ -314,7 +314,8 @@ On macOS the text guards, with what they run on, stay until how its workers are 
 Every outside effect is one generic pair of events, `effect-claimed` and `effect-settled`, each with an effect key (kind, target, idempotency key), and every lifecycle action that moves into the engine claims first.
 A lifecycle action is an ordered list of such effects and of recorded waits, which [The engine's handlers](#the-engines-handlers) says how to run.
 The reconciler there settles, at a start or a takeover, what a stop of `teamd` left claimed (H259 r1).
-Today, for a post in a door, which no port can check, the item saying it was interrupted and may have happened is a notice, built at step 4, which closes once a later one of its kind goes out there, claimed after the interruption was recorded, or once its task closes.
+Today a post in a door that was interrupted, which no port can check, opens a notice saying it may have happened (step 4).
+That notice closes once a later post of its kind goes out there, claimed after the interruption was recorded, or once its task closes.
 A `teamd` started where an append would be refused for want of the lease settles nothing until the machine takes it; its reconciler then runs once, before its next append and within one poll of the session list.
 
 One error type in `team-model` has four classes, each with its exit code (T648 gap2):
