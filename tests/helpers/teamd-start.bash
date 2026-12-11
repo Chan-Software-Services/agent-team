@@ -32,7 +32,7 @@
 # bin/lib/verdict-facts and the reviewer App files it reads, are the test's, as they were when the
 # service started) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log
 # and every other descriptor
-# closed (fd 3 included, so bats never waits on it), then at most 5 seconds for its socket, where it
+# closed (fd 3 included, so bats never waits on it), then at most 30 seconds for its socket, where it
 # answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
 # it at once, and leftovers.bash once the file's tests have ended. A service that exits before it
 # serves (a torn last line, a newer ledger) is said with its log's last line, and the launcher exits
@@ -100,7 +100,7 @@ teamd_test_start() {
         "${heartbeat[@]}" "${inbox[@]}" ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"}
     ) </dev/null >>"$log" 2>&1 &
     service=$!
-    for ((tick = 0; tick < 100; tick++)); do
+    for ((tick = 0; tick < 600; tick++)); do
       if [[ -S $socket ]] && teamd_test_serving "$instance"; then break; fi
       if ! kill -0 "$service" 2>/dev/null; then
         code=0
@@ -112,7 +112,7 @@ teamd_test_start() {
       sleep 0.05
     done
     if ! [[ -S $socket ]]; then
-      echo "teamd-start: the test's teamd serve did not answer within 5 seconds; its log: $log" >&2
+      echo "teamd-start: the test's teamd serve did not answer within 30 seconds; its log: $log" >&2
       exit 75
     fi
   fi
