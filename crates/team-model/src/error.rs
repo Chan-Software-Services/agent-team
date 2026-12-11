@@ -768,7 +768,7 @@ impl fmt::Display for Reason {
                 ),
                 NotHolding::Unreadable(path) => write!(
                     formatter,
-                    "{machine} cannot tell whether it holds the lease: {} cannot be read; teamd appends nothing until team lease take writes it again",
+                    "{machine} cannot tell whether it holds the lease: {} cannot be read, and teamd appends nothing while it cannot; team lease take writes it again",
                     path.display()
                 ),
                 NotHolding::Unnamed => formatter.write_str(
@@ -1636,7 +1636,7 @@ mod tests {
                     machine: "laptop".to_owned(),
                     why: NotHolding::Unreadable(PathBuf::from("/s/lease.json")),
                 },
-                "laptop cannot tell whether it holds the lease: /s/lease.json cannot be read; teamd appends nothing until team lease take writes it again",
+                "laptop cannot tell whether it holds the lease: /s/lease.json cannot be read, and teamd appends nothing while it cannot; team lease take writes it again",
             ),
             (
                 Reason::AppendWithoutLease {

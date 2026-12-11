@@ -109,7 +109,7 @@ The lease's anchor is the ledger's line count and chain head: each checkpoint th
 Only `team lease take --accept-ledger`, typed on Daniel's terminal, passes a ledger that does not, and `teamd` records it as a `ledger-accepted` line (T716 Q4); the terminal is the `team` client's check, which reads the line from `/dev/tty`, or in a debug build alone from the path in `TEAM_LEASE_TTY`, and sends it in the body, so a call that fills that line in itself would pass it; `teamd` refuses such a call all the same, as every write of the lease, from a caller it finds under a launch the ledger holds ([Authority](#authority)).
 Given with `--steal`, it takes a lost holder's lease as well, on the holder's name and then the ledger's line count, both typed (T767 Q13).
 While a holding machine's ledger does not extend the anchor, its `teamd` refuses every append and `team status` shows the anchor.
-Each append reads this machine's lease record under the ledger's lock, and is refused with the reason unless it says this machine holds the lease.
+No append is written before this machine's lease record is read under the ledger's lock, and an append is refused with the reason unless that record says this machine holds the lease.
 The one exception is a home where no lease has been read yet, with no lease record and no lease in the probe, so a new clone of a team that has one appends until its watch's first read of origin.
 `teamd` checks the anchor again whenever the ledger changed outside it, so a rewrite or a cut below the anchor while it runs refuses the next append.
 There is one append path, and from step 3 `teamd` is the only writer ([Migration](#migration)).
@@ -296,7 +296,7 @@ On macOS the text guards, with what they run on, stay until how its workers are 
 
 Every outside effect is one generic pair of events, `effect-claimed` and `effect-settled`, each with an effect key (kind, target, idempotency key), and every lifecycle action that moves into the engine claims first.
 On a start or a takeover `teamd` first settles what it can check through the Vcs port, and only an effect it cannot check, a post in a door, becomes an attention item saying it was interrupted and may have happened (H259 r1).
-A `teamd` started on a machine that does not hold the lease settles nothing until the machine takes it, and then settles once, before its next append and within one poll of the session list.
+A `teamd` started where an append would be refused for want of the lease settles nothing until the machine takes it; its reconciler then runs once, before its next append and within one poll of the session list.
 
 One error type in `team-model` has four classes, each with its exit code (T648 gap2):
 
@@ -309,7 +309,7 @@ One error type in `team-model` has four classes, each with its exit code (T648 g
 
 A malformed command line stays exit 2, the command line's alone.
 Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line.
-Only a one-shot command, or a running `teamd` whose ledger tore under it, meets that 70, since the next start of `teamd` cuts the line.
+Only `teamd ledger replay-check`, or an append to a running `teamd` whose ledger tore under it, meets that 70, since the next start of `teamd` cuts the line.
 A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
@@ -345,7 +345,7 @@ A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ens
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
 An append is one write and one `fsync`, and a torn last line, one with no newline at its end, is cut at the start, whose log names the file in the state directory that keeps the cut bytes, `ledger-torn-<byte>-<hash>`.
 A start that cannot keep the bytes or cut the line fails with the ledger as it was, and a broken line that ends in a newline is never cut.
-A start replays the ledger, checks the chain and runs the reconciler before it serves when this machine holds the lease, and otherwise at its take.
+A start replays the ledger and checks the chain before it serves, and then runs the reconciler too when this machine holds the lease or no lease has been read yet; otherwise the reconciler runs with the writer's first job after the take.
 One `teamd` serves a team home, held by a lock per team home under the platform's state path, apart from the lease between machines.
 Nothing else writes when it is down, so a command then exits 75.
 
@@ -371,7 +371,7 @@ The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapt
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease's machine and decision table are `team_model::lease`, and `team-core`'s lease module, the writer and the fence run them; `team_model::lease::State` is read by the API's wire and the writer, and only tests read `Status`, with `Holding` and `TABLE`, so each command reads the lease record's own fields.
 The lease is the one record outside the ledger, since it decides who may write the ledger, and it carries the chain head ([The record](#the-record)).
-`teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)) and renewing this machine's own lease when its renewal is stamped more than 60 seconds ahead of the clock; the `teamd` of a machine that is fenced or does not hold the lease refuses to append.
+`teamd` serves the lease's verbs, which `team lease` calls, and its lease watch reads origin's lease at once and then every minute into the probe, fencing the machine at once on a reading that finds the lease lost ([ADR 0018](adr/0018-a-machine-fences-at-once-on-a-lost-reading.md)) and renewing this machine's own lease when its renewal is stamped more than 60 seconds ahead of the clock; the `teamd` of a machine that is fenced, or that knows of a lease and does not hold it, refuses to append.
 A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal, which is the client's check as `--accept-ledger`'s is (T716 Q3).
 A machine takes the lease only on a code checkout at or after the releaser's, with its `team` and `teamd` built from it, since an older checkout refuses a registry key or a ledger line of a newer schema version whole and a binary is bound to the checkout that built it.
 `team-resume` fast-forwards the code checkout to origin's before it takes the lease, refusing a diverged one, and its doctor step refuses a `teamd` older than its sources.
@@ -486,7 +486,7 @@ A refused report is told only to its sender, which waits for the answer; nothing
 A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, and its `done` appended with its `review`, which the answer and `team report show`, through the API's `report_show`, read from the ledger for the coordinator's sent-back list.
 At each poll of the session list, `teamd` tells the live coordinator session "T<n> report <id> from <name>: <kind>; next: <command>" for each report the ledger records and no settled notice has told, as a `session-send` effect claimed and settled in the ledger, at least once and never none.
 The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
-At each start on the machine that holds the lease, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by its kind's row in `team_core::effects::CHECKS`: a `session-send` is sent again, and a kind with no row is settled `failed`.
+At each start on a machine that holds the lease or has read none yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by its kind's row in `team_core::effects::CHECKS`: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a kind with no row is settled `failed`.
 
 - **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5 moves the launch into the engine, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
