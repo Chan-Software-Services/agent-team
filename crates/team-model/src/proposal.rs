@@ -349,10 +349,13 @@ impl Proposals {
 impl Proposal {
     fn take(&mut self, event: &Event, to: ProposalState) {
         self.state = to;
-        if let EventKind::ProposalAmended(amended) = &event.kind
-            && let Some(body) = &amended.body
-        {
-            self.body = body.clone();
+        if let EventKind::ProposalAmended(amended) = &event.kind {
+            if let Some(body) = &amended.body {
+                self.body = body.clone();
+            }
+            if let Some(kind) = amended.kind {
+                self.kind = kind;
+            }
         }
         if let EventKind::ProposalApproved(approved) = &event.kind {
             self.approval = Some(Approval {

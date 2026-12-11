@@ -360,6 +360,39 @@ fn an_approval_stays_bound_to_the_body_it_was_given_for_when_a_later_amend_chang
 }
 
 #[test]
+fn an_amend_of_the_kind_turns_the_proposal_into_that_kind() -> Result<(), String> {
+    let slug = id("a-rule")?;
+    let mut proposals = Proposals::new();
+    assert_eq!(
+        proposals.apply(&proposed("a-rule", "rule")?),
+        Some(Ok(ProposalState::Proposed))
+    );
+    let summary_only = line("a-rule", ProposalInput::Amend)?;
+    assert_eq!(
+        proposals.apply(&summary_only),
+        Some(Ok(ProposalState::Proposed))
+    );
+    assert_eq!(
+        proposals.get(&slug).map(|proposal| proposal.kind),
+        Some(ProposalKind::Rule)
+    );
+    let ticketed = event(
+        "team",
+        "proposal-amended",
+        &json!({"proposal": "a-rule", "kind": "work", "summary": "Check it in team-close"}),
+    )?;
+    assert_eq!(
+        proposals.apply(&ticketed),
+        Some(Ok(ProposalState::Proposed))
+    );
+    assert_eq!(
+        proposals.get(&slug).map(|proposal| proposal.kind),
+        Some(ProposalKind::Work)
+    );
+    Ok(())
+}
+
+#[test]
 fn an_approval_by_another_than_daniel_holds_no_word() -> Result<(), String> {
     for by in ["coordinator", "rule", "import"] {
         let mut proposals = Proposals::fold(&[proposed("a-slug", "review-notes")?]);

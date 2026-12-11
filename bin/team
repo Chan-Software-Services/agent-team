@@ -26,7 +26,8 @@
 #   team queue list [--json] [--plan <file>] | waits [--older <days>] [--json] | check
 #   team findings record T<n> <project> <review ts> <findings file or ->
 #   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending] [--json]
-#   team memory collect T<n> | list [T<n>] [--json] | approve <id> [--rule] | drop <id> --reason <text> | ticket <id>
+#   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
+#   team memory approve <id> [--rule] | drop <id> --reason <text> | ticket <id> --summary <text>
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>

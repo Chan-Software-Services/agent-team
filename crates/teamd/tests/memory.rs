@@ -1,0 +1,602 @@
+#![cfg(test)]
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use team_api::client::Client;
+use team_api::wire::{
+    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropRequest, MemoryFile,
+    MemoryTicketRequest,
+};
+use team_core::ledger::ledger_path;
+use team_model::error::{Class, Error};
+use team_model::ids::BodyHash;
+use tempfile::TempDir;
+
+const WAIT: Duration = Duration::from_secs(20);
+const START: &str = "2026-12-12T09:00:00Z";
+const FACT: &str = "---
+name: drain-at-the-claim
+description: count effects from claim to settle
+metadata:
+  type: project
+---
+
+A handler cut before its claim has done nothing.
+";
+const RULE: &str = "---
+name: schema-binds
+description: the schema test binds every version
+metadata:
+  type: feedback
+---
+
+Compare every published version.
+";
+const TICKET: &str = "---
+name: ticket-scratch
+description: a ticket's scratch is archived with its number
+---
+
+scratch--03 holds ticket 03's notes.
+";
+
+fn opened(task: &str) -> Value {
+    json!({
+        "ts": START, "task": task, "event": "opened", "project": "proj", "path": "feature",
+        "type": "feat", "title": "X", "branch": format!("feat/{task}-x"), "base": "dev",
+        "base_sha": "0".repeat(40), "worktree": format!("/w/{task}"),
+    })
+}
+
+fn ticket_added(task: &str, ticket: &str) -> Value {
+    json!({
+        "ts": START, "task": task, "event": "worktree-added", "project": "proj",
+        "branch": format!("feat/{task}-x--{ticket}"), "worktree": format!("/w/{task}-{ticket}"),
+        "ticket": ticket,
+    })
+}
+
+fn proposed(proposal: &str, kind: &str, text: &str) -> Value {
+    json!({
+        "ts": START, "task": "team", "event": "proposal-proposed", "proposal": proposal,
+        "kind": kind, "project": "proj", "summary": "s", "priority": 3, "size": "S",
+        "body": BodyHash::of(text.as_bytes()), "from": ["T7"],
+    })
+}
+
+fn approved(proposal: &str) -> Value {
+    json!({"ts": START, "task": "team", "event": "proposal-approved", "proposal": proposal, "by": "coordinator"})
+}
+
+fn stub(path: &Path, script: &str) {
+    fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
+    fs::write(path, format!("#!/bin/sh\n{script}\n")).expect("the stub");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("its mode");
+}
+
+struct Home {
+    root: PathBuf,
+    _removed_on_drop: TempDir,
+}
+
+struct Served {
+    service: Child,
+    client: Client,
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ignored = self.service.kill();
+        let _ignored = self.service.wait();
+    }
+}
+
+impl Home {
+    fn new(events: &[Value]) -> Home {
+        let directory = common::home();
+        let root = directory.path().to_path_buf();
+        for made in [
+            "records/proposals",
+            "code/bin/lib",
+            "bin",
+            ".config/agent-team",
+            ".local/state/agent-team",
+        ] {
+            fs::create_dir_all(root.join(made)).expect("the directory");
+        }
+        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
+        fs::write(root.join(".config/agent-team/machine"), "m1\n").expect("the machine");
+        let home = Home {
+            root,
+            _removed_on_drop: directory,
+        };
+        stub(&home.root.join("bin/claude"), "printf '%s\\n' '[]'");
+        stub(
+            &home.root.join("code/bin/team-project"),
+            "printf '%s\\n' proj other",
+        );
+        stub(
+            &home.root.join("code/bin/lib/content-scan"),
+            "printf '%s\\n' \"$*\" >>\"$HOME/scanned\"\nfor word; do last=$word; done\nif grep -q REFUSE \"$last\"; then echo 'content-scan checks: secrets; refused at secrets:x.' >&2; exit 2; fi",
+        );
+        let at = format!("{:.0}", team_clock::Timestamp::now());
+        let state = |name: &str, record: &Value| {
+            fs::write(
+                home.root.join(".local/state/agent-team").join(name),
+                record.to_string(),
+            )
+            .expect("the state file");
+        };
+        state(
+            "probe.json",
+            &json!({"checked_at": at, "reachable": true, "tip": null, "lease": null}),
+        );
+        state(
+            "lease.json",
+            &json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": "held",
+                "taken_at": at, "written_at": at}),
+        );
+        let text: String = events.iter().map(|event| format!("{event}\n")).collect();
+        fs::write(ledger_path(&home.records()), text).expect("the ledger");
+        home
+    }
+
+    fn records(&self) -> PathBuf {
+        self.root.join("records")
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.records().join(path);
+        fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
+        fs::write(path, text).expect("the file");
+    }
+
+    fn body(&self, text: &str) {
+        self.write(
+            &format!("proposals/{}.md", BodyHash::of(text.as_bytes())),
+            text,
+        );
+    }
+
+    fn text(&self, path: &str) -> Option<String> {
+        fs::read_to_string(self.records().join(path)).ok()
+    }
+
+    fn scanned(&self) -> String {
+        fs::read_to_string(self.root.join("scanned")).unwrap_or_default()
+    }
+
+    fn events(&self, kind: &str) -> Vec<Value> {
+        fs::read_to_string(ledger_path(&self.records()))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).expect("a ledger line"))
+            .filter(|event| event["event"] == kind)
+            .map(|mut event| {
+                if let Some(fields) = event.as_object_mut() {
+                    for noise in ["ts", "v", "prev", "writer", "machine"] {
+                        fields.remove(noise);
+                    }
+                }
+                event
+            })
+            .collect()
+    }
+
+    fn staged(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.records().join(".scratch/memory-filing"))
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn serve(&self) -> Served {
+        let path = std::env::var("PATH").expect("the tests' PATH");
+        let mut service = Command::new(env!("CARGO_BIN_EXE_teamd"))
+            .args(["serve", "--idle-exit", "60", "--no-heartbeat"])
+            .args(["--no-lease-watch", "--no-inbox", "--code"])
+            .arg(self.root.join("code"))
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("TEAM_HOME", self.records())
+            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
+            .env(
+                "PATH",
+                format!("{}:{path}", self.root.join("bin").display()),
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("teamd serve starts");
+        let started = Instant::now();
+        let client = loop {
+            match Client::connect(&common::runtime_dir(&self.root), &self.records()) {
+                Ok(client) => break client,
+                Err(error) => {
+                    let running = service.try_wait().expect("the service's state").is_none();
+                    assert!(running && started.elapsed() < WAIT, "no answer: {error}");
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        };
+        Served { service, client }
+    }
+}
+
+fn until(what: &str, holds: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !holds() {
+        assert!(started.elapsed() < WAIT, "{what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+impl Served {
+    fn collect(&self, files: &[(&str, &str)]) -> Result<MemoryCollectAnswer, Error> {
+        self.client.memory_collect(&MemoryCollectRequest {
+            task: "T7".to_owned(),
+            files: files
+                .iter()
+                .map(|(path, text)| MemoryFile {
+                    project: "proj".to_owned(),
+                    path: (*path).to_owned(),
+                    text: (*text).to_owned(),
+                })
+                .collect(),
+        })
+    }
+
+    fn approve(&self, id: &str, rule: bool) -> Result<String, Error> {
+        self.client
+            .memory_approve(&MemoryApproveRequest {
+                id: id.to_owned(),
+                rule,
+            })
+            .map(|answer| format!("{} {}", answer.file, answer.line))
+    }
+}
+
+const FACT_ID: &str = "proj-t7-memory-drain-at-the-claim";
+const RULE_ID: &str = "proj-t7-memory-schema-binds";
+const TICKET_ID: &str = "proj-t7-memory-ticket-scratch";
+
+fn collected() -> (Home, Served) {
+    let home = Home::new(&[opened("T7"), ticket_added("T7", "03")]);
+    home.write(
+        "tasks/T7/scratch--03/memory.md",
+        &format!("{TICKET}---\nname: no-description\n---\nb\n"),
+    );
+    let served = home.serve();
+    let answer = served
+        .collect(&[("/w/T7/.scratch/task/memory.md", &format!("{FACT}\n{RULE}"))])
+        .expect("collected");
+    assert_eq!(answer.opened, [FACT_ID, RULE_ID, TICKET_ID]);
+    (home, served)
+}
+
+#[test]
+fn collect_opens_one_proposal_per_memory_of_the_files_and_the_archive_and_a_rerun_opens_none() {
+    let (home, served) = collected();
+    let proposals = home.events("proposal-proposed");
+    let shown: Vec<(&Value, &Value, &Value, &Value)> = proposals
+        .iter()
+        .map(|event| {
+            (
+                &event["proposal"],
+                &event["kind"],
+                &event["summary"],
+                &event["from"],
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (
+                &json!(FACT_ID),
+                &json!("fact"),
+                &json!("count effects from claim to settle"),
+                &json!(["T7"])
+            ),
+            (
+                &json!(RULE_ID),
+                &json!("rule"),
+                &json!("the schema test binds every version"),
+                &json!(["T7"])
+            ),
+            (
+                &json!(TICKET_ID),
+                &json!("fact"),
+                &json!("a ticket's scratch is archived with its number"),
+                &json!(["T7"])
+            ),
+        ]
+    );
+    assert_eq!(
+        (
+            &proposals[0]["task"],
+            &proposals[0]["priority"],
+            &proposals[0]["size"],
+            &proposals[0]["project"]
+        ),
+        (&json!("team"), &json!(3), &json!("S"), &json!("proj"))
+    );
+    let body = proposals[0]["body"].as_str().expect("a body");
+    assert_eq!(
+        home.text(&format!("proposals/{body}.md")).as_deref(),
+        Some(FACT)
+    );
+
+    let again = served
+        .collect(&[("/w/T7/.scratch/task/memory.md", &format!("{FACT}\n{RULE}"))])
+        .expect("collected again");
+    assert_eq!(again.opened, Vec::<String>::new());
+    assert_eq!(again.kept, [FACT_ID, RULE_ID, TICKET_ID]);
+    assert_eq!(
+        again.unread,
+        ["tasks/T7/scratch--03/memory.md: the memory no-description has no description"]
+    );
+    assert_eq!(home.events("proposal-proposed").len(), 3);
+
+    let changed = served
+        .collect(&[("/w/m.md", &FACT.replace("nothing", "little"))])
+        .expect("collected with a change");
+    assert_eq!(
+        changed.unread[0],
+        format!(
+            "/w/m.md: {FACT_ID} was collected already with another body; rename the memory to propose it"
+        )
+    );
+    let unknown = served.client.memory_collect(&MemoryCollectRequest {
+        task: "T9".to_owned(),
+        files: Vec::new(),
+    });
+    assert_eq!(
+        unknown.map_err(|error| error.to_string()),
+        Err("T9 is no task of the ledger".to_owned())
+    );
+
+    let listed = served.client.memory_list().expect("the list");
+    let states: Vec<(&str, &str, &str)> = listed
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item.proposal.as_str(),
+                item.kind.as_str(),
+                item.state.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (FACT_ID, "fact", "proposed"),
+            (RULE_ID, "rule", "proposed"),
+            (TICKET_ID, "fact", "proposed")
+        ]
+    );
+}
+
+#[test]
+fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_filed_already() {
+    let (home, served) = collected();
+    let refused = served.approve(RULE_ID, false).expect_err("a rule");
+    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "{RULE_ID} is a rule, which the architecture review decides: team memory approve {RULE_ID} --rule files it, team memory ticket {RULE_ID} makes it work"
+        )
+    );
+    assert_eq!(
+        served
+            .approve(FACT_ID, true)
+            .map_err(|error| error.to_string()),
+        Err(format!(
+            "{FACT_ID} is a fact: team memory approve {FACT_ID} files it, without --rule"
+        ))
+    );
+    assert_eq!(home.scanned(), "");
+
+    let filed = served.approve(FACT_ID, false).expect("the fact is filed");
+    assert_eq!(
+        filed,
+        "memory/proj/drain-at-the-claim.md - [count effects from claim to settle](drain-at-the-claim.md) - A handler cut before its claim has done nothing."
+    );
+    assert!(
+        home.scanned()
+            .starts_with("--what team-memory --task T7 --file "),
+        "{}",
+        home.scanned()
+    );
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some(FACT)
+    );
+    served.approve(RULE_ID, true).expect("the rule is filed");
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md").as_deref(),
+        Some(
+            "- [count effects from claim to settle](drain-at-the-claim.md) - A handler cut before its claim has done nothing.\n- [the schema test binds every version](schema-binds.md) - Compare every published version.\n"
+        )
+    );
+    assert_eq!(
+        home.events("proposal-approved"),
+        [
+            json!({"task": "team", "event": "proposal-approved", "proposal": FACT_ID, "by": "coordinator"}),
+            json!({"task": "team", "event": "proposal-approved", "proposal": RULE_ID, "by": "coordinator", "note": "architecture review"}),
+        ]
+    );
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert_eq!(
+        served
+            .approve(FACT_ID, false)
+            .map(|_| ())
+            .map_err(|error| error.class),
+        Err(Class::Refused)
+    );
+
+    home.write("memory/proj/ticket-scratch.md", "by hand\n");
+    assert_eq!(
+        served.approve(TICKET_ID, false).map_err(|error| error.to_string()),
+        Err("memory/proj/ticket-scratch.md is there already: drop the memory, or rename it in the file and approve it again".to_owned())
+    );
+    let listed = served.client.memory_list().expect("the list");
+    let files: Vec<Option<&str>> = listed
+        .items
+        .iter()
+        .map(|item| item.file.as_deref())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            Some("memory/proj/drain-at-the-claim.md"),
+            Some("memory/proj/schema-binds.md"),
+            None
+        ]
+    );
+}
+
+#[test]
+fn a_memory_the_scan_refuses_is_neither_approved_nor_filed() {
+    let home = Home::new(&[opened("T7")]);
+    let served = home.serve();
+    let secret = FACT.replace("nothing", "REFUSE");
+    served
+        .collect(&[("/w/memory.md", &secret)])
+        .expect("collected");
+    let refused = served.approve(FACT_ID, false).expect_err("scanned");
+    assert_eq!(refused.class, Class::Refused);
+    assert!(
+        refused.to_string().contains("refused at secrets:x"),
+        "{refused}"
+    );
+    assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+    assert_eq!(home.staged(), Vec::<String>::new());
+}
+
+#[test]
+fn drop_unfiles_a_filed_memory_and_ticket_turns_a_proposed_rule_into_work() {
+    let (home, served) = collected();
+    served.approve(FACT_ID, false).expect("filed");
+    let dropped = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: FACT_ID.to_owned(),
+            reason: "wrong".to_owned(),
+        })
+        .expect("dropped");
+    assert_eq!(
+        dropped.unfiled.as_deref(),
+        Some("memory/proj/drain-at-the-claim.md")
+    );
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+    assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(""));
+    let unfiled = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: TICKET_ID.to_owned(),
+            reason: "not needed".to_owned(),
+        })
+        .expect("dropped");
+    assert_eq!(unfiled.unfiled, None);
+    assert_eq!(
+        home.events("proposal-dropped"),
+        [
+            json!({"task": "team", "event": "proposal-dropped", "proposal": FACT_ID, "reason": "wrong"}),
+            json!({"task": "team", "event": "proposal-dropped", "proposal": TICKET_ID, "reason": "not needed"}),
+        ]
+    );
+
+    let ticket = |id: &str| {
+        served.client.memory_ticket(&MemoryTicketRequest {
+            id: id.to_owned(),
+            summary: "check it in team-close".to_owned(),
+        })
+    };
+    assert_eq!(
+        ticket(FACT_ID)
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        Err(format!(
+            "{FACT_ID} is a dropped fact proposal: only a proposed rule is made work"
+        ))
+    );
+    assert_eq!(ticket(RULE_ID).expect("made work").kind, "work");
+    assert_eq!(
+        home.events("proposal-amended"),
+        [
+            json!({"task": "team", "event": "proposal-amended", "proposal": RULE_ID, "kind": "work", "summary": "check it in team-close"})
+        ]
+    );
+    let listed = served.client.memory_list().expect("the list");
+    assert!(listed.items.iter().all(|item| item.proposal != RULE_ID));
+    let queued = served.client.queue().expect("the queue");
+    let work = queued
+        .items
+        .iter()
+        .find(|item| item.proposal == RULE_ID)
+        .expect("the rule is queued work");
+    assert_eq!(
+        (work.kind.as_str(), work.state.as_str()),
+        ("work", "proposed")
+    );
+}
+
+#[test]
+fn a_staged_approval_is_filed_once_at_the_next_start_and_a_memory_deleted_by_hand_stays_deleted() {
+    let gone = FACT.replace("drain-at-the-claim", "deleted-by-hand");
+    let unapproved = FACT.replace("drain-at-the-claim", "not-approved");
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+        proposed("proj-t7-memory-deleted-by-hand", "fact", &gone),
+        approved("proj-t7-memory-deleted-by-hand"),
+        proposed("proj-t7-memory-not-approved", "fact", &unapproved),
+    ]);
+    for text in [FACT, &gone, &unapproved] {
+        home.body(text);
+    }
+    home.write(&format!(".scratch/memory-filing/{FACT_ID}.md"), FACT);
+    home.write(
+        ".scratch/memory-filing/proj-t7-memory-not-approved.md",
+        &unapproved,
+    );
+    let served = home.serve();
+    until("the staged memories are finished", || {
+        home.staged().is_empty()
+    });
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some(FACT)
+    );
+    let index = "- [count effects from claim to settle](drain-at-the-claim.md) - A handler cut before its claim has done nothing.\n";
+    assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(index));
+    assert_eq!(home.text("memory/proj/deleted-by-hand.md"), None);
+    assert_eq!(home.text("memory/proj/not-approved.md"), None);
+    drop(served);
+
+    let again = home.serve();
+    again
+        .client
+        .memory_list()
+        .expect("the list, once the start has passed");
+    assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(index));
+    assert_eq!(home.text("memory/proj/deleted-by-hand.md"), None);
+    assert_eq!(home.events("proposal-approved").len(), 2);
+}

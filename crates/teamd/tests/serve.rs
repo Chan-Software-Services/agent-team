@@ -1279,11 +1279,6 @@ fn each_route_of_phase_four_answers_that_it_is_not_built_yet() {
         ("POST", "/v1/findings/record", "findings_record"),
         ("POST", "/v1/findings/triage", "findings_triage"),
         ("GET", "/v1/findings", "findings_list"),
-        ("POST", "/v1/memory/collect", "memory_collect"),
-        ("GET", "/v1/memory", "memory_list"),
-        ("POST", "/v1/memory/approve", "memory_approve"),
-        ("POST", "/v1/memory/drop", "memory_drop"),
-        ("POST", "/v1/memory/ticket", "memory_ticket"),
     ] {
         let (status, body) = home.raw(&format!(
             "{method} {path} HTTP/1.1\r\nHost: teamd\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"

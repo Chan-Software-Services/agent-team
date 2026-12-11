@@ -51,6 +51,8 @@ struct Fields {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct TaskFacts {
+    opened: Option<String>,
+    archives: Vec<(String, String)>,
     projects: BTreeSet<String>,
     merged: Option<String>,
     merged_with_none_left: bool,
@@ -93,6 +95,40 @@ impl Queue {
         &self.named
     }
 
+    #[must_use]
+    pub fn project(&self, proposal: &ProposalId) -> Option<&str> {
+        self.fields
+            .get(proposal)
+            .map(|fields| fields.project.as_str())
+    }
+
+    #[must_use]
+    pub fn summary(&self, proposal: &ProposalId) -> Option<&str> {
+        self.fields
+            .get(proposal)
+            .map(|fields| fields.summary.as_str())
+    }
+
+    #[must_use]
+    pub fn from(&self, proposal: &ProposalId) -> &[TaskId] {
+        self.fields
+            .get(proposal)
+            .map_or(&[], |fields| fields.from.as_slice())
+    }
+
+    #[must_use]
+    pub fn opened_project(&self, task: &str) -> Option<&str> {
+        self.tasks.get(task)?.opened.as_deref()
+    }
+
+    #[must_use]
+    pub fn archives(&self, task: &str) -> Vec<(String, String)> {
+        self.tasks
+            .get(task)
+            .map(|facts| facts.archives.clone())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn name(&mut self, line: &Value) {
         if let Some(body) = line.get("body").and_then(Value::as_str)
             && let Ok(hash) = BodyHash::new(body)
@@ -123,7 +159,25 @@ impl Queue {
                 }
             }
             "closed" => facts.closed.push(ts),
-            _ => facts.projects.extend(said(text("project"))),
+            _ => {
+                if kind == "opened" && facts.opened.is_none() {
+                    facts.opened = said(text("project"));
+                }
+                if let Some(project) = said(text("project")) {
+                    let mut folder = if facts.opened.as_ref() == Some(&project) {
+                        "scratch".to_owned()
+                    } else {
+                        format!("scratch-{project}")
+                    };
+                    if let Some(ticket) = said(text("ticket")) {
+                        folder = format!("{folder}--{ticket}");
+                    }
+                    if !facts.archives.iter().any(|(known, _)| *known == folder) {
+                        facts.archives.push((folder, project.clone()));
+                    }
+                    facts.projects.insert(project);
+                }
+            }
         }
     }
 
@@ -363,6 +417,12 @@ struct Standing<'fold> {
     fields: &'fold Fields,
 }
 
+#[must_use]
+pub fn filed(proposal: &Proposal) -> bool {
+    proposal.state == ProposalState::Approved
+        && matches!(proposal.kind, ProposalKind::Fact | ProposalKind::Rule)
+}
+
 struct Fold<'fold> {
     replay: &'fold Replay,
     outside: &'fold Outside,
@@ -433,7 +493,8 @@ impl<'fold> Fold<'fold> {
             if matches!(
                 proposal.state,
                 ProposalState::Dropped | ProposalState::Expired
-            ) {
+            ) || filed(proposal)
+            {
                 continue;
             }
             let Some(fields) = replay.queue.fields.get(&proposal.id) else {
@@ -712,9 +773,10 @@ impl<'fold> Fold<'fold> {
             }
             Condition::Left(id) => Some(format!(
                 "after names {id}, which {}",
-                match self.replay.queue.proposals.state(id) {
-                    Some(ProposalState::Dropped) => "was dropped",
-                    Some(ProposalState::Expired) => "has expired",
+                match self.replay.queue.proposals.get(id) {
+                    Some(proposal) if filed(proposal) => "was filed as a memory",
+                    Some(proposal) if proposal.state == ProposalState::Dropped => "was dropped",
+                    Some(proposal) if proposal.state == ProposalState::Expired => "has expired",
                     _ => "was never proposed",
                 }
             )),

@@ -225,6 +225,7 @@ async fn listen(
         Arc::clone(&queue_beat),
         stopping.clone(),
     ));
+    let filing = tokio::spawn(teamd::memory::finish(Arc::clone(&shared)));
     let rechecking = tokio::spawn(teamd::words::rechecking(
         Arc::clone(&shared),
         wanted,
@@ -306,6 +307,9 @@ async fn listen(
     }
     if let Err(error) = queueing.await {
         tracing::warn!("the queue's keeping ended badly: {error}");
+    }
+    if let Err(error) = filing.await {
+        tracing::warn!("the filing of staged memories ended badly: {error}");
     }
     if !owning.is_finished() {
         owning.abort();
@@ -527,6 +531,15 @@ fn write(
                     .and_then(|replay| teamd::queue::read(platform.as_ref(), replay, reading));
                 if reply.send(answer).is_err() {
                     tracing::info!("a read of the queue answered no one");
+                }
+            }
+            Job::Memory(change, reply) => {
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
+                    .and_then(|()| teamd::memory::changed(platform.as_ref(), &mut writer, change));
+                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the memories answered no one");
                 }
             }
             Job::Stop => break,

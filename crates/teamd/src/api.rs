@@ -88,6 +88,10 @@ pub enum Job {
     ),
     Owes(owes::Change, oneshot::Sender<Result<owes::Changed, Error>>),
     Queue(queue::Reading, oneshot::Sender<Result<queue::Seen, Error>>),
+    Memory(
+        memory::Change,
+        oneshot::Sender<Result<memory::Changed, Error>>,
+    ),
     Stop,
 }
 
@@ -475,11 +479,23 @@ async fn answer(
         Target::FindingsRecord => findings::record(shared),
         Target::FindingsTriage => findings::triage(shared),
         Target::FindingsList => findings::list(shared),
-        Target::MemoryCollect => memory::collect(shared),
-        Target::MemoryList => memory::list(shared),
-        Target::MemoryApprove => memory::approve(shared),
-        Target::MemoryDrop => memory::drop(shared),
-        Target::MemoryTicket => memory::ticket(shared),
+        Target::MemoryCollect => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::collect(shared, request)).await?)
+        }
+        Target::MemoryList => json(&detached(shared, memory::list).await?),
+        Target::MemoryApprove => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::approve(shared, request)).await?)
+        }
+        Target::MemoryDrop => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::drop(shared, request)).await?)
+        }
+        Target::MemoryTicket => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::ticket(shared, request)).await?)
+        }
     }
 }
 

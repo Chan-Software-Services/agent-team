@@ -240,6 +240,9 @@ fn serve_teamd(
                     Job::Queue(_, reply) => {
                         let _ignored = reply.send(Err(unserved("a read of the queue")));
                     }
+                    Job::Memory(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a memory")));
+                    }
                 }
             }
         });

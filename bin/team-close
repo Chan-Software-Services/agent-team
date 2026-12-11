@@ -42,6 +42,10 @@
 # for / in that path, as in the library's tool_dirs);
 # ~/.config/agent-team/confine/T<n>/, the session directories bin/lib/confine-session wrote for
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
+# team memory collect T<n> with --file <project>:<task directory>/memory.md for each worktree,
+# which proposes each memory the task's sessions wrote there or in a ticket's archive, its lines
+# on stderr after "team-close: ", a failure stopping the close with its reason, the task half
+# closed, and a second close proposing none twice;
 # each worktree's task directory mirrored to tasks/T<n>/scratch/ (the opened project) or
 # tasks/T<n>/scratch-<project>/ (an added one), a ticket worktree's to its task worktree's with
 # --NN after it (scratch--03), less what archive_left_out (bin/lib/team.sh)
@@ -742,6 +746,17 @@ if [[ -L $session_dirs || -e $session_dirs ]]; then
     echo "team-close: warning: could not remove all of $session_dirs/, the session directories of the task's confined sessions" >&2
   fi
 fi
+
+# Propose each memory the task's sessions wrote, before the archive: each worktree's memory.md
+# and those of the archive (a ticket's, returned before), which teamd reads itself.
+memory_files=()
+for wt in "${worktrees[@]}"; do
+  memory_project=$(field project "$wt")
+  memory_files+=(--file "$memory_project:$(field worktree "$wt")/$(team_project "$memory_project" task_dir)/memory.md")
+done
+collected=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" memory collect "$task" "${memory_files[@]}" </dev/null 2>&1) ||
+  die "${collected:-team memory collect $task failed}"
+while IFS= read -r line; do echo "team-close: $line" >&2; done < <(grep . <<<"$collected")
 
 # Mirror each worktree's task directory into tasks/T<n>/.
 archived=()

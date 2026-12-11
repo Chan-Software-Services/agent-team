@@ -866,3 +866,76 @@ fn the_open_tasks_are_those_whose_plans_may_cite() {
     ledger.propose("a-one", &json!({}));
     assert_eq!(open_tasks(&ledger.replay), [task("T2")]);
 }
+
+#[test]
+fn an_approved_fact_or_rule_is_filed_and_leaves_the_queue_while_a_proposed_one_waits() {
+    let mut ledger = Ledger::new();
+    for kind in ["fact", "rule"] {
+        ledger.propose(&format!("a-{kind}"), &json!({"kind": kind}));
+        ledger.propose(&format!("filed-{kind}"), &json!({"kind": kind}));
+        ledger.approve(&format!("filed-{kind}"));
+    }
+    ledger.ready("later", 2, "S", &["filed-fact"]);
+    let view = ledger.view();
+    let mut listed: Vec<&str> = view.items().map(|item| item.id.as_str()).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, ["a-fact", "a-rule", "later"]);
+    assert_eq!(
+        ledger.problems(),
+        ["later: after names filed-fact, which was filed as a memory"]
+    );
+    assert_eq!(ledger.item("a-fact").reasons, ["its approval"]);
+}
+
+#[test]
+fn the_queue_tells_a_proposals_project_and_from_and_a_tasks_opened_project() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T7"]);
+    ledger.event(
+        "T7",
+        "worktree-added",
+        START,
+        &json!({"project": "other", "worktree": "/w/T7-other", "branch": "feat/T7-x"}),
+    );
+    ledger.propose(
+        "a-fact",
+        &json!({"kind": "fact", "project": "other", "from": ["T7"]}),
+    );
+    let queue = &ledger.replay.queue;
+    assert_eq!(queue.project(&id("a-fact")), Some("other"));
+    assert_eq!(queue.summary(&id("a-fact")), Some("a-fact"));
+    assert_eq!(queue.summary(&id("none")), None);
+    assert_eq!(queue.from(&id("a-fact")), [task("T7")]);
+    assert_eq!(queue.project(&id("none")), None);
+    assert_eq!(queue.from(&id("none")), Vec::<TaskId>::new());
+    assert_eq!(queue.opened_project("T7"), Some("proj"));
+    assert_eq!(queue.opened_project("T8"), None);
+}
+
+#[test]
+fn a_tasks_archive_folders_are_named_by_its_worktrees_projects_and_tickets() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T7"]);
+    for (project, ticket) in [
+        ("proj", "03"),
+        ("other", ""),
+        ("other", "04"),
+        ("proj", "03"),
+    ] {
+        let mut fields = json!({"project": project, "worktree": "/w/x", "branch": "feat/T7-x"});
+        if !ticket.is_empty() {
+            fields["ticket"] = json!(ticket);
+        }
+        ledger.event("T7", "worktree-added", START, &fields);
+    }
+    assert_eq!(
+        ledger.replay.queue.archives("T7"),
+        [
+            ("scratch".to_owned(), "proj".to_owned()),
+            ("scratch--03".to_owned(), "proj".to_owned()),
+            ("scratch-other".to_owned(), "other".to_owned()),
+            ("scratch-other--04".to_owned(), "other".to_owned()),
+        ]
+    );
+    assert_eq!(ledger.replay.queue.archives("T8"), Vec::new());
+}

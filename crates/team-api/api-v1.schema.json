@@ -341,23 +341,50 @@
     },
     "memory_collect": {
       "method": "POST",
-      "path": "/v1/memory/collect"
+      "path": "/v1/memory/collect",
+      "request": {
+        "$ref": "#/$defs/MemoryCollectRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryCollectAnswer"
+      }
     },
     "memory_list": {
       "method": "GET",
-      "path": "/v1/memory"
+      "path": "/v1/memory",
+      "answer": {
+        "$ref": "#/$defs/MemoryListAnswer"
+      }
     },
     "memory_approve": {
       "method": "POST",
-      "path": "/v1/memory/approve"
+      "path": "/v1/memory/approve",
+      "request": {
+        "$ref": "#/$defs/MemoryApproveRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryApproveAnswer"
+      }
     },
     "memory_drop": {
       "method": "POST",
-      "path": "/v1/memory/drop"
+      "path": "/v1/memory/drop",
+      "request": {
+        "$ref": "#/$defs/MemoryDropRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryDropAnswer"
+      }
     },
     "memory_ticket": {
       "method": "POST",
-      "path": "/v1/memory/ticket"
+      "path": "/v1/memory/ticket",
+      "request": {
+        "$ref": "#/$defs/MemoryTicketRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryTicketAnswer"
+      }
     }
   },
   "error": {
@@ -3869,6 +3896,225 @@
       },
       "required": [
         "problem"
+      ]
+    },
+    "MemoryCollectRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryFile"
+          }
+        }
+      },
+      "required": [
+        "task",
+        "files"
+      ]
+    },
+    "MemoryFile": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "path",
+        "text"
+      ]
+    },
+    "MemoryCollectAnswer": {
+      "type": "object",
+      "properties": {
+        "opened": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kept": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unread": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "opened",
+        "kept",
+        "unread"
+      ]
+    },
+    "MemoryListAnswer": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryItem"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "MemoryItem": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "proposal",
+        "kind",
+        "state",
+        "project",
+        "summary",
+        "body",
+        "from"
+      ]
+    },
+    "MemoryApproveRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "MemoryApproveAnswer": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal",
+        "file",
+        "line"
+      ]
+    },
+    "MemoryDropRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "reason"
+      ]
+    },
+    "MemoryDropAnswer": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "unfiled": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "proposal"
+      ]
+    },
+    "MemoryTicketRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "summary"
+      ]
+    },
+    "MemoryTicketAnswer": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal",
+        "kind"
       ]
     },
     "ErrorEnvelope": {

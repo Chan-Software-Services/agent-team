@@ -1153,7 +1153,11 @@ fn run(
         }
         Group::Queue(command) => queue::run(&command),
         Group::Findings(command) => findings::run(&command),
-        Group::Memory(command) => memory::run(&command),
+        Group::Memory(command) => {
+            let platform = platform(os)?;
+            let text = memory::run(platform.as_ref(), command, out.stderr)?;
+            write_out(out, &text)
+        }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
             platform(os),
@@ -1971,12 +1975,6 @@ mod tests {
             ),
             ("team findings triage FINDING drop", "team findings triage"),
             ("team findings list --pending --json", "team findings list"),
-            ("team memory collect T7", "team memory collect"),
-            ("team memory list", "team memory list"),
-            ("team memory list T7 --json", "team memory list"),
-            ("team memory approve a-slug --rule", "team memory approve"),
-            ("team memory drop a-slug --reason r", "team memory drop"),
-            ("team memory ticket a-slug", "team memory ticket"),
         ] {
             let line = line.replace("FINDING", FINDING);
             let words: Vec<&str> = line.split(' ').collect();
@@ -2017,6 +2015,9 @@ mod tests {
             "team memory collect team",
             "team memory approve",
             "team memory drop a-slug",
+            "team memory ticket a-slug",
+            "team memory collect T7 --file agent-team",
+            "team memory collect T7 --file :m.md",
         ] {
             let line: Vec<&str> = line.split(' ').collect();
             assert_eq!(

@@ -11,11 +11,13 @@ use crate::wire::{
     ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
     ErrorEnvelope, EventsQuery, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
     LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
-    LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
-    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
-    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAnswer, ReadWordAnswer, ReadWordRequest,
-    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
-    UptimeRunAnswer, UptimeStatusAnswer,
+    LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
+    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer,
+    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
+    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
+    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAnswer,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -215,12 +217,27 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         | Verb::QueueImport
         | Verb::FindingsRecord
         | Verb::FindingsTriage
-        | Verb::FindingsList
-        | Verb::MemoryCollect
-        | Verb::MemoryList
-        | Verb::MemoryApprove
-        | Verb::MemoryDrop
-        | Verb::MemoryTicket => (None, None),
+        | Verb::FindingsList => (None, None),
+        Verb::MemoryCollect => (
+            Some(generator.subschema_for::<MemoryCollectRequest>().to_value()),
+            Some(generator.subschema_for::<MemoryCollectAnswer>().to_value()),
+        ),
+        Verb::MemoryList => (
+            None,
+            Some(generator.subschema_for::<MemoryListAnswer>().to_value()),
+        ),
+        Verb::MemoryApprove => (
+            Some(generator.subschema_for::<MemoryApproveRequest>().to_value()),
+            Some(generator.subschema_for::<MemoryApproveAnswer>().to_value()),
+        ),
+        Verb::MemoryDrop => (
+            Some(generator.subschema_for::<MemoryDropRequest>().to_value()),
+            Some(generator.subschema_for::<MemoryDropAnswer>().to_value()),
+        ),
+        Verb::MemoryTicket => (
+            Some(generator.subschema_for::<MemoryTicketRequest>().to_value()),
+            Some(generator.subschema_for::<MemoryTicketAnswer>().to_value()),
+        ),
     }
 }
 
