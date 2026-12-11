@@ -1032,6 +1032,23 @@ EVENTS
   assert_equal "$(git -C "${laptop:?}/home/slots/home/1" status --porcelain)" ""
 }
 
+@test "a crash in a fix round the builder was handed by message after its pr relaunches it" {
+  "$REPO_ROOT/bin/team-config" capture >/dev/null
+  git -C "${wt:?}" push -q origin HEAD:refs/heads/feat/T1-work
+  jq -nc --arg head "$head" '{ts: "2026-10-23T09:00:00Z", task: "T1"}
+    + ({event: "pr", url: "https://github.com/owner/home/pull/1", head: $head},
+       {event: "review", verdict: "findings", head: $head, sent_back: [1]})' >>"$TEAM_HOME/ledger.jsonl"
+  git -C "${TEAM_HOME:?}" add ledger.jsonl machine
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
+  git -C "${TEAM_HOME:?}" push -q origin dev
+  on_machine laptop unrenewed 75
+
+  resume_by_stealing
+  report=$(reported)
+  assert_contains "$output" "no checkpoint of it was found, to relaunch: builder"
+  assert_equal "$(jq -c '.tasks[0].crashed.roles' "$report")" '["builder"]'
+}
+
 # as_topic: T1 made a topic task, as team-topic open opens one on Daniel's word: its opened of the
 # path topic, its launch of the role topic, and its live session T1-topic.
 as_topic() {

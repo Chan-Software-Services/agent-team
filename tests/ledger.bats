@@ -799,6 +799,34 @@ EVENTS
 )" '["reviewer"]'
 }
 
+@test "a builder whose launch ended is unfinished again once a round is handed to it, until its next report" {
+  local delivered='{"event": "launch", "role": "builder", "session": "b1"}
+{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1234"}'
+  local sent='{"event": "review", "verdict": "findings", "head": "abc1234", "sent_back": [1, 2]}'
+  local merge='{"event": "resumed", "brief": "brief-merge-base-1"}'
+  local merged='{"event": "done", "role": "builder", "session": "b1", "report": "merged dev abc1235"}'
+  local pr='{"event": "pr", "url": "https://github.com/o/r/pull/3", "head": "abc1236"}'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$sent"$'\n'"$pr")" '[]'
+  # A merge of the base is a round too, and the done that ends it leaves the builder to the next.
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge")" '["builder"]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$merged")" '[]'
+  assert_equal "$(unfinished_roles <<<"$delivered"$'\n'"$merge"$'\n'"$merged"$'\n'"$sent")" '["builder"]'
+  # A builder whose ticket-done ended its launch before its pr holds the round as well.
+  assert_equal "$(unfinished_roles <<<"${delivered/$'\n'/$'\n{"event": "ticket-done", "ticket": "01", "commits": []}\n'}"$'\n'"$sent")" '["builder"]'
+  # Nothing sent back, a pass and a park's end hand nobody a round.
+  local none
+  for none in '{"event": "review", "verdict": "findings", "head": "abc1234"}' \
+    '{"event": "review", "verdict": "pass", "head": "abc1234", "sent_back": []}' \
+    '{"event": "resumed", "all": true}'; do
+    assert_equal "$none $(unfinished_roles <<<"$delivered"$'\n'"$none")" "$none []"
+  done
+  # A builder launched for the round takes the place of the one that ended, whose stow then it is.
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast";
+    map({ts: "2026-10-24T12:00:00Z", task: "T1"} + .) | lifecycle.running | map([.role, .session])' \
+    <<<"$delivered"$'\n'"$sent"$'\n''{"event": "launch", "role": "builder", "session": "b2"}'$'\n'"$sent")" '[["builder","b2"]]'
+}
+
 # The library's handed_on_launches over a task's events, given one JSON event per line, each as
 # [session, handed_on]: handed_on <role of the new launch, or "" for none>
 handed_on() {

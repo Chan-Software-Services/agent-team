@@ -58,3 +58,5 @@
 {"name":"generated-057","approval":null}
 {"name":"generated-058","approval":{"state":"approved","by":"coordinator","ask":null,"message":null,"plan":null,"scope":null,"parallel":"2","ts":"2026-11-12T11:59:00Z","legacy":true,"word":null}}
 {"name":"generated-059","approval":{"state":"withdrawn","by":null,"ask":null,"message":{"door":"discord","id":"9"},"plan":null,"scope":null,"parallel":null,"ts":"2026-11-12T12:13:00Z","legacy":false,"word":null}}
+{"name":"a-review-sends-findings-back","approval":null}
+{"name":"a-merge-of-the-base-after-a-stow","approval":null}
