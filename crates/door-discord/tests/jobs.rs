@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use door_discord::config::{Channels, Discord};
-use door_discord::discord::Api;
+use door_discord::discord::{Api, CALL};
 use door_discord::jobs::Door;
 use fake::{Answer, FakeDiscord, limited, lost, ok, slow, status};
 use serde_json::{Map, Value, json};
@@ -24,6 +24,7 @@ const COORDINATOR: &str = "300000000000000003";
 const INTERVIEW: &str = "400000000000000004";
 const ASSISTANT: &str = "500000000000000005";
 const MESSAGE: &str = "175928847299117063";
+const SHORT: Duration = Duration::from_millis(200);
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
 
 struct Fixture {
@@ -35,6 +36,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Fixture {
+        Fixture::bounded(CALL)
+    }
+
+    /// A fixture whose door gives one call `call` to answer.
+    fn bounded(call: Duration) -> Fixture {
         let root = TempDir::new().expect("a temporary directory");
         let dir = root.path().join("discord");
         fs::create_dir_all(&dir).expect("the Discord directory");
@@ -50,7 +56,10 @@ impl Fixture {
         )
         .expect("the access file");
         let discord = FakeDiscord::start();
-        let door = door_on(root.path(), client(&discord));
+        let door = door_on(
+            root.path(),
+            Api::new(discord.base(), call).expect("the client"),
+        );
         Fixture {
             root,
             discord,
@@ -110,7 +119,7 @@ impl Fixture {
 }
 
 fn client(discord: &FakeDiscord) -> Api {
-    Api::new(discord.base()).expect("the client")
+    Api::new(discord.base(), CALL).expect("the client")
 }
 
 fn door_on(root: &Path, api: Api) -> Door {
@@ -818,9 +827,9 @@ fn each_parts_nonce_is_its_own_and_at_most_twenty_five_characters() {
 fn a_part_that_got_no_answer_is_sent_once_more_and_makes_one_message() {
     for unanswered in [
         lost(json!({"id": "931"})),
-        slow(Duration::from_secs(14), json!({"id": "931"})),
+        slow(Duration::from_secs(2), json!({"id": "931"})),
     ] {
-        let fixture = Fixture::new();
+        let fixture = Fixture::bounded(SHORT);
         fixture.discord.on(
             &format!("POST channels/{COORDINATOR}/messages"),
             vec![unanswered, ok(json!({"id": "932"}))],
@@ -919,11 +928,11 @@ fn post_to_a_missing_conversation_is_not_found() {
 }
 
 #[test]
-fn a_discord_call_with_no_answer_within_ten_seconds_is_unavailable() {
-    let fixture = Fixture::new();
+fn a_discord_call_with_no_answer_within_its_bound_is_unavailable() {
+    let fixture = Fixture::bounded(SHORT);
     fixture.discord.on(
         &format!("PATCH channels/{COORDINATOR}/messages/{MESSAGE}"),
-        vec![slow(Duration::from_secs(14), json!({"id": MESSAGE}))],
+        vec![slow(Duration::from_secs(2), json!({"id": MESSAGE}))],
     );
     let started = Instant::now();
     let answer = fixture.run(
@@ -937,14 +946,11 @@ fn a_discord_call_with_no_answer_within_ten_seconds_is_unavailable() {
         (
             "unavailable".to_owned(),
             format!(
-                "Discord did not answer PATCH channels/{COORDINATOR}/messages/{MESSAGE} within 10 seconds"
+                "Discord did not answer PATCH channels/{COORDINATOR}/messages/{MESSAGE} within 0.2 seconds"
             )
         )
     );
-    assert!(
-        took >= Duration::from_secs(10) && took < Duration::from_secs(13),
-        "{took:?}"
-    );
+    assert!(took >= SHORT, "{took:?}");
 }
 
 #[test]
@@ -1017,7 +1023,7 @@ fn retract_deletes_only_the_bots_own_message_with_an_attachment() {
 }
 
 #[test]
-fn conversation_open_opens_a_private_thread_or_one_from_a_message() {
+fn conversation_open_opens_a_public_thread_or_one_from_a_message() {
     let fixture = Fixture::new();
     fixture.discord.on(
         &format!("POST channels/{COORDINATOR}/threads"),
@@ -1099,6 +1105,134 @@ fn conversation_archive_patches_an_open_thread_and_says_one_archived_already() {
     let answer = fixture.run(
         DoorJobKind::ConversationArchive,
         json!({"conversation": discord("812")}),
+        Duration::from_secs(20),
+    );
+    assert_eq!(failure(&answer).0, "not-found");
+}
+
+fn every_kind() -> Vec<(DoorJobKind, Value)> {
+    vec![
+        (
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["coordinator"]}),
+        ),
+        (
+            DoorJobKind::Post,
+            json!({"place": "coordinator", "text": "hello"}),
+        ),
+        (
+            DoorJobKind::Edit,
+            json!({"message": discord(MESSAGE), "place": "coordinator", "text": "fixed"}),
+        ),
+        (
+            DoorJobKind::Retract,
+            json!({"message": discord(MESSAGE), "place": "coordinator"}),
+        ),
+        (
+            DoorJobKind::ConversationOpen,
+            json!({"parent": "coordinator", "name": "chat"}),
+        ),
+        (
+            DoorJobKind::ConversationArchive,
+            json!({"conversation": discord("810")}),
+        ),
+    ]
+}
+
+fn only_a_bug(answer: &Map<String, Value>) -> String {
+    assert_eq!(
+        answer.keys().collect::<Vec<_>>(),
+        vec!["failure"],
+        "{answer:?}"
+    );
+    let (class, reason) = failure(answer);
+    assert_eq!(class, "bug", "{reason}");
+    reason
+}
+
+#[test]
+fn a_deadline_that_is_no_time_is_answered_as_a_bug_for_every_kind_and_calls_nothing() {
+    let fixture = Fixture::new();
+    for (kind, fields) in every_kind() {
+        let Value::Object(fields) = fields else {
+            panic!("the fields are an object");
+        };
+        let DoorJobResult(answer) = fixture.door.answer(&DoorJob {
+            id: "job-0000000b-1".to_owned(),
+            kind,
+            deadline: "tomorrow".to_owned(),
+            fields,
+        });
+        let reason = only_a_bug(&answer);
+        assert_eq!(
+            reason,
+            format!(
+                "the {} job's deadline, tomorrow, is no time, so nothing was done",
+                kind.name()
+            )
+        );
+    }
+    assert!(fixture.discord.calls().is_empty());
+}
+
+fn naming(wrong: &Value) -> Vec<(DoorJobKind, Value)> {
+    vec![
+        (
+            DoorJobKind::ReadSource,
+            json!({"message": wrong, "places": ["coordinator"]}),
+        ),
+        (
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["coordinator", wrong]}),
+        ),
+        (DoorJobKind::Post, json!({"place": wrong, "text": "hello"})),
+        (
+            DoorJobKind::Edit,
+            json!({"message": wrong, "place": "coordinator", "text": "fixed"}),
+        ),
+        (
+            DoorJobKind::Edit,
+            json!({"message": discord(MESSAGE), "place": wrong, "text": "fixed"}),
+        ),
+        (
+            DoorJobKind::Retract,
+            json!({"message": wrong, "place": "coordinator"}),
+        ),
+        (
+            DoorJobKind::Retract,
+            json!({"message": discord(MESSAGE), "place": wrong}),
+        ),
+        (
+            DoorJobKind::ConversationOpen,
+            json!({"parent": "coordinator", "name": "chat", "from_message": wrong}),
+        ),
+        (
+            DoorJobKind::ConversationArchive,
+            json!({"conversation": wrong}),
+        ),
+    ]
+}
+
+#[test]
+fn a_reference_that_is_no_discord_id_is_answered_as_a_bug_for_every_kind_and_calls_nothing() {
+    let fixture = Fixture::new();
+    let too_long = "9".repeat(21);
+    for (id, said) in [("abc", "are not a"), (too_long.as_str(), "is no Discord")] {
+        for (kind, fields) in naming(&discord(id)) {
+            let answer = fixture.run(kind, fields, Duration::from_secs(20));
+            let reason = only_a_bug(&answer);
+            assert!(reason.contains(said), "{}: {reason}", kind.name());
+        }
+    }
+    assert!(fixture.discord.calls().is_empty());
+}
+
+#[test]
+fn a_message_discord_does_not_have_is_still_not_found() {
+    let fixture = Fixture::new();
+    let answer = fixture.run(
+        DoorJobKind::Edit,
+        json!({"message": discord("612"), "place": "coordinator", "text": "fixed"}),
         Duration::from_secs(20),
     );
     assert_eq!(failure(&answer).0, "not-found");

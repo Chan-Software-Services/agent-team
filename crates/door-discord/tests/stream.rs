@@ -270,7 +270,7 @@ fn door_at(root: &Path, discord: &FakeDiscord) -> Door {
     .expect("the access file");
     let channels = Channels::parse(&format!("coordinator={COORDINATOR}\n"));
     Door::new(
-        Api::new(discord.base()).expect("the client"),
+        Api::new(discord.base(), door_discord::discord::CALL).expect("the client"),
         channels,
         Discord::new(dir),
         root.join("staged"),

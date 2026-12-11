@@ -46,13 +46,6 @@ impl Body {
             ),
         }
     }
-
-    fn bound(&self) -> Duration {
-        match self {
-            Body::Form { .. } => UPLOAD,
-            Body::Empty | Body::Json(_) => CALL,
-        }
-    }
 }
 
 pub fn base_from(named: Option<String>) -> Result<String, String> {
@@ -76,13 +69,16 @@ pub type Clock = Box<dyn Fn() -> Timestamp + Send>;
 
 pub struct Api {
     base: String,
+    call: Duration,
     clock: Clock,
     runtime: Runtime,
     client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
 }
 
 impl Api {
-    pub fn new(base: String) -> Result<Api, String> {
+    /// A client of Discord at `base` that gives one call `call` to answer, an upload `UPLOAD`;
+    /// `serve` gives `CALL`.
+    pub fn new(base: String, call: Duration) -> Result<Api, String> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -119,6 +115,7 @@ impl Api {
         });
         Ok(Api {
             base,
+            call,
             clock: Box::new(Timestamp::now),
             runtime,
             client,
@@ -267,12 +264,15 @@ impl Api {
         let request = request
             .body(Full::new(bytes))
             .map_err(|cause| DoorFailure::new(DoorFailureClass::Bug, format!("{what}: {cause}")))?;
-        let bound = body.bound();
+        let bound = match body {
+            Body::Form { .. } => UPLOAD,
+            Body::Empty | Body::Json(_) => self.call,
+        };
         let bound_end = Instant::now() + bound;
         let (end, in_time) = if until <= bound_end {
             (until, "before the job's deadline".to_owned())
         } else {
-            (bound_end, format!("within {} seconds", bound.as_secs()))
+            (bound_end, format!("within {} seconds", bound.as_secs_f64()))
         };
         let exchange = async {
             let response = self.client.request(request).await.map_err(|cause| {
