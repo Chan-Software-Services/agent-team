@@ -1195,7 +1195,7 @@ fake_main_start() {
   local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
   [[ -n $3 ]] || return 0
   if [[ ${2%.service} == agent-team-teamd ]]; then
-    serving+=(--no-heartbeat --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
+    serving+=(--no-heartbeat --no-inbox --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
     home=${4:-$home} path=$TESTS_DIR/helpers/teamd-bin:$PATH
     if [[ -e $1/serves-after ]]; then
       late=(bash -c '"$1" "$2"; exec "${@:3}"' late "$PAUSE_SLEEP" "$(<"$1/serves-after")")
