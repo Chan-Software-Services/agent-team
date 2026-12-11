@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -12,13 +12,16 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use fetch_sites::capability::Capabilities;
 use fetch_sites::hosts::Reach;
 use fetch_sites::proxy::{Dialer, Limits, Resolver, WayOut};
 use fetch_sites::sandbox::{Inside, MOST_OUTPUT, Sandbox};
 use fetch_sites::stage::{Ending, Ran, ReadOnly, Runner, Stage};
+use fetch_sites::web::Web;
 use fetch_sites::work;
 use team_fetch::failure::Failure;
-use team_fetch::link::Host;
+use team_fetch::fetcher::Fetcher;
+use team_fetch::link::{Host, Kind, Link};
 use team_platform::Environment;
 use team_platform_linux::LinuxPlatform;
 use tempfile::TempDir;
@@ -359,4 +362,74 @@ fn a_link_a_program_left_in_work_is_refused() {
             .is_symlink()
     );
     assert!(work::read(&desk.work(), Path::new("page"), MOST_OUTPUT).is_err());
+}
+
+struct ChromeOn<'a> {
+    sandbox: Sandbox<'a>,
+    page: &'static str,
+}
+
+impl Runner for ChromeOn<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        let mut stage = stage.clone();
+        if stage.args.iter().any(|arg| arg == "--dump-dom") {
+            stage.args.pop();
+            stage
+                .args
+                .push(format!("data:text/html,{}", self.page).into());
+        }
+        self.sandbox.run(&stage, work)
+    }
+}
+
+fn site(body: &'static str) -> SocketAddrV4 {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
+}
+
+#[test]
+fn a_page_that_needs_javascript_is_read_by_the_real_tools() {
+    let Some(mut desk) = Desk::open() else { return };
+    desk.way_out.dialer = Arc::new(ToServer(site(
+        "<title>Kettles</title><main><p>Turn JavaScript on.</p></main>",
+    )));
+    let sandbox = desk.sandbox();
+    let servers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../servers");
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, &servers);
+    let web = capabilities.of(Kind::Web);
+    if !web.missing.is_empty() {
+        println!("skipped: a page needs {:?} here", web.missing);
+        return;
+    }
+    let browser = ChromeOn {
+        sandbox: desk.sandbox(),
+        page: "<title>Kettles</title><main></main><script>document.querySelector('main').innerHTML = '<p>A kettle boils the water for a pot of tea.</p>'.repeat(20)</script>",
+    };
+    let link = Link::parse("http://example.org/kettles").unwrap();
+
+    let fetched = Web::new(&browser, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    assert_eq!(fetched.source, "Chrome");
+    assert_eq!(fetched.title.unwrap().as_str(), "Kettles");
+    let text = fetched.text.as_str();
+    assert_eq!(text.matches("A kettle boils").count(), 20, "{text}");
+    assert_eq!(fetched.hosts, [Host::parse("example.org").unwrap()]);
 }

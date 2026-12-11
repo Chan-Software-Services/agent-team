@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
 use team_fetch::failure::Tool;
 use team_fetch::fetcher::{Capability, Extent};
 use team_fetch::link::Kind;
+use team_fetch::text::Line;
 use team_platform::{Platform, paths};
 
 use crate::install;
@@ -35,9 +39,10 @@ const SPEECH: [Need; 5] = [
     Need::Pinned(SPEECH_MODEL),
     Need::Pinned(VOICE_MODEL),
 ];
+const NODE_PROGRAM: &str = "node";
 const NODE: Need = Need::OnPath {
     name: "Node",
-    programs: &["node"],
+    programs: &[NODE_PROGRAM],
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -119,6 +124,46 @@ impl<'a> Capabilities<'a> {
         Capability { extent, missing }
     }
 
+    #[must_use]
+    pub fn node(&self) -> Option<PathBuf> {
+        self.platform.find_program(NODE_PROGRAM)
+    }
+
+    #[must_use]
+    pub fn chrome(&self) -> Option<PathBuf> {
+        CHROME
+            .iter()
+            .find_map(|program| self.platform.find_program(program))
+    }
+
+    #[must_use]
+    pub fn servers(&self) -> &Path {
+        &self.servers
+    }
+
+    #[must_use]
+    pub fn package_versions(&self) -> BTreeMap<&'static str, Line> {
+        PACKAGES
+            .into_iter()
+            .filter_map(|need| {
+                let Need::Package { place, .. } = need else {
+                    return None;
+                };
+                let package = fs::read(self.package(place)).ok()?;
+                let package: Value = serde_json::from_slice(&package).ok()?;
+                let version = package.get("version")?.as_str().and_then(Line::read)?;
+                Some((place.rsplit('/').next()?, version))
+            })
+            .collect()
+    }
+
+    fn package(&self, place: &str) -> PathBuf {
+        self.servers
+            .join("node_modules")
+            .join(place)
+            .join("package.json")
+    }
+
     fn sandbox(&self) -> Vec<Tool> {
         let missing = self.lacking(&[
             Need::OnPath {
@@ -160,12 +205,7 @@ impl<'a> Capabilities<'a> {
                 .iter()
                 .find(|held| held.name == pin.name)
                 .is_some_and(|held| held.is_installed(&install::tools(self.platform))),
-            Need::Package { place, .. } => self
-                .servers
-                .join("node_modules")
-                .join(place)
-                .join("package.json")
-                .is_file(),
+            Need::Package { place, .. } => self.package(place).is_file(),
         }
     }
 }

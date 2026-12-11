@@ -1,0 +1,481 @@
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::Value;
+use team_fetch::failure::Failure;
+use team_fetch::link::{Host, Link};
+use team_fetch::text::{Line, Text};
+
+use crate::capability::Capabilities;
+use crate::hosts::Reach;
+use crate::inside::PROXY;
+use crate::stage::{Ending, Ran, ReadOnly, Runner, Stage, local_error};
+use crate::{curl, work};
+
+const PAGE_LIMIT: Duration = Duration::from_secs(60);
+const BROWSER_LIMIT: Duration = Duration::from_secs(120);
+const READER_LIMIT: Duration = Duration::from_secs(120);
+const MOST_PAGE_BYTES: &str = "20971520";
+const MOST_PAGE_BYTES_READ: u64 = 20 * 1024 * 1024;
+const ENOUGH_CHARACTERS: usize = 500;
+const PAGE: &str = "page";
+const BY_CURL: &str = "curl";
+const BY_CHROME: &str = "Chrome";
+const NODE: &str = "node";
+const NODE_INSIDE: &str = "/opt/node";
+const READER: &str = "fetch-extract.mjs";
+const PACKAGES: &str = "node_modules";
+const SERVERS_INSIDE: &str = "/servers";
+const CHROMES_OWN_FILES: &str = "/opt/google/chrome";
+const UTF_8: &str = "utf-8";
+const WESTERN: [&str; 4] = ["iso-8859-1", "latin1", "us-ascii", "windows-1252"];
+const CHARSETS: [&str; 31] = [
+    UTF_8,
+    "big5",
+    "euc-jp",
+    "euc-kr",
+    "gb18030",
+    "gb2312",
+    "gbk",
+    "iso-2022-jp",
+    "iso-8859-1",
+    "iso-8859-2",
+    "iso-8859-5",
+    "iso-8859-7",
+    "iso-8859-9",
+    "iso-8859-15",
+    "koi8-r",
+    "koi8-u",
+    "latin1",
+    "shift_jis",
+    "us-ascii",
+    "utf-16",
+    "utf-16be",
+    "utf-16le",
+    "utf8",
+    "windows-1250",
+    "windows-1251",
+    "windows-1252",
+    "windows-1253",
+    "windows-1254",
+    "windows-1255",
+    "windows-1256",
+    "windows-1257",
+];
+const LOGIN_PATHS: [&str; 9] = [
+    "authorize",
+    "log-in",
+    "log_in",
+    "login",
+    "logon",
+    "sign-in",
+    "sign_in",
+    "signin",
+    "wp-login",
+];
+const LOGIN_HOSTS: [&str; 5] = ["accounts", "auth", "login", "signin", "sso"];
+
+#[derive(Debug)]
+pub struct Page {
+    pub title: Option<Line>,
+    pub author: Option<Line>,
+    pub published: Option<Line>,
+    pub text: Text,
+    pub subscribers: bool,
+    pub source: &'static str,
+    pub tools: BTreeMap<&'static str, Line>,
+}
+
+pub struct Reader<'a> {
+    runner: &'a dyn Runner,
+    capabilities: &'a Capabilities<'a>,
+    work: &'a Path,
+    hosts: Vec<Host>,
+}
+
+impl<'a> Reader<'a> {
+    #[must_use]
+    pub fn new(runner: &'a dyn Runner, capabilities: &'a Capabilities<'a>, work: &'a Path) -> Self {
+        Self {
+            runner,
+            capabilities,
+            work,
+            hosts: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn into_hosts(self) -> Vec<Host> {
+        self.hosts
+    }
+
+    pub fn read(&mut self, link: &Link) -> Result<Page, Failure> {
+        let answer = self.ask(link)?;
+        let html = match answer.contents {
+            Contents::Html(html) => html,
+            Contents::Plain(text) => return plain(&text),
+        };
+        let first = match (
+            self.extract(html, &answer.at, answer.charset)?,
+            &answer.refused,
+        ) {
+            (Err(why), None) => return Err(why),
+            (first, _) => first.unwrap_or_default(),
+        };
+        if answer.refused.is_none() && first.characters() >= ENOUGH_CHARACTERS {
+            return first.page(BY_CURL, self.capabilities);
+        }
+        let browsed = self.browse(link, &answer.at)?.unwrap_or_default();
+        let asks_for_a_password = first.password || browsed.password;
+        if browsed.characters() > first.characters()
+            && (answer.refused.is_none() || browsed.characters() >= ENOUGH_CHARACTERS)
+        {
+            return browsed.page(BY_CHROME, self.capabilities);
+        }
+        if first.text.is_some() && answer.refused.is_none() {
+            return first.page(BY_CURL, self.capabilities);
+        }
+        Err(if asks_for_a_password {
+            login_wall(&answer.at)
+        } else {
+            answer.refused.unwrap_or(Failure::NothingReadable)
+        })
+    }
+
+    fn ask(&mut self, link: &Link) -> Result<Answer, Failure> {
+        let stage = curl::stage(
+            Reach::AnyPublicHost,
+            PAGE_LIMIT,
+            curl::AS_CHROME,
+            [
+                "--proxytunnel",
+                "--location",
+                "--max-redirs",
+                "5",
+                "--proto",
+                "=http,https",
+                "--proto-redir",
+                "=http,https",
+                "--max-filesize",
+                MOST_PAGE_BYTES,
+                "--cookie",
+                "",
+                "--compressed",
+                "--fail-with-body",
+                "--output",
+                PAGE,
+                "--write-out",
+                "%{http_code}\n%{url_effective}\n%{content_type}",
+                "--",
+                link.address(),
+            ],
+        );
+        let ran = self.run(&stage)?;
+        let told = String::from_utf8_lossy(&ran.output);
+        let mut told = told.splitn(3, '\n');
+        let status = told.next().and_then(|status| status.parse().ok());
+        let at = match Link::parse(told.next().unwrap_or_default()) {
+            Err(why @ Failure::PrivateAddress { .. }) => return Err(why),
+            Err(_) => link.clone(),
+            Ok(at) => at,
+        };
+        let content_type = ContentType::read(told.next().unwrap_or_default());
+        let ended = ran.ended_well(&stage, at.host(), curl::NAME);
+        if !matches!(ran.ending, Ending::Exited(_)) {
+            ended?;
+            return Err(Failure::NothingReadable);
+        }
+        if is_a_login(&at) && !is_a_login(link) {
+            return Err(login_wall(&at));
+        }
+        let host = || at.host().clone();
+        let refused = match status {
+            Some(401 | 407) => return Err(login_wall(&at)),
+            Some(429) => return Err(Failure::RateLimit { host: host() }),
+            Some(status @ (404 | 410)) => {
+                return Err(Failure::NothingThere {
+                    host: host(),
+                    status,
+                });
+            }
+            Some(403) => ended.err(),
+            _ => {
+                ended?;
+                None
+            }
+        };
+        let body = self.body()?;
+        let contents = if refused.is_some() {
+            Contents::Html(body)
+        } else {
+            content_type.contents(body)?
+        };
+        Ok(Answer {
+            at,
+            charset: content_type.charset,
+            contents,
+            refused,
+        })
+    }
+
+    fn body(&self) -> Result<Vec<u8>, Failure> {
+        match work::read(self.work, Path::new(PAGE), MOST_PAGE_BYTES_READ) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            read => read.map_err(local_error),
+        }
+    }
+
+    fn extract(
+        &mut self,
+        html: Vec<u8>,
+        at: &Link,
+        charset: Option<&'static str>,
+    ) -> Result<Result<Extracted, Failure>, Failure> {
+        if html.is_empty() {
+            return Ok(Ok(Extracted::default()));
+        }
+        let servers = self.capabilities.servers();
+        let inside = Path::new(SERVERS_INSIDE);
+        let node = self.capabilities.node().unwrap_or_else(|| NODE.into());
+        let args = [inside.join(READER).into_os_string(), at.address().into()];
+        let stage = Stage {
+            args: args.into_iter().chain(charset.map(Into::into)).collect(),
+            read_only: vec![
+                ReadOnly {
+                    from: node,
+                    to: NODE_INSIDE.into(),
+                },
+                ReadOnly {
+                    from: servers.join(READER),
+                    to: inside.join(READER),
+                },
+                ReadOnly {
+                    from: servers.join(PACKAGES),
+                    to: inside.join(PACKAGES),
+                },
+            ],
+            input: html,
+            ..Stage::new(NODE_INSIDE, READER_LIMIT)
+        };
+        let ran = self.run(&stage)?;
+        Ok(ran
+            .ended_well(&stage, at.host(), NODE)
+            .and_then(|()| {
+                serde_json::from_slice(&ran.output).map_err(|_| Failure::NoUsableAnswer {
+                    host: at.host().clone(),
+                    tool: NODE,
+                    code: 0,
+                })
+            })
+            .map(|answer| Extracted::read(&answer)))
+    }
+
+    fn browse(&mut self, link: &Link, at: &Link) -> Result<Option<Extracted>, Failure> {
+        let Some(chrome) = self.capabilities.chrome() else {
+            return Ok(None);
+        };
+        let proxy = format!("--proxy-server={PROXY}");
+        let user_agent = format!("--user-agent={}", curl::AS_CHROME);
+        let own = PathBuf::from(CHROMES_OWN_FILES);
+        let stage = Stage {
+            args: [
+                "--headless",
+                "--no-sandbox",
+                "--dump-dom",
+                &proxy,
+                &user_agent,
+                "--virtual-time-budget=10000",
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--disable-extensions",
+                "--disable-features=AimEnabled,NetworkTimeServiceQuerying,PreconnectToSearch,SafeBrowsingHashPrefixRealTimeLookups",
+                "--disable-gpu",
+                "--disable-sync",
+                "--no-first-run",
+                "--component-updater=url-source=http://127.0.0.1:1/",
+                "--gaia-url=http://127.0.0.1:1/",
+                link.address(),
+            ]
+            .map(Into::into)
+            .into(),
+            read_only: if own.is_dir() {
+                vec![ReadOnly {
+                    from: own.clone(),
+                    to: own,
+                }]
+            } else {
+                Vec::new()
+            },
+            network: Some(Reach::AnyPublicHost),
+            ..Stage::new(chrome, BROWSER_LIMIT)
+        };
+        let ran = self.run(&stage)?;
+        if ran.ending != Ending::Exited(0) {
+            return Ok(None);
+        }
+        Ok(self.extract(ran.output, at, Some(UTF_8))?.ok())
+    }
+
+    fn run(&mut self, stage: &Stage) -> Result<Ran, Failure> {
+        let ran = self.runner.run(stage, self.work)?;
+        for host in &ran.traffic.hosts {
+            if !self.hosts.contains(host) {
+                self.hosts.push(host.clone());
+            }
+        }
+        Ok(ran)
+    }
+}
+
+struct Answer {
+    at: Link,
+    charset: Option<&'static str>,
+    contents: Contents,
+    refused: Option<Failure>,
+}
+
+enum Contents {
+    Html(Vec<u8>),
+    Plain(String),
+}
+
+struct ContentType {
+    name: String,
+    charset: Option<&'static str>,
+}
+
+impl ContentType {
+    fn read(header: &str) -> Self {
+        let header = header.to_ascii_lowercase();
+        let mut parts = header.split(';').map(str::trim);
+        let name = parts.next().unwrap_or_default().to_owned();
+        let charset = parts
+            .find_map(|part| part.strip_prefix("charset="))
+            .map(|charset| charset.trim_matches(['"', '\'', ' ']))
+            .and_then(|charset| CHARSETS.into_iter().find(|known| *known == charset));
+        Self { name, charset }
+    }
+
+    fn contents(&self, body: Vec<u8>) -> Result<Contents, Failure> {
+        let (family, form) = self.name.split_once('/').unwrap_or_default();
+        let is_plain = family.is_empty() || family == "text" || form.ends_with("json");
+        let file_type = match (family, form) {
+            ("text", "html") | ("application", "xhtml+xml") => return Ok(Contents::Html(body)),
+            ("application", "pdf") => "PDF",
+            (_, "octet-stream") | ("", _) if body.starts_with(b"%PDF-") => "PDF",
+            ("", _) if body.trim_ascii_start().starts_with(b"<") => {
+                return Ok(Contents::Html(body));
+            }
+            _ if is_plain && !body.contains(&0) => {
+                return Ok(Contents::Plain(self.decoded(body)));
+            }
+            ("image", _) => "picture",
+            ("video", _) => "video",
+            ("audio", _) => "sound",
+            ("application", "zip") => "zip",
+            _ => "binary",
+        };
+        Err(Failure::UnreadableFile { file_type })
+    }
+
+    fn decoded(&self, body: Vec<u8>) -> String {
+        if self
+            .charset
+            .is_some_and(|charset| WESTERN.contains(&charset))
+        {
+            return String::from_utf8(body).unwrap_or_else(|error| {
+                error
+                    .as_bytes()
+                    .iter()
+                    .map(|byte| char::from(*byte))
+                    .collect()
+            });
+        }
+        String::from_utf8_lossy(&body).into_owned()
+    }
+}
+
+#[derive(Default)]
+struct Extracted {
+    title: Option<Line>,
+    author: Option<Line>,
+    published: Option<Line>,
+    text: Option<Text>,
+    subscribers: bool,
+    password: bool,
+}
+
+impl Extracted {
+    fn read(answer: &Value) -> Self {
+        let line = |name| {
+            answer
+                .get(name)
+                .and_then(Value::as_str)
+                .and_then(Line::read)
+        };
+        let says = |name| answer.get(name).and_then(Value::as_bool).unwrap_or(false);
+        Self {
+            title: line("title"),
+            author: line("author"),
+            published: line("published"),
+            text: answer
+                .get("text")
+                .and_then(Value::as_str)
+                .and_then(Text::read),
+            subscribers: says("subscribers"),
+            password: says("password"),
+        }
+    }
+
+    fn characters(&self) -> usize {
+        self.text.as_ref().map_or(0, Text::characters)
+    }
+
+    fn page(self, source: &'static str, capabilities: &Capabilities<'_>) -> Result<Page, Failure> {
+        Ok(Page {
+            title: self.title,
+            author: self.author,
+            published: self.published,
+            text: self.text.ok_or(Failure::NothingReadable)?,
+            subscribers: self.subscribers,
+            source,
+            tools: capabilities.package_versions(),
+        })
+    }
+}
+
+fn plain(text: &str) -> Result<Page, Failure> {
+    Ok(Page {
+        title: None,
+        author: None,
+        published: None,
+        text: Text::read(text).ok_or(Failure::NothingReadable)?,
+        subscribers: false,
+        source: BY_CURL,
+        tools: BTreeMap::new(),
+    })
+}
+
+fn login_wall(at: &Link) -> Failure {
+    Failure::LoginWall {
+        host: at.host().clone(),
+    }
+}
+
+fn is_a_login(link: &Link) -> bool {
+    let first_label = link.host().as_str().split('.').next().unwrap_or_default();
+    let path = link
+        .address()
+        .split_once("://")
+        .map_or("", |(_, rest)| rest)
+        .split('?')
+        .next()
+        .unwrap_or_default();
+    LOGIN_HOSTS.contains(&first_label)
+        || path.split('/').skip(1).any(|segment| {
+            let name = segment.split('.').next().unwrap_or_default();
+            LOGIN_PATHS.contains(&name.to_ascii_lowercase().as_str())
+        })
+}
