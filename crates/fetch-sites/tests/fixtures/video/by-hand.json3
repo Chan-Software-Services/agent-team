@@ -1,0 +1,32 @@
+{
+  "wireMagic": "pb3",
+  "events": [
+    {
+      "tStartMs": 0,
+      "dDurationMs": 2000,
+      "segs": [
+        {
+          "utf8": "Lay the sheet flat."
+        }
+      ]
+    },
+    {
+      "tStartMs": 2000,
+      "dDurationMs": 2500,
+      "segs": [
+        {
+          "utf8": "Fold it in half,\nshort side to short side."
+        }
+      ]
+    },
+    {
+      "tStartMs": 5000,
+      "dDurationMs": 2000,
+      "segs": [
+        {
+          "utf8": "Press the crease."
+        }
+      ]
+    }
+  ]
+}

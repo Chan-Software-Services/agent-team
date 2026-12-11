@@ -2306,6 +2306,136 @@ fn the_running_launches_are_the_latest_of_each_role_and_ticket_that_no_later_eve
     assert_eq!(ledger.json()["running"], json!([]));
 }
 
+#[test]
+fn a_round_handed_to_the_builder_whose_launch_ended_runs_it_again_until_an_event_ends_it() {
+    let running = |ledger: &Ledger| pick(&ledger.json()["running"], &["session", "builds"]);
+    let sent_back = || json!({"verdict": "findings", "head": "1111111", "sent_back": [1]});
+    let pr = || json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111"});
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    ledger.on("review", sent_back());
+    assert_eq!(running(&ledger), json!([]));
+    ledger.on(
+        "launch",
+        json!({"role": "builder", "session": "b1", "brief": "brief-build-01"}),
+    );
+    ledger.on("pr", pr());
+    assert_eq!(running(&ledger), json!([]));
+    for nothing in [
+        json!({"verdict": "findings", "head": "1111111"}),
+        json!({"verdict": "pass", "head": "1111111", "sent_back": []}),
+    ] {
+        ledger.on("review", nothing);
+        assert_eq!(running(&ledger), json!([]));
+    }
+    ledger.on("resumed", json!({"all": true}));
+    assert_eq!(running(&ledger), json!([]));
+    ledger.on("review", sent_back());
+    assert_eq!(running(&ledger), json!([["b1", "01"]]));
+    ledger.on("review", sent_back());
+    assert_eq!(running(&ledger), json!([["b1", "01"]]));
+    ledger.on("pr", pr());
+    assert_eq!(running(&ledger), json!([]));
+    ledger.on("resumed", json!({"brief": "brief-merge-base-1"}));
+    assert_eq!(running(&ledger), json!([["b1", "01"]]));
+    ledger.on(
+        "done",
+        json!({"role": "builder", "session": "b1", "report": "merged dev 2222222"}),
+    );
+    assert_eq!(running(&ledger), json!([]));
+    ledger.on(
+        "launch",
+        json!({"role": "builder", "session": "t2", "ticket": "02"}),
+    );
+    ledger.on("ticket-done", json!({"ticket": "02", "commits": []}));
+    ledger.on("review", sent_back());
+    assert_eq!(running(&ledger), json!([["b1", "01"]]));
+    ledger.on("launch", json!({"role": "builder", "session": "b2"}));
+    ledger.on("review", sent_back());
+    assert_eq!(running(&ledger), json!([["b2", null]]));
+}
+
+#[test]
+fn a_stow_marks_a_builder_in_a_round_and_one_that_ended_before_it_takes_a_later_round() {
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    ledger.on("launch", json!({"role": "builder", "session": "b1"}));
+    let sent_back = || json!({"verdict": "findings", "head": "1111111", "sent_back": [1]});
+    let pr = || json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111"});
+    let stowed = || json!({"machine": "m", "worktrees": [], "roles": []});
+    let running = |ledger: &Ledger| pick(&ledger.json()["running"], &["session", "stowed"]);
+    ledger.on("pr", pr());
+    ledger.on("review", sent_back());
+    ledger.on("stowed", stowed());
+    assert_eq!(running(&ledger), json!([["b1", true]]));
+    ledger.on("review", sent_back());
+    assert_eq!(running(&ledger), json!([["b1", true]]));
+    ledger.on("pr", pr());
+    assert_eq!(running(&ledger), json!([]));
+    ledger.on("stowed", stowed());
+    ledger.on("review", sent_back());
+    assert_eq!(running(&ledger), json!([["b1", false]]));
+}
+
+#[test]
+fn a_round_is_over_once_a_merge_leaves_no_open_pr_or_a_planner_is_launched() {
+    let pr = |repo: &str| json!({"url": format!("https://github.com/owner/{repo}/pull/5"), "head": "1111111"});
+    let merged = |repo: &str| json!({"url": format!("https://github.com/owner/{repo}/pull/5")});
+    let sent_back = || json!({"verdict": "findings", "head": "1111111", "sent_back": [1]});
+    let running = |ledger: &Ledger| pick(&ledger.json()["running"], &["role", "session", "round"]);
+    let in_round = |repos: &[&str]| {
+        let mut ledger = Ledger::new();
+        ledger.opened("small");
+        ledger.on("launch", json!({"role": "builder", "session": "b1"}));
+        for repo in repos {
+            ledger.on("pr", pr(repo));
+        }
+        ledger.on("review", sent_back());
+        assert_eq!(running(&ledger), json!([["builder", "b1", true]]));
+        ledger
+    };
+    let mut phases_left = merged("proj");
+    phases_left["phases_left"] = json!([2]);
+    for merge in [merged("proj"), phases_left] {
+        let mut ledger = in_round(&["proj"]);
+        ledger.on("merged", merge);
+        assert_eq!(running(&ledger), json!([]));
+    }
+    let mut ledger = in_round(&["other", "proj"]);
+    ledger.on("merged", merged("proj"));
+    assert_eq!(running(&ledger), json!([["builder", "b1", true]]));
+    ledger.on("merged", merged("other"));
+    assert_eq!(running(&ledger), json!([]));
+
+    let mut ledger = in_round(&["proj"]);
+    ledger.on("launch", json!({"role": "builder", "session": "b2"}));
+    ledger.on("merged", merged("proj"));
+    assert_eq!(running(&ledger), json!([["builder", "b2", false]]));
+
+    for stowed in [false, true] {
+        let mut ledger = in_round(&["proj"]);
+        if stowed {
+            ledger.on(
+                "stowed",
+                json!({"machine": "m", "worktrees": [], "roles": ["builder"]}),
+            );
+        }
+        ledger.on("launch", json!({"role": "planner", "session": "p1"}));
+        assert_eq!(running(&ledger), json!([["planner", "p1", false]]));
+        ledger.on("review", sent_back());
+        assert_eq!(
+            running(&ledger),
+            json!([["planner", "p1", false], ["builder", "b1", true]])
+        );
+        ledger.on("pr", pr("proj"));
+        ledger.on("review", sent_back());
+        assert_eq!(
+            running(&ledger),
+            json!([["planner", "p1", false], ["builder", "b1", true]])
+        );
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct FoldCase {
     name: String,
@@ -2354,7 +2484,7 @@ fn the_fold_gives_jqs_state_problems_and_refusals_on_every_case_of_the_fixture()
             case.name
         );
     }
-    assert_eq!(cases, 60);
+    assert_eq!(cases, 65);
 }
 
 #[test]
@@ -2633,7 +2763,7 @@ proptest! {
         let json = state.to_json();
         prop_assert_eq!(keys(&json), [
             "status", "path", "opened_at", "phase", "since", "approval", "withdrawal", "prs",
-            "reviews", "parks", "asks", "stow", "tickets", "running", "ticket_worktrees",
+            "reviews", "parks", "asks", "stow", "tickets", "running", "ended_builder", "ticket_worktrees",
             "counts", "seen"
         ]);
         let ledger: String = events

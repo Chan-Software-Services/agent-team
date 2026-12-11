@@ -77,13 +77,14 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_chain_line_rewording_who_applies_it_the_reviews_report_and_version_2s_names()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_and_version_2s_names()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
     without_report_id(&mut origin);
     without_report_id(&mut generated);
     as_before_reports(&mut generated, &origin);
+    as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
     as_before_version_2(&mut generated, &origin);
     as_before_the_door(&mut generated, &origin);
@@ -345,6 +346,16 @@ fn as_before_reports(generated: &mut Value, origin: &Value) {
         );
         *about = origin["kinds"][kind]["about"].clone();
     }
+}
+
+fn as_before_rounds(generated: &mut Value, origin: &Value) {
+    let about = &mut generated["kinds"]["stowed"]["about"];
+    assert!(
+        about.as_str().is_some_and(|text| text
+            .contains("and the builder a standing round brought back after its launch ended")),
+        "{about}"
+    );
+    *about = origin["kinds"]["stowed"]["about"].clone();
 }
 
 fn without_report_id(contract: &mut Value) {

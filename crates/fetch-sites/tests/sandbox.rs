@@ -1,25 +1,40 @@
 #![cfg(test)]
 #![cfg(target_os = "linux")]
 
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::env;
-use std::fs;
-use std::io;
+use std::fs::{self, Permissions};
+use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use fetch_sites::capability::Capabilities;
+use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::hosts::Reach;
-use fetch_sites::proxy::{Dialer, Limits, Resolver, WayOut};
+use fetch_sites::install;
+use fetch_sites::pins::{Pin, YT_DLP};
+use fetch_sites::proxy::{Dialer, Limits, Resolver, Traffic, WayOut};
+use fetch_sites::reel::Reel;
+use fetch_sites::repository::Repository;
 use fetch_sites::sandbox::{Inside, MOST_OUTPUT, Sandbox};
 use fetch_sites::stage::{Ending, Ran, ReadOnly, Runner, Stage};
+use fetch_sites::video::Video;
+use fetch_sites::web::Web;
 use fetch_sites::work;
+use serde_json::Value;
+use team_clock::{Clock, FakeClock, Timestamp};
 use team_fetch::failure::Failure;
-use team_fetch::link::Host;
-use team_platform::Environment;
+use team_fetch::fetcher::{Extent, Fetcher};
+use team_fetch::link::{Host, Kind, Link};
+use team_model::chain::sha256_hex;
+use team_platform::{Environment, Platform};
 use team_platform_linux::LinuxPlatform;
 use tempfile::TempDir;
 
@@ -359,4 +374,359 @@ fn a_link_a_program_left_in_work_is_refused() {
             .is_symlink()
     );
     assert!(work::read(&desk.work(), Path::new("page"), MOST_OUTPUT).is_err());
+}
+
+struct ChromeOn<'a> {
+    sandbox: Sandbox<'a>,
+    page: &'static str,
+}
+
+impl Runner for ChromeOn<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        let mut stage = stage.clone();
+        if stage.args.iter().any(|arg| arg == "--dump-dom") {
+            stage.args.pop();
+            stage
+                .args
+                .push(format!("data:text/html,{}", self.page).into());
+        }
+        self.sandbox.run(&stage, work)
+    }
+}
+
+fn site(kind: &'static str, body: &'static str) -> SocketAddrV4 {
+    counted_site(kind, body).0
+}
+
+fn counted_site(kind: &'static str, body: &'static str) -> (SocketAddrV4, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&asked);
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let length = stream.read(&mut request).unwrap_or(0);
+            let request = String::from_utf8_lossy(&request[..length]);
+            let first = request.lines().next().unwrap_or_default().to_owned();
+            heard.lock().unwrap().push(first);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), asked)
+}
+
+#[test]
+fn a_page_that_needs_javascript_is_read_by_the_real_tools() {
+    let Some(mut desk) = Desk::open() else { return };
+    desk.way_out.dialer = Arc::new(ToServer(site(
+        "text/html",
+        "<title>Kettles</title><main><p>Turn JavaScript on.</p></main>",
+    )));
+    let sandbox = desk.sandbox();
+    let servers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../servers");
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, &servers);
+    let web = capabilities.of(Kind::Web);
+    if !web.missing.is_empty() {
+        println!("skipped: a page needs {:?} here", web.missing);
+        return;
+    }
+    let browser = ChromeOn {
+        sandbox: desk.sandbox(),
+        page: "<title>Kettles</title><main></main><script>document.querySelector('main').innerHTML = '<p>A kettle boils the water for a pot of tea.</p>'.repeat(20)</script>",
+    };
+    let link = Link::parse("http://example.org/kettles").unwrap();
+
+    let fetched = Web::new(&browser, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    assert_eq!(fetched.source, "Chrome");
+    assert_eq!(fetched.title.unwrap().as_str(), "Kettles");
+    let text = fetched.text.as_str();
+    assert_eq!(text.matches("A kettle boils").count(), 20, "{text}");
+    assert_eq!(fetched.hosts, [Host::parse("example.org").unwrap()]);
+}
+
+#[test]
+fn an_address_with_brackets_is_asked_for_once_as_it_is() {
+    for query in ["part=[1-3]", "filter[name]=x", "part={a,b}"] {
+        let Some(mut desk) = Desk::open() else { return };
+        let (address, asked) = counted_site("text/plain", "A kettle boils the water.");
+        desk.way_out.dialer = Arc::new(ToServer(address));
+        let sandbox = desk.sandbox();
+        let servers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../servers");
+        let capabilities = Capabilities::new(&desk.platform, &sandbox, &servers);
+        let web = capabilities.of(Kind::Web);
+        if web.extent == Extent::None {
+            println!("skipped: a page needs {:?} here", web.missing);
+            return;
+        }
+        let link = Link::parse(&format!("http://example.org/kettles?{query}")).unwrap();
+
+        let fetched = Web::new(&sandbox, capabilities, &desk.work()).fetch(&link);
+
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [format!("GET /kettles?{query} HTTP/1.1")]
+        );
+        assert_eq!(fetched.unwrap().text.as_str(), "A kettle boils the water.");
+    }
+}
+
+#[test]
+fn a_link_to_a_pdf_is_read_by_the_real_tools() {
+    let Some(mut desk) = Desk::open() else { return };
+    desk.way_out.dialer = Arc::new(ToServer(site(
+        "application/pdf",
+        "%PDF-1.4
+1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Resources <</Font <</F1 5 0 R>>>>>> endobj
+4 0 obj <</Length 58>> stream
+BT /F1 12 Tf 20 50 Td (Walls are rebuilt in winter.) Tj ET
+endstream endobj
+5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj
+trailer <</Root 1 0 R>>
+",
+    )));
+    let sandbox = desk.sandbox();
+    let servers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../servers");
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, &servers);
+    let paper = capabilities.of(Kind::Paper);
+    if !paper.missing.is_empty() {
+        println!("skipped: a paper needs {:?} here", paper.missing);
+        return;
+    }
+    let link = Link::parse("http://example.org/walls.pdf").unwrap();
+
+    let fetched = Web::new(&sandbox, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    assert_eq!(fetched.kind, Kind::Paper);
+    assert_eq!(fetched.text.as_str().trim(), "Walls are rebuilt in winter.");
+    assert_eq!(fetched.missing, []);
+}
+
+struct Answered<'a> {
+    sandbox: Sandbox<'a>,
+    answer: String,
+}
+
+impl Runner for Answered<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        if stage.args.iter().any(|arg| arg == "-J") {
+            return Ok(Ran {
+                ending: Ending::Exited(0),
+                output: self.answer.clone().into_bytes(),
+                errors: Vec::new(),
+                traffic: Traffic::default(),
+            });
+        }
+        self.sandbox.run(stage, work)
+    }
+}
+
+#[test]
+fn a_videos_captions_are_read_by_the_real_yt_dlp() {
+    let Some(desk) = Desk::open() else { return };
+    let machine = LinuxPlatform::new(Environment {
+        home: env::var_os("HOME").unwrap().into(),
+        ..Environment::inside(desk.root.path())
+    });
+    if !YT_DLP.is_installed(&install::tools(&machine)) {
+        println!("skipped: the pinned yt-dlp is not installed here");
+        return;
+    }
+    let program = YT_DLP.installed(&install::tools(&desk.platform)).path;
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::copy(YT_DLP.installed(&install::tools(&machine)).path, program).unwrap();
+    let sandbox = desk.sandbox();
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, Path::new("/"));
+    if capabilities.of(Kind::Video).extent == Extent::None {
+        println!("skipped: a video needs Node here");
+        return;
+    }
+    let mut answer: Value =
+        serde_json::from_str(include_str!("fixtures/video/video.json")).unwrap();
+    answer["subtitles"]["en"][0]["data"] = include_str!("fixtures/video/by-hand.json3").into();
+    let site = Answered {
+        sandbox: desk.sandbox(),
+        answer: answer.to_string(),
+    };
+    let link = Link::parse("https://youtu.be/-Paperboat1").unwrap();
+    let clock = FakeClock::new(Timestamp::from_second(1_790_000_000).unwrap());
+    let state = desk.platform.state_dir().join("fetch");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("yt-dlp.last"), clock.now().to_string()).unwrap();
+
+    let fetched = Video::new(&desk.platform, &site, &clock, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    assert_eq!(fetched.source, "yt-dlp captions, made by a person");
+    let text = fetched.text.as_str();
+    assert!(text.contains("Transcript:\nLay the sheet flat."), "{text}");
+}
+
+const SUMS: &[u8] = include_bytes!("fixtures/yt-dlp/SHA2-256SUMS");
+const SIGNATURE: &[u8] = include_bytes!("fixtures/yt-dlp/SHA2-256SUMS.sig");
+
+struct Signed<'a> {
+    sandbox: Sandbox<'a>,
+    sums: &'a [u8],
+    signature: &'a [u8],
+    asked_for_the_program: Cell<bool>,
+}
+
+impl Runner for Signed<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        if stage.program.ends_with("gpgv") {
+            return self.sandbox.run(stage, work);
+        }
+        let asked = stage.args.last().unwrap().to_str().unwrap();
+        let name = asked.rsplit('/').next().unwrap();
+        let answer = match name {
+            "latest" => Recorded::printing(r#"{"tag_name": "2026.12.06"}"#),
+            "SHA2-256SUMS" => Recorded::printing("").leaving(name, self.sums),
+            "SHA2-256SUMS.sig" => Recorded::printing("").leaving(name, self.signature),
+            _ => Recorded::printing("").exiting(22),
+        };
+        if name == "yt-dlp_linux" {
+            self.asked_for_the_program.set(true);
+        }
+        FakeRunner::new([answer]).run(stage, work)
+    }
+}
+
+#[test]
+fn only_yt_dlps_own_signature_of_its_checksum_list_is_accepted() {
+    let altered = [SUMS, b"\n"].concat();
+    for (why, sums, signature, accepted) in [
+        ("the list of the release 2026.12.06", SUMS, SIGNATURE, true),
+        ("an altered list", &altered, SIGNATURE, false),
+        ("no signature in the file", SUMS, b"", false),
+    ] {
+        let Some(desk) = Desk::open() else { return };
+        let older = Pin {
+            version: "2026.11.01",
+            size: 6,
+            sha256: sha256_hex(b"yt-dlp").leak(),
+            ..YT_DLP
+        };
+        let program = older.installed(&install::tools(&desk.platform)).path;
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, "yt-dlp").unwrap();
+        fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+        let runner = Signed {
+            sandbox: desk.sandbox(),
+            sums,
+            signature,
+            asked_for_the_program: Cell::new(false),
+        };
+        let pins = [older];
+        let capabilities =
+            Capabilities::new(&desk.platform, &runner, Path::new("/")).with_pins(&pins);
+        let clock = FakeClock::new(Timestamp::from_second(1_790_000_000).unwrap());
+        let link = Link::parse("https://www.instagram.com/reel/Cinvented01/").unwrap();
+
+        let _ = Reel::new(&desk.platform, &runner, &clock, capabilities, &desk.work()).fetch(&link);
+
+        assert_eq!(runner.asked_for_the_program.get(), accepted, "{why}");
+    }
+}
+
+const PLANTED: &str = "planted-login";
+
+struct TellsItsEnvironment<'a> {
+    sandbox: Sandbox<'a>,
+    asked: RefCell<Vec<(Stage, String)>>,
+}
+
+impl Runner for TellsItsEnvironment<'_> {
+    fn ready(&self) -> Result<(), Failure> {
+        self.sandbox.ready()
+    }
+
+    fn run(&self, stage: &Stage, work: &Path) -> Result<Ran, Failure> {
+        let environment = Stage {
+            program: "/usr/bin/env".into(),
+            args: Vec::new(),
+            ..stage.clone()
+        };
+        let ran = self.sandbox.run(&environment, work)?;
+        let said = String::from_utf8(ran.output.clone()).unwrap();
+        self.asked.borrow_mut().push((stage.clone(), said));
+        Ok(Ran {
+            output: br#"{"full_name": "some-owner/paper-boat"}
+200 59"#
+                .to_vec(),
+            ..ran
+        })
+    }
+}
+
+#[test]
+fn no_request_for_a_repository_carries_the_callers_github_token() {
+    if env::var_os("GH_TOKEN").is_none_or(|token| token != PLANTED) {
+        let again = Command::new(env::current_exe().unwrap())
+            .args([
+                "no_request_for_a_repository_carries_the_callers_github_token",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("GH_TOKEN", PLANTED)
+            .env("GITHUB_TOKEN", PLANTED)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&again.stdout);
+        let errors = String::from_utf8_lossy(&again.stderr);
+        println!("{said}");
+        assert!(again.status.success(), "{errors}");
+        assert!(said.contains("test result: ok. 1 passed"));
+        return;
+    }
+    let Some(desk) = Desk::open() else { return };
+    let sandbox = desk.sandbox();
+    let capabilities = Capabilities::new(&desk.platform, &sandbox, Path::new("/"));
+    let github = TellsItsEnvironment {
+        sandbox: desk.sandbox(),
+        asked: RefCell::default(),
+    };
+    let link = Link::parse("https://github.com/some-owner/paper-boat").unwrap();
+
+    Repository::new(&github, capabilities, &desk.work())
+        .fetch(&link)
+        .unwrap();
+
+    let asked = github.asked.into_inner();
+    assert_eq!(asked.len(), 5);
+    for (stage, environment) in asked {
+        assert_eq!(stage.program, Path::new("/usr/bin/curl"));
+        let request = format!("{stage:?}");
+        for login in [PLANTED, "Authorization", "--oauth2", "--netrc", "--user\""] {
+            assert!(!request.contains(login), "{request}");
+        }
+        assert!(environment.contains("HOME=/tmp"), "{environment}");
+        assert!(!environment.contains("TOKEN"), "{environment}");
+        assert!(!environment.contains(PLANTED), "{environment}");
+    }
 }
