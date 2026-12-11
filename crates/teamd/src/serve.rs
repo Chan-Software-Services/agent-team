@@ -192,7 +192,7 @@ async fn listen(
         beating,
         activity: Activity::new(Instant::now()),
         observe: session::observe_harness(),
-        poll: tokio::sync::Mutex::new(Poll::new()),
+        poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
         code: serving.code.clone(),
         intake: tokio::sync::Mutex::new(()),
         vcs: Arc::new(move || vcs::boxed(Arc::clone(&github))),

@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use team_clock::Clock;
 use team_harness::harness::Harness;
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
 use team_model::error::Error;
@@ -12,7 +13,7 @@ pub const CI_RUN: u64 = 12_300;
 pub const INTERVIEW: Option<u64> = None;
 
 pub const POLL_EVERY: Duration = Duration::from_secs(10);
-const LIST_LIMIT: Duration = Duration::from_secs(30);
+const OBSERVE_LIMIT: Duration = Duration::from_secs(20);
 
 pub const COORDINATOR: &str = "coordinator";
 pub const ASSISTANT: &str = "assistant";
@@ -102,13 +103,16 @@ pub fn listing_is(listing: &SessionListing, session: &str) -> bool {
                 .is_some_and(|long| long.starts_with(session)))
 }
 
-pub fn observe(harness: &dyn Harness) -> Result<Vec<Listed>, Error> {
-    let listings = harness.list(false, Some(LIST_LIMIT))?;
+pub fn observe(harness: &dyn Harness, clock: &dyn Clock) -> Result<Vec<Listed>, Error> {
+    let started = clock.monotonic();
+    let listings = harness.list(false, OBSERVE_LIMIT)?;
+    let left =
+        || OBSERVE_LIMIT.saturating_sub(clock.monotonic().saturating_duration_since(started));
     Ok(listings
         .into_iter()
         .map(|listing| {
             let transcript = harness
-                .read_transcript(&listing, Duration::ZERO, None)
+                .read_transcript(&listing, Duration::ZERO, left())
                 .unwrap_or_else(|error| {
                     tracing::warn!(session = listing.named(), %error, "its transcript is unread");
                     None
@@ -122,9 +126,21 @@ pub fn observe(harness: &dyn Harness) -> Result<Vec<Listed>, Error> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct Read {
+    started: Instant,
+    ended: Instant,
+    listed: Result<Vec<Listed>, Error>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    Recent,
+    Fresh,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Poll {
-    at: Option<Instant>,
-    last: Option<Result<Vec<Listed>, Error>>,
+    last: Option<Read>,
 }
 
 impl Default for Poll {
@@ -136,26 +152,26 @@ impl Default for Poll {
 impl Poll {
     #[must_use]
     pub fn new() -> Poll {
-        Poll {
-            at: None,
-            last: None,
-        }
+        Poll { last: None }
+    }
+
+    pub fn store(&mut self, started: Instant, ended: Instant, listed: Result<Vec<Listed>, Error>) {
+        self.last = Some(Read {
+            started,
+            ended,
+            listed,
+        });
     }
 
     #[must_use]
-    pub fn due(&self, now: Instant) -> bool {
-        self.at
-            .is_none_or(|at| now.saturating_duration_since(at) >= POLL_EVERY)
-    }
-
-    pub fn store(&mut self, now: Instant, listed: Result<Vec<Listed>, Error>) {
-        self.at = Some(now);
-        self.last = Some(listed);
-    }
-
-    #[must_use]
-    pub fn last(&self) -> Option<&Result<Vec<Listed>, Error>> {
-        self.last.as_ref()
+    pub fn serving(&self, asked: Instant, need: Need) -> Option<&Result<Vec<Listed>, Error>> {
+        self.last
+            .as_ref()
+            .filter(|read| match need {
+                Need::Recent => asked.saturating_duration_since(read.ended) < POLL_EVERY,
+                Need::Fresh => read.started >= asked,
+            })
+            .map(|read| &read.listed)
     }
 }
 

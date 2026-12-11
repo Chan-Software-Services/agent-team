@@ -169,7 +169,7 @@ impl ClaudeCode {
         command: String,
         words: Vec<String>,
         directory: Option<&Path>,
-        limit: Option<Duration>,
+        limit: Duration,
     ) -> Result<Ran, Error> {
         let mut spec = ProcessSpec::new(&self.places.program).args(words);
         spec.directory = directory.map(Path::to_path_buf);
@@ -177,11 +177,11 @@ impl ClaudeCode {
         spec.stdout = Stdio::Capture;
         spec.stderr = Stdio::Capture;
         let child = self.platform.spawn(&spec)?;
-        let finished = self.platform.finish(child, limit)?;
+        let finished = self.platform.finish(child, Some(limit))?;
         let Some(status) = finished.status else {
             return Err(Error::unavailable(Reason::CommandTimedOut {
                 command,
-                limit: limit.unwrap_or_default(),
+                limit,
             }));
         };
         Ok(Ran {
@@ -192,7 +192,7 @@ impl ClaudeCode {
         })
     }
 
-    fn verb(&self, verb: &str, id: &str, limit: Option<Duration>) -> Result<Ran, Error> {
+    fn verb(&self, verb: &str, id: &str, limit: Duration) -> Result<Ran, Error> {
         self.run(
             format!("{PROGRAM} {verb} {id}"),
             vec![verb.to_owned(), id.to_owned()],
@@ -204,7 +204,7 @@ impl ClaudeCode {
 }
 
 impl Harness for ClaudeCode {
-    fn launch(&self, spec: &LaunchSpec, limit: Option<Duration>) -> Result<Launched, Error> {
+    fn launch(&self, spec: &LaunchSpec, limit: Duration) -> Result<Launched, Error> {
         if let Some(directory) = spec
             .directory
             .as_ref()
@@ -229,7 +229,7 @@ impl Harness for ClaudeCode {
         }
     }
 
-    fn list(&self, all: bool, limit: Option<Duration>) -> Result<Vec<SessionListing>, Error> {
+    fn list(&self, all: bool, limit: Duration) -> Result<Vec<SessionListing>, Error> {
         let mut words = vec!["agents".to_owned(), "--json".to_owned()];
         if all {
             words.push("--all".to_owned());
@@ -252,19 +252,19 @@ impl Harness for ClaudeCode {
             .collect())
     }
 
-    fn stop(&self, id: &str, limit: Option<Duration>) -> Result<(), Error> {
+    fn stop(&self, id: &str, limit: Duration) -> Result<(), Error> {
         self.verb("stop", id, limit).map(|_| ())
     }
 
-    fn remove(&self, id: &str, limit: Option<Duration>) -> Result<(), Error> {
+    fn remove(&self, id: &str, limit: Duration) -> Result<(), Error> {
         self.verb("rm", id, limit).map(|_| ())
     }
 
-    fn logs(&self, id: &str, limit: Option<Duration>) -> Result<String, Error> {
+    fn logs(&self, id: &str, limit: Duration) -> Result<String, Error> {
         self.verb("logs", id, limit).map(|ran| ran.stdout)
     }
 
-    fn send(&self, id: &str, text: &str, limit: Option<Duration>) -> Result<(), Error> {
+    fn send(&self, id: &str, text: &str, limit: Duration) -> Result<(), Error> {
         let sessions = self.list(true, limit)?;
         let session = sessions
             .iter()
@@ -280,22 +280,19 @@ impl Harness for ClaudeCode {
         &self,
         session: &SessionListing,
         parse_after: Duration,
-        _limit: Option<Duration>,
+        limit: Duration,
     ) -> Result<Option<Activity>, Error> {
         transcript::activity(
             &self.places.projects,
             session,
             parse_after,
+            limit,
             SystemTime::now(),
         )
     }
 
-    fn tool_calls(
-        &self,
-        harness_id: &str,
-        _limit: Option<Duration>,
-    ) -> Result<Option<SessionCalls>, Error> {
-        Ok(transcript::tool_calls(&self.places.projects, harness_id))
+    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error> {
+        transcript::tool_calls(&self.places.projects, harness_id, limit)
     }
 
     fn capabilities(&self) -> HarnessCapabilities {

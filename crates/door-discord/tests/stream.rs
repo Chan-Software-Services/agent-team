@@ -200,7 +200,7 @@ fn serve_teamd(
             activity: Activity::new(tokio::time::Instant::now()),
             lease: LeaseService::new(ports, home.to_path_buf(), home.to_path_buf()),
             observe: Arc::new(|| Ok(Vec::new())),
-            poll: tokio::sync::Mutex::new(Poll::new()),
+            poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
             staging: home.join("staged"),
             code: home.to_path_buf(),
             intake: tokio::sync::Mutex::new(()),

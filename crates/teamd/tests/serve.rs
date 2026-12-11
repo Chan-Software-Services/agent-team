@@ -2317,9 +2317,10 @@ fn a_report_from_a_process_outside_every_launchs_tree_is_refused_and_kept_nowher
     let bin = home.stub_claude(&listed(stranger.id()));
     let before = home.text();
     let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+    client.sessions().expect("the list the report finds");
 
-    let refused = home
-        .connect(&mut service)
+    let refused = client
         .report(&sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"))
         .expect_err("a report from no launch");
     let _ignored = stranger.kill();
@@ -2331,7 +2332,7 @@ fn a_report_from_a_process_outside_every_launchs_tree_is_refused_and_kept_nowher
     assert_eq!(
         home.claude_calls(),
         ["agents --json", "agents --json"],
-        "the list is read once more before the refusal"
+        "the list read before the report is read once more before the refusal"
     );
 
     let output = terminate(&mut service);
@@ -4168,7 +4169,7 @@ fn in_process(
             home.root.clone(),
         ),
         observe: Arc::new(|| Ok(Vec::new())),
-        poll: tokio::sync::Mutex::new(Poll::new()),
+        poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
         code: home.root.clone(),
         intake: tokio::sync::Mutex::new(()),
         vcs: Arc::new(move || Err(unserved("GitHub"))),
