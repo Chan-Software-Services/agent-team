@@ -321,7 +321,7 @@ units() {
   local code
   code=$(realpath "$BATS_TEST_TMPDIR")/code
   mkdir -p "$code/target/release"
-  : >"$code/target/release/teamd"
+  ln -s "$TEAMD_FOR_TESTS" "$code/target/release/teamd"
   run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure --code "$code"
   assert_equal "$status" 1
   assert_equal "$output" "teamd installed and started as agent-team-teamd"

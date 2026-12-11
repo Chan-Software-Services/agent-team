@@ -39,7 +39,7 @@ Every part but `shellcheck` alone, `rust` alone and a `--list` (a shard's or `--
 
 A builder of a project whose `projects.toml` entry has `branch_ci`, as agent-team's has `ci.yml`, runs only `tests/run shellcheck --changed` and the single test files it wrote or changed on the machine, and the suite on GitHub, whose `shellcheck` job checks every script.
 At its round's end it pushes its branch, a ticket branch too, and runs `team-ci-run <project> <branch> <sha>` in the background, which waits through `team-ci-wait --run` on `ci.yml`'s run of that exact head (one already there, as the PR's own is when a PR is open, else one it starts with `workflow_dispatch`), and it reports `DONE` or `PR` only once that exits 0.
-So the heavy-run lock queues only what still runs here, a `tests/run` by hand, `team-checks`' local checks of a project that lists them, a builder's local end-to-end run and a gate's, and `team-stack`'s steps that make or remove a stack's network (`sops/docker.md`), and `tests/run bats --changed` stays a by-hand tool that no brief or role names.
+So the heavy-run lock queues only what still runs here, a `tests/run` by hand, `team-checks`' local checks of a project that lists them, a builder's local end-to-end run and a gate's, the Mac's nightly suite, and `team-stack`'s steps that make or remove a stack's network (`sops/docker.md`), and `tests/run bats --changed` stays a by-hand tool that no brief or role names.
 
 ## CI
 
@@ -87,7 +87,8 @@ A session probes one script as a role that way, since `command-guard` refuses a 
 git reads only the sandbox's config, which turns its automatic maintenance off: that maintenance detaches and writes on after its git command returned, so a test that reads each file of a repository could list one that is then gone.
 The sandbox's `TMPDIR` is the test's own `$BATS_TEST_TMPDIR/tmp`, so every script under test and every inner bats makes its temporary files where bats removes them, and a test run leaves nothing in `/tmp`.
 The sandbox's `TEAM_CGROUP_ROOT` holds the cgroup tree and `/proc` that `team-capacity place` and `check` read, empty until a test writes them, so no test moves the machine's processes; `team-capacity sample` reads the machine through its seams, which the sandbox sets to an idle one (`TEAM_MEMINFO` 24 GiB available of 32, `TEAM_READING_PROCS` no process, `TEAM_READING_CPUS` 12) and a test may rewrite or unset.
-The sandbox also pins each clock seam of `bin/` named `TEAM_*_NOW` or `TEAM_*_TODAY` (`TEAM_CURRENT_NOW`, `TEAM_SWEEP_NOW` and `TEAM_COMPACT_HOLD_NOW` at 2026-11-15T12:00:00Z, `TEAM_QUEUE_TODAY` at 2026-11-15), so no fixture date falls due on the real clock, which `tests/repo.bats` holds: a test sets a seam itself only for another instant, and a test of the real clock unsets it.
+The sandbox also pins each clock seam of `bin/` named `TEAM_*_NOW` or `TEAM_*_TODAY` (`TEAM_CURRENT_NOW`, `TEAM_SWEEP_NOW`, `TEAM_NIGHTLY_SUITE_NOW` and `TEAM_COMPACT_HOLD_NOW` at 2026-11-15T12:00:00Z, `TEAM_QUEUE_TODAY` at 2026-11-15), so no fixture date falls due on the real clock, which `tests/repo.bats` holds: a test sets a seam itself only for another instant, and a test of the real clock unsets it.
+It sets `TZ=UTC0`, as CI's zone is, so a pinned instant is the same local time on every machine, and the heartbeat's `suite` step, which starts a run from 01:00 to 03:59 local time, starts none at noon: a test of another zone sets `TZ` itself.
 The sandbox's `TEAM_SYSTEM_ROOT` puts the library's system tool directories (treehouse's `/usr/local/bin` on Arch) inside it, so a PATH a test trims never gets the machine's own tools back on it.
 It also stands for `/` in the session tmp `team-close` and `team-load-check` remove, `/tmp/agent-team-T<n>`, so no test removes a live task's.
 The sandbox refuses a TMPDIR under `/home` or `/Users` (a job's own tmp under HOME, say), whose paths the ledger reads as a machine's HOME: run the tests with one outside them, as the default is.
@@ -139,7 +140,8 @@ No bats file or helper defines a `teardown_file` of its own, which would replace
 
 macOS assesses each new executable file on its first run, about a quarter of a second each, so a test never writes or copies an executable it could share: `stub_command`, `copy_bin` and the doctor's version stubs hard-link a read-only copy made once per run (`shared` in `tests/helpers/common.bash`).
 Scripts and tests run on Linux and macOS: on macOS `bin/lib/platform.sh` (sourced by the library and the test helpers) puts Homebrew's GNU coreutils, findutils, sed, grep and `flock` first on `PATH`, so GNU forms are fine and BSD-only ones are not.
-CI runs no part of the suite on macOS, only the Rust check, so a failure of a script or a bats test that only macOS shows is seen only when the suite runs on a Mac.
+CI runs no part of the suite on macOS, only the Rust check, so a failure of a script or a bats test that only macOS shows is seen in the nightly run.
+While the MacBook holds the team, `bin/lib/nightly-suite` runs the bats suite there each night, and a night that fails, cannot run, times out or dies is an item for the coordinator (`sops/portability.md`, "The weeks on the MacBook").
 No script or test waits by a timed `read` on a process substitution opened with `<>`, which `tests/repo.bats` holds: on macOS the read fails at once, so the loop around it spins.
 It waits with `sleep`, and a stub that must get past a test's stub `sleep` runs the exported `PAUSE_SLEEP`.
 

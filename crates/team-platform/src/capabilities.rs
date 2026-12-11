@@ -12,6 +12,7 @@ pub struct Capabilities {
     pub process_trees: bool,
     pub service_survives_logout: bool,
     pub service_watchdog: bool,
+    pub service_command_goes_on: bool,
 }
 
 impl Capabilities {
@@ -24,5 +25,6 @@ impl Capabilities {
         process_trees: true,
         service_survives_logout: true,
         service_watchdog: true,
+        service_command_goes_on: true,
     };
 }

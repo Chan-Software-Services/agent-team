@@ -33,6 +33,13 @@ impl Class {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LastLook {
+    NotRunning,
+    Teamd(u32),
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reason {
     InvalidTaskId(String),
     InvalidTicketNumber(String),
@@ -164,6 +171,15 @@ pub enum Reason {
     ServiceStillActive {
         name: String,
         pid: Option<u32>,
+    },
+    TeamdEndedAtStart {
+        log: PathBuf,
+        socket: LastLook,
+    },
+    TeamdServesLate {
+        seconds: u64,
+        log: PathBuf,
+        socket: LastLook,
     },
     ServiceBinaryMissing {
         binary: String,
@@ -491,6 +507,8 @@ impl Reason {
             Reason::ServiceCommandFailed { .. } => "service_command_failed",
             Reason::ServiceNotifyFailed { .. } => "service_notify_failed",
             Reason::ServiceStillActive { .. } => "service_still_active",
+            Reason::TeamdEndedAtStart { .. } => "teamd_ended_at_start",
+            Reason::TeamdServesLate { .. } => "teamd_serves_late",
             Reason::ServiceBinaryMissing { .. } => "service_binary_missing",
             Reason::UnitPathUnwritable(..) => "unit_path_unwritable",
             Reason::PlistUnwritable(..) => "plist_unwritable",
@@ -869,6 +887,26 @@ impl fmt::Display for Reason {
             Reason::ServiceStillActive { name, pid: None } => {
                 write!(formatter, "{name} is still active after its stop")
             }
+            Reason::TeamdEndedAtStart { log, socket } => {
+                write!(
+                    formatter,
+                    "teamd ended before it served its socket; its log is in {}",
+                    log.display()
+                )?;
+                write_last_look(formatter, socket)
+            }
+            Reason::TeamdServesLate {
+                seconds,
+                log,
+                socket,
+            } => {
+                write!(
+                    formatter,
+                    "teamd did not serve its socket within {seconds} s; its log is in {}",
+                    log.display()
+                )?;
+                write_last_look(formatter, socket)
+            }
             Reason::ServiceBinaryMissing { binary, checkout } => write!(
                 formatter,
                 "target/release/{binary} is not built; run cargo build --release --locked --bin {binary} in {}",
@@ -1245,6 +1283,17 @@ impl fmt::Display for Reason {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
         }
+    }
+}
+
+fn write_last_look(formatter: &mut fmt::Formatter<'_>, socket: &LastLook) -> fmt::Result {
+    match socket {
+        LastLook::NotRunning => Ok(()),
+        LastLook::Teamd(pid) => write!(
+            formatter,
+            "; a teamd the service does not run answers there (pid {pid})"
+        ),
+        LastLook::Failed(why) => write!(formatter, "; the last look at its socket: {why}"),
     }
 }
 
@@ -1771,6 +1820,44 @@ mod tests {
                     pid: None,
                 },
                 "agent-team-teamd is still active after its stop",
+            ),
+            (
+                Reason::TeamdEndedAtStart {
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::NotRunning,
+                },
+                "teamd ended before it served its socket; its log is in /h/state/teamd",
+            ),
+            (
+                Reason::TeamdEndedAtStart {
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::Teamd(17),
+                },
+                "teamd ended before it served its socket; its log is in /h/state/teamd; a teamd the service does not run answers there (pid 17)",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::NotRunning,
+                },
+                "teamd did not serve its socket within 90 s; its log is in /h/state/teamd",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::Failed("no answer".to_owned()),
+                },
+                "teamd did not serve its socket within 90 s; its log is in /h/state/teamd; the last look at its socket: no answer",
+            ),
+            (
+                Reason::TeamdServesLate {
+                    seconds: 90,
+                    log: PathBuf::from("/h/state/teamd"),
+                    socket: LastLook::Teamd(17),
+                },
+                "teamd did not serve its socket within 90 s; its log is in /h/state/teamd; a teamd the service does not run answers there (pid 17)",
             ),
             (
                 Reason::ServiceBinaryMissing {

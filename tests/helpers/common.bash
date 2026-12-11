@@ -305,10 +305,15 @@ sandbox() {
 
   # The scripts' clock seams stand at one instant, 2026-11-15T12:00:00Z, so no fixture date (a
   # review date, an until, an age, a queue item's after:) falls due on the real clock:
-  # team-current's, team-sweep's, the compact hold's and team-digest's, in epoch seconds as
-  # compact-hold.sh and team-digest read them, and team-queue's day. A test of the real clock unsets one; tests/repo.bats holds that every
-  # TEAM_*_NOW and TEAM_*_TODAY seam of bin/ is here.
+  # team-current's, team-sweep's, the nightly suite's, the compact hold's and team-digest's, the
+  # last two in epoch seconds as compact-hold.sh and team-digest read them, and team-queue's day.
+  # A test of the real clock unsets one; tests/repo.bats holds that every TEAM_*_NOW and
+  # TEAM_*_TODAY seam of bin/ is here. The time zone is UTC, as CI's is, so that instant is
+  # noon on every machine, outside the hours from 01:00 to 03:59 local time in which the
+  # heartbeat's suite step starts a run.
+  export TZ=UTC0
   export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
+  export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T12:00:00Z
   export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
 
   # git reads only the sandbox's config: user.name "Team Test", user.email
@@ -1059,21 +1064,32 @@ fake_has_main() {
   [[ ${1%.service} == agent-team-teamd || ${1%.service} == agent-team-door-discord ]]
 }
 
-# fake_main_start <state> <name> <program>: give service <name>, one fake_has_main accepts, a main
-# process that runs <program> (none when <program> is empty), and keep its pid in
-# <state>/<name>.MainPID: teamd service ensure reads whether a service runs its unit's binary by
-# the identity of the file that process runs. The process is the program's own serve on a home of
-# its own under <state> (a program that is no binary, a test's stub, leaves a main process that is
-# gone), ending by itself after two minutes without a request, and a test that never stops it has it
-# ended with its file (leftovers.bash).
+# fake_main_start <state> <name> <program> [<home>]: give service <name>, one fake_has_main
+# accepts, a main process that runs <program> (none when <program> is empty), and keep its pid in
+# <state>/<name>.MainPID. The process is the program's own serve (a program that is no binary, a
+# test's stub, leaves a main process that is gone), ending by itself after two minutes without a
+# request, and a test that never stops it has it ended with its file (leftovers.bash).
+# teamd serves <home>, its unit's, as the machine's own would, or a home of its own under <state>
+# when the unit names none: first the test's own teamd serve of that home is ended
+# (teamd_test_stop), which the unit's would otherwise refuse to serve beside, and it runs as that
+# one does (tests/helpers/teamd-start.bash). It serves <n> seconds late when the test wrote <n> to
+# <state>/serves-after, its pid the same before and after. The door serves the home under <state>,
+# where no teamd answers it, so it runs no job of the test's.
 fake_main_start() {
-  local serving=() session=() setsid
+  local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
   [[ -n $3 ]] || return 0
-  [[ ${2%.service} != agent-team-teamd ]] || serving=(--no-heartbeat --no-lease-watch)
+  if [[ ${2%.service} == agent-team-teamd ]]; then
+    serving+=(--no-heartbeat --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
+    home=${4:-$home} path=$TESTS_DIR/helpers/teamd-bin:$PATH
+    if [[ -e $1/serves-after ]]; then
+      late=(bash -c '"$1" "$2"; exec "${@:3}"' late "$PAUSE_SLEEP" "$(<"$1/serves-after")")
+    fi
+    TEAM_HOME=$home teamd_test_stop
+  fi
   # macOS has no setsid.
   if setsid=$(command -v setsid); then session=("$setsid"); fi
-  mkdir -p "$1/teamd-home"
-  TEAM_HOME=$1/teamd-home ${session[@]+"${session[@]}"} "$3" serve --idle-exit 120 ${serving[@]+"${serving[@]}"} \
+  mkdir -p "$home"
+  PATH=$path TEAM_HOME=$home ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
     </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
   echo "$!" >"$1/$2.MainPID"
 }
@@ -1095,6 +1111,13 @@ fake_main_stop() {
   exit 1
 }
 
+# fake_service_lines: what both service manager stubs start with, the functions above and what they
+# call and read.
+fake_service_lines() {
+  declare -p PAUSE_SLEEP TESTS_DIR
+  declare -f pause teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
+}
+
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
 # machine's units kept under its own HOME: systemctl --user daemon-reload, enable, disable (with
 # --now), start, stop, restart, is-enabled and is-active on unit files under ~/.config/systemd/user
@@ -1114,9 +1137,10 @@ fake_main_stop() {
 # of one not loaded, and keeping in ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout
 # of agent-team.heartbeat, whether the run's lock was held then and the heartbeat's plist there.
 # A started teamd or door-discord has a main process (fake_main_start), whose pid is the unit's
-# MainPID and the job's print's; any other loaded job's print gives 4242.
+# MainPID (0 once that process ended, as systemd says it) and the job's print's; any other
+# loaded job's print gives 4242.
 fake_service_managers() {
-  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script systemctl
+  { fake_service_lines && cat <<'EOF'; } | stub_script systemctl
 units=$HOME/.config/systemd/user state=$HOME/.fake-systemd
 mkdir -p "$state"
 [[ ${1:-} == --user ]] || { echo "systemctl stub: only --user calls are planned: $*" >&2; exit 1; }
@@ -1143,6 +1167,7 @@ if [[ ${2:-} == show && " ${*:3} " == *" -p "* ]]; then
     first=0
     for prop in "${props[@]}"; do
       if [[ $prop == Id ]]; then echo "Id=$name"
+      elif [[ $prop == MainPID ]] && fake_has_main "$name" && ! kill -0 "$(cat "$state/$name.MainPID" 2>/dev/null)" 2>/dev/null; then echo MainPID=0
       elif [[ -e $state/$name.$prop ]]; then echo "$prop=$(cat "$state/$name.$prop")"
       elif [[ $prop == LoadState ]]; then if [[ -f $units/$name ]]; then echo LoadState=loaded; else echo LoadState=not-found; fi
       elif [[ $prop == ActiveState ]]; then if [[ -e $state/$name.active ]]; then echo ActiveState=active; else echo ActiveState=inactive; fi
@@ -1170,7 +1195,8 @@ if [[ ${2:-} == set-property && ${3:-} == --runtime ]]; then
 fi
 main_start() {
   fake_has_main "$1" || return 0
-  fake_main_start "$state" "$1" "$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")"
+  fake_main_start "$state" "$1" "$(sed -n 's/^ExecStart=\([^ ]*\) serve$/\1/p' "$units/$1")" \
+    "$(sed -n 's/^Environment="\{0,1\}TEAM_HOME=\([^"]*\)"\{0,1\}$/\1/p' "$units/$1")"
 }
 verb=${2:-} now=0 quiet=0 names=()
 for arg in "${@:3}"; do
@@ -1207,13 +1233,14 @@ case $verb in
   *) echo "systemctl stub: unplanned call: $*" >&2; exit 127 ;;
 esac
 EOF
-  { declare -f fake_has_main fake_main_start fake_main_stop && cat <<'EOF'; } | stub_script launchctl
+  { fake_service_lines && cat <<'EOF'; } | stub_script launchctl
 state=$HOME/.fake-launchd domain=gui/$(id -u)
 mkdir -p "$state"
 # The program is the first of the loaded plist's ProgramArguments.
 main_start() {
   fake_has_main "$1" || return 0
-  fake_main_start "$state" "$1" "$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")"
+  fake_main_start "$state" "$1" "$(sed -n '/<key>ProgramArguments<\/key>/{n;n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")" \
+    "$(sed -n '/<key>TEAM_HOME<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$state/$1")"
 }
 # Each bootstrap and bootout of the heartbeat, as whether the run's lock was held and its plist
 # was there: "<verb> lock <held|free> plist <present|absent>".

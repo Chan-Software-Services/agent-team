@@ -1,17 +1,28 @@
 #![cfg(test)]
 #![cfg(target_os = "linux")]
 
+mod answers;
+
 use std::fs::{self, File};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, SystemTime};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
+use team_api::client::Client;
 use team_api::paths::code_dir;
-use team_model::error::Class;
+use team_api::wire::socket_path;
+use team_model::error::{Class, Error};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
 use teamd::service::{self, DOOR_NAME, Ensured, NAME, Unit, UnitPath};
+
+const AT_ONCE: Duration = Duration::ZERO;
+const LATE: Duration = Duration::from_millis(400);
+const SOON: Duration = Duration::from_secs(20);
+const ANOTHER_PID: u32 = 17;
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -29,8 +40,8 @@ impl Drop for Machine {
 impl Machine {
     fn new() -> Machine {
         let number = ROOTS.fetch_add(1, Ordering::SeqCst);
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("teamd-service-{}-{number}", std::process::id()));
+        let name = format!("teamd-service-{}-{number}", std::process::id());
+        let root = std::env::temp_dir().join(name);
         let _ignored = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("records")).expect("the team home");
         fs::create_dir_all(root.join("code/target/release")).expect("the code");
@@ -45,6 +56,40 @@ impl Machine {
         )
         .expect("the fake platform");
         Machine { root, platform }
+    }
+
+    fn records(&self) -> PathBuf {
+        self.root.join("records")
+    }
+
+    fn while_answering<T>(
+        &self,
+        after: Duration,
+        pid: impl Fn() -> Option<u32> + Sync,
+        body: impl FnOnce() -> T,
+    ) -> T {
+        answers::while_answering(
+            &self.platform.runtime_dir(),
+            &self.records(),
+            after,
+            || answers::hello(&self.records(), pid().unwrap_or(ANOTHER_PID)),
+            body,
+        )
+    }
+
+    fn while_serving<T>(&self, after: Duration, body: impl FnOnce() -> T) -> T {
+        self.while_answering(after, || self.pid(), body)
+    }
+
+    fn installed_and_started(&self) {
+        self.platform
+            .service_install(&self.spec())
+            .expect("installed");
+        self.platform.service_start(NAME).expect("started");
+    }
+
+    fn log(&self) -> PathBuf {
+        self.platform.state_dir().join("teamd")
     }
 
     fn code(&self) -> PathBuf {
@@ -211,13 +256,17 @@ fn install_start_stop_restart_and_uninstall_run_the_platforms_lifecycle_and_say_
     );
     assert!(machine.installed() && !machine.active());
     assert_eq!(
-        service::start(platform).expect("started"),
+        machine
+            .while_serving(AT_ONCE, || service::start(platform))
+            .expect("started"),
         "agent-team-teamd started"
     );
     assert!(machine.active());
     let first = machine.pid();
     assert_eq!(
-        service::restart(platform).expect("restarted"),
+        machine
+            .while_serving(AT_ONCE, || service::restart(platform))
+            .expect("restarted"),
         "agent-team-teamd restarted"
     );
     assert_ne!(machine.pid(), first);
@@ -551,13 +600,16 @@ fn ensure_stops_an_installed_service_that_is_not_active_and_has_no_binary() {
 fn ensure_all_ensures_teamd_though_the_doors_binary_is_not_built() {
     let machine = Machine::new();
     fs::remove_file(machine.door_binary()).expect("removed");
-    let (teamd, door) = service::ensure_all(
-        &machine.platform,
-        &machine.spec(),
-        &machine.door_spec(),
-        UnitPath::Kept,
-    )
-    .expect("teamd ensured");
+    let (teamd, door) = machine
+        .while_serving(AT_ONCE, || {
+            service::ensure_all(
+                &machine.platform,
+                &machine.spec(),
+                &machine.door_spec(),
+                UnitPath::Kept,
+            )
+        })
+        .expect("teamd ensured");
     assert_eq!(teamd, Ensured::Installed);
     assert_eq!(
         door.expect_err("no binary").to_string(),
@@ -977,21 +1029,20 @@ fn status_names_both_units_in_json_and_text_and_judges_the_door_by_its_own_binar
 
 fn running_current(machine: &Machine) {
     machine.built_at(SystemTime::now() - hours(1));
-    machine
-        .platform
-        .service_install(&machine.spec())
-        .expect("installed");
-    machine.platform.service_start(NAME).expect("started");
+    machine.installed_and_started();
 }
 
 fn ensure_all(machine: &Machine) -> (Ensured, Ensured) {
-    let (teamd, door) = service::ensure_all(
-        &machine.platform,
-        &machine.spec(),
-        &machine.door_spec(),
-        UnitPath::Kept,
-    )
-    .expect("ensured");
+    let (teamd, door) = machine
+        .while_serving(AT_ONCE, || {
+            service::ensure_all(
+                &machine.platform,
+                &machine.spec(),
+                &machine.door_spec(),
+                UnitPath::Kept,
+            )
+        })
+        .expect("ensured");
     (teamd, door.expect("the door ensured"))
 }
 
@@ -1050,4 +1101,350 @@ fn ensure_all_leaves_a_teamd_it_starts_to_read_the_new_token_itself() {
         machine.lifecycle(),
         ["install", "start", "install", "start"]
     );
+}
+
+fn failure(machine: &Machine, limit: Duration) -> Error {
+    service::wait_until_it_serves(&machine.platform, limit).expect_err("it does not serve")
+}
+
+fn ensure_teamd(machine: &Machine) -> Result<(), Error> {
+    service::ensure_all(
+        &machine.platform,
+        &machine.spec(),
+        &machine.door_spec(),
+        UnitPath::Kept,
+    )
+    .map(drop)
+}
+
+fn ended(machine: &Machine) -> String {
+    format!(
+        "teamd ended before it served its socket; its log is in {}",
+        machine.log().display()
+    )
+}
+
+#[test]
+fn start_restart_and_ensure_return_only_once_the_started_teamd_answers() {
+    type Verb = fn(&Machine);
+    let verbs: [(&str, Verb); 3] = [
+        ("start", |machine| {
+            machine
+                .platform
+                .service_install(&machine.spec())
+                .expect("installed");
+            service::start(&machine.platform).expect("started");
+        }),
+        ("restart", |machine| {
+            machine.installed_and_started();
+            service::restart(&machine.platform).expect("restarted");
+        }),
+        ("ensure", |machine| {
+            let (_, door) = service::ensure_all(
+                &machine.platform,
+                &machine.spec(),
+                &machine.door_spec(),
+                UnitPath::Kept,
+            )
+            .expect("ensured");
+            door.expect("the door ensured");
+        }),
+    ];
+    for (verb, run) in verbs {
+        let machine = Machine::new();
+        machine.while_serving(LATE, || {
+            let began = Instant::now();
+            run(&machine);
+            assert!(began.elapsed() >= LATE / 2, "{verb}");
+            let client = Client::connect(&machine.platform.runtime_dir(), &machine.records())
+                .expect("it answers");
+            assert_eq!(Some(client.hello().pid), machine.pid(), "{verb}");
+        });
+    }
+}
+
+#[test]
+fn a_start_the_service_manager_does_not_finish_in_time_is_waited_for_like_any_other() {
+    type Verb = fn(&Machine) -> Result<(), Error>;
+    let verbs: [(&str, Verb); 5] = [
+        ("start", |machine| {
+            machine.platform.service_install(&machine.spec())?;
+            service::start(&machine.platform).map(drop)
+        }),
+        ("restart", |machine| {
+            machine.platform.service_install(&machine.spec())?;
+            service::restart(&machine.platform).map(drop)
+        }),
+        ("ensure, not installed", |machine| ensure_teamd(machine)),
+        ("ensure, stopped", |machine| {
+            machine.platform.service_install(&machine.spec())?;
+            ensure_teamd(machine)
+        }),
+        ("ensure, another unit", |machine| {
+            machine.platform.service_install(&ServiceSpec {
+                args: vec!["other".to_owned()],
+                ..machine.spec()
+            })?;
+            ensure_teamd(machine)
+        }),
+    ];
+    for (verb, run) in verbs {
+        let machine = Machine::new();
+        machine.platform.time_out_starts();
+        machine
+            .while_serving(LATE, || run(&machine))
+            .unwrap_or_else(|error| panic!("{verb}: {error}"));
+    }
+}
+
+#[test]
+fn a_restart_cut_before_the_service_manager_took_it_is_the_commands_own_error() {
+    type Verb = fn(&Machine) -> Result<(), Error>;
+    let verbs: [(&str, Verb); 2] = [
+        ("restart", |machine| {
+            service::restart(&machine.platform).map(drop)
+        }),
+        ("ensure, a new token", |machine| ensure_teamd(machine)),
+    ];
+    for (verb, run) in verbs {
+        let machine = Machine::new();
+        running_current(&machine);
+        machine.platform.time_out_starts();
+        machine.platform.leave_starts_undone(true);
+        let before = machine.pid();
+        let began = Instant::now();
+        let error = machine
+            .while_serving(AT_ONCE, || run(&machine))
+            .expect_err(verb);
+        assert_eq!(error.reason.id(), "command_timed_out", "{verb}: {error}");
+        assert!(began.elapsed() < SOON, "{verb}");
+        assert_eq!(machine.pid(), before, "{verb}");
+    }
+}
+
+#[test]
+fn a_cut_restart_is_under_way_only_where_the_service_manager_goes_on_alone() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    machine.platform.time_out_starts();
+    machine.platform.set_capabilities(Capabilities {
+        service_command_goes_on: false,
+        ..Capabilities::ALL
+    });
+    let error = machine
+        .while_serving(AT_ONCE, || service::restart(&machine.platform))
+        .expect_err("nothing goes on with it");
+    assert_eq!(error.reason.id(), "command_timed_out", "{error}");
+}
+
+#[test]
+fn a_cut_restart_is_waited_for_while_the_old_teamd_still_stops() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let before = machine.pid();
+    machine.platform.time_out_starts();
+    machine.platform.leave_starts_undone(true);
+    let said = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(LATE);
+            machine.platform.service_stop(NAME).expect("it stops");
+            thread::sleep(Duration::from_secs(8));
+            machine.platform.leave_starts_undone(false);
+            let _cut = machine.platform.service_start(NAME);
+        });
+        machine.while_serving(AT_ONCE, || {
+            service::restart(&machine.platform).map(|said| (said, machine.pid()))
+        })
+    });
+    let (said, serves) = said.expect("restarted");
+    assert_eq!(said, "agent-team-teamd restarted");
+    assert!(serves.is_some() && serves != before, "{serves:?}");
+}
+
+#[test]
+fn a_door_start_the_service_manager_does_not_finish_in_time_is_the_doors_error() {
+    let machine = Machine::new();
+    machine.platform.time_out_starts();
+    let (teamd, door) = machine
+        .while_serving(AT_ONCE, || {
+            service::ensure_all(
+                &machine.platform,
+                &machine.spec(),
+                &machine.door_spec(),
+                UnitPath::Kept,
+            )
+        })
+        .expect("teamd ensured");
+    assert_eq!(teamd, Ensured::Installed);
+    assert_eq!(
+        door.expect_err("the door's start").reason.id(),
+        "command_timed_out"
+    );
+}
+
+#[test]
+fn a_teamd_already_serving_adds_one_look_and_no_wait() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let looks = || {
+        machine
+            .platform
+            .operations()
+            .iter()
+            .filter(|operation| matches!(operation, Operation::ServiceStatus { .. }))
+            .count()
+    };
+    let before = looks();
+    machine.while_serving(AT_ONCE, || {
+        while UnixStream::connect(
+            socket_path(&machine.platform.runtime_dir(), &machine.records()).expect("the path"),
+        )
+        .is_err()
+        {
+            thread::yield_now();
+        }
+        service::wait_until_it_serves(&machine.platform, SOON).expect("it serves");
+    });
+    assert_eq!(looks() - before, 1);
+}
+
+#[test]
+fn a_started_teamd_that_never_answers_fails_at_the_limit_with_where_its_log_is() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let error = failure(&machine, Duration::from_secs(1));
+    assert_eq!(
+        (error.class, error.reason.id(), error.to_string()),
+        (
+            Class::Unavailable,
+            "teamd_serves_late",
+            format!(
+                "teamd did not serve its socket within 1 s; its log is in {}",
+                machine.log().display()
+            )
+        )
+    );
+}
+
+#[test]
+fn a_wait_that_fails_says_why_the_last_look_at_the_socket_gave_no_answer() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let hello = || {
+        let mut hello = answers::hello(&machine.records(), machine.pid().expect("a process"));
+        hello.as_object_mut().expect("an object").remove("version");
+        hello
+    };
+    let error = answers::while_answering(
+        &machine.platform.runtime_dir(),
+        &machine.records(),
+        AT_ONCE,
+        hello,
+        || failure(&machine, Duration::from_secs(1)),
+    )
+    .to_string();
+    let late = format!(
+        "teamd did not serve its socket within 1 s; its log is in {}; \
+         the last look at its socket: the teamd at ",
+        machine.log().display()
+    );
+    assert!(error.starts_with(&late), "{error}");
+    assert!(
+        error.contains("answered what this client cannot read: ") && error.contains("version"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_socket_that_takes_a_call_and_never_answers_is_told_at_the_limit() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let runtime_dir = machine.platform.runtime_dir();
+    fs::create_dir_all(&runtime_dir).expect("the runtime directory");
+    let _silent =
+        UnixListener::bind(socket_path(&runtime_dir, &machine.records()).expect("the path"))
+            .expect("the socket");
+    let began = Instant::now();
+    let error = failure(&machine, Duration::from_secs(2));
+    assert!(began.elapsed() < Duration::from_secs(5), "{error}");
+    assert_eq!(error.reason.id(), "teamd_serves_late");
+    assert!(error.to_string().contains("no answer within"), "{error}");
+}
+
+#[test]
+fn a_teamd_that_was_current_and_ends_is_not_called_started() {
+    let machine = Machine::new();
+    running_current(&machine);
+    ensure_all(&machine);
+    let started = machine.lifecycle();
+    let error = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(LATE);
+            machine.platform.service_stop(NAME).expect("it ends");
+        });
+        ensure_teamd(&machine).expect_err("it ended")
+    });
+    assert_eq!(error.to_string(), ended(&machine));
+    assert_eq!(
+        machine.lifecycle(),
+        [started, vec!["stop".to_owned()]].concat()
+    );
+}
+
+#[test]
+fn a_teamd_the_service_does_not_run_is_not_taken_for_the_one_started() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let error = machine.while_answering(
+        AT_ONCE,
+        || Some(ANOTHER_PID),
+        || failure(&machine, Duration::from_secs(1)),
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "teamd did not serve its socket within 1 s; its log is in {}; \
+             a teamd the service does not run answers there (pid {ANOTHER_PID})",
+            machine.log().display()
+        )
+    );
+}
+
+#[test]
+fn a_teamd_that_ends_at_its_start_is_told_before_the_limit_whether_or_not_it_is_started_again() {
+    type Event = fn(&FakePlatform) -> Result<(), Error>;
+    let events: [(&str, Event); 2] = [
+        ("gone", |platform| platform.service_stop(NAME)),
+        ("started again", |platform| platform.service_restart(NAME)),
+    ];
+    for (what, event) in events {
+        let machine = Machine::new();
+        machine.installed_and_started();
+        let began = Instant::now();
+        let error = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(LATE);
+                event(&machine.platform).expect(what);
+            });
+            failure(&machine, SOON)
+        });
+        assert!(began.elapsed() < SOON, "{what}");
+        assert_eq!(
+            (error.class, error.reason.id(), error.to_string()),
+            (Class::Unavailable, "teamd_ended_at_start", ended(&machine)),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn a_service_that_shows_no_process_is_told_before_the_limit() {
+    let machine = Machine::new();
+    machine
+        .platform
+        .service_install(&machine.spec())
+        .expect("installed");
+    let began = Instant::now();
+    assert_eq!(failure(&machine, SOON).to_string(), ended(&machine));
+    assert!(began.elapsed() < SOON);
 }

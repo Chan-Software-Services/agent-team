@@ -656,16 +656,54 @@ SH
   assert_equal "$(coordinator_launches)" ""
 }
 
-@test "with no teamd serving, the resume exits 75 in the lease command's own words, changing nothing" {
+@test "right after laptop's teamd was stopped, the resume goes on at its first try, though teamd serves late" {
+  hand_off
+  on_machine laptop "$TEAMD_FOR_TESTS" service stop >/dev/null
+  local manager
+  for manager in systemd launchd; do
+    mkdir -p "$laptop/home/.fake-$manager"
+    echo 1 >"$laptop/home/.fake-$manager/serves-after"
+  done
+
+  # The binary itself, whose call starts no teamd for the test.
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_equal "$stderr" ""
+  assert_equal "${lines[0]}" "teamd: teamd started"
+  assert_equal "${lines[2]}" "github: origin answers; the lease is released by home-pc, epoch 1"
+  assert_contains "$output" "lease: laptop holds the lease, epoch 2"
+  assert_equal "$(coordinator_launches | wc -l)" 1
+}
+
+@test "a teamd that ends at its start stops the resume at its first step, with where its log is, changing nothing" {
+  hand_off
+  on_machine laptop "$TEAMD_FOR_TESTS" service stop >/dev/null
+  local before lock held
+  before=$(laptop_state)
+  # A held instance lock is one way teamd ends before it serves.
+  lock=$(echo "$laptop"/home/.local/state/agent-team/teamd-*.lock)
+  [[ -f $lock ]]
+  exec {held}>>"$lock"
+  flock -n "$held"
+
+  # The binary itself, whose call starts no teamd for the test.
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS on_machine laptop run_bin -1 --separate-stderr team-resume {held}>&-
+  exec {held}>&-
+  assert_contains "$stderr" "team-resume: teamd: teamd ended before it served its socket; its log is in "
+  assert_contains "$stderr" "; fix it, then run team-resume again"
+  [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
+  assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
+@test "a lease read that exits 75 stops the resume in the lease command's own words, changing nothing" {
   hand_off
   local before
   before=$(laptop_state)
-  # The binary itself, whose call starts no teamd for the test.
-  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
-  on_machine laptop teamd_test_stop
 
-  on_machine laptop run_bin -75 --separate-stderr team-resume
-  assert_equal "$stderr" "team-resume: teamd is not running for $laptop/team: teamd service start, or team-timers enable to install it; showing the last known lease, unconfirmed; no resume while the lease is unconfirmed"
+  TEAM_CLI=$REPO_ROOT/tests/helpers/team-lease-75 TEAM_TEST_LEASE_75=status \
+    TEAM_TEST_LEASE_75_SAYS="team: showing the last known lease, unconfirmed" \
+    on_machine laptop run_bin -75 --separate-stderr team-resume
+  assert_contains "$stderr" "team-resume: showing the last known lease, unconfirmed; no resume while the lease is unconfirmed"
   [[ ! -e $BATS_TEST_TMPDIR/doctor.runs ]]
   assert_equal "$(laptop_state)" "$before"
   assert_equal "$(coordinator_launches)" ""
