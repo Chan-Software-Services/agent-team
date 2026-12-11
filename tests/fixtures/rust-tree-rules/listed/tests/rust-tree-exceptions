@@ -1,4 +1,4 @@
-# What this tree's crates still reach or name directly.
+# What this tree's team-core still reaches or names directly, and the files its teamd reaches.
 # A count only goes down.
 crates/team-core/src/ledger.rs clock 1
 crates/team-core/src/ledger.rs files 1
