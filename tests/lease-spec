@@ -12,7 +12,8 @@
 # "lease-spec: <invariant> failed at <n> steps (<s>s)" and then the run's whole output, the
 # counterexample Apalache found among it. When every invariant holds, it runs the driver,
 # crates/team-core/tests/lease_spec.rs, which replays the spec's quint run traces against
-# team-core's lease module: AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec.
+# team-core's lease module and its Writer:
+# AGENT_TEAM_QUINT=1 cargo nextest run -p team-core --test lease_spec.
 # Exit 0 when every invariant holds and the driver passed, 1 otherwise.
 # It needs quint (0.35.0, which uses Apalache 0.62.4 for quint verify and its Rust evaluator 0.8.0
 # for the driver's quint run, both from QUINT_HOME, ~/.quint by default, and downloads each there
@@ -23,10 +24,10 @@
 # With --changed, it checks only when a lease path changed since <base> (default origin/dev: git
 # diff --name-only --no-renames <base>...HEAD) or in the working tree (git status --porcelain,
 # untracked files included): a path under crates/team-core/spec/, crates/team-core/src/lease*,
-# crates/team-model/src/lease*, the driver or tests/lease-spec itself. It prints those paths first, and with
-# none it checks nothing, says so and passes, needing neither tool; --list prints them, one per
-# line, and checks nothing. A named base that is no commit is a usage error; a missing origin/dev
-# is refused.
+# crates/team-core/src/writer.rs (whose append the driver makes), crates/team-model/src/lease*, the
+# driver or tests/lease-spec itself. It prints those paths first, and with none it checks nothing,
+# says so and passes, needing neither tool; --list prints them, one per line, and checks nothing. A
+# named base that is no commit is a usage error; a missing origin/dev is refused.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -62,7 +63,7 @@ spec=$root/crates/team-core/spec/lease.qnt
 invariants=(epochNeverDecreases oneHolderPerEpoch fencedMakesNoEffect noEffectBelowReadEpoch anchorOnOrigin takeExtendsAnchor successorWaitsOrSteals)
 
 # The lease paths (see the header), as an extended regular expression on a path from the root.
-lease_paths='^(crates/team-core/spec/.+|crates/team-core/src/lease.*|crates/team-model/src/lease.*|crates/team-core/tests/lease_spec\.rs|tests/lease-spec)$'
+lease_paths='^(crates/team-core/spec/.+|crates/team-core/src/lease.*|crates/team-core/src/writer\.rs|crates/team-model/src/lease.*|crates/team-core/tests/lease_spec\.rs|tests/lease-spec)$'
 
 # The paths changed since the base and in the working tree, both sides of a rename, as tests/run
 # reads them.

@@ -18,7 +18,12 @@
  *
  * Effects are what a machine changes that the team sees: a lease write other than a take (renew,
  * release, anchor), a push of its ledger, and an append to its ledger (teamd's, which it refuses
- * while the machine is fenced). A take is not an effect: it is how a machine comes to act.
+ * while the machine is fenced or its own record does not say it holds the lease). A take is not an
+ * effect: it is how a machine comes to act.
+ *
+ * A home that has never seen a lease, with no lease.json and no lease in probe.json, appends
+ * freely. That is outside this model, which has no action for it: team-core's Writer test
+ * a_home_where_no_lease_is_known_appends holds it.
  *
  * Every action of step is named, as quint-connect needs, and tests/lease-spec checks the seven
  * invariants at the end with Apalache, bounded at 6 steps.
@@ -38,7 +43,7 @@ module lease {
     anchor: Anchor
   }
 
-  pure val MACHINES: Set[Machine] = Set("A", "B")
+  pure val MACHINES: Set[Machine] = Set("a", "b")
   pure val NOBODY: str = ""
   pure val NO_ANCHOR: Anchor = { lines: 0, head: 0 }
 
@@ -313,6 +318,21 @@ module lease {
     }
   }
 
+  /// teamd refuses an append on m and writes nothing: m is fenced, or its own record does not say it
+  /// holds the lease while that record or its probe names a holder (append_refusal in team-model's
+  /// lease.rs).
+  action appendRefused = {
+    nondet m = MACHINES.oneOf()
+    all {
+      fenced.get(m) or
+        (not(runsHere(m)) and (record.get(m).holder != NOBODY or probe.get(m).holder != NOBODY)),
+      keepEpoch,
+      lease' = lease, originLedger' = originLedger, record' = record, fenced' = fenced,
+      offline' = offline, probe' = probe, readEpoch' = readEpoch, ledger' = ledger,
+      nextLine' = nextLine, holds' = holds, effects' = effects, takes' = takes,
+    }
+  }
+
   /// Pulling the team home: m's ledger fast-forwards to origin's when origin's extends it.
   action pull = {
     nondet m = MACHINES.oneOf()
@@ -389,6 +409,7 @@ module lease {
     release,
     checkpoint,
     appendLine,
+    appendRefused,
     pull,
     probeLease,
     fence,
