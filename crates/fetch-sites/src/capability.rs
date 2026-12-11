@@ -39,7 +39,7 @@ const SPEECH: [Need; 5] = [
     Need::Pinned(SPEECH_MODEL),
     Need::Pinned(VOICE_MODEL),
 ];
-const NODE_PROGRAM: &str = "node";
+pub const NODE_PROGRAM: &str = "node";
 const NODE: Need = Need::OnPath {
     name: "Node",
     programs: &[NODE_PROGRAM],

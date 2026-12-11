@@ -8,7 +8,7 @@ use team_fetch::failure::Failure;
 use team_fetch::link::{Host, Link};
 use team_fetch::text::{Line, Text};
 
-use crate::capability::Capabilities;
+use crate::capability::{Capabilities, NODE_PROGRAM};
 use crate::hosts::Reach;
 use crate::inside::PROXY;
 use crate::stage::{Ending, Ran, ReadOnly, Runner, Stage, local_error};
@@ -23,7 +23,6 @@ const ENOUGH_CHARACTERS: usize = 500;
 const PAGE: &str = "page";
 const BY_CURL: &str = "curl";
 const BY_CHROME: &str = "Chrome";
-const NODE: &str = "node";
 const NODE_INSIDE: &str = "/opt/node";
 const READER: &str = "fetch-extract.mjs";
 const PACKAGES: &str = "node_modules";
@@ -238,7 +237,10 @@ impl<'a> Reader<'a> {
         }
         let servers = self.capabilities.servers();
         let inside = Path::new(SERVERS_INSIDE);
-        let node = self.capabilities.node().unwrap_or_else(|| NODE.into());
+        let node = self
+            .capabilities
+            .node()
+            .unwrap_or_else(|| NODE_PROGRAM.into());
         let args = [inside.join(READER).into_os_string(), at.address().into()];
         let stage = Stage {
             args: args.into_iter().chain(charset.map(Into::into)).collect(),
@@ -261,11 +263,11 @@ impl<'a> Reader<'a> {
         };
         let ran = self.run(&stage)?;
         Ok(ran
-            .ended_well(&stage, at.host(), NODE)
+            .ended_well(&stage, at.host(), NODE_PROGRAM)
             .and_then(|()| {
                 serde_json::from_slice(&ran.output).map_err(|_| Failure::NoUsableAnswer {
                     host: at.host().clone(),
-                    tool: NODE,
+                    tool: NODE_PROGRAM,
                     code: 0,
                 })
             })

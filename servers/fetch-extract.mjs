@@ -10,7 +10,7 @@
 //   citation        the page's citation_* tags, each name with the list of its values
 //   subscribers     whether the page's data says its text is for subscribers (isAccessibleForFree)
 //   password        whether the page asks for a password; the form that does is no text of the page,
-//                   and with no paragraph beside it the text is empty
+//                   and with only a few words beside it the text is empty
 //
 // The page is read with linkedom, which runs none of its scripts and loads nothing it names.
 import { buffer } from "node:stream/consumers";
@@ -19,8 +19,10 @@ import readability from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 
 const PASSWORD = 'input[type="password" i]';
-// The shortest paragraph that makes a page asking for a password more than a login page.
-const A_PARAGRAPH = 140;
+// What makes a page asking for a password more than a login page: this many letters and digits in
+// one paragraph, or in all.
+const A_PARAGRAPH = 110;
+const A_TEXT = 500;
 
 const [address, named] = process.argv.slice(2);
 const page = decoded(await buffer(process.stdin), named);
@@ -41,7 +43,7 @@ console.log(
     title: line(article?.title) ?? said.title,
     author: byline.author,
     published: dated(line(article?.publishedTime) ?? said.published) ?? byline.published,
-    text: password && !holdsParagraph(text) ? "" : text,
+    text: password && !holdsMoreThanALogin(text) ? "" : text,
     citation: said.citation,
     subscribers: said.subscribers,
     password,
@@ -151,11 +153,12 @@ function partsOf(byline) {
   return { author: author?.replace(/^by\s+/i, "") || null, published };
 }
 
-// The words of a link are no paragraph: a login page's links can be many.
-function holdsParagraph(text) {
-  return text
+// The words of a link do not count: a login page's links can be many.
+function holdsMoreThanALogin(text) {
+  const counts = text
     .split("\n\n")
-    .some((block) => block.replace(/!?\[[^\]]*\]\([^)]*\)/g, "").trim().length >= A_PARAGRAPH);
+    .map((block) => block.replace(/!?\[[^\]]*\]\([^)]*\)/g, "").replace(/[^\p{L}\p{N}]/gu, "").length);
+  return counts.some((count) => count >= A_PARAGRAPH) || counts.reduce((sum, count) => sum + count) >= A_TEXT;
 }
 
 function markdown(root) {

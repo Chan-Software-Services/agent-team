@@ -175,6 +175,16 @@ describe("a page that asks for a password", () => {
     assert.match(text, /The wall held\./);
     assert.doesNotMatch(text, /Log in/);
   });
+
+  test("keeps a text of short paragraphs alone, but no heap of short links", () => {
+    const verses = Array.from({ length: 30 }, (_, at) => `<p>Verse ${at}: the tide came in.</p>`).join("");
+    const poem = extracted(html(`<header>${form}</header><main><article><h1>Tides</h1>${verses}</article></main>`));
+    assert.equal(poem.password, true);
+    assert.match(poem.text, /Verse 0: .*Verse 29: /s);
+
+    const links = Array.from({ length: 60 }, (_, at) => `<li><a href="/${at}">A page of help</a></li>`).join("");
+    assert.equal(extracted(html(`${form}<ul>${links}</ul>`)).text, "");
+  });
 });
 
 describe("what a page says of itself", () => {
