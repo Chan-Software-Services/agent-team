@@ -2922,6 +2922,27 @@ findings_files() {
   done
 }
 
+@test "a builder stopped in a round of findings sent by message is resumed on a brief that names them, as the resume and level skills say" {
+  open_t12
+  local skill command round pr=https://github.com/chanjdaniel/shop/pull/5
+  event T12 launch '{role: "builder", session: "b1", brief: "brief-deliver"}'
+  event T12 pr "{url: \"$pr\", head: \"1111111\"}"
+  event T12 review '{verdict: "findings", head: "1111111", sent_back: [1, 2]}'
+  findings_files .treehouse/Conventioner-d4c77a/4/Conventioner .scratch/task review.md
+  for skill in resume level; do
+    command=$(grep -oE 'team-brief T<n> builder-round --name round-<k>' "$REPO_ROOT/plugins/coordinator-skills/skills/$skill/SKILL.md" | sort -u)
+    [[ -n $command ]] || { echo "the $skill skill renders no brief for the round" >&2; return 1; }
+    command=${command//T<n>/T12}
+    read -ra command <<<"${command//<k>/1}"
+    run_bin -0 --separate-stderr "${command[@]}" --force --set pr="$pr" --set goal="the shop's checkout"
+    round=$output
+    run_bin -0 team-brief T12 resume-crash --name resume-builder --force --set role=builder --set "brief=$round" \
+      --set machine=home-pc --set checkpoint=2026-10-22T09:55:00Z --set "snapshot=there were none"
+    assert_equal "$(basename "$(jq -r .values.brief "$TEAM_HOME/tasks/T12/brief-resume-builder.json")")" brief-round-1.md
+    grep -qF 'and findings 1 and 2 in `.scratch/task/review.md`' "$round"
+  done
+}
+
 @test "the round brief hands a fresh builder the findings, the stowed builder's handoff and the delivery" {
   open_t12
   findings_files .treehouse/Conventioner-d4c77a/4/Conventioner .scratch/task review.md
