@@ -1,14 +1,17 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+
+mod common;
 
 use std::fs;
 use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{SocketAddr, UnixDatagram, UnixStream};
+use std::os::unix::net::UnixStream;
+#[cfg(target_os = "linux")]
+use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -36,31 +39,21 @@ const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
 
-static HOMES: AtomicUsize = AtomicUsize::new(0);
-
 struct Home {
     root: PathBuf,
-    runtime: PathBuf,
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.root);
-        let _ignored = fs::remove_dir_all(&self.runtime);
-    }
+    _removed_on_drop: tempfile::TempDir,
 }
 
 impl Home {
     fn new() -> Home {
-        let number = HOMES.fetch_add(1, Ordering::SeqCst);
-        let name = format!("teamd-serve-{}-{number}", std::process::id());
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-        let runtime = std::env::temp_dir().join(&name);
-        let _ignored = fs::remove_dir_all(&root);
-        let _ignored = fs::remove_dir_all(&runtime);
+        let directory = common::home();
+        let root = directory.path().to_path_buf();
         fs::create_dir_all(root.join("records")).expect("the team home");
-        fs::create_dir_all(&runtime).expect("the runtime directory");
-        Home { root, runtime }
+        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
+        Home {
+            root,
+            _removed_on_drop: directory,
+        }
     }
 
     fn records(&self) -> PathBuf {
@@ -80,7 +73,7 @@ impl Home {
     }
 
     fn agent_runtime(&self) -> PathBuf {
-        self.runtime.join("agent-team")
+        common::runtime_dir(&self.root)
     }
 
     fn socket(&self) -> PathBuf {
@@ -130,7 +123,8 @@ impl Home {
             .env_clear()
             .env("HOME", &self.root)
             .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
+            .env("TMPDIR", common::xdg_runtime_dir(&self.root))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -444,11 +438,13 @@ fn hello_status_and_append_answer_as_the_spec_says_and_a_term_exits_0() {
     assert!(home.text().lines().all(|line| !line.contains("INFO")));
 }
 
+#[cfg(target_os = "linux")]
 struct NotifySocket {
     socket: UnixDatagram,
     name: String,
 }
 
+#[cfg(target_os = "linux")]
 impl NotifySocket {
     fn bind() -> NotifySocket {
         let name = format!("teamd-serve-notify-{}", std::process::id());
@@ -479,6 +475,7 @@ impl NotifySocket {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn serve_notifies_ready_and_stopping_and_a_second_start_keeps_the_ledger_whole() {
     let home = Home::new();
@@ -1242,6 +1239,7 @@ fn an_append_in_flight_at_a_term_is_answered_or_never_written() {
     assert_eq!(said(&finish(&mut service)).0, Some(0));
 }
 
+#[cfg(target_os = "linux")]
 fn cpu_ticks(pid: u32) -> u64 {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).expect("the service's stat");
     let fields: Vec<&str> = stat
@@ -1253,6 +1251,7 @@ fn cpu_ticks(pid: u32) -> u64 {
     fields[11].parse::<u64>().expect("utime") + fields[12].parse::<u64>().expect("stime")
 }
 
+#[cfg(target_os = "linux")]
 fn ticks_per_second() -> u64 {
     let output = Command::new("getconf")
         .arg("CLK_TCK")
@@ -1264,6 +1263,7 @@ fn ticks_per_second() -> u64 {
         .expect("CLK_TCK")
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_waits() {
     let home = Home::new();
@@ -2133,7 +2133,7 @@ fn a_report_recorded_before_a_restart_with_no_coordinator_is_shown_and_noticed_a
     assert!(!home.text().contains("effect-claimed"), "{}", home.text());
     assert_no_report_file(&home, &[&worktree]);
 
-    let sockets = home.runtime.join("cc-socks");
+    let sockets = common::xdg_runtime_dir(&home.root).join("cc-socks");
     fs::create_dir_all(&sockets).expect("the socket directory");
     let listener = std::os::unix::net::UnixListener::bind(sockets.join("1.sock"))
         .expect("the coordinator's socket");

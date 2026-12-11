@@ -144,6 +144,9 @@ CI runs no part of the suite on macOS, only the Rust check, so a failure of a sc
 While the MacBook holds the team, `bin/lib/nightly-suite` runs the bats suite there each night, and a night that fails, cannot run, times out or dies is an item for the coordinator (`sops/portability.md`, "The weeks on the MacBook").
 No script or test waits by a timed `read` on a process substitution opened with `<>`, which `tests/repo.bats` holds: on macOS the read fails at once, so the loop around it spins.
 It waits with `sleep`, and a stub that must get past a test's stub `sleep` runs the exported `PAUSE_SLEEP`.
+A Rust test under `crates/*/tests` that runs a fake, a stub or `/bin/sh` runs on both systems.
+A case may carry `#[cfg(target_os = "linux")]`, on itself and on what only it uses, never on its file, only when it needs what macOS lacks: `/proc`, an abstract socket name or systemd, as `teamd`'s notify socket cases and its CPU-time case do, the link fetcher's sandbox, a file name that is not UTF-8, or GNU tar's own words.
+Whole files are one system's in `team-platform-linux`'s tests, `team-platform-macos`'s and `teamd`'s `launchd.rs`, and in `crates/fetch-sites/tests/sandbox.rs` and `inside.rs`, which test the fetcher's sandbox alone.
 
 ## jq includes
 
