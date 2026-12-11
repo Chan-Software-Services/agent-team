@@ -27,9 +27,9 @@
 #                       Linux and macOS, it runs teamd service ensure, so the services
 #                       agent-team-teamd and agent-team-door-discord (systemd user units, or
 #                       LaunchAgents on macOS) run the new teamd and door-discord, each installed
-#                       when missing, saying ensure's two lines, teamd's then door-discord's
-#                       ("teamd restarted: its process did not run the unit's binary as it is now"
-#                       and the like), and when it fails the lines it said, then "teamd service
+#                       when missing and teamd serving its socket by then, saying ensure's two
+#                       lines, teamd's then door-discord's ("teamd restarted: its process did not
+#                       run the unit's binary as it is now" and the like), and when it fails the lines it said, then "teamd service
 #                       ensure failed: <reason>; once that is fixed, run teamd service ensure"; a
 #                       fenced machine runs none, saying "teamd service ensure skipped: this
 #                       machine is <fence>". After an ensure that worked, while the old heartbeat is

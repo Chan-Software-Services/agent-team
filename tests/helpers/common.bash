@@ -1123,7 +1123,7 @@ fake_service_lines() {
 # of one not loaded, and keeping in ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout
 # of agent-team.heartbeat, whether the run's lock was held then and the heartbeat's plist there.
 # A started teamd or door-discord has a main process (fake_main_start), whose pid is the unit's
-# MainPID and the job's print's; any other loaded job's print gives 4242.
+# MainPID (0 once that process ended, as systemd says it) and the job's print's; any other loaded job's print gives 4242.
 fake_service_managers() {
   { fake_service_lines && cat <<'EOF'; } | stub_script systemctl
 units=$HOME/.config/systemd/user state=$HOME/.fake-systemd

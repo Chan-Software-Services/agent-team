@@ -335,6 +335,11 @@ Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes
 A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3), and `team-open` and `team-resume` after a build for a code checkout they moved.
 A service whose binary is not built is told from one that is down: the ensure neither installs, starts nor restarts it, stops an installed one that is not active, so its manager retries a missing file no more, and refuses naming `cargo build --release --locked --bin <binary>`, and `teamd service status` names that build too, as `team-doctor`'s `teamd` line does.
 A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when it wrote a token.
+`teamd service start`, `restart` and `ensure` succeed only once the process the service runs answers `hello` on its team home's socket, the pid in the answer being the service's, so a command run right after one reaches it (T802).
+The wait is in `crates/teamd/src/service.rs` and the same on both systems, since systemd's `Type=notify` start returns once `teamd` is ready and launchd's once it has the job; a `teamd` that answers already costs one look.
+It ends after `SERVE_LIMIT`, 90 seconds, what systemd gives a unit to start by default, and at once when that process ends or its service runs another in its place; a service that shows no process gets 5 seconds.
+Each failure exits 75 and names the log's directory, and the pid of a `teamd` the service does not run when one answers on the socket.
+The ensure waits for `teamd` before it turns to the door, and does not wait for the door.
 
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
 An append is one write and one `fsync`, and a torn last line is refused at the start with exit 70, since the ledger is mended by hand and never rewritten.
