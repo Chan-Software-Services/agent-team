@@ -238,6 +238,43 @@ fn a_paper_with_no_abstract_and_no_text_in_its_pdf_is_unavailable() {
 }
 
 #[test]
+fn a_site_that_keeps_the_text_for_subscribers_is_told_only_when_the_pdf_gave_none() {
+    let mut page = cited(None);
+    page["subscribers"] = true.into();
+    for (pdf, lacks) in [
+        (pdf_text(), vec![]),
+        (pdf_text().exiting(1), vec!["body", "subscribers"]),
+    ] {
+        let desk = Desk::new([
+            page_at(ABSTRACT_PAGE),
+            said(&page),
+            downloaded("arxiv.org"),
+            pdf,
+        ]);
+        assert_eq!(missing(&desk.fetch(ABSTRACT_PAGE).unwrap()), lacks);
+    }
+}
+
+#[test]
+fn a_paper_with_no_abstract_gives_its_pages_own_text_when_that_is_long() {
+    let mut page = cited(None);
+    page["abstract"] = Value::Null;
+    for (characters, text) in [(500, Some("x".repeat(500))), (499, None)] {
+        page["text"] = "x".repeat(characters).into();
+        let desk = Desk::new([
+            page_at(ABSTRACT_PAGE),
+            said(&page),
+            downloaded("arxiv.org").exiting(22),
+        ]);
+        let fetched = desk.fetch(ABSTRACT_PAGE);
+        if let Ok(fetched) = &fetched {
+            assert_eq!(missing(fetched), ["body"]);
+        }
+        assert_eq!(fetched.ok().map(|it| it.text.as_str().to_owned()), text);
+    }
+}
+
+#[test]
 fn what_stops_the_machine_or_leads_into_a_private_network_decides_the_fetch() {
     let private = Failure::PrivateAddress {
         host: match Host::parse("10.0.0.1") {

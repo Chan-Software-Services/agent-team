@@ -20,6 +20,7 @@ const BROWSER_LIMIT: Duration = Duration::from_secs(120);
 const READER_LIMIT: Duration = Duration::from_secs(120);
 const MOST_PAGE_BYTES: &str = "20971520";
 const MOST_PAGE_BYTES_READ: u64 = 20 * 1024 * 1024;
+const OVER_MOST_BYTES: i32 = 63;
 const ENOUGH_CHARACTERS: usize = 500;
 const PAGE: &str = "page";
 const BY_CURL: &str = "curl";
@@ -127,7 +128,23 @@ impl<'a> Reader<'a> {
         let answer = self.ask(link)?;
         let html = match answer.contents {
             Contents::Html(html) => html,
-            Contents::Plain(text) => return plain(&text),
+            Contents::Plain(text) => {
+                return bare(Kind::Web, Text::read(&text), BY_CURL);
+            }
+            Contents::Pdf { is_whole } => {
+                if let Some(tool) = self.capabilities.pdftotext_missing() {
+                    return Err(Failure::MissingTool {
+                        kind: Kind::Paper,
+                        tool,
+                    });
+                }
+                let text = if is_whole {
+                    self.text_of(PAGE, &answer.at)?
+                } else {
+                    self.pdf(link)?
+                };
+                return bare(Kind::Paper, text, pdf::NAME);
+            }
         };
         let first = match (
             self.extract(html, &answer.at, answer.charset)?,
@@ -159,7 +176,9 @@ impl<'a> Reader<'a> {
 
     fn page(&mut self, said: Extracted, source: &'static str) -> Result<Page, Failure> {
         let body = match &said.pdf {
-            Some(pdf) if said.is_paper => if_had(self.pdf(pdf))?.flatten(),
+            Some(pdf) if said.is_paper && self.capabilities.pdftotext_missing().is_none() => {
+                if_had(self.pdf(pdf))?.flatten()
+            }
             _ => None,
         };
         let for_subscribers = said.subscribers.then_some(Missing::Subscribers);
@@ -199,7 +218,11 @@ impl<'a> Reader<'a> {
         let stage = pdf::download(link);
         self.run(&stage)?
             .ended_well(&stage, link.host(), curl::NAME)?;
-        let stage = pdf::text_of(pdf::DOWNLOAD);
+        self.text_of(pdf::DOWNLOAD, link)
+    }
+
+    fn text_of(&mut self, file: &str, link: &Link) -> Result<Option<Text>, Failure> {
+        let stage = pdf::text_of(file);
         let ran = self.run(&stage)?;
         ran.ended_well(&stage, link.host(), pdf::NAME)?;
         Ok(Text::read(&String::from_utf8_lossy(&ran.output)))
@@ -251,6 +274,8 @@ impl<'a> Reader<'a> {
         if is_a_login(&at) && !is_a_login(link) {
             return Err(login_wall(&at));
         }
+        let is_a_bigger_pdf =
+            ran.ending == Ending::Exited(OVER_MOST_BYTES) && content_type.is_pdf();
         let host = || at.host().clone();
         let refused = match status {
             Some(401 | 407) => return Err(login_wall(&at)),
@@ -262,16 +287,18 @@ impl<'a> Reader<'a> {
                 });
             }
             Some(403) => ended.err(),
+            _ if is_a_bigger_pdf => None,
             _ => {
                 ended?;
                 None
             }
         };
-        let body = self.body()?;
         let contents = if refused.is_some() {
-            Contents::Html(body)
+            Contents::Html(self.body()?)
+        } else if is_a_bigger_pdf {
+            Contents::Pdf { is_whole: false }
         } else {
-            content_type.contents(body)?
+            content_type.contents(self.body()?)?
         };
         Ok(Answer {
             at,
@@ -403,6 +430,7 @@ struct Answer {
 enum Contents {
     Html(Vec<u8>),
     Plain(String),
+    Pdf { is_whole: bool },
 }
 
 struct ContentType {
@@ -422,13 +450,19 @@ impl ContentType {
         Self { name, charset }
     }
 
+    fn is_pdf(&self) -> bool {
+        self.name == "application/pdf"
+    }
+
     fn contents(&self, body: Vec<u8>) -> Result<Contents, Failure> {
         let (family, form) = self.name.split_once('/').unwrap_or_default();
         let is_plain = family.is_empty() || family == "text" || form.ends_with("json");
         let file_type = match (family, form) {
             ("text", "html") | ("application", "xhtml+xml") => return Ok(Contents::Html(body)),
-            ("application", "pdf") => "PDF",
-            (_, "octet-stream") | ("", _) if body.starts_with(b"%PDF-") => "PDF",
+            _ if self.is_pdf() => return Ok(Contents::Pdf { is_whole: true }),
+            (_, "octet-stream") | ("", _) if body.starts_with(b"%PDF-") => {
+                return Ok(Contents::Pdf { is_whole: true });
+            }
             ("", _) if body.trim_ascii_start().starts_with(b"<") => {
                 return Ok(Contents::Html(body));
             }
@@ -530,14 +564,14 @@ fn if_had<T>(got: Result<T, Failure>) -> Result<Option<T>, Failure> {
     }
 }
 
-fn plain(text: &str) -> Result<Page, Failure> {
+fn bare(kind: Kind, text: Option<Text>, source: &'static str) -> Result<Page, Failure> {
     Ok(Page {
-        kind: Kind::Web,
+        kind,
         title: None,
         author: None,
         published: None,
-        text: Text::read(text).ok_or(Failure::NothingReadable)?,
-        source: BY_CURL,
+        text: text.ok_or(Failure::NothingReadable)?,
+        source,
         missing: Vec::new(),
         tools: BTreeMap::new(),
     })

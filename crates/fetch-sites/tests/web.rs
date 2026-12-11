@@ -13,7 +13,7 @@ use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
 use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
-use team_fetch::record::Fetched;
+use team_fetch::record::{Fetched, Missing};
 
 const PAGE: &str = "https://blog.example.org/kettles?id=4#top";
 const ADDRESS: &str = "https://blog.example.org/kettles?id=4";
@@ -500,9 +500,6 @@ fn a_page_whose_header_names_no_type_is_known_by_how_it_begins() {
 #[test]
 fn a_file_it_cannot_read_is_refused_by_its_type() {
     for (content_type, body, file_type) in [
-        ("application/pdf", "%PDF-1.7", "PDF"),
-        ("application/octet-stream", "%PDF-1.7", "PDF"),
-        ("", "%PDF-1.7", "PDF"),
         ("image/png", "x", "picture"),
         ("video/mp4", "x", "video"),
         ("audio/mpeg", "x", "sound"),
@@ -519,6 +516,128 @@ fn a_file_it_cannot_read_is_refused_by_its_type() {
             "{content_type}"
         );
     }
+}
+
+#[test]
+fn a_link_that_answers_with_a_pdf_is_read_as_a_paper() {
+    for content_type in [
+        "application/pdf",
+        "Application/PDF; charset=binary",
+        "application/octet-stream",
+        "",
+    ] {
+        let pdf = answered(200, ADDRESS, content_type, "%PDF-1.7");
+        let visit = Visit::new([pdf, Recorded::printing("A kettle boils water.")]);
+
+        let fetched = visit.fetch(PAGE).unwrap();
+
+        assert_eq!(fetched.kind, Kind::Paper, "{content_type}");
+        assert_eq!(fetched.text.as_str(), "A kettle boils water.");
+        assert_eq!(fetched.title, None);
+        assert_eq!(fetched.source, "pdftotext");
+        assert_eq!(fetched.missing, []);
+        assert!(fetched.tools.is_empty());
+        assert_eq!(visit.programs(), ["curl", "pdftotext"]);
+        let stages = visit.stages();
+        assert_eq!(stages[1].network, None);
+        assert_eq!(
+            arguments(&stages[1]),
+            ["-enc", "UTF-8", "-nopgbrk", "page", "-"]
+        );
+    }
+}
+
+#[test]
+fn a_pdf_larger_than_a_page_may_be_is_taken_by_a_papers_own_limits() {
+    let too_big = || Recorded::printing(format!("200\n{ADDRESS}\napplication/pdf")).exiting(63);
+    let taken = Recorded::printing("").leaving("paper.pdf", "%PDF-1.7");
+    let visit = Visit::new([too_big(), taken, Recorded::printing("A long paper.")]);
+
+    let fetched = visit.fetch(PAGE).unwrap();
+
+    assert_eq!(fetched.kind, Kind::Paper);
+    assert_eq!(fetched.text.as_str(), "A long paper.");
+    let stages = visit.stages();
+    let args = arguments(&stages[1]);
+    assert_eq!(args.last(), Some(&ADDRESS));
+    assert!(
+        args.windows(2)
+            .any(|two| two == ["--max-filesize", "52428800"]),
+        "{args:?}"
+    );
+
+    let visit = Visit::new([too_big(), Recorded::printing("").exiting(63)]);
+    assert_eq!(
+        visit.fetch(PAGE).unwrap_err().to_string(),
+        "blog.example.org gave no usable answer (curl exited 63)"
+    );
+}
+
+#[test]
+fn a_pdf_with_no_text_or_one_this_machine_cannot_read_is_unavailable() {
+    let pdf = || answered(200, ADDRESS, "application/pdf", "%PDF-1.7");
+    let pictures = Visit::new([pdf(), Recorded::printing("\n\u{c}\n")]);
+    assert_eq!(pictures.fetch(PAGE).unwrap_err(), Failure::NothingReadable);
+
+    let visit = Visit::on(Machine::without(&["system/pdftotext"]), [pdf()]);
+    assert_eq!(
+        visit.fetch(PAGE).unwrap_err(),
+        Failure::MissingTool {
+            kind: Kind::Paper,
+            tool: Tool {
+                name: "pdftotext",
+                installable: false
+            },
+        }
+    );
+}
+
+fn a_papers_page() -> Recorded {
+    let mut page = extracted(&long("kettle"));
+    page["citation"] = json!({"citation_title": ["Kettles, Reconsidered"]});
+    page["abstract"] = "We boil water.".into();
+    page["pdf"] = "https://cdn.example.org/kettles.pdf".into();
+    Recorded::printing(page.to_string())
+}
+
+#[test]
+fn a_page_that_cites_itself_as_a_paper_becomes_one() {
+    let taken = Recorded::printing("")
+        .leaving("paper.pdf", "%PDF-1.7")
+        .reaching("cdn.example.org");
+    let text = Recorded::printing("A kettle boils water.");
+    let visit = Visit::new([page(), a_papers_page(), taken, text]);
+
+    let fetched = visit.fetch(PAGE).unwrap();
+
+    assert_eq!(fetched.kind, Kind::Paper);
+    assert_eq!(
+        fetched.title.as_ref().unwrap().as_str(),
+        "Kettles, Reconsidered"
+    );
+    assert_eq!(
+        fetched.text.as_str(),
+        "We boil water.\n\nA kettle boils water."
+    );
+    assert_eq!(hosts(&fetched), ["blog.example.org", "cdn.example.org"]);
+    let stages = visit.stages();
+    assert_eq!(
+        arguments(&stages[2]).last(),
+        Some(&"https://cdn.example.org/kettles.pdf")
+    );
+}
+
+#[test]
+fn without_pdftotext_a_papers_page_gives_its_abstract_and_takes_no_pdf() {
+    let machine = Machine::without(&["system/pdftotext"]);
+    let visit = Visit::on(machine, [page(), a_papers_page()]);
+
+    let fetched = visit.fetch(PAGE).unwrap();
+
+    assert_eq!(fetched.kind, Kind::Paper);
+    assert_eq!(fetched.text.as_str(), "We boil water.");
+    assert_eq!(fetched.missing, [Missing::Body]);
+    assert_eq!(visit.programs(), ["curl", "node"]);
 }
 
 #[test]

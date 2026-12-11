@@ -140,8 +140,8 @@ impl<'a> Capabilities<'a> {
     }
 
     #[must_use]
-    pub fn has_pdftotext(&self) -> bool {
-        self.has(PDFTOTEXT)
+    pub fn pdftotext_missing(&self) -> Option<Tool> {
+        self.lacking(&[PDFTOTEXT]).pop()
     }
 
     #[must_use]
