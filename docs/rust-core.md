@@ -730,7 +730,7 @@ An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
 That rule means that no behaviour of theirs is keyed on which adapter runs (T767 Q9).
 A text check in `tests/rust-tree-rules`, locked to today's exceptions so that their list can only shrink, is to hold it, and is not built.
-One exception is step 4's shape: `teamd` composes its posts, an ask's ping among them, in Discord's markup and sends the door each one finished, and it reads who to mention from the channel plugin's `access.json` and takes a time out of a Discord message id.
+One exception is step 4's shape: the core composes an ask's ping, and `teamd` its other posts, in Discord's markup, and `teamd` sends the door each one finished; it reads who to mention from the channel plugin's `access.json` and takes a time out of a Discord message id.
 Step 6 moves the rendering, the mention and that time into the door, step 5c moves the harness's words out of the core and step 5d the reading of a PR's address.
 Three small parts are to come before step 6, and none is built: the post job says to mention Daniel and the door fills in the ids, a word's time bound comes from the door's own read, and the fence's `Call::Discord` is renamed `Call::DoorPost`.
 A door depends on `team-api` only.
