@@ -1089,12 +1089,21 @@ fake_main_start() {
   echo "$!" >"$1/$2.MainPID"
 }
 
-# fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any.
+# fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
+# and return once it is gone, as systemd's stop does: a new teamd is refused the home while the old
+# one holds it. One still there 10 seconds after TERM ends the stub as failed.
 fake_main_stop() {
-  local pid
+  local pid tick
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
-  if [[ $pid =~ ^[0-9]+$ ]]; then kill "$pid" 2>/dev/null || true; fi
+  [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
+  # command -p keeps a test's sleep stub out of the wait.
+  for ((tick = 0; tick < 200; tick++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    command -p sleep 0.05
+  done
+  echo "fake_main_stop: $2's main process $pid still runs 10 seconds after TERM" >&2
+  exit 1
 }
 
 # fake_service_lines: what both service manager stubs start with, the functions above and what they
