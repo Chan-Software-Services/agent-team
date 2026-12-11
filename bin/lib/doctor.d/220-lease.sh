@@ -30,9 +30,9 @@ case $rc in
     report lease FAIL "$fenced" "team-resume --wait here, then hand off on the machine that holds the lease once it says this machine is ready (its take clears the fence)"
     ;;
   0)
-    # ahead: renewed more than a minute ahead of this machine's clock, which status reads as stale.
+    # ahead: renewed more than a minute ahead of this machine's clock, its minutes rounded down.
     read -r state holder epoch age mine ahead < <(jq -r '[.state, .holder // "-", .epoch, .age_minutes // "-", .mine,
-      (.stale == true and .age_minutes < 0)] | map(tostring) | join(" ")' <<<"$lease")
+      (.age_minutes // 0) < -1] | map(tostring) | join(" ")' <<<"$lease")
     holding=no
     if [[ $state == held && $mine == true ]]; then
       holding=yes
