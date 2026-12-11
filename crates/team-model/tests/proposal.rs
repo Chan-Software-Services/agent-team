@@ -10,8 +10,8 @@ use team_model::proposal::{
     readiness, transition,
 };
 
-const FIRST_BODY: &str = "0000000000000000000000000000000000000000000000000000000000000001";
-const SECOND_BODY: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+const FIRST_BODY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const SECOND_BODY: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn froms() -> Vec<Option<ProposalState>> {
     std::iter::once(None)
@@ -275,7 +275,7 @@ fn a_body_hash_is_the_sha256_of_the_bodys_bytes_in_lowercase_hex() -> Result<(),
         "",
         "e3b0c442",
         "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
-        "../0000000000000000000000000000000000000000000000000000000000000",
+        "../aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     ] {
         assert_eq!(
             BodyHash::new(text).map_err(|error| (error.class, error.to_string())),
