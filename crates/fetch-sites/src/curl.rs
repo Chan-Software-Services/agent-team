@@ -28,6 +28,7 @@ pub fn stage<'a>(
 ) -> Stage {
     let common = [
         "-q",
+        "--globoff",
         "--silent",
         "--show-error",
         "--proxy",

@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -399,12 +399,22 @@ impl Runner for ChromeOn<'_> {
 }
 
 fn site(kind: &'static str, body: &'static str) -> SocketAddrV4 {
+    counted_site(kind, body).0
+}
+
+fn counted_site(kind: &'static str, body: &'static str) -> (SocketAddrV4, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&asked);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
-            let _ = stream.read(&mut [0; 4096]);
+            let mut request = [0; 4096];
+            let length = stream.read(&mut request).unwrap_or(0);
+            let request = String::from_utf8_lossy(&request[..length]);
+            let first = request.lines().next().unwrap_or_default().to_owned();
+            heard.lock().unwrap().push(first);
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -412,7 +422,7 @@ fn site(kind: &'static str, body: &'static str) -> SocketAddrV4 {
             );
         }
     });
-    SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
+    (SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), asked)
 }
 
 #[test]
@@ -445,6 +455,32 @@ fn a_page_that_needs_javascript_is_read_by_the_real_tools() {
     let text = fetched.text.as_str();
     assert_eq!(text.matches("A kettle boils").count(), 20, "{text}");
     assert_eq!(fetched.hosts, [Host::parse("example.org").unwrap()]);
+}
+
+#[test]
+fn an_address_with_brackets_is_asked_for_once_as_it_is() {
+    for query in ["part=[1-3]", "filter[name]=x", "part={a,b}"] {
+        let Some(mut desk) = Desk::open() else { return };
+        let (address, asked) = counted_site("text/plain", "A kettle boils the water.");
+        desk.way_out.dialer = Arc::new(ToServer(address));
+        let sandbox = desk.sandbox();
+        let servers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../servers");
+        let capabilities = Capabilities::new(&desk.platform, &sandbox, &servers);
+        let web = capabilities.of(Kind::Web);
+        if web.extent == Extent::None {
+            println!("skipped: a page needs {:?} here", web.missing);
+            return;
+        }
+        let link = Link::parse(&format!("http://example.org/kettles?{query}")).unwrap();
+
+        let fetched = Web::new(&sandbox, capabilities, &desk.work()).fetch(&link);
+
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [format!("GET /kettles?{query} HTTP/1.1")]
+        );
+        assert_eq!(fetched.unwrap().text.as_str(), "A kettle boils the water.");
+    }
 }
 
 #[test]

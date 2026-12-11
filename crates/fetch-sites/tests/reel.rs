@@ -839,6 +839,7 @@ fn a_share_link_is_followed_once_to_its_reel() {
         arguments(&stages[0]),
         [
             "-q",
+            "--globoff",
             "--silent",
             "--show-error",
             "--proxy",
