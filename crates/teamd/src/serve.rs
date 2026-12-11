@@ -36,6 +36,7 @@ use teamd::doors::Doors;
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::reports;
 use teamd::schedule::{Notices, Scheduler};
+use teamd::service;
 use teamd::staged;
 use teamd::stream;
 use teamd::watchdog::{self, Watchdog};
@@ -44,7 +45,6 @@ use vcs_github::gh::GitHub;
 
 use crate::{Streams, json_line, own_uid, say, session, vcs};
 
-const LOG_DIRECTORY: &str = "teamd";
 const LOG_PREFIX: &str = "teamd.log";
 const LOGS_KEPT: usize = 7;
 const FILE_ONLY: &str = "teamd::file_only";
@@ -439,7 +439,7 @@ fn answered<T>(
 }
 
 fn log_to_files(platform: &dyn Platform) -> Result<(), Error> {
-    let directory = platform.state_dir().join(LOG_DIRECTORY);
+    let directory = service::log_directory(platform);
     platform.create_dir_all(&directory)?;
     let file = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)

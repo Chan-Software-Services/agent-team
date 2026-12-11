@@ -1,8 +1,11 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use team_api::client::{ANSWER_WAIT, Client};
 use team_clock::Timestamp;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LastLook, Reason};
 use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
 
 use team_model::ids::DoorKind;
@@ -12,6 +15,10 @@ use crate::watchdog;
 
 pub const NAME: &str = "agent-team-teamd";
 pub const DOOR_NAME: &str = "agent-team-door-discord";
+pub const SERVE_LIMIT: Duration = Duration::from_secs(90);
+const NO_PROCESS_LIMIT: Duration = Duration::from_secs(5);
+const SHORTEST_LOOK: Duration = Duration::from_secs(1);
+const RETRY_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
@@ -86,8 +93,103 @@ pub fn uninstall(platform: &dyn Platform) -> Result<String, Error> {
     Ok(format!("{NAME} uninstalled"))
 }
 
+#[must_use]
+pub fn log_directory(platform: &dyn Platform) -> PathBuf {
+    platform.state_dir().join("teamd")
+}
+
+fn served_home(platform: &dyn Platform) -> Result<PathBuf, Error> {
+    let named = platform
+        .service_environment(NAME)?
+        .unwrap_or_default()
+        .into_iter()
+        .find_map(|(name, value)| (name == "TEAM_HOME").then(|| PathBuf::from(value)));
+    named.map_or_else(|| platform.team_home(), Ok)
+}
+
+fn look(runtime_dir: &Path, home: &Path, wait: Duration) -> LastLook {
+    match Client::connect_within(runtime_dir, home, wait) {
+        Ok(client) => LastLook::Teamd(client.hello().pid),
+        Err(error) if matches!(error.reason, Reason::TeamdNotRunning(_)) => LastLook::NotRunning,
+        Err(error) => LastLook::Failed(error.to_string()),
+    }
+}
+
+struct Cut {
+    by: Error,
+    before: Option<u32>,
+}
+
+pub fn wait_until_it_serves(platform: &dyn Platform, limit: Duration) -> Result<(), Error> {
+    wait_after(platform, None, limit)
+}
+
+fn wait_after(platform: &dyn Platform, cut: Option<Cut>, limit: Duration) -> Result<(), Error> {
+    let home = served_home(platform)?;
+    let runtime_dir = platform.runtime_dir();
+    let before = cut.as_ref().and_then(|cut| cut.before);
+    let began = Instant::now();
+    let mut started = None;
+    loop {
+        let shown = platform.service_status(NAME)?.main_pid;
+        let pid = shown.filter(|pid| Some(*pid) != before);
+        started = started.or(pid);
+        let left = limit.saturating_sub(began.elapsed());
+        let socket = look(&runtime_dir, &home, left.clamp(SHORTEST_LOOK, ANSWER_WAIT));
+        if pid.is_some_and(|pid| socket == LastLook::Teamd(pid)) {
+            return Ok(());
+        }
+        let waited = began.elapsed();
+        let untouched = started.is_none() && shown == before && waited >= NO_PROCESS_LIMIT;
+        if untouched && let Some(cut) = cut {
+            return Err(cut.by);
+        }
+        if untouched || pid != started {
+            return Err(Error::unavailable(Reason::TeamdEndedAtStart {
+                log: log_directory(platform),
+                socket,
+            }));
+        }
+        if waited >= limit {
+            return Err(Error::unavailable(Reason::TeamdServesLate {
+                seconds: limit.as_secs(),
+                log: log_directory(platform),
+                socket,
+            }));
+        }
+        thread::sleep(RETRY_EVERY);
+    }
+}
+
+fn unless_it_goes_on(
+    platform: &dyn Platform,
+    before: Option<u32>,
+    answer: Result<(), Error>,
+) -> Result<Option<Cut>, Error> {
+    match answer {
+        Ok(()) => Ok(None),
+        Err(by)
+            if matches!(by.reason, Reason::CommandTimedOut { .. })
+                && platform.capabilities().service_command_goes_on =>
+        {
+            Ok(Some(Cut { by, before }))
+        }
+        Err(by) => Err(by),
+    }
+}
+
+fn start_unit(platform: &dyn Platform, name: &str) -> Result<Option<Cut>, Error> {
+    unless_it_goes_on(platform, None, platform.service_start(name))
+}
+
+fn restart_unit(platform: &dyn Platform, name: &str) -> Result<Option<Cut>, Error> {
+    let before = platform.service_status(name)?.main_pid;
+    unless_it_goes_on(platform, before, platform.service_restart(name))
+}
+
 pub fn start(platform: &dyn Platform) -> Result<String, Error> {
-    platform.service_start(NAME)?;
+    let cut = start_unit(platform, NAME)?;
+    wait_after(platform, cut, SERVE_LIMIT)?;
     Ok(format!("{NAME} started"))
 }
 
@@ -107,7 +209,8 @@ pub fn stop(platform: &dyn Platform) -> Result<String, Error> {
 }
 
 pub fn restart(platform: &dyn Platform) -> Result<String, Error> {
-    platform.service_restart(NAME)?;
+    let cut = restart_unit(platform, NAME)?;
+    wait_after(platform, cut, SERVE_LIMIT)?;
     Ok(format!("{NAME} restarted"))
 }
 
@@ -190,6 +293,17 @@ pub fn ensure(
     spec: &ServiceSpec,
     path: UnitPath,
 ) -> Result<Ensured, Error> {
+    match ensure_unit(platform, spec, path)? {
+        (_, Some(cut)) => Err(cut.by),
+        (ensured, None) => Ok(ensured),
+    }
+}
+
+fn ensure_unit(
+    platform: &dyn Platform,
+    spec: &ServiceSpec,
+    path: UnitPath,
+) -> Result<(Ensured, Option<Cut>), Error> {
     let name = &spec.name;
     let status = platform.service_status(name)?;
     if let Some(missing) = unbuilt(spec) {
@@ -200,8 +314,8 @@ pub fn ensure(
     }
     if !status.installed {
         platform.service_install(spec)?;
-        platform.service_start(name)?;
-        return Ok(Ensured::Installed);
+        let cut = start_unit(platform, name)?;
+        return Ok((Ensured::Installed, cut));
     }
     let spec = &match path {
         UnitPath::Kept => with_installed_path(platform, spec)?,
@@ -209,24 +323,23 @@ pub fn ensure(
     };
     if !platform.service_matches(spec)? {
         platform.service_install(spec)?;
-        if status.active {
-            platform.service_restart(name)?;
+        let cut = if status.active {
+            restart_unit(platform, name)?
         } else {
-            platform.service_start(name)?;
-        }
-        return Ok(Ensured::Rewritten {
-            restarted: status.active,
-        });
+            start_unit(platform, name)?
+        };
+        let restarted = status.active;
+        return Ok((Ensured::Rewritten { restarted }, cut));
     }
     if !status.active {
-        platform.service_start(name)?;
-        return Ok(Ensured::Started);
+        let cut = start_unit(platform, name)?;
+        return Ok((Ensured::Started, cut));
     }
     if runs_installed(&spec.program, &status) == Some(false) {
-        platform.service_restart(name)?;
-        return Ok(Ensured::Restarted);
+        let cut = restart_unit(platform, name)?;
+        return Ok((Ensured::Restarted, cut));
     }
-    Ok(Ensured::Current)
+    Ok((Ensured::Current, None))
 }
 
 pub fn ensure_all(
@@ -239,11 +352,12 @@ pub fn ensure_all(
     for door in DoorKind::ALL {
         written |= doors::write_token(platform, *door, false)?;
     }
-    let mut teamd = ensure(platform, spec, path)?;
+    let (mut teamd, mut cut) = ensure_unit(platform, spec, path)?;
     if written && teamd == Ensured::Current {
-        restart(platform)?;
+        cut = restart_unit(platform, NAME)?;
         teamd = Ensured::TokenRead;
     }
+    wait_after(platform, cut, SERVE_LIMIT)?;
     Ok((teamd, ensure(platform, door_spec, UnitPath::Kept)))
 }
 
