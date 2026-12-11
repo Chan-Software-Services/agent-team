@@ -17,6 +17,19 @@ use crate::versions::Version;
 use crate::work;
 
 pub(crate) const PROGRAM: &str = "/tools/yt-dlp";
+pub(crate) const FLAGS: [&str; 11] = [
+    "--ignore-config",
+    "--no-plugin-dirs",
+    "--no-remote-components",
+    "--no-cache-dir",
+    "--no-playlist",
+    "--proxy",
+    PROXY,
+    "--socket-timeout",
+    "20",
+    "--retries",
+    "2",
+];
 pub(crate) const METADATA_LIMIT: Duration = Duration::from_secs(120);
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(300);
 const MOST_CAPTION_BYTES: u64 = 20 * 1024 * 1024;
@@ -193,19 +206,6 @@ impl<'a> YtDlp<'a> {
     }
 
     fn stage(&self, limit: Duration, args: &[&str]) -> Stage {
-        let common = [
-            "--ignore-config",
-            "--no-plugin-dirs",
-            "--no-remote-components",
-            "--no-cache-dir",
-            "--no-playlist",
-            "--proxy",
-            PROXY,
-            "--socket-timeout",
-            "20",
-            "--retries",
-            "2",
-        ];
         let runtime = format!("node:{NODE_INSIDE}");
         let runtime: &[&str] = match self.node {
             Some(_) => &["--js-runtimes", &runtime],
@@ -216,7 +216,7 @@ impl<'a> YtDlp<'a> {
             to: PROGRAM.into(),
         };
         Stage {
-            args: [&common, runtime, args]
+            args: [&FLAGS, runtime, args]
                 .concat()
                 .into_iter()
                 .map(Into::into)

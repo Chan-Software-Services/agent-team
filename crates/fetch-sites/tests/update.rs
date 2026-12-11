@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use common::{Machine, arguments, programs, value_of, write};
+use common::{Machine, YT_DLP_FLAGS, arguments, programs, value_of, write};
 use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::install;
 use fetch_sites::reel::Reel;
@@ -273,7 +273,10 @@ fn the_signature_and_the_program_are_tried_with_no_network() {
     assert_eq!(gpgv.read_only[0].to, Path::new(value_of(gpgv, "--keyring")));
     let tried = &stages[5];
     assert_eq!(tried.program, Path::new("/tools/yt-dlp"));
-    assert_eq!(arguments(tried), ["--ignore-config", "--version"]);
+    assert_eq!(
+        arguments(tried),
+        [YT_DLP_FLAGS.as_slice(), &["--version"]].concat()
+    );
 }
 
 #[test]

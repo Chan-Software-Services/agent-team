@@ -18,7 +18,7 @@ use crate::repository::AS_JSON;
 use crate::scratch::Scratch;
 use crate::stage::{Ending, Ran, ReadOnly, Runner, Runs, Stage, local_error};
 use crate::versions::{LAST_LOOK, Release, Version, Versions};
-use crate::yt_dlp::{METADATA_LIMIT, PROGRAM};
+use crate::yt_dlp::{FLAGS, METADATA_LIMIT, PROGRAM};
 use crate::{curl, state, work};
 
 const LOCK: &str = "yt-dlp.lock";
@@ -186,7 +186,11 @@ impl Update<'_> {
 
     fn prints(&mut self, release: &Release) -> Option<()> {
         let stage = Stage {
-            args: ["--ignore-config", "--version"].map(Into::into).to_vec(),
+            args: FLAGS
+                .into_iter()
+                .chain(["--version"])
+                .map(Into::into)
+                .collect(),
             read_only: vec![ReadOnly {
                 from: self.versions.partial(),
                 to: PROGRAM.into(),
