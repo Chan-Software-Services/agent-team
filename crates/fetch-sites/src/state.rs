@@ -12,8 +12,12 @@ pub struct Held {
     _lock: LockGuard,
 }
 
+pub(crate) fn directory(platform: &dyn Platform) -> PathBuf {
+    platform.state_dir().join("fetch")
+}
+
 pub fn hold(platform: &dyn Platform, lock: &str) -> Result<Held, Failure> {
-    let state = platform.state_dir().join("fetch");
+    let state = directory(platform);
     fs::create_dir_all(&state).map_err(local_error)?;
     let lock = platform
         .lock_exclusive(&state.join(lock), None)

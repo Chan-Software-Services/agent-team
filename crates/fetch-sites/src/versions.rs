@@ -2,14 +2,16 @@ use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use team_clock::Timestamp;
 use team_fetch::failure::Failure;
 use team_platform::Platform;
 use team_platform::files::rename_over;
 
-use crate::install;
 use crate::pins::{Pin, sha256};
 use crate::stage::local_error;
+use crate::{install, state};
 
+pub(crate) const LAST_LOOK: &str = "yt-dlp.last";
 const TAKEN: &str = "yt-dlp.versions";
 const PREFIX: &str = "yt-dlp-";
 
@@ -98,6 +100,12 @@ impl<'a> Versions<'a> {
         let mut versions: Vec<_> = self.taken().into_iter().chain(pinned).collect();
         versions.sort_by(|one, other| other.release.cmp(&one.release));
         versions.into_iter().find(Version::is_whole)
+    }
+
+    #[must_use]
+    pub fn last_look(&self) -> Option<Timestamp> {
+        let place = state::directory(self.platform).join(LAST_LOOK);
+        state::last(self.platform, &place).ok().flatten()
     }
 
     pub(crate) fn partial(&self) -> PathBuf {

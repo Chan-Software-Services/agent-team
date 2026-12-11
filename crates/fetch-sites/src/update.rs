@@ -17,12 +17,11 @@ use crate::pins::{YT_DLP, sha256};
 use crate::repository::AS_JSON;
 use crate::scratch::Scratch;
 use crate::stage::{Ending, Ran, ReadOnly, Runner, Runs, Stage, local_error};
-use crate::versions::{Release, Version, Versions};
+use crate::versions::{LAST_LOOK, Release, Version, Versions};
 use crate::yt_dlp::{METADATA_LIMIT, PROGRAM};
 use crate::{curl, state, work};
 
 const LOCK: &str = "yt-dlp.lock";
-const LAST: &str = "yt-dlp.last";
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const LATEST: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
 const RELEASES: &str = "https://github.com/yt-dlp/yt-dlp/releases/download";
@@ -68,7 +67,7 @@ fn look(
     versions: &Versions<'_>,
 ) -> Result<Vec<Host>, Failure> {
     let held = state::hold(platform, LOCK)?;
-    let last = held.state.join(LAST);
+    let last = held.state.join(LAST_LOOK);
     if state::last(platform, &last)?.is_some_and(|at| is_recent(at, clock.now())) {
         return Ok(Vec::new());
     }

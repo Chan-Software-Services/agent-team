@@ -11,9 +11,11 @@ use std::time::SystemTime;
 use fetch_sites::capability::Capabilities;
 use fetch_sites::install::{Curl, Installer};
 use fetch_sites::paper::Paper;
+use fetch_sites::pins::YT_DLP;
 use fetch_sites::reel::Reel;
 use fetch_sites::repository::Repository;
 use fetch_sites::sandbox::{self, Inside, Sandbox};
+use fetch_sites::versions::Versions;
 use fetch_sites::video::Video;
 use fetch_sites::web::Web;
 use serde::Serialize;
@@ -211,7 +213,11 @@ fn fetch(
             .as_millis(),
     )
     .unwrap_or(u64::MAX);
-    let mut entry = Entry::new(&fetched_at, &link, &fetched, milliseconds);
+    let yt_dlp = Versions::new(platform, &YT_DLP).in_use();
+    let yt_dlp = yt_dlp.map_or(YT_DLP.version.to_owned(), |version| {
+        version.name().to_owned()
+    });
+    let mut entry = Entry::new(&fetched_at, &link, &fetched, milliseconds, yt_dlp);
 
     let outcome = fetched.map_err(Error::from).and_then(|fetched| {
         if let Err(error) = kept.clear_work() {
@@ -304,6 +310,13 @@ fn printed(record: &Record, text: &Text, [a, b, c]: [u8; 3]) -> String {
 #[derive(Debug, Serialize)]
 struct Can {
     kinds: Vec<CanRead>,
+    yt_dlp: Looked,
+}
+
+#[derive(Debug, Serialize)]
+struct Looked {
+    version: Option<String>,
+    looked_for: Option<Ts>,
 }
 
 #[derive(Debug, Serialize)]
@@ -319,8 +332,24 @@ impl Can {
             kind,
             capability: capabilities.of(kind),
         });
+        let versions = capabilities.yt_dlp();
         Self {
             kinds: kinds.into(),
+            yt_dlp: Looked {
+                version: versions.in_use().map(|version| version.name().to_owned()),
+                looked_for: versions.last_look().and_then(|look| at(look).ok()),
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for Looked {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let version = self.version.as_deref().unwrap_or("not installed");
+        write!(formatter, "{version}, newest release ")?;
+        match &self.looked_for {
+            Some(at) => write!(formatter, "last looked for at {at}"),
+            None => write!(formatter, "never looked for"),
         }
     }
 }
@@ -349,6 +378,7 @@ impl std::fmt::Display for Can {
                 .collect();
             installable.extend(new);
         }
+        writeln!(formatter, "yt-dlp: {}", self.yt_dlp)?;
         if !installable.is_empty() {
             writeln!(
                 formatter,
