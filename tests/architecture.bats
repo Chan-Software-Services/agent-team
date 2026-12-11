@@ -563,8 +563,8 @@ Largest in scope:
   finding "$(ago 400)" "T6/$r3/5" agent-team-t6-review-notes before
   event "$e1" T6 finding-expired "{finding: \"T6/$r3/5\"}"
   event "$e2" T6 finding-expired "{finding: \"T6/$r3/4\"}"
-  # The open rule proposals, in the order proposed: one proposed, one approved, one a fact amended
-  # to a rule; a dropped rule and a fact are not.
+  # The open rule proposals, in the order proposed: one proposed and one a fact amended to a rule;
+  # an approved rule, filed as a memory, a dropped rule and a fact are not.
   proposed "$(ago 142)" memory-one rule "Run the suite before a push"
   proposed "$(ago 141)" memory-two rule "Name each test by what it holds"
   event "$(ago 130)" team proposal-approved '{proposal: "memory-two", by: "coordinator", reason: "a rule"}'
@@ -591,7 +591,7 @@ Largest in scope:
      expired: [{finding: "T6/\($r3)/4", task: "T6", n: 4, scope: "change", ended: $ended, proposal: "agent-team-t6-review-notes"}],
      redesigns: [{proposal: "agent-team-redesign-t9", from: ["T9"], summary: "T9 redesigned in the architecture review"}]}')"
   assert_equal "$(digest_json '[.rules, .findings_error, .queue_error]' T60)" \
-    '[[{"proposal":"memory-one","project":"agent-team","summary":"Run the suite before a push","state":"proposed"},{"proposal":"memory-two","project":"agent-team","summary":"Name each test by what it holds","state":"approved"},{"proposal":"memory-three","project":"agent-team","summary":"Keep one writer","state":"proposed"}],null,null]'
+    '[[{"proposal":"memory-one","project":"agent-team","summary":"Run the suite before a push","state":"proposed"},{"proposal":"memory-three","project":"agent-team","summary":"Keep one writer","state":"proposed"}],null,null]'
   assert_equal "$(digest_json '[.pauses[] | [.task, .title, .id, .answered, .pr]]' T60)" \
     '[["T4","Fix the thing","design-aaaa1111",true,"https://github.com/Chan-Software-Services/agent-team/pull/12"],["T5","Another","design-bbbb2222",false,null]]'
   assert_equal "$(digest_json '[.merged[] | [.task, .title, .pr, .url]]' T60)" \
@@ -609,9 +609,8 @@ Largest in scope:
     T7/$r2/2, note 2 (change), review 89abcdef: The later review's note 2
 Expired since the last review (1):
   T6/$r3/4, note 4 (change), expired $e2, in agent-team-t6-review-notes
-Rules (3):
+Rules (2):
   memory-one (proposed, agent-team): Run the suite before a push
-  memory-two (approved, agent-team): Name each test by what it holds
   memory-three (proposed, agent-team): Keep one writer
 Redesigns, 1 proposal waiting on the triage:
   agent-team-redesign-t9, from T9: T9 redesigned in the architecture review
@@ -641,7 +640,7 @@ ADRs (3):
   run_bin -0 lib/architecture digest T50
   assert_contains "$output" "Expired since the last review (1):
   T6/$r3/5, note 5 (before), expired $e1, in agent-team-t6-review-notes
-Rules (3):"
+Rules (2):"
   assert_contains "$output" "Redesigns: none
 Pauses: none
 Merged: none

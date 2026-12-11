@@ -65,10 +65,10 @@
 #              by the review after it expired. A list that fails gives "Notes: not read",
 #              "Expired: not read" and a "findings_error: <why>" line
 #   rules      from team queue list --json: each open proposal of kind rule, a memory proposal,
-#              proposed or approved, never opened, dropped or expired, in the order proposed, with
-#              its state, project and summary; then each open proposal of kind redesign whose
-#              waits names the architecture review, with its from and summary. A list that fails
-#              gives "Rules: not read", "Redesigns: not read" and a "queue_error: <why>" line
+#              proposed, since an approved one is filed as a memory and leaves the queue, in the
+#              order proposed, with its state, project and summary; then each open proposal of kind
+#              redesign whose waits names the architecture review, with its from and summary. A
+#              list that fails gives "Rules: not read", "Redesigns: not read" and a "queue_error: <why>" line
 #   pauses     each design-<head8> asked in the window: its time, task, title, id, whether Daniel
 #              answered it (by now), and its task's PR then, or no PR
 #   merged     each merged in the window: its time, task, title and PR url
