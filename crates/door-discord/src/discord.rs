@@ -76,8 +76,6 @@ pub struct Api {
 }
 
 impl Api {
-    /// A client of Discord at `base` that gives one call `call` to answer, an upload `UPLOAD`;
-    /// `serve` gives `CALL`.
     pub fn new(base: String, call: Duration) -> Result<Api, String> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

@@ -534,8 +534,6 @@ impl Door {
     }
 }
 
-/// Runs a job whose fields read as its kind's and whose every reference is a Discord id;
-/// any other job is a bug, answered before any call.
 fn answered<T: Refers>(
     fields: Result<T, String>,
     run: impl FnOnce(T) -> DoorJobResult,
@@ -554,7 +552,6 @@ fn answered<T: Refers>(
     }
 }
 
-/// The messages and conversations a job names, each with what it names.
 trait Refers {
     fn references(&self) -> Vec<(&DoorRef, &'static str)>;
 }

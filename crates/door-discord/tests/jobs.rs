@@ -39,7 +39,6 @@ impl Fixture {
         Fixture::bounded(CALL)
     }
 
-    /// A fixture whose door gives one call `call` to answer.
     fn bounded(call: Duration) -> Fixture {
         let root = TempDir::new().expect("a temporary directory");
         let dir = root.path().join("discord");
