@@ -243,6 +243,9 @@ fn serve_teamd(
                     Job::Memory(_, reply) => {
                         let _ignored = reply.send(Err(unserved("a memory")));
                     }
+                    Job::Findings(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a findings change")));
+                    }
                 }
             }
         });

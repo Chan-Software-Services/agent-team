@@ -6,7 +6,6 @@
 # Usage: team-queue index [--check]
 #        team-queue set <table>
 #        team-queue take T<n> <file>... [--part]
-#        team-queue notes T<n> <project> <review ts> <findings file or ->
 #        team-queue tidy
 #        team-queue list [--json] [--plan <file>]
 #        team-queue waits [--older <days>] [--json]
@@ -106,42 +105,6 @@
 # of those files alone, "chore: queued take T<n>", and prints "took <file> for T<n>" (with --part
 # "T<n> builds part of <file>") for each; taking an item the task already opened again changes
 # nothing. team-open --queued runs it once the task is open.
-# notes records the plain notes a review queued for a follow-up. It reads T<n>'s review logged at
-# <review ts> (when two were, the one made in <project>): its change numbers, then its before
-# ones, less its sent_back. With none it prints "T<n>'s review
-# of <head8> queues no note" and writes nothing. It refuses, with exit 1 and writing nothing, a
-# project team-project does not hold, a task with no opened ("T<n> has no opened in the ledger")
-# and a time with no review ("T<n> has no review logged at <ts>"). It appends one section to
-# tasks/queued/<project>-t<n>-review-notes.md, or, when that name has an opened: key or has left
-# the queue, to the first -2.md, -3.md and so on that has neither. A new item's front matter is
-# summary "<project>: T<n>'s review notes, the plain notes its PR merged with, for a follow-up",
-# project <project>, priority 3, size S, after "T<n> merged", from T<n> and, for a project whose
-# design_watch is true (team-project),
-# "waits: the next architecture review's triage (bin/lib/architecture)", so it lists as waiting
-# until that line is removed and the coordinator never opens it alone, then "# T<n>'s review
-# notes"; an item there keeps its own, so an item queued before the waits line gets none. The
-# section is "## The review of <head8>, <pass or findings>", then "Review: <ts>, head <sha>, <file>
-# (archived at T<n>'s close as tasks/T<n>/scratch/<file below the task directory>)",
-# scratch-<project> for a project added to the task, with no archive for - or a file outside the
-# project's task directory, then for each number "- Note <n> (<change or before>): <the note's
-# first line, less its number and heading marker>" and the rest of its block, indented by four
-# spaces, a design note (one the review's design lists) marked in its scope, here and below, as
-# "- Note <n> (<change or before>, design): <the note's first line ...>". A numbered item is a line
-# starting "<n>. ", "**<n>.** ", "**<n>**. " or "**<n>. " (bold that runs on past the number, whose
-# "**" the entry's first line keeps). A note's block starts at the findings file's first line that
-# is item <n>, after one to six # and spaces or none, and holds the word note in any case, and runs
-# to the line before the next heading (a line starting #) or numbered item at the line's start, its
-# trailing blank lines dropped, and is kept to 40 lines, a longer one followed by
-# "(cut at 40 lines; read the rest in the review)". A number with no such line, every number for a
-# file of - or one that cannot be read, has the entry
-# "- Note <n> (<scope>): not found in <file>; read it in the review there", and is also printed as
-# "note <n> of T<n>'s review of <head8> was not found in <file>: its entry says so". A review is
-# recorded once: when a section of any tasks/queued/<project>-t<n>-review-notes*.md names its time
-# on its Review: line, notes prints
-# "already recorded T<n>'s review of <head8> in tasks/queued/<file>" and writes nothing. Else it
-# writes the item and the index, through temporary files, under the ledger's lock, as one commit of
-# those two alone, "chore: queued notes T<n>", and prints "recorded notes <list> of T<n>'s review
-# of <head8> in tasks/queued/<file>".
 # tidy keeps the queue true, as the heartbeat's queue step runs it every 5 minutes, in three steps:
 # it links each item that is not opened, that no other item takes, that waits on nothing (no waits:,
 # every after: met; a task that builds a waiting item takes it by hand) and whose front matter it
@@ -241,7 +204,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/error-view.sh
 source "$TEAM_LIB/error-view.sh"
 
-usage="usage: team-queue index [--check] | set <table> | take T<n> <file>... [--part] | notes T<n> <project> <review ts> <findings file or -> | tidy | list [--json] [--plan <file>] | waits [--older <days>] [--json]"
+usage="usage: team-queue index [--check] | set <table> | take T<n> <file>... [--part] | tidy | list [--json] [--plan <file>] | waits [--older <days>] [--json]"
 queued=$TEAM_HOME/tasks/queued
 index_rel=tasks/queued/index.md
 index=$TEAM_HOME/$index_rel
@@ -473,132 +436,6 @@ edit_take() {
     'queue_take($task; $files; $part; $cards; $events; $items)'
 }
 
-# Whether <file>'s front matter holds an opened: key: front_opened <file>
-front_opened() {
-  jq -L "$TEAM_LIB" -Rne 'include "queue"; include "ledger"; include "upcast"; [inputs] | queue_front_keys | has("opened")' "$1" >/dev/null
-}
-
-# Run <program> with queue.jq, $project and $task being those notes records for, over stdin's
-# lines when it reads inputs, printing its strings raw: notes_jq <program> [<jq option>...]
-notes_jq() {
-  jq -L "$TEAM_LIB" -Rnr --arg project "$notes_project" --arg task "$notes_task" "${@:2}" \
-    'include "queue"; include "ledger"; include "upcast"; '"$1"
-}
-
-# Where notes' section goes, as the queue now is: sets notes_recorded to the item that holds the
-# review at notes_at already, "" when none does, and notes_item to the name of the item to append
-# to, the first of <project>-t<n>-review-notes.md, -2.md and so on that no task opened and that has
-# not left the queue: notes_place
-notes_place() {
-  local k=1 names name
-  local -a items=()
-  names=$({ [[ ! -d $queued ]] || files; } | notes_jq '[inputs] | queue_notes_items($project; $task)[]') ||
-    die "cannot list $notes_task's review-notes items"
-  while IFS= read -r name; do [[ -z $name ]] || items+=("$queued/$name"); done <<<"$names"
-  notes_recorded=''
-  ((${#items[@]} == 0)) || notes_recorded=$(awk -v line="Review: $notes_at, " \
-    'index($0, line) == 1 { name = FILENAME; sub(/.*\//, "", name); print name; exit }' "${items[@]}")
-  while
-    notes_item=$(notes_jq 'queue_notes_name($project; $task; $k)' --argjson k "$k") ||
-      die "cannot name $notes_task's review-notes item"
-    compgen -G "$TEAM_HOME/tasks/T*/queued/$notes_item" >/dev/null ||
-      { [[ -f $queued/$notes_item ]] && front_opened "$queued/$notes_item"; }
-  do
-    k=$((k + 1))
-  done
-}
-
-# One entry for each of the notes <wanted> ("<n>:<scope> ...", a design note's "<n>:<scope>:design"),
-# in that order, copied from the findings file <file> in one pass, as notes' paragraph above says,
-# <shown> standing for the file in an entry for a note it does not hold, whose number goes into
-# <missing>, one a line:
-# note_entries <wanted> <file> <shown> <missing>
-note_entries() {
-  SHOWN=$3 awk -v wanted="$1" -v missing="$4" '
-    BEGIN {
-      count = split(wanted, pairs, " ")
-      for (i = 1; i <= count; i++) {
-        split(pairs[i], pair, ":")
-        number[i] = pair[1]; scope[i] = pair[2] (pair[3] == "design" ? ", design" : ""); asked[pair[1]] = 1
-      }
-      # How a numbered item starts: "**<n>**. ", "**<n>.** ", "**<n>. " or "<n>. ".
-      numbered = "([*][*][0-9]+[*][*][.]|[*][*][0-9]+[.][*][*]|([*][*])?[0-9]+[.]) "
-    }
-    { sub(/\r$/, "") }
-    /^#/ || $0 ~ ("^" numbered) { open = "" }
-    match($0, "^(#+ +)?" numbered) {
-      marker = substr($0, 1, RLENGTH)
-      first = substr($0, RLENGTH + 1)
-      hashes = 0
-      if (match(marker, /^#+/)) hashes = RLENGTH
-      sub(/^(#+ +)?/, "", marker)
-      n = marker
-      gsub(/[^0-9]/, "", n)
-      if (hashes <= 6 && (n in asked) && !(n in lines) && tolower($0) ~ /(^|[^a-z0-9_])note([^a-z0-9_]|$)/) {
-        open = n
-        sub(/^ +/, "", first)
-        # Bold that opens before the number and runs on keeps its opening mark.
-        if (marker ~ /^[*][*][0-9]+[.] $/) first = "**" first
-        block[n, ++lines[n]] = first
-        next
-      }
-    }
-    open != "" { block[open, ++lines[open]] = $0 }
-    END {
-      printf "" >missing
-      for (i = 1; i <= count; i++) {
-        n = number[i]
-        entry = "- Note " n " (" scope[i] "): "
-        if (!(n in lines)) {
-          print entry "not found in " ENVIRON["SHOWN"] "; read it in the review there"
-          print n >missing
-          continue
-        }
-        kept = lines[n]
-        while (kept > 1 && block[n, kept] ~ /^[ \t]*$/) kept--
-        print entry block[n, 1]
-        for (k = 2; k <= kept && k <= 40; k++) print (block[n, k] ~ /^[ \t]*$/ ? "" : "    " block[n, k])
-        if (kept > 40) print "    (cut at 40 lines; read the rest in the review)"
-      }
-    }' "$2"
-}
-
-# The item <file> with notes' section appended, or a new item holding it when the file is not
-# there: notes_text <file>
-notes_text() {
-  if [[ -f $1 ]]; then
-    cat -- "$1" && { [[ -z $(tail -c 1 -- "$1") ]] || echo; }
-  else
-    printf '%s\n' --- "summary: $notes_project: $notes_task's review notes, the plain notes its PR merged with, for a follow-up" \
-      "project: $notes_project" "priority: 3" "size: S" "after: $notes_task merged" "from: $notes_task"
-    [[ $notes_watch != true ]] || echo "waits: the next architecture review's triage (bin/lib/architecture)"
-    printf '%s\n' --- "# $notes_task's review notes"
-  fi && echo && cat -- "$notes_section"
-}
-
-# Append notes' section to its item, making the item when it is not there, and write the index,
-# under the lock commit_records holds, placed afresh there, what it did said on the descriptor
-# $stdout names (commit_records' stdout is not the command's): edit_notes
-edit_notes() {
-  local target n
-  notes_place
-  if [[ -n $notes_recorded ]]; then
-    echo "already recorded $notes_review in tasks/queued/$notes_recorded" >&"$stdout"
-    return 0
-  fi
-  target=$queued/$notes_item
-  mkdir -p "$queued"
-  if ! { notes_text "$target" >"$target.$$" && mv -f "$target.$$" "$target"; }; then
-    rm -f "$target.$$"
-    die "cannot write $target"
-  fi
-  edit_index
-  echo "recorded notes $notes_list of $notes_review in tasks/queued/$notes_item" >&"$stdout"
-  while IFS= read -r n; do
-    echo "note $n of $notes_review was not found in $notes_shown: its entry says so" >&"$stdout"
-  done <"$notes_missing"
-}
-
 # tidy's judging (queue_tidy) into $plan, NUL-separated: "link", the file, the task and its front
 # matter for each link; "move", the file, the task and why for each move; then "index", whether
 # the index is as it is (true or false) and the index's text: tidy_judge
@@ -809,72 +646,6 @@ case $command in
     for name in "${take_files[@]}"; do
       if [[ $part == true ]]; then echo "$take_task builds part of $name"; else echo "took $name for $take_task"; fi
     done
-    ;;
-  notes)
-    (($# == 4)) || usage_error "$usage"
-    notes_task=$1 notes_project=$2 notes_at=$3 findings=$4
-    [[ $notes_task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$notes_task'"
-    task_dir=$(team_project "$notes_project" task_dir) || exit 1
-    notes_watch=$(team_project "$notes_project" design_watch) || exit 1
-    events=$(task_event_array "$notes_task")
-    # The review's queued numbers, "<n>:<scope>" each, ":design" after a design note's, and what
-    # the section says of the review.
-    judged=$(ledger_jq '
-      . as $events
-      | (map(select(.event == "opened")) | first) as $opened
-      | [range(length) | select($events[.] | .event == "review" and .ts == $at)] as $logged
-      | project_reviews($project) as $made
-      | ([$logged[] | select(IN($made[]))] | if . == [] then $logged else . end | last) as $i
-      | if $opened == null then {refused: "\($task) has no opened in the ledger"}
-        elif $i == null then {refused: "\($task) has no review logged at \($at)"}
-        else $events[$i]
-          | [queued_notes] as $notes
-          | [$notes[].n | tostring] as $numbers
-          | {verdict, head, wanted: ([$notes[] | "\(.n):\(.scope)\(if .design then ":design" else "" end)"] | join(" ")),
-             list: ($numbers | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(last)" end),
-             folder: (if $opened.project == $project then "scratch" else "scratch-\($project)" end)}
-        end' -c --arg task "$notes_task" --arg project "$notes_project" --arg at "$notes_at" <<<"$events") ||
-      die "cannot read $notes_task's review"
-    notes_list='' folder=''
-    json_vars refused=.refused verdict=.verdict head=.head wanted=.wanted notes_list=.list folder=.folder <<<"$judged"
-    [[ -z $refused ]] || die "$refused"
-    notes_review="$notes_task's review of ${head:0:8}"
-    if [[ -z $wanted ]]; then
-      echo "$notes_review queues no note"
-      exit 0
-    fi
-    notes_place
-    if [[ -n $notes_recorded ]]; then
-      echo "already recorded $notes_review in tasks/queued/$notes_recorded"
-      exit 0
-    fi
-    # The findings file as the item names it: below the task directory when it is in one, with
-    # where team-close archives it, else its own path.
-    copied_from=/dev/null notes_shown=- archived=''
-    if [[ $findings != - ]]; then
-      [[ $findings == /* ]] || findings=$PWD/$findings
-      [[ ! -f $findings || ! -r $findings ]] || copied_from=$findings
-      if [[ $findings == *"/$task_dir/"?* ]]; then
-        below=${findings##*"/$task_dir/"}
-        notes_shown=$task_dir/$below
-        archived=" (archived at $notes_task's close as tasks/$notes_task/$folder/$below)"
-      else
-        notes_shown=${findings/#"$HOME/"/"~/"}
-      fi
-    fi
-    notes_section=$(team_mktemp) notes_missing=$(team_mktemp)
-    {
-      printf '## The review of %s, %s\n\nReview: %s, head %s, %s%s\n\n' \
-        "${head:0:8}" "$verdict" "$notes_at" "$head" "$notes_shown" "$archived"
-      note_entries "$wanted" "$copied_from" "$notes_shown" "$notes_missing"
-    } >"$notes_section" || die "cannot copy the notes of $notes_review"
-    NET_ERR=$(team_mktemp)
-    exec {stdout}>&1
-    # shellcheck disable=SC2034 # read by commit_records
-    records_edit=edit_notes
-    # The item is named outside the lock, for the paths to commit; one named afresh under the lock
-    # that these paths miss is the checkpoint's.
-    commit "chore: queued notes $notes_task" "$index_rel" "tasks/queued/$notes_item"
     ;;
   tidy)
     (($# == 0)) || usage_error "$usage"

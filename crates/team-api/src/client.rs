@@ -18,16 +18,17 @@ use crate::verbs::{Method, Target};
 use crate::wire::{
     AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
     AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello, InboxAnswer,
-    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
-    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
-    MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer,
-    NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
-    OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest,
-    PostRequest, QueueAnswer, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer,
-    Status, StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
-    canonical_home, socket_path,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, FindingsListAnswer,
+    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
+    Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
+    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
+    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
+    MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, QueueAnswer, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
+    SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
+    UptimeStatusAnswer, canonical_home, socket_path,
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -37,6 +38,7 @@ const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const QUEUE_WAIT: Duration = Duration::from_secs(30 + 30);
+const FINDINGS_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
@@ -216,6 +218,32 @@ impl Client {
 
     pub fn queue(&self) -> Result<QueueAnswer, Error> {
         self.call(&Target::Queue, None, QUEUE_WAIT)
+    }
+
+    pub fn findings_record(
+        &self,
+        request: &FindingsRecordRequest,
+    ) -> Result<FindingsRecordAnswer, Error> {
+        self.call(
+            &Target::FindingsRecord,
+            Some(body(request, &self.socket)?),
+            FINDINGS_WAIT,
+        )
+    }
+
+    pub fn findings_triage(
+        &self,
+        request: &FindingsTriageRequest,
+    ) -> Result<FindingsTriageAnswer, Error> {
+        self.call(
+            &Target::FindingsTriage,
+            Some(body(request, &self.socket)?),
+            FINDINGS_WAIT,
+        )
+    }
+
+    pub fn findings_list(&self) -> Result<FindingsListAnswer, Error> {
+        self.call(&Target::FindingsList, None, QUEUE_WAIT)
     }
 
     pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, Error> {

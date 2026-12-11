@@ -153,9 +153,9 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Task lifecycle | The statuses and phases of the lifecycle table, with its park causes; the table is `team-model`'s, generated as `bin/lib/lifecycle.json` | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
 | Plan | Drafted (no approval yet); approved, a version with its files' hashes and its scope; withdrawn; a version replaced by a later approval whose files differ | Stored | `plan-approved` and its withdrawal | 2 |
 | Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5b |
-| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read; `team_model::proposal`, built, which nothing writes yet | 4 |
+| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | Queue files and `bin/lib/queue.jq`, derived on every read; `team_model::proposal`, built, which `teamd` writes for a review-notes proposal alone (`team findings record`) | 4 |
 | Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
-| Finding | Sent back, kept as a proposal, let go, expired | Stored | A review's notes; `team_model::finding`, built, which nothing writes yet | 4 |
+| Finding | Sent back, kept as a proposal, let go, expired | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
 | Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
 | Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
 | Word | Logged, voided, deferred | Stored | `team_model::word`, built | 4 |
@@ -941,7 +941,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 3 | No worker credential can push to the team home, so no append bypasses `teamd` | Kept: T652's check that none can |
 | 3, 5c | The engine delivers its own hand-offs: a fix round goes to the live holder's session, the reviewer it hands off from is stopped, and the round is logged as that holder's running round | Paused: the queued item that `team-next` delivers its hand-offs |
 | 4 | A task's plan links a queued proposal to the task only by a "From the queue:" line naming it, never by another mention | Kept: T723 |
-| 4 | In a project whose registry key `design_watch` is true, a review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate; other projects' notes do not wait | Kept: T713's `team-queue notes` waits line |
+| 4 | In a project whose registry key `design_watch` is true, a review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate; other projects' notes do not wait | Kept: T713, as `team findings record`'s Proposed review-notes proposal, which waits for `team findings triage` |
 | 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723 |
 | 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723 |
 | 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733 |
@@ -1299,9 +1299,9 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `effect-claimed` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
 | `effect-settled` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
 | `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `finding-expired` | none: in the contract from step 4 and built in `team_model::finding`, with no script or service writing it | an unmet triage's expiry (step 4) | `none` |
-| `finding-recorded` | none: in the contract from step 4 and built in `team_model::finding`, with no script or service writing it | `team findings record` (step 4) | `none` |
-| `finding-triaged` | none: in the contract from step 4 and built in `team_model::finding`, with no script or service writing it | `team findings triage` (step 4) | `none` |
+| `finding-expired` | `teamd`, the heartbeat's expiry of a finding no triage reached in 14 days (step 4) | an unmet triage's expiry (step 4) | `none` |
+| `finding-recorded` | `teamd`, for `team findings record`, which `team-next` runs (step 4) | `team findings record` (step 4) | `none` |
+| `finding-triaged` | `teamd`, for `team findings triage` (step 4) | `team findings triage` (step 4) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
 | `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
 | `handoff` | `team-assistant` | a hand-off item's opening (step 6) | `api` |
@@ -1328,12 +1328,12 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | `plan-approved` | `team-log` (the coordinator's), `teamd` (Daniel's, `team word log`, which `team-log` runs) | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
-| `proposal-amended` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue amend` (step 4) | `none` |
-| `proposal-approved` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
-| `proposal-dropped` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue drop` (step 4) | `none` |
+| `proposal-amended` | `teamd`, for a review-notes proposal's later review for `team findings record` (step 4); no other script or service writes it | `team queue amend` (step 4) | `none` |
+| `proposal-approved` | `teamd`, for a review-notes proposal approved by rule for `team findings record` (step 4); no other script or service writes it | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
+| `proposal-dropped` | `teamd`, for a review-notes proposal whose findings were all let go or expired (step 4); no other script or service writes it | `team queue drop` (step 4) | `none` |
 | `proposal-expired` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | an unapproved proposal's expiry (step 4) | `none` |
 | `proposal-opened` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue take` (step 4) | `none` |
-| `proposal-proposed` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue propose` (step 4) | `none` |
+| `proposal-proposed` | `teamd`, for a review-notes proposal for `team findings record` (step 4); no other script or service writes it | `team queue propose` (step 4) | `none` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
 | `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
@@ -1375,7 +1375,7 @@ The effect kinds, which step 2 added, and the item, word, proposal and finding k
 | An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5b (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
 | A word voided or deferred at its source | The re-check of a word; `word-voided`, `word-deferred` and `word-confirmed` are in the contract from step 4 | 4 |
-| A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files; the `proposal-*` and `finding-*` kinds are in the contract from step 4, and nothing writes them yet | 4 |
+| A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files; the `proposal-*` and `finding-*` kinds are in the contract from step 4; `teamd` writes the `finding-*` kinds and a review-notes proposal's | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
 | A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |

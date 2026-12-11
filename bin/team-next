@@ -266,15 +266,15 @@
 # revoked is said as posted, with why.
 # Then, before the hand-off line, a review with notes to queue (queued_notes in bin/lib/ledger.jq:
 # its change and before notes not sent back) has them recorded, on every run of its verdict:
-# team-next runs team-queue notes T<n> <project> <ts> <file>, with the verdict's project, the
+# team-next runs team findings record T<n> <project> <ts> <file>, with the verdict's project, the
 # review's ts as the ledger holds it and, made absolute, a DONE findings report's target (a
 # relative one from the reviewer's worktree), or, for a DONE pass, review.md in the holder's task
 # directory, which holds every round's findings, else the newest rereview*.md there, or - with
-# none, and prints its lines; team-queue notes records one review's notes once. When it
-# fails, team-next exits 1, the review staying logged, printing "T<n>'s review of <short> is
-# logged, but recording its notes failed: <its last stderr line>", "run: team-queue notes ..." and
-# "then team-next T<n> again for the next step, which logs nothing twice and records nothing
-# twice". Once the review and its done are logged, the last line is what is left for the
+# none, and prints its lines; teamd records one review's notes once, as findings in the task's
+# review-notes proposal. When it fails, team-next exits 1, the review staying logged, printing
+# "T<n>'s review of <short> is logged, but recording its notes failed: <its last stderr line>",
+# "run: team findings record ..." and "then team-next T<n> again for the next step, which logs
+# nothing twice and records nothing twice". Once the review and its done are logged, the last line is what is left for the
 # coordinator, the holder being the task's latest builder launch naming no ticket, under the
 # context mark (`bin/lib/context-mark`, 250,000 tokens today) while team-state reads its context
 # under it or none, and gone when its session is not live. For a pass on a PR, whatever its
@@ -388,10 +388,12 @@
 # or logged no counts); on a merge ask, each guarded area of the six bin/lib/guarded names and
 # each such review named, with ", so the default word does not hold" while the plan stands
 # approved on a project not the team's own, or the team's own with the reviewer App on; and at the
-# end of either, when tasks/queued/ holds a <project>-t<n>-review-notes*.md of the PR's project
-# whose from: names the task, "; plain notes queued in tasks/queued/<file>[, <file>]: <notes>; say
-# so in the ask", the files the first, then -2, -3 and on, and <notes> each of their "- Note" lines
-# in file order as "n<number> <its first line, cut at 100 characters with …>", joined by "; "; for
+# end of either, when team findings list --json holds a finding of the task, pending or kept, in a
+# proposal of the PR's project still proposed or approved, "; plain notes queued in proposal
+# <proposal>[, <proposal>]: <notes>; say so in the ask" (proposals for more than one), the
+# proposals in name order, the first, then -2, -3 and on, and <notes> each such finding in the
+# order teamd recorded it as "n<number> <the first line of its text, cut at 100 characters with
+# …>", joined by "; "; for
 # a PR behind its base, "merge base: ..." instead, read with base_merge in the project's primary
 # checkout once the PR's branch and the base are fetched there: "run team-catch-up T<n>, which
 # needs no rereview" when the reviewed head merges the base cleanly, then "then, once the checks pass on its
@@ -696,31 +698,22 @@ arm_line() {
   echo "checks: arm team-next $task --ci with Bash run_in_background unless it is already running: it waits on the checks of $1 at $2, then prints the merge ask or hands a red check back as a round"
 }
 
-# notes_clause: the merge line's clause on the task's queued review notes (see the header): each
-# review-notes item of the task's in the PR's project in tasks/queued/ whose from: names it, in the
-# order team-queue notes names them (the first, then -2, -3 and on), and each of their notes'
-# number and first line; nothing without one.
+# notes_clause: the merge line's clause on the task's queued review notes (see the header), from
+# team findings list --json: each finding of the task that is pending or kept, in a proposal of the
+# PR's project still proposed or approved, its proposal's in name order (the first, then -2, -3
+# and on) and its own in the order teamd recorded them; nothing without one.
 notes_clause() {
-  local -a queued items=()
-  local names name
-  shopt -s nullglob
-  queued=("$TEAM_HOME/tasks/queued/"*.md)
-  shopt -u nullglob
-  ((${#queued[@]} > 0)) || return 0
-  names=$(printf '%s\n' "${queued[@]##*/}" |
-    jq -L "$TEAM_LIB" -Rnr --arg project "$pr_project" --arg task "$task" \
-      'include "queue"; include "ledger"; include "upcast"; [inputs] | queue_notes_items($project; $task)[]') || return 1
-  while IFS= read -r name; do [[ -z $name ]] || items+=("$TEAM_HOME/tasks/queued/$name"); done <<<"$names"
-  ((${#items[@]} > 0)) || return 0
-  # awk ends each file's last line, which jq -R would else join to the next file's first.
-  awk '{ name = FILENAME; sub(/.*\//, "", name); print name "\t" $0 }' "${items[@]}" |
-    jq -L "$TEAM_LIB" -Rnr --arg task "$task" 'include "queue"; include "ledger"; include "upcast";
-      reduce (inputs | capture("^(?<file>[^\t]*)\t(?<line>.*)$")) as $l ({}; .[$l.file] += [$l.line])
-      | [to_entries[] | select(.value | queue_front_keys | queue_from | any(.[]; . == $task))]
-      | select(. != [])
-      | [.[].value[] | capture("^- Note (?<n>[0-9]+) \\((change|before)(, design)?\\): (?<text>.*)$")
-          | "n\(.n) \(.text | if length > 100 then "\(.[:100])…" else . end)"] as $notes
-      | "; plain notes queued in tasks/queued/\(map(.key) | join(", ")): \($notes | join("; ")); say so in the ask"'
+  local listed
+  listed=$(sibling team findings list --json) || return 1
+  jq -r --arg project "$pr_project" --arg task "$task" '
+    [.findings[] | select(.task == $task and .project == $project
+      and (.state == "pending" or .state == "kept")
+      and (.proposal_state == "proposed" or .proposal_state == "approved"))]
+    | select(. != [])
+    | group_by(.proposal) | sort_by(.[0].proposal | [(capture("-(?<k>[0-9]+)$").k // "1" | tonumber), .])
+    | map(.[0].proposal) as $proposals
+    | [.[][] | "n\(.number) \(.text // "its text is in the review" | if length > 100 then "\(.[:100])…" else . end)"] as $notes
+    | "; plain notes queued in proposal\(if ($proposals | length) > 1 then "s" else "" end) \($proposals | join(", ")): \($notes | join("; ")); say so in the ask"' <<<"$listed"
 }
 
 # merge_line: what is left once the checks of the reviewed head ($reviewed, in full) passed, from
@@ -1922,8 +1915,8 @@ round_findings_file() {
 }
 
 # record_notes: records the review's queued notes (queued_notes in bin/lib/ledger.jq), when it has
-# any, through team-queue notes, which records one review's once, from the review as the ledger
-# holds it and the findings file the header names, or - with none.
+# any, through team findings record, which records one review's once, from the review as the
+# ledger holds it and the findings file the header names, or - with none.
 record_notes() {
   local at file out rc said
   at=$(task_event_array "$task" | ledger_jq '. as $all | ('"$held_prog"')
@@ -1933,12 +1926,12 @@ record_notes() {
   file=$(round_findings_file absolute)
   # A pass's notes are of every round, which review.md holds; a rereview*.md holds its own alone.
   if [[ $kind != "DONE findings" && -f ${file%/*}/review.md ]]; then file=${file%/*}/review.md; fi
-  sibling_said '' team-queue notes "$task" "$launch_project" "$at" "${file:--}"
+  sibling_said '' team findings record "$task" "$launch_project" "$at" "${file:--}"
   [[ -z $out ]] || printf '%s\n' "$out"
   if ((rc != 0)); then
     {
-      echo "${0##*/}: $task's review of $short is logged, but recording its notes failed: ${said:-team-queue failed}"
-      printf '  run: team-queue notes %s %s %s %q\n' "$task" "$launch_project" "$at" "${file:--}"
+      echo "${0##*/}: $task's review of $short is logged, but recording its notes failed: ${said:-team findings record failed}"
+      printf '  run: team findings record %s %s %s %q\n' "$task" "$launch_project" "$at" "${file:--}"
       echo "  then team-next $task again for the next step, which logs nothing twice and records nothing twice"
     } >&2
     exit 1

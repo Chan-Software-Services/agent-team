@@ -75,7 +75,7 @@ status_json() {
   assert_contains "$output" "architecture status [--json]"
   assert_contains "$output" "architecture digest [T<n>] [--json]"
   assert_contains "$output" "architecture render <html>"
-  assert_contains "$output" "team-architecture-digest/1"
+  assert_contains "$output" "team-architecture-digest/2"
   run_bin -2 lib/architecture
   run_bin -2 lib/architecture status --text
   run_bin -2 lib/architecture status T3
@@ -303,6 +303,24 @@ item() {
   printf '%s\n' --- 'project: agent-team' 'priority: 3' 'size: S' "${front[@]}" --- '' '# Item' '' "${body[@]}" >"$file"
 }
 
+# proposed <ts> <proposal> <kind> <summary> [<body line>...]: a proposal by hand, its body, the
+# lines given, in the proposals store.
+proposed() {
+  local body hash
+  body=$(printf '%s\n' '# Proposal' "${@:5}")
+  hash=$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)
+  mkdir -p "$TEAM_HOME/proposals"
+  printf '%s' "$body" >"$TEAM_HOME/proposals/$hash.md"
+  event "$1" team proposal-proposed "$(jq -cn --arg p "$2" --arg k "$3" --arg s "$4" --arg h "$hash" \
+    '{proposal: $p, kind: $k, project: "agent-team", summary: $s, priority: 3, size: "S", body: $h}')"
+}
+
+# finding <ts> <finding> <proposal> <note> [design]: a finding recorded by hand.
+finding() {
+  event "$1" "${2%%/*}" finding-recorded "$(jq -cn --arg f "$2" --arg p "$3" --arg n "$4" --arg d "${5:-}" \
+    '{finding: $f, proposal: $p, note: $n, design: ($d == "design")}')"
+}
+
 # review <ts> <task>, asked <ts> <task> <id> <text>, answered <ts> <task> <id>
 review() {
   event "$1" "$2" review '{verdict: "findings", head: "0123456789abcdef"}'
@@ -357,7 +375,7 @@ this_review() {
   opened "$second" T7 architecture
   launched "$second" T7
   assert_equal "$(digest_json '[.schema, .window]' T7)" \
-    "[\"team-architecture-digest/1\",{\"task\":\"T7\",\"previous\":\"T5\",\"since\":\"$first\",\"until\":\"$second\"}]"
+    "[\"team-architecture-digest/2\",{\"task\":\"T7\",\"previous\":\"T5\",\"since\":\"$first\",\"until\":\"$second\"}]"
   assert_equal "$(digest_json .window T5)" "{\"task\":\"T5\",\"previous\":null,\"since\":\"$start\",\"until\":\"$first\"}"
   assert_equal "$(digest_json .window T6)" "{\"task\":\"T6\",\"previous\":\"T5\",\"since\":\"$first\",\"until\":\"$never\"}"
   # A dry run runs from the latest review that ran to now.
@@ -497,7 +515,7 @@ Largest in scope:
   assert_equal "$(digest_json .guard T60 | jq -r .paths[0])" bin/hooks/command-guard
 }
 
-@test "digest: the waiting notes and redesigns, the pauses, the merged PRs, the ADRs and the previous review" {
+@test "digest: the pending findings, the ones expired in the window, the open rules, the redesigns, the pauses, the merged PRs, the ADRs and the previous review" {
   registry
   previous_review
   opened "$(ago 190)" T4 feature "Fix the thing"
@@ -509,20 +527,54 @@ Largest in scope:
     url: "https://github.com/Chan-Software-Services/agent-team/pull/12"}'
   this_review
   answered "$(ago 5)" T4 design-aaaa1111
-  item queued/agent-team-t7-review-notes.md 'from: T7' "waits: the next architecture review's triage (bin/lib/architecture)" -- \
-    '## The review of 01234567, pass' '' '- Note 2 (change): Rename the helper' '    More of note 2.' \
-    '- Note 3 (before, design): A special case the lifecycle would remove' '' '## The review of 89abcdef, findings' '' \
-    "- Note 2 (change): The later review's note 2"
-  item queued/agent-team-t8-review-notes.md 'from: T8' -- '- Note 1 (change): Queued before the waits line'
+  # T7's notes of two reviews wait on the triage, its proposal named by teamd; T8's one was let go;
+  # of T6's, one expired in the window and one before it, which the previous review listed.
+  local r1 r2 r3 e1 e2
+  r1=$(ago 150) r2=$(ago 140) r3=$(ago 400) e1=$(ago 250) e2=$(ago 50)
+  proposed "$(ago 150)" agent-team-t7-review-notes review-notes "agent-team: T7's review notes" \
+    '' '## The review of 01234567, pass' '' "Review: $r1, head 0123456789abcdef, -" '' \
+    '- Note 2 (change): Rename the helper' '    More of note 2.' '- Note 3 (before, design): A special case the lifecycle would remove' \
+    '' '## The review of 89abcdef, findings' '' "Review: $r2, head 89abcdef01234567, -" '' "- Note 2 (change): The later review's note 2"
+  finding "$(ago 150)" "T7/$r1/2" agent-team-t7-review-notes change
+  finding "$(ago 150)" "T7/$r1/3" agent-team-t7-review-notes before design
+  finding "$(ago 140)" "T7/$r2/2" agent-team-t7-review-notes change
+  proposed "$(ago 150)" agent-team-t8-review-notes review-notes "agent-team: T8's review notes"
+  finding "$(ago 150)" "T8/$r1/1" agent-team-t8-review-notes change
+  event "$(ago 120)" T8 finding-triaged "{finding: \"T8/$r1/1\", fate: \"drop\"}"
+  proposed "$(ago 400)" agent-team-t6-review-notes review-notes "agent-team: T6's review notes"
+  finding "$(ago 400)" "T6/$r3/4" agent-team-t6-review-notes change
+  finding "$(ago 400)" "T6/$r3/5" agent-team-t6-review-notes before
+  event "$e1" T6 finding-expired "{finding: \"T6/$r3/5\"}"
+  event "$e2" T6 finding-expired "{finding: \"T6/$r3/4\"}"
+  # The open rule proposals: one proposed, one approved, one a fact amended to a rule; a dropped
+  # rule and a fact are not.
+  proposed "$(ago 140)" memory-one rule "Run the suite before a push"
+  proposed "$(ago 140)" memory-two rule "Name each test by what it holds"
+  event "$(ago 130)" team proposal-approved '{proposal: "memory-two", by: "coordinator"}'
+  proposed "$(ago 140)" memory-three fact "A fact turned rule"
+  event "$(ago 130)" team proposal-amended '{proposal: "memory-three", kind: "rule", summary: "Keep one writer"}'
+  proposed "$(ago 140)" memory-four rule "A rule let go"
+  event "$(ago 130)" team proposal-dropped '{proposal: "memory-four", reason: "not one"}'
+  proposed "$(ago 140)" memory-five fact "Only a fact"
   item queued/agent-team-redesign-t9.md 'summary: T9 redesigned in the architecture review' 'from: T9' \
     "waits: the next architecture review's triage (bin/lib/architecture)"
   item queued/agent-team-other.md 'from: T3' "waits: Daniel's word"
+  # A review-notes item of the queue's files, from before findings, is no longer read.
+  item queued/agent-team-t5-review-notes.md 'from: T5' "waits: the next architecture review's triage (bin/lib/architecture)" -- \
+    '- Note 1 (change): A queue file'
   adr 0001-one-log.md accepted 'crates/team-model/, bin/lib/ledger.jq' 'One log'
   adr 0002-old.md 'superseded by 0003' 'bin/lib/x' 'An old rule'
   adr 0003-new.md accepted 'bin/lib/x' 'A new rule'
 
-  assert_equal "$(digest_json .notes T60)" \
-    '{"items":[{"file":"agent-team-t7-review-notes.md","from":["T7"],"notes":[{"n":2,"scope":"change","design":false,"text":"Rename the helper","review":"01234567"},{"n":3,"scope":"before","design":true,"text":"A special case the lifecycle would remove","review":"01234567"},{"n":2,"scope":"change","design":false,"text":"The later review'"'"'s note 2","review":"89abcdef"}]}],"redesigns":[{"file":"agent-team-redesign-t9.md","from":["T9"],"summary":"T9 redesigned in the architecture review"}]}'
+  assert_equal "$(digest_json .notes T60)" "$(jq -cn --arg r1 "$r1" --arg r2 "$r2" --arg r3 "$r3" --arg ended "$e2" '
+    {items: [{proposal: "agent-team-t7-review-notes", from: ["T7"], notes: [
+      {finding: "T7/\($r1)/2", n: 2, scope: "change", design: false, text: "Rename the helper", review: "01234567"},
+      {finding: "T7/\($r1)/3", n: 3, scope: "before", design: true, text: "A special case the lifecycle would remove", review: "01234567"},
+      {finding: "T7/\($r2)/2", n: 2, scope: "change", design: false, text: "The later review'"'"'s note 2", review: "89abcdef"}]}],
+     expired: [{finding: "T6/\($r3)/4", task: "T6", n: 4, scope: "change", ended: $ended, proposal: "agent-team-t6-review-notes"}],
+     redesigns: [{file: "agent-team-redesign-t9.md", from: ["T9"], summary: "T9 redesigned in the architecture review"}]}')"
+  assert_equal "$(digest_json '[.rules, .findings_error]' T60)" \
+    '[[{"proposal":"memory-one","project":"agent-team","summary":"Run the suite before a push","state":"proposed"},{"proposal":"memory-two","project":"agent-team","summary":"Name each test by what it holds","state":"approved"},{"proposal":"memory-three","project":"agent-team","summary":"Keep one writer","state":"proposed"}],null]'
   assert_equal "$(digest_json '[.pauses[] | [.task, .title, .id, .answered, .pr]]' T60)" \
     '[["T4","Fix the thing","design-aaaa1111",true,"https://github.com/Chan-Software-Services/agent-team/pull/12"],["T5","Another","design-bbbb2222",false,null]]'
   assert_equal "$(digest_json '[.merged[] | [.task, .title, .pr, .url]]' T60)" \
@@ -533,11 +585,17 @@ Largest in scope:
   assert_equal "$(digest_json .previous T60)" '{"task":"T50","report":null,"answered":false}'
 
   run_bin -0 lib/architecture digest T60
-  assert_contains "$output" "Notes, 1 item waiting on the triage:
-  agent-team-t7-review-notes.md, from T7:
-    Note 2 (change), review 01234567: Rename the helper
-    Note 3 (before, design), review 01234567: A special case the lifecycle would remove
-    Note 2 (change), review 89abcdef: The later review's note 2
+  assert_contains "$output" "Notes, 1 proposal waiting on the triage:
+  agent-team-t7-review-notes, from T7:
+    T7/$r1/2, note 2 (change), review 01234567: Rename the helper
+    T7/$r1/3, note 3 (before, design), review 01234567: A special case the lifecycle would remove
+    T7/$r2/2, note 2 (change), review 89abcdef: The later review's note 2
+Expired since the last review (1):
+  T6/$r3/4, note 4 (change), expired $e2, in agent-team-t6-review-notes
+Rules (3):
+  memory-one (proposed, agent-team): Run the suite before a push
+  memory-two (approved, agent-team): Name each test by what it holds
+  memory-three (proposed, agent-team): Keep one writer
 Redesigns, 1 item waiting on the triage:
   agent-team-redesign-t9.md, from T9: T9 redesigned in the architecture review
 Pauses (2):
@@ -559,16 +617,36 @@ ADRs (3):
   run_bin -0 lib/architecture digest T60
   assert_contains "$output" "Previous review: T50, its report $TEAM_HOME/tasks/T50/scratch/report.md, Daniel answered its architecture ask"
 
-  # With no previous review, nothing waiting and none paused or merged, each section says none.
+  # With no previous review, no redesign waiting and none paused or merged, each section says none;
+  # the findings pending are those of now, and the one expired in T50's window is T50's.
   rm -r "${TEAM_HOME:?}/tasks/queued" "${CODE_CHECKOUT:?}/docs/adr"
   run_bin -0 lib/architecture digest T50
-  assert_contains "$output" "Notes: none
-Redesigns: none
+  assert_contains "$output" "Expired since the last review (1):
+  T6/$r3/5, note 5 (before), expired $e1, in agent-team-t6-review-notes
+Rules (3):"
+  assert_contains "$output" "Redesigns: none
 Pauses: none
 Merged: none
 ADRs: none"
   assert_contains "$output" "Previous review: none"
-  assert_equal "$(digest_json '[.notes, .pauses, .merged, .adrs, .previous]' T50)" '[{"items":[],"redesigns":[]},[],[],[],null]'
+  assert_equal "$(digest_json '[.notes.redesigns, .pauses, .merged, .adrs, .previous, (.notes.items | length)]' T50)" '[[],[],[],[],null,1]'
+}
+
+@test "digest: findings teamd cannot list give notes and expired not read, and a findings_error line" {
+  registry
+  previous_review
+  this_review
+  rm -f "$CODE_CHECKOUT/bin/team"
+  printf '%s\n' '#!/bin/sh' 'echo "team: a warning first" >&2' 'echo "team: teamd did not answer" >&2' 'exit 75' >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  assert_equal "$(digest_json '[.notes.items, .notes.expired, .findings_error]' T60)" \
+    '[null,null,"team findings list failed: team: teamd did not answer"]'
+  run_bin -0 lib/architecture digest T60
+  assert_contains "$output" "Notes: not read
+Expired: not read
+findings_error: team findings list failed: team: teamd did not answer
+Rules: none
+Redesigns: none"
 }
 
 @test "digest: a code checkout that is no repository gives no hot spots and no guard counts, and a git_error line" {

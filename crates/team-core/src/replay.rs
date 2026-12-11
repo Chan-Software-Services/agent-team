@@ -16,6 +16,7 @@ use team_model::upcast;
 use team_platform::Platform;
 
 use crate::conversations::Conversations;
+use crate::findings::Findings;
 use crate::items::Items;
 use crate::items::inbox::Inbox;
 use crate::items::notices::Notices;
@@ -36,6 +37,7 @@ pub enum Machine {
     Item,
     Word,
     Proposal,
+    Finding,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -90,6 +92,7 @@ pub struct Replay {
     pub words: Words,
     pub conversations: Conversations,
     pub queue: Queue,
+    pub findings: Findings,
 }
 
 impl Replay {
@@ -127,6 +130,7 @@ impl Replay {
             words: Words::new(),
             conversations: Conversations::new(),
             queue: Queue::new(),
+            findings: Findings::new(),
         }
     }
 
@@ -225,6 +229,9 @@ impl Replay {
                 }
                 if let Some(Err(error)) = self.queue.apply(&event) {
                     refusal(Machine::Proposal, vec![error.to_string()]);
+                }
+                for error in self.findings.apply(&event) {
+                    refusal(Machine::Finding, vec![error.to_string()]);
                 }
             }
             Err(error) => self.note_unreadable(number, reader_problem(&error)),

@@ -1,0 +1,491 @@
+#![cfg(test)]
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use team_api::client::Client;
+use team_api::wire::{
+    FindingsFate, FindingsListAnswer, FindingsRecordRequest, FindingsTriageRequest,
+};
+use team_clock::{Clock, FakeClock, Timestamp};
+use team_core::bodies::STORE;
+use team_core::ledger::ledger_path;
+use team_core::writer::Writer;
+use team_model::ids::BodyHash;
+use team_model::lifecycle::TABLE;
+use team_platform::fake::FakePlatform;
+use team_platform::{Environment, Platform};
+use teamd::findings::{self, Change, Changed};
+use tempfile::TempDir;
+
+const WAIT: Duration = Duration::from_secs(20);
+const HEAD: &str = "abcdef1234567890abcdef1234567890abcdef12";
+const AT: &str = "2026-11-15T10:00:00Z";
+const REVIEW: &str = "3. note: the first.\nIts line.\n5. note: the second.\n";
+const PROJECT: &str = r#"case $1 in
+  --list) printf '%s\n' 'proj other' ;;
+  proj) printf '%s\n' '{"name": "proj", "task_dir": ".scratch/task", "design_watch": true}' ;;
+  other) printf '%s\n' '{"name": "other", "task_dir": ".scratch/task"}' ;;
+  *) printf '%s\n' "team-project: unknown project '$1'; known: proj, other" >&2; exit 1 ;;
+esac"#;
+
+fn opened(task: &str, project: &str) -> Value {
+    json!({
+        "ts": "2026-11-01T00:00:00Z", "task": task, "event": "opened", "project": project,
+        "path": "feature", "type": "feat", "title": "X", "branch": format!("feat/{task}-x"),
+        "base": "dev", "base_sha": "0".repeat(40), "worktree": format!("/w/{task}"),
+    })
+}
+
+fn reviewed(task: &str, notes: &[u64]) -> Value {
+    json!({"ts": AT, "task": task, "event": "review", "verdict": "pass", "head": HEAD, "change": notes})
+}
+
+fn stub(path: &Path, script: &str) {
+    fs::create_dir_all(path.parent().expect("its directory")).expect("the directory");
+    fs::write(path, format!("#!/bin/sh\n{script}\n")).expect("the stub");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("its mode");
+}
+
+fn lines(path: &Path) -> Vec<Value> {
+    fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect()
+}
+
+struct Home {
+    root: PathBuf,
+    _removed_on_drop: TempDir,
+}
+
+struct Served {
+    service: Child,
+    client: Client,
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ignored = self.service.kill();
+        let _ignored = self.service.wait();
+    }
+}
+
+impl Home {
+    fn new(events: &[Value]) -> Home {
+        let directory = common::home();
+        let root = directory.path().to_path_buf();
+        for made in [
+            "records/proposals",
+            "code/bin/lib",
+            "bin",
+            ".config/agent-team",
+            ".local/state/agent-team",
+        ] {
+            fs::create_dir_all(root.join(made)).expect("the directory");
+        }
+        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
+        fs::write(root.join(".config/agent-team/machine"), "m1\n").expect("the machine");
+        let home = Home {
+            root,
+            _removed_on_drop: directory,
+        };
+        stub(&home.root.join("bin/claude"), "printf '%s\\n' '[]'");
+        stub(&home.root.join("code/bin/team-project"), PROJECT);
+        let at = format!("{:.0}", Timestamp::now());
+        home.state(
+            "probe.json",
+            &json!({"checked_at": at, "reachable": true, "tip": null, "lease": null}),
+        );
+        let text: String = events.iter().map(|event| format!("{event}\n")).collect();
+        fs::write(ledger_path(&home.records()), text).expect("the ledger");
+        home
+    }
+
+    fn state(&self, name: &str, record: &Value) {
+        fs::write(
+            self.root.join(".local/state/agent-team").join(name),
+            record.to_string(),
+        )
+        .expect("the state file");
+    }
+
+    fn held(self) -> Home {
+        self.lease("held");
+        self
+    }
+
+    fn lease(&self, state: &str) {
+        let at = format!("{:.0}", Timestamp::now());
+        self.state(
+            "lease.json",
+            &json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": state,
+                "taken_at": at, "written_at": at}),
+        );
+    }
+
+    fn records(&self) -> PathBuf {
+        self.root.join("records")
+    }
+
+    fn ledger(&self) -> Vec<Value> {
+        lines(&ledger_path(&self.records()))
+    }
+
+    fn serve(&self) -> Served {
+        let path = std::env::var("PATH").expect("the tests' PATH");
+        let mut service = Command::new(env!("CARGO_BIN_EXE_teamd"))
+            .args(["serve", "--idle-exit", "60", "--no-heartbeat"])
+            .args(["--no-lease-watch", "--no-inbox", "--code"])
+            .arg(self.root.join("code"))
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("TEAM_HOME", self.records())
+            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
+            .env(
+                "PATH",
+                format!("{}:{path}", self.root.join("bin").display()),
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("teamd serve starts");
+        let started = Instant::now();
+        let client = loop {
+            match Client::connect(&common::runtime_dir(&self.root), &self.records()) {
+                Ok(client) => break client,
+                Err(error) => {
+                    let running = service.try_wait().expect("the service's state").is_none();
+                    assert!(running && started.elapsed() < WAIT, "no answer: {error}");
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        };
+        Served { service, client }
+    }
+}
+
+fn recording(task: &str, project: &str) -> FindingsRecordRequest {
+    FindingsRecordRequest {
+        task: task.to_owned(),
+        project: project.to_owned(),
+        review: AT.to_owned(),
+        file: Some("/home/u/wt/.scratch/task/review.md".to_owned()),
+        text: Some(REVIEW.to_owned()),
+        home: Some("/home/u".to_owned()),
+    }
+}
+
+#[test]
+fn record_keeps_the_body_in_the_store_logs_the_findings_and_lists_them_with_their_text() {
+    let home = Home::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]).held();
+    let served = home.serve();
+    let answer = served
+        .client
+        .findings_record(&recording("T7", "proj"))
+        .expect("recorded");
+    assert_eq!(answer.proposal.as_deref(), Some("proj-t7-review-notes"));
+    assert_eq!(
+        answer.lines,
+        ["recorded notes 3 and 5 of T7's review of abcdef12 in proposal proj-t7-review-notes"]
+    );
+    let ledger = home.ledger();
+    let written: Vec<&str> = ledger[2..]
+        .iter()
+        .map(|event| event["event"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        written,
+        ["proposal-proposed", "finding-recorded", "finding-recorded"]
+    );
+    let body = format!(
+        "# T7's review notes
+
+## The review of abcdef12, pass
+
+Review: {AT}, head {HEAD}, .scratch/task/review.md (archived at T7's close as tasks/T7/scratch/review.md)
+
+- Note 3 (change): note: the first.
+    Its line.
+- Note 5 (change): note: the second.
+"
+    );
+    let hash = BodyHash::of(body.as_bytes());
+    assert_eq!(ledger[2]["body"], json!(hash));
+    assert_eq!(
+        fs::read_to_string(home.records().join(STORE).join(format!("{hash}.md")))
+            .expect("the body"),
+        body
+    );
+
+    let again = served
+        .client
+        .findings_record(&recording("T7", "proj"))
+        .expect("answered");
+    assert_eq!(
+        again.lines,
+        ["already recorded T7's review of abcdef12 in proposal proj-t7-review-notes"]
+    );
+    assert_eq!(home.ledger().len(), ledger.len());
+
+    let listed = served.client.findings_list().expect("the findings");
+    assert_eq!(
+        serde_json::to_value(&listed).expect("JSON"),
+        json!({"findings": [
+            {"finding": format!("T7/{AT}/3"), "task": "T7", "review": AT, "number": 3,
+             "state": "pending", "note": "change", "design": false,
+             "recorded_in": "proj-t7-review-notes", "proposal": "proj-t7-review-notes",
+             "proposal_state": "proposed", "project": "proj", "head": "abcdef12",
+             "text": "note: the first."},
+            {"finding": format!("T7/{AT}/5"), "task": "T7", "review": AT, "number": 5,
+             "state": "pending", "note": "change", "design": false,
+             "recorded_in": "proj-t7-review-notes", "proposal": "proj-t7-review-notes",
+             "proposal_state": "proposed", "project": "proj", "head": "abcdef12",
+             "text": "note: the second."},
+        ]})
+    );
+}
+
+#[test]
+fn triage_gives_a_finding_its_fate_once_and_the_list_shows_it() {
+    let home = Home::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]).held();
+    let served = home.serve();
+    served
+        .client
+        .findings_record(&recording("T7", "proj"))
+        .expect("recorded");
+    let triage = |finding: u64, fate, proposal: Option<&str>| {
+        served.client.findings_triage(&FindingsTriageRequest {
+            finding: format!("T7/{AT}/{finding}"),
+            fate,
+            proposal: proposal.map(str::to_owned),
+        })
+    };
+    assert_eq!(
+        triage(3, FindingsFate::Patch, Some("proj-t7-review-notes"))
+            .expect("kept")
+            .line,
+        format!("kept finding T7/{AT}/3 as patch in proposal proj-t7-review-notes")
+    );
+    assert_eq!(
+        triage(5, FindingsFate::Drop, None).expect("let go").line,
+        format!("let go finding T7/{AT}/5")
+    );
+    assert_eq!(
+        triage(5, FindingsFate::Drop, None)
+            .expect_err("refused")
+            .to_string(),
+        format!("finding T7/{AT}/5 has its fate already")
+    );
+    let listed: FindingsListAnswer = served.client.findings_list().expect("the findings");
+    let states: Vec<(&str, Option<&str>)> = listed
+        .findings
+        .iter()
+        .map(|found| (found.state.as_str(), found.fate.as_deref()))
+        .collect();
+    assert_eq!(states, [("kept", Some("patch")), ("let-go", Some("drop"))]);
+}
+
+#[test]
+fn another_projects_findings_are_kept_at_once_and_an_unknown_project_is_refused_in_the_registrys_words()
+ {
+    let home = Home::new(&[opened("T7", "other"), reviewed("T7", &[3])]).held();
+    let served = home.serve();
+    served
+        .client
+        .findings_record(&recording("T7", "other"))
+        .expect("recorded");
+    let written: Vec<String> = home.ledger()[2..]
+        .iter()
+        .map(|event| event["event"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(
+        written,
+        [
+            "proposal-proposed",
+            "proposal-approved",
+            "finding-recorded",
+            "finding-triaged"
+        ]
+    );
+    let before = home.ledger().len();
+    let refused = served
+        .client
+        .findings_record(&recording("T7", "nope"))
+        .expect_err("refused");
+    assert_eq!(
+        refused.to_string(),
+        "team-project: unknown project 'nope'; known: proj, other"
+    );
+    assert_eq!(home.ledger().len(), before);
+}
+
+#[test]
+fn record_and_triage_are_refused_off_the_lease_and_while_it_cannot_be_read() {
+    let home = Home::new(&[opened("T7", "proj"), reviewed("T7", &[3])]);
+    home.lease("released");
+    let served = home.serve();
+    let refused = served
+        .client
+        .findings_record(&recording("T7", "proj"))
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        refused.starts_with("m1 released the lease: teamd appends nothing here"),
+        "{refused}"
+    );
+    home.lease("held");
+    fs::remove_file(home.root.join(".local/state/agent-team/probe.json")).expect("the probe goes");
+    let refused = served
+        .client
+        .findings_triage(&FindingsTriageRequest {
+            finding: format!("T7/{AT}/3"),
+            fate: FindingsFate::Drop,
+            proposal: None,
+        })
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        refused.starts_with("m1 cannot tell whether it still holds the lease (")
+            && refused.contains(" records and triages no finding; "),
+        "{refused}"
+    );
+    assert_eq!(home.ledger().len(), 2);
+}
+
+struct Local {
+    _root: TempDir,
+    platform: Arc<FakePlatform>,
+    home: PathBuf,
+}
+
+impl Local {
+    fn new(events: &[Value]) -> Local {
+        let root = TempDir::new().expect("a temporary directory");
+        let home = root.path().join("records");
+        let mut environment = Environment::inside(root.path());
+        environment.team_home = Some(home.clone().into_os_string());
+        let platform =
+            FakePlatform::with_environment(root.path(), environment).expect("the fake platform");
+        fs::create_dir_all(home.join(STORE)).expect("the store");
+        let text: String = events.iter().map(|event| format!("{event}\n")).collect();
+        fs::write(ledger_path(&home), text).expect("the ledger");
+        let config = platform.config_dir();
+        fs::create_dir_all(&config).expect("the config directory");
+        fs::write(config.join("machine"), "m1\n").expect("the machine");
+        let state = platform.state_dir();
+        fs::create_dir_all(&state).expect("the state directory");
+        let at = format!("{:.0}", Timestamp::now());
+        for (name, record) in [
+            (
+                "lease.json",
+                json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": "held",
+                    "taken_at": at, "written_at": at}),
+            ),
+            (
+                "probe.json",
+                json!({"checked_at": at, "reachable": true, "tip": null, "lease": null}),
+            ),
+        ] {
+            fs::write(state.join(name), record.to_string()).expect("the state file");
+        }
+        Local {
+            _root: root,
+            platform: Arc::new(platform),
+            home,
+        }
+    }
+
+    fn writer(&self) -> Writer {
+        Writer::open(
+            self.platform.as_ref(),
+            &self.home,
+            TABLE.lifecycle_from.map(str::to_owned),
+        )
+        .expect("the writer")
+    }
+
+    fn ledger(&self) -> Vec<Value> {
+        lines(&ledger_path(&self.home))
+    }
+}
+
+fn expire(local: &Local, writer: &mut Writer, clock: &FakeClock) -> Vec<String> {
+    let change = Change::Expire(clock.now());
+    match findings::changed(local.platform.as_ref(), writer, change, clock).expect("expired") {
+        Changed::Expired(lines) => lines,
+        Changed::Recorded { .. } | Changed::Triaged(_) | Changed::Listed(_) => {
+            panic!("another answer")
+        }
+    }
+}
+
+#[test]
+fn at_a_heartbeat_mark_a_pending_finding_14_days_past_its_review_expires_and_its_proposal_is_dropped()
+ {
+    let local = Local::new(&[opened("T7", "proj"), reviewed("T7", &[3])]);
+    let mut writer = local.writer();
+    let clock = FakeClock::new("2026-11-15T12:00:00Z".parse().expect("a time"));
+    let recording = team_core::findings::Recording {
+        task: "T7".parse().expect("a task"),
+        project: "proj".to_owned(),
+        review: AT.parse().expect("a time"),
+        file: team_core::findings::Shown {
+            path: None,
+            text: None,
+            home: None,
+        },
+        task_dir: ".scratch/task".to_owned(),
+        design_watch: true,
+    };
+    findings::changed(
+        local.platform.as_ref(),
+        &mut writer,
+        Change::Record(Box::new(recording)),
+        &clock,
+    )
+    .expect("recorded");
+    let recorded = local.ledger().len();
+
+    clock.set("2026-11-29T09:59:59Z".parse().expect("a time"));
+    assert_eq!(expire(&local, &mut writer, &clock), Vec::<String>::new());
+    assert_eq!(local.ledger().len(), recorded);
+
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(
+        expire(&local, &mut writer, &clock),
+        [
+            format!("finding T7/{AT}/3 expired: no triage reached it in 14 days"),
+            "proposal proj-t7-review-notes was dropped: its findings were all let go or expired"
+                .to_owned(),
+        ]
+    );
+    let ledger = local.ledger();
+    assert_eq!(
+        ledger[recorded..]
+            .iter()
+            .map(|event| (event["ts"].clone(), event["event"].clone()))
+            .collect::<Vec<_>>(),
+        [
+            (json!("2026-11-29T10:00:00Z"), json!("finding-expired")),
+            (json!("2026-11-29T10:00:00Z"), json!("proposal-dropped")),
+        ]
+    );
+    assert_eq!(
+        ledger[recorded + 1]["reason"],
+        json!("its findings were all let go or expired")
+    );
+    clock.advance(Duration::from_secs(7 * 24 * 60 * 60));
+    assert_eq!(expire(&local, &mut writer, &clock), Vec::<String>::new());
+    assert_eq!(local.ledger().len(), recorded + 2);
+}

@@ -2,9 +2,8 @@
 # after: condition is met, how the items rank, the problems team-queue index --check names, the text
 # of the index, the judging of team-queue set's table, of team-queue take and of team-queue tidy's
 # links and moves, whether the level has room for one more task, team-queue list's object and
-# findings, each waits: line's age and team-queue waits' count; the names of a task's
-# review-notes items and an item's front matter read from its lines, which team-next's merge line
-# shares with team-queue notes; and the review-notes items team-open --queued takes with one.
+# findings, each waits: line's age and team-queue waits' count; an item's front matter read from
+# its lines; and the review-notes items team-open --queued takes with one.
 # Used by team-queue over the ledger's lines (jq -nR), with the items' cards (team-queue's one awk
 # pass: {file, title, keys, problems}), the registry's project names, the items that left the
 # queue, the queued files the tasks' plans cite, today's UTC date, the time now, for list
@@ -40,22 +39,9 @@ def queue_front_keys:
 # The tasks front matter keys name in from:.
 def queue_from: .from // null | if . == null then [] else queue_parts end;
 
-# The name of the k-th review-notes item of a task in a project, the follow-up team-queue notes
-# records the plain notes of the task's reviews in: <project>-t<n>-review-notes.md, then -2.md,
-# -3.md and on.
-def queue_notes_name($project; $task; $k):
-  "\($project)-\($task | ascii_downcase)-review-notes\(if $k > 1 then "-\($k)" else "" end).md";
-
-# Of an array of queued files' names, the task's review-notes items in the project, in order: each
-# that starts as the first one's name does and ends .md (one named by hand too), the shortest
-# first, so the first, then -2, -3 and on.
-def queue_notes_items($project; $task):
-  (queue_notes_name($project; $task; 1) | rtrimstr(".md")) as $stem
-  | map(select(startswith($stem) and endswith(".md"))) | sort_by([length, .]);
-
 # Of team-queue list's object, the other review-notes items team-open --queued takes with <file>,
 # so one task builds a project's notes: when <file> is a ready review-notes item (a name ending
-# -review-notes.md or -review-notes-<k>.md, as queue_notes_name names one), each other ready one
+# -review-notes.md or -review-notes-<k>.md), each other ready one
 # of its project, in rank order; else none.
 def queue_notes_with($file):
   def notes: .file | test("-review-notes(-[0-9]+)?\\.md$");

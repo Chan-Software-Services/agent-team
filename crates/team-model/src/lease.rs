@@ -2072,6 +2072,8 @@ pub const WAITS: &str =
 pub const ARCHIVES: &str = "archives no thread; the coordinator on the holder does.";
 pub const OWES: &str = "keeps no owe; the coordinator and the assistant on the holder keep them.";
 pub const MEMORIES: &str = "files, drops or tickets no memory; the coordinator on the holder does.";
+pub const FINDINGS: &str =
+    "records and triages no finding; the coordinator on the holder keeps them.";
 pub const COORDINATOR_PUSHES: &str =
     "pushes, merges, opens and closes nothing; the coordinator on the holder does.";
 pub const ASSISTANT_PUSHES: &str = "pushes, hands off and keeps no list; another machine runs the team now, and the assistant there takes Daniel's messages.";

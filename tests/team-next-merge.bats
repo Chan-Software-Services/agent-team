@@ -42,7 +42,7 @@ merge ask: $url at $sha, agent-review success, checks green; the review found gu
   sends_verdict reviewer pass "$url" 'findings={"note-before":2}' 'before=[4,5]'
   passed --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks pending: test; plain notes queued in tasks/queued/proj-t7-review-notes.md: n4 **note**: four.; n5 **note**: five.; say so in the ask"
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks pending: test; plain notes queued in proposal proj-t7-review-notes: n4 **note**: four.; n5 **note**: five.; say so in the ask"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_contains "$output" "already logged review verdict=pass head=$sha"
   assert_contains "$output" "already logged done role=reviewer session=r0000002"
@@ -106,7 +106,7 @@ then, once the checks pass on its merge: merge on the default word: run team-mer
   passed --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" \
     "merge base: $url is 3 behind main, and merges it cleanly: run team-catch-up T7, which needs no rereview (step 6)
-then, once the checks pass on its merge: merge ask: $url at $sha; the review found guarded areas: ci, so the default word does not hold; plain notes queued in tasks/queued/proj-t7-review-notes.md: n4 **note**: four.; n5 **note**: five.; say so in the ask"
+then, once the checks pass on its merge: merge ask: $url at $sha; the review found guarded areas: ci, so the default word does not hold; plain notes queued in proposal proj-t7-review-notes: n4 **note**: four.; n5 **note**: five.; say so in the ask"
   assert_equal "$(outside_calls)" ""
 }
 
