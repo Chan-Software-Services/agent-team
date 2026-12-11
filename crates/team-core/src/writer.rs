@@ -7,9 +7,10 @@ use serde_json::Value;
 use team_model::chain;
 use team_model::error::{Error, Reason};
 use team_model::ids::Ts;
-use team_model::lease::{Anchor, PROBE, Probe, Reading, State};
+use team_model::lease::{Anchor, PROBE, Probe, RECORD, Reading, State, append_refusal};
 use team_platform::{FileState, Platform};
 
+use crate::fence::reading;
 use crate::ledger::{self, Appended, Locked};
 use crate::replay::{self, Replay, Report};
 
@@ -155,15 +156,6 @@ impl Writer {
         batch: &Batch,
         gone: &dyn Fn() -> bool,
     ) -> Result<Batched, Error> {
-        if let Some(fence) = fenced(platform)? {
-            let machine = platform
-                .machine()
-                .unwrap_or_else(|_| THIS_MACHINE.to_owned());
-            return Err(Error::refused(Reason::MachineFenced {
-                machine,
-                since: fence.since,
-            }));
-        }
         let mut events = Vec::with_capacity(batch.events.len());
         for event in &batch.events {
             events.push(ledger::contracted(event, &batch.writer)?);
@@ -175,6 +167,7 @@ impl Writer {
             });
         }
         let locked = Locked::take(platform, &self.home, batch.wait, gone)?;
+        holding(platform)?;
         self.catch_up(platform, &locked)?;
         self.hold_unextended(platform)?;
         if let Some(held) = batch.key.as_ref().and_then(|key| self.replay.keys.get(key)) {
@@ -330,6 +323,27 @@ fn extending(
         anchor,
         ledger: Anchor::of(&bytes),
     }))
+}
+
+pub fn holding(platform: &dyn Platform) -> Result<(), Error> {
+    let machine = platform.machine().ok();
+    let name = || machine.clone().unwrap_or_else(|| THIS_MACHINE.to_owned());
+    if let Some(fence) = fenced(platform)? {
+        return Err(Error::refused(Reason::MachineFenced {
+            machine: name(),
+            since: fence.since,
+        }));
+    }
+    let directory = platform.state_dir();
+    let record = reading(platform, &directory.join(RECORD));
+    let probe = reading(platform, &directory.join(PROBE));
+    match append_refusal(machine.as_deref(), &record, &probe, &directory) {
+        None => Ok(()),
+        Some(why) => Err(Error::refused(Reason::AppendWithoutLease {
+            machine: name(),
+            why,
+        })),
+    }
 }
 
 pub fn fenced(platform: &dyn Platform) -> Result<Option<Fenced>, Error> {

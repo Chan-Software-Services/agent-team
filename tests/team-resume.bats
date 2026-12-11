@@ -709,7 +709,10 @@ SH
   assert_equal "$(coordinator_launches)" ""
 }
 
-@test "a take that exits 75 stops the resume with the command's own words" {
+@test "a take that exits 75 stops the resume with the command's own words, and laptop's ledger is origin's until it takes the lease" {
+  # A post home-pc's teamd claimed and never settled, which the next holder's settles.
+  jq -cn '{ts: (now | todate), task: "T1", event: "effect-claimed", effect: "door-post", target: "500",
+    key: "post-0a1b2c3d"}' >>"$TEAM_HOME/ledger.jsonl"
   hand_off
 
   TEAM_CLI=$REPO_ROOT/tests/helpers/team-lease-75 TEAM_TEST_LEASE_75=take \
@@ -717,6 +720,22 @@ SH
   assert_contains "$stderr" "team-resume: team lease take exited 75 and said nothing; no resume while the lease is unconfirmed"
   assert_equal "$(lease_json | jq -r .state)" released
   assert_equal "$(coordinator_launches)" ""
+
+  # Neither the stopped resume nor a start of teamd on the pulled ledger changes it.
+  git -C "${team_origin:?}" show dev:ledger.jsonl >"$BATS_TEST_TMPDIR/handed-over.jsonl"
+  cmp "$laptop/team/ledger.jsonl" "$BATS_TEST_TMPDIR/handed-over.jsonl"
+  on_machine laptop teamd_test_stop
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease status
+  assert_contains "$(cat "$laptop"/home/.local/state/agent-team/teamd/teamd.log.*)" \
+    "the reconciler waits for the lease: laptop has never taken the lease"
+  cmp "$laptop/team/ledger.jsonl" "$BATS_TEST_TMPDIR/handed-over.jsonl"
+
+  # Once the resume took the lease the claim is settled, once.
+  on_machine laptop run_bin -0 --separate-stderr team-resume
+  assert_equal "$(jq -c 'select(.key == "post-0a1b2c3d") | [.event, .outcome]' "$laptop/team/ledger.jsonl")" \
+    '["effect-claimed",null]
+["effect-settled","failed"]'
+  cmp -n "$(stat -c %s "$BATS_TEST_TMPDIR/handed-over.jsonl")" "$laptop/team/ledger.jsonl" "$BATS_TEST_TMPDIR/handed-over.jsonl"
 }
 
 @test "a task whose worktree cannot be made is in the report with the reason, and the others still resume" {
