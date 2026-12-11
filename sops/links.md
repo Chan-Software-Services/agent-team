@@ -12,6 +12,7 @@ The assistant's steps for a link Daniel sends: `team fetch` turns it into text, 
 ## Fetch it
 
 - `team fetch '<link>'`, the link in single quotes as Daniel sent it; its forms, its limits and its exit codes are in `team fetch --help=full`.
+- It reads five kinds of link: an Instagram reel, a YouTube video, a paper, a GitHub repository, and any other public web page.
 - Run it in the background (`run_in_background`) for a reel or a YouTube video, whose sound may be written down on this machine and can take minutes, and answer when it ends.
 - It never logs in, and a link it refuses for a login is never read with one of Daniel's instead.
 - The output is the record's lines, then the text between two lines that carry the fetch's id and six random characters, the same in both.
