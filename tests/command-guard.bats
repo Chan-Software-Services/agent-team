@@ -1031,7 +1031,7 @@ decode_unplain() {
 }
 
 # Rules Bash(*team*lease*--steal*), Bash(*team*lease*--accept-ledger*) and Bash(*team-resume*--steal*).
-@test "team lease with --steal or --accept-ledger, and team-resume with --steal, are refused where a command starts, by path, behind a wrapper or in a shell's string" {
+@test "team lease with --steal, --accept-ledger or both, and team-resume with --steal, are refused where a command starts, by path, behind a wrapper or in a shell's string" {
   local flag
   for flag in --steal --accept-ledger; do
     # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
@@ -1040,6 +1040,8 @@ decode_unplain() {
       "timeout 60 team lease take $flag" "bash -c 'team lease take $flag'" "team lease --help $flag" \
       $'git status\nteam lease take '"$flag" "source bin/team lease take $flag" "nohup bin/team lease take $flag &"
   done
+  refuses "$STEAL" "team lease take --steal --accept-ledger" "team lease take --accept-ledger --steal" \
+    "bin/team lease take --steal --accept-ledger" "bash -c 'team lease take --steal --accept-ledger'"
   refuses "$STEAL" 'cd x && bin/team-resume --steal' '"team-resume" --steal' 'nohup team-resume --steal &' \
     "bash -c 'team-resume --steal'"
 }

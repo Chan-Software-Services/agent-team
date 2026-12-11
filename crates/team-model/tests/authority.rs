@@ -125,6 +125,51 @@ fn the_verbs_are_steps_three_to_five_and_phase_two_and_threes_by_their_wire_name
     );
 }
 
+#[test]
+fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do() {
+    let table: Vec<(&str, Option<&str>)> = Verb::ALL
+        .iter()
+        .map(|verb| (verb.name(), verb.sender()))
+        .collect();
+    assert_eq!(
+        table,
+        [
+            ("hello", None),
+            ("append", None),
+            ("status", None),
+            ("sessions", None),
+            ("report_show", None),
+            ("uptake", None),
+            ("report", None),
+            ("lease_status", None),
+            ("lease_check", None),
+            ("lease_take", Some("runs no team lease take")),
+            ("lease_renew", Some("runs no team lease renew")),
+            ("lease_release", Some("runs no team lease release")),
+            ("lease_anchor", Some("runs no team lease anchor")),
+            ("events", None),
+            ("door_result", None),
+            ("post", Some("posts nothing")),
+            ("conversation_open", Some("opens no conversation")),
+            ("conversation_archive", Some("archives no conversation")),
+            ("ask", Some("asks Daniel nothing in Discord")),
+            ("answer_ask", Some("logs no answer of Daniel's")),
+            ("read_word", Some("reads no word of Daniel's")),
+            ("log_word", Some("logs no word of Daniel's")),
+            ("list_inbox", None),
+            ("adopt_inbox", Some("adopts no inbox")),
+            ("post_inbox", Some("edits nothing in Discord")),
+            ("owe_add", Some("keeps no owe")),
+            ("owe_done", Some("keeps no owe")),
+            ("owe_renew", Some("keeps no owe")),
+            ("notice_judge", Some("judges no notice")),
+            ("notice_list", None),
+            ("uptime_status", None),
+            ("uptime_run", Some("checks no production")),
+        ]
+    );
+}
+
 const LEASE: [Verb; 6] = [
     Verb::LeaseStatus,
     Verb::LeaseCheck,

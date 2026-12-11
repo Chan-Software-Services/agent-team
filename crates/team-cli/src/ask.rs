@@ -176,7 +176,7 @@ pub(crate) fn after(command: &str, push: Option<&PushDue>, stderr: &mut dyn Writ
     }
 }
 
-fn lib() -> PathBuf {
+pub(crate) fn lib() -> PathBuf {
     std::env::var_os("TEAM_LIB")
         .filter(|lib| !lib.is_empty())
         .map_or_else(|| code_dir().join("bin/lib"), PathBuf::from)

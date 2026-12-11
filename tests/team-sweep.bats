@@ -60,14 +60,15 @@ call() {
           else {command: $command, description: "TEXT-MARKER-3"} + (if $bg == "" then {} else {run_in_background: true} end) end)}]}}'
 }
 
-# result <id> <minutes> [background]: the user line with the call's result; with background, it
-# carries a background task id, as for a call run in the background or moved there at its cap.
+# result <id> <minutes> [background [<task id>]]: the user line with the call's result; with
+# background, it carries a background task id, as for a call run in the background or moved there
+# at its cap.
 result() {
-  jq -cn --arg id "$1" --argjson m "$2" --arg bg "${3:-}" '
+  jq -cn --arg id "$1" --argjson m "$2" --arg bg "${3:-}" --arg task "${4:-b8k2m4q1}" '
     {type: "user", timestamp: ((now | floor) - $m * 60 | strftime("%Y-%m-%dT%H:%M:%S.000Z")),
      message: {role: "user", content: [{type: "tool_result", tool_use_id: $id, content: "OUTPUT-MARKER-1", is_error: false}]},
      toolUseResult: ({stdout: "OUTPUT-MARKER-2", stderr: "", interrupted: false}
-       + if $bg == "" then {} else {backgroundTaskId: "b8k2m4q1", timedOutAfterMs: 600000} end)}'
+       + if $bg == "" then {} else {backgroundTaskId: $task, timedOutAfterMs: 600000} end)}'
 }
 
 # notified <id> <minutes> [user]: the task notification for a background call, as a queue
@@ -78,6 +79,34 @@ notified() {
     | "<task-notification>\n<task-id>b8k2m4q1</task-id>\n<tool-use-id>\($id)</tool-use-id>\n<status>completed</status>\n<summary>SUMMARY-MARKER</summary>\n</task-notification>" as $text
     | if $how == "user" then {type: "user", timestamp: $ts, message: {role: "user", content: $text}}
       else {type: "queue-operation", operation: "enqueue", timestamp: $ts, content: $text} end'
+}
+
+# stopped <id> <minutes> <task id>: the TaskStop call <id> and its result, which names the
+# background call it stopped by its task id alone; no notification follows it.
+stopped() {
+  jq -cn --arg id "$1" --argjson m "$2" --arg task "$3" '
+    ((now | floor) - $m * 60 | strftime("%Y-%m-%dT%H:%M:%S.000Z")) as $ts
+    | {message: "Successfully stopped task: \($task) (OUTPUT-MARKER-3)", task_id: $task, task_type: "local_bash", command: "OUTPUT-MARKER-3"} as $stop
+    | {type: "assistant", timestamp: $ts,
+       message: {role: "assistant", content: [{type: "tool_use", id: $id, name: "TaskStop", input: {task_id: $task}}]}},
+      {type: "user", timestamp: $ts,
+       message: {role: "user", content: [{type: "tool_result", tool_use_id: $id, content: ($stop | tojson)}]}, toolUseResult: $stop}'
+}
+
+# compacted <minutes>: the boundary and the summary a compaction leaves in the transcript.
+compacted() {
+  jq -cn --argjson m "$1" '
+    ((now | floor) - $m * 60 | strftime("%Y-%m-%dT%H:%M:%S.000Z")) as $ts
+    | {type: "system", subtype: "compact_boundary", timestamp: $ts, compactMetadata: {trigger: "auto", preTokens: 150000}},
+      {type: "user", isCompactSummary: true, timestamp: $ts, message: {role: "user", content: "TEXT-MARKER-4"}}'
+}
+
+# with_request_copies: the lines on stdin, each assistant or user line followed by the copy of it
+# Claude Code keeps of the request that sent it: its message alone, with no time and no
+# toolUseResult.
+with_request_copies() {
+  jq -c '., (select(.type == "assistant" or .type == "user")
+    | {type: "api-request-blob", sessionId: "4f2a9c1e-1111-4222-8333-444455556666", hash: "0f1e2d3c", message})'
 }
 
 # no_markers: no marker string reached the output.
@@ -730,6 +759,43 @@ T9 stalled: T9-builder 9a8b7c6d has written nothing for 55m, waiting on \"tests/
     transcript - 4f2a9c1e 55
   run_bin -1 team-sweep
   assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 55m, waiting on \"team-ci-runner proj feat/T8-x\""
+}
+
+@test "stalled: the copies a transcript keeps of each request leave a background team-ci-run running, under its own limit, until its notice" {
+  opened T8
+  launch T8 builder 4f2a9c1e
+  sessions "$(session 4f2a9c1e T8-builder busy working)"
+  local wait='/home/x/agent-team/bin/team-ci-run proj feat/T8-x 5413b8ce777cea7ed3f1ebb0fdf6802072f1d7a3'
+  { call toolu_01 79 Bash "$wait" background; result toolu_01 79 background; } | with_request_copies | transcript - 4f2a9c1e 78
+  run_bin -0 team-sweep
+  { call toolu_01 211 Bash "$wait" background; result toolu_01 211 background; } | with_request_copies | transcript - 4f2a9c1e 210
+  run_bin -1 team-sweep
+  assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 3h30m, waiting on \"$wait\" (Bash, in the background, running 3h31m); next:"
+  { call toolu_01 79 Bash "$wait" background; result toolu_01 79 background; notified toolu_01 56; } |
+    with_request_copies | transcript - 4f2a9c1e 55
+  run_bin -1 team-sweep
+  assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 55m with no tool call running; next:"
+}
+
+@test "stalled: a background call stopped with TaskStop is not running, with a compaction before the stop or none, and the call still running is named" {
+  opened T8
+  launch T8 builder 4f2a9c1e
+  sessions "$(session 4f2a9c1e T8-builder busy working)"
+  local wait='/home/x/agent-team/bin/team-ci-run proj feat/T8-x 5413b8ce777cea7ed3f1ebb0fdf6802072f1d7a3' compaction
+  for compaction in '' 'compacted 240'; do
+    { call toolu_01 250 Bash "gh run watch 7" background; result toolu_01 250 background b1watch01
+      $compaction
+      stopped toolu_02 230 b1watch01; } >"$BATS_TEST_TMPDIR/stopped"
+    { cat "$BATS_TEST_TMPDIR/stopped"
+      call toolu_03 211 Bash "$wait" background; result toolu_03 211 background b2cirun02; } |
+      with_request_copies | transcript - 4f2a9c1e 210
+    run_bin -1 team-sweep
+    assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 3h30m, waiting on \"$wait\" (Bash, in the background, running 3h31m); next:"
+    no_markers
+    with_request_copies <"$BATS_TEST_TMPDIR/stopped" | transcript - 4f2a9c1e 55
+    run_bin -1 team-sweep
+    assert_contains "$output" "T8-builder 4f2a9c1e has written nothing for 55m with no tool call running; next:"
+  done
 }
 
 @test "stalled: the gate, team-thread wait, team-ci-wait and team-ci-run limits read the whole command, though only its first line is named" {

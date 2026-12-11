@@ -491,12 +491,39 @@ teamd_test_stop() {
   return 1
 }
 
+# One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
+# run over five minutes old starts team-timers run at once, as its child. Returns when that run has
+# ended; its lines are the last in heartbeat.log. The test has made heartbeat-enabled.
+teamd_heartbeat() {
+  local tick ended state=$HOME/.local/state/agent-team record
+  record=$state/health.json
+  teamd_test_stop
+  if [[ -e $record ]]; then
+    jq '.last_run.start = (now - 6 * 60 | floor | todate)' "$record" >"$record.new"
+    mv "$record.new" "$record"
+  fi
+  ended=$(heartbeats_ended)
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  for ((tick = 0; tick < 600; tick++)); do
+    (($(heartbeats_ended) == ended)) || return 0
+    pause 0.1
+  done
+  echo "teamd's heartbeat did not end in a minute" >&2
+  return 1
+}
+
+# How many heartbeats the test's teamds have logged the end of.
+heartbeats_ended() {
+  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
+}
+
 # as_launch <session> <command>...: runs <command> as a process of the launch of <session> (its 8
 # hex), under the shell that calls it, which the test's teamd serve lists for the while as that
 # launch's Claude process (tests/helpers/teamd-bin/claude), its session id
 # <session>-0000-4000-8000-000000000000, as CLAUDE_CODE_SESSION_ID says too: so teamd takes a report
-# the command's team mcp sends over its socket as that launch's. Run it under run, whose subshell is
-# a new process each time, so no listing teamd cached names it for another launch:
+# the command's team mcp sends over its socket, or its team lease command, as that launch's. Run it
+# under run, whose subshell is a new process each time, so no listing teamd cached names it for
+# another launch:
 # run [-N] as_launch <session> <command>...
 as_launch() {
   local list=$BATS_TEST_TMPDIR/teamd-sessions.json session=$1 status=0
@@ -1651,13 +1678,46 @@ on_machine() {
   HOME=$root/home TEAM_HOME=$root/team "${@:2}"
 }
 
+# typed [<expect> <line>]... -- <command> [<arg>...]: runs <command>, a program and never a function,
+# on a pseudo-terminal of its own (tests/helpers/terminal.py), which its /dev/tty opens, and types
+# each <line> once the terminal shows its <expect>. What the terminal showed is left in
+# $BATS_TEST_TMPDIR/terminal, and the command's own stdout, stderr and exit code are typed's, so a
+# test runs it under run and reads the two apart. A command with no terminal is setsid --wait's.
+typed() {
+  local steps=() status=0 out=$BATS_TEST_TMPDIR/typed-stdout err=$BATS_TEST_TMPDIR/typed-stderr
+  guard_sandbox || return 1
+  while [[ $1 != -- ]]; do
+    steps+=(--expect "$1" --send "$2"$'\n')
+    shift 2
+  done
+  shift
+  : >"$out"
+  : >"$err"
+  # shellcheck disable=SC2016 # the inner bash expands them
+  python3 -I "$REPO_ROOT/tests/helpers/terminal.py" "${steps[@]}" -- bash -c '
+    out=$1 err=$2
+    shift 2
+    exec "$@" >"$out" 2>"$err"
+  ' typed "$out" "$err" "$@" >"$BATS_TEST_TMPDIR/terminal" || status=$?
+  cat "$out"
+  cat "$err" >&2
+  return "$status"
+}
+
+# What a steal asks on the terminal: typed's <expect> for one.
+STEAL_PROMPT="Type the holder's name to steal the lease: "
+
 # Steal the lease on machine <name> (make_machine) from its holder <holder>, typing the holder's
 # name on the steal's terminal as Daniel would: steal_lease <name> <holder>
 steal_lease() {
-  local tty
-  tty=$BATS_TEST_TMPDIR/steal-tty
-  echo "$2" >"$tty"
-  TEAM_LEASE_TTY=$tty on_machine "$1" "$REPO_ROOT/bin/team" lease take --steal >/dev/null
+  on_machine "$1" typed "$STEAL_PROMPT" "$2" -- "$REPO_ROOT/bin/team" lease take --steal >/dev/null
+}
+
+# Resume on laptop by stealing home-pc's lease, as Daniel would: team-resume --steal, from the
+# test's own code checkout (code_checkout), with home-pc's name typed on its terminal. It leaves
+# bats's run's output and stderr, and fails unless it exits 0.
+resume_by_stealing() {
+  on_machine laptop run -0 --separate-stderr typed "$STEAL_PROMPT" home-pc -- "${CODE_CHECKOUT:?}/bin/team-resume" --steal
 }
 
 # The subcommands of <command>, one per line and trimmed: its parts between the ;, &, && , | and

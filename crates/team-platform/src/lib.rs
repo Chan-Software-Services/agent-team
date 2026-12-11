@@ -29,6 +29,7 @@ pub trait Platform {
     fn machine(&self) -> Result<String, Error>;
     fn config_dir(&self) -> PathBuf;
     fn state_dir(&self) -> PathBuf;
+    fn data_dir(&self) -> PathBuf;
     fn runtime_dir(&self) -> PathBuf;
     fn temp_dir(&self) -> PathBuf;
     fn find_program(&self, name: &str) -> Option<PathBuf>;

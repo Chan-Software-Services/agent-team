@@ -252,6 +252,10 @@ impl Platform for MacPlatform {
         self.environment.state_dir()
     }
 
+    fn data_dir(&self) -> PathBuf {
+        self.environment.data_dir()
+    }
+
     fn runtime_dir(&self) -> PathBuf {
         self.environment.runtime_dir()
     }

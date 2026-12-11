@@ -2,7 +2,7 @@
 # team-drill: a drill run recorded in the team home's drills.jsonl, and each registered drill's
 # last run and whether it is due. The script runs from a code checkout of the test's own
 # (code_checkout), so commits can be made under it; home-pc is named, and the claude stub answers
-# 2.1.321.
+# 2.1.321, or an empty session list in a test that moves the lease, as teamd asks it who calls.
 
 load helpers/common
 
@@ -98,6 +98,7 @@ row_of() {
   run_bin -1 team-drill record compaction --verdict pass
   assert_equal "$output" "team-drill: home-pc is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): a fenced machine records no drill"
   rm "$HOME/.local/state/agent-team/fenced"
+  stub_reply claude '[]'
   hold_lease home-pc >/dev/null
   make_machine laptop
   steal_lease laptop home-pc
@@ -110,6 +111,7 @@ row_of() {
 
 @test "a probe stamped two minutes ahead is not trusted: record asks origin again and sees the lost lease" {
   local probe=$HOME/.local/state/agent-team/probe.json
+  stub_reply claude '[]'
   hold_lease home-pc >/dev/null
   make_machine laptop
   steal_lease laptop home-pc

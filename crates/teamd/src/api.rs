@@ -360,6 +360,7 @@ async fn answer(
         caller.principal,
     )?;
     let target = target(&principal, request.method().as_str(), request.uri().path())?;
+    let sender = sender(shared, caller.pid, &principal, target.verb()).await?;
     match target {
         Target::Events => {
             let after = stream::after(request.uri().query())?;
@@ -396,104 +397,80 @@ async fn answer(
                 .await?,
         ),
         Target::Post => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            authorize(&sender, Verb::Post)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::post(shared, sender, request)).await?)
         }
         Target::ConversationOpen => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "opens no conversation")?;
-            authorize(&sender, Verb::ConversationOpen)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::open(shared, request)).await?)
         }
         Target::ConversationArchive => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "archives no conversation")?;
-            authorize(&sender, Verb::ConversationArchive)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::archive(shared, request)).await?)
         }
         Target::Ask => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "asks Daniel nothing in Discord")?;
-            authorize(&sender, Verb::Ask)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| asks::ask(shared, request)).await?)
         }
         Target::AnswerAsk => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "logs no answer of Daniel's")?;
-            authorize(&sender, Verb::AnswerAsk)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| asks::answer(shared, request)).await?)
         }
         Target::ReadWord => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "reads no word of Daniel's")?;
-            authorize(&sender, Verb::ReadWord)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| words::read(shared, request)).await?)
         }
         Target::LogWord => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "logs no word of Daniel's")?;
-            authorize(&sender, Verb::LogWord)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| words::log(shared, request)).await?)
         }
         Target::ListInbox => json(&detached(shared, inbox::list).await?),
-        Target::AdoptInbox => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "adopts no inbox")?;
-            authorize(&sender, Verb::AdoptInbox)?;
-            json(&detached(shared, inbox::adopt).await?)
-        }
+        Target::AdoptInbox => json(&detached(shared, inbox::adopt).await?),
         Target::PostInbox => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "edits nothing in Discord")?;
-            authorize(&sender, Verb::PostInbox)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| inbox_post::post(shared, request)).await?)
         }
         Target::OweAdd => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "keeps no owe")?;
-            authorize(&sender, Verb::OweAdd)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| owes::add(shared, request)).await?)
         }
         Target::OweDone => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "keeps no owe")?;
-            authorize(&sender, Verb::OweDone)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| owes::done(shared, request)).await?)
         }
         Target::OweRenew => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "keeps no owe")?;
-            authorize(&sender, Verb::OweRenew)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| owes::renew(shared, request)).await?)
         }
         Target::NoticeJudge => {
-            let sender = post_sender::judge(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "judges no notice")?;
-            authorize(&sender, Verb::NoticeJudge)?;
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| notices::judge(shared, request)).await?)
         }
         Target::NoticeList => json(&detached(shared, notices::list).await?),
         Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
-        Target::UptimeRun => {
-            let sender = post_sender::sender(shared, caller.pid).await?;
-            asks::worker_refusal(&sender, "checks no production")?;
-            authorize(&sender, Verb::UptimeRun)?;
-            json(&detached(shared, uptime::run).await?)
-        }
+        Target::UptimeRun => json(&detached(shared, uptime::run).await?),
     }
+}
+
+async fn sender(
+    shared: &Shared,
+    pid: Option<u32>,
+    principal: &Principal,
+    verb: Verb,
+) -> Result<Principal, Error> {
+    let (Principal::DanielAtCommandLine, Some(does)) = (principal, verb.sender()) else {
+        return Ok(principal.clone());
+    };
+    let sender = if verb == Verb::NoticeJudge {
+        post_sender::judge(shared, pid).await?
+    } else {
+        post_sender::sender(shared, pid).await?
+    };
+    if let Err(refused) = authorize(&sender, verb) {
+        asks::worker_refusal(&sender, does)?;
+        return Err(refused);
+    }
+    Ok(sender)
 }
 
 fn door_of(principal: &Principal) -> Option<DoorKind> {

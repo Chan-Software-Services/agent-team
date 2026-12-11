@@ -884,27 +884,6 @@ alert: checkpoint: the post to #coordinator failed (Discord failed POST channels
   assert_equal "$(alert_lines | tail -n 1)" "alert: ledger: posted to #coordinator (message $(alerts_shown | jq -r .id))"
 }
 
-# One heartbeat of teamd's own: a teamd that finds the record's last run over five minutes old starts
-# team-timers run at once, as its child. Returns when that run has ended.
-teamd_heartbeat() {
-  local tick ended
-  teamd_test_stop
-  [[ ! -e $record ]] || date_record '.last_run.start = ago(6)'
-  ended=$(heartbeats_ended)
-  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
-  for ((tick = 0; tick < 600; tick++)); do
-    (($(heartbeats_ended) == ended)) || return 0
-    pause 0.1
-  done
-  echo "teamd's heartbeat did not end in a minute" >&2
-  return 1
-}
-
-# How many heartbeats the test's teamds have logged the end of.
-heartbeats_ended() {
-  cat "$state"/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
-}
-
 @test "teamd's own heartbeat has its alert posted while the session list cannot be read, the alert about that list included" {
   touch "$state/heartbeat-enabled"
   stub_reply claude "cannot reach the daemon" 1
@@ -1375,9 +1354,12 @@ SH
   local seen
   seen=$(jq -c .coordinator "$record")
   run -0 "$REPO_ROOT/bin/team" lease release
+  : >"$STUB_CALLS/claude.log"
   run_bin -0 team-timers run
+  assert_equal "$(stub_calls claude)" ""
   stub_sleep
   run -0 "$REPO_ROOT/bin/team" lease take
+  : >"$STUB_CALLS/claude.log"
   git -C "${TEAM_HOME:?}" remote set-url origin https://127.0.0.1:9/agent-team.git
   run_bin -75 team-timers run
   git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"

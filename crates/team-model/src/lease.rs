@@ -764,7 +764,7 @@ fn check(seen: &Seen) -> Result<String, Error> {
     ))
 }
 
-fn holder_check(seen: &Seen) -> Result<(), Error> {
+fn holder_check(seen: &Seen, accepting: bool) -> Result<(), Error> {
     if !seen.held_by_other() {
         return Ok(());
     }
@@ -773,6 +773,7 @@ fn holder_check(seen: &Seen) -> Result<(), Error> {
         epoch: seen.lease.epoch,
         stale: seen.stale(),
         age_minutes: seen.age_minutes(),
+        accepting,
     };
     Err(if seen.stale() {
         Error::refused(reason)
@@ -781,7 +782,7 @@ fn holder_check(seen: &Seen) -> Result<(), Error> {
     })
 }
 
-fn extends_check(seen: &Seen, ledger: &[u8]) -> Result<(), Error> {
+fn extends_check(seen: &Seen, ledger: &[u8], stealing: bool) -> Result<(), Error> {
     let anchor = seen.lease.anchor_or_unanchored();
     if anchor.extends(ledger) {
         return Ok(());
@@ -789,7 +790,40 @@ fn extends_check(seen: &Seen, ledger: &[u8]) -> Result<(), Error> {
     Err(Error::refused(Reason::LedgerNotExtending {
         anchor,
         ledger: Anchor::of(ledger),
+        stealing,
     }))
+}
+
+fn typed_holder(seen: &Seen, typed: Option<&Typed>) -> Result<Option<String>, Error> {
+    let holder = seen.lease.holder_name();
+    match typed.filter(|typed| typed.shown == holder) {
+        None => Ok(None),
+        Some(typed) if typed.typed == holder => Ok(Some(holder)),
+        Some(typed) => Err(Error::refused(Reason::StealMistyped {
+            typed: typed.typed.clone(),
+            holder,
+        })),
+    }
+}
+
+fn typed_count(ledger: &[u8], typed: &str) -> Result<Anchor, Error> {
+    let next = Anchor::of(ledger);
+    if typed == next.lines.to_string() {
+        return Ok(next);
+    }
+    Err(Error::refused(Reason::AcceptLedgerMiscount {
+        typed: typed.to_owned(),
+        lines: next.lines,
+    }))
+}
+
+fn acceptance(seen: &Seen, epoch: u64, ledger: Anchor) -> Box<Accepted> {
+    Box::new(Accepted {
+        machine: seen.machine.clone(),
+        epoch,
+        anchor: seen.lease.anchor_or_unanchored(),
+        ledger,
+    })
 }
 
 fn renewed(seen: &Seen) -> Lease {
@@ -843,8 +877,8 @@ pub fn take(seen: &Seen, ledger: &[u8]) -> Result<Outcome, Error> {
 }
 
 fn take_read(seen: &Seen, ledger: &[u8]) -> Result<Outcome, Error> {
-    holder_check(seen)?;
-    extends_check(seen, ledger)?;
+    holder_check(seen, false)?;
+    extends_check(seen, ledger, false)?;
     let lease = taken(seen, None);
     Ok(Outcome::Write {
         message: format!("lease: {} take, epoch {}", seen.machine, lease.epoch),
@@ -862,17 +896,10 @@ fn steal_read(seen: &Seen, ledger: &[u8], typed: Option<&Typed>) -> Result<Outco
     if !seen.held_by_other() {
         return take_read(seen, ledger);
     }
-    extends_check(seen, ledger)?;
-    let holder = seen.lease.holder_name();
-    let Some(typed) = typed.filter(|typed| typed.shown == holder) else {
+    extends_check(seen, ledger, true)?;
+    let Some(holder) = typed_holder(seen, typed)? else {
         return Ok(Outcome::Ask(Ask::steal(seen)));
     };
-    if typed.typed != holder {
-        return Err(Error::refused(Reason::StealMistyped {
-            typed: typed.typed.clone(),
-            holder,
-        }));
-    }
     let epoch = seen.lease.epoch.saturating_add(1);
     let lease = new_lease(seen, epoch, Some(holder.clone()), seen.lease.anchor.clone());
     Ok(Outcome::Write {
@@ -987,14 +1014,8 @@ pub fn accept_ledger(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome,
 }
 
 fn accept_read(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error> {
-    holder_check(seen)?;
-    let next = Anchor::of(ledger);
-    if typed != next.lines.to_string() {
-        return Err(Error::refused(Reason::AcceptLedgerMiscount {
-            typed: typed.to_owned(),
-            lines: next.lines,
-        }));
-    }
+    holder_check(seen, true)?;
+    let next = typed_count(ledger, typed)?;
     let lease = taken(seen, Some(next.clone()));
     let machine = &seen.machine;
     let epoch = lease.epoch;
@@ -1006,13 +1027,51 @@ fn accept_read(seen: &Seen, ledger: &[u8], typed: &str) -> Result<Outcome, Error
         done: format!(
             "{machine} holds the lease, epoch {epoch}, accepting the ledger at line {line}"
         ),
-        accepted: Some(Box::new(Accepted {
-            machine: machine.clone(),
-            epoch,
-            anchor: seen.lease.anchor_or_unanchored(),
-            ledger: next,
-        })),
+        accepted: Some(acceptance(seen, epoch, next)),
         lease,
+    })
+}
+
+pub fn steal_accepting(
+    seen: &Seen,
+    ledger: &[u8],
+    holder: Option<&Typed>,
+    lines: Option<&str>,
+) -> Result<Outcome, Error> {
+    fencing(seen, steal_accepting_read(seen, ledger, holder, lines))
+}
+
+fn steal_accepting_read(
+    seen: &Seen,
+    ledger: &[u8],
+    holder: Option<&Typed>,
+    lines: Option<&str>,
+) -> Result<Outcome, Error> {
+    if !seen.held_by_other() {
+        return match lines {
+            Some(lines) => accept_read(seen, ledger, lines),
+            None => Ok(Outcome::Ask(Ask::accept_ledger(seen, ledger))),
+        };
+    }
+    let Some(holder) = typed_holder(seen, holder)? else {
+        return Ok(Outcome::Ask(Ask::steal(seen)));
+    };
+    let Some(lines) = lines else {
+        return Ok(Outcome::Ask(Ask::accept_ledger(seen, ledger)));
+    };
+    let next = typed_count(ledger, lines)?;
+    let machine = &seen.machine;
+    let epoch = seen.lease.epoch.saturating_add(1);
+    let line = next.lines;
+    Ok(Outcome::Write {
+        lease: new_lease(seen, epoch, Some(holder.clone()), Some(next.clone())),
+        message: format!(
+            "lease: {machine} steal from {holder}, epoch {epoch}, accepting the ledger at line {line}"
+        ),
+        done: format!(
+            "{machine} holds the lease, epoch {epoch}, stolen from {holder}, accepting the ledger at line {line}"
+        ),
+        accepted: Some(acceptance(seen, epoch, next)),
     })
 }
 
@@ -1040,6 +1099,11 @@ pub enum Event {
     Anchor,
     AcceptRight,
     AcceptWrong,
+    StealAcceptUnasked,
+    StealAcceptHolder,
+    StealAcceptMistyped,
+    StealAcceptMiscounted,
+    StealAcceptTyped,
     Observe,
 }
 
@@ -1055,37 +1119,43 @@ impl Event {
         Event::Anchor,
         Event::AcceptRight,
         Event::AcceptWrong,
+        Event::StealAcceptUnasked,
+        Event::StealAcceptHolder,
+        Event::StealAcceptMistyped,
+        Event::StealAcceptMiscounted,
+        Event::StealAcceptTyped,
         Event::Observe,
     ];
 }
 
 pub fn decide(seen: &Seen, ledger: &[u8], commit: &str, event: Event) -> Result<Outcome, Error> {
     let holder = seen.lease.holder_name();
+    let right = Typed {
+        shown: holder.clone(),
+        typed: holder.clone(),
+    };
+    let wrong = Typed {
+        typed: format!("{holder}-not"),
+        shown: holder,
+    };
+    let count = Anchor::of(ledger).lines.to_string();
+    let miscount = "not a count";
     match event {
         Event::Take => take(seen, ledger),
         Event::StealUnasked => steal(seen, ledger, None),
-        Event::StealTyped => steal(
-            seen,
-            ledger,
-            Some(&Typed {
-                shown: holder.clone(),
-                typed: holder,
-            }),
-        ),
-        Event::StealMistyped => steal(
-            seen,
-            ledger,
-            Some(&Typed {
-                typed: format!("{holder}-not"),
-                shown: holder,
-            }),
-        ),
+        Event::StealTyped => steal(seen, ledger, Some(&right)),
+        Event::StealMistyped => steal(seen, ledger, Some(&wrong)),
         Event::Renew => renew(seen),
         Event::Release => release(seen, None),
         Event::ReleaseAnchored => release(seen, Some((commit, ledger))),
         Event::Anchor => anchor(seen, commit, ledger),
-        Event::AcceptRight => accept_ledger(seen, ledger, &Anchor::of(ledger).lines.to_string()),
-        Event::AcceptWrong => accept_ledger(seen, ledger, "not a count"),
+        Event::AcceptRight => accept_ledger(seen, ledger, &count),
+        Event::AcceptWrong => accept_ledger(seen, ledger, miscount),
+        Event::StealAcceptUnasked => steal_accepting(seen, ledger, None, None),
+        Event::StealAcceptHolder => steal_accepting(seen, ledger, Some(&right), None),
+        Event::StealAcceptMistyped => steal_accepting(seen, ledger, Some(&wrong), None),
+        Event::StealAcceptMiscounted => steal_accepting(seen, ledger, Some(&right), Some(miscount)),
+        Event::StealAcceptTyped => steal_accepting(seen, ledger, Some(&right), Some(&count)),
         Event::Observe => observe(seen),
     }
 }
@@ -1465,6 +1535,83 @@ pub const TABLE: &[Row] = &[
         When::Always,
         Kind::Refuse,
         To::Same,
+    ),
+    row(
+        ALL,
+        Event::StealAcceptUnasked,
+        When::Lost,
+        Kind::FenceAndAsk,
+        To::Fenced,
+    ),
+    row(
+        ALL,
+        Event::StealAcceptUnasked,
+        When::Always,
+        Kind::Ask,
+        To::Same,
+    ),
+    row(
+        ALL,
+        Event::StealAcceptHolder,
+        When::Lost,
+        Kind::FenceAndAsk,
+        To::Fenced,
+    ),
+    row(
+        ALL,
+        Event::StealAcceptHolder,
+        When::Always,
+        Kind::Ask,
+        To::Same,
+    ),
+    row(
+        OTHER,
+        Event::StealAcceptMistyped,
+        When::Lost,
+        Kind::Fence,
+        To::Fenced,
+    ),
+    row(
+        OTHER,
+        Event::StealAcceptMistyped,
+        When::Always,
+        Kind::Refuse,
+        To::Same,
+    ),
+    row(
+        NOT_OTHER,
+        Event::StealAcceptMistyped,
+        When::Lost,
+        Kind::FenceAndAsk,
+        To::Fenced,
+    ),
+    row(
+        NOT_OTHER,
+        Event::StealAcceptMistyped,
+        When::Always,
+        Kind::Ask,
+        To::Same,
+    ),
+    row(
+        ALL,
+        Event::StealAcceptMiscounted,
+        When::Lost,
+        Kind::Fence,
+        To::Fenced,
+    ),
+    row(
+        ALL,
+        Event::StealAcceptMiscounted,
+        When::Always,
+        Kind::Refuse,
+        To::Same,
+    ),
+    row(
+        ALL,
+        Event::StealAcceptTyped,
+        When::Always,
+        Kind::Write,
+        To::Mine,
     ),
     row(ALL, Event::Observe, When::Lost, Kind::Fence, To::Fenced),
     row(ALL, Event::Observe, When::Fenced, Kind::Refuse, To::Same),

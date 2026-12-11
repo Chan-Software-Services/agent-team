@@ -12,6 +12,7 @@ pub const CI_RUN: u64 = 12_300;
 pub const INTERVIEW: Option<u64> = None;
 
 pub const POLL_EVERY: Duration = Duration::from_secs(10);
+const LIST_LIMIT: Duration = Duration::from_secs(30);
 
 pub const COORDINATOR: &str = "coordinator";
 pub const ASSISTANT: &str = "assistant";
@@ -102,7 +103,7 @@ pub fn listing_is(listing: &SessionListing, session: &str) -> bool {
 }
 
 pub fn observe(harness: &dyn Harness) -> Result<Vec<Listed>, Error> {
-    let listings = harness.list(false, None)?;
+    let listings = harness.list(false, Some(LIST_LIMIT))?;
     Ok(listings
         .into_iter()
         .map(|listing| {

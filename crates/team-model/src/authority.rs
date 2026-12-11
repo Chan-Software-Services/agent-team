@@ -264,6 +264,42 @@ impl Verb {
             Verb::UptimeRun => "uptime_run",
         }
     }
+
+    #[must_use]
+    pub fn sender(self) -> Option<&'static str> {
+        match self {
+            Verb::LeaseTake => Some("runs no team lease take"),
+            Verb::LeaseRenew => Some("runs no team lease renew"),
+            Verb::LeaseRelease => Some("runs no team lease release"),
+            Verb::LeaseAnchor => Some("runs no team lease anchor"),
+            Verb::Post => Some("posts nothing"),
+            Verb::ConversationOpen => Some("opens no conversation"),
+            Verb::ConversationArchive => Some("archives no conversation"),
+            Verb::Ask => Some("asks Daniel nothing in Discord"),
+            Verb::AnswerAsk => Some("logs no answer of Daniel's"),
+            Verb::ReadWord => Some("reads no word of Daniel's"),
+            Verb::LogWord => Some("logs no word of Daniel's"),
+            Verb::AdoptInbox => Some("adopts no inbox"),
+            Verb::PostInbox => Some("edits nothing in Discord"),
+            Verb::OweAdd | Verb::OweDone | Verb::OweRenew => Some("keeps no owe"),
+            Verb::NoticeJudge => Some("judges no notice"),
+            Verb::UptimeRun => Some("checks no production"),
+            Verb::Hello
+            | Verb::Append
+            | Verb::Status
+            | Verb::Sessions
+            | Verb::ReportShow
+            | Verb::Uptake
+            | Verb::Report
+            | Verb::LeaseStatus
+            | Verb::LeaseCheck
+            | Verb::ListInbox
+            | Verb::NoticeList
+            | Verb::UptimeStatus
+            | Verb::Events
+            | Verb::DoorResult => None,
+        }
+    }
 }
 
 impl fmt::Display for Verb {

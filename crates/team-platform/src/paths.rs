@@ -41,6 +41,11 @@ impl Environment {
     }
 
     #[must_use]
+    pub fn data_dir(&self) -> PathBuf {
+        self.home.join(".local").join("share").join("agent-team")
+    }
+
+    #[must_use]
     pub fn runtime_dir(&self) -> PathBuf {
         match &self.runtime {
             Some(runtime) if runtime.is_absolute() => runtime.join("agent-team"),
