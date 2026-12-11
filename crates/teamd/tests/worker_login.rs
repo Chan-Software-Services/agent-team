@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::Client;
+use team_api::client::{Client, REPORT_WAIT};
 use team_model::error::Class;
 use team_model::report::Report;
 
@@ -227,7 +227,7 @@ fn a_pr_report_reaches_gh_with_the_worker_login_of_the_checkout_teamd_serves() {
     .expect("a pr report");
 
     let later = client
-        .report(&report)
+        .report(&report, REPORT_WAIT)
         .expect_err("a pr report GitHub cannot be reached for");
     assert_eq!(later.class, Class::Unavailable, "{later}");
     let worker_config = root.join(".config/agent-team/gh-worker");
@@ -235,7 +235,7 @@ fn a_pr_report_reaches_gh_with_the_worker_login_of_the_checkout_teamd_serves() {
 
     fs::remove_file(&worker_login).expect("the served checkout's worker login is off");
     fs::remove_file(&down).expect("GitHub is back");
-    let answered = client.report(&report).expect("the verdict");
+    let answered = client.report(&report, REPORT_WAIT).expect("the verdict");
     assert_eq!(
         serde_json::to_value(&answered).expect("the verdict")["outcome"],
         Value::from("recorded"),
