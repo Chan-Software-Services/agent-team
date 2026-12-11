@@ -392,7 +392,7 @@ pub enum Next {
 pub struct Events {
     body: Incoming,
     driver: JoinHandle<()>,
-    buffer: String,
+    buffer: Vec<u8>,
 }
 
 impl Events {
@@ -415,15 +415,18 @@ impl Events {
         Ok(Events {
             body: response.into_body(),
             driver,
-            buffer: String::new(),
+            buffer: Vec::new(),
         })
     }
 
     async fn next(&mut self) -> Result<Option<StreamFrame>, Failure> {
         loop {
-            while let Some(end) = self.buffer.find("\n\n") {
-                let block: String = self.buffer.drain(..end + 2).collect();
-                if let Some(frame) = StreamFrame::from_sse(&block) {
+            while let Some(end) = self.buffer.windows(2).position(|pair| pair == b"\n\n") {
+                let block: Vec<u8> = self.buffer.drain(..end + 2).collect();
+                let block = std::str::from_utf8(&block).map_err(|cause| {
+                    Failure::Unreadable(format!("a frame of the stream is not UTF-8: {cause}"))
+                })?;
+                if let Some(frame) = StreamFrame::from_sse(block) {
                     return frame.map(Some).map_err(Failure::Unreadable);
                 }
             }
@@ -432,7 +435,7 @@ impl Events {
                 Some(Err(cause)) => return Err(Failure::Unreachable(cause.to_string())),
                 Some(Ok(frame)) => {
                     if let Ok(data) = frame.into_data() {
-                        self.buffer.push_str(&String::from_utf8_lossy(&data));
+                        self.buffer.extend_from_slice(&data);
                     }
                 }
             }
