@@ -1,5 +1,7 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
+
+mod common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -16,18 +18,16 @@ use team_model::error::{Class, Error, Reason};
 use team_model::report::{Outcome, Verdict, tool_schema};
 
 struct Fixture {
-    _root: tempfile::TempDir,
+    _root: common::Home,
     user: PathBuf,
-    xdg_runtime: PathBuf,
     runtime: PathBuf,
     home: PathBuf,
 }
 
 fn fixture() -> Fixture {
-    let root = tempfile::tempdir().expect("tempdir");
+    let root = common::home();
     let user = root.path().join("user");
-    let xdg_runtime = root.path().join("run");
-    let runtime = xdg_runtime.join("agent-team");
+    let runtime = common::runtime_dir(&user);
     let home = root.path().join("records");
     for dir in [&user, &runtime, &home] {
         std::fs::create_dir_all(dir).expect("dir");
@@ -35,7 +35,6 @@ fn fixture() -> Fixture {
     Fixture {
         _root: root,
         user,
-        xdg_runtime,
         runtime,
         home,
     }
@@ -47,7 +46,7 @@ fn team(fixture: &Fixture, words: &[&str]) -> Output {
         .env_clear()
         .env("HOME", &fixture.user)
         .env("TEAM_HOME", &fixture.home)
-        .env("XDG_RUNTIME_DIR", &fixture.xdg_runtime)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
         .output()
         .expect("team runs")
 }
@@ -488,7 +487,7 @@ fn mcp(fixture: &Fixture, more: &[&str]) -> std::process::Child {
         .env_clear()
         .env("HOME", &fixture.user)
         .env("TEAM_HOME", &fixture.home)
-        .env("XDG_RUNTIME_DIR", &fixture.xdg_runtime)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
         .env("CLAUDE_CODE_SESSION_ID", "abcd1234-5678")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -515,6 +514,19 @@ fn ask(child: &mut std::process::Child, requests: &[Value]) -> Vec<Value> {
     answers
 }
 
+fn everything_under(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("a directory") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            found.extend(everything_under(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
+}
+
 fn report_call(id: u32, kind: &str, fields: Value) -> Value {
     serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
         "params": {"name": "report", "arguments": {"kind": kind, "fields": fields}}})
@@ -524,6 +536,7 @@ fn report_call(id: u32, kind: &str, fields: Value) -> Value {
 fn mcp_over_stdio_sends_each_report_to_teamd_and_answers_its_verdict() {
     let fixture = fixture();
     let reports = serve_reports(&fixture, vec![Outcome::Recorded, Outcome::Refused]);
+    let before = everything_under(&fixture.user);
     let mut child = mcp(&fixture, &[]);
 
     let answers = ask(
@@ -593,11 +606,9 @@ fn mcp_over_stdio_sends_each_report_to_teamd_and_answers_its_verdict() {
         serde_json::json!({"content": [{"type": "text", "text": "refused: first problem; second"}],
             "isError": true})
     );
-    assert!(
-        std::fs::read_dir(&fixture.user)
-            .expect("the user's home")
-            .next()
-            .is_none(),
+    assert_eq!(
+        everything_under(&fixture.user),
+        before,
         "team mcp writes no file"
     );
 }

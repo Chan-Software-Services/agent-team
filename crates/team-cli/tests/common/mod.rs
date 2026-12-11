@@ -1,0 +1,36 @@
+use std::path::{Path, PathBuf};
+
+use team_api::paths::Paths;
+
+pub struct Home {
+    _dir: tempfile::TempDir,
+    path: PathBuf,
+}
+
+impl Home {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+pub fn home() -> Home {
+    let dir = tempfile::Builder::new()
+        .prefix("t")
+        .tempdir_in("/tmp")
+        .expect("a directory under /tmp");
+    let path = dir.path().canonicalize().expect("the home's own path");
+    Home { _dir: dir, path }
+}
+
+pub fn xdg_runtime_dir(home: &Path) -> PathBuf {
+    home.join("run")
+}
+
+pub fn runtime_dir(home: &Path) -> PathBuf {
+    Paths {
+        home: home.to_path_buf(),
+        team_home: None,
+        runtime: cfg!(target_os = "linux").then(|| xdg_runtime_dir(home)),
+    }
+    .runtime_dir()
+}

@@ -1,5 +1,7 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
+
+mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixListener;
@@ -14,18 +16,16 @@ use team_api::wire::{
 use team_model::error::{Error, Reason};
 
 struct Fixture {
-    _root: tempfile::TempDir,
+    _root: common::Home,
     user: PathBuf,
-    xdg_runtime: PathBuf,
     runtime: PathBuf,
     home: PathBuf,
 }
 
 fn fixture() -> Fixture {
-    let root = tempfile::tempdir().expect("tempdir");
+    let root = common::home();
     let user = root.path().join("user");
-    let xdg_runtime = root.path().join("run");
-    let runtime = xdg_runtime.join("agent-team");
+    let runtime = common::runtime_dir(&user);
     let home = root.path().join("records");
     for dir in [&user, &runtime, &home] {
         std::fs::create_dir_all(dir).expect("dir");
@@ -33,7 +33,6 @@ fn fixture() -> Fixture {
     Fixture {
         _root: root,
         user,
-        xdg_runtime,
         runtime,
         home,
     }
@@ -45,7 +44,7 @@ fn team(fixture: &Fixture, words: &[&str]) -> Output {
         .env_clear()
         .env("HOME", &fixture.user)
         .env("TEAM_HOME", &fixture.home)
-        .env("XDG_RUNTIME_DIR", &fixture.xdg_runtime)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
         .output()
         .expect("team runs")
 }
