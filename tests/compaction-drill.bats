@@ -398,6 +398,8 @@ API Error: the stub's turn 2 failed"
 
 @test "a refused record says why on stderr and leaves the drill's exit status: a machine with no team name" {
   full_answer
+  # The test's team writes a name back for a machine with none, unless told not to.
+  export TEAMD_TEST_PROBE=none
   rm "$HOME/.config/agent-team/machine"
   run -0 --separate-stderr "$REPO_ROOT/tests/compaction-drill"
   assert_equal "${lines[-1]}" "== 10 of 10 checks passed"
