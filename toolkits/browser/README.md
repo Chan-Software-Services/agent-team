@@ -9,6 +9,8 @@ Every worker's `chrome-devtools-axi` commands run in an axi session named for it
 Each session has a bridge and a Chrome of its own, so two UI workers on one machine, two ticket builders of one task among them, never share a browser.
 The bridge outlives the commands that start it: `chrome-devtools-axi stop` ends the session's bridge and its Chrome, which a worker runs once it is done with the browser.
 The coordinator's settings name no session, so its own commands run in axi's default one.
+On a Mac whose confinement switch is on, a topic's, planner's or reviewer's Chrome runs with `--no-sandbox`, since a process inside the session's Seatbelt profile cannot enter a sandbox of its own: a page that breaks out of it is held as any of the session's commands is, by that profile's write set, with no app opened and no Apple Event, and nothing holds its reads or its network.
+A builder's confined Chrome would not start there, in its remove-only profile.
 
 ## When the coordinator gives it
 

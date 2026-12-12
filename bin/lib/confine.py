@@ -144,18 +144,21 @@ team's own profile, so they do not say there that its writes are held.
 On macOS, with the switch on or off, --shell gives the shell --noprofile before the words, so a login
 shell, as Claude Code's shell snapshot is, reads no profile file: macOS's /etc/profile runs
 path_helper, which puts /usr/bin, with its bash 3.2 and Apple's git, ahead of the PATH the session
-was launched with, and a Mac user's own login files are zsh's, which bash never reads. So a command
-there finds first what that PATH finds first. On Linux a login shell reads them, as the user's bash does.
+was launched with. The user's own bash login files (~/.bash_profile, ~/.bash_login, ~/.profile,
+which an installer may write) are skipped on purpose too: a Mac user's login files are zsh's, and
+the team's tool directories reach a command through that PATH (team_tool_path), not through a login
+file. So a command there finds first what that PATH finds first. On Linux a login shell reads them, as the user's bash does.
 The command gets the variables of its domain, as on Linux, with the session tmp as
 MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and ~/Library/Caches/ms-playwright
 in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.
 Chrome starts each of its processes in a sandbox of its own, which is refused inside this one, and
 it exits 1. So the command that enters a write domain's profile also gets --no-sandbox as a word of
 CHROME_DEVTOOLS_AXI_CHROME_ARGS, after what that holds, which chrome-devtools-axi's bridge hands
-Chrome. What then holds a page that breaks out of Chrome is the write set, as for any command of
-the session, and nothing on reads or the network. It is added nowhere else: not on Linux, with the
-switch off, in a remove-only domain, whose profile lets every file be written, or where some other
-sandbox holds the command. A command that sets the variable itself has to name the flag too.
+Chrome. What then holds a page that breaks out of Chrome is the profile, as for any command of the
+session: the write set and the write domain's denials above, and nothing on reads or the network.
+It is added nowhere else: not on Linux, with the switch off, in a remove-only domain, whose profile
+lets every file be written, or where some other sandbox holds the command. A command that sets the
+variable itself has to name the flag too.
 A path holding a control character ("cannot build the Seatbelt profile: the path <path> holds a
 control character"), a command word sandbox-exec would read as its option, a system without
 sandbox_check or with no /usr/bin/sandbox-exec is refused (exit 3); a profile sandbox-exec cannot
@@ -632,7 +635,8 @@ def main(argv):
                 rules = write_set(session_file, session, entries)
             if shell:
                 # macOS's /etc/profile runs path_helper, which puts /usr/bin and its bash 3.2 ahead of
-                # the PATH the session was launched with, and a Mac user's own login files are zsh's.
+                # the PATH the session was launched with; the user's own bash login files are skipped on
+                # purpose too, since the team's tool directories come from that PATH (team_tool_path).
                 command = [session["shell"]] + (["--noprofile"] if sys.platform == "darwin" else []) + command
         version = abi()
         if seatbelt:
