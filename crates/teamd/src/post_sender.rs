@@ -29,7 +29,7 @@ pub async fn launch_under(shared: &Shared, pid: u32) -> Result<Option<Launch>, E
         } else {
             api::polled(&shared.poll, &shared.observe, now).await?
         };
-        let known = shared.snapshot.borrow().known.clone();
+        let known = shared.snapshot.borrow().sessions.all().to_vec();
         let found = caller(&ancestry, &listings(listed), &known)
             .map(|found| (found.launch.clone(), found.session_id));
         if let Some((launch, session_id)) = found {

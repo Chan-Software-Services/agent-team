@@ -496,9 +496,13 @@ fn a_transcript_that_cannot_be_read_leaves_the_listing_s_activity() {
     unstarted.started_at = None;
     let harness = FakeHarness::with_sessions(vec![unstarted]);
     script(&harness, "aaaa1111", Duration::from_secs(9000), Vec::new());
-    let listed = sessions::observe(&harness, &SystemClock).expect("the fake's list");
+    let warnings = Warnings::default();
+    let listed = tracing::subscriber::with_default(warnings.clone(), || {
+        sessions::observe(&harness, &SystemClock).expect("the fake's list")
+    });
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].transcript, None);
+    assert_eq!(warnings.0.load(Ordering::SeqCst), 1);
     let view = view_of(
         &[launch(
             "T7",

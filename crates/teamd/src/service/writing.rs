@@ -1,5 +1,4 @@
 use std::mem;
-use std::sync::Arc;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
@@ -9,9 +8,9 @@ use team_core::replay::Replay;
 use team_core::writer::{self, Request, Writer};
 use team_model::error::Error;
 use team_model::session::TaskSession;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot};
 
-use crate::api::{Found, Job, SharedPlatform, Snapshot, VcsFactory};
+use crate::api::{Found, Job, Publisher, SharedPlatform, VcsFactory};
 use crate::inbox;
 use crate::owes;
 use crate::reports;
@@ -28,7 +27,7 @@ pub fn reconcile(platform: &SharedPlatform, vcs: &VcsFactory, writer: &mut Write
     for line in &reconciled.logs {
         tracing::warn!("reconciler: {line}");
     }
-    let mut machine = writer.replay().effects.clone();
+    let mut machine = writer.replay().effects.as_ref().clone();
     let ts = format!("{:.0}", SystemClock.now());
     for (claim, settle) in &reconciled.settles {
         let written =
@@ -63,7 +62,6 @@ pub fn reconcile(platform: &SharedPlatform, vcs: &VcsFactory, writer: &mut Write
 }
 
 pub struct Sinks<'a> {
-    pub published: &'a watch::Sender<Arc<Snapshot>>,
     pub interrupts: &'a mpsc::UnboundedSender<Vec<Claim>>,
     pub cap: Option<Duration>,
 }
@@ -74,9 +72,10 @@ pub fn write(
     mut writer: Writer,
     mut reconciled: bool,
     mut queue: mpsc::Receiver<Job>,
+    published: &mut Publisher,
     sinks: &Sinks<'_>,
 ) {
-    let (published, interrupts, cap) = (sinks.published, sinks.interrupts, sinks.cap);
+    let (interrupts, cap) = (sinks.interrupts, sinks.cap);
     let capped = |wait: Option<Duration>| match (wait, cap) {
         (Some(wait), Some(cap)) => Some(wait.min(cap)),
         (wait, _) => wait,
@@ -129,7 +128,7 @@ pub fn write(
                 let answer = refreshed(platform, &mut writer, published).map(|replay| {
                     (
                         notice::owed_in(replay),
-                        replay.effects.clone(),
+                        replay.effects.as_ref().clone(),
                         mem::take(&mut late),
                     )
                 });
@@ -148,7 +147,7 @@ pub fn write(
                 let answer = refreshed(platform, &mut writer, published)
                     .map(|_| ())
                     .and_then(|()| inbox::planned(platform.as_ref(), &mut writer, planning, ready));
-                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a run of the inbox answered no one");
                 }
@@ -157,7 +156,7 @@ pub fn write(
                 let answer = ready
                     .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
                     .and_then(|()| owes::changed(platform.as_ref(), &mut writer, change));
-                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a change of the owes answered no one");
                 }
@@ -173,7 +172,7 @@ pub fn write(
                             &SystemClock,
                         )
                     });
-                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a change of the findings answered no one");
                 }
@@ -189,7 +188,7 @@ pub fn write(
                             &SystemClock,
                         )
                     });
-                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a change of the queue answered no one");
                 }
@@ -205,7 +204,7 @@ pub fn write(
                 let answer = ready
                     .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
                     .and_then(|()| crate::memory::changed(platform.as_ref(), &mut writer, change));
-                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a change of the memories answered no one");
                 }
@@ -219,30 +218,30 @@ fn reconcile_once_held(
     platform: &SharedPlatform,
     vcs: &VcsFactory,
     writer: &mut Writer,
-    published: &watch::Sender<Arc<Snapshot>>,
+    published: &mut Publisher,
 ) -> Result<Standing, Error> {
     writer::holding(platform.as_ref())?;
     refreshed(platform, writer, published)?;
     tracing::info!("this machine holds the lease now: the reconciler runs");
     let standing = reconcile(platform, vcs, writer);
-    published.send_replace(Arc::new(Snapshot::of(writer)));
+    published.moved(writer);
     Ok(standing)
 }
 
 fn refreshed<'writer>(
     platform: &SharedPlatform,
     writer: &'writer mut Writer,
-    published: &watch::Sender<Arc<Snapshot>>,
+    published: &mut Publisher,
 ) -> Result<&'writer Replay, Error> {
     if writer.refresh(platform.as_ref())?.is_some() {
-        published.send_replace(Arc::new(Snapshot::of(writer)));
+        published.publish(writer);
     }
     Ok(writer.replay())
 }
 
 fn answered<T>(
     writer: &Writer,
-    published: &watch::Sender<Arc<Snapshot>>,
+    published: &mut Publisher,
     from: &str,
     answer: Result<T, Error>,
     reply: oneshot::Sender<Result<T, Error>>,
@@ -250,7 +249,7 @@ fn answered<T>(
     if let Err(error) = &answer {
         tracing::info!("an append from {from} was refused: {error}");
     }
-    published.send_replace(Arc::new(Snapshot::of(writer)));
+    published.moved(writer);
     if reply.send(answer).is_err() {
         tracing::info!("an append from {from} answered no one");
     }

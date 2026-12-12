@@ -12,7 +12,7 @@ use team_platform::{
 };
 use tempfile::TempDir;
 
-use super::{MacPlatform, SOCKET_PATH_MAX, uid};
+use super::{LIMIT, MacPlatform, SOCKET_PATH_MAX, STOP_LIMIT, uid};
 
 const NAME: &str = "agent-team-test";
 
@@ -81,6 +81,7 @@ bootout)
   else
     rm -f "$dir/loaded"
   fi
+  [ ! -f "$dir/bootout-takes" ] || exec sleep "$(cat "$dir/bootout-takes")"
   ;;
 bootstrap)
   if [ -f "$dir/refuse" ]; then
@@ -207,6 +208,7 @@ fn spec() -> ServiceSpec {
         environment: vec![("TEAM_HOME".to_owned(), "/Users/me/team".to_owned())],
         working_directory: None,
         watchdog: None,
+        stop_limit: None,
     }
 }
 
@@ -345,6 +347,65 @@ fn a_job_slower_to_go_than_one_launchctl_call_may_take_is_waited_for() {
     fs::write(launchd.path("linger"), "12").expect("the job lingers");
     launchd.platform.service_restart(NAME).expect("restarted");
     assert_eq!(launchd.calls(), [bootout_call(), launchd.bootstrap_call()]);
+}
+
+#[test]
+fn a_bootout_and_its_wait_for_the_job_to_go_share_the_stop_limit_and_one_commands_time() {
+    let launchd = Launchd::new();
+    assert_eq!(launchd.platform.bootout_bound, Duration::from_secs(340));
+    assert_eq!(
+        MacPlatform::new(Environment::inside(launchd.root.path())).bootout_bound,
+        STOP_LIMIT + LIMIT
+    );
+}
+
+#[test]
+fn a_bootout_whose_job_never_goes_fails_at_the_bound_and_bootstraps_nothing() {
+    let mut launchd = Launchd::new();
+    launchd.running();
+    fs::write(launchd.path("linger"), "1000").expect("the job never goes");
+    fs::write(launchd.path("bootout-takes"), "30").expect("a bootout that hangs");
+    launchd.platform.bootout_bound = Duration::from_secs(2);
+    let began = Instant::now();
+    let error = launchd
+        .platform
+        .service_restart(NAME)
+        .expect_err("the job stays");
+    assert!(
+        (Duration::from_secs(2)..LIMIT).contains(&began.elapsed()),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(
+        error.reason,
+        Reason::ServiceCommandFailed {
+            command: format!("launchctl {}", bootout_call()),
+            cause: "the job was still loaded after 2s".to_owned(),
+        }
+    );
+    assert_eq!(launchd.calls(), [bootout_call()]);
+}
+
+#[test]
+fn a_bootout_cut_at_the_bound_after_its_job_went_still_ends_in_a_bootstrap() {
+    let mut launchd = Launchd::new();
+    launchd.running();
+    fs::write(launchd.path("linger"), "1").expect("the job goes in a second");
+    fs::write(launchd.path("bootout-takes"), "30").expect("a bootout that hangs");
+    launchd.platform.bootout_bound = Duration::from_secs(4);
+    launchd
+        .platform
+        .service_restart(NAME)
+        .expect("bootstrapped once the job went");
+    assert_eq!(launchd.calls(), [bootout_call(), launchd.bootstrap_call()]);
+    assert_eq!(
+        launchd
+            .platform
+            .service_status(NAME)
+            .expect("status")
+            .main_pid,
+        Some(4242)
+    );
 }
 
 #[test]
@@ -499,6 +560,7 @@ fn status_names_the_pid_and_its_start_time() {
         ServiceStatus {
             installed: true,
             active: true,
+            stopping: false,
             main_pid: Some(4242),
             since: Some(UNIX_EPOCH + Duration::from_secs(1_796_379_753)),
             watchdog: None,

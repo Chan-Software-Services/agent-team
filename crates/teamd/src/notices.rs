@@ -27,7 +27,7 @@ use tokio::sync::{Mutex, MutexGuard};
 
 use crate::api::Shared;
 use crate::asks::push_due;
-use crate::posts::{self, append_all, append_one};
+use crate::posts::{self, append_all};
 use crate::staged::Staged;
 
 pub const DOES: &str = "judges no notices; the holder's teamd keeps them.";
@@ -315,16 +315,18 @@ async fn act(
         withheld,
         told,
     };
-    let mut machine = shared.snapshot.borrow().effects.clone();
-    let claimed = effects::claim(&mut machine, TaskId::team().as_str(), &key, &now);
-    let claimed = match claimed {
-        Ok(line) => append_one(shared, line).await,
+    let mut machine = shared.snapshot.borrow().effects.as_ref().clone();
+    let claimed = match effects::claim(&mut machine, TaskId::team().as_str(), &key, &now) {
+        Ok(line) => posts::claim(shared, line).await,
         Err(error) => Err(error),
     };
-    if let Err(error) = claimed {
-        acted.reason = Some(error.to_string());
-        return (acted, None);
-    }
+    let _acting = match claimed {
+        Ok(acting) => acting,
+        Err(error) => {
+            acted.reason = Some(error.to_string());
+            return (acted, None);
+        }
+    };
     let outcome = match &edit {
         Some((message, line)) => edited(shared, message, &format!("{posted}\n{line}")).await,
         None => post(shared, &posted).await,
@@ -578,7 +580,7 @@ pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
                 &snapshot.over,
                 &interrupted,
             ),
-            word_wanted(&snapshot.deferred),
+            word_wanted(snapshot.words.all()),
             snapshot
                 .notices
                 .standing()
@@ -760,7 +762,7 @@ fn plan_left(shared: &Shared) -> Option<Left> {
     };
     let (standing, mut effects) = {
         let snapshot = shared.snapshot.borrow();
-        (snapshot.notices.clone(), snapshot.effects.clone())
+        (snapshot.notices.clone(), snapshot.effects.as_ref().clone())
     };
     let now = posts::now();
     let taken = taken_at(shared.platform.as_ref());

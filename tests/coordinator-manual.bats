@@ -1266,6 +1266,16 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "You write directly only \`tasks/\`, the projects' \`memory/<project>/\`," "$manual"
 }
 
+# After failed fixes the next one first tests what they all assumed: a redesign's planner, and the
+# builder of a narrowing or one more round, answers 1, 3 and 5; the architecture review's 2 has none.
+@test "the design pause's answers 1, 3 and 5 name the shared assumption's step, and 2 does not" {
+  local skill=$plugin/skills/design-pause/SKILL.md
+  block() { awk -v from="$1" -v to="$2" 'index($0, from) == 1 { on = 1 } index($0, to) == 1 { on = 0 } on' "$skill"; }
+  grep -qF 'name the one thing the failed fixes all assumed' <<<"$(block '**1** - ' '**2** - ')"
+  if grep -qF 'all assumed' <<<"$(block '**2** - ' '**3**, ')"; then return 1; fi
+  grep -qF 'the builder names the one thing the failed fixes all assumed, tests it on its own' <<<"$(block '**3**, ' '## nothing')"
+}
+
 # A planner writes nothing in the team home, so a replan's planner told to rewrite the task's plan
 # there blocks on its hook: it drafts the plan in its worktree, and the coordinator copies it in.
 @test "a redesign's planner drafts the new plan in its worktree, and the coordinator copies it into the records plan before approval" {

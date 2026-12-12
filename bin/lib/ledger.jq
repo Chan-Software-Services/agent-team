@@ -1853,6 +1853,24 @@ def numbered_parts:
     | range($parts | length) as $i
     | $parts[$i] | if .text == "" then .text = (first($parts[$i + 1:][] | .text | select(. != "")) // "") else . end];
 
+# The number of Daniel's answer to the design pause <id>, as the design-pause skill's step 1 reads it:
+# "" while the ask is unanswered, "?" when the latest answered holds no one number from 1 to 5. An
+# answer by the waiting list's number (item) is read from its own part (numbered_parts); any answer,
+# from each of its lines after a bullet, bold marks, a list marker (1. or 2)) and this task's id
+# (T14); another item's number or an answer in words is none, so two lines naming two numbers is "?".
+# Over the events.
+def design_answer($id):
+  def number:
+    sub("^\\s*[-*]\\s+"; "") | gsub("\\*"; "") | sub("^\\s+"; "")
+    | (capture("^#?[0-9]+[.)]\\s+(?<n>[1-5])(?:[.):,]|\\s|$)") // capture("^(?:T[1-9][0-9]*\\s+)?(?<n>[1-5])(?:[.):,]|\\s|$)")).n?;
+  [.[] | select(.event == "answered" and .id == $id)] | last
+  | if . == null then ""
+    else (.item as $item | .answer // "" | tostring
+        | if $item == null then . else ([numbered_parts[] | select(.n == $item)] | first | .text // "") end)
+      | [split("\n")[] | rtrimstr("\r") | number] | unique
+      | if length == 1 then .[0] else "?" end
+    end;
+
 # A task's state from its events and the session list, its worktrees as paths on this machine,
 # whose home directory is $home (local_worktree); team-state adds the pr part.
 def task_state($sessions; $home):

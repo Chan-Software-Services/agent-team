@@ -24,6 +24,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
+use teamd::acting::STOP;
 use teamd::api::{Identity, SharedPlatform};
 use teamd::lease::{LeasePorts, PortsFactory};
 use teamd::schedule::Scheduler;
@@ -102,6 +103,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
         };
         service::serve_on(parts, outside).await
     });
+    runtime.shutdown_timeout(STOP.runtime);
     drop(lock);
     outcome
 }
@@ -177,19 +179,13 @@ impl Outside for Process {
         let shared = running.shared;
         let idle_at = self.idle_exit.map(|idle| shared.activity.idle_at(idle));
         tokio::select! {
-            _ = self.terminate.recv() => {
-                tracing::info!("SIGTERM: teamd stops serving");
-                Flow::Stop
-            }
-            _ = self.interrupt.recv() => {
-                tracing::info!("SIGINT: teamd stops serving");
-                Flow::Stop
-            }
+            _ = self.terminate.recv() => Flow::Drain("SIGTERM".to_owned()),
+            _ = self.interrupt.recv() => Flow::Drain("SIGINT".to_owned()),
             _ = self.hangup.recv() => {
                 service::log_tokens(&shared.doors, &shared.platform, "on SIGHUP");
                 Flow::Go
             }
-            () = next_wake(self.scheduler.as_ref()) => {
+            () = next_wake(self.scheduler.as_ref()), if !running.draining => {
                 if let Some(scheduler) = &mut self.scheduler {
                     let ticked = scheduler.tick(shared.platform.as_ref(), SystemClock.now());
                     log_schedule(ticked.lines);
@@ -206,11 +202,10 @@ impl Outside for Process {
                 );
                 Flow::Go
             }
-            () = idle_until(idle_at) => {
+            () = idle_until(idle_at), if !running.draining => {
                 match self.idle_exit {
                     Some(idle) if shared.activity.idle_for(idle) => {
-                        tracing::info!("no request for {} seconds: teamd stops serving", idle.as_secs());
-                        Flow::Stop
+                        Flow::Drain(format!("no request for {} seconds", idle.as_secs()))
                     }
                     _ => Flow::Go,
                 }

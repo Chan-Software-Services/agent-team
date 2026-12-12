@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # The sandbox's fake service managers (fake_service_managers in tests/helpers/common.bash), where a
-# test reads what the machine's own would say: the main process of a loaded launchd job.
+# test reads what the machine's own would say: the main process of a loaded launchd job, and whether
+# systemd has read a unit as it is and calls it enabled.
 
 load helpers/common
 
@@ -88,4 +89,30 @@ comes_to_run() {
   plist agent-team.caffeinate "$TEAMD_FOR_TESTS" newer >/dev/null
   assert_contains "$(launchctl print "$domain/agent-team.caffeinate")" \
     $'\tenvironment = {\n\t\tAGENT_TEAM_DEFINITION => older\n\t}'
+}
+
+@test "systemctl show gives NeedDaemonReload by the unit file against the last daemon-reload's copy, and UnitFileState by enable and disable" {
+  local units=$HOME/.config/systemd/user unit=agent-team-other.service
+  mkdir -p "$units"
+  # Never read by a daemon-reload, a unit is loaded fresh, as systemd loads one on its first use.
+  printf '[Service]\nExecStart=/bin/true\n' >"$units/$unit"
+  run -0 systemctl --user show "$unit" -p NeedDaemonReload,UnitFileState
+  assert_equal "$output" "$(printf '%s\n' NeedDaemonReload=no UnitFileState=disabled)"
+  run -0 systemctl --user daemon-reload
+  run -0 systemctl --user enable "$unit"
+  run -0 systemctl --user show "$unit" -p NeedDaemonReload,UnitFileState
+  assert_equal "$output" "$(printf '%s\n' NeedDaemonReload=no UnitFileState=enabled)"
+  printf '[Service]\nExecStart=/bin/false\n' >"$units/$unit"
+  run -0 systemctl --user show "$unit" -p NeedDaemonReload
+  assert_equal "$output" NeedDaemonReload=yes
+  run -0 systemctl --user daemon-reload
+  run -0 systemctl --user disable "$unit"
+  run -0 systemctl --user show "$unit" -p NeedDaemonReload,UnitFileState
+  assert_equal "$output" "$(printf '%s\n' NeedDaemonReload=no UnitFileState=disabled)"
+  # A removed unit's copy goes with the next daemon-reload, and its file state is none.
+  rm "$units/$unit"
+  run -0 systemctl --user daemon-reload
+  [[ ! -e $HOME/.fake-systemd/$unit.loaded ]]
+  run -0 systemctl --user show "$unit" -p NeedDaemonReload,UnitFileState
+  assert_equal "$output" "$(printf '%s\n' NeedDaemonReload=no UnitFileState=)"
 }
