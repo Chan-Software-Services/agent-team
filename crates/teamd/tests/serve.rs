@@ -3973,7 +3973,7 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
 #[test]
 fn a_doors_bug_answer_to_a_read_reaches_the_caller_in_the_doors_words() {
     let (home, token) = asking_home();
-    home.append_outside(ASKED);
+    home.append_outside(&asked_line());
     let mut service = serve_on_path(&home);
     home.connect(&mut service);
     let before = home.text();

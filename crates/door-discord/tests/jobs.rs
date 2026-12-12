@@ -935,7 +935,10 @@ fn a_discord_call_with_no_answer_within_its_bound_is_unavailable() {
     let fixture = Fixture::bounded(SHORT);
     fixture.discord.on(
         &format!("PATCH channels/{COORDINATOR}/messages/{MESSAGE}"),
-        vec![slow(Duration::from_secs(2), json!({"id": MESSAGE.to_string()}))],
+        vec![slow(
+            Duration::from_secs(2),
+            json!({"id": MESSAGE.to_string()}),
+        )],
     );
     let started = Instant::now();
     let answer = fixture.run(
