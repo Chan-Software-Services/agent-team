@@ -9,16 +9,18 @@
 # inside a // comment, one starting with / and one holding whitespace, {}, *, ? or \ apart, and reads
 # it as a path from the file's own directory (what include_str! and include_bytes! take), its crate's
 # directory (what a join on env!("CARGO_MANIFEST_DIR") takes, as does a /-leading literal that follows
-# env!("CARGO_MANIFEST_DIR"), in a concat!), and, in a source that names a root helper (repo_file(,
-# a bare code() or code_dir() call) or a "../ join, the root (what a join on that helper takes),
-# with . and .. folded. A path that is a file or directory of the tree outside crates/ is one the crate
-# reads; the root itself is no read, as "../.." names it only to join the rest on it. A file read must
-# match the Rust paths, and a directory read (a jq -L or TEAM_LIB directory, whose files are not named)
-# at least one file under it, the .git, target, node_modules, .scratch, .claude and .codegraph
+# env!("CARGO_MANIFEST_DIR"), in a concat! whose arguments sit on one line or on up to three), and, in a
+# source that names a root helper (repo_file(, a bare code() or code_dir() call) or a "../ join, the
+# root (what a join on that helper takes), with . and .. folded. A path that is a file or directory of
+# the tree outside crates/ is one the crate reads; the root itself is no read, as "../.." names it only
+# to join the rest on it. A file read must match the Rust paths, and a directory read (a jq -L or
+# TEAM_LIB directory, whose files are not named) at least one file under it, the .git, target, node_modules, .scratch, .claude and .codegraph
 # directories apart: a directory the Rust paths name in part is one they name, and which of its files a
 # crate reads is review's.
-# It is blind to a path built at run time (a join of two literals, a format!), to a file that a script or
-# module a crate runs or loads reads in turn (a source, an import, a jq include: bin/lib/team.sh and the
+# It is blind to a path built at run time (a join of two literals, a format!), to a block comment that
+# holds a quote (it does not know /* */, so the open string it takes that quote for lasts to the file's
+# end and the pairing of every later string in the file is off), to a file that a script or module a
+# crate runs or loads reads in turn (a source, an import, a jq include: bin/lib/team.sh and the
 # libraries it sources, command_text.py, which fence_rules.py imports), to a file a directory read hides
 # (bin/lib/ledger.jq and stall-limits.json behind a jq -L bin/lib), and to a file a crate reads from a
 # code checkout it is handed at run time (bin/team-level, content-scan, post-checks); and a literal that
@@ -96,6 +98,8 @@ broken=$(RUST_PATHS=$paths LC_ALL=C awk '
     nbases = (FILENAME in rooted) ? 3 : 2
     bases[3] = ""
     open = 0
+    before = ""
+    prev = ""
   }
   # One string literal: its text, what stood before its opening quote on that line, and where it began.
   function emit(literal, ctx, lineno,    b, first, last, found, rel) {
@@ -124,7 +128,7 @@ broken=$(RUST_PATHS=$paths LC_ALL=C awk '
   # a " and as many # as it opened with for a raw one.
   {
     line = $0
-    prior = ""
+    prior = before
     for (;;) {
       if (open) {
         if (open == 1) {
@@ -156,6 +160,10 @@ broken=$(RUST_PATHS=$paths LC_ALL=C awk '
       acc = ""
       openline = FNR
     }
+    # The two lines before the next one, kept in front of what stands before its literal, so that a
+    # concat! whose arguments sit on separate lines reads as one that does not.
+    before = prev "\n" $0 "\n"
+    prev = $0
   }
   END {
     for (place in read) {

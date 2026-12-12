@@ -49,16 +49,19 @@ clean_copy() {
 crates/a/src/join.rs:1: reads data/uncovered.json, $miss"
 }
 
-@test "tests/rust-reads reads on past a string that ends on a later line, a raw string that holds a quote, and a concat! on the crate's directory" {
+@test "tests/rust-reads reads on past a string that ends on a later line, a raw string that holds a quote, and a concat! on the crate's directory, on one line or several" {
   clean_copy
   printf '%s\n' 'const S: &str = "a' 'b"; const X: &str = include_str!("../../../data/uncovered.json");' >"$tree/crates/a/src/multi.rs"
   printf '%s\n' 'const P: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/uncovered.json");' >"$tree/crates/a/src/concat.rs"
   printf '%s\n' 'const R: &str = r#"say "hi" and "#; const X: &str = include_str!("../../../data/uncovered.json");' \
     >"$tree/crates/a/src/raw.rs"
+  printf '%s\n' 'const P: &str = concat!(' '    env!("CARGO_MANIFEST_DIR"),' '    "/../../data/uncovered.json"' ');' \
+    >"$tree/crates/a/src/wrapped.rs"
   run -1 --separate-stderr "$REPO_ROOT/tests/rust-reads" "$tree"
   assert_equal "$output" "crates/a/src/concat.rs:1: reads data/uncovered.json, $miss
 crates/a/src/multi.rs:2: reads data/uncovered.json, $miss
-crates/a/src/raw.rs:1: reads data/uncovered.json, $miss"
+crates/a/src/raw.rs:1: reads data/uncovered.json, $miss
+crates/a/src/wrapped.rs:3: reads data/uncovered.json, $miss"
 }
 
 @test "tests/rust-reads takes a call of .code() for no root helper, and a bare code() for one" {
