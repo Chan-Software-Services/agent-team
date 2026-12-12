@@ -17,7 +17,7 @@ use team_core::items::inbox::{self, Adoption, Candidate, Plan, Posted};
 use team_core::items::owes::Owe;
 use team_core::writer::{Batch, Writer};
 use team_model::canonical::RepoMoves;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::ids::Ts;
 use team_platform::Platform;
 use tokio::sync::{Mutex, Notify, oneshot, watch};
@@ -421,7 +421,11 @@ async fn plan(
         showing: shared.inbox.showing().values().flatten().copied().collect(),
     };
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Inbox(planning, reply))
@@ -669,5 +673,5 @@ pub fn channel_id(code: &Path, channel: DoorChannel) -> Option<String> {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::InboxRefused(why))
+    Error::from(ItemReason::InboxRefused(why))
 }

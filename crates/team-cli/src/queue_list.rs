@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 pub const SCHEMA: &str = "team-queue/2";
@@ -704,5 +704,5 @@ deny_rules(false) as $rules
 pub fn json<T: Serialize>(value: &T) -> Result<String, Error> {
     serde_json::to_string(value)
         .map(|text| text + "\n")
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))
 }

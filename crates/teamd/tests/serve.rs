@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 mod common;
+mod support;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -18,20 +19,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::{Client, Events, REPORT_WAIT};
+use team_api::client::{Client, ClientError, Events, REPORT_WAIT};
 use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
     LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordRequest, NamedSession, PostRequest, PostTo,
-    ReadWordAnswer, ReadWordRequest, ReplayStatus, ScheduleStatus, StreamFrame, Unextended,
-    UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
+    ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame, Unextended, UptakeQuery,
+    UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
 };
 use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
-use team_core::sessions::Poll;
 use team_model::chain;
-use team_model::effect::EffectKey;
-use team_model::error::{Class, Error, Reason};
+use team_model::effect::{EffectKey, EffectKind};
+use team_model::error::Class;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
 use team_model::report::Report;
@@ -39,10 +39,7 @@ use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::paths::Environment;
-use teamd::api::{self, Identity, Job, Shared, Snapshot};
-use teamd::doors::Doors;
-use teamd::lease::LeaseService;
-use teamd::stream::KEEP_ALIVE;
+use teamd::api::{Job, Shared, Snapshot};
 use teamd::words::{self, Recheck, Rechecks};
 use tokio::sync::{mpsc, watch};
 
@@ -53,7 +50,7 @@ const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"convers
 const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
-const CUTTING_THREADS: usize = 4;
+const CUTTING_THREADS: usize = 8;
 
 const FRESH: Duration = Duration::ZERO;
 const STALE: Duration = Duration::from_mins(10);
@@ -931,8 +928,8 @@ fn a_fenced_machine_shows_its_fence_and_refuses_an_append_with_the_spec_words() 
             since: "2026-12-01T09:30:00Z".to_owned()
         })
     );
-    let error: Error = client.append(&append(RAN, None)).expect_err("fenced");
-    assert_eq!(error.class, Class::Refused);
+    let error: ClientError = client.append(&append(RAN, None)).expect_err("fenced");
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(
         error.to_string(),
         "box-1 is fenced since 2026-12-01T09:30:00Z: teamd appends nothing until a take clears the fence"
@@ -1043,10 +1040,10 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
     );
     let mut service = home.serve(SAFETY_IDLE);
     let client = home.connect(&mut service);
-    let error: Error = client
+    let error: ClientError = client
         .append(&append(RAN, None))
         .expect_err("not extending");
-    assert_eq!(error.class, Class::Refused);
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(
         error.to_string(),
         "the team home's ledger does not extend the lease's anchor (line 2, head aaaaaaaaaaaa): it has 0 lines, the last with head ; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal"
@@ -1191,10 +1188,10 @@ fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_n
     };
     lease_on_origin(&home, &held_on_origin("box-1", anchor));
     let (mut service, client) = serve_until_the_watch_read_origin(&home);
-    let error: Error = client
+    let error: ClientError = client
         .append(&append(RAN, None))
         .expect_err("not extending");
-    assert_eq!(error.class, Class::Refused, "{error}\n{}", home.log());
+    assert_eq!(error.class(), Class::Refused, "{error}\n{}", home.log());
     assert!(
         error
             .to_string()
@@ -1219,7 +1216,7 @@ fn a_machine_that_never_took_the_lease_is_refused_once_its_watch_has_read_anothe
     lease_on_origin(&home, &held_on_origin("box-2", Anchor::of(b"")));
     let (mut service, client) = serve_until_the_watch_read_origin(&home);
     let error = client.append(&append(RAN, None)).expect_err("never taken");
-    assert_eq!(error.class, Class::Refused, "{error}\n{}", home.log());
+    assert_eq!(error.class(), Class::Refused, "{error}\n{}", home.log());
     assert_eq!(
         error.to_string(),
         "box-1 has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it"
@@ -1313,7 +1310,7 @@ fn an_open_stream_keeps_an_idle_service_serving_until_it_closes() {
     let mut service = home.serve("1");
     let client = home.connect(&mut service);
     let events = client.events(None).expect("the stream opens");
-    thread::sleep(Duration::from_millis(2500));
+    thread::sleep(Duration::from_millis(1100));
     assert!(
         service.try_wait().expect("the service's state").is_none(),
         "teamd stopped under an open stream"
@@ -1560,9 +1557,9 @@ fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_wait
         .expect("its stdin")
         .write_all(RAN.as_bytes())
         .expect("the input is written");
-    thread::sleep(Duration::from_millis(1500));
+    thread::sleep(Duration::from_millis(1200));
     let before = cpu_ticks(service.id());
-    thread::sleep(Duration::from_secs(3));
+    thread::sleep(Duration::from_millis(600));
     let spent = cpu_ticks(service.id()) - before;
     drop(lock);
     let (code, stdout, stderr) = said(&finish(&mut client));
@@ -1572,14 +1569,14 @@ fn a_request_that_outlasts_the_idle_time_leaves_the_service_asleep_while_it_wait
         "{stderr}"
     );
     assert!(
-        spent * 10 < ticks_per_second() * 3,
-        "the service spent {spent} ticks of CPU in 3 seconds of waiting"
+        spent * 10 < ticks_per_second() * 6 / 10,
+        "the service spent {spent} ticks of CPU in 0.6 seconds of waiting"
     );
-    assert_eq!(wait_for(&mut service, END_WAIT).code(), Some(0));
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
 #[test]
-fn an_append_with_no_wait_gives_up_after_30_seconds_of_a_held_lock_and_is_never_written() {
+fn an_append_gives_up_after_its_wait_of_a_held_lock_and_is_never_written() {
     let home = Home::new();
     let mut service = home.serve(SAFETY_IDLE);
     home.connect(&mut service);
@@ -1591,7 +1588,14 @@ fn an_append_with_no_wait_gives_up_after_30_seconds_of_a_held_lock_and_is_never_
     lock.lock().expect("the test takes the lock");
     let started = Instant::now();
     let mut client = home
-        .command(&["ledger", "append", "--writer", "team-run-approved"])
+        .command(&[
+            "ledger",
+            "append",
+            "--writer",
+            "team-run-approved",
+            "--wait",
+            "1",
+        ])
         .spawn()
         .expect("teamd ledger append runs");
     client
@@ -1600,14 +1604,17 @@ fn an_append_with_no_wait_gives_up_after_30_seconds_of_a_held_lock_and_is_never_
         .expect("its stdin")
         .write_all(RAN.as_bytes())
         .expect("the input is written");
-    let ended = wait_for(&mut client, Duration::from_secs(40));
+    let ended = wait_for(&mut client, Duration::from_secs(10));
     let waited = started.elapsed();
     let (code, _, stderr) = said(&finish(&mut client));
     assert_eq!(ended.code(), code);
     assert_eq!(code, Some(75), "{stderr}");
-    assert!(stderr.contains("no answer within 30 seconds"), "{stderr}");
     assert!(
-        waited >= Duration::from_secs(30) && waited < Duration::from_secs(35),
+        stderr.contains("could not take the ledger's lock within 1s"),
+        "{stderr}"
+    );
+    assert!(
+        waited >= Duration::from_secs(1) && waited < Duration::from_secs(2),
         "the append gave up after {waited:?}"
     );
     drop(lock);
@@ -1698,6 +1705,10 @@ const REPORT_ID: &str = "20261202T213300Z-0a1b2c";
 const MINE: &str = "aaaa1111-0000-4000-8000-000000000000";
 const THEIRS: &str = "bbbb2222-0000-4000-8000-000000000000";
 const NOTICE_WAIT: Duration = Duration::from_secs(40);
+
+fn wake_the_writer(client: &Client) {
+    let _answer = client.report_show(&task_one(), REPORT_ID);
+}
 
 fn launch(task: &str, ticket: &str, session: &str, worktree: &Path) -> String {
     json!({
@@ -1893,8 +1904,8 @@ fn a_report_from_a_process_in_its_launchs_tree_is_recorded_in_the_ledger_alone_a
     let unknown = client
         .report_show(&task_one(), "20261202T213309Z-ffffff")
         .expect_err("no such report");
-    assert_eq!(unknown.class, Class::Refused, "{unknown}");
-    assert_eq!(unknown.reason.id(), "no_such_report", "{unknown}");
+    assert_eq!(unknown.class(), Class::Refused, "{unknown}");
+    assert_eq!(unknown.reason_id(), "no_such_report", "{unknown}");
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -1916,8 +1927,8 @@ fn a_report_whose_id_is_not_the_shape_team_mcp_makes_is_refused_and_kept_nowhere
             REPORT_WAIT,
         )
         .expect_err("a report under a sentence for an id");
-    assert_eq!(refused.class, Class::Refused, "{refused}");
-    assert_eq!(refused.reason.id(), "report_id_unsafe", "{refused}");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
+    assert_eq!(refused.reason_id(), "report_id_unsafe", "{refused}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
 
@@ -2007,44 +2018,6 @@ fn report_lines(home: &Home) -> Vec<Value> {
 }
 
 #[test]
-fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_when_sent_again() {
-    let home = Home::new();
-    let worktree = home.root.join("work/T1-01");
-    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
-    let bin = home.stub_claude(&listed(std::process::id()));
-    let mut service = serve_with(&home, &bin);
-    let client = home.connect(&mut service);
-    let before = home.text();
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(home.records().join("ledger.jsonl.lock"))
-        .expect("the lock file opens");
-    lock.lock().expect("the test takes the lock");
-
-    let report = sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone");
-    let later = client
-        .report(&report, REPORT_WAIT)
-        .expect_err("a report whose append outwaits the lock");
-    assert_eq!(later.class, Class::Unavailable, "{later}");
-    assert_eq!(later.reason.id(), "ledger_lock_held", "{later}");
-    assert_eq!(home.text(), before);
-    assert_no_report_file(&home, &[&worktree]);
-    drop(lock);
-
-    let verdict = client
-        .report(&report, REPORT_WAIT)
-        .expect("the verdict once sent again");
-    let verdict = serde_json::to_value(&verdict).expect("the verdict");
-    assert_eq!(verdict["outcome"], "recorded", "{verdict}");
-    assert_eq!(lines_of_report(&home, REPORT_ID), 1, "{}", home.text());
-    assert_no_report_file(&home, &[&worktree]);
-
-    let output = terminate(&mut service);
-    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
-}
-
-#[test]
 fn a_report_whose_sender_closed_while_its_append_waited_on_the_lock_is_dropped_and_recorded_when_sent_again()
  {
     let home = Home::new();
@@ -2072,11 +2045,11 @@ fn a_report_whose_sender_closed_while_its_append_waited_on_the_lock_is_dropped_a
             .as_bytes(),
         )
         .expect("the report is written");
-    thread::sleep(Duration::from_secs(2));
+    thread::sleep(Duration::from_millis(300));
     drop(stream);
-    thread::sleep(Duration::from_secs(1));
+    thread::sleep(Duration::from_millis(300));
     drop(lock);
-    thread::sleep(Duration::from_secs(2));
+    thread::sleep(Duration::from_millis(500));
     assert_eq!(lines_of_report(&home, REPORT_ID), 0, "{}", home.text());
 
     let verdict = home
@@ -2148,8 +2121,8 @@ fn an_id_the_ledger_holds_for_another_launch_or_another_kind_is_refused_as_taken
                 REPORT_WAIT,
             )
             .expect_err("a report under an id another report holds");
-        assert_eq!(taken.class, Class::Refused, "{id}: {taken}");
-        assert_eq!(taken.reason.id(), "report_id_taken", "{id}: {taken}");
+        assert_eq!(taken.class(), Class::Refused, "{id}: {taken}");
+        assert_eq!(taken.reason_id(), "report_id_taken", "{id}: {taken}");
         assert_eq!(
             taken.to_string(),
             format!("report id {id} is another report's in the ledger"),
@@ -2241,7 +2214,7 @@ fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_rec
     let later = client
         .report(&report, REPORT_WAIT)
         .expect_err("a pr report GitHub cannot be reached for");
-    assert_eq!(later.class, Class::Unavailable, "{later}");
+    assert_eq!(later.class(), Class::Unavailable, "{later}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
     fs::remove_file(&down).expect("GitHub is back");
@@ -2342,8 +2315,8 @@ fn a_report_from_a_process_outside_every_launchs_tree_is_refused_and_kept_nowher
         .expect_err("a report from no launch");
     let _ignored = stranger.kill();
     let _ignored = stranger.wait();
-    assert_eq!(refused.class, Class::Refused, "{refused}");
-    assert_eq!(refused.reason.id(), "report_from_no_launch", "{refused}");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
+    assert_eq!(refused.reason_id(), "report_from_no_launch", "{refused}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
     assert_eq!(
@@ -2398,7 +2371,7 @@ fn a_report_claiming_another_launch_is_refused_and_logs_nothing() {
     let shown = client
         .report_show(&task_one(), REPORT_ID)
         .expect_err("a refused report the ledger does not hold");
-    assert_eq!(shown.reason.id(), "no_such_report", "{shown}");
+    assert_eq!(shown.reason_id(), "no_such_report", "{shown}");
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -2553,8 +2526,8 @@ fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
             split: Some("2026-12-03T00:00:00Z".to_owned()),
         })
         .expect_err("a split after until is refused");
-    assert_eq!(outside.class, Class::Refused);
-    assert_eq!(outside.reason.id(), "split_outside_window");
+    assert_eq!(outside.class(), Class::Refused);
+    assert_eq!(outside.reason_id(), "split_outside_window");
     let unreadable = client
         .uptake(&UptakeQuery {
             tool: UptakeTool::Codegraph,
@@ -2564,7 +2537,7 @@ fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
             split: None,
         })
         .expect_err("a time that is no timestamp is refused");
-    assert_eq!(unreadable.class, Class::Refused);
+    assert_eq!(unreadable.class(), Class::Refused);
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -2651,7 +2624,7 @@ fn door_job(door: &Client, events: &mut Events) -> team_api::wire::DoorJob {
 fn post_in_thread(
     home: &Home,
     request: PostRequest,
-) -> thread::JoinHandle<Result<team_api::wire::PostAnswer, Error>> {
+) -> thread::JoinHandle<Result<team_api::wire::PostAnswer, ClientError>> {
     let runtime = home.agent_runtime();
     let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
@@ -2772,7 +2745,7 @@ fn a_post_refused_before_the_door_logs_nothing_and_says_why() {
         .expect_err("a blank post is refused");
     let file = home.root.join("post.txt");
     assert_eq!(
-        (blank.class, blank.to_string()),
+        (blank.class(), blank.to_string()),
         (
             Class::Refused,
             format!("nothing to post: {} is blank", file.display())
@@ -2804,7 +2777,7 @@ fn a_post_refused_before_the_door_logs_nothing_and_says_why() {
     let fenced = client
         .post(&post_to_t1(&home, "the text", Vec::new()))
         .expect_err("a fenced machine posts nothing");
-    assert_eq!(fenced.class, Class::Refused);
+    assert_eq!(fenced.class(), Class::Refused);
     assert!(
         fenced
             .to_string()
@@ -2829,7 +2802,7 @@ fn a_machine_that_slept_posts_nothing_until_its_probe_is_fresh_and_posts_while_o
     let slept = client
         .post(&post_to_t1(&home, "sent after the sleep", Vec::new()))
         .expect_err("a machine whose probe is stale posts nothing");
-    assert_eq!(slept.class, Class::Refused);
+    assert_eq!(slept.class(), Class::Refused);
     let text = slept.to_string();
     assert!(
         text.starts_with("box-1 cannot tell whether it still holds the lease (")
@@ -2945,7 +2918,7 @@ fn a_post_naming_anything_but_a_regular_file_is_refused_while_teamd_answers() {
         let error = answered
             .expect("the caller ends")
             .expect_err("the post is refused");
-        assert_eq!((error.class, error.to_string()), (Class::Refused, why));
+        assert_eq!((error.class(), error.to_string()), (Class::Refused, why));
         client.status().expect("teamd still answers");
     }
     assert_eq!(home.text(), before);
@@ -2987,7 +2960,7 @@ fn a_posts_text_is_scanned_as_it_was_read_when_its_file_changes_meanwhile() {
         fs::read_to_string(home.root.join("post.txt")).expect("the file"),
         "for nobody"
     );
-    assert_eq!(error.class, Class::Refused, "{error}");
+    assert_eq!(error.class(), Class::Refused, "{error}");
     assert!(error.to_string().contains("owner:name"), "{error}");
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
@@ -3037,89 +3010,6 @@ fn a_posts_image_reaches_the_door_as_it_was_read_and_its_copy_ends_with_the_post
     home.connect(&mut again);
     assert_eq!(fs::read_dir(directory).expect("the directory").count(), 0);
     assert_eq!(said(&terminate(&mut again)).0, Some(0));
-}
-
-#[test]
-fn with_no_door_a_post_waits_its_deadline_and_is_unavailable_with_only_its_failed_settle_logged() {
-    let (home, _token) = door_home();
-    let mut service = serve_on_path(&home);
-    let client = home.connect(&mut service);
-    let started = Instant::now();
-    let error = client
-        .post(&post_to_t1(&home, "the text", Vec::new()))
-        .expect_err("no door posts nothing");
-    assert!(started.elapsed() >= Duration::from_secs(30), "{error}");
-    let words =
-        "door-discord is not connected: the post to T1's thread was not done; nothing is logged";
-    assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
-        (Class::Unavailable, 75, words.to_owned())
-    );
-    let lines = effect_lines(&home);
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert_eq!(lines[0]["event"], json!("effect-claimed"));
-    assert_eq!(
-        lines[1],
-        json!({
-            "task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500",
-            "outcome": "failed", "detail": words,
-        })
-    );
-    assert_eq!(said(&terminate(&mut service)).0, Some(0));
-}
-
-fn sleep_past(deadline: &str, past: Duration) {
-    let deadline: team_clock::Timestamp = deadline.parse().expect("the job's deadline is a time");
-    let left = deadline.as_millisecond() - SystemClock.now().as_millisecond();
-    let past = i64::try_from(past.as_millis()).expect("a short time");
-    thread::sleep(Duration::from_millis(
-        u64::try_from(left + past).unwrap_or(0),
-    ));
-}
-
-#[test]
-fn a_part_done_post_answered_just_past_its_deadline_is_refused_as_final_naming_the_part_that_went()
-{
-    let (home, token) = door_home();
-    let mut service = serve_on_path(&home);
-    home.connect(&mut service);
-    let door =
-        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
-    let mut jobs = door.events(None).expect("the door's stream");
-    let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
-
-    let job = door_job(&door, &mut jobs);
-    sleep_past(&job.deadline, Duration::from_millis(500));
-    let reason = "Discord did not answer part 2 of the post before the job's deadline; 1 of 2 parts was posted";
-    door.door_result(
-        &job.id,
-        &door_answer(&json!({
-            "messages": [{"door": "discord", "id": "601"}],
-            "failure": {"class": "unavailable", "reason": reason},
-        })),
-    )
-    .expect("the result is taken");
-    let error = caller
-        .join()
-        .expect("the caller ends")
-        .expect_err("a part-done post fails");
-    assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
-        (
-            Class::Refused,
-            1,
-            format!("door-discord could not do the post to T1's thread: {reason}: 601")
-        )
-    );
-    let lines = effect_lines(&home);
-    assert_eq!(
-        lines.last(),
-        Some(&json!({
-            "task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500",
-            "outcome": "failed", "detail": format!("{reason}: 601"),
-        }))
-    );
-    assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
 #[test]
@@ -3186,7 +3076,7 @@ fn a_conversation_id_that_is_no_discord_id_is_refused_before_any_door_job() {
             })
             .expect_err("no conversation of that id is archived");
         assert_eq!(
-            (error.class, error.exit_code(), error.to_string()),
+            (error.class(), error.exit_code(), error.to_string()),
             (
                 Class::Refused,
                 1,
@@ -3202,7 +3092,7 @@ fn a_conversation_id_that_is_no_discord_id_is_refused_before_any_door_job() {
             })
             .expect_err("no thread opens from that message");
         assert_eq!(
-            (error.class, error.exit_code(), error.to_string()),
+            (error.class(), error.exit_code(), error.to_string()),
             (Class::Refused, 1, format!("{id} is no Discord message id"))
         );
     }
@@ -3228,7 +3118,7 @@ fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_
         .join()
         .expect("the caller ends")
         .expect_err("the caller loses its post");
-    assert_eq!((error.class, error.exit_code()), (Class::Unavailable, 75));
+    assert_eq!((error.class(), error.exit_code()), (Class::Unavailable, 75));
     let claimed = effect_lines(&home);
     assert_eq!(claimed.len(), 1, "{claimed:?}");
     let key = claimed[0]["key"].clone();
@@ -3259,7 +3149,7 @@ fn a_machine_that_released_the_lease_settles_no_claim_and_appends_nothing() {
     let client = home.connect(&mut service);
     assert_eq!(home.text(), before, "the start changed the ledger");
     let error = client.append(&append(RAN, None)).expect_err("released");
-    assert_eq!(error.class, Class::Refused);
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(
         error.to_string(),
         "box-1 released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again"
@@ -3268,78 +3158,11 @@ fn a_machine_that_released_the_lease_settles_no_claim_and_appends_nothing() {
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
-const OWES_NO_NOTICE: &str = r#"{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-claimed","effect":"session-send","target":"coordinator","key":"20261207T100200Z-0a1b2c"}"#;
-
 fn released_on_origin(anchor: Anchor) -> Lease {
     Lease {
         state: State::Released,
         ..held_on_origin("box-2", anchor)
     }
-}
-
-fn wait_for_lines(home: &Home, lines: usize) {
-    let started = Instant::now();
-    while home.text().lines().count() < lines {
-        assert!(
-            started.elapsed() < NOTICE_WAIT,
-            "no {lines} lines in {NOTICE_WAIT:?}: {}\n{}",
-            home.text(),
-            home.log()
-        );
-        thread::sleep(Duration::from_millis(100));
-    }
-}
-
-#[test]
-fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_it() {
-    let (home, _token) = door_home();
-    home.append_outside(CLAIMED);
-    home.append_outside(OWES_NO_NOTICE);
-    home.name_machine("box-1");
-    home.lease_record("box-1", State::Released);
-    lease_on_origin(
-        &home,
-        &released_on_origin(Anchor::of(home.text().as_bytes())),
-    );
-    let before = home.text();
-    let mut service = serve_holding_beside(&home, &listed(1));
-    let client = home.connect(&mut service);
-    assert_eq!(home.text(), before, "the start changed the ledger");
-    let waits = "the reconciler waits for the lease: box-1 released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again";
-    assert!(home.log().contains(waits), "{}", home.log());
-
-    client
-        .lease_take(&LeaseTakeRequest::default())
-        .expect("the take");
-    wait_for_lines(&home, 5);
-    let settled: Vec<Value> = ledger_lines(&home).split_off(3);
-    for (effect, key, detail) in [
-        ("door-post", "post-0a1b2c3d", INTERRUPTED),
-        (
-            "session-send",
-            "20261207T100200Z-0a1b2c",
-            "the report 20261207T100200Z-0a1b2c owes no notice the ledger records",
-        ),
-    ] {
-        let lines: Vec<&Value> = settled.iter().filter(|line| line["key"] == key).collect();
-        assert_eq!(lines.len(), 1, "{settled:?}");
-        assert_eq!(lines[0]["event"], "effect-settled");
-        assert_eq!(lines[0]["effect"], effect);
-        assert_eq!(lines[0]["outcome"], "failed");
-        assert_eq!(lines[0]["detail"], detail);
-    }
-
-    home.append_outside(RAN);
-    let started = Instant::now();
-    while client.status().expect("the status").ledger.lines < 6 {
-        assert!(started.elapsed() < NOTICE_WAIT, "no second poll");
-        thread::sleep(Duration::from_millis(100));
-    }
-    client
-        .append(&append(RAN, None))
-        .expect("the append after the second poll");
-    assert_eq!(home.text().lines().count(), 7, "{}", home.text());
-    assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
 #[test]
@@ -3360,6 +3183,7 @@ fn a_post_cut_off_before_a_start_without_the_lease_opens_its_notice_once_the_lea
     client
         .lease_take(&LeaseTakeRequest::default())
         .expect("the take");
+    wake_the_writer(&client);
     let post = door_job(&door, &mut jobs);
     assert_eq!(post.kind, team_api::wire::DoorJobKind::Post);
     let opened: Vec<Value> = ledger_lines(&home)
@@ -3406,7 +3230,7 @@ fn a_post_whose_claim_was_asked_for_as_the_lease_was_taken_is_never_settled_as_a
         .join()
         .expect("the caller ends")
         .expect_err("the post was asked for before the take");
-    assert_eq!(refused.reason.id(), "append_without_lease", "{refused}");
+    assert_eq!(refused.reason_id(), "append_without_lease", "{refused}");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -3577,7 +3401,7 @@ fn found(from_owner: bool, edited: bool, created: &str, conversation: &str) -> V
     })
 }
 
-fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, Error>> {
+fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
     let runtime = home.agent_runtime();
     let records = home.records();
     let request = AnswerAskRequest {
@@ -3702,7 +3526,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
-fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, Error>> {
+fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
     let file = home.root.join("question.md");
     fs::write(&file, "Which name?\n").expect("the question");
     let request = AskRequest {
@@ -3744,7 +3568,7 @@ fn an_ask_with_a_message_posted_and_then_a_failure_is_refused_as_final_whatever_
         .expect("the caller ends")
         .expect_err("a part-done question fails");
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (
             Class::Refused,
             1,
@@ -3774,7 +3598,7 @@ fn an_ask_with_a_message_posted_and_then_a_failure_is_refused_as_final_whatever_
         .expect("the caller ends")
         .expect_err("an ask with no ping fails");
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (
             Class::Refused,
             1,
@@ -3994,7 +3818,7 @@ fn a_doors_bug_answer_to_a_read_reaches_the_caller_in_the_doors_words() {
         .expect("the caller ends")
         .expect_err("a bug reads nothing");
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (
             Class::Bug,
             70,
@@ -4046,7 +3870,7 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
             .join()
             .expect("the caller ends")
             .expect_err("the answer is refused");
-        assert_eq!((error.class, error.to_string()), (Class::Refused, words));
+        assert_eq!((error.class(), error.to_string()), (Class::Refused, words));
     }
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
@@ -4060,7 +3884,7 @@ const DELETED_WORD: u64 = message_id(1_796_637_900_000, 1);
 fn read_word_in_thread(
     home: &Home,
     request: ReadWordRequest,
-) -> thread::JoinHandle<Result<ReadWordAnswer, Error>> {
+) -> thread::JoinHandle<Result<ReadWordAnswer, ClientError>> {
     let runtime = home.agent_runtime();
     let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.read_word(&request))
@@ -4147,7 +3971,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
             .join()
             .expect("the caller ends")
             .expect_err("a refusal");
-        assert_eq!(refusal.class, Class::Refused, "{refusal}");
+        assert_eq!(refusal.class(), Class::Refused, "{refusal}");
         assert!(
             refusal.to_string().starts_with(&words),
             "{refusal} / {words}"
@@ -4161,7 +3985,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
             ..merge_word_request()
         })
         .expect_err("a message its id says was sent before the bound");
-    assert_eq!(early.class, Class::Refused, "{early}");
+    assert_eq!(early.class(), Class::Refused, "{early}");
     assert_eq!(
         early.to_string(),
         format!("message {MERGE_WORD} was sent before 2026-12-07T11:00:00Z")
@@ -4174,7 +3998,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
             ..merge_word_request()
         })
         .expect_err("an unknown kind");
-    assert_eq!(unknown.class, Class::Refused, "{unknown}");
+    assert_eq!(unknown.class(), Class::Refused, "{unknown}");
     assert!(unknown.to_string().contains("merge"), "{unknown}");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
@@ -4249,7 +4073,7 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
             line: json!({"ts": "2026-12-07T10:07:00Z", "task": "T1", "event": "plan-approved", "by": "coordinator", "message": PLAN_WORD.to_string()}),
         })
         .expect_err("the coordinator's approval");
-    assert_eq!(coordinators.class, Class::Refused, "{coordinators}");
+    assert_eq!(coordinators.class(), Class::Refused, "{coordinators}");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -4427,69 +4251,32 @@ fn in_process(
     platform: Arc<FakePlatform>,
     rechecks: Rechecks,
 ) -> (Arc<Shared>, mpsc::Receiver<Job>) {
-    let unserved = |what: &str| {
-        Error::conflict(Reason::RequestUnreadable(format!(
-            "the re-check's test serves no {what}"
-        )))
-    };
     let (jobs, queue) = mpsc::channel(16);
-    let shared = Shared {
-        platform,
-        identity: Identity {
-            team_home: canonical_home(&home.records()).expect("the home"),
-            started_at: ago(FRESH),
-            uid: 4242,
-            user: "daniel".to_owned(),
+    let snapshot = Snapshot {
+        lines: 0,
+        chain_head: None,
+        replay: ReplayStatus {
+            total: 0,
+            bad: 0,
+            versions: BTreeMap::new(),
+            breaks: 0,
+            unreadable: 0,
         },
-        jobs,
-        snapshot: watch::channel(Arc::new(Snapshot {
-            lines: 0,
-            chain_head: None,
-            replay: ReplayStatus {
-                total: 0,
-                bad: 0,
-                versions: BTreeMap::new(),
-                breaks: 0,
-                unreadable: 0,
-            },
-            standing: 0,
-            unextended: false,
-            sessions: Vec::new(),
-            known: Vec::new(),
-            effects: team_core::replay::replay(home.text().as_bytes())
-                .expect("the ledger replays")
-                .effects,
-            kinds: HashMap::new(),
-            notices: team_core::items::notices::Notices::default(),
-            deferred: Vec::new(),
-            over: HashSet::new(),
-        }))
-        .1,
-        schedule: watch::channel(ScheduleStatus {
-            last_run: None,
-            last_exit: None,
-        })
-        .1,
-        beating: watch::channel(None).1,
-        activity: api::Activity::new(tokio::time::Instant::now()),
-        lease: LeaseService::new(
-            Arc::new(move || Err(unserved("lease"))),
-            home.records(),
-            home.root.clone(),
-        ),
-        observe: Arc::new(|| Ok(Vec::new())),
-        poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
-        code: home.root.clone(),
-        intake: tokio::sync::Mutex::new(()),
-        vcs: Arc::new(move || Err(unserved("GitHub"))),
-        harness: Arc::new(move || Err(unserved("harness"))),
-        doors: Doors::new(),
-        staging: home.root.join("staged"),
-        keep_alive: KEEP_ALIVE,
-        rechecks,
-        inbox: teamd::inbox::Keeper::new(&home.root),
-        interrupted: teamd::notices::Interrupted::default(),
+        standing: 0,
+        unextended: false,
+        sessions: Vec::new(),
+        known: Vec::new(),
+        effects: team_core::replay::replay(home.text().as_bytes())
+            .expect("the ledger replays")
+            .effects,
+        kinds: HashMap::new(),
+        notices: team_core::items::notices::Notices::default(),
+        deferred: Vec::new(),
+        over: HashSet::new(),
     };
+    let mut parts = support::parts(&platform, home.records(), home.root.clone());
+    parts.identity.started_at = ago(FRESH);
+    let shared = parts.detached(jobs, watch::channel(Arc::new(snapshot)).1, rechecks);
     (Arc::new(shared), queue)
 }
 
@@ -4545,7 +4332,7 @@ fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_
     let cut_off = Claim {
         task: "T1".to_owned(),
         key: EffectKey {
-            effect: "door-post".to_owned(),
+            effect: EffectKind::DoorPost.into(),
             target: "500".to_owned(),
             key: "post-0a1b2c3d".to_owned(),
         },

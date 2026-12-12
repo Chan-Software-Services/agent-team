@@ -1,10 +1,10 @@
 use std::io::Write;
 
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{InboxAnswer, PostInboxRequest};
 
 use crate::ask::after;
-use team_model::error::{Error, Reason};
+use team_model::error::{ItemReason, TeamdReason};
 use team_platform::Platform;
 
 pub enum Shape {
@@ -16,7 +16,11 @@ pub enum Shape {
     Post(PostInboxRequest),
 }
 
-pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Result<String, Error> {
+pub fn run(
+    platform: &dyn Platform,
+    shape: Shape,
+    stderr: &mut dyn Write,
+) -> Result<String, ClientError> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     if let Shape::Post(request) = &shape {
         let posted = client.post_inbox(request)?;
@@ -48,7 +52,9 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
     match shape {
         Shape::Json => serde_json::to_string(&inbox)
             .map(|json| json + "\n")
-            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string()))),
+            .map_err(|error| {
+                ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
+            }),
         Shape::Item(number) => item(&inbox, number).map(|name| name + "\n"),
         Shape::Lines => {
             say_failure(&inbox, stderr);
@@ -58,7 +64,7 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
             if inbox.as_of.is_none()
                 && let Some(failure) = inbox.failure
             {
-                return Err(Error::refused(Reason::InboxRefused(format!(
+                return Err(ClientError::local(ItemReason::InboxRefused(format!(
                     "waiting.md is not written: {failure}"
                 ))));
             }
@@ -88,9 +94,9 @@ fn say_failure(inbox: &InboxAnswer, stderr: &mut dyn Write) {
     let _ignored = stderr.write_all(said.as_bytes());
 }
 
-fn item(inbox: &InboxAnswer, number: u32) -> Result<String, Error> {
+fn item(inbox: &InboxAnswer, number: u32) -> Result<String, ClientError> {
     inbox
         .named(number)
         .map(str::to_owned)
-        .map_err(|why| Error::refused(Reason::InboxRefused(why)))
+        .map_err(|why| ClientError::local(ItemReason::InboxRefused(why)))
 }

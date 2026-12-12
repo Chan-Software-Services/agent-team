@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use team_model::canonical::RepoMoves;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, VcsReason};
 
 const GITHUB: &str = "https://github.com/";
 
@@ -75,7 +75,7 @@ pub struct PrUrl {
 
 impl PrUrl {
     pub fn parse(url: &str) -> Result<PrUrl, Error> {
-        let refused = || Error::refused(Reason::NotAPrUrl(url.to_owned()));
+        let refused = || Error::from(VcsReason::NotAPrUrl(url.to_owned()));
         let canonical = RepoMoves::embedded().canonical_url(url);
         let path = canonical.strip_prefix(GITHUB).ok_or_else(refused)?;
         let [owner, name, "pull", number] = path.split('/').collect::<Vec<_>>()[..] else {

@@ -3,8 +3,9 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use team_model::authority::Principal;
-use team_model::error::{Error, Reason};
+use team_model::error::{DoorReason, Error};
 use team_model::ids::{DoorKind, TaskId};
+use team_model::role::Role;
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 
@@ -19,7 +20,7 @@ pub fn post_deadline(attached: u64) -> Duration {
     DEADLINE + Duration::from_secs(steps)
 }
 
-pub const INTERVIEW_POSTERS: &[&str] = &["planner", "topic"];
+pub const INTERVIEW_POSTERS: &[Role] = &[Role::Planner, Role::Topic];
 
 pub fn worker_post(
     sender: &Principal,
@@ -29,17 +30,15 @@ pub fn worker_post(
         return Ok(None);
     };
     task.as_ref()
-        .filter(|own| {
-            INTERVIEW_POSTERS.contains(&role.as_str()) && interview_of == Some(own.as_str())
-        })
+        .filter(|own| INTERVIEW_POSTERS.contains(role) && interview_of == Some(own.as_str()))
         .map(|own| Some(own.clone()))
         .ok_or_else(|| {
-            let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            let article = if role.word().starts_with(['a', 'e', 'i', 'o', 'u']) {
                 "an"
             } else {
                 "a"
             };
-            Error::refused(Reason::PostRefused(format!(
+            Error::from(DoorReason::PostRefused(format!(
                 "{article} {role} posts only to its own task's interview conversation"
             )))
         })
@@ -150,19 +149,19 @@ impl Jobs {
             .entries
             .iter()
             .position(|(job, _)| job.id == id && job.door == door)
-            .ok_or_else(|| Error::refused(Reason::NoSuchDoorJob(id.to_owned())))?;
+            .ok_or_else(|| Error::from(DoorReason::NoSuchDoorJob(id.to_owned())))?;
         Ok(self.entries.remove(at).0)
     }
 
     pub fn expire(&mut self, id: &str) -> Option<Error> {
         let at = self.entries.iter().position(|(job, _)| job.id == id)?;
         let (job, delivery) = self.entries.remove(at);
-        Some(Error::unavailable(match delivery {
-            Delivery::Waiting => Reason::DoorNotConnected {
+        Some(Error::from(match delivery {
+            Delivery::Waiting => DoorReason::DoorNotConnected {
                 door: job.door,
                 what: job.what,
             },
-            Delivery::Sent { .. } => Reason::DoorDidNotAnswer {
+            Delivery::Sent { .. } => DoorReason::DoorDidNotAnswer {
                 door: job.door,
                 what: job.what,
                 seconds: job.wait.as_secs(),

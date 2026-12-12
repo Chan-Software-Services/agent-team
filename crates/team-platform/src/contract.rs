@@ -15,7 +15,7 @@ use std::process::{self, Child, Command};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{Class, Error, FileAction, IdReason, PlatformReason, Reason};
 use tempfile::TempDir;
 
 use crate::{
@@ -301,10 +301,10 @@ pub fn a_wait_ends_as_conflict<S: Subject>() {
     assert_eq!(refused.class, Class::Conflict);
     assert_eq!(
         refused.reason,
-        Reason::LockWaitExpired {
+        Reason::Platform(PlatformReason::LockWaitExpired {
             path,
             wait: SHORT_WAIT
-        }
+        })
     );
 }
 
@@ -463,7 +463,10 @@ pub fn an_appended_line_holds_no_newline<S: Subject>() {
         .append_line(&file, b"{\"kind\":\"a\"}\n{\"kind\":\"b\"}")
         .expect_err("a line with a newline");
     assert_eq!(refused.class, Class::Bug);
-    assert_eq!(refused.reason, Reason::LineHoldsNewline(file.clone()));
+    assert_eq!(
+        refused.reason,
+        Reason::from(PlatformReason::LineHoldsNewline(file.clone()))
+    );
     subject
         .append_line(&file, b"{\"kind\":\"a\"}")
         .expect("a line");
@@ -487,7 +490,10 @@ pub fn appended_lines_land_together_or_not_at_all<S: Subject>() {
         .append_lines(&file, &[b"{\"kind\":\"b\"}", b"{\"kind\":\"c\"}\n"])
         .expect_err("a batch with a newline in a line");
     assert_eq!(refused.class, Class::Bug);
-    assert_eq!(refused.reason, Reason::LineHoldsNewline(file.clone()));
+    assert_eq!(
+        refused.reason,
+        Reason::from(PlatformReason::LineHoldsNewline(file.clone()))
+    );
     assert_eq!(
         subject.read(&file).expect("the file"),
         Some(b"{\"kind\":\"a\"}\n".to_vec())
@@ -523,7 +529,7 @@ pub fn an_unwritable_path_is_unavailable<S: Subject>() {
     ] {
         assert_eq!(refused.class, Class::Unavailable);
         assert!(
-            matches!(&refused.reason, Reason::PathUnavailable { path, .. } if *path == missing),
+            matches!(&refused.reason, Reason::Platform(PlatformReason::PathUnavailable { path, .. }) if *path == missing),
             "the refusal names the path: {refused}"
         );
     }
@@ -605,7 +611,7 @@ fn refused_at(refused: Error, expected_action: FileAction, expected_path: &Path)
     assert!(
         matches!(
             &refused.reason,
-            Reason::PathUnavailable { action, path, .. }
+            Reason::Platform(PlatformReason::PathUnavailable { action, path, .. })
                 if *action == expected_action && path == expected_path
         ),
         "the refusal names the action and the path: {refused}"
@@ -936,13 +942,13 @@ pub fn machine_follows_its_rules<S: Subject>() {
     let subject = platform::<S>(root.path());
     let unnamed = subject.machine().expect_err("no machine file");
     assert_eq!(unnamed.class, Class::Refused);
-    assert_eq!(unnamed.reason, Reason::MachineUnnamed);
+    assert_eq!(unnamed.reason, Reason::from(PlatformReason::MachineUnnamed));
     write_setting(&environment, "machine", "home-pc\nlaptop\n");
     assert_eq!(subject.machine().expect("the name"), "home-pc");
     write_setting(&environment, "machine", "Home PC\n");
     assert_eq!(
         subject.machine().expect_err("not kebab case").reason,
-        Reason::InvalidMachineName("Home PC".to_owned())
+        Reason::from(IdReason::InvalidMachineName("Home PC".to_owned()))
     );
 }
 
@@ -1245,7 +1251,10 @@ pub fn a_finished_child_gives_its_captured_output_and_status<S: Subject>() {
         })
         .expect_err("a captured stdin");
     assert!(
-        matches!(refused.reason, Reason::SpawnFailed { .. }),
+        matches!(
+            refused.reason,
+            Reason::Platform(PlatformReason::SpawnFailed { .. })
+        ),
         "{refused}"
     );
 }
@@ -1385,10 +1394,10 @@ pub fn a_socket_path_past_the_limit_is_refused<S: Subject>() {
     assert_eq!(refused.class, Class::Unavailable);
     assert_eq!(
         refused.reason,
-        Reason::SocketPathTooLong {
+        Reason::Platform(PlatformReason::SocketPathTooLong {
             path: path.clone(),
             limit
-        }
+        })
     );
     assert_eq!(
         refused.to_string(),
@@ -1416,7 +1425,10 @@ pub fn a_stale_socket_is_replaced_and_a_served_one_refused<S: Subject>() {
         .listen(&path)
         .expect_err("a served socket is not replaced");
     assert_eq!(refused.class, Class::Conflict);
-    assert_eq!(refused.reason, Reason::SocketServed(path.clone()));
+    assert_eq!(
+        refused.reason,
+        Reason::from(PlatformReason::SocketServed(path.clone()))
+    );
     drop(serving);
 
     let plain = root.path().join("plain");
@@ -1425,11 +1437,11 @@ pub fn a_stale_socket_is_replaced_and_a_served_one_refused<S: Subject>() {
     assert_eq!(refused.class, Class::Unavailable);
     assert_eq!(
         refused.reason,
-        Reason::PathUnavailable {
+        Reason::Platform(PlatformReason::PathUnavailable {
             action: FileAction::Listen,
             path: plain.clone(),
             cause: "it is not a socket".to_owned(),
-        }
+        })
     );
     assert_eq!(
         fs::read_to_string(&plain).expect("the plain file"),
@@ -1445,11 +1457,17 @@ pub fn a_service_name_is_checked_and_an_unknown_one_not_installed<S: Subject>() 
             .service_status(name)
             .expect_err("a bad name is refused");
         assert_eq!(refused.class, Class::Refused);
-        assert_eq!(refused.reason, Reason::InvalidServiceName(name.to_owned()));
+        assert_eq!(
+            refused.reason,
+            Reason::from(PlatformReason::InvalidServiceName(name.to_owned()))
+        );
         let refused = subject
             .service_environment(name)
             .expect_err("a bad name is refused");
-        assert_eq!(refused.reason, Reason::InvalidServiceName(name.to_owned()));
+        assert_eq!(
+            refused.reason,
+            Reason::from(PlatformReason::InvalidServiceName(name.to_owned()))
+        );
     }
     let name = "agent-team-contract-unknown";
     assert_eq!(
@@ -1467,7 +1485,10 @@ pub fn a_service_name_is_checked_and_an_unknown_one_not_installed<S: Subject>() 
     ] {
         let refused = refused.expect_err("an unknown service is refused");
         assert_eq!(refused.class, Class::Refused);
-        assert_eq!(refused.reason, Reason::ServiceNotInstalled(name.to_owned()));
+        assert_eq!(
+            refused.reason,
+            Reason::from(PlatformReason::ServiceNotInstalled(name.to_owned()))
+        );
     }
     subject
         .service_uninstall(name)

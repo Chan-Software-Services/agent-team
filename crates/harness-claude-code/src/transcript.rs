@@ -11,7 +11,7 @@ use team_harness::harness::{SessionCalls, ToolCall, transcript_timed_out};
 use team_harness::listing::{
     Activity, RunningCall, SessionListing, StallLimit, is_space, shown_command,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, HarnessReason};
 
 use crate::iso::epoch_seconds;
 
@@ -437,7 +437,7 @@ pub fn activity(
         return Ok(None);
     };
     let Some(started_at) = session.started_at else {
-        return Err(Error::refused(Reason::NoStartedAt(
+        return Err(Error::from(HarnessReason::NoStartedAt(
             session_id.chars().take(8).collect(),
         )));
     };

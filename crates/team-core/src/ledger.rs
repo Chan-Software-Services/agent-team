@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use team_model::canonical::RepoMoves;
 use team_model::chain::{self, lines};
 use team_model::contract::CONTRACT;
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, LedgerReason, PlatformReason, Reason};
 use team_model::lifecycle::{LifecycleReport, LifecycleState, TABLE};
 use team_model::plan::Plan;
 use team_model::rename::{version_1_names, wire_upcast};
@@ -29,7 +29,7 @@ const NOT_JSON: &str = "not JSON";
 
 const GONE_CHECK_EVERY: Duration = Duration::from_millis(100);
 
-const TORN_WAIT: Duration = Duration::from_secs(10);
+pub const TORN_WAIT: Duration = Duration::from_secs(10);
 
 const TORN_NAME_DIGITS: usize = 12;
 
@@ -136,14 +136,14 @@ pub fn one_object(input: &str) -> Result<Map<String, Value>, Error> {
                 | Value::String(_)
                 | Value::Array(_),
             ) => {}
-            Err(_) => return Err(Error::refused(Reason::NotAJsonObject(shown))),
+            Err(_) => return Err(Error::from(LedgerReason::NotAJsonObject(shown))),
         }
     }
     let mut objects = objects.into_iter();
     match (objects.next(), objects.next()) {
         (Some(object), None) => Ok(object),
-        (None, _) => Err(Error::refused(Reason::NotAJsonObject(shown))),
-        (Some(_), Some(_)) => Err(Error::refused(Reason::NotOneJsonObject(shown))),
+        (None, _) => Err(Error::from(LedgerReason::NotAJsonObject(shown))),
+        (Some(_), Some(_)) => Err(Error::from(LedgerReason::NotOneJsonObject(shown))),
     }
 }
 
@@ -153,12 +153,10 @@ fn holds(line: &[u8], text: &[u8]) -> bool {
 
 pub(crate) fn not_newer(number: usize, line: &Value) -> Result<(), Error> {
     match line.get("v").and_then(Value::as_u64) {
-        Some(version) if version > CURRENT_VERSION => {
-            Err(Error::unavailable(Reason::NewerSchema {
-                line: number,
-                version,
-            }))
-        }
+        Some(version) if version > CURRENT_VERSION => Err(Error::from(LedgerReason::NewerSchema {
+            line: number,
+            version,
+        })),
         Some(_) | None => Ok(()),
     }
 }
@@ -175,15 +173,15 @@ fn not_newer_raw(number: usize, line: &[u8]) -> Result<(), Error> {
 
 fn under_lock(wait: Option<Duration>) -> impl Fn(Error) -> Error {
     move |error| {
-        if let Reason::LockWaitExpired { .. } = error.reason {
-            Error::conflict(Reason::LedgerLockHeld(wait))
-        } else if let Reason::PathUnavailable {
+        if let Reason::Platform(PlatformReason::LockWaitExpired { .. }) = error.reason {
+            Error::from(LedgerReason::LedgerLockHeld(wait))
+        } else if let Reason::Platform(PlatformReason::PathUnavailable {
             action,
             path,
             cause,
-        } = error.reason
+        }) = error.reason
         {
-            Error::unavailable(Reason::LedgerUnwritable {
+            Error::from(LedgerReason::LedgerUnwritable {
                 action,
                 path,
                 cause,
@@ -203,7 +201,7 @@ fn lock_unless_gone(
     let deadline = wait.map(|wait| Instant::now() + wait);
     loop {
         if gone() {
-            return Err(Error::conflict(Reason::CallerGone));
+            return Err(Error::from(LedgerReason::CallerGone));
         }
         let slice = deadline.map_or(GONE_CHECK_EVERY, |deadline| {
             deadline
@@ -212,9 +210,11 @@ fn lock_unless_gone(
         });
         match platform.lock_exclusive(lock, Some(slice)) {
             Err(error)
-                if matches!(error.reason, Reason::LockWaitExpired { .. })
-                    && deadline.is_none_or(|deadline| Instant::now() < deadline) => {}
-            Ok(_) if gone() => return Err(Error::conflict(Reason::CallerGone)),
+                if matches!(
+                    error.reason,
+                    Reason::Platform(PlatformReason::LockWaitExpired { .. })
+                ) && deadline.is_none_or(|deadline| Instant::now() < deadline) => {}
+            Ok(_) if gone() => return Err(Error::from(LedgerReason::CallerGone)),
             taken => return taken,
         }
     }
@@ -290,7 +290,7 @@ impl Locked {
 pub(crate) fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>, Error> {
     let event = written(Value::Object(one_object(input)?), writer)?;
     let Value::Object(object) = event else {
-        return Err(Error::refused(Reason::NotAJsonObject(input.to_owned())));
+        return Err(Error::from(LedgerReason::NotAJsonObject(input.to_owned())));
     };
     Ok(object)
 }
@@ -298,12 +298,12 @@ pub(crate) fn contracted(input: &str, writer: &str) -> Result<Map<String, Value>
 pub fn written(event: Value, writer: &str) -> Result<Value, Error> {
     let old = version_1_names(&event);
     if !old.is_empty() {
-        return Err(Error::refused(Reason::EventRefused(old)));
+        return Err(Error::from(LedgerReason::EventRefused(old)));
     }
     let event = wire_upcast(&event);
     let problems = CONTRACT.append_problems(&event, writer);
     if !problems.is_empty() {
-        return Err(Error::refused(Reason::EventRefused(problems)));
+        return Err(Error::from(LedgerReason::EventRefused(problems)));
     }
     reads_back(&event)?;
     Ok(event)
@@ -317,14 +317,14 @@ fn reads_back(event: &Value) -> Result<(), Error> {
     let Err(error) = upcast(1, &stored) else {
         return Ok(());
     };
-    Err(Error::refused(Reason::EventRefused(vec![format!(
+    Err(Error::from(LedgerReason::EventRefused(vec![format!(
         "teamd could not read it back: {}",
         reader_problem(&error)
     )])))
 }
 
 pub(crate) fn reader_problem(error: &Error) -> String {
-    if let Reason::UnreadableLine { problem, .. } = &error.reason {
+    if let Reason::Ledger(LedgerReason::UnreadableLine { problem, .. }) = &error.reason {
         problem.clone()
     } else {
         error.to_string()
@@ -367,7 +367,7 @@ fn refused_or_warned(
 ) -> Result<Vec<String>, Error> {
     match lifecycle_from {
         Some(from) if !problems.is_empty() && ts >= from => {
-            Err(Error::refused(Reason::LifecycleRefused(problems)))
+            Err(Error::from(LedgerReason::LifecycleRefused(problems)))
         }
         Some(_) | None => {
             let from = lifecycle_from.unwrap_or("not set yet");
@@ -400,17 +400,25 @@ fn torn_at(ledger: &[u8]) -> Option<usize> {
 pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {
     match torn_at(ledger) {
         None => Ok(()),
-        Some(start) => Err(Error::bug(Reason::LedgerTorn(start as u64))),
+        Some(start) => Err(Error::from(LedgerReason::LedgerTorn(start as u64))),
     }
 }
 
 pub fn cut_torn(platform: &dyn Platform, home: &Path) -> Result<Option<Cut>, Error> {
+    cut_torn_within(platform, home, TORN_WAIT)
+}
+
+pub fn cut_torn_within(
+    platform: &dyn Platform,
+    home: &Path,
+    wait: Duration,
+) -> Result<Option<Cut>, Error> {
     let path = ledger_path(home);
     let read = || platform.read(&path).map(Option::unwrap_or_default);
     if torn_at(&read()?).is_none() {
         return Ok(None);
     }
-    let _locked = Locked::take(platform, home, Some(TORN_WAIT), &|| false)?;
+    let _locked = Locked::take(platform, home, Some(wait), &|| false)?;
     let ledger = read()?;
     let Some(start) = torn_at(&ledger) else {
         return Ok(None);
@@ -485,7 +493,7 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
                 | Value::String(_)
                 | Value::Array(_),
             )
-            | Err(_) => return Err(Error::refused(Reason::NotAJsonObject(line.to_owned()))),
+            | Err(_) => return Err(Error::from(LedgerReason::NotAJsonObject(line.to_owned()))),
         };
         checked.push(compact(&written(value, writer)?));
     }
@@ -494,7 +502,7 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
 
 pub(crate) fn read_ledger(platform: &dyn Platform, path: &Path) -> Result<Vec<u8>, Error> {
     platform.read(path)?.ok_or_else(|| {
-        Error::unavailable(Reason::PathUnavailable {
+        Error::from(PlatformReason::PathUnavailable {
             action: FileAction::Read,
             path: path.to_path_buf(),
             cause: "it does not exist".to_owned(),

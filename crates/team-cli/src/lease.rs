@@ -4,12 +4,14 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
-    ErrorEnvelope, LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest,
-    LeaseStatus, LeaseSteal, LeaseTakeRequest,
+    LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseStatus,
+    LeaseSteal, LeaseTakeRequest,
 };
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{
+    Class, Error, FileAction, LeaseReason, PlatformReason, Reason, TeamdReason,
+};
 use team_model::lease::{FENCE, LocalRecords, OFFLINE, PROBE, RECORD, Time};
 use team_platform::Platform;
 
@@ -80,14 +82,19 @@ impl Out<'_> {
 pub fn refusal(verb: &Verb, env: &Env) -> Option<Error> {
     let acts = matches!(verb, Verb::Take { .. } | Verb::Renew | Verb::Release { .. });
     (env.assistant && acts).then(|| {
-        Error::refused(Reason::AssistantRefused(format!(
+        Error::from(LeaseReason::AssistantRefused(format!(
             "runs no team lease {}",
             verb.name()
         )))
     })
 }
 
-pub fn run(platform: &dyn Platform, env: &Env, verb: Verb, out: &mut Out) -> Result<(), Error> {
+pub fn run(
+    platform: &dyn Platform,
+    env: &Env,
+    verb: Verb,
+    out: &mut Out,
+) -> Result<(), ClientError> {
     let home = platform.team_home()?;
     let connected = Client::connect(&platform.runtime_dir(), &home);
     if let Verb::Status { json } = verb {
@@ -96,7 +103,7 @@ pub fn run(platform: &dyn Platform, env: &Env, verb: Verb, out: &mut Out) -> Res
     let client = connected?;
     match verb {
         Verb::Status { .. } => Ok(()),
-        Verb::Check => out.print(&(client.lease_check()?.line + "\n")),
+        Verb::Check => Ok(out.print(&(client.lease_check()?.line + "\n"))?),
         Verb::Take {
             steal,
             accept_ledger,
@@ -113,16 +120,18 @@ pub fn run(platform: &dyn Platform, env: &Env, verb: Verb, out: &mut Out) -> Res
 
 fn status(
     platform: &dyn Platform,
-    connected: Result<Client, Error>,
+    connected: Result<Client, ClientError>,
     json: bool,
     out: &mut Out,
-) -> Result<(), Error> {
+) -> Result<(), ClientError> {
     let answer = connected.and_then(|client| client.lease_status());
     match answer {
         Ok(answer) => {
-            let unconfirmed = answer
-                .unconfirmed
-                .map(|error| Error::from(ErrorEnvelope { error }));
+            let unconfirmed = answer.unconfirmed.map(|error| ClientError::Answered {
+                class: error.class.into(),
+                reason: error.reason,
+                message: error.message,
+            });
             shown(
                 &answer.lease,
                 json,
@@ -135,7 +144,7 @@ fn status(
             let lease =
                 LeaseStatus::of(&local_records(platform)?.last_known(&platform.machine()?, now()));
             shown(&lease, json, Some(TEAMD_UNCONFIRMED), out)?;
-            Err(Error::unavailable(Reason::LeaseUnconfirmed(
+            Err(ClientError::local(LeaseReason::LeaseUnconfirmed(
                 error.to_string(),
             )))
         }
@@ -143,14 +152,18 @@ fn status(
     }
 }
 
-fn unanswered(error: &Error) -> bool {
-    error.class == Class::Unavailable
-        && matches!(
-            error.reason,
-            Reason::TeamdNotRunning(..)
-                | Reason::TeamdUnreachable { .. }
-                | Reason::TeamdServesOtherHome { .. }
-        )
+fn unanswered(error: &ClientError) -> bool {
+    matches!(
+        error.as_local(),
+        Some(Error {
+            class: Class::Unavailable,
+            reason: Reason::Teamd(
+                TeamdReason::TeamdNotRunning(..)
+                    | TeamdReason::TeamdUnreachable { .. }
+                    | TeamdReason::TeamdServesOtherHome { .. }
+            ),
+        })
+    )
 }
 
 fn shown(
@@ -173,12 +186,12 @@ fn shown(
 pub fn pretty(lease: &LeaseStatus) -> Result<String, Error> {
     serde_json::to_string_pretty(lease)
         .map(|text| text + "\n")
-        .map_err(|error| Error::bug(Reason::RequestUnreadable(error.to_string())))
+        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))
 }
 
 pub fn lines(lease: &LeaseStatus) -> Result<String, Error> {
     let value = serde_json::to_value(lease)
-        .map_err(|error| Error::bug(Reason::RequestUnreadable(error.to_string())))?;
+        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))?;
     let mut text = String::new();
     if let serde_json::Value::Object(fields) = value {
         for (key, value) in fields {
@@ -231,7 +244,7 @@ fn take(
     steal: bool,
     accept_ledger: bool,
     out: &mut Out,
-) -> Result<(), Error> {
+) -> Result<(), ClientError> {
     let mut request = LeaseTakeRequest {
         steal: steal.then(LeaseSteal::default),
         accept_ledger: accept_ledger.then(LeaseAccept::default),
@@ -243,7 +256,7 @@ fn take(
             return answered(&answer, out);
         }
         let unreadable = |problem: String| {
-            Error::bug(Reason::TeamdAnswerUnreadable {
+            ClientError::local(TeamdReason::TeamdAnswerUnreadable {
                 socket: client.socket().to_owned(),
                 problem,
             })
@@ -259,14 +272,14 @@ fn take(
                 if steal.shown.as_ref() == Some(holder) {
                     return Err(asked_again());
                 }
-                steal.holder = Some(ask(&env.tty, &answer.text, Reason::StealNoTerminal)?);
+                steal.holder = Some(ask(&env.tty, &answer.text, LeaseReason::StealNoTerminal)?);
                 steal.shown = Some(holder.clone());
             }
             (_, Some(lines), _, Some(accept)) => {
                 if counted == Some(lines) {
                     return Err(asked_again());
                 }
-                accept.lines = Some(ask(&env.tty, &answer.text, Reason::AcceptNoTerminal)?);
+                accept.lines = Some(ask(&env.tty, &answer.text, LeaseReason::AcceptNoTerminal)?);
                 counted = Some(lines);
             }
             _ => {
@@ -284,8 +297,8 @@ fn take(
     }
 }
 
-pub fn ask(tty: &Path, prompt: &str, terminal: fn(String) -> Reason) -> Result<String, Error> {
-    let no_terminal = || Error::refused(terminal(tty.display().to_string()));
+pub fn ask(tty: &Path, prompt: &str, terminal: fn(String) -> LeaseReason) -> Result<String, Error> {
+    let no_terminal = || Error::from(terminal(tty.display().to_string()));
     let reading = File::open(tty).map_err(|_| no_terminal())?;
     OpenOptions::new()
         .append(true)
@@ -300,15 +313,16 @@ pub fn ask(tty: &Path, prompt: &str, terminal: fn(String) -> Reason) -> Result<S
     Ok(typed)
 }
 
-fn answered(answer: &LeaseAnswer, out: &mut Out) -> Result<(), Error> {
+fn answered(answer: &LeaseAnswer, out: &mut Out) -> Result<(), ClientError> {
     for warning in &answer.warnings {
         out.warn(&format!("{warning}\n"))?;
     }
-    out.print(&format!("{}\n", answer.text))
+    out.print(&format!("{}\n", answer.text))?;
+    Ok(())
 }
 
 fn written(path: &Path, error: &std::io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
+    Error::from(PlatformReason::PathUnavailable {
         action: FileAction::Append,
         path: path.to_path_buf(),
         cause: error.to_string(),
@@ -437,7 +451,7 @@ fenced_now: none
         let tty = dir.path().join("tty");
         std::fs::write(&tty, "mac\nother\n").expect("tty");
         assert_eq!(
-            ask(&tty, "Type: ", Reason::StealNoTerminal).expect("typed"),
+            ask(&tty, "Type: ", LeaseReason::StealNoTerminal).expect("typed"),
             "mac"
         );
         assert_eq!(
@@ -447,7 +461,7 @@ fenced_now: none
         let empty = dir.path().join("empty");
         std::fs::write(&empty, "").expect("tty");
         assert_eq!(
-            ask(&empty, "Type: ", Reason::StealNoTerminal).expect("typed"),
+            ask(&empty, "Type: ", LeaseReason::StealNoTerminal).expect("typed"),
             "Type: "
         );
     }
@@ -457,11 +471,11 @@ fenced_now: none
         let missing = Path::new("/nonexistent/tty");
         for (terminal, words) in [
             (
-                Reason::StealNoTerminal as fn(String) -> Reason,
+                LeaseReason::StealNoTerminal as fn(String) -> LeaseReason,
                 "no terminal to confirm the steal on (/nonexistent/tty); steal only from your own terminal",
             ),
             (
-                Reason::AcceptNoTerminal,
+                LeaseReason::AcceptNoTerminal,
                 "no terminal to confirm the ledger on (/nonexistent/tty); accept it only from your own terminal",
             ),
         ] {

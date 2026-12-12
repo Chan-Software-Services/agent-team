@@ -2,11 +2,11 @@
 
 use std::cell::Cell;
 
-use team_core::effects::{self, CHECKS, Check, Claim, Row, Settle};
+use team_core::effects::{self, Check, Claim, Settle, check};
 use team_core::replay;
 use team_core::{door_post, notice};
-use team_model::effect::EffectKey;
-use team_model::error::{Error, Reason};
+use team_model::effect::{EffectKey, EffectKind, EffectName};
+use team_model::error::{Error, PlatformReason};
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, Pr, PrState, RateLimit};
 use team_vcs::vcs::Vcs;
@@ -17,7 +17,7 @@ fn claim(effect: &str, key: &str) -> Claim {
     Claim {
         task: "T7".to_owned(),
         key: EffectKey {
-            effect: effect.to_owned(),
+            effect: EffectName::from_word(effect),
             target: "T7".to_owned(),
             key: key.to_owned(),
         },
@@ -60,48 +60,32 @@ fn merged(vcs: &dyn Vcs, key: &EffectKey) -> Result<Settle, Error> {
     })
 }
 
-const FAKE_ROWS: &[Row] = &[
-    Row {
-        effect: "session-send",
-        check: Check::Resend,
-    },
-    Row {
-        effect: "fake-merge",
-        check: Check::Vcs(merged),
-    },
-];
+fn fake_check(kind: EffectKind) -> Check {
+    match kind {
+        EffectKind::SessionSend => Check::Resend,
+        EffectKind::DoorPost => Check::Vcs(merged),
+    }
+}
 
 fn no_vcs() -> Result<Box<dyn Vcs>, Error> {
     panic!("no Vcs row is checked")
 }
 
 #[test]
-fn the_table_has_one_row_a_kind_session_send_is_sent_again_and_door_post_fails() {
-    let send = CHECKS
-        .iter()
-        .find(|row| row.effect == notice::EFFECT)
-        .expect("a session-send row");
-    assert!(matches!(send.check, Check::Resend));
-    let post = CHECKS
-        .iter()
-        .find(|row| row.effect == door_post::EFFECT)
-        .expect("a door-post row");
-    assert!(matches!(post.check, Check::Fail(words) if words == door_post::INTERRUPTED));
-    for (index, row) in CHECKS.iter().enumerate() {
-        assert!(
-            CHECKS[index + 1..]
-                .iter()
-                .all(|other| other.effect != row.effect),
-            "{} has two rows",
-            row.effect
-        );
+fn each_kind_has_its_check_a_session_send_is_sent_again_and_a_door_post_fails() {
+    assert!(matches!(check(EffectKind::SessionSend), Check::Resend));
+    assert!(
+        matches!(check(EffectKind::DoorPost), Check::Fail(words) if words == door_post::INTERRUPTED)
+    );
+    for kind in EffectKind::ALL {
+        assert_eq!(EffectKind::from_word(kind.word()), Some(*kind));
     }
 }
 
 #[test]
 fn a_session_send_claim_is_left_to_be_sent_again() {
     let standing = [claim("session-send", "20261202T213300Z-0a1b2c")];
-    let reconciled = effects::reconcile(&standing, CHECKS, &no_vcs);
+    let reconciled = effects::reconcile(&standing, check, &no_vcs);
     assert_eq!(reconciled.resend, standing);
     assert!(reconciled.settles.is_empty());
     assert!(reconciled.logs.is_empty());
@@ -110,7 +94,7 @@ fn a_session_send_claim_is_left_to_be_sent_again() {
 #[test]
 fn a_door_post_claim_is_settled_failed_with_the_spec_s_words_and_logged() {
     let standing = [claim("door-post", "post-0a1b2c3d")];
-    let reconciled = effects::reconcile(&standing, CHECKS, &no_vcs);
+    let reconciled = effects::reconcile(&standing, check, &no_vcs);
     let words = "interrupted at teamd's start: the post may have gone";
     assert_eq!(
         reconciled.settles,
@@ -127,9 +111,9 @@ fn a_door_post_claim_is_settled_failed_with_the_spec_s_words_and_logged() {
 }
 
 #[test]
-fn a_kind_with_no_row_is_settled_failed_with_the_spec_s_words_and_logged() {
+fn a_kind_no_variant_names_is_settled_failed_with_the_spec_s_words_and_logged() {
     let standing = [claim("merge", "pr-1")];
-    let reconciled = effects::reconcile(&standing, CHECKS, &no_vcs);
+    let reconciled = effects::reconcile(&standing, check, &no_vcs);
     let words = "interrupted at teamd's start, and teamd has no check for merge";
     assert_eq!(
         reconciled.settles,
@@ -149,8 +133,8 @@ fn a_fake_kind_checked_through_the_fake_vcs_settles_by_its_check() {
         built.set(built.get() + 1);
         Ok(Box::new(github(state.get())))
     };
-    let standing = [claim("fake-merge", URL), claim("fake-merge", URL)];
-    let reconciled = effects::reconcile(&standing, FAKE_ROWS, &vcs);
+    let standing = [claim("door-post", URL), claim("door-post", URL)];
+    let reconciled = effects::reconcile(&standing, fake_check, &vcs);
     assert_eq!(
         reconciled.settles,
         [
@@ -161,7 +145,7 @@ fn a_fake_kind_checked_through_the_fake_vcs_settles_by_its_check() {
     assert_eq!(built.get(), 1, "the Vcs is built once a start");
 
     state.set(PrState::Open);
-    let reconciled = effects::reconcile(&standing[..1], FAKE_ROWS, &vcs);
+    let reconciled = effects::reconcile(&standing[..1], fake_check, &vcs);
     assert_eq!(
         reconciled.settles,
         [(
@@ -178,19 +162,19 @@ fn a_check_that_cannot_answer_leaves_the_claim_standing_and_logs() {
         fake.set_reachable(false);
         Ok(Box::new(fake))
     };
-    let standing = [claim("fake-merge", URL)];
-    let reconciled = effects::reconcile(&standing, FAKE_ROWS, &vcs);
+    let standing = [claim("door-post", URL)];
+    let reconciled = effects::reconcile(&standing, fake_check, &vcs);
     assert!(reconciled.settles.is_empty());
     assert!(reconciled.resend.is_empty());
     assert_eq!(reconciled.logs.len(), 1);
     assert!(
-        reconciled.logs[0].contains("fake-merge"),
+        reconciled.logs[0].contains("door-post"),
         "{:?}",
         reconciled.logs
     );
 
-    let unbuilt = || -> Result<Box<dyn Vcs>, Error> { Err(Error::refused(Reason::HomeUnset)) };
-    let reconciled = effects::reconcile(&standing, FAKE_ROWS, &unbuilt);
+    let unbuilt = || -> Result<Box<dyn Vcs>, Error> { Err(Error::from(PlatformReason::HomeUnset)) };
+    let reconciled = effects::reconcile(&standing, fake_check, &unbuilt);
     assert!(reconciled.settles.is_empty());
     assert_eq!(reconciled.logs.len(), 1);
 }
@@ -217,11 +201,36 @@ fn the_claims_standing_are_the_ledger_s_unsettled_claims_with_their_tasks() {
             Claim {
                 task: "T9".to_owned(),
                 key: EffectKey {
-                    effect: "merge".to_owned(),
+                    effect: EffectName::from_word("merge"),
                     target: "T9".to_owned(),
                     key: "pr-1".to_owned(),
                 },
             },
         ]
     );
+}
+
+#[test]
+fn a_ledger_line_claiming_a_kind_no_variant_names_is_settled_failed_and_logged_from_the_replay() {
+    let ledger = r#"{"ts":"2026-12-02T21:34:02Z","task":"T9","event":"effect-claimed","effect":"merge","target":"T9","key":"pr-1"}
+"#;
+    let replayed = replay::replay(ledger.as_bytes()).unwrap();
+    let reconciled = effects::reconcile(&effects::standing(&replayed), check, &no_vcs);
+    let words = "interrupted at teamd's start, and teamd has no check for merge";
+    assert_eq!(
+        reconciled.settles,
+        [(
+            Claim {
+                task: "T9".to_owned(),
+                key: EffectKey {
+                    effect: EffectName::from_word("merge"),
+                    target: "T9".to_owned(),
+                    key: "pr-1".to_owned(),
+                },
+            },
+            Settle::Failed(words.to_owned())
+        )]
+    );
+    assert_eq!(reconciled.logs.len(), 1);
+    assert!(reconciled.logs[0].contains(words), "{:?}", reconciled.logs);
 }

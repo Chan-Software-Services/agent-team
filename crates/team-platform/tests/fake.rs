@@ -4,7 +4,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use team_model::error::{Class, FileAction, Reason};
+use team_model::error::{Class, FileAction, PlatformReason, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{
     Capabilities, Environment, FileIdentity, Notice, Peer, Platform, ProcessSpec, ServiceSpec,
@@ -228,7 +228,7 @@ fn the_fake_keeps_a_service_table() {
         .expect_err("a name with a slash");
     assert_eq!(
         refused.reason,
-        Reason::InvalidServiceName("../teamd".to_owned())
+        Reason::from(PlatformReason::InvalidServiceName("../teamd".to_owned()))
     );
 }
 
@@ -270,11 +270,11 @@ fn the_fake_fails_the_next_file_state_alone_once_told_to() {
     assert_eq!(failed.class, Class::Unavailable);
     assert_eq!(
         failed.reason,
-        Reason::PathUnavailable {
+        Reason::from(PlatformReason::PathUnavailable {
             action: FileAction::Read,
             path: file.clone(),
             cause: "the fake platform fails this read".to_owned()
-        }
+        })
     );
     assert!(fake.file_state(&file).expect("the next state").is_some());
     assert_eq!(
@@ -417,7 +417,7 @@ fn the_fake_refuses_a_socket_or_spawn_path_outside_its_root() {
     let fake = FakePlatform::new(root.path()).expect("the fake");
     let outside = tempfile::tempdir().expect("another temporary directory");
     let path = outside.path().join("teamd.sock");
-    let expected = Reason::OutsideFakeRoot {
+    let expected = PlatformReason::OutsideFakeRoot {
         path: path.clone(),
         root: root.path().to_path_buf(),
     };
@@ -436,7 +436,7 @@ fn the_fake_refuses_a_socket_or_spawn_path_outside_its_root() {
     ];
     for refused in refusals {
         assert_eq!(refused.class, Class::Refused);
-        assert_eq!(refused.reason, expected);
+        assert_eq!(refused.reason, Reason::from(expected.clone()));
     }
     assert!(fake.processes().is_empty(), "no refused spawn ran");
     assert!(
@@ -479,10 +479,10 @@ fn the_fake_refuses_a_path_outside_its_root() {
             assert_eq!(refused.class, Class::Refused);
             assert_eq!(
                 refused.reason,
-                Reason::OutsideFakeRoot {
+                Reason::from(PlatformReason::OutsideFakeRoot {
                     path: path.clone(),
                     root: root.path().to_path_buf()
-                }
+                })
             );
         }
     }
@@ -539,10 +539,10 @@ fn the_fake_refuses_a_setting_naming_a_team_home_outside_its_root() {
     let refused = fake.team_home().expect_err("a team home outside the root");
     assert_eq!(
         refused.reason,
-        Reason::OutsideFakeRoot {
+        Reason::from(PlatformReason::OutsideFakeRoot {
             path: outside.path().to_path_buf(),
             root: root.path().to_path_buf()
-        }
+        })
     );
 }
 

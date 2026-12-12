@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use team_model::chain;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LeaseReason, LedgerReason};
 use team_model::ids::Ts;
 use team_model::lease::{Anchor, PROBE, Probe, RECORD, Reading, State, append_refusal};
 use team_platform::{FileState, Platform};
@@ -89,7 +89,7 @@ impl Writer {
         if let Some(held) = &writer.unextended {
             tracing::warn!(
                 "{}",
-                Error::refused(Reason::LedgerNotExtending {
+                Error::from(LeaseReason::LedgerNotExtending {
                     anchor: held.anchor.clone(),
                     ledger: held.ledger.clone(),
                     stealing: false,
@@ -146,7 +146,7 @@ impl Writer {
         } = self.append_all_unless_gone(platform, &batch, gone)?;
         let appended = appended
             .pop()
-            .ok_or_else(|| Error::refused(Reason::NotAJsonObject(request.event.clone())))?;
+            .ok_or_else(|| Error::from(LedgerReason::NotAJsonObject(request.event.clone())))?;
         Ok(Answer { appended, already })
     }
 
@@ -183,7 +183,7 @@ impl Writer {
             self.lifecycle_from.as_deref(),
         )?;
         if gone() {
-            return Err(Error::conflict(Reason::CallerGone));
+            return Err(Error::from(LedgerReason::CallerGone));
         }
         let written = locked.write(platform, events, warnings, self.replay.prev.clone())?;
         self.settle(platform.file_state(&self.ledger()), &written.lines);
@@ -243,7 +243,7 @@ impl Writer {
                 Ok(())
             }
             Some(held) => {
-                let refusal = Error::refused(Reason::LedgerNotExtending {
+                let refusal = Error::from(LeaseReason::LedgerNotExtending {
                     anchor: held.anchor.clone(),
                     ledger: held.ledger.clone(),
                     stealing: false,
@@ -329,7 +329,7 @@ pub fn holding(platform: &dyn Platform) -> Result<(), Error> {
     let machine = platform.machine().ok();
     let name = || machine.clone().unwrap_or_else(|| THIS_MACHINE.to_owned());
     if let Some(fence) = fenced(platform)? {
-        return Err(Error::refused(Reason::MachineFenced {
+        return Err(Error::from(LeaseReason::MachineFenced {
             machine: name(),
             since: fence.since,
         }));
@@ -339,7 +339,7 @@ pub fn holding(platform: &dyn Platform) -> Result<(), Error> {
     let probe = reading(platform, &directory.join(PROBE));
     match append_refusal(machine.as_deref(), &record, &probe, &directory) {
         None => Ok(()),
-        Some(why) => Err(Error::refused(Reason::AppendWithoutLease {
+        Some(why) => Err(Error::from(LeaseReason::AppendWithoutLease {
             machine: name(),
             why,
         })),

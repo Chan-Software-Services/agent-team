@@ -1,14 +1,18 @@
 use std::fmt::Write;
 
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::ReportShowAnswer;
-use team_model::error::Error;
 use team_model::ids::TaskId;
 use team_platform::Platform;
 
 use crate::status::json_line;
 
-pub fn show(platform: &dyn Platform, task: &TaskId, id: &str, json: bool) -> Result<String, Error> {
+pub fn show(
+    platform: &dyn Platform,
+    task: &TaskId,
+    id: &str,
+    json: bool,
+) -> Result<String, ClientError> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.report_show(task, id)?;
     if json {

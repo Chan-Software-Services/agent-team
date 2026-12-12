@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 
 use crate::files::{self, FileIdentity};
 
@@ -71,7 +71,9 @@ pub fn check_name(name: &str) -> Result<(), Error> {
     let allowed =
         |character: char| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.');
     if name.is_empty() || name.starts_with('.') || !name.chars().all(allowed) {
-        return Err(Error::refused(Reason::InvalidServiceName(name.to_owned())));
+        return Err(Error::from(PlatformReason::InvalidServiceName(
+            name.to_owned(),
+        )));
     }
     Ok(())
 }

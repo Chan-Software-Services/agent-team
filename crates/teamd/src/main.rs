@@ -13,12 +13,13 @@ use std::time::Duration;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
+use team_api::client::ClientError;
 use team_api::help;
 use team_api::paths::code_dir;
 use team_api::schema::api_schema_json;
 use team_core::ledger;
 use team_model::contract::contract_json;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_model::ids::DoorKind;
 use team_model::lifecycle::lifecycle_json;
 use team_model::rename::upcast_jq;
@@ -332,7 +333,7 @@ fn platform(os: &str) -> Result<Box<dyn Platform + Send + Sync>, Error> {
 }
 
 fn no_adapter(os: &str) -> Error {
-    Error::unavailable(Reason::NoPlatformAdapter(os.to_owned()))
+    Error::from(PlatformReason::NoPlatformAdapter(os.to_owned()))
 }
 
 fn own_uid() -> u32 {
@@ -340,7 +341,7 @@ fn own_uid() -> u32 {
 }
 
 fn output_failed(error: &io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
+    Error::from(PlatformReason::PathUnavailable {
         action: team_model::error::FileAction::Append,
         path: PathBuf::from("/dev/stdout"),
         cause: error.to_string(),
@@ -359,7 +360,7 @@ fn json_line(value: &impl Serialize) -> String {
 fn stdin_text(stdin: &mut dyn Read) -> Result<String, Error> {
     let mut bytes = Vec::new();
     stdin.read_to_end(&mut bytes).map_err(|error| {
-        Error::unavailable(Reason::PathUnavailable {
+        Error::from(PlatformReason::PathUnavailable {
             action: team_model::error::FileAction::Read,
             path: PathBuf::from("/dev/stdin"),
             cause: error.to_string(),
@@ -375,20 +376,16 @@ fn ledger_file(platform: &dyn Platform, file: Option<PathBuf>) -> Result<PathBuf
     }
 }
 
-fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Error> {
+fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), ClientError> {
     match command.group {
-        Group::Generate(Generated::Contract) => {
-            write!(streams.stdout, "{}", contract_json()).map_err(|error| output_failed(&error))
-        }
-        Group::Generate(Generated::Lifecycle) => {
-            write!(streams.stdout, "{}", lifecycle_json()).map_err(|error| output_failed(&error))
-        }
-        Group::Generate(Generated::ApiSchema) => {
-            write!(streams.stdout, "{}", api_schema_json()).map_err(|error| output_failed(&error))
-        }
-        Group::Generate(Generated::UpcastJq) => {
-            write!(streams.stdout, "{}", upcast_jq()).map_err(|error| output_failed(&error))
-        }
+        Group::Generate(Generated::Contract) => write!(streams.stdout, "{}", contract_json())
+            .map_err(|error| ClientError::from(output_failed(&error))),
+        Group::Generate(Generated::Lifecycle) => write!(streams.stdout, "{}", lifecycle_json())
+            .map_err(|error| ClientError::from(output_failed(&error))),
+        Group::Generate(Generated::ApiSchema) => write!(streams.stdout, "{}", api_schema_json())
+            .map_err(|error| ClientError::from(output_failed(&error))),
+        Group::Generate(Generated::UpcastJq) => write!(streams.stdout, "{}", upcast_jq())
+            .map_err(|error| ClientError::from(output_failed(&error))),
         Group::Ledger(command) => {
             let platform = platform(os)?;
             run_ledger(command, platform.as_ref(), streams)
@@ -399,7 +396,7 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
             code,
             no_lease_watch,
             no_inbox,
-        } => serve::run(
+        } => Ok(serve::run(
             platform(os)?,
             serve::Serving {
                 idle_exit: idle_exit.map(Duration::from_secs),
@@ -408,14 +405,14 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
                 lease_watch: !no_lease_watch,
                 inbox: !no_inbox,
             },
-        ),
-        Group::Service(command) => run_service(command, platform(os)?.as_ref(), streams),
+        )?),
+        Group::Service(command) => Ok(run_service(command, platform(os)?.as_ref(), streams)?),
         Group::Door(DoorCommand::Token { door, rotate }) => {
             let platform = platform(os)?;
             let door = door.kind();
             let written = doors::write_token(platform.as_ref(), door, rotate)?;
             let path = doors::token_path(platform.as_ref(), door);
-            say(
+            Ok(say(
                 streams.stdout,
                 &if written {
                     format!("{door}'s token was written to {}", path.display())
@@ -425,15 +422,17 @@ fn run(command: Command, os: &str, streams: &mut Streams<'_>) -> Result<(), Erro
                         path.display()
                     )
                 },
-            )
+            )?)
         }
-        Group::Session(SessionCommand::Activity { parse_after }) => {
-            session::activity(os, Duration::from_secs(parse_after), streams)
-        }
-        Group::Session(SessionCommand::List { all }) => session::list(os, all, streams),
-        Group::Session(SessionCommand::Logs { id }) => session::logs(os, &id, streams),
+        Group::Session(SessionCommand::Activity { parse_after }) => Ok(session::activity(
+            os,
+            Duration::from_secs(parse_after),
+            streams,
+        )?),
+        Group::Session(SessionCommand::List { all }) => Ok(session::list(os, all, streams)?),
+        Group::Session(SessionCommand::Logs { id }) => Ok(session::logs(os, &id, streams)?),
         Group::Vcs(VcsCommand::Pr { url }) => {
-            vcs::pr(&url, &code_dir(), platform(os)?.into(), streams)
+            Ok(vcs::pr(&url, &code_dir(), platform(os)?.into(), streams)?)
         }
     }
 }
@@ -447,7 +446,7 @@ fn run_service(
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path = path
             .to_str()
-            .ok_or_else(|| Error::refused(Reason::UnitPathUnwritable(PathBuf::from(&path))))?;
+            .ok_or_else(|| Error::from(PlatformReason::UnitPathUnwritable(PathBuf::from(&path))))?;
         service::spec(&platform.team_home()?, code, path)
     };
     let door_spec = |code: &Path| service::door_spec(&platform.team_home()?, code);
@@ -488,7 +487,7 @@ fn run_ledger(
     command: LedgerCommand,
     platform: &dyn Platform,
     streams: &mut Streams<'_>,
-) -> Result<(), Error> {
+) -> Result<(), ClientError> {
     match command {
         LedgerCommand::Append { writer, wait } => {
             client::append(platform, &writer, wait.map(Duration::from_secs), streams)
@@ -503,13 +502,13 @@ fn run_ledger(
         LedgerCommand::CheckContract { file } => {
             let path = ledger_file(platform, file)?;
             let report = ledger::check_contract(platform, &path)?;
-            say(streams.stdout, &json_line(&report))
+            Ok(say(streams.stdout, &json_line(&report))?)
         }
         LedgerCommand::CheckLifecycle { file } => {
             let path = ledger_file(platform, file)?;
             let from = ledger::lifecycle_from_environment();
             let report = ledger::check_lifecycle(platform, &path, from.as_deref())?;
-            say(streams.stdout, &json_line(&report))
+            Ok(say(streams.stdout, &json_line(&report))?)
         }
         LedgerCommand::Fold { file } => {
             let path = ledger_file(platform, file)?;
@@ -520,7 +519,7 @@ fn run_ledger(
         }
         LedgerCommand::ReplayCheck { file } => {
             let path = ledger_file(platform, file)?;
-            serve::replay_check(platform, &path, streams)
+            Ok(serve::replay_check(platform, &path, streams)?)
         }
     }
 }
@@ -574,7 +573,7 @@ mod tests {
     use super::*;
     use team_model::error::Class;
 
-    fn outcome(arguments: &[&str], os: &str) -> (Result<(), Error>, String) {
+    fn outcome(arguments: &[&str], os: &str) -> (Result<(), ClientError>, String) {
         let arguments: Vec<OsString> = arguments.iter().map(OsString::from).collect();
         let command = parse(&arguments, &mut Vec::new()).expect("the command line parses");
         let mut stdin: &[u8] = b"";
@@ -656,7 +655,7 @@ mod tests {
                 let (result, stdout) = outcome(arguments, os);
                 let error = result.expect_err("refused");
                 assert_eq!(
-                    (error.class, error.to_string(), error.exit_code(), stdout),
+                    (error.class(), error.to_string(), error.exit_code(), stdout),
                     (
                         Class::Unavailable,
                         format!("no platform adapter for {os}"),

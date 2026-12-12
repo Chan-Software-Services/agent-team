@@ -6,7 +6,7 @@ use jiff::civil::Date;
 use serde_json::{Value, json};
 use team_model::chain::sha256_hex;
 use team_model::contract::CONTRACT;
-use team_model::error::{Error, Reason};
+use team_model::error::{ClockReason, Error, ItemReason};
 use team_model::event::{Event, EventKind, ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits};
 use team_model::ids::{ItemId, TEAM_TASK, TaskId, Ts};
 use team_platform::{FileKind, Platform};
@@ -861,13 +861,13 @@ fn today(at: &Ts) -> Result<Date, Error> {
     at.as_str()
         .get(..10)
         .and_then(|day| day.parse::<Date>().ok())
-        .ok_or_else(|| Error::bug(Reason::RuntimeFailed(format!("{at} has no date"))))
+        .ok_or_else(|| Error::from(ClockReason::NoDate(at.to_string())))
 }
 
 fn days_out(at: &Ts, days: i64) -> Result<String, Error> {
     let date = today(at)?
         .checked_add(jiff::Span::new().days(days))
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+        .map_err(|error| Error::from(ClockReason::DateOutOfRange(error.to_string())))?;
     Ok(date.to_string())
 }
 
@@ -1019,5 +1019,5 @@ fn clip(text: &str, most: usize) -> String {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::OweRefused(why))
+    Error::from(ItemReason::OweRefused(why))
 }

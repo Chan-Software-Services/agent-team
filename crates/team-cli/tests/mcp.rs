@@ -3,22 +3,20 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::wire::{API_VERSION, ErrorEnvelope, Hello, http_status, socket_path};
+use team_api::fake::{Fake, Reply, Seen};
+use team_api::wire::{ErrorEnvelope, http_status};
 use team_cli::mcp::{Clock, Server, Sleeper, SystemClock, ThreadSleeper};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LedgerReason, ReportReason};
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Verdict};
 use team_platform::fake::FakePlatform;
 use team_platform::paths::Environment;
 
-type Posts = Arc<Mutex<Vec<Value>>>;
+type Posts = Seen;
 type Answer = fn(usize, &Value) -> (u16, String);
 
 const HOLD: u16 = 0;
@@ -51,59 +49,18 @@ fn fixture(answer: Answer) -> Fixture {
 
 fn serve(platform: &FakePlatform, home: &Path, answer: Answer) -> Posts {
     let runtime = team_platform::Platform::runtime_dir(platform);
-    let socket = socket_path(&runtime, home).expect("socket");
-    let hello = serde_json::to_string(&Hello {
-        api: API_VERSION,
-        team_home: home.canonicalize().expect("canonical"),
-        machine: "test-pc".to_owned(),
-        pid: 7,
-        started_at: "2026-12-05T10:00:00Z".to_owned(),
-        version: "0.1.0".to_owned(),
-    })
-    .expect("hello");
-    let listener = UnixListener::bind(&socket).expect("bind");
-    let posts: Posts = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&posts);
-    std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut request = String::new();
-            reader.read_line(&mut request).expect("request line");
-            let mut length = 0;
-            let mut header = String::new();
-            while reader.read_line(&mut header).expect("header") > 2 {
-                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().expect("a length");
-                }
-                header.clear();
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).expect("body");
-            let (code, text) = match request.split(' ').take(2).collect::<Vec<_>>()[..] {
-                [_, "/v1/hello"] => (200, hello.clone()),
-                ["POST", "/v1/reports"] => {
-                    let report: Value = serde_json::from_slice(&body).expect("a report");
-                    let mut posts = seen.lock().expect("posts");
-                    let answered = answer(posts.len(), &report);
-                    posts.push(report);
-                    answered
-                }
-                _ => (404, String::new()),
-            };
-            if code == HOLD {
-                held.push(stream);
-                continue;
-            }
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
-                text.len()
-            );
+    let fake = Fake::serve(&runtime, home, move |call| {
+        if (call.method.as_str(), call.path.as_str()) != ("POST", "/v1/reports") {
+            return Reply::status(404);
         }
-    });
-    posts
+        let report: Value = serde_json::from_str(&call.body).expect("a report");
+        match answer(call.nth, &report) {
+            (HOLD, _) => Reply::hold(),
+            (code, text) => Reply::json(code, text),
+        }
+    })
+    .expect("the fake serves");
+    fake.detach()
 }
 
 struct Time {
@@ -170,7 +127,13 @@ fn call(server: &mut Server<'_>, kind: &str, fields: Value) -> (String, bool) {
 }
 
 fn posts(fixture: &Fixture) -> Vec<Value> {
-    fixture.posts.lock().expect("posts").clone()
+    fixture
+        .posts
+        .all()
+        .iter()
+        .filter(|call| call.path == "/v1/reports")
+        .map(|call| serde_json::from_str(&call.body).expect("a report"))
+        .collect()
 }
 
 fn envelope(error: &Error) -> (u16, String) {
@@ -181,7 +144,7 @@ fn envelope(error: &Error) -> (u16, String) {
 }
 
 fn unavailable() -> Error {
-    Error::unavailable(Reason::LedgerLockHeld(Some(Duration::from_secs(10))))
+    Error::from(LedgerReason::LedgerLockHeld(Some(Duration::from_secs(10))))
 }
 
 fn recorded(report: &Value) -> (u16, String) {
@@ -205,10 +168,7 @@ fn identity(post: &Value) -> (Value, Value) {
 fn a_report_answered_on_its_third_attempt_is_sent_three_times_under_one_id() {
     let fixture = fixture(|count, report| match count {
         0 => envelope(&unavailable()),
-        1 => envelope(&Error::bug(Reason::Remote {
-            id: "internal".to_owned(),
-            message: "teamd failed".to_owned(),
-        })),
+        1 => envelope(&Error::from(LedgerReason::LedgerTorn(9))),
         _ => recorded(report),
     });
     let time = Time::new();
@@ -240,7 +200,8 @@ fn a_report_answered_on_its_third_attempt_is_sent_three_times_under_one_id() {
 
 #[test]
 fn a_refused_answer_is_not_sent_again() {
-    let fixture = fixture(|_, _| envelope(&Error::refused(Reason::ReportFromNoLaunch(Some(42)))));
+    let fixture =
+        fixture(|_, _| envelope(&Error::from(ReportReason::ReportFromNoLaunch(Some(42)))));
     let time = Time::new();
     let mut server = server(&fixture, &time, 300);
 
@@ -248,9 +209,46 @@ fn a_refused_answer_is_not_sent_again() {
 
     assert_eq!(posts(&fixture).len(), 1);
     assert_eq!(time.waits(), Vec::<u64>::new());
-    let refusal = Error::refused(Reason::ReportFromNoLaunch(Some(42)));
+    let refusal = Error::from(ReportReason::ReportFromNoLaunch(Some(42)));
     assert_eq!((said, error), (format!("refused: {refusal}"), true));
     assert!(server.unanswered.is_empty());
+}
+
+fn from_a_newer_teamd(class: &str) -> (u16, String) {
+    let class_of = match class {
+        "refused" => 403,
+        "conflict" => 409,
+        "unavailable" => 503,
+        _ => 500,
+    };
+    (
+        class_of,
+        json!({"error": {"class": class, "reason": "a_reason_a_newer_teamd_made", "message": "its words"}})
+            .to_string(),
+    )
+}
+
+#[test]
+fn an_answered_id_this_client_does_not_know_is_sent_again_or_not_by_its_class() {
+    let refused = fixture(|_, _| from_a_newer_teamd("refused"));
+    let time = Time::new();
+    let mut stops = server(&refused, &time, 300);
+    let (said, error) = call(&mut stops, "paused", json!({"why": "the base moved"}));
+    assert_eq!(posts(&refused).len(), 1);
+    assert_eq!((said, error), ("refused: its words".to_owned(), true));
+
+    let held = fixture(|count, report| match count {
+        0 => from_a_newer_teamd("conflict"),
+        1 => from_a_newer_teamd("unavailable"),
+        2 => from_a_newer_teamd("bug"),
+        _ => recorded(report),
+    });
+    let time = Time::new();
+    let mut again = server(&held, &time, 300);
+    let (said, error) = call(&mut again, "paused", json!({"why": "the base moved"}));
+    assert_eq!(posts(&held).len(), 4);
+    assert!(said.starts_with("recorded: "), "{said}");
+    assert!(!error);
 }
 
 #[test]
@@ -276,10 +274,10 @@ fn the_give_up_answer_names_the_id_and_the_true_seconds_and_a_same_fields_call_s
         (
             format!(
                 "teamd has not answered report {id} in 10s: {}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
-                Error::from(
-                    serde_json::from_str::<ErrorEnvelope>(&envelope(&unavailable()).1)
-                        .expect("envelope")
-                )
+                serde_json::from_str::<ErrorEnvelope>(&envelope(&unavailable()).1)
+                    .expect("envelope")
+                    .error
+                    .message
             ),
             true
         )

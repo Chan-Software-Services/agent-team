@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, HarnessReason, PlatformReason, Reason, VcsReason};
 use tempfile::TempDir;
 
 use crate::fake::{ScriptedCall, ScriptedTranscript};
@@ -295,7 +295,10 @@ pub fn a_launch_into_a_missing_directory_is_refused<S: Subject>() {
         .launch(&spec, LIMIT)
         .expect_err("a missing directory is refused");
     assert_eq!(refused.class, Class::Refused);
-    assert_eq!(refused.reason, Reason::LaunchDirectoryMissing(missing));
+    assert_eq!(
+        refused.reason,
+        Reason::from(HarnessReason::LaunchDirectoryMissing(missing))
+    );
     assert!(harness.list(true, LIMIT).expect("the list").is_empty());
 }
 
@@ -319,7 +322,7 @@ pub fn a_verb_on_an_unknown_session_is_unavailable<S: Subject>() {
     for failure in failures {
         assert_eq!(failure.class, Class::Unavailable, "{failure}");
         assert!(
-            matches!(failure.reason, Reason::CommandFailed { .. }),
+            matches!(failure.reason, Reason::Vcs(VcsReason::CommandFailed { .. })),
             "{failure:?}"
         );
     }
@@ -369,7 +372,10 @@ pub fn send_to_an_unknown_session_is_refused<S: Subject>() {
         .send(UNKNOWN_ID, "hello", LIMIT)
         .expect_err("an unknown session");
     assert_eq!(failure.class, Class::Refused);
-    assert_eq!(failure.reason, Reason::NoSuchSession(UNKNOWN_ID.to_owned()));
+    assert_eq!(
+        failure.reason,
+        Reason::from(HarnessReason::NoSuchSession(UNKNOWN_ID.to_owned()))
+    );
 }
 
 pub fn a_session_with_no_transcript_has_no_activity<S: Subject>() {
@@ -503,7 +509,10 @@ pub fn a_transcript_with_no_started_at_is_refused<S: Subject>() {
         .read_transcript(&session, Duration::ZERO, LIMIT)
         .expect_err("no startedAt");
     assert_eq!(failure.class, Class::Refused);
-    assert_eq!(failure.reason, Reason::NoStartedAt("0b5e7a1d".to_owned()));
+    assert_eq!(
+        failure.reason,
+        Reason::from(HarnessReason::NoStartedAt("0b5e7a1d".to_owned()))
+    );
 }
 
 pub fn tool_calls_come_in_transcript_order_with_the_subagents_after_and_flagged<S: Subject>() {
@@ -574,10 +583,10 @@ pub fn a_transcript_read_past_its_limit_is_unavailable<S: Subject>() {
         assert_eq!(failure.class, Class::Unavailable);
         assert_eq!(
             failure.reason,
-            Reason::CommandTimedOut {
+            Reason::from(PlatformReason::CommandTimedOut {
                 command: format!("the read of session {read}'s transcript"),
                 limit: Duration::ZERO,
-            }
+            })
         );
     }
 }

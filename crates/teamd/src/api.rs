@@ -35,7 +35,7 @@ use team_harness::harness::Harness;
 use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, Verb, authorize};
 use team_model::effect::Effects;
-use team_model::error::{Error, Reason};
+use team_model::error::{DoorReason, Error, GuardReason, ReportReason, TeamdReason};
 use team_model::ids::TaskId;
 use team_model::session::TaskSession;
 use team_model::word::WordState;
@@ -271,7 +271,7 @@ pub fn resolve(peer_uid: u32, own_uid: u32, user: &str) -> Result<Principal, Err
     if peer_uid == own_uid {
         Ok(Principal::DanielAtCommandLine)
     } else {
-        Err(Error::refused(Reason::PeerNotTeamdUser(user.to_owned())))
+        Err(Error::from(TeamdReason::PeerNotTeamdUser(user.to_owned())))
     }
 }
 
@@ -287,7 +287,7 @@ pub fn principal(
         .to_str()
         .ok()
         .and_then(|value| value.strip_prefix("Bearer "))
-        .ok_or_else(|| Error::refused(Reason::TokenNamesNoDoor))
+        .ok_or_else(|| Error::from(DoorReason::TokenNamesNoDoor))
         .and_then(|token| shared.doors.principal(token.trim()))
 }
 
@@ -295,7 +295,7 @@ pub fn target(principal: &Principal, method: &str, path: &str) -> Result<Target,
     let target = Method::from_wire(method)
         .and_then(|parsed| Target::parse(parsed, path))
         .ok_or_else(|| {
-            Error::refused(Reason::NoSuchRoute {
+            Error::from(TeamdReason::NoSuchRoute {
                 method: method.to_owned(),
                 path: path.to_owned(),
             })
@@ -391,7 +391,7 @@ async fn answer(
             Principal::DanielAtCommandLine
             | Principal::DanielThroughDoor
             | Principal::Engine
-            | Principal::Session { .. } => Err(Error::refused(Reason::VerbNotGranted {
+            | Principal::Session { .. } => Err(Error::from(GuardReason::VerbNotGranted {
                 principal,
                 verb: Verb::DoorResult,
             })),
@@ -560,7 +560,7 @@ where
 {
     tokio::spawn(work(Arc::clone(shared)))
         .await
-        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
 }
 
 fn hello(shared: &Shared) -> Hello {
@@ -613,7 +613,11 @@ async fn sessions_of(shared: &Shared) -> Result<SessionsAnswer, Error> {
 
 pub async fn recorded(shared: &Shared, id: &str) -> Result<Option<Found>, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Recorded {
@@ -630,7 +634,7 @@ async fn report_show(shared: &Shared, task: &TaskId, id: &str) -> Result<ReportS
         .await?
         .filter(|found| found.recorded.task == task.as_str());
     let Some(Found { recorded, name }) = found else {
-        return Err(Error::refused(Reason::NoSuchReport {
+        return Err(Error::from(ReportReason::NoSuchReport {
             task: task.to_string(),
             id: id.to_owned(),
         }));
@@ -684,7 +688,7 @@ async fn read_list(
         listed
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
 }
 
 fn sessions_answer(view: View) -> SessionsAnswer {
@@ -755,10 +759,10 @@ async fn read<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {
     let bytes = Limited::new(body, BODY_LIMIT)
         .collect()
         .await
-        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))?
+        .map_err(|error| Error::from(TeamdReason::RequestUnreadable(error.to_string())))?
         .to_bytes();
     serde_json::from_slice(&bytes)
-        .map_err(|error| Error::refused(Reason::RequestUnreadable(error.to_string())))
+        .map_err(|error| Error::from(TeamdReason::RequestUnreadable(error.to_string())))
 }
 
 async fn take(shared: &Shared, body: Incoming) -> Result<LeaseAnswer, Error> {
@@ -795,7 +799,11 @@ async fn submit(
     hangup: Option<Arc<Hangup>>,
 ) -> Result<Answer, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Append(request, hangup, reply))
@@ -811,7 +819,7 @@ async fn append(
 ) -> Result<AppendAnswer, Error> {
     let request: AppendRequest = read(body).await?;
     if request.writer == lease::WRITER {
-        return Err(Error::refused(Reason::WriterIsTeamd));
+        return Err(Error::from(TeamdReason::WriterIsTeamd));
     }
     let job = Request {
         writer: request.writer,
@@ -833,7 +841,7 @@ async fn append(
 fn json(value: &impl Serialize) -> Result<Reply, Error> {
     serde_json::to_vec(value)
         .map(|bytes| Reply::Json(Bytes::from(bytes)))
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))
 }
 
 pub type ResponseBody = Either<Full<Bytes>, EventBody>;
@@ -878,7 +886,8 @@ mod tests {
     use team_core::sessions::{Listed, NamedView, Poll, SessionView, View};
     use team_harness::listing::{RunningCall, StallLimit};
     use team_model::authority::{Principal, SessionKind, Verb};
-    use team_model::error::{Class, Error, Reason};
+    use team_model::error::{Class, Error, GuardReason, HarnessReason, Reason};
+    use team_model::role::Role;
     use team_model::session::{SessionActivity, SessionLife};
 
     use super::{Observe, polled, refreshed, resolve, sessions_answer, target};
@@ -902,17 +911,17 @@ mod tests {
     fn a_verb_the_principal_lacks_is_refused_by_the_table() {
         let work = Principal::Session {
             kind: SessionKind::Work,
-            role: "builder".to_owned(),
+            role: Role::Builder,
             task: None,
         };
         let error = target(&work, "POST", "/v1/ledger/append").expect_err("a work session");
         assert_eq!(error.class, Class::Refused);
         assert_eq!(
             error.reason,
-            Reason::VerbNotGranted {
+            Reason::from(GuardReason::VerbNotGranted {
                 principal: work,
                 verb: Verb::Append
-            }
+            })
         );
     }
 
@@ -1083,7 +1092,7 @@ mod tests {
     }
 
     fn no_list() -> Error {
-        Error::unavailable(Reason::RuntimeFailed("no list".to_owned()))
+        Error::from(HarnessReason::SessionListFromStdinNotArray)
     }
 
     fn block_on(work: impl Future<Output = ()>) {

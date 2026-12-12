@@ -6,15 +6,16 @@ use serde_json::Value;
 use team_harness::harness::{Harness, SessionCalls, ToolCall};
 use team_model::chain;
 use team_model::codegraph::{Channel, query_call, tree_searches};
-use team_model::error::{Error, Reason};
+use team_model::error::{ClockReason, Error};
 use team_model::event::EventKind;
 use team_model::ids::{TaskId, Ts};
+use team_model::role::Role;
 use team_model::upcast;
 use team_platform::Platform;
 
 use crate::ledger::{ledger_path, read_ledger};
 
-pub const ROLES: &[&str] = &["planner", "builder", "reviewer"];
+pub const ROLES: &[Role] = &[Role::Planner, Role::Builder, Role::Reviewer];
 pub const TOOL: &str = "codegraph";
 pub const LOOK_BACK: usize = 3;
 const READ_LIMIT: Duration = Duration::from_secs(60);
@@ -26,7 +27,7 @@ const READ: &str = "Read";
 pub struct Launch {
     pub ts: Ts,
     pub task: TaskId,
-    pub role: String,
+    pub role: Role,
     pub session: String,
     pub project: Option<String>,
     pub toolkits: Vec<String>,
@@ -157,7 +158,7 @@ pub fn launches(ledger: &[u8]) -> Vec<Launch> {
             let EventKind::Launch(launch) = event.kind else {
                 return None;
             };
-            ROLES.contains(&launch.role.as_str()).then(|| Launch {
+            ROLES.contains(&launch.role).then(|| Launch {
                 ts: event.ts,
                 task: event.task,
                 role: launch.role,
@@ -261,7 +262,7 @@ fn check(query: &Query, until: &Ts) -> Result<(), Error> {
     if after_since && split < until {
         return Ok(());
     }
-    Err(Error::refused(Reason::SplitOutsideWindow {
+    Err(Error::from(ClockReason::SplitOutsideWindow {
         split: split.as_str().to_owned(),
         since: query.since.as_ref().map(|since| since.as_str().to_owned()),
         until: until.as_str().to_owned(),
@@ -341,7 +342,7 @@ pub fn count(
     }
     let groups: Vec<Group> = keyed
         .iter()
-        .map(|((role, period, arm), sessions)| group(ROLES[*role], *period, *arm, sessions))
+        .map(|((role, period, arm), sessions)| group(ROLES[*role].word(), *period, *arm, sessions))
         .collect();
     let counted = groups.iter().filter(|group| group.period != Period::Before);
     let stop_rule = StopRule {

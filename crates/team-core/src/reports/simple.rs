@@ -1,5 +1,6 @@
 use serde_json::Value;
 use team_model::report::{AllowedWay, Blocked, Failed, Injection, NeedToolkit, Paused, Question};
+use team_model::role::Role;
 
 use super::{Fields, Sender};
 
@@ -7,7 +8,7 @@ pub(super) type Events = Result<Vec<(&'static str, Fields)>, Vec<String>>;
 
 pub fn question(sender: &Sender, question: &Question) -> Events {
     let mut check = Check::new("question");
-    if sender.role == "ops" {
+    if sender.role == Role::Ops {
         let text = check.filled("text", &question.text);
         check.done()?;
         return one(
@@ -23,7 +24,7 @@ pub fn question(sender: &Sender, question: &Question) -> Events {
     one(
         "question",
         [
-            ("role", text_value(&sender.role)),
+            ("role", text_value(sender.role.word())),
             ("text", text_value(text)),
         ],
     )
@@ -49,7 +50,7 @@ pub fn allowed_way(sender: &Sender, allowed: &AllowedWay) -> Events {
     let way = way.map(|way| check.line("way", way));
     check.done()?;
     let mut fields = vec![
-        ("role", text_value(&sender.role)),
+        ("role", text_value(sender.role.word())),
         ("what", text_value(what)),
         ("why", text_value(why)),
         ("session", text_value(&sender.session)),
@@ -92,7 +93,7 @@ pub fn injection(sender: &Sender, injection: &Injection) -> Events {
     one(
         "injection",
         [
-            ("role", text_value(&sender.role)),
+            ("role", text_value(sender.role.word())),
             ("source", text_value(place)),
             ("text", text_value(what)),
         ],
@@ -105,7 +106,7 @@ fn park(sender: &Sender, event: &'static str, reason: &str, cause: &str) -> Even
         [
             ("reason", text_value(reason)),
             ("cause", text_value(cause)),
-            ("role", text_value(&sender.role)),
+            ("role", text_value(sender.role.word())),
             ("session", text_value(&sender.session)),
         ],
     )

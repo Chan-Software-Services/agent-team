@@ -1,34 +1,30 @@
 #![cfg(test)]
 
-use std::convert::Infallible;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use http_body_util::{BodyExt, Full};
-use hyper::body::{Bytes, Incoming};
-use hyper::{Request, Response};
-use hyper_util::rt::TokioIo;
-use team_api::client::{Client, Events, UPTAKE_WAIT};
+use team_api::client::{Client, ClientError, Events, UPTAKE_WAIT};
+use team_api::fake::{Call, Fake, Reply, hello_of};
 use team_api::wire::{
-    API_VERSION, Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello,
-    LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer,
-    Status, StreamFrame, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
+    Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, LedgerStatus,
+    NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer, Status,
+    StreamFrame, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
 };
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::report::Report;
-
-type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
-type Answer = fn(&str, &str, &str, &Path) -> (u16, String);
 
 struct Fixture {
     _root: tempfile::TempDir,
     runtime: PathBuf,
     home: PathBuf,
-    seen: Seen,
+    fake: Option<Fake>,
+}
+
+impl Fixture {
+    fn seen(&self) -> Vec<Call> {
+        self.fake.as_ref().expect("a served fixture").seen().all()
+    }
 }
 
 fn fixture() -> Fixture {
@@ -41,18 +37,7 @@ fn fixture() -> Fixture {
         runtime,
         home,
         _root: root,
-        seen: Arc::new(Mutex::new(Vec::new())),
-    }
-}
-
-fn hello_for(home: &Path) -> Hello {
-    Hello {
-        api: API_VERSION,
-        team_home: home.to_path_buf(),
-        machine: "test-pc".to_owned(),
-        pid: 7,
-        started_at: "2026-12-02T10:00:00Z".to_owned(),
-        version: "0.1.0".to_owned(),
+        fake: None,
     }
 }
 
@@ -133,68 +118,22 @@ fn envelope(error: &Error) -> String {
     json(&ErrorEnvelope::from(error))
 }
 
-fn serve(fixture: &Fixture, answer: Answer) {
-    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
-    let home = fixture.home.canonicalize().expect("canonical");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
-    listener.set_nonblocking(true).expect("nonblocking");
-    let seen = Arc::clone(&fixture.seen);
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
-        runtime.block_on(async move {
-            let listener = tokio::net::UnixListener::from_std(listener).expect("listener");
-            loop {
-                let Ok((stream, _)) = listener.accept().await else {
-                    return;
-                };
-                let seen = Arc::clone(&seen);
-                let home = home.clone();
-                tokio::spawn(async move {
-                    let service = hyper::service::service_fn(move |request: Request<Incoming>| {
-                        let seen = Arc::clone(&seen);
-                        let home = home.clone();
-                        async move {
-                            let method = request.method().as_str().to_owned();
-                            let path = request.uri().path().to_owned();
-                            let body = request
-                                .into_body()
-                                .collect()
-                                .await
-                                .expect("body")
-                                .to_bytes();
-                            let body = String::from_utf8(body.to_vec()).expect("utf-8");
-                            let (status, text) = answer(&method, &path, &body, &home);
-                            seen.lock().expect("seen").push((method, path, body));
-                            let response = Response::builder()
-                                .status(status)
-                                .header("content-type", "application/json")
-                                .body(Full::new(Bytes::from(text)))
-                                .expect("response");
-                            Ok::<_, Infallible>(response)
-                        }
-                    });
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .serve_connection(TokioIo::new(stream), service)
-                        .await;
-                });
-            }
-        });
-    });
+fn serve(fixture: &mut Fixture, script: impl Fn(&Call) -> Reply + Send + Sync + 'static) {
+    fixture.fake =
+        Some(Fake::serve(&fixture.runtime, &fixture.home, script).expect("the fake serves"));
 }
 
-fn healthy(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-    match (method, path) {
-        ("GET", "/v1/hello") => (200, json(&hello_for(home))),
-        ("GET", "/v1/status") => (200, json(&status())),
-        ("GET", "/v1/sessions") => (200, json(&sessions())),
-        ("GET", "/v1/reports/T1/20261202T213300Z-0a1b2c") => (200, json(&report_shown())),
-        ("POST", "/v1/uptake") => (200, json(&uptake_answer())),
+fn healthy(call: &Call) -> Reply {
+    match (call.method.as_str(), call.path.as_str()) {
+        ("GET", "/v1/status") => Reply::json(200, json(&status())),
+        ("GET", "/v1/sessions") => Reply::json(200, json(&sessions())),
+        ("GET", "/v1/reports/T1/20261202T213300Z-0a1b2c") => {
+            Reply::json(200, json(&report_shown()))
+        }
+        ("POST", "/v1/uptake") => Reply::json(200, json(&uptake_answer())),
         ("POST", "/v1/ledger/append") => {
-            let request: AppendRequest = serde_json::from_str(body).expect("request");
-            (
+            let request: AppendRequest = serde_json::from_str(&call.body).expect("request");
+            Reply::json(
                 200,
                 json(&AppendAnswer {
                     push: true,
@@ -206,20 +145,20 @@ fn healthy(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
                 }),
             )
         }
-        _ => (404, String::new()),
+        _ => Reply::status(404),
     }
 }
 
 #[test]
 fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
-    let fixture = fixture();
-    serve(&fixture, healthy);
+    let mut fixture = fixture();
+    serve(&mut fixture, healthy);
 
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
 
     assert_eq!(
         client.hello(),
-        &hello_for(&fixture.home.canonicalize().expect("canonical"))
+        &hello_of(&fixture.home.canonicalize().expect("canonical"))
     );
     assert_eq!(client.status(), Ok(status()));
     assert_eq!(client.sessions(), Ok(sessions()));
@@ -228,11 +167,9 @@ fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
         Ok(report_shown())
     );
     let seen: Vec<(String, String)> = fixture
-        .seen
-        .lock()
-        .expect("seen")
-        .iter()
-        .map(|(method, path, _)| (method.clone(), path.clone()))
+        .seen()
+        .into_iter()
+        .map(|call| (call.method, call.path))
         .collect();
     assert_eq!(
         seen,
@@ -248,8 +185,8 @@ fn connect_reads_hello_and_status_and_sessions_read_the_services_answers() {
 
 #[test]
 fn uptake_posts_the_query_and_waits_up_to_ten_minutes_for_the_answer() {
-    let fixture = fixture();
-    serve(&fixture, healthy);
+    let mut fixture = fixture();
+    serve(&mut fixture, healthy);
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
     let query = UptakeQuery {
         tool: UptakeTool::Codegraph,
@@ -261,13 +198,13 @@ fn uptake_posts_the_query_and_waits_up_to_ten_minutes_for_the_answer() {
 
     assert_eq!(client.uptake(&query), Ok(uptake_answer()));
 
-    let posted = fixture.seen.lock().expect("seen")[1].clone();
+    let posted = fixture.seen()[1].clone();
     assert_eq!(
-        (posted.0.as_str(), posted.1.as_str()),
+        (posted.method.as_str(), posted.path.as_str()),
         ("POST", "/v1/uptake")
     );
     assert_eq!(
-        serde_json::from_str::<UptakeQuery>(&posted.2).expect("posted"),
+        serde_json::from_str::<UptakeQuery>(&posted.body).expect("posted"),
         query
     );
     assert_eq!(UPTAKE_WAIT.as_secs(), 10 * 60);
@@ -275,8 +212,8 @@ fn uptake_posts_the_query_and_waits_up_to_ten_minutes_for_the_answer() {
 
 #[test]
 fn a_doors_client_shows_that_it_holds_a_token_and_never_the_token() {
-    let fixture = fixture();
-    serve(&fixture, healthy);
+    let mut fixture = fixture();
+    serve(&mut fixture, healthy);
     let token = "ab".repeat(32);
     let door = Client::connect_as_door(&fixture.runtime, &fixture.home, &token).expect("connects");
     let shown = format!("{door:?}");
@@ -288,8 +225,8 @@ fn a_doors_client_shows_that_it_holds_a_token_and_never_the_token() {
 
 #[test]
 fn append_posts_the_request_and_reads_the_answer() {
-    let fixture = fixture();
-    serve(&fixture, healthy);
+    let mut fixture = fixture();
+    serve(&mut fixture, healthy);
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
     let request = AppendRequest {
         writer: "team-log".to_owned(),
@@ -302,51 +239,23 @@ fn append_posts_the_request_and_reads_the_answer() {
 
     assert_eq!(answer.kind, "note");
     assert!(answer.already);
-    let posted = fixture.seen.lock().expect("seen")[1].clone();
-    assert_eq!(posted.0, "POST");
-    assert_eq!(posted.1, "/v1/ledger/append");
+    let posted = fixture.seen()[1].clone();
+    assert_eq!(posted.method, "POST");
+    assert_eq!(posted.path, "/v1/ledger/append");
     assert_eq!(
-        serde_json::from_str::<AppendRequest>(&posted.2).expect("posted"),
+        serde_json::from_str::<AppendRequest>(&posted.body).expect("posted"),
         request
     );
 }
 
-fn serve_stream(fixture: &Fixture, chunks: Vec<Vec<u8>>) {
-    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
-    let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
-    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
-    std::thread::spawn(move || {
-        let request = || -> UnixStream {
-            let (stream, _) = listener.accept().expect("a connection");
-            let mut reader = BufReader::new(stream);
-            let mut line = String::new();
-            while reader.read_line(&mut line).expect("a request line") > 2 {
-                line.clear();
-            }
-            reader.into_inner()
-        };
-        let mut greeted = request();
-        write!(
-            greeted,
-            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{hello}",
-            hello.len()
-        )
-        .expect("hello");
-        let mut streamed = request();
-        streamed
-            .write_all(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
-            .expect("the head");
-        for chunk in chunks {
-            write!(streamed, "{:x}\r\n", chunk.len()).expect("a chunk's size");
-            streamed.write_all(&chunk).expect("a chunk");
-            streamed.write_all(b"\r\n").expect("a chunk's end");
+fn stream_of(fixture: &mut Fixture, chunks: Vec<Vec<u8>>) -> (Client, Events) {
+    serve(fixture, move |call| {
+        if call.path.starts_with("/v1/events") {
+            Reply::chunked(chunks.clone())
+        } else {
+            Reply::status(404)
         }
-        streamed.write_all(b"0\r\n\r\n").expect("the end");
     });
-}
-
-fn stream_of(fixture: &Fixture, chunks: Vec<Vec<u8>>) -> (Client, Events) {
-    serve_stream(fixture, chunks);
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
     let events = client.events(None).expect("the stream opens");
     (client, events)
@@ -376,8 +285,8 @@ fn a_frame_cut_inside_its_characters_and_its_blank_line_is_read_whole() {
         from = cut;
     }
     chunks.push(sent[from..].to_vec());
-    let fixture = fixture();
-    let (client, mut events) = stream_of(&fixture, chunks);
+    let mut fixture = fixture();
+    let (client, mut events) = stream_of(&mut fixture, chunks);
 
     assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(Some(frame)));
     assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(None));
@@ -389,9 +298,9 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
         id: 5,
         data: serde_json::json!({"text": "whole"}),
     };
-    let fixture = fixture();
+    let mut fixture = fixture();
     let (client, mut events) = stream_of(
-        &fixture,
+        &mut fixture,
         vec![
             b"event: ledger\nid: 4\ndata: {\"text\":\"caf\xc3\"}\n\n".to_vec(),
             after.to_sse().into_bytes(),
@@ -402,8 +311,8 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
         .next_frame(&mut events, FRAME_WAIT)
         .expect_err("unreadable");
 
-    assert_eq!(error.class, Class::Bug);
-    assert_eq!(error.reason.id(), "teamd_answer_unreadable");
+    assert_eq!(error.class(), Class::Bug);
+    assert_eq!(error.reason_id(), "teamd_answer_unreadable");
     assert!(error.to_string().contains("not UTF-8"), "{error}");
     assert!(!error.to_string().contains('\u{fffd}'), "{error}");
     assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(Some(after)));
@@ -411,72 +320,96 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
 
 #[test]
 fn every_error_envelope_comes_back_as_its_error() {
-    fn refused(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-        answer_status_with(method, path, body, home, Class::Refused)
-    }
-    fn conflict(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-        answer_status_with(method, path, body, home, Class::Conflict)
-    }
-    fn unavailable(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-        answer_status_with(method, path, body, home, Class::Unavailable)
-    }
-    fn bug(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-        answer_status_with(method, path, body, home, Class::Bug)
-    }
-    let servers: [(Class, Answer); 4] = [
-        (Class::Refused, refused),
-        (Class::Conflict, conflict),
-        (Class::Unavailable, unavailable),
-        (Class::Bug, bug),
-    ];
-    for (class, answer) in servers {
-        let fixture = fixture();
-        serve(&fixture, answer);
+    for class in [
+        Class::Refused,
+        Class::Conflict,
+        Class::Unavailable,
+        Class::Bug,
+    ] {
+        let mut fixture = fixture();
+        serve(&mut fixture, move |call| answer_status_with(call, class));
         let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
 
         let error = client.status().expect_err("refused");
 
         let sent = sent_error(class);
-        assert_eq!(error.class, class);
-        assert_eq!(error.reason.id(), sent.reason.id());
+        assert!(
+            matches!(&error, ClientError::Answered { class: answered, reason, message }
+                if *answered == class && *reason == sent.reason.id() && *message == sent.to_string()),
+            "{error:?}"
+        );
+        assert_eq!(error.class(), class);
+        assert_eq!(error.reason_id(), sent.reason.id());
         assert_eq!(error.to_string(), sent.to_string());
-        assert_eq!(team_api::wire::exit_code(&error), class.exit_code());
+        assert_eq!(error.exit_code(), class.exit_code());
     }
 }
 
-fn sent_error(class: Class) -> Error {
-    Error::new(class, Reason::LedgerTorn(9))
+#[test]
+fn an_answered_id_this_client_does_not_know_keeps_its_class_message_and_exit_code() {
+    let mut fixture = fixture();
+    serve(&mut fixture, |call| {
+        if call.path == "/v1/status" {
+            Reply::json(
+                team_api::wire::http_status(Class::Conflict),
+                r#"{"error":{"class":"conflict","reason":"a_reason_a_newer_teamd_made","message":"its own words"}}"#,
+            )
+        } else {
+            healthy(call)
+        }
+    });
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+
+    let error = client.status().expect_err("answered");
+
+    assert!(
+        matches!(&error, ClientError::Answered { class: Class::Conflict, reason, message }
+            if reason == "a_reason_a_newer_teamd_made" && message == "its own words"),
+        "{error:?}"
+    );
+    assert_eq!(error.to_string(), "its own words");
+    assert_eq!(error.exit_code(), Class::Conflict.exit_code());
 }
 
-fn answer_status_with(
-    method: &str,
-    path: &str,
-    body: &str,
-    home: &Path,
-    class: Class,
-) -> (u16, String) {
-    if path == "/v1/status" {
-        (
+fn sent_error(class: Class) -> Error {
+    match class {
+        Class::Refused => Error::from(IdReason::InvalidTaskId("t".to_owned())),
+        Class::Conflict => Error::from(LedgerReason::LedgerLockHeld(None)),
+        Class::Unavailable => Error::from(PlatformReason::PathUnavailable {
+            action: FileAction::Read,
+            path: PathBuf::from("/h/records/ledger.jsonl"),
+            cause: "gone".to_owned(),
+        }),
+        Class::Bug => Error::from(LedgerReason::LedgerTorn(9)),
+    }
+}
+
+fn answer_status_with(call: &Call, class: Class) -> Reply {
+    if call.path == "/v1/status" {
+        Reply::json(
             team_api::wire::http_status(class),
             envelope(&sent_error(class)),
         )
     } else {
-        healthy(method, path, body, home)
+        healthy(call)
     }
 }
 
 #[test]
 fn a_service_of_another_home_is_unavailable_naming_both() {
-    fn elsewhere(method: &str, path: &str, body: &str, _home: &Path) -> (u16, String) {
-        healthy(method, path, body, Path::new("/elsewhere/records"))
-    }
     let fixture = fixture();
-    serve(&fixture, elsewhere);
+    let _elsewhere = Fake::serve_as(
+        &fixture.runtime,
+        &fixture.home,
+        &hello_of(Path::new("/elsewhere/records")),
+        healthy,
+    )
+    .expect("the fake serves");
     let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
 
     let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.class(), Class::Unavailable);
     assert_eq!(
         error.to_string(),
         format!(
@@ -493,8 +426,8 @@ fn a_missing_service_is_unavailable_with_the_specs_words() {
 
     let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
-    assert_eq!(error.reason.id(), "teamd_not_running");
+    assert_eq!(error.class(), Class::Unavailable);
+    assert_eq!(error.reason_id(), "teamd_not_running");
     assert_eq!(
         error.to_string(),
         format!(
@@ -513,28 +446,27 @@ fn a_socket_nobody_listens_on_is_not_running() {
 
     let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
-    assert_eq!(error.reason.id(), "teamd_not_running");
+    assert_eq!(error.class(), Class::Unavailable);
+    assert_eq!(error.reason_id(), "teamd_not_running");
 }
 
 #[test]
 fn an_answer_that_is_not_the_api_is_a_bug_naming_the_socket() {
-    fn garbled(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-        if path == "/v1/status" {
-            (200, "{\"serving\": \"yes\"}".to_owned())
+    let mut fixture = fixture();
+    serve(&mut fixture, |call| {
+        if call.path == "/v1/status" {
+            Reply::json(200, "{\"serving\": \"yes\"}")
         } else {
-            healthy(method, path, body, home)
+            healthy(call)
         }
-    }
-    let fixture = fixture();
-    serve(&fixture, garbled);
+    });
     let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
 
     let error = client.status().expect_err("unreadable");
 
-    assert_eq!(error.class, Class::Bug);
-    assert_eq!(error.reason.id(), "teamd_answer_unreadable");
+    assert_eq!(error.class(), Class::Bug);
+    assert_eq!(error.reason_id(), "teamd_answer_unreadable");
     assert!(
         error.to_string().starts_with(&format!(
             "the teamd at {} answered what this client cannot read: ",
@@ -546,20 +478,19 @@ fn an_answer_that_is_not_the_api_is_a_bug_naming_the_socket() {
 
 #[test]
 fn an_error_status_without_an_envelope_is_a_bug_naming_the_status() {
-    fn bare(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-        if path == "/v1/status" {
-            (404, String::new())
+    let mut fixture = fixture();
+    serve(&mut fixture, |call| {
+        if call.path == "/v1/status" {
+            Reply::status(404)
         } else {
-            healthy(method, path, body, home)
+            healthy(call)
         }
-    }
-    let fixture = fixture();
-    serve(&fixture, bare);
+    });
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
 
     let error = client.status().expect_err("unreadable");
 
-    assert_eq!(error.class, Class::Bug);
+    assert_eq!(error.class(), Class::Bug);
     assert!(error.to_string().contains("HTTP 404"), "{error}");
 }
 
@@ -570,22 +501,20 @@ fn a_home_that_does_not_exist_is_unavailable_before_any_connection() {
 
     let error = Client::connect(&fixture.runtime, &missing).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
-    assert_eq!(error.reason.id(), "path_unavailable");
+    assert_eq!(error.class(), Class::Unavailable);
+    assert_eq!(error.reason_id(), "path_unavailable");
 }
 
 #[test]
 fn a_report_waits_for_its_answer_only_as_long_as_it_is_given() {
-    fn held(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
-        if (method, path) == ("POST", "/v1/reports") {
-            loop {
-                std::thread::park();
-            }
+    let mut fixture = fixture();
+    serve(&mut fixture, |call| {
+        if (call.method.as_str(), call.path.as_str()) == ("POST", "/v1/reports") {
+            Reply::hold()
+        } else {
+            healthy(call)
         }
-        healthy(method, path, body, home)
-    }
-    let fixture = fixture();
-    serve(&fixture, held);
+    });
     let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
     let report: Report = serde_json::from_value(serde_json::json!({
         "id": REPORT_ID, "task": "T1", "session": "T1-builder-01",
@@ -603,7 +532,7 @@ fn a_report_waits_for_its_answer_only_as_long_as_it_is_given() {
         took >= Duration::from_millis(1_500) && took < Duration::from_secs(3),
         "{took:?}"
     );
-    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.class(), Class::Unavailable);
     assert!(
         error
             .to_string()

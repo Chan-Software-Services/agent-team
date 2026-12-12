@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, IdReason, ItemReason, Reason};
 use team_model::event::{Event, EventKind, ProposalApprovedBy, ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
 use team_model::proposal::{
@@ -250,7 +250,10 @@ fn a_proposal_id_is_a_queued_files_name_without_its_md() -> Result<(), String> {
     ] {
         assert_eq!(
             ProposalId::new(text).map_err(|error| (error.class, error.reason)),
-            Err((Class::Refused, Reason::InvalidProposalId(text.to_owned()))),
+            Err((
+                Class::Refused,
+                Reason::from(IdReason::InvalidProposalId(text.to_owned()))
+            )),
             "{text}"
         );
     }
@@ -477,7 +480,7 @@ fn a_proposals_next_state_is_told_before_its_line_is_written() -> Result<(), Str
     );
     assert_eq!(
         proposals.next(&slug, ProposalInput::Open),
-        Err(Error::refused(Reason::ProposalNotApproved(
+        Err(Error::from(ItemReason::ProposalNotApproved(
             "a-slug".to_owned()
         )))
     );

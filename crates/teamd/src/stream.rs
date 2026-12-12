@@ -12,7 +12,7 @@ use serde_json::Value;
 use team_api::wire::{DoorJob, StreamFrame};
 use team_core::ledger::ledger_path;
 use team_model::authority::Principal;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LedgerReason, TeamdReason};
 use team_model::rename::wire_upcast;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior};
@@ -55,13 +55,13 @@ pub fn after(query: Option<&str>) -> Result<Option<u64>, Error> {
         match pair.split_once('=') {
             Some(("after", value)) => {
                 after = Some(value.parse::<u64>().map_err(|_| {
-                    Error::refused(Reason::RequestUnreadable(format!(
+                    Error::from(TeamdReason::RequestUnreadable(format!(
                         "after={value} is not a ledger line's number"
                     )))
                 })?);
             }
             Some(_) | None => {
-                return Err(Error::refused(Reason::RequestUnreadable(format!(
+                return Err(Error::from(TeamdReason::RequestUnreadable(format!(
                     "the event stream takes only after=<line>, not {pair}"
                 ))));
             }
@@ -79,7 +79,10 @@ pub fn open(
     let lines = shared.snapshot.borrow().lines;
     let after = match after {
         Some(after) if after > lines => {
-            return Err(Error::refused(Reason::EventsPastTheLedger { after, lines }));
+            return Err(Error::from(LedgerReason::EventsPastTheLedger {
+                after,
+                lines,
+            }));
         }
         Some(after) => after,
         None => lines,

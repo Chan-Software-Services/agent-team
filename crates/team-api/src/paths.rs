@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 
 #[must_use]
 pub fn code_dir() -> PathBuf {
@@ -26,7 +26,7 @@ impl Paths {
         let home = env::var_os("HOME")
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
-            .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
+            .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
         Ok(Paths {
             home,
             team_home: env::var_os("TEAM_HOME"),
@@ -58,11 +58,11 @@ impl Paths {
         }
         let setting = self.config_dir().join("home");
         if !setting.is_file() {
-            return Err(Error::refused(Reason::TeamHomeUnnamed));
+            return Err(Error::from(PlatformReason::TeamHomeUnnamed));
         }
         let named = first_line(&setting)?;
         if named.is_empty() {
-            return Err(Error::refused(Reason::TeamHomeSettingEmpty));
+            return Err(Error::from(PlatformReason::TeamHomeSettingEmpty));
         }
         let team_home = if named.starts_with('/') {
             PathBuf::from(named)
@@ -72,7 +72,9 @@ impl Paths {
         if team_home.is_dir() {
             Ok(team_home)
         } else {
-            Err(Error::refused(Reason::TeamHomeNotADirectory(team_home)))
+            Err(Error::from(PlatformReason::TeamHomeNotADirectory(
+                team_home,
+            )))
         }
     }
 }
@@ -91,7 +93,7 @@ fn runtime_from_process() -> Option<PathBuf> {
 
 fn first_line(path: &Path) -> Result<String, Error> {
     let bytes = fs::read(path).map_err(|error| {
-        Error::unavailable(Reason::PathUnavailable {
+        Error::from(PlatformReason::PathUnavailable {
             action: FileAction::Read,
             path: path.to_path_buf(),
             cause: error.to_string(),

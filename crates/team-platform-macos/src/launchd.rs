@@ -5,7 +5,7 @@ use std::process::ExitStatus;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use team_model::chain::sha256_hex;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_platform::service::check_name;
 use team_platform::{FileIdentity, Platform, ProcessSpec, ServiceSpec, Stdio};
 
@@ -25,7 +25,7 @@ pub fn agents_directory(home: &Path) -> PathBuf {
 }
 
 fn unwritable(text: &str) -> Error {
-    Error::refused(Reason::PlistUnwritable(text.to_owned()))
+    Error::from(PlatformReason::PlistUnwritable(text.to_owned()))
 }
 
 fn escaped(text: &str) -> Result<String, Error> {
@@ -72,7 +72,9 @@ fn check_variable(name: &str) -> Result<(), Error> {
     if starts && characters.all(|rest| rest.is_ascii_alphanumeric() || rest == '_') {
         Ok(())
     } else {
-        Err(Error::refused(Reason::InvalidVariableName(name.to_owned())))
+        Err(Error::from(PlatformReason::InvalidVariableName(
+            name.to_owned(),
+        )))
     }
 }
 
@@ -288,7 +290,7 @@ impl Ran {
             .map(str::trim)
             .find(|line| !line.is_empty())
             .map_or_else(|| self.status.to_string(), str::to_owned);
-        Error::unavailable(Reason::ServiceCommandFailed {
+        Error::from(PlatformReason::ServiceCommandFailed {
             command: self.command.clone(),
             cause,
         })
@@ -314,14 +316,14 @@ pub fn run(
     spec.stdout = Stdio::Capture;
     spec.stderr = Stdio::Capture;
     let child = platform.spawn(&spec).map_err(|error| {
-        Error::unavailable(Reason::ServiceCommandFailed {
+        Error::from(PlatformReason::ServiceCommandFailed {
             command: command.clone(),
             cause: error.to_string(),
         })
     })?;
     let finished = platform.finish(child, Some(limit))?;
     let Some(status) = finished.status else {
-        return Err(Error::unavailable(Reason::CommandTimedOut {
+        return Err(Error::from(PlatformReason::CommandTimedOut {
             command,
             limit,
         }));
@@ -345,6 +347,7 @@ pub fn checked(ran: Ran) -> Result<String, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use team_model::error::Reason;
 
     fn spec() -> ServiceSpec {
         ServiceSpec {
@@ -476,7 +479,10 @@ e</string>
             ),
         ] {
             let refused = plist(&bad, &state()).expect_err("a control character");
-            assert_eq!(refused.reason, Reason::PlistUnwritable(text.to_owned()));
+            assert_eq!(
+                refused.reason,
+                Reason::from(PlatformReason::PlistUnwritable(text.to_owned()))
+            );
         }
     }
 
@@ -488,7 +494,7 @@ e</string>
         };
         assert_eq!(
             plist(&relative, &state()).expect_err("relative").reason,
-            Reason::PlistUnwritable("bin/teamd".to_owned())
+            Reason::from(PlatformReason::PlistUnwritable("bin/teamd".to_owned()))
         );
         let named = ServiceSpec {
             name: "a/b".to_owned(),
@@ -496,7 +502,7 @@ e</string>
         };
         assert_eq!(
             plist(&named, &state()).expect_err("a bad name").reason,
-            Reason::InvalidServiceName("a/b".to_owned())
+            Reason::from(PlatformReason::InvalidServiceName("a/b".to_owned()))
         );
         let variable = ServiceSpec {
             environment: vec![("TEAM-HOME".to_owned(), "x".to_owned())],
@@ -506,7 +512,7 @@ e</string>
             plist(&variable, &state())
                 .expect_err("a bad variable")
                 .reason,
-            Reason::InvalidVariableName("TEAM-HOME".to_owned())
+            Reason::from(PlatformReason::InvalidVariableName("TEAM-HOME".to_owned()))
         );
     }
 

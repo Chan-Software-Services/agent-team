@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
@@ -53,7 +53,7 @@ impl LinuxPlatform {
         let home = env::var_os("HOME")
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
-            .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
+            .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
         let platform = Self::new(Environment {
             home,
             team_home: env::var_os("TEAM_HOME"),
@@ -85,7 +85,9 @@ impl LinuxPlatform {
         if self.unit(name)?.exists() {
             Ok(format!("{name}.service"))
         } else {
-            Err(Error::refused(Reason::ServiceNotInstalled(name.to_owned())))
+            Err(Error::from(PlatformReason::ServiceNotInstalled(
+                name.to_owned(),
+            )))
         }
     }
 }
@@ -325,7 +327,7 @@ impl Platform for LinuxPlatform {
             return Ok(());
         };
         let failed = |cause: String| {
-            Error::unavailable(Reason::SignalFailed {
+            Error::from(PlatformReason::SignalFailed {
                 group,
                 signal: signal.name().to_owned(),
                 cause,

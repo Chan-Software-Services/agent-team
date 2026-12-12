@@ -8,7 +8,7 @@ use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_platform::service::check_name;
 use team_platform::{Notice, Platform, ProcessSpec, ServiceSpec, ServiceStatus, Stdio};
 
@@ -17,7 +17,7 @@ pub const LIMIT: Duration = Duration::from_secs(10);
 const PLAIN: &str = "/_.,=+-";
 
 fn unwritable(path: &Path) -> Error {
-    Error::refused(Reason::UnitPathUnwritable(path.to_path_buf()))
+    Error::from(PlatformReason::UnitPathUnwritable(path.to_path_buf()))
 }
 
 fn unit_path(path: &Path) -> Result<&str, Error> {
@@ -90,7 +90,9 @@ fn check_variable(name: &str) -> Result<(), Error> {
     if starts && characters.all(|rest| rest.is_ascii_alphanumeric() || rest == '_') {
         Ok(())
     } else {
-        Err(Error::refused(Reason::InvalidVariableName(name.to_owned())))
+        Err(Error::from(PlatformReason::InvalidVariableName(
+            name.to_owned(),
+        )))
     }
 }
 
@@ -246,7 +248,7 @@ fn run(
 ) -> Result<String, Error> {
     let command = format!("systemctl --user {}", args.join(" "));
     let failed = |cause: String| {
-        Error::unavailable(Reason::ServiceCommandFailed {
+        Error::from(PlatformReason::ServiceCommandFailed {
             command: command.clone(),
             cause,
         })
@@ -259,7 +261,7 @@ fn run(
         .map_err(|error| failed(error.to_string()))?;
     let finished = platform.finish(child, Some(limit))?;
     let Some(status) = finished.status else {
-        return Err(Error::unavailable(Reason::CommandTimedOut {
+        return Err(Error::from(PlatformReason::CommandTimedOut {
             command,
             limit,
         }));
@@ -310,7 +312,7 @@ pub fn notify(socket: &OsStr, notice: Notice) -> Result<(), Error> {
         .and_then(|address| UnixDatagram::unbound()?.send_to_addr(state, &address))
         .map(drop)
         .map_err(|error| {
-            Error::unavailable(Reason::ServiceNotifyFailed {
+            Error::from(PlatformReason::ServiceNotifyFailed {
                 cause: format!("{}: {error}", socket.to_string_lossy()),
             })
         })
@@ -379,7 +381,7 @@ mod tests {
         assert!(
             matches!(
                 &error.reason,
-                Reason::CommandTimedOut { command, limit: waited }
+                Reason::Platform(PlatformReason::CommandTimedOut { command, limit: waited })
                     if command == "systemctl --user show teamd.service" && *waited == limit
             ),
             "{error}"
@@ -399,7 +401,7 @@ mod tests {
             run(&platform, &program, &["start", "teamd.service"], LIMIT).expect_err("no such unit");
         assert_eq!(
             error.to_string(),
-            Error::unavailable(Reason::ServiceCommandFailed {
+            Error::from(PlatformReason::ServiceCommandFailed {
                 command: "systemctl --user start teamd.service".to_owned(),
                 cause: "Unit teamd.service not found.".to_owned(),
             })

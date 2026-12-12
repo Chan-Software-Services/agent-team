@@ -10,13 +10,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropRequest, MemoryFile,
     MemoryTicketRequest,
 };
 use team_core::ledger::ledger_path;
-use team_model::error::{Class, Error};
+use team_model::error::Class;
 use team_model::ids::BodyHash;
 use tempfile::TempDir;
 
@@ -244,7 +244,7 @@ fn until(what: &str, holds: impl Fn() -> bool) {
 }
 
 impl Served {
-    fn collect(&self, files: &[(&str, &str)]) -> Result<MemoryCollectAnswer, Error> {
+    fn collect(&self, files: &[(&str, &str)]) -> Result<MemoryCollectAnswer, ClientError> {
         self.client.memory_collect(&MemoryCollectRequest {
             task: "T7".to_owned(),
             files: files
@@ -258,7 +258,7 @@ impl Served {
         })
     }
 
-    fn approve(&self, id: &str, rule: bool) -> Result<String, Error> {
+    fn approve(&self, id: &str, rule: bool) -> Result<String, ClientError> {
         self.client
             .memory_approve(&MemoryApproveRequest {
                 id: id.to_owned(),
@@ -415,7 +415,7 @@ fn collect_reads_no_archived_memory_md_that_is_a_link_naming_it_and_nothing_it_p
 fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_filed_already() {
     let (home, served) = collected();
     let refused = served.approve(RULE_ID, false).expect_err("a rule");
-    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(refused.class(), Class::Refused);
     assert_eq!(
         refused.to_string(),
         format!(
@@ -466,7 +466,7 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
         served
             .approve(FACT_ID, false)
             .map(|_| ())
-            .map_err(|error| error.class),
+            .map_err(|error| error.class()),
         Err(Class::Refused)
     );
 
@@ -504,7 +504,7 @@ fn a_memory_the_scan_refuses_is_neither_approved_nor_filed() {
         .collect(&[("/w/memory.md", &secret)])
         .expect("collected");
     let refused = served.approve(FACT_ID, false).expect_err("scanned");
-    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(refused.class(), Class::Refused);
     assert!(
         refused.to_string().contains("refused at secrets:x"),
         "{refused}"

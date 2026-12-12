@@ -12,7 +12,7 @@ use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::proposing::{self, Approver, Changes, Fields, INDEX, Projects, QUEUED};
 use team_core::writer::{Batch, Batched, Writer};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::ProposalSize;
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
 use team_model::lease::QUEUE;
@@ -95,7 +95,7 @@ impl Changed {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::QueueRefused(why))
+    Error::from(ItemReason::QueueRefused(why))
 }
 
 fn proposal(text: &str) -> Result<ProposalId, Error> {
@@ -206,7 +206,7 @@ pub async fn approve(
     let approver = match (request.message, request.reason) {
         (Some(message), None) => {
             let Some((body, set)) = run(&shared, Change::Body(proposal.clone())).await?.body else {
-                return Err(Error::refused(Reason::ProposalNeverProposed(
+                return Err(Error::from(ItemReason::ProposalNeverProposed(
                     proposal.to_string(),
                 )));
             };
@@ -306,7 +306,11 @@ pub async fn beat(shared: Arc<Shared>) {
 
 async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::QueueChange(change, reply))

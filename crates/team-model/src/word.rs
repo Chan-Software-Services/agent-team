@@ -1,4 +1,4 @@
-use crate::error::{Error, Reason};
+use crate::error::{Error, WordReason};
 use crate::event::{Event, EventKind, PlanApprovedBy, ProposalApprovedBy};
 use crate::ids::{DoorRef, WordId};
 use crate::lifecycle::named;
@@ -82,12 +82,12 @@ impl WordRefusal {
     #[must_use]
     pub fn error(self, word: &WordId) -> Error {
         let word = word.to_string();
-        Error::refused(match self {
-            WordRefusal::NeverLogged => Reason::WordNeverLogged(word),
-            WordRefusal::LoggedAlready => Reason::WordLoggedAlready(word),
-            WordRefusal::DeferredAlready => Reason::WordDeferredAlready(word),
-            WordRefusal::NotDeferred => Reason::WordNotDeferred(word),
-            WordRefusal::VoidedAlready => Reason::WordVoidedAlready(word),
+        Error::from(match self {
+            WordRefusal::NeverLogged => WordReason::WordNeverLogged(word),
+            WordRefusal::LoggedAlready => WordReason::WordLoggedAlready(word),
+            WordRefusal::DeferredAlready => WordReason::WordDeferredAlready(word),
+            WordRefusal::NotDeferred => WordReason::WordNotDeferred(word),
+            WordRefusal::VoidedAlready => WordReason::WordVoidedAlready(word),
         })
     }
 }

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use team_core::reports::{Sender, Unlogged, events};
 use team_model::ids::TaskId;
 use team_model::report::Body;
+use team_model::role::Role;
 
 fn task() -> TaskId {
     TaskId::new("T7").unwrap()
@@ -13,7 +14,7 @@ fn task() -> TaskId {
 
 fn builder() -> Sender {
     Sender {
-        role: "builder".to_owned(),
+        role: Role::Builder,
         session: "5eb003da".to_owned(),
     }
 }
@@ -57,7 +58,7 @@ fn a_question_logs_its_role_and_text() {
 #[test]
 fn an_ops_question_logs_its_length_alone_and_may_run_on() {
     let ops = Sender {
-        role: "ops".to_owned(),
+        role: Role::Ops,
         session: "0a0a0a0a".to_owned(),
     };
     let events = logged(&ops, "question", json!({"text": "rows: 3\nkeys: é"}));
@@ -210,7 +211,7 @@ fn a_field_of_more_than_one_line_is_refused_but_an_ops_question() {
         ]
     );
     let ops = Sender {
-        role: "ops".to_owned(),
+        role: Role::Ops,
         session: "0a0a0a0a".to_owned(),
     };
     assert_eq!(

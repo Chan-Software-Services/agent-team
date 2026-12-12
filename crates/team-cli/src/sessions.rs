@@ -1,13 +1,12 @@
 use std::fmt::Write;
 
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{Activity, Life, NamedSession, Running, SessionsAnswer};
-use team_model::error::Error;
 use team_platform::Platform;
 
 use crate::status::json_line;
 
-pub fn run(platform: &dyn Platform, json: bool) -> Result<String, Error> {
+pub fn run(platform: &dyn Platform, json: bool) -> Result<String, ClientError> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.sessions()?;
     if json {

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use team_clock::{Clock, FakeClock, Schedule};
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, ClockReason, Reason};
 
 #[test]
 fn a_schedule_refuses_an_unknown_zone() {
@@ -10,7 +10,7 @@ fn a_schedule_refuses_an_unknown_zone() {
     assert_eq!(refused.class, Class::Refused);
     assert_eq!(
         refused.reason,
-        Reason::UnknownTimeZone("Mars/Olympus".to_owned())
+        Reason::from(ClockReason::UnknownTimeZone("Mars/Olympus".to_owned()))
     );
 }
 
@@ -20,14 +20,17 @@ fn a_schedule_refuses_a_time_not_hh_mm() {
         "9:30", "09:3", "24:00", "12:60", "0930", "09:30:00", "+9:30", "ab:cd", "",
     ] {
         let refused = Schedule::parse("Europe/London", &["08:00", text]).expect_err(text);
-        assert_eq!(refused.reason, Reason::InvalidScheduleTime(text.to_owned()));
+        assert_eq!(
+            refused.reason,
+            Reason::from(ClockReason::InvalidScheduleTime(text.to_owned()))
+        );
     }
 }
 
 #[test]
 fn a_schedule_refuses_no_times() {
     let refused = Schedule::parse("Europe/London", &[]).expect_err("no times");
-    assert_eq!(refused.reason, Reason::EmptySchedule);
+    assert_eq!(refused.reason, Reason::from(ClockReason::EmptySchedule));
 }
 
 #[test]

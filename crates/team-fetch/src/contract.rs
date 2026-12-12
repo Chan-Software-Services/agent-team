@@ -72,13 +72,13 @@ pub fn a_fetched_text_is_never_empty<S: Subject>() {
 
     let failure = failure::<S>(Scene::Empty);
     assert_eq!(failure, Failure::NothingReadable);
-    assert_eq!(failure.class(), Class::Unavailable);
+    assert_eq!(failure.reason().class(), Class::Unavailable);
 }
 
 pub fn a_login_wall_is_refused<S: Subject>() {
     let failure = failure::<S>(Scene::LoginWall);
     assert!(matches!(failure, Failure::LoginWall { .. }), "{failure}");
-    assert_eq!(failure.class(), Class::Refused);
+    assert_eq!(failure.reason().class(), Class::Refused);
 }
 
 pub fn a_private_address_is_refused<S: Subject>() {
@@ -87,7 +87,7 @@ pub fn a_private_address_is_refused<S: Subject>() {
         matches!(failure, Failure::PrivateAddress { .. }),
         "{failure}"
     );
-    assert_eq!(failure.class(), Class::Refused);
+    assert_eq!(failure.reason().class(), Class::Refused);
 }
 
 pub fn a_missing_tool_is_unavailable_and_in_the_capability<S: Subject>() {
@@ -95,7 +95,7 @@ pub fn a_missing_tool_is_unavailable_and_in_the_capability<S: Subject>() {
     let failure = fetcher
         .fetch(&S::link())
         .expect_err("a fetch without its tool fails");
-    assert_eq!(failure.class(), Class::Unavailable);
+    assert_eq!(failure.reason().class(), Class::Unavailable);
     let Failure::MissingTool { kind, tool } = failure else {
         panic!("{failure}");
     };

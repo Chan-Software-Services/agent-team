@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 use team_core::ledger::Appended;
 use team_core::replay::{self, Machine, Replay};
 use team_model::chain;
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, LedgerReason, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::rename::wire_upcast;
+use team_model::role::Role;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -157,7 +158,10 @@ fn a_torn_last_line_stops_the_replay_as_the_append_does() {
     let error =
         replay::replay(format!("{OPENED}\n{{\"ts\":").as_bytes()).expect_err("a torn ledger");
     assert_eq!(error.class, Class::Bug);
-    assert_eq!(error.reason, Reason::LedgerTorn(OPENED.len() as u64 + 1));
+    assert_eq!(
+        error.reason,
+        Reason::from(LedgerReason::LedgerTorn(OPENED.len() as u64 + 1))
+    );
 }
 
 #[test]
@@ -170,10 +174,10 @@ fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
-        Reason::NewerSchema {
+        Reason::from(LedgerReason::NewerSchema {
             line: 2,
             version: 3
-        }
+        })
     );
 }
 
@@ -262,6 +266,31 @@ fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
         "{skipped:?}"
     );
     assert_eq!(skipped[2], (4, "missing task"));
+}
+
+#[test]
+fn a_launch_line_with_a_role_that_is_none_of_the_eight_is_unreadable_and_names_it() {
+    let launch = |ts: &str, role: &str| {
+        json!({"ts": ts, "task": "T1", "event": "launch", "role": role, "session": "aaaa1111",
+               "worktree": "/w", "toolkits": []})
+    };
+    let ledger = format!(
+        "{OPENED}\n{}\n{}\n",
+        launch("2026-12-01T00:00:01Z", "worker"),
+        launch("2026-12-01T00:00:02Z", "builder")
+    );
+    let replay = replayed(&ledger);
+    let skipped: Vec<(u64, &str)> = replay
+        .report
+        .unreadable
+        .iter()
+        .map(|skipped| (skipped.line, skipped.problem.as_str()))
+        .collect();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0].0, 2);
+    assert!(skipped[0].1.contains("worker"), "{skipped:?}");
+    assert_eq!(replay.sessions.all().len(), 1);
+    assert_eq!(replay.sessions.all()[0].role, Role::Builder);
 }
 
 #[test]

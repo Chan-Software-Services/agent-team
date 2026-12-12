@@ -25,16 +25,35 @@ pub const RETRY_AFTER: u64 = 15;
 pub const ANSWERED_KEPT: usize = 256;
 pub const QUIET_CHECK: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Backoff {
     tries: usize,
+    steps: Vec<Duration>,
+}
+
+impl Default for Backoff {
+    fn default() -> Backoff {
+        Backoff::of(&RETRIES.map(Duration::from_secs))
+    }
 }
 
 impl Backoff {
+    #[must_use]
+    pub fn of(steps: &[Duration]) -> Backoff {
+        Backoff {
+            tries: 0,
+            steps: steps.to_vec(),
+        }
+    }
+
     pub fn next_wait(&mut self) -> Duration {
-        let seconds = RETRIES.get(self.tries).copied().unwrap_or(RETRY_AFTER);
+        let wait = self
+            .steps
+            .get(self.tries)
+            .copied()
+            .unwrap_or(Duration::from_secs(RETRY_AFTER));
         self.tries = self.tries.saturating_add(1);
-        Duration::from_secs(seconds)
+        wait
     }
 
     pub fn reset(&mut self) {
@@ -83,7 +102,10 @@ impl Stream {
 }
 
 pub fn serve(door: &Door, stream: &Stream, idle_exit: Option<Duration>) {
-    let mut backoff = Backoff::default();
+    serve_with(door, stream, idle_exit, Backoff::default());
+}
+
+pub fn serve_with(door: &Door, stream: &Stream, idle_exit: Option<Duration>, mut backoff: Backoff) {
     let mut answered = Answered::default();
     let mut last_job = Instant::now();
     let idle_left =

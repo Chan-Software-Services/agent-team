@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+mod support;
+
 mod common;
 
 use std::collections::HashSet;
@@ -14,18 +16,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{QueueAnswer, QueueItem, ScheduleStatus, canonical_home};
+use team_api::wire::{QueueAnswer, QueueItem};
 use team_core::ledger::ledger_path;
-use team_core::sessions::Poll;
 use team_core::writer::{Request, Writer};
-use team_model::error::{Error, Reason};
 use team_model::ids::BodyHash;
 use team_model::lifecycle::TABLE;
 use team_platform::fake::FakePlatform;
 use team_platform::{Environment, Platform};
-use teamd::api::{Activity, Identity, Job, Shared, Snapshot};
-use teamd::doors::Doors;
-use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
+use teamd::api::{Job, Shared, Snapshot};
 use teamd::queue::{self, Pass, Reading, Seen};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
@@ -576,50 +574,15 @@ impl Log {
     }
 }
 
-fn unserved(what: &str) -> Error {
-    Error::conflict(Reason::RequestUnreadable(format!(
-        "the queue test's teamd serves no {what}"
-    )))
-}
-
 fn shared(
     local: &Local,
     jobs: mpsc::Sender<Job>,
     snapshot: watch::Receiver<Arc<Snapshot>>,
-) -> Shared {
-    let ports: PortsFactory = Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")));
-    let home = &local.home;
-    Shared {
-        platform: local.platform.clone(),
-        identity: Identity {
-            team_home: canonical_home(home).expect("the home"),
-            started_at: START.to_owned(),
-            uid: 4242,
-            user: "daniel".to_owned(),
-        },
-        jobs,
-        snapshot,
-        schedule: watch::channel(ScheduleStatus {
-            last_run: None,
-            last_exit: None,
-        })
-        .1,
-        beating: watch::channel(None).1,
-        activity: Activity::new(tokio::time::Instant::now()),
-        lease: LeaseService::new(ports, home.clone(), home.clone()),
-        observe: Arc::new(|| Ok(Vec::new())),
-        poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
-        code: home.clone(),
-        intake: tokio::sync::Mutex::new(()),
-        vcs: Arc::new(|| Err(unserved("GitHub"))),
-        harness: Arc::new(|| Err(unserved("a harness"))),
-        doors: Doors::new(),
-        staging: home.join("staged"),
-        keep_alive: Duration::from_secs(1),
-        rechecks: teamd::words::Rechecks::channel().0,
-        inbox: teamd::inbox::Keeper::new(home),
-        interrupted: teamd::notices::Interrupted::default(),
-    }
+) -> Arc<Shared> {
+    let mut parts = support::parts(&local.platform, local.home.clone(), local.home.clone());
+    parts.identity.started_at = START.to_owned();
+    parts.keep_alive = Duration::from_secs(1);
+    Arc::new(parts.detached(jobs, snapshot, teamd::words::Rechecks::channel().0))
 }
 
 struct Keeping {
@@ -637,7 +600,7 @@ impl Keeping {
         let writer = local.writer();
         let (published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
         let (jobs, queued) = mpsc::channel(4);
-        let shared = Arc::new(shared(&local, jobs, snapshot));
+        let shared = shared(&local, jobs, snapshot);
         let (stop, stopping) = watch::channel(false);
         let beat = Arc::new(Notify::new());
         let keeper = tokio::spawn(queue::keep(shared, Arc::clone(&beat), stopping));

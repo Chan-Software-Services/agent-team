@@ -17,7 +17,7 @@ use team_harness::harness::{
     Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, transcript_timed_out,
 };
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_model::event::{Event, EventKind};
 use team_model::ids::{TaskId, Ts};
 use team_model::session::{SessionActivity, SessionLife, Sessions};
@@ -688,7 +688,7 @@ fn a_read_serves_whoever_asked_before_ten_seconds_past_its_end_a_failure_include
     let at = |seconds: u64| start + Duration::from_secs(seconds);
     let mut poll = Poll::new();
     assert_eq!(poll.serving(at(0), Need::Recent), None);
-    let hung = Err(Error::unavailable(Reason::NoPlatformAdapter(
+    let hung = Err(Error::from(PlatformReason::NoPlatformAdapter(
         "plan9".to_owned(),
     )));
     for read in [hung, a_read("aaaa1111")] {
@@ -732,4 +732,18 @@ fn a_caller_that_needs_a_fresh_list_is_served_only_by_a_read_started_since_it_as
             "asked at {asked}"
         );
     }
+}
+
+#[test]
+fn a_launch_of_one_character_claims_no_live_session_whose_id_begins_with_it() {
+    let live = listing("b1234567", "builder", "working", "busy");
+    assert!(sessions::listing_is(&live, "b1234567"));
+    assert!(!sessions::listing_is(&live, "b"));
+    assert!(!sessions::listing_is(&live, "b123"));
+    assert!(!sessions::listing_is(&live, ""));
+    let long = live.session_id.clone().expect("a session id");
+    assert!(sessions::listing_is(&live, &long));
+    let bare = SessionListing { id: None, ..live };
+    assert!(sessions::listing_is(&bare, "b1234567"));
+    assert!(!sessions::listing_is(&bare, "b"));
 }

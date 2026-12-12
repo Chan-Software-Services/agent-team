@@ -12,7 +12,7 @@ use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::findings::{self, Recorded, Recording, Shown};
 use team_core::writer::{Batch, Writer};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::FindingFate;
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
@@ -50,7 +50,7 @@ pub enum Changed {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::FindingsRefused(why))
+    Error::from(ItemReason::FindingsRefused(why))
 }
 
 pub async fn record(
@@ -146,14 +146,18 @@ pub async fn beat(shared: Arc<Shared>) {
 }
 
 fn unexpected() -> Error {
-    Error::bug(Reason::RuntimeFailed(
+    Error::from(TeamdReason::WriterAnswerUnexpected(
         "the writer answered a findings change with another's answer".to_owned(),
     ))
 }
 
 async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Findings(change, reply))

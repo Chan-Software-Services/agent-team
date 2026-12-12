@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use schemars::consts::meta_schemas::DRAFT2020_12;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde_json::{Map, Value};
@@ -284,10 +286,22 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
 #[must_use]
 pub fn breaking_changes(old: &Value, new: &Value) -> Vec<String> {
     let mut problems = Vec::new();
+    let sent = sent_types(old);
+    let mut answered = answered_types(old);
+    answered.extend(answered_types(new));
     for (name, was) in entries(&old["$defs"]) {
         match new["$defs"].get(name) {
             None => problems.push(format!("the type {name} was removed")),
-            Some(now) => type_changes(name, was, now, &mut problems),
+            Some(now) => type_changes(
+                name,
+                was,
+                now,
+                Reach {
+                    sent: sent.contains(name),
+                    answered: answered.contains(name),
+                },
+                &mut problems,
+            ),
         }
     }
     if old.get("error").is_some() && old["error"] != new["error"] {
@@ -317,16 +331,72 @@ fn entries(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
     value.as_object().into_iter().flatten()
 }
 
-fn type_changes(name: &str, was: &Value, now: &Value, problems: &mut Vec<String>) {
+#[derive(Clone, Copy)]
+struct Reach {
+    sent: bool,
+    answered: bool,
+}
+
+fn sent_types(schema: &Value) -> BTreeSet<String> {
+    let mut queue: Vec<String> = Vec::new();
+    for (_verb, entry) in entries(&schema["verbs"]) {
+        refs_in(&entry["request"], &mut queue);
+    }
+    reached(schema, queue)
+}
+
+fn answered_types(schema: &Value) -> BTreeSet<String> {
+    let mut queue: Vec<String> = Vec::new();
+    for (_verb, entry) in entries(&schema["verbs"]) {
+        refs_in(&entry["answer"], &mut queue);
+    }
+    refs_in(&schema["error"], &mut queue);
+    reached(schema, queue)
+}
+
+fn reached(schema: &Value, mut queue: Vec<String>) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    while let Some(name) = queue.pop() {
+        if found.insert(name.clone()) {
+            refs_in(&schema["$defs"][name.as_str()], &mut queue);
+        }
+    }
+    found
+}
+
+fn refs_in(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            for (key, inner) in object {
+                match (key.as_str(), inner.as_str()) {
+                    ("$ref", Some(target)) => {
+                        found.extend(target.strip_prefix("#/$defs/").map(str::to_owned));
+                    }
+                    _ => refs_in(inner, found),
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| refs_in(item, found)),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+fn type_changes(name: &str, was: &Value, now: &Value, reach: Reach, problems: &mut Vec<String>) {
     if let (Some(properties), Some(current)) =
         (was["properties"].as_object(), now["properties"].as_object())
     {
         for (property, schema) in properties {
             match current.get(property) {
                 None => problems.push(format!("{name}.{property} was removed")),
-                Some(retyped) if retyped != schema => problems.push(format!(
-                    "{name}.{property} was retyped from {schema} to {retyped}"
-                )),
+                Some(retyped) if retyped != schema => {
+                    property_changes(
+                        &format!("{name}.{property}"),
+                        schema,
+                        retyped,
+                        reach.sent,
+                        problems,
+                    );
+                }
                 Some(_) => {}
             }
         }
@@ -338,10 +408,33 @@ fn type_changes(name: &str, was: &Value, now: &Value, problems: &mut Vec<String>
         for value in values.iter().filter(|value| !current.contains(value)) {
             problems.push(format!("{name} lost the value {value}"));
         }
+        if reach.answered {
+            for value in current.iter().filter(|value| !values.contains(value)) {
+                problems.push(format!("{name} gained the value {value}"));
+            }
+        }
         return;
     }
     if was != now {
         problems.push(format!("the type {name} was retyped from {was} to {now}"));
+    }
+}
+
+fn property_changes(label: &str, was: &Value, now: &Value, sent: bool, problems: &mut Vec<String>) {
+    if without_enum(was) != without_enum(now) {
+        problems.push(format!("{label} was retyped from {was} to {now}"));
+        return;
+    }
+    match (was["enum"].as_array(), now["enum"].as_array()) {
+        (Some(values), Some(current)) => {
+            for value in values.iter().filter(|value| !current.contains(value)) {
+                problems.push(format!("{label} lost the value {value}"));
+            }
+        }
+        (None, Some(_)) if sent => {
+            problems.push(format!("{label} was narrowed from {was} to {now}"));
+        }
+        _ => {}
     }
 }
 

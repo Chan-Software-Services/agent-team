@@ -1793,6 +1793,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "team-api",
  "team-model",
  "tempfile",
  "tokio",

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
 use serde_json::{Value, json};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason};
 use team_model::event::{Event, EventKind, FindingFate, FindingNote, ProposalKind};
 use team_model::finding::{self, FindingInput, FindingState};
 use team_model::ids::{BodyHash, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
@@ -346,7 +346,7 @@ pub enum Recorded {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::FindingsRefused(why))
+    Error::from(ItemReason::FindingsRefused(why))
 }
 
 #[must_use]
@@ -715,7 +715,7 @@ pub fn triage(
             match replay.queue.proposals().state(proposal) {
                 Some(ProposalState::Proposed | ProposalState::Approved) => {}
                 None => {
-                    return Err(Error::refused(Reason::ProposalNeverProposed(
+                    return Err(Error::from(ItemReason::ProposalNeverProposed(
                         proposal.to_string(),
                     )));
                 }

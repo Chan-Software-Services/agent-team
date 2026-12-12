@@ -1,8 +1,6 @@
-use std::fmt;
 use std::path::{Component, Path, PathBuf};
-use std::str::FromStr;
 
-use crate::error::{Error, Reason};
+use crate::role::Role;
 
 pub const INDEX: &str = ".codegraph/codegraph.db";
 
@@ -171,61 +169,6 @@ pub enum Channel {
     Cli,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LaunchRole {
-    Planner,
-    Builder,
-    Reviewer,
-    Ops,
-    Topic,
-}
-
-impl LaunchRole {
-    pub const ALL: &[LaunchRole] = &[
-        LaunchRole::Planner,
-        LaunchRole::Builder,
-        LaunchRole::Reviewer,
-        LaunchRole::Ops,
-        LaunchRole::Topic,
-    ];
-
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            LaunchRole::Planner => "planner",
-            LaunchRole::Builder => "builder",
-            LaunchRole::Reviewer => "reviewer",
-            LaunchRole::Ops => "ops",
-            LaunchRole::Topic => "topic",
-        }
-    }
-
-    fn reads_code(self) -> bool {
-        matches!(
-            self,
-            LaunchRole::Planner | LaunchRole::Builder | LaunchRole::Reviewer
-        )
-    }
-}
-
-impl fmt::Display for LaunchRole {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.word())
-    }
-}
-
-impl FromStr for LaunchRole {
-    type Err = Error;
-
-    fn from_str(text: &str) -> Result<Self, Error> {
-        LaunchRole::ALL
-            .iter()
-            .copied()
-            .find(|role| role.word() == text)
-            .ok_or_else(|| Error::refused(Reason::UnknownLaunchRole(text.to_owned())))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchFacts {
     pub launcher: PathBuf,
@@ -250,9 +193,9 @@ pub enum BuiltinServer {
 }
 
 #[must_use]
-pub fn builtin_servers(role: LaunchRole, facts: &LaunchFacts) -> Vec<BuiltinServer> {
+pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
     let mut servers = Vec::new();
-    if role != LaunchRole::Topic {
+    if role != Role::Topic {
         servers.push(BuiltinServer::Team {
             launcher: facts.launcher.clone(),
             task: facts.task.clone(),

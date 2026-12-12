@@ -8,12 +8,11 @@ use team_clock::SystemClock;
 use team_core::sessions;
 use team_harness::harness::Harness;
 use team_harness::listing::{Activity, SessionListing};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, HarnessReason};
 use teamd::api::Observe;
 
 use crate::{Adapter, Streams, json_line, no_adapter, output_failed, own_uid, say, stdin_text};
 
-const ON_STDIN: &str = "on stdin";
 const VERB_LIMIT: Duration = Duration::from_secs(60);
 
 struct Found(Vec<(String, Activity)>);
@@ -68,17 +67,14 @@ pub(crate) fn adapter(os: &str) -> Result<ClaudeCode, Error> {
 
 fn session_list(text: &str) -> Result<Vec<Value>, Error> {
     let value: Value = serde_json::from_str(text).map_err(|error| {
-        Error::refused(Reason::SessionListNotJson {
-            from: ON_STDIN.to_owned(),
-            cause: error.to_string(),
-        })
+        Error::from(HarnessReason::SessionListFromStdinNotJson(
+            error.to_string(),
+        ))
     })?;
     match value {
         Value::Array(sessions) => Ok(sessions),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
-            Err(Error::refused(Reason::SessionListNotArray(
-                ON_STDIN.to_owned(),
-            )))
+            Err(Error::from(HarnessReason::SessionListFromStdinNotArray))
         }
     }
 }

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 
 use crate::listing::{Activity, SessionListing};
 
@@ -95,7 +95,7 @@ pub struct SessionCalls {
 
 #[must_use]
 pub fn transcript_timed_out(session: &str, limit: Duration) -> Error {
-    Error::unavailable(Reason::CommandTimedOut {
+    Error::from(PlatformReason::CommandTimedOut {
         command: format!("the read of session {session}'s transcript"),
         limit,
     })

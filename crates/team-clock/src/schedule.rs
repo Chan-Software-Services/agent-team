@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::{AmbiguousOffset, TimeZone};
-use team_model::error::{Error, Reason};
+use team_model::error::{ClockReason, Error};
 
 const DAYS_SEARCHED: usize = 4;
 
@@ -14,13 +14,13 @@ pub struct Schedule {
 impl Schedule {
     pub fn parse(zone: &str, times: &[&str]) -> Result<Self, Error> {
         let zone = TimeZone::get(zone)
-            .map_err(|_| Error::refused(Reason::UnknownTimeZone(zone.to_owned())))?;
+            .map_err(|_| Error::from(ClockReason::UnknownTimeZone(zone.to_owned())))?;
         let mut parsed = times
             .iter()
             .map(|text| parse_time(text))
             .collect::<Result<Vec<Time>, Error>>()?;
         if parsed.is_empty() {
-            return Err(Error::refused(Reason::EmptySchedule));
+            return Err(Error::from(ClockReason::EmptySchedule));
         }
         parsed.sort();
         parsed.dedup();
@@ -71,7 +71,7 @@ impl Schedule {
 }
 
 fn parse_time(text: &str) -> Result<Time, Error> {
-    let invalid = || Error::refused(Reason::InvalidScheduleTime(text.to_owned()));
+    let invalid = || Error::from(ClockReason::InvalidScheduleTime(text.to_owned()));
     let (hour, minute) = text.split_once(':').ok_or_else(invalid)?;
     let two_digits = |part: &str| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
     if !two_digits(hour) || !two_digits(minute) {

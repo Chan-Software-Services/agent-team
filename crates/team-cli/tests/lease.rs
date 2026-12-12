@@ -3,18 +3,17 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
+use team_api::fake::{Fake, Reply, Seen};
 use team_api::wire::{
-    API_VERSION, ErrorEnvelope, Hello, LeaseAnchor, LeaseAnswer, LeaseCheckAnswer, LeaseOutcome,
-    LeaseState, LeaseStatus, LeaseStatusAnswer, LeaseTakeRequest, http_status, socket_path,
+    ErrorEnvelope, LeaseAnchor, LeaseAnswer, LeaseCheckAnswer, LeaseOutcome, LeaseState,
+    LeaseStatus, LeaseStatusAnswer, LeaseTakeRequest, http_status,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LeaseReason};
 
 struct Fixture {
     _root: common::Home,
@@ -148,74 +147,26 @@ fn asks_for_count(text: &str, lines: u64) -> (u16, String) {
 
 type Route = dyn Fn(&str, &str) -> (u16, String) + Send + Sync;
 
-#[derive(Clone, Default)]
-struct Requests(Arc<Mutex<Vec<(String, String)>>>);
+#[derive(Clone)]
+struct Requests(Seen);
 
 impl Requests {
-    fn seen(&self) -> Vec<(String, String)> {
-        self.0.lock().expect("requests").clone()
-    }
-
     fn lease(&self) -> Vec<(String, String)> {
-        self.seen()
+        self.0
+            .except_hello()
             .into_iter()
-            .filter(|(path, _)| path != "/v1/hello")
+            .map(|call| (call.path, call.body))
             .collect()
     }
 }
 
 fn serve(fixture: &Fixture, route: Box<Route>) -> Requests {
-    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
-    let hello = json(&Hello {
-        api: API_VERSION,
-        team_home: fixture.home.canonicalize().expect("canonical"),
-        machine: "box".to_owned(),
-        pid: 7,
-        started_at: "2026-12-02T10:00:00Z".to_owned(),
-        version: "0.1.0".to_owned(),
-    });
-    let listener = UnixListener::bind(&socket).expect("bind");
-    let requests = Requests::default();
-    let seen = requests.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut request = String::new();
-            reader.read_line(&mut request).expect("request line");
-            let mut length = 0_usize;
-            loop {
-                let mut header = String::new();
-                if reader.read_line(&mut header).expect("header") <= 2 {
-                    break;
-                }
-                if let Some((name, value)) = header.split_once(':')
-                    && name.eq_ignore_ascii_case("content-length")
-                {
-                    length = value.trim().parse().expect("a length");
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).expect("body");
-            let body = String::from_utf8(body).expect("utf-8");
-            let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
-            seen.0
-                .lock()
-                .expect("requests")
-                .push((path.clone(), body.clone()));
-            let (code, answer) = if path == "/v1/hello" {
-                (200, hello.clone())
-            } else {
-                route(&path, &body)
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
-        }
-    });
-    requests
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |call| {
+        let (code, answer) = route(&call.path, &call.body);
+        Reply::json(code, answer)
+    })
+    .expect("the fake serves");
+    Requests(fake.detach())
 }
 
 fn not_running(fixture: &Fixture) -> String {
@@ -265,7 +216,7 @@ fn status_prints_the_lease_as_lines_and_as_one_pretty_object() {
 #[test]
 fn status_with_github_unreachable_prints_the_last_known_lease_marked_and_exits_75() {
     let fixture = fixture();
-    let unreachable = Error::unavailable(Reason::GithubUnreachable {
+    let unreachable = Error::from(LeaseReason::GithubUnreachable {
         reason: "timed out".to_owned(),
         what: "showing the last known lease, unconfirmed".to_owned(),
     });
@@ -395,7 +346,7 @@ fn check_prints_its_line_or_exits_1_saying_why_not() {
     assert_eq!(text(&output.stdout), "box holds the lease, epoch 5\n");
 
     let fixture = self::fixture();
-    let refused = Error::refused(Reason::LeaseReleased {
+    let refused = Error::from(LeaseReason::LeaseReleased {
         holder: Some("mac".to_owned()),
         epoch: 5,
     });
@@ -494,10 +445,9 @@ fn take_renew_release_and_anchor_print_teamds_words_and_send_their_options() {
 fn a_refused_or_moving_take_exits_by_its_class() {
     for (error, code) in [
         (
-            Error::refused(Reason::LeaseHeld {
+            Error::from(LeaseReason::LeaseHeldStale {
                 holder: "mac".to_owned(),
                 epoch: 5,
-                stale: false,
                 age_minutes: Some(5),
                 unchanged_minutes: 4,
                 accepting: false,
@@ -505,7 +455,7 @@ fn a_refused_or_moving_take_exits_by_its_class() {
             1,
         ),
         (
-            Error::unavailable(Reason::LeaseMoved {
+            Error::from(LeaseReason::LeaseMoved {
                 attempts: 10,
                 last: "rejected".to_owned(),
             }),
@@ -552,7 +502,7 @@ fn stealing(holders: &'static [&'static str]) -> Box<Route> {
                         None,
                     )
                 } else {
-                    failed(&Error::refused(Reason::StealMistyped {
+                    failed(&Error::from(LeaseReason::StealMistyped {
                         typed: typed.to_owned(),
                         holder: now.to_owned(),
                     }))
@@ -605,7 +555,7 @@ fn a_mistyped_name_refuses_and_no_terminal_steals_nothing() {
         text(&output.stderr),
         format!(
             "{}\n",
-            Error::refused(Reason::StealMistyped {
+            Error::from(LeaseReason::StealMistyped {
                 typed: "macc".to_owned(),
                 holder: "mac".to_owned()
             })
@@ -672,7 +622,7 @@ fn accept_ledger_takes_only_on_the_line_count_typed() {
                     Some("12") => {
                         answer(LeaseOutcome::Written, "box holds the lease, epoch 6", None)
                     }
-                    Some(typed) => failed(&Error::refused(Reason::AcceptLedgerMiscount {
+                    Some(typed) => failed(&Error::from(LeaseReason::AcceptLedgerMiscount {
                         typed: typed.to_owned(),
                         lines: 12,
                     })),

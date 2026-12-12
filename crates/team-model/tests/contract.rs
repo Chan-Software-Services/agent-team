@@ -11,6 +11,7 @@ use team_model::contract::{
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
+use team_model::role::Role;
 use team_model::upcast::{CURRENT_VERSION, upcast};
 
 fn repo_file(path: &str) -> String {
@@ -89,6 +90,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_version_2(&mut generated, &origin);
     as_before_the_door(&mut generated, &origin);
     as_before_requests(&mut generated, &origin);
+    as_before_the_launch_role(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -169,6 +171,12 @@ fn as_before_the_door(generated: &mut Value, origin: &Value) {
             *about = origin["kinds"][old_kind]["about"].clone();
         }
     }
+}
+
+fn as_before_the_launch_role(generated: &mut Value, origin: &Value) {
+    let role = &mut generated["kinds"]["launch"]["required"]["role"];
+    assert_eq!(*role, json!(Role::CHOICES));
+    *role = origin["kinds"]["launch"]["required"]["role"].clone();
 }
 
 fn as_before_requests(generated: &mut Value, origin: &Value) {

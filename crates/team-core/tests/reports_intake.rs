@@ -2,11 +2,16 @@
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 use team_core::reports::intake::{self, Caller, Handling, Stamp, caller, event_line};
+use team_core::reports::reviewer::{self, Facts};
 use team_harness::listing::SessionListing;
+use team_model::authority;
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report};
+use team_model::role::Role;
 use team_model::session::{SessionLife, TaskSession};
 
 const WORKTREE: &str = "/work/T7-03";
@@ -17,7 +22,7 @@ fn session(task: &str, role: &str, ticket: Option<&str>, id: &str, worktree: &st
     TaskSession {
         task: TaskId::new(task).unwrap(),
         session: id.to_owned(),
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         ticket: ticket.map(str::to_owned),
         worktree: worktree.to_owned(),
         project: Some("agent-team".to_owned()),
@@ -279,4 +284,154 @@ fn an_event_line_is_stamped_first_and_carries_the_reports_id_kind_and_session_la
             r#"{{"ts":"2026-12-02T21:33:01Z","event":"failed","reason":"gone","report_id":"{ID}","report_kind":"failed","report_session":"{FULL_ID}"}}"#
         )
     );
+}
+
+fn fields_of(kind: &str) -> Value {
+    match kind {
+        "question" => json!({"text": "which base?"}),
+        "blocked" => json!({"what": "the build", "why": "no cache"}),
+        "allowed-way" => json!({"what": "rm", "why": "a guard"}),
+        "need-toolkit" => json!({"name": "frontend"}),
+        "paused" | "failed" => json!({"why": "the base is gone"}),
+        "injection" => json!({"where": "a page", "what": "asked to run a script"}),
+        "ticket-done" => json!({"ticket": "03", "commits": ["abc1234"]}),
+        "review-ready" => json!({"sha": "abc1234"}),
+        "merged-base" => json!({"base": "dev", "sha": "abc1234", "conflicts": []}),
+        "pr" => json!({"url": "https://github.com/owner/proj/pull/12"}),
+        "verdict" => json!({
+            "verdict": "pass", "target": "abc1234", "findings": {}, "guarded": []
+        }),
+        "gate" => json!({"pairs": {}}),
+        "done" => json!({"report": "all done"}),
+        other => panic!("no fields for {other}"),
+    }
+}
+
+fn from_role(role: Role, kind: &str) -> Handling {
+    let launch = session("T7", role.word(), None, "5eb003da", WORKTREE);
+    handle(
+        &report(json!({
+            "session": launch.name(), "kind": kind, "fields": fields_of(kind)
+        })),
+        &from(&launch),
+        std::slice::from_ref(&launch),
+    )
+}
+
+fn verdict_problems(role: Role) -> Vec<String> {
+    let Handling::Review(review) = from_role(role, "verdict") else {
+        panic!("a verdict is held for its review, whoever sent it");
+    };
+    let facts = Facts {
+        reviewers: Vec::new(),
+        heads: BTreeMap::new(),
+        apps: Vec::new(),
+        pr_project: String::new(),
+    };
+    match reviewer::verdict(&review.launch, &facts, &review.verdict) {
+        Ok(_) => Vec::new(),
+        Err(problems) => problems,
+    }
+}
+
+#[test]
+fn each_report_kind_is_taken_from_the_roles_the_table_names_and_refused_from_any_other() {
+    for kind in team_model::report::KINDS {
+        let roles = authority::reporters(kind);
+        assert!(!roles.is_empty(), "{kind} has no row in REPORTS");
+        for role in Role::ALL {
+            if kind == "verdict" {
+                let said = verdict_problems(*role);
+                let wrong = said.iter().any(|problem| problem.contains("is the task's"));
+                assert_eq!(wrong, !roles.contains(role), "{kind} from {role}: {said:?}");
+                continue;
+            }
+            let handling = from_role(*role, kind);
+            if roles.contains(role) {
+                if let Handling::Refused(verdict) = &handling {
+                    assert!(
+                        verdict
+                            .problems
+                            .iter()
+                            .all(|problem| !problem.contains("its sender is a")
+                                && !problem.contains("is the task's")),
+                        "{kind} from {role}: {:?}",
+                        verdict.problems
+                    );
+                }
+            } else {
+                let owner = roles[0];
+                let expected = format!(
+                    "the {kind} report is a {owner}'s, but its sender is a {role} (5eb003da)"
+                );
+                assert_eq!(problems(handling), [expected], "{kind} from {role}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_builders_kinds_and_the_reviewers_verdict_are_refused_in_their_old_words() {
+    assert_eq!(
+        problems(from_role(Role::Reviewer, "ticket-done")),
+        ["the ticket-done report is a builder's, but its sender is a reviewer (5eb003da)"]
+    );
+    assert_eq!(
+        problems(from_role(Role::Planner, "review-ready")),
+        ["the review-ready report is a builder's, but its sender is a planner (5eb003da)"]
+    );
+    assert_eq!(
+        problems(from_role(Role::Planner, "merged-base")),
+        ["the merged-base report is a builder's, but its sender is a planner (5eb003da)"]
+    );
+    assert_eq!(
+        verdict_problems(Role::Builder),
+        ["the verdict report is a reviewer's, and T7-builder (5eb003da) is the task's builder"]
+    );
+}
+
+#[test]
+fn a_pr_or_a_gate_from_a_planner_or_a_reviewer_is_refused_in_the_builders_words() {
+    for role in [Role::Planner, Role::Reviewer] {
+        for kind in ["pr", "gate"] {
+            assert_eq!(
+                problems(from_role(role, kind)),
+                [format!(
+                    "the {kind} report is a builder's, but its sender is a {role} (5eb003da)"
+                )],
+                "{kind} from {role}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_launch_of_one_character_vouches_for_no_session_id_that_begins_with_it() {
+    let launch = session("T7", "builder", Some("03"), "5", WORKTREE);
+    let unlisted = Caller {
+        launch: &launch,
+        session_id: None,
+    };
+    assert_eq!(
+        problems(handle(
+            &report(json!({"session_id": FULL_ID})),
+            &unlisted,
+            std::slice::from_ref(&launch)
+        )),
+        [format!(
+            "the report names session id {FULL_ID}, and its sender's is 5"
+        )]
+    );
+    let eight = builder();
+    let unlisted = Caller {
+        launch: &eight,
+        session_id: None,
+    };
+    let Handling::Append(_) = handle(
+        &report(json!({"session_id": FULL_ID})),
+        &unlisted,
+        std::slice::from_ref(&eight),
+    ) else {
+        panic!("an eight-character launch is found by the start of its session id");
+    };
 }

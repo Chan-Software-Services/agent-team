@@ -12,6 +12,7 @@ use team_core::reports::{Sender, Unlogged, events};
 use team_model::contract::{REPORT_ID_FIELD, REPORT_KIND_FIELD, REPORT_SESSION_FIELD};
 use team_model::ids::TaskId;
 use team_model::report::{Body, ReviewVerdict};
+use team_model::role::Role;
 use team_model::session::{SessionLife, TaskSession};
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -24,7 +25,7 @@ fn launch(role: &str, session: &str, project: Option<&str>, brief: Option<&str>)
     TaskSession {
         task: task(),
         session: session.to_owned(),
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         ticket: None,
         worktree: format!("/w/{session}"),
         project: project.map(str::to_owned),
@@ -71,7 +72,7 @@ fn refusal(sender: &TaskSession, facts: &Facts, fields: Value) -> Vec<String> {
 
 fn sender(role: &str, session: &str) -> Sender {
     Sender {
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         session: session.to_owned(),
     }
 }
@@ -256,15 +257,6 @@ fn a_pass_names_a_pr_url_or_a_head() {
 }
 
 #[test]
-fn only_a_reviewer_sends_a_verdict() {
-    let builder = launch("builder", "b0000001", Some("proj"), None);
-    assert_eq!(
-        refusal(&builder, &facts(), clean("pass", "abc1234")),
-        ["the verdict report is a reviewer's, and T7-builder (b0000001) is the task's builder"]
-    );
-}
-
-#[test]
 fn on_an_app_project_the_verdict_is_taken_only_from_the_latest_reviewer_there() {
     let older = launch("reviewer", "r0000001", Some("proj"), Some("brief-review"));
     let latest = launch("reviewer", "r0000002", Some("proj"), Some("brief-review"));
@@ -311,6 +303,26 @@ fn on_an_app_project_the_verdict_is_taken_only_from_the_latest_reviewer_there() 
         ),
         [
             "the reviewer App posts agent-review on proj, so its verdict is taken only from a reviewer session in proj, and T7 has launched none there"
+        ]
+    );
+}
+
+#[test]
+fn a_verdict_from_a_non_reviewer_is_refused_by_its_role_and_after_the_apps_latest_reviewer_rule() {
+    let builder = launch("builder", "b0000001", Some("proj"), Some("brief-review"));
+    assert_eq!(
+        refusal(&builder, &facts(), clean("pass", "abc1234")),
+        ["the verdict report is a reviewer's, and T7-builder (b0000001) is the task's builder"]
+    );
+    let app = Facts {
+        reviewers: vec![reviewer()],
+        apps: vec!["proj".to_owned()],
+        ..facts()
+    };
+    assert_eq!(
+        refusal(&builder, &app, clean("pass", "abc1234")),
+        [
+            "the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000001): the reviewer App posts agent-review on proj, so its verdict is taken only from that session"
         ]
     );
 }

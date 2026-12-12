@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use team_core::bodies::{self, Changed, Store};
 use team_core::ledger;
 use team_core::writer::{Batch, Batched, Writer};
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, ItemReason};
 use team_model::ids::{BodyHash, ProposalId};
 use team_model::lease::{LocalLease, RECORD, State};
 use team_model::lifecycle::TABLE;
@@ -248,7 +248,7 @@ fn a_hand_edited_body_is_named_reads_as_missing_and_is_never_repaired() {
     let refused = bodies::write(&home.platform, &home.home, BODY).expect_err("the file is changed");
     assert_eq!(
         refused,
-        Error::refused(Reason::BodyChanged {
+        Error::from(ItemReason::BodyChanged {
             named: hash.clone(),
             holds
         })

@@ -3,6 +3,31 @@ use serde::Serialize;
 use crate::event::{Event, EventKind, Launch};
 use crate::ids::TaskId;
 use crate::lifecycle::named;
+use crate::role::Role;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionRef<'a>(&'a str);
+
+impl<'a> SessionRef<'a> {
+    pub const PREFIX_FROM: usize = 8;
+
+    #[must_use]
+    pub fn new(launch: &'a str) -> SessionRef<'a> {
+        SessionRef(launch)
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &'a str {
+        self.0
+    }
+
+    #[must_use]
+    pub fn names(&self, id: &str) -> bool {
+        !self.0.is_empty()
+            && (self.0 == id
+                || (self.0.chars().count() >= SessionRef::PREFIX_FROM && id.starts_with(self.0)))
+    }
+}
 
 named! {
     SessionLife {
@@ -107,7 +132,7 @@ impl SessionInput {
 pub struct TaskSession {
     pub task: TaskId,
     pub session: String,
-    pub role: String,
+    pub role: Role,
     pub ticket: Option<String>,
     pub worktree: String,
     pub project: Option<String>,
@@ -180,7 +205,7 @@ impl Sessions {
         let session = TaskSession {
             task: task.clone(),
             session: launch.session.clone(),
-            role: launch.role.clone(),
+            role: launch.role,
             ticket: launch.ticket.clone(),
             worktree: launch.worktree.clone(),
             project: launch.project.clone(),

@@ -5,13 +5,18 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use team_api::client::{ANSWER_WAIT, Client};
 use team_clock::Timestamp;
-use team_model::error::{Error, LastLook, Reason};
+use team_model::error::{Error, LastLook, PlatformReason, Reason, TeamdReason};
 use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
 
 use team_model::ids::DoorKind;
 
 use crate::doors;
 use crate::watchdog;
+
+mod serve;
+mod writing;
+
+pub use serve::{Flow, Outside, Parts, Running, log_tokens, serve_on};
 
 pub const NAME: &str = "agent-team-teamd";
 pub const DOOR_NAME: &str = "agent-team-door-discord";
@@ -47,7 +52,7 @@ impl Unit {
 fn text(path: &Path) -> Result<String, Error> {
     path.to_str()
         .map(str::to_owned)
-        .ok_or_else(|| Error::refused(Reason::UnitPathUnwritable(path.to_path_buf())))
+        .ok_or_else(|| Error::from(PlatformReason::UnitPathUnwritable(path.to_path_buf())))
 }
 
 pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Error> {
@@ -110,7 +115,17 @@ fn served_home(platform: &dyn Platform) -> Result<PathBuf, Error> {
 fn look(runtime_dir: &Path, home: &Path, wait: Duration) -> LastLook {
     match Client::connect_within(runtime_dir, home, wait) {
         Ok(client) => LastLook::Teamd(client.hello().pid),
-        Err(error) if matches!(error.reason, Reason::TeamdNotRunning(_)) => LastLook::NotRunning,
+        Err(error)
+            if matches!(
+                error.as_local(),
+                Some(Error {
+                    reason: Reason::Teamd(TeamdReason::TeamdNotRunning(_)),
+                    ..
+                })
+            ) =>
+        {
+            LastLook::NotRunning
+        }
         Err(error) => LastLook::Failed(error.to_string()),
     }
 }
@@ -145,13 +160,13 @@ fn wait_after(platform: &dyn Platform, cut: Option<Cut>, limit: Duration) -> Res
             return Err(cut.by);
         }
         if untouched || pid != started {
-            return Err(Error::unavailable(Reason::TeamdEndedAtStart {
+            return Err(Error::from(TeamdReason::TeamdEndedAtStart {
                 log: log_directory(platform),
                 socket,
             }));
         }
         if waited >= limit {
-            return Err(Error::unavailable(Reason::TeamdServesLate {
+            return Err(Error::from(TeamdReason::TeamdServesLate {
                 seconds: limit.as_secs(),
                 log: log_directory(platform),
                 socket,
@@ -169,8 +184,10 @@ fn unless_it_goes_on(
     match answer {
         Ok(()) => Ok(None),
         Err(by)
-            if matches!(by.reason, Reason::CommandTimedOut { .. })
-                && platform.capabilities().service_command_goes_on =>
+            if matches!(
+                by.reason,
+                Reason::Platform(PlatformReason::CommandTimedOut { .. })
+            ) && platform.capabilities().service_command_goes_on =>
         {
             Ok(Some(Cut { by, before }))
         }
@@ -200,7 +217,7 @@ pub fn stop(platform: &dyn Platform) -> Result<String, Error> {
     platform.service_stop(NAME)?;
     let status = platform.service_status(NAME)?;
     if status.active {
-        return Err(Error::unavailable(Reason::ServiceStillActive {
+        return Err(Error::from(PlatformReason::ServiceStillActive {
             name: NAME.to_owned(),
             pid: status.main_pid,
         }));
@@ -278,11 +295,11 @@ pub enum UnitPath {
     Given,
 }
 
-fn unbuilt(spec: &ServiceSpec) -> Option<Reason> {
+fn unbuilt(spec: &ServiceSpec) -> Option<TeamdReason> {
     if spec.program.is_file() {
         return None;
     }
-    Some(Reason::ServiceBinaryMissing {
+    Some(TeamdReason::ServiceBinaryMissing {
         binary: spec.program.file_name()?.to_string_lossy().into_owned(),
         checkout: spec.program.ancestors().nth(3)?.to_path_buf(),
     })
@@ -310,7 +327,7 @@ fn ensure_unit(
         if status.installed && !status.active {
             platform.service_stop(name)?;
         }
-        return Err(Error::refused(missing));
+        return Err(Error::from(missing));
     }
     if !status.installed {
         platform.service_install(spec)?;

@@ -1,28 +1,24 @@
 #![cfg(test)]
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod support;
+
 use std::fs;
-use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc as std_mpsc};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use team_api::client::Client;
+use std::time::Duration;
+
+use support::{Layout, Log, Served, UID};
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseState,
-    LeaseSteal, LeaseTakeRequest, ReplayStatus, ScheduleStatus, canonical_home, socket_path,
+    LeaseSteal, LeaseTakeRequest,
 };
 use team_clock::{FakeClock, Timestamp};
 use team_core::lease::Ports;
-use team_core::ledger::Appended;
-use team_core::sessions::Poll;
-use team_core::writer::{Answer, Request};
-use team_model::effect::Effects;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::Class;
 use team_model::lease::{Anchor, Lease, LocalLease, State, Time};
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -30,27 +26,15 @@ use team_platform::socket::Peer;
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
-use teamd::api::{Activity, Identity, Job, Shared, Snapshot, connection};
-use teamd::doors::Doors;
-use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
-use teamd::stream::KEEP_ALIVE;
-use teamd::words::{Recheck, Rechecks};
-use tempfile::TempDir;
-use tokio::sync::{mpsc, oneshot, watch};
+use teamd::lease::{LeasePorts, PortsFactory};
+use teamd::words::Recheck;
 
 use team_harness::fake::FakeHarness;
-
-fn unserved(what: &str) -> Error {
-    Error::conflict(Reason::RequestUnreadable(format!(
-        "the lease test's teamd serves no {what}"
-    )))
-}
 
 const MACHINE: &str = "home-pc";
 const NOW: &str = "2026-12-01T00:00:00Z";
 const FRESH: &str = "2026-11-30T23:50:00Z";
 const CALLER: u32 = 4_100_001;
-const UID: u32 = 4242;
 const LEDGER_ONE: &str = "{\"n\":1}\n";
 const LEDGER_TWO: &str = "{\"n\":1}\n{\"n\":2}\n";
 const LEDGER_THREE: &str = "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n";
@@ -75,73 +59,25 @@ impl LeasePorts for Fakes {
 }
 
 struct Teamd {
-    root: TempDir,
-    platform: Arc<FakePlatform>,
+    served: Served,
     vcs: Arc<FakeVcs>,
     clock: Arc<FakeClock>,
     home: PathBuf,
-    appended: Arc<Mutex<Vec<Request>>>,
-    refuse_appends: Arc<AtomicBool>,
-    rechecks: Mutex<mpsc::UnboundedReceiver<Recheck>>,
+    platform: Arc<FakePlatform>,
     log: Log,
-    stop: Option<oneshot::Sender<()>>,
-    server: Option<JoinHandle<()>>,
-}
-
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Log {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
-    }
-}
-
-impl Drop for Teamd {
-    fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ignored = stop.send(());
-        }
-        if let Some(server) = self.server.take() {
-            let _ignored = server.join();
-        }
-    }
+    baseline: Mutex<usize>,
 }
 
 impl Teamd {
     fn start() -> Teamd {
-        let root = TempDir::new().expect("a temporary directory");
-        let platform = Arc::new(FakePlatform::new(root.path()).expect("the fake platform"));
-        platform.set_peer(Some(Peer {
-            uid: UID,
-            gid: UID,
-            pid: Some(CALLER),
-        }));
+        let layout = Layout::new(Some(CALLER));
+        let platform = Arc::clone(&layout.platform);
         platform.set_parent(CALLER, 1);
         let config = platform.config_dir();
         fs::create_dir_all(&config).expect("the config directory");
         fs::write(config.join("machine"), format!("{MACHINE}\n")).expect("the machine is named");
-        fs::create_dir_all(platform.runtime_dir()).expect("the runtime directory");
-        let home = root.path().join("records");
-        let code = root.path().join("code");
-        fs::create_dir_all(&home).expect("the team home");
-        fs::create_dir_all(code.join("bin")).expect("the code checkout");
         for name in ["team-ops-end", "team-timers"] {
-            let path = code.join("bin").join(name);
+            let path = layout.code.join("bin").join(name);
             fs::write(&path, SCRIPT).expect("the script is written");
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the script runs");
         }
@@ -160,61 +96,28 @@ impl Teamd {
                 }) as Box<dyn LeasePorts>)
             })
         };
-        let appended = Arc::new(Mutex::new(Vec::new()));
-        let refuse_appends = Arc::new(AtomicBool::new(false));
-        let (stop, stopped) = oneshot::channel();
-        let (ready, listening) = std_mpsc::channel();
-        let (rechecks, wanted) = Rechecks::channel();
-        let log = Log::default();
-        let server = {
-            let shared_platform = Arc::clone(&platform);
-            let lease = LeaseService::new(factory, home.clone(), code);
-            let home = home.clone();
-            let appended = Arc::clone(&appended);
-            let refuse_appends = Arc::clone(&refuse_appends);
-            let log = log.clone();
-            thread::spawn(move || {
-                let subscriber = tracing_subscriber::fmt()
-                    .with_ansi(false)
-                    .with_writer(move || log.clone())
-                    .finish();
-                let _logging = tracing::subscriber::set_default(subscriber);
-                serve(
-                    shared_platform,
-                    lease,
-                    &home,
-                    (appended, refuse_appends),
-                    rechecks,
-                    stopped,
-                    &ready,
-                );
-            })
-        };
-        listening
-            .recv_timeout(Duration::from_secs(20))
-            .expect("teamd listens");
+        let home = layout.home.clone();
+        let mut parts = layout.parts();
+        parts.lease = factory;
+        let served = layout.serve(parts);
+        let log = served.log.clone();
         Teamd {
-            root,
-            platform,
+            served,
             vcs,
             clock,
             home,
-            appended,
-            refuse_appends,
-            rechecks: Mutex::new(wanted),
+            platform,
             log,
-            stop: Some(stop),
-            server: Some(server),
+            baseline: Mutex::new(0),
         }
     }
 
     fn rechecks(&self) -> Vec<Recheck> {
-        let mut wanted = self.rechecks.lock().unwrap_or_else(PoisonError::into_inner);
-        std::iter::from_fn(|| wanted.try_recv().ok()).collect()
+        self.served.rechecks()
     }
 
     fn client(&self) -> Client {
-        Client::connect(&self.platform.runtime_dir(), &self.home).expect("teamd answers")
+        self.served.client()
     }
 
     fn tip(&self, ref_name: &str, file: &str) -> Option<String> {
@@ -289,174 +192,35 @@ impl Teamd {
 
     fn ledger_on_disk(&self, text: &str) {
         fs::write(self.home.join("ledger.jsonl"), text).expect("the ledger is written");
+        *self.baseline.lock().unwrap_or_else(PoisonError::into_inner) = text.len();
     }
 
-    fn appended(&self) -> Vec<(String, Value)> {
-        self.appended
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|request| {
-                (
-                    request.writer.clone(),
-                    serde_json::from_str(&request.event).expect("the event is JSON"),
-                )
+    fn refuse_appends(&self) {
+        let ledger = self.home.join("ledger.jsonl");
+        fs::set_permissions(&ledger, fs::Permissions::from_mode(0o444))
+            .expect("the ledger is read-only");
+    }
+
+    fn appended(&self) -> Vec<Value> {
+        let baseline = *self.baseline.lock().unwrap_or_else(PoisonError::into_inner);
+        let text = fs::read_to_string(self.home.join("ledger.jsonl")).unwrap_or_default();
+        text.get(baseline..)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| {
+                let mut event: Value = serde_json::from_str(line).expect("the event is JSON");
+                if let Value::Object(fields) = &mut event {
+                    fields.remove("v");
+                    fields.remove("prev");
+                }
+                event
             })
             .collect()
     }
 
     fn root(&self) -> &Path {
-        self.root.path()
+        self.served.layout.root.path()
     }
-}
-
-type Appends = (Arc<Mutex<Vec<Request>>>, Arc<AtomicBool>);
-
-fn serve(
-    platform: Arc<FakePlatform>,
-    lease: LeaseService,
-    home: &Path,
-    (appended, refuse): Appends,
-    rechecks: Rechecks,
-    stopped: oneshot::Receiver<()>,
-    ready: &std_mpsc::Sender<()>,
-) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
-    runtime.block_on(async move {
-        let socket = socket_path(&platform.runtime_dir(), home).expect("a socket path");
-        let listener = platform
-            .listen(&socket)
-            .expect("teamd listens")
-            .into_tokio()
-            .expect("a tokio listener");
-        let (jobs, mut queue) = mpsc::channel(16);
-        let (_snapshot_sender, snapshot) = watch::channel(Arc::new(Snapshot {
-            lines: 0,
-            chain_head: None,
-            replay: ReplayStatus {
-                total: 0,
-                bad: 0,
-                versions: BTreeMap::new(),
-                breaks: 0,
-                unreadable: 0,
-            },
-            standing: 0,
-            unextended: false,
-            sessions: Vec::new(),
-            known: Vec::new(),
-            effects: Effects::default(),
-            kinds: HashMap::new(),
-            notices: team_core::items::notices::Notices::default(),
-            deferred: Vec::new(),
-            over: HashSet::new(),
-        }));
-        let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
-            last_run: None,
-            last_exit: None,
-        });
-        let (_stopping_sender, stopping) = watch::channel(false);
-        let shared = Arc::new(Shared {
-            platform: platform.clone(),
-            identity: Identity {
-                team_home: canonical_home(home).expect("the home"),
-                started_at: NOW.to_owned(),
-                uid: UID,
-                user: "daniel".to_owned(),
-            },
-            jobs,
-            snapshot,
-            schedule,
-            beating: watch::channel(None).1,
-            activity: Activity::new(tokio::time::Instant::now()),
-            lease,
-            observe: Arc::new(|| Ok(Vec::new())),
-            poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
-            code: home.to_path_buf(),
-            intake: tokio::sync::Mutex::new(()),
-            vcs: Arc::new(|| Err(unserved("GitHub"))),
-            harness: Arc::new(|| Err(unserved("a harness"))),
-            doors: Doors::new(),
-            staging: home.join("staged"),
-            keep_alive: KEEP_ALIVE,
-            rechecks,
-            inbox: teamd::inbox::Keeper::new(home),
-            interrupted: teamd::notices::Interrupted::default(),
-        });
-        tokio::spawn(async move {
-            while let Some(job) = queue.recv().await {
-                match job {
-                    Job::Append(request, _, reply) => {
-                        let answer = if refuse.load(Ordering::SeqCst) {
-                            Err(Error::conflict(Reason::RequestUnreadable(
-                                "the test refuses appends".to_owned(),
-                            )))
-                        } else {
-                            Ok(Answer {
-                                appended: Appended {
-                                    push: false,
-                                    inbox: false,
-                                    task: "team".to_owned(),
-                                    kind: "ledger-accepted".to_owned(),
-                                    warnings: Vec::new(),
-                                },
-                                already: false,
-                            })
-                        };
-                        appended
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .push(request);
-                        let _ignored = reply.send(answer);
-                    }
-                    Job::Stop => break,
-                    Job::Conversations { reply, .. } => {
-                        let _ignored = reply.send(Err(unserved("a conversations read")));
-                    }
-                    Job::AppendAll(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a batch")));
-                    }
-                    Job::Recorded { reply, .. } => {
-                        let _ignored = reply.send(Err(unserved("a report")));
-                    }
-                    Job::Owed(reply) => {
-                        let _ignored = reply.send(Err(unserved("a notice")));
-                    }
-                    Job::Inbox(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("the inbox")));
-                    }
-                    Job::Owes(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("an owe")));
-                    }
-                    Job::Queue(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a read of the queue")));
-                    }
-                    Job::Memory(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a memory")));
-                    }
-                    Job::Findings(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a findings change")));
-                    }
-                    Job::QueueChange(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a change of the queue")));
-                    }
-                }
-            }
-        });
-        ready.send(()).expect("the test waits");
-        let mut stopped = stopped;
-        loop {
-            tokio::select! {
-                accepted = listener.accept() => {
-                    let (stream, _) = accepted.expect("a connection");
-                    tokio::spawn(connection(Arc::clone(&shared), stream, stopping.clone()));
-                }
-                _ = &mut stopped => break,
-            }
-        }
-    });
 }
 
 fn github() -> ScriptedGithub {
@@ -517,8 +281,8 @@ fn written(text: &str) -> LeaseAnswer {
     }
 }
 
-fn refused(error: &Error) -> (Class, &str) {
-    (error.class, error.reason.id())
+fn refused(error: &ClientError) -> (Class, &str) {
+    (error.class(), error.reason_id())
 }
 
 fn accept(lines: Option<&str>) -> LeaseTakeRequest {
@@ -619,7 +383,7 @@ fn a_take_of_a_released_lease_holds_it_and_appends_nothing() {
         written("home-pc holds the lease, epoch 4")
     );
     assert_eq!(teamd.on_origin().holder.as_deref(), Some(MACHINE));
-    assert_eq!(teamd.appended(), Vec::new());
+    assert_eq!(teamd.appended(), Vec::<Value>::new());
     assert_eq!(
         teamd.rechecks(),
         [Recheck::All],
@@ -748,25 +512,22 @@ fn a_take_with_accept_ledger_asks_for_the_count_then_takes_and_appends_ledger_ac
         "{}",
         asked.text
     );
-    assert_eq!(teamd.appended(), Vec::new());
+    assert_eq!(teamd.appended(), Vec::<Value>::new());
     assert_eq!(
         client.lease_take(&accept(Some("1"))).expect("accepted"),
         written("home-pc holds the lease, epoch 4, accepting the ledger at line 1")
     );
     assert_eq!(
         teamd.appended(),
-        vec![(
-            "teamd".to_owned(),
-            json!({
-                "ts": NOW,
-                "task": "team",
-                "event": "ledger-accepted",
-                "machine": MACHINE,
-                "epoch": 4,
-                "anchor": anchor_json(LEDGER_THREE),
-                "ledger": anchor_json(LEDGER_ONE),
-            })
-        )]
+        vec![json!({
+            "ts": NOW,
+            "task": "team",
+            "event": "ledger-accepted",
+            "machine": MACHINE,
+            "epoch": 4,
+            "anchor": anchor_json(LEDGER_THREE),
+            "ledger": anchor_json(LEDGER_ONE),
+        })]
     );
 }
 
@@ -780,7 +541,7 @@ fn a_take_with_accept_ledger_whose_line_is_not_appended_is_taken_with_a_warning_
         let teamd = Teamd::start();
         teamd.origin(&anchored(lease, LEDGER_THREE));
         teamd.ledger_on_disk(LEDGER_ONE);
-        teamd.refuse_appends.store(true, Ordering::SeqCst);
+        teamd.refuse_appends();
         let answer = teamd.client().lease_take(&request).expect("taken");
         assert_eq!(answer.outcome, LeaseOutcome::Written);
         assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
@@ -792,7 +553,7 @@ fn a_take_with_accept_ledger_whose_line_is_not_appended_is_taken_with_a_warning_
             "{warning}"
         );
         assert!(
-            warning.ends_with("the test refuses appends; its log holds the line"),
+            warning.ends_with("Permission denied (os error 13); its log holds the line"),
             "{warning}"
         );
         let log = teamd.log.text();
@@ -839,9 +600,9 @@ fn a_take_with_both_asks_for_the_holder_then_the_count_and_appends_ledger_accept
     let error = client
         .lease_take(&both(Some("laptop"), Some("2")))
         .expect_err("a wrong count");
-    assert_eq!(error.class, Class::Refused);
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
-    assert_eq!(teamd.appended(), Vec::new());
+    assert_eq!(teamd.appended(), Vec::<Value>::new());
     assert_eq!(
         client
             .lease_take(&both(Some("laptop"), Some("1")))
@@ -855,18 +616,15 @@ fn a_take_with_both_asks_for_the_holder_then_the_count_and_appends_ledger_accept
     assert_eq!(lease.anchor, Some(Anchor::of(LEDGER_ONE.as_bytes())));
     assert_eq!(
         teamd.appended(),
-        vec![(
-            "teamd".to_owned(),
-            json!({
-                "ts": NOW,
-                "task": "team",
-                "event": "ledger-accepted",
-                "machine": MACHINE,
-                "epoch": 4,
-                "anchor": anchor_json(LEDGER_THREE),
-                "ledger": anchor_json(LEDGER_ONE),
-            })
-        )]
+        vec![json!({
+            "ts": NOW,
+            "task": "team",
+            "event": "ledger-accepted",
+            "machine": MACHINE,
+            "epoch": 4,
+            "anchor": anchor_json(LEDGER_THREE),
+            "ledger": anchor_json(LEDGER_ONE),
+        })]
     );
 }
 
@@ -882,7 +640,7 @@ fn a_take_on_a_ledger_that_does_not_extend_the_anchor_is_refused_and_appends_not
     assert_eq!(refused(&error), (Class::Refused, "ledger_not_extending"));
     assert!(error.to_string().contains("it has 2 lines"), "{error}");
     assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
-    assert_eq!(teamd.appended(), Vec::new());
+    assert_eq!(teamd.appended(), Vec::<Value>::new());
 }
 
 #[test]

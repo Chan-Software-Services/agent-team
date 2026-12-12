@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use team_api::schema::{GENERATED, SCHEMA_FILE, api_schema, api_schema_json, breaking_changes};
 use team_api::verbs::{Method, route};
 use team_model::authority::Verb;
+use team_model::error::TABLES;
 
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -198,6 +199,21 @@ fn each_request_and_answer_names_its_type_and_every_named_type_is_defined() {
     );
 }
 
+#[test]
+fn an_errors_reason_is_a_string_listing_every_id_of_the_reason_tables() {
+    let mut ids: Vec<&str> = TABLES
+        .iter()
+        .flat_map(|(_owner, rows)| rows.iter().map(|(id, _class)| *id))
+        .collect();
+    let owned = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), owned, "an id is in two tables");
+    let reason = &api_schema()["$defs"]["ErrorBody"]["properties"]["reason"];
+    assert_eq!(reason["type"], json!("string"));
+    assert_eq!(reason["enum"], json!(ids));
+}
+
 fn small() -> Value {
     json!({
         "generated": GENERATED,
@@ -229,11 +245,111 @@ fn an_unchanged_schema_or_one_that_only_adds_has_no_breaking_change() {
     let added = changed(|schema| {
         schema["$defs"]["Hello"]["properties"]["user"] = json!({"type": "string"});
         schema["$defs"]["Added"] = json!({"type": "object", "properties": {}});
-        schema["$defs"]["Kind"]["enum"] = json!(["refused", "bug", "conflict"]);
         schema["verbs"]["status"] = json!({"method": "GET", "path": "/v1/status"});
         schema["verbs"]["hello"]["request"] = json!({"$ref": "#/$defs/Added"});
     });
     assert_eq!(breaking_changes(&small(), &added), Vec::<String>::new());
+}
+
+#[test]
+fn a_value_added_to_an_enum_type_an_answer_reaches_is_breaking_and_named() {
+    let added = changed(|schema| {
+        schema["$defs"]["Kind"]["enum"] = json!(["refused", "bug", "conflict"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &added),
+        ["Kind gained the value \"conflict\""]
+    );
+    let nested = |edit: fn(&mut Value)| {
+        let mut schema = small();
+        schema["$defs"]["Hello"]["properties"]["state"] = json!({"$ref": "#/$defs/State"});
+        schema["$defs"]["State"] = json!({"type": "string", "enum": ["held", "released"]});
+        edit(&mut schema);
+        schema
+    };
+    let before = nested(|_| {});
+    let after = nested(|schema| {
+        schema["$defs"]["State"]["enum"] = json!(["held", "released", "deferred"]);
+    });
+    assert_eq!(
+        breaking_changes(&before, &after),
+        ["State gained the value \"deferred\""]
+    );
+    assert_eq!(breaking_changes(&after, &before).len(), 1);
+}
+
+#[test]
+fn a_value_added_to_an_enum_type_only_a_request_reaches_is_not_breaking() {
+    let before = changed(|schema| {
+        schema["verbs"]["hello"]["request"] = json!({"$ref": "#/$defs/Tool"});
+        schema["$defs"]["Tool"] = json!({"type": "string", "enum": ["a"]});
+    });
+    let mut after = before.clone();
+    after["$defs"]["Tool"]["enum"] = json!(["a", "b"]);
+    assert_eq!(breaking_changes(&before, &after), Vec::<String>::new());
+}
+
+fn with_a_reason_that_answers() -> Value {
+    changed(|schema| {
+        schema["verbs"]["hello"]["request"] = json!({"$ref": "#/$defs/Ask"});
+        schema["$defs"]["Hello"]["properties"]["reason"] = json!({"type": "string"});
+        schema["$defs"]["Ask"] = json!({
+            "type": "object",
+            "properties": {"reason": {"type": "string"}},
+            "required": ["reason"]
+        });
+    })
+}
+
+fn reasons(schema: &mut Value, def: &str, values: &[&str]) {
+    schema["$defs"][def]["properties"]["reason"] = json!({"type": "string", "enum": values});
+}
+
+#[test]
+fn an_enum_added_to_an_answers_string_and_a_value_added_to_it_are_not_breaking() {
+    let before = with_a_reason_that_answers();
+    let mut listed = before.clone();
+    reasons(&mut listed, "Hello", &["a", "b"]);
+    assert_eq!(breaking_changes(&before, &listed), Vec::<String>::new());
+    let mut more = before.clone();
+    reasons(&mut more, "Hello", &["a", "b", "c"]);
+    assert_eq!(breaking_changes(&listed, &more), Vec::<String>::new());
+    assert_eq!(breaking_changes(&more, &listed).len(), 1);
+}
+
+#[test]
+fn a_value_removed_from_a_strings_enum_is_breaking_and_named() {
+    let mut two = with_a_reason_that_answers();
+    reasons(&mut two, "Hello", &["a", "b"]);
+    let mut one = with_a_reason_that_answers();
+    reasons(&mut one, "Hello", &["a"]);
+    assert_eq!(
+        breaking_changes(&two, &one),
+        ["Hello.reason lost the value \"b\""]
+    );
+}
+
+#[test]
+fn an_enum_added_to_a_requests_string_is_breaking_and_one_removed_is_not() {
+    let plain = with_a_reason_that_answers();
+    let mut narrowed = plain.clone();
+    reasons(&mut narrowed, "Ask", &["a"]);
+    assert_eq!(
+        breaking_changes(&plain, &narrowed),
+        [r#"Ask.reason was narrowed from {"type":"string"} to {"type":"string","enum":["a"]}"#]
+    );
+    assert_eq!(breaking_changes(&narrowed, &plain), Vec::<String>::new());
+}
+
+#[test]
+fn a_string_retyped_by_more_than_its_enum_is_still_retyped() {
+    let plain = with_a_reason_that_answers();
+    let mut retyped = plain.clone();
+    retyped["$defs"]["Hello"]["properties"]["reason"] = json!({"type": "integer"});
+    assert_eq!(
+        breaking_changes(&plain, &retyped),
+        [r#"Hello.reason was retyped from {"type":"string"} to {"type":"integer"}"#]
+    );
 }
 
 fn without_machine() -> Value {

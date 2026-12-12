@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason};
 use team_model::event::ProposalKind;
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
@@ -41,7 +41,7 @@ pub struct Split {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::MemoryRefused(why))
+    Error::from(ItemReason::MemoryRefused(why))
 }
 
 fn starts(lines: &[&str], at: usize) -> bool {

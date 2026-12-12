@@ -7,8 +7,9 @@ use team_core::ledger;
 use team_core::uptake::{self, Arm, Group, Launch, Period, Query, Spread, StopRule, Uptake};
 use team_harness::fake::FakeHarness;
 use team_harness::harness::{SessionCalls, ToolCall};
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, ClockReason, Reason};
 use team_model::ids::{TaskId, Ts};
+use team_model::role::Role;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -50,7 +51,7 @@ fn launch(at: &str, role: &str, session: &str) -> Launch {
     Launch {
         ts: ts(at),
         task: TaskId::new("T7").expect("a task"),
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         session: session.to_owned(),
         project: Some("agent-team".to_owned()),
         toolkits: Vec::new(),
@@ -481,11 +482,11 @@ fn a_split_strictly_inside_the_window_is_taken_and_one_outside_it_is_refused() {
         assert_eq!(error.class, Class::Refused, "{split}");
         assert_eq!(
             error.reason,
-            Reason::SplitOutsideWindow {
+            Reason::from(ClockReason::SplitOutsideWindow {
                 split: split.to_owned(),
                 since: Some(since.to_owned()),
                 until: until.to_owned(),
-            }
+            })
         );
     }
     let open = Query {
@@ -495,11 +496,11 @@ fn a_split_strictly_inside_the_window_is_taken_and_one_outside_it_is_refused() {
     let error = uptake::count(&launches, &open, &ts(NOW), &harness).expect_err("a split at now");
     assert_eq!(
         error.reason,
-        Reason::SplitOutsideWindow {
+        Reason::from(ClockReason::SplitOutsideWindow {
             split: NOW.to_owned(),
             since: None,
             until: NOW.to_owned(),
-        }
+        })
     );
 }
 

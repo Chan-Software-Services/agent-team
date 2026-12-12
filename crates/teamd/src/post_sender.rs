@@ -6,7 +6,7 @@ use team_core::reports::intake::caller;
 use team_core::sessions::Listed;
 use team_harness::listing::SessionListing;
 use team_model::authority::{Principal, SessionKind};
-use team_model::error::{Error, Reason};
+use team_model::error::{DoorReason, Error, TeamdReason};
 use team_model::session::TaskSession;
 
 use crate::api::{self, Shared};
@@ -21,7 +21,7 @@ pub async fn launch_under(shared: &Shared, pid: u32) -> Result<Option<Launch>, E
     let platform = Arc::clone(&shared.platform);
     let ancestry = tokio::task::spawn_blocking(move || platform.ancestry(pid))
         .await
-        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
     let now = Instant::now();
     for fresh in [false, true] {
         let listed = if fresh {
@@ -45,7 +45,7 @@ pub async fn launch_under(shared: &Shared, pid: u32) -> Result<Option<Launch>, E
 
 pub async fn sender(shared: &Shared, pid: Option<u32>) -> Result<Principal, Error> {
     let Some(pid) = pid else {
-        return Err(Error::refused(Reason::PostRefused(
+        return Err(Error::from(DoorReason::PostRefused(
             "teamd cannot tell who calls: the socket names no process".to_owned(),
         )));
     };

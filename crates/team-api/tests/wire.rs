@@ -7,7 +7,7 @@ use team_api::wire::{
     LeaseStatus, StreamFrame, exit_code, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
 
 #[test]
 fn a_number_whose_latest_post_showed_another_item_names_nothing() {
@@ -66,7 +66,7 @@ fn each_class_has_its_wire_name() {
 
 #[test]
 fn an_error_becomes_the_specs_envelope() {
-    let error = Error::conflict(Reason::LedgerLockHeld(None));
+    let error = Error::from(LedgerReason::LedgerLockHeld(None));
     let envelope = serde_json::to_value(ErrorEnvelope::from(&error)).expect("serializes");
     assert_eq!(
         envelope,
@@ -78,24 +78,29 @@ fn an_error_becomes_the_specs_envelope() {
     );
 }
 
+fn one_of(class: Class) -> Error {
+    match class {
+        Class::Refused => Error::from(IdReason::InvalidTaskId("t".to_owned())),
+        Class::Conflict => Error::from(LedgerReason::LedgerLockHeld(None)),
+        Class::Unavailable => Error::from(PlatformReason::PathUnavailable {
+            action: FileAction::Read,
+            path: PathBuf::from("/h/records/ledger.jsonl"),
+            cause: "gone".to_owned(),
+        }),
+        Class::Bug => Error::from(LedgerReason::LedgerTorn(9)),
+    }
+}
+
 #[test]
 fn every_class_comes_back_from_its_envelope_with_its_reason_and_words() {
     for class in Class::ALL {
-        let sent = Error::new(
-            *class,
-            Reason::PathUnavailable {
-                action: FileAction::Read,
-                path: PathBuf::from("/h/records/ledger.jsonl"),
-                cause: "gone".to_owned(),
-            },
-        );
+        let sent = one_of(*class);
         let text = serde_json::to_string(&ErrorEnvelope::from(&sent)).expect("serializes");
         let read: ErrorEnvelope = serde_json::from_str(&text).expect("parses");
-        let back = Error::from(read);
-        assert_eq!(back.class, *class);
-        assert_eq!(back.reason.id(), "path_unavailable");
-        assert_eq!(back.to_string(), sent.to_string());
-        assert_eq!(exit_code(&back), class.exit_code());
+        assert_eq!(Class::from(read.error.class), *class);
+        assert_eq!(read.error.reason, sent.reason.id());
+        assert_eq!(read.error.message, sent.to_string());
+        assert_eq!(exit_code(&sent), class.exit_code());
     }
 }
 
@@ -124,7 +129,7 @@ fn an_envelope_with_added_keys_still_reads() {
 fn exit_code_follows_the_class() {
     let codes: Vec<u8> = Class::ALL
         .iter()
-        .map(|class| exit_code(&Error::new(*class, Reason::LedgerTorn(3))))
+        .map(|class| exit_code(&one_of(*class)))
         .collect();
     assert_eq!(codes, [1, 75, 75, 70]);
 }

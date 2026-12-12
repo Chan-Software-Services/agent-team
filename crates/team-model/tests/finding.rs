@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, IdReason, ItemReason, Reason};
 use team_model::event::{Event, EventKind, FindingFate, FindingNote};
 use team_model::finding::{
     FindingInput, FindingRefusal, FindingState, Findings, TABLE, transition,
@@ -229,7 +229,10 @@ fn a_finding_id_is_its_task_its_reviews_time_and_its_number() -> Result<(), Stri
     ] {
         assert_eq!(
             FindingId::new(text).map_err(|error| (error.class, error.reason)),
-            Err((Class::Refused, Reason::InvalidFindingId(text.to_owned()))),
+            Err((
+                Class::Refused,
+                Reason::from(IdReason::InvalidFindingId(text.to_owned()))
+            )),
             "{text}"
         );
     }
@@ -318,7 +321,7 @@ fn a_findings_next_state_is_told_before_its_line_is_written() -> Result<(), Stri
     );
     assert_eq!(
         findings.next(&id(&format!("T7/{REVIEW}/4"))?, FindingInput::Expire),
-        Err(Error::refused(Reason::FindingNeverRecorded(format!(
+        Err(Error::from(ItemReason::FindingNeverRecorded(format!(
             "T7/{REVIEW}/4"
         ))))
     );
