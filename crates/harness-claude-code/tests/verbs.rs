@@ -7,10 +7,14 @@
 mod common;
 
 use std::fs;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use harness_claude_code::send;
 use harness_claude_code::verbs::ClaudeCode;
+use rustix::io::Errno;
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 use team_harness::harness::{Harness, LaunchSpec, Launched, Permissions};
 use team_harness::listing::SessionListing;
 use team_model::error::{Class, Error, Reason};
@@ -38,6 +42,7 @@ printf '%s\n' "$PWD" > "$record/cwd"
 printf '%s\0' "$@" > "$record/argv"
 printf 'x' >> "$record/calls"
 if [ -e "$record/sleep" ]; then exec sleep 10; fi
+if [ -e "$record/delay" ]; then sleep "$(cat "$record/delay")"; fi
 if [ -e "$record/stdout" ]; then cat "$record/stdout"; else echo "out $*"; fi
 echo "err $*" >&2
 exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
@@ -66,6 +71,11 @@ exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
 
     fn hang(&self) -> &Self {
         fs::write(self.record("sleep"), "").expect("the stub's hang");
+        self
+    }
+
+    fn delay(&self, seconds: &str) -> &Self {
+        fs::write(self.record("delay"), seconds).expect("the stub's delay");
         self
     }
 
@@ -480,4 +490,88 @@ fn a_launch_runs_claude_in_the_session_s_directory() {
     stub.launch(LaunchSpec::default()).expect("the launch");
     assert!(stub.ran_in_work(), "claude ran in {}", stub.cwd().display());
     assert_ne!(stub.cwd(), Path::new("/"));
+}
+
+struct Full {
+    _listener: OwnedFd,
+    _waiting: Vec<OwnedFd>,
+}
+
+fn full_socket(stub: &Stub, pid: u32) -> Full {
+    let path = send::socket(stub.claude.places(), pid);
+    let directory = path.parent().expect("the sockets directory");
+    fs::create_dir_all(directory).expect("the sockets directory");
+    let address = SocketAddrUnix::new(&path).expect("a socket address");
+    let listener =
+        rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None).expect("a socket");
+    rustix::net::bind(&listener, &address).expect("the session's socket");
+    rustix::net::listen(&listener, 0).expect("a listen that takes one waiting connection");
+    let mut waiting = Vec::new();
+    loop {
+        let sender = rustix::net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::NONBLOCK,
+            None,
+        )
+        .expect("a sender");
+        match rustix::net::connect(&sender, &address) {
+            Ok(()) => waiting.push(sender),
+            Err(Errno::AGAIN | Errno::CONNREFUSED) => break,
+            Err(error) => panic!("a waiting connection: {error}"),
+        }
+        assert!(waiting.len() < 64, "the backlog never filled");
+    }
+    Full {
+        _listener: listener,
+        _waiting: waiting,
+    }
+}
+
+fn listed(pid: u32) -> String {
+    format!(
+        "[{{\"id\":\"{ID}\",\"name\":\"n\",\"state\":\"running\",\"pid\":{pid},\
+         \"sessionId\":\"{ID}-0000-4000-8000-000000000000\",\"startedAt\":1,\"kind\":\"bg\"}}]"
+    )
+}
+
+fn send_failed(failure: &Error) {
+    assert_eq!(failure.class, Class::Unavailable, "{failure}");
+    assert!(
+        matches!(failure.reason, Reason::SendFailed { .. }),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_send_to_a_socket_that_takes_no_connection_ends_by_its_limit() {
+    let stub = Stub::new();
+    let pid = 7101;
+    stub.answer(&listed(pid), 0);
+    let _full = full_socket(&stub, pid);
+    let started = Instant::now();
+    let failure = stub
+        .claude
+        .send(ID, "hello", Duration::from_secs(1))
+        .expect_err("a socket that takes no connection");
+    let took = started.elapsed();
+    send_failed(&failure);
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+#[test]
+fn a_send_whose_list_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
+    let stub = Stub::new();
+    let pid = 7102;
+    stub.answer(&listed(pid), 0).delay("1.5");
+    let _full = full_socket(&stub, pid);
+    let started = Instant::now();
+    let failure = stub
+        .claude
+        .send(ID, "hello", Duration::from_secs(2))
+        .expect_err("a socket that takes no connection");
+    let took = started.elapsed();
+    send_failed(&failure);
+    assert!(took >= Duration::from_millis(1500), "{took:?}");
+    assert!(took < Duration::from_millis(2800), "{took:?}");
 }

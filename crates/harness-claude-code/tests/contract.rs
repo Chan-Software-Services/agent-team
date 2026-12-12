@@ -19,6 +19,7 @@ use team_harness::contract::Subject;
 use team_harness::fake::{ScriptedCall, ScriptedTranscript};
 use team_harness::harness::{Harness, SessionCalls, ToolCall};
 use team_harness::listing::{RunningCall, SessionListing, StallLimit};
+use team_model::error::{Class, Error, FileAction, Reason};
 
 const LIMIT: Duration = Duration::from_secs(30);
 const STUB: &str = r#"#!/bin/bash
@@ -462,4 +463,65 @@ fn only_a_stop_s_own_result_that_succeeded_ends_a_background_call() {
         let lines = [&launch[..], &other[..]].concat();
         assert_eq!(commands(&running_calls(&lines, &[])), [Some("make")]);
     }
+}
+
+fn unread(path: &Path, failure: &Error) {
+    assert_eq!(failure.class, Class::Unavailable, "{failure}");
+    let Reason::PathUnavailable {
+        action,
+        path: named,
+        ..
+    } = &failure.reason
+    else {
+        panic!("not a path's failure: {failure}");
+    };
+    assert_eq!(*action, FileAction::Read);
+    assert_eq!(named, path);
+}
+
+#[test]
+fn a_transcript_that_does_not_read_to_its_end_is_an_error_and_none_is_still_none() {
+    let (_root, harness) = stub_harness();
+    let project = harness.places().projects.join("-home-w");
+    let subagents = project.join(SESSION_ID).join("subagents");
+    let main = project.join(format!("{SESSION_ID}.jsonl"));
+    let subagent = subagents.join("agent-a1.jsonl");
+    let session = SessionListing {
+        session_id: Some(SESSION_ID.to_owned()),
+        started_at: Some(0),
+        ..SessionListing::default()
+    };
+    assert_eq!(
+        harness
+            .read_transcript(&session, Duration::ZERO, LIMIT)
+            .expect("no transcript"),
+        None
+    );
+    assert_eq!(
+        harness.tool_calls("0b5e7a1d", LIMIT).expect("no calls"),
+        None
+    );
+    fs::create_dir_all(&subagent).expect("a subagent transcript that is a directory");
+    write_lines(&main, &[background_call("toolu_1", "make")]);
+    unread(
+        &subagent,
+        &harness
+            .read_transcript(&session, Duration::ZERO, LIMIT)
+            .expect_err("the subagent's transcript does not read"),
+    );
+    unread(
+        &subagent,
+        &harness
+            .tool_calls("0b5e7a1d", LIMIT)
+            .expect_err("the subagent's transcript does not read"),
+    );
+    fs::remove_file(&main).expect("the main transcript goes");
+    fs::remove_dir(&subagent).expect("the subagent's goes");
+    fs::create_dir_all(&main).expect("a main transcript that is a directory");
+    unread(
+        &main,
+        &harness
+            .read_transcript(&session, Duration::ZERO, LIMIT)
+            .expect_err("the main transcript does not read"),
+    );
 }

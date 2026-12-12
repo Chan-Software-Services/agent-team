@@ -606,12 +606,14 @@ dependencies = [
 name = "harness-claude-code"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "team-harness",
  "team-model",
  "team-platform",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]
