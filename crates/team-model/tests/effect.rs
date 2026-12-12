@@ -281,8 +281,9 @@ fn an_effect_kind_is_one_of_the_two_the_team_makes_and_any_other_word_is_unnamed
     for kind in EffectKind::ALL {
         assert_eq!(EffectKind::from_word(kind.word()), Some(*kind));
         assert_eq!(EffectName::from_word(kind.word()), EffectName::Kind(*kind));
-        assert_eq!(EffectName::from(*kind).kind(), Some(*kind));
-        assert!(EffectName::from(*kind) == *kind);
+        let name = EffectName::from(*kind);
+        assert_eq!(name.kind(), Some(*kind));
+        assert!(name == *kind);
     }
     for word in ["merge", "", "Door-Post", "door-post "] {
         assert_eq!(EffectKind::from_word(word), None, "{word:?}");

@@ -408,7 +408,7 @@ The action it makes due runs in the engine's runtime, never in the connection, s
 A caller that wants to follow an action reads its lines.
 
 **Effect kinds and the reconciler.**
-An effect kind is a variant of `team-model`'s closed `EffectKind`, which step 5a builds, and `team-core`'s `CHECKS` is an exhaustive `match` from each kind to its check, so a kind with no check does not compile.
+An effect kind is a variant of `team-model`'s closed `EffectKind`, which step 5a builds, and `team-core`'s `effects::check` is an exhaustive `match` from each kind to its check, so a kind with no check does not compile.
 A check is one of three:
 
 - `Verify`, a read through a port that says whether the effect happened, as for a push, a merge, a launch or a stack.
@@ -636,7 +636,7 @@ A refused report is told only to its sender, which waits for the answer; nothing
 A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, and its `done` appended with its `review`, which the answer and `team report show`, through the API's `report_show`, read from the ledger for the coordinator's sent-back list.
 At each poll of the session list, `teamd` tells the live coordinator session "T<n> report <id> from <name>: <kind>; next: <command>" for each report the ledger records and no settled notice has told, as a `session-send` effect claimed and settled in the ledger, at least once and never none.
 The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
-At each start on a machine that holds the lease or has read none yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by its kind's row in `team_core::effects::CHECKS`: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a kind with no row is settled `failed`.
+At each start on a machine that holds the lease or has read none yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by `team_core::effects::check` of its kind: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a ledger line naming a kind no `EffectKind` variant names is settled `failed` and logged.
 
 - **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5c moves the launch into the engine, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
