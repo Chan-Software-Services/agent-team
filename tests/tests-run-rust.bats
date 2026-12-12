@@ -286,6 +286,29 @@ rust: cargo fmt --all --check"
 rust: cargo fmt --all --check"
 }
 
+# team-cli's guard test imports bin/lib/fence_rules.py, which imports bin/lib/command_text.py.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/command_text.py alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  rm -f "${copy:?}/bin/lib/command_text.py"
+  echo '# changed' >"$copy/bin/lib/command_text.py"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  bin/lib/command_text.py
+rust: cargo fmt --all --check"
+}
+
+# team-core's report tests run bin/team-tickets, which sources bin/lib/team.sh.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/team.sh alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  cat "$copy/bin/lib/team.sh" >"$BATS_TEST_TMPDIR/keep"
+  rm -f "${copy:?}/bin/lib/team.sh"
+  { cat "$BATS_TEST_TMPDIR/keep"; echo '# changed'; } >"$copy/bin/lib/team.sh"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  bin/lib/team.sh
+rust: cargo fmt --all --check"
+}
+
 # team-core's and teamd's tests embed the fold fixture, so a change to it alone can break them.
 @test "tests/run rust --changed runs the steps on a change to the fold fixture alone" {
   local copy=$BATS_TEST_TMPDIR/copy
@@ -306,13 +329,20 @@ rust: cargo fmt --all --check"
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
     bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules tests/rust-tree-exceptions tests/rust-reads \
-    bin/lib/time.jq bin/lib/ledger.jq bin/lib/stall-limits.json bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
-    tests/fixtures/ledger-shapes/v0-v1.jsonl tests/fixtures/reports/builder/one.json tests/fixtures/rust-reads/clean/crates/a.rs \
+    bin/lib/time.jq bin/lib/ledger.jq bin/lib/stall-limits.json bin/lib/command_text.py bin/lib/team.sh bin/lib/platform.sh bin/lib/github-login.sh bin/lib/temp-files.sh bin/lib/teamd.sh bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
+    tests/fixtures/ledger-shapes/v0-v1.jsonl tests/fixtures/reports/builder/one.json \
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json; do
     mkdir -p "$copy/$(dirname "$path")"
-    rm -f "${copy:?}/$path"
-    echo x >"$copy/$path"
+    # A library or script the run sources keeps its text and gains a comment line.
+    if [[ $path == *.sh || $path == *.py ]]; then
+      cat "$copy/$path" >"$BATS_TEST_TMPDIR/keep"
+      rm -f "${copy:?}/$path"
+      { cat "$BATS_TEST_TMPDIR/keep"; echo '# x'; } >"$copy/$path"
+    else
+      rm -f "${copy:?}/$path"
+      echo x >"$copy/$path"
+    fi
   done
   mkdir -p "$copy/tests/fixtures/rust-denied" "$copy/tests/fixtures/comment-checked" "$copy/toolkits/rusty" "$copy/crates-old"
   echo x >"$copy/tests/fixtures/comment-checked/lib.rs"
@@ -337,13 +367,19 @@ rust: cargo fmt --all --check"
 .github/workflows/rust-macos.yml
 Cargo.lock
 Cargo.toml
+bin/lib/command_text.py
 bin/lib/fence_rules.py
+bin/lib/github-login.sh
 bin/lib/inbox-rules
 bin/lib/ledger-contract.json
 bin/lib/ledger.jq
 bin/lib/lifecycle.json
+bin/lib/platform.sh
 bin/lib/repo-moves.json
 bin/lib/stall-limits.json
+bin/lib/team.sh
+bin/lib/teamd.sh
+bin/lib/temp-files.sh
 bin/lib/time.jq
 bin/lib/tools.lock
 bin/team-timers
@@ -361,7 +397,6 @@ tests/fixtures/ledger-2026-10-23.jsonl
 tests/fixtures/ledger-shapes/v0-v1.jsonl
 tests/fixtures/reports/builder/one.json
 tests/fixtures/rust-deny/Cargo.toml
-tests/fixtures/rust-reads/clean/crates/a.rs
 tests/rust-reads
 tests/rust-tree-exceptions
 tests/rust-tree-rules

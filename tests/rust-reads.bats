@@ -49,6 +49,28 @@ clean_copy() {
 crates/a/src/join.rs:1: reads data/uncovered.json, $miss"
 }
 
+@test "tests/rust-reads reads on past a string that ends on a later line, a raw string that holds a quote, and a concat! on the crate's directory" {
+  clean_copy
+  printf '%s\n' 'const S: &str = "a' 'b"; const X: &str = include_str!("../../../data/uncovered.json");' >"$tree/crates/a/src/multi.rs"
+  printf '%s\n' 'const P: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/uncovered.json");' >"$tree/crates/a/src/concat.rs"
+  printf '%s\n' 'const R: &str = r#"say "hi" and "#; const X: &str = include_str!("../../../data/uncovered.json");' \
+    >"$tree/crates/a/src/raw.rs"
+  run -1 --separate-stderr "$REPO_ROOT/tests/rust-reads" "$tree"
+  assert_equal "$output" "crates/a/src/concat.rs:1: reads data/uncovered.json, $miss
+crates/a/src/multi.rs:2: reads data/uncovered.json, $miss
+crates/a/src/raw.rs:1: reads data/uncovered.json, $miss"
+}
+
+@test "tests/rust-reads takes a call of .code() for no root helper, and a bare code() for one" {
+  clean_copy
+  printf '%s\n' 'fn a(s: std::process::ExitStatus) { let _ = s.code(); let _ = "data/uncovered.json"; }' >"$tree/crates/a/src/status.rs"
+  run -0 --separate-stderr "$REPO_ROOT/tests/rust-reads" "$tree"
+  assert_equal "$output" ""
+  printf '%s\n' 'fn a() { let _ = code().join("data/uncovered.json"); }' >"$tree/crates/a/src/status.rs"
+  run -1 --separate-stderr "$REPO_ROOT/tests/rust-reads" "$tree"
+  assert_equal "$output" "crates/a/src/status.rs:1: reads data/uncovered.json, $miss"
+}
+
 @test "tests/rust-reads passes a read the paths match, of a file and of a directory with one matched file" {
   clean_copy
   printf '%s\n' 'fn a() { let _ = repo_file("data/covered.json"); let _ = repo_file("lib"); }' >"$tree/crates/a/src/ok.rs"
@@ -81,6 +103,9 @@ crates/a/src/z.rs:3: reads dir/two.txt, $miss"
 
 # One copy of the checkout's tracked and new files, whose tests/run drops each path in turn.
 # Each row is the text of rust_paths to take out, what to put in its place, and the path named.
+# A path the check cannot see has no row: ledger.jq and stall-limits.json (a jq -L bin/lib read, hidden by the
+# directory's matched files), bin/team-level, content-scan, post-checks (run or read by teamd at run time) and
+# the sourced libraries (a source is no literal).
 @test "tests/rust-reads fails the checkout's tree naming each path it was written for, once the list lacks it" {
   local copy=$BATS_TEST_TMPDIR/checkout
   mkdir "$copy"
@@ -107,12 +132,9 @@ crates/a/src/z.rs:3: reads dir/two.txt, $miss"
 servers@||servers/
 -(level@project@tickets@timers)|-(level@project@tickets)|bin/team-timers
 -(level@project@tickets@timers)|-(level@project@timers)|bin/team-tickets
--(level@project@tickets@timers)|-(project@tickets@timers)|bin/team-level
 -(level@project@tickets@timers)|-(level@tickets@timers)|bin/team-project
-@content-scan||bin/lib/content-scan
 @discord-channels||bin/lib/discord-channels
 @inbox-rules||bin/lib/inbox-rules
-@post-checks||bin/lib/post-checks
 @worker-login||bin/lib/worker-login
 EOF
 }
