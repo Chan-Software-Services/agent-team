@@ -489,3 +489,55 @@ fn at_a_heartbeat_mark_a_pending_finding_14_days_past_its_review_expires_and_its
     assert_eq!(expire(&local, &mut writer, &clock), Vec::<String>::new());
     assert_eq!(local.ledger().len(), recorded + 2);
 }
+
+#[test]
+fn the_list_reads_each_proposals_body_once_however_many_findings_it_holds() {
+    let local = Local::new(&[opened("T7", "proj"), reviewed("T7", &[3, 5])]);
+    let mut writer = local.writer();
+    let clock = FakeClock::new("2026-11-15T12:00:00Z".parse().expect("a time"));
+    let recording = team_core::findings::Recording {
+        task: "T7".parse().expect("a task"),
+        project: "proj".to_owned(),
+        review: AT.parse().expect("a time"),
+        file: team_core::findings::Shown {
+            path: None,
+            text: None,
+            home: None,
+        },
+        task_dir: ".scratch/task".to_owned(),
+        design_watch: true,
+    };
+    findings::changed(
+        local.platform.as_ref(),
+        &mut writer,
+        Change::Record(Box::new(recording)),
+        &clock,
+    )
+    .expect("recorded");
+    let store = local.home.join(STORE);
+    let body_reads = || {
+        local
+            .platform
+            .operations()
+            .into_iter()
+            .filter(|operation| {
+                matches!(operation, team_platform::fake::Operation::Read { path } if path.starts_with(&store))
+            })
+            .count()
+    };
+    let before = body_reads();
+    let Changed::Listed(listed) =
+        findings::changed(local.platform.as_ref(), &mut writer, Change::List, &clock)
+            .expect("listed")
+    else {
+        panic!("another answer");
+    };
+    assert_eq!(listed.len(), 2);
+    assert!(
+        listed
+            .iter()
+            .all(|found| found.head.as_deref() == Some(&HEAD[..8])),
+        "each finding is noted from the body"
+    );
+    assert_eq!(body_reads() - before, 1);
+}

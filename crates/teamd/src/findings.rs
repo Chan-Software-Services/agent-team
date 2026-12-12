@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use team_core::findings::{self, Recorded, Recording, Shown};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, Reason};
 use team_model::event::FindingFate;
-use team_model::ids::{FindingId, ProposalId, TaskId, Ts};
+use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
 use team_model::lease::FINDINGS;
 use team_platform::Platform;
 use tokio::sync::oneshot;
@@ -247,6 +248,7 @@ fn expired(event: &Value) -> String {
 fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
     let replay = writer.replay();
     let proposals = replay.queue.proposals();
+    let mut texts: HashMap<BodyHash, Option<String>> = HashMap::new();
     replay
         .findings
         .listed()
@@ -255,13 +257,17 @@ fn listed(platform: &dyn Platform, writer: &Writer) -> Vec<FindingListed> {
             let noted = proposals
                 .get(&found.recorded_in)
                 .and_then(|proposal| {
-                    bodies::read(platform, writer.home(), &proposal.body)
-                        .ok()
-                        .flatten()
+                    texts
+                        .entry(proposal.body.clone())
+                        .or_insert_with(|| {
+                            bodies::read(platform, writer.home(), &proposal.body)
+                                .ok()
+                                .flatten()
+                                .map(|body| String::from_utf8_lossy(&body).into_owned())
+                        })
+                        .as_deref()
                 })
-                .and_then(|body| {
-                    findings::noted(&String::from_utf8_lossy(&body), &found.review, found.number)
-                });
+                .and_then(|body| findings::noted(body, &found.review, found.number));
             let kept_in = found.proposal.as_ref().unwrap_or(&found.recorded_in);
             FindingListed {
                 finding: found.finding.to_string(),
