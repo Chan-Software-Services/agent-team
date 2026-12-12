@@ -299,4 +299,10 @@ T7/$at/7 pending (before) in proj-t7-review-notes: \`path:1\` - **note**, scope 
   assert_contains "$output" "A finding left pending 14 days after its review expires at a heartbeat mark."
   run_bin -0 team findings list --help=full
   assert_contains "$output" "--pending"
+  # A finding comes before triage's commands, in each usage line, as the command takes it.
+  run_bin -0 team findings --help
+  assert_contains "$output" "  team findings triage <FINDING> <command>"
+  run_bin -0 team findings triage --help
+  assert_contains "$output" "  team findings triage <FINDING> patch <PROPOSAL>"
+  assert_contains "$output" "  team findings triage <FINDING> drop"
 }
