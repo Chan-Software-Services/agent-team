@@ -50,7 +50,7 @@ const NEWER: &str = r#"{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"convers
 const SAFETY_IDLE: &str = "60";
 const START_WAIT: Duration = Duration::from_secs(20);
 const END_WAIT: Duration = Duration::from_secs(20);
-const CUTTING_THREADS: usize = 4;
+const CUTTING_THREADS: usize = 8;
 
 const FRESH: Duration = Duration::ZERO;
 const STALE: Duration = Duration::from_mins(10);

@@ -149,13 +149,13 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
+    - `src/memory.rs`: `team memory`'s verbs, collect, list, approve, drop and ticket.
+    - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
+    - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and every test run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
     - `src/service/writing.rs`: the writer loop's jobs, the reconcile at the lease and the lock waits a test caps.
     - `tests/support/mod.rs`: one served home on fakes, `Layout::serve` on `serve_on`, which the lease, stream, queue, serve and waits tests and `door-discord`'s stream tests share.
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.
-    - `src/memory.rs`: `team memory`'s verbs, collect, list, approve, drop and ticket.
-    - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
-    - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
