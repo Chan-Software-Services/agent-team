@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::Value;
 use team_harness::harness::{Harness, SessionCalls, ToolCall};
@@ -16,6 +17,7 @@ use crate::ledger::{ledger_path, read_ledger};
 pub const ROLES: &[&str] = &["planner", "builder", "reviewer"];
 pub const TOOL: &str = "codegraph";
 pub const LOOK_BACK: usize = 3;
+const READ_LIMIT: Duration = Duration::from_secs(60);
 
 const BASH: &str = "Bash";
 const READ: &str = "Read";
@@ -331,7 +333,7 @@ pub fn count(
         let Some(role) = ROLES.iter().position(|role| *role == launch.role) else {
             continue;
         };
-        let calls = harness.tool_calls(&launch.session, None)?;
+        let calls = harness.tool_calls(&launch.session, READ_LIMIT)?;
         keyed
             .entry((role, period(launch, split), arm(launch)))
             .or_default()

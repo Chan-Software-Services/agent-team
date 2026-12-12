@@ -10,6 +10,7 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 - On macOS the kernel holds the same write set by Seatbelt once that Mac's switch is on (the file `~/.config/agent-team/confine/seatbelt-on`, which Daniel makes after the drill has passed there), and it refuses with "Operation not permitted", a mode, owner or time change outside included.
   It lets you write `/dev/fd/<n>`, `/dev/tty`, `/dev/zero` and `/dev/dtracehelper` too.
   It also refuses opening an app and an Apple Event.
+  Chrome has no sandbox of its own inside it, since a macOS process cannot enter a second one, so a page that breaks out of Chrome there is held as any of your commands is, by that profile: your write set, and no app opened and no Apple Event; nothing holds its reads or its network.
 - Your write set is fixed at your launch from `~/agent-team/bin/lib/confine-writes`, one row per place under the comment that says why:
   - a topic session: its task directory, its session and job tmps, the task's `ui/` and Chrome's session state;
   - a planner: its task directory and those of its task's other worktrees, the worktree, its session and job tmps, what `team-stack` writes, the task's `ui/` and Chrome's session state;
@@ -27,7 +28,6 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 - The worktree's `.git` file, which is in a planner's and a reviewer's write set: the team's scripts never read it to find the git directory, but take it from the repository's `worktrees/<id>/gitdir` record, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose `.git` file names another.
 - A `.git` file changed after such a check and before a session's git, as by a planner or reviewer still busy in the same worktree when a builder starts: `team-worker` stops idle sessions whose work is handed on and waits up to 60 s for a busy one whose work is handed on, and the next check refuses.
 - treehouse's pool-wide reads (`treehouse status`) of a leased slot whose `.git` file changed.
-- On macOS, until the drill shows otherwise, a write through a hard link made inside your write set to a file outside it, which Landlock refuses.
 - On macOS with the switch on, a command that some other sandbox already holds: a sandbox cannot be entered twice, so it gets no profile of the team's and no notice, though `AGENT_TEAM_CONFINE_WRITES` is set for it as if its writes were held.
 
 ## What you do

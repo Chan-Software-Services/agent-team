@@ -324,7 +324,7 @@ impl Notices {
                 ));
                 return lines;
             }
-            let settle = match harness.send(id, &notice.text, Some(SEND_LIMIT)) {
+            let settle = match harness.send(id, &notice.text, SEND_LIMIT) {
                 Ok(()) => Settle::Done,
                 Err(error) => Settle::Failed(error.to_string()),
             };

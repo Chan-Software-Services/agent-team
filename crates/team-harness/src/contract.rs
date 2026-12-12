@@ -19,6 +19,7 @@ use crate::listing::{Activity, RunningCall, SessionListing, StallLimit};
 const SESSION_ID: &str = "0b5e7a1d-2c3d-4e5f-8a9b-0c1d2e3f4a5b";
 const UNKNOWN_ID: &str = "0badc0de";
 const SECONDS_SLACK: u64 = 5;
+const LIMIT: Duration = Duration::from_secs(30);
 
 pub trait Subject {
     type Harness: Harness;
@@ -114,6 +115,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_transcript_read_past_its_limit_is_unavailable() {
+            $crate::contract::a_transcript_read_past_its_limit_is_unavailable::<$subject>();
+        }
+
+        #[test]
         fn the_end_context_is_the_last_usage_s_sum() {
             $crate::contract::the_end_context_is_the_last_usage_s_sum::<$subject>();
         }
@@ -183,12 +189,12 @@ fn launch_spec(root: &Path, name: &str, prompt: Option<&str>) -> LaunchSpec {
 
 fn launched<S: Subject>(harness: &S::Harness, root: &Path, name: &str) -> SessionListing {
     let id = harness
-        .launch(&launch_spec(root, name, Some("go")), None)
+        .launch(&launch_spec(root, name, Some("go")), LIMIT)
         .expect("the launch")
         .id
         .expect("the launched session's id");
     harness
-        .list(true, None)
+        .list(true, LIMIT)
         .expect("the session list")
         .into_iter()
         .find(|session| session.id.as_deref() == Some(id.as_str()))
@@ -236,7 +242,7 @@ pub fn a_launched_session_is_listed_until_removed<S: Subject>() {
     let root = root();
     let harness = S::harness(root.path());
     let launched = harness
-        .launch(&launch_spec(root.path(), "T7-builder", Some("go")), None)
+        .launch(&launch_spec(root.path(), "T7-builder", Some("go")), LIMIT)
         .expect("the launch");
     assert!(!launched.promptless && !launched.untrusted, "{launched:?}");
     let id = launched.id.expect("the launched session's id");
@@ -244,7 +250,7 @@ pub fn a_launched_session_is_listed_until_removed<S: Subject>() {
         id.len() == 8 && id.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "{id}"
     );
-    let live = harness.list(false, None).expect("the live session list");
+    let live = harness.list(false, LIMIT).expect("the live session list");
     let session = live
         .iter()
         .find(|session| session.id.as_deref() == Some(id.as_str()))
@@ -254,22 +260,22 @@ pub fn a_launched_session_is_listed_until_removed<S: Subject>() {
     assert!(session.pid.is_some(), "{session:?}");
     assert!(session.session_id.is_some(), "{session:?}");
     assert!(session.started_at.is_some(), "{session:?}");
-    harness.stop(&id, None).expect("the stop");
-    let live = harness.list(false, None).expect("the live session list");
+    harness.stop(&id, LIMIT).expect("the stop");
+    let live = harness.list(false, LIMIT).expect("the live session list");
     assert!(
         live.iter()
             .all(|session| session.id.as_deref() != Some(id.as_str())),
         "{live:?}"
     );
-    let all = harness.list(true, None).expect("the whole session list");
+    let all = harness.list(true, LIMIT).expect("the whole session list");
     let stopped = all
         .iter()
         .find(|session| session.id.as_deref() == Some(id.as_str()))
         .expect("the stopped session in the whole list");
     assert!(!stopped.is_live(), "{stopped:?}");
     assert_eq!(stopped.pid, None);
-    harness.remove(&id, None).expect("the removal");
-    let all = harness.list(true, None).expect("the whole session list");
+    harness.remove(&id, LIMIT).expect("the removal");
+    let all = harness.list(true, LIMIT).expect("the whole session list");
     assert!(
         all.iter()
             .all(|session| session.id.as_deref() != Some(id.as_str())),
@@ -286,18 +292,18 @@ pub fn a_launch_into_a_missing_directory_is_refused<S: Subject>() {
         ..launch_spec(root.path(), "T7-builder", Some("go"))
     };
     let refused = harness
-        .launch(&spec, None)
+        .launch(&spec, LIMIT)
         .expect_err("a missing directory is refused");
     assert_eq!(refused.class, Class::Refused);
     assert_eq!(refused.reason, Reason::LaunchDirectoryMissing(missing));
-    assert!(harness.list(true, None).expect("the list").is_empty());
+    assert!(harness.list(true, LIMIT).expect("the list").is_empty());
 }
 
 pub fn a_launch_with_no_prompt_is_promptless<S: Subject>() {
     let root = root();
     let harness = S::harness(root.path());
     let launched = harness
-        .launch(&launch_spec(root.path(), "T7-builder", None), None)
+        .launch(&launch_spec(root.path(), "T7-builder", None), LIMIT)
         .expect("the launch");
     assert!(launched.promptless, "{launched:?}");
 }
@@ -306,9 +312,9 @@ pub fn a_verb_on_an_unknown_session_is_unavailable<S: Subject>() {
     let root = root();
     let harness = S::harness(root.path());
     let failures = [
-        harness.stop(UNKNOWN_ID, None).expect_err("stop"),
-        harness.remove(UNKNOWN_ID, None).expect_err("remove"),
-        harness.logs(UNKNOWN_ID, None).expect_err("logs"),
+        harness.stop(UNKNOWN_ID, LIMIT).expect_err("stop"),
+        harness.remove(UNKNOWN_ID, LIMIT).expect_err("remove"),
+        harness.logs(UNKNOWN_ID, LIMIT).expect_err("logs"),
     ];
     for failure in failures {
         assert_eq!(failure.class, Class::Unavailable, "{failure}");
@@ -326,7 +332,7 @@ pub fn logs_give_the_session_s_log<S: Subject>() {
     let id = session.id.expect("an id");
     let text = "first line\nsecond: \"quoted\" é\n";
     S::script_logs(&harness, root.path(), &id, text);
-    assert_eq!(harness.logs(&id, None).expect("the logs"), text);
+    assert_eq!(harness.logs(&id, LIMIT).expect("the logs"), text);
 }
 
 pub fn send_delivers_the_text<S: Subject>() {
@@ -336,9 +342,7 @@ pub fn send_delivers_the_text<S: Subject>() {
     let id = session.id.clone().expect("an id");
     let inbox = S::listen(&harness, root.path(), &session);
     let text = "Go on with ticket 07.\nIt says \"done\" é \u{1f600}";
-    harness
-        .send(&id, text, Some(Duration::from_secs(5)))
-        .expect("the send");
+    harness.send(&id, text, LIMIT).expect("the send");
     assert_eq!(S::received(&harness, inbox), vec![text.to_owned()]);
 }
 
@@ -347,9 +351,9 @@ pub fn send_to_a_session_with_no_live_process_is_unavailable<S: Subject>() {
     let harness = S::harness(root.path());
     let session = launched::<S>(&harness, root.path(), "T7-builder");
     let id = session.id.expect("an id");
-    harness.stop(&id, None).expect("the stop");
+    harness.stop(&id, LIMIT).expect("the stop");
     let failure = harness
-        .send(&id, "hello", None)
+        .send(&id, "hello", LIMIT)
         .expect_err("a stopped session has no process");
     assert_eq!(failure.class, Class::Unavailable);
     assert_eq!(
@@ -362,7 +366,7 @@ pub fn send_to_an_unknown_session_is_refused<S: Subject>() {
     let root = root();
     let harness = S::harness(root.path());
     let failure = harness
-        .send(UNKNOWN_ID, "hello", None)
+        .send(UNKNOWN_ID, "hello", LIMIT)
         .expect_err("an unknown session");
     assert_eq!(failure.class, Class::Refused);
     assert_eq!(failure.reason, Reason::NoSuchSession(UNKNOWN_ID.to_owned()));
@@ -374,7 +378,7 @@ pub fn a_session_with_no_transcript_has_no_activity<S: Subject>() {
     let session = transcript_session(ago(3600));
     assert_eq!(
         harness
-            .read_transcript(&session, Duration::ZERO, None)
+            .read_transcript(&session, Duration::ZERO, LIMIT)
             .expect("the read"),
         None
     );
@@ -390,7 +394,7 @@ pub fn a_transcript_quieter_than_parse_after_is_not_read<S: Subject>() {
     };
     S::script_transcript(&harness, root.path(), &session, &transcript);
     let activity = harness
-        .read_transcript(&session, Duration::from_secs(60), None)
+        .read_transcript(&session, Duration::from_secs(60), LIMIT)
         .expect("the read")
         .expect("an activity");
     assert!(near(activity.quiet, 5), "{activity:?}");
@@ -432,7 +436,7 @@ pub fn running_calls_are_those_not_ended_since_the_start_oldest_first<S: Subject
     };
     S::script_transcript(&harness, root.path(), &session, &transcript);
     let activity = harness
-        .read_transcript(&session, Duration::from_secs(60), None)
+        .read_transcript(&session, Duration::from_secs(60), LIMIT)
         .expect("the read")
         .expect("an activity");
     assert!(near(activity.quiet, 120), "{activity:?}");
@@ -496,7 +500,7 @@ pub fn a_transcript_with_no_started_at_is_refused<S: Subject>() {
     };
     S::script_transcript(&harness, root.path(), &session, &transcript);
     let failure = harness
-        .read_transcript(&session, Duration::ZERO, None)
+        .read_transcript(&session, Duration::ZERO, LIMIT)
         .expect_err("no startedAt");
     assert_eq!(failure.class, Class::Refused);
     assert_eq!(failure.reason, Reason::NoStartedAt("0b5e7a1d".to_owned()));
@@ -517,7 +521,7 @@ pub fn tool_calls_come_in_transcript_order_with_the_subagents_after_and_flagged<
     };
     S::script_calls(&harness, root.path(), "0b5e7a1d", &scripted);
     let read = harness
-        .tool_calls("0b5e7a1d", None)
+        .tool_calls("0b5e7a1d", LIMIT)
         .expect("the read")
         .expect("the session's calls");
     assert_eq!(
@@ -541,9 +545,41 @@ pub fn a_session_with_no_transcript_has_no_tool_calls<S: Subject>() {
     };
     S::script_calls(&harness, root.path(), "0b5e7a1d", &scripted);
     assert_eq!(
-        harness.tool_calls(UNKNOWN_ID, None).expect("the read"),
+        harness.tool_calls(UNKNOWN_ID, LIMIT).expect("the read"),
         None
     );
+}
+
+pub fn a_transcript_read_past_its_limit_is_unavailable<S: Subject>() {
+    let root = root();
+    let harness = S::harness(root.path());
+    let session = transcript_session(ago(3600));
+    let transcript = ScriptedTranscript {
+        written: ago(120),
+        calls: vec![call("toolu_1", "Read", None, ago(600))],
+    };
+    S::script_transcript(&harness, root.path(), &session, &transcript);
+    let scripted = SessionCalls {
+        calls: vec![tool_call("Read", None, false)],
+        end_context: None,
+    };
+    S::script_calls(&harness, root.path(), "0c0ffee0", &scripted);
+    let activity = harness
+        .read_transcript(&session, Duration::ZERO, Duration::ZERO)
+        .expect_err("the activity's read has no time");
+    let calls = harness
+        .tool_calls("0c0ffee0", Duration::ZERO)
+        .expect_err("the calls' read has no time");
+    for (failure, read) in [(activity, SESSION_ID), (calls, "0c0ffee0")] {
+        assert_eq!(failure.class, Class::Unavailable);
+        assert_eq!(
+            failure.reason,
+            Reason::CommandTimedOut {
+                command: format!("the read of session {read}'s transcript"),
+                limit: Duration::ZERO,
+            }
+        );
+    }
 }
 
 pub fn the_end_context_is_the_last_usage_s_sum<S: Subject>() {
@@ -560,11 +596,11 @@ pub fn the_end_context_is_the_last_usage_s_sum<S: Subject>() {
     S::script_calls(&harness, root.path(), "0b5e7a1d", &with_usage);
     S::script_calls(&harness, root.path(), "0c0ffee0", &without_usage);
     assert_eq!(
-        harness.tool_calls("0b5e7a1d", None).expect("the read"),
+        harness.tool_calls("0b5e7a1d", LIMIT).expect("the read"),
         Some(with_usage)
     );
     assert_eq!(
-        harness.tool_calls("0c0ffee0", None).expect("the read"),
+        harness.tool_calls("0c0ffee0", LIMIT).expect("the read"),
         Some(without_usage)
     );
 }

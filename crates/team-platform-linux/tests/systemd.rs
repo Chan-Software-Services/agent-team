@@ -249,7 +249,7 @@ fn a_units_watchdog_is_read_whether_or_not_it_is_active() {
         ("WatchdogUSec=15 min\n", None),
         ("WatchdogUSec=1.5min\n", None),
         ("WatchdogUSec=15min later\n", None),
-        ("WatchdogUSec=18446744073709551615w\n", None),
+        (&format!("WatchdogUSec={}w\n", u64::MAX), None),
     ] {
         for active in ["active", "inactive"] {
             let text = format!("LoadState=loaded\nActiveState={active}\n{shown}");

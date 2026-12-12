@@ -4,7 +4,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use team_model::error::{Error, Reason};
 
-use crate::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, ToolCall};
+use crate::harness::{
+    Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, ToolCall,
+    transcript_timed_out,
+};
 use crate::listing::{Activity, RunningCall, SessionListing, StallLimit, shown_command};
 
 const FIRST_ID: u32 = 0x4d5e_6f70;
@@ -134,7 +137,7 @@ fn whole_seconds_since(now: SystemTime, then: SystemTime) -> u64 {
 }
 
 impl Harness for FakeHarness {
-    fn launch(&self, spec: &LaunchSpec, _limit: Option<Duration>) -> Result<Launched, Error> {
+    fn launch(&self, spec: &LaunchSpec, _limit: Duration) -> Result<Launched, Error> {
         if let Some(directory) = spec
             .directory
             .as_ref()
@@ -170,7 +173,7 @@ impl Harness for FakeHarness {
         })
     }
 
-    fn list(&self, all: bool, _limit: Option<Duration>) -> Result<Vec<SessionListing>, Error> {
+    fn list(&self, all: bool, _limit: Duration) -> Result<Vec<SessionListing>, Error> {
         Ok(self
             .tables()
             .sessions
@@ -180,7 +183,7 @@ impl Harness for FakeHarness {
             .collect())
     }
 
-    fn stop(&self, id: &str, _limit: Option<Duration>) -> Result<(), Error> {
+    fn stop(&self, id: &str, _limit: Duration) -> Result<(), Error> {
         self.change("stop", id, |sessions, index| {
             if let Some(session) = sessions.get_mut(index) {
                 session.state = Some("stopped".to_owned());
@@ -189,13 +192,13 @@ impl Harness for FakeHarness {
         })
     }
 
-    fn remove(&self, id: &str, _limit: Option<Duration>) -> Result<(), Error> {
+    fn remove(&self, id: &str, _limit: Duration) -> Result<(), Error> {
         self.change("rm", id, |sessions, index| {
             sessions.remove(index);
         })
     }
 
-    fn logs(&self, id: &str, _limit: Option<Duration>) -> Result<String, Error> {
+    fn logs(&self, id: &str, _limit: Duration) -> Result<String, Error> {
         let tables = self.tables();
         if !tables
             .sessions
@@ -207,7 +210,7 @@ impl Harness for FakeHarness {
         Ok(tables.logs.get(id).cloned().unwrap_or_default())
     }
 
-    fn send(&self, id: &str, text: &str, _limit: Option<Duration>) -> Result<(), Error> {
+    fn send(&self, id: &str, text: &str, _limit: Duration) -> Result<(), Error> {
         let mut tables = self.tables();
         let session = tables
             .sessions
@@ -237,7 +240,7 @@ impl Harness for FakeHarness {
         &self,
         session: &SessionListing,
         parse_after: Duration,
-        _limit: Option<Duration>,
+        limit: Duration,
     ) -> Result<Option<Activity>, Error> {
         let Some(session_id) = session.session_id.as_deref() else {
             return Ok(None);
@@ -245,6 +248,9 @@ impl Harness for FakeHarness {
         let Some(transcript) = self.tables().transcripts.get(session_id).cloned() else {
             return Ok(None);
         };
+        if limit.is_zero() {
+            return Err(transcript_timed_out(session_id, limit));
+        }
         let Some(started_at) = session.started_at else {
             return Err(Error::refused(Reason::NoStartedAt(
                 session_id.chars().take(8).collect(),
@@ -285,14 +291,13 @@ impl Harness for FakeHarness {
         }))
     }
 
-    fn tool_calls(
-        &self,
-        harness_id: &str,
-        _limit: Option<Duration>,
-    ) -> Result<Option<SessionCalls>, Error> {
+    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error> {
         let Some(scripted) = self.tables().calls.get(harness_id).cloned() else {
             return Ok(None);
         };
+        if limit.is_zero() {
+            return Err(transcript_timed_out(harness_id, limit));
+        }
         let (main, subagents): (Vec<ToolCall>, Vec<ToolCall>) = scripted
             .calls
             .into_iter()

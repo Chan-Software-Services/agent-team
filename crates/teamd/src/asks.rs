@@ -8,7 +8,7 @@ use team_api::door::{
     SourceAnswer,
 };
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
-use team_core::door::JobKind;
+use team_core::door::{self, DEADLINE, JobKind};
 use team_core::items;
 use team_core::writer::Batched;
 use team_core::{door_post, effects, ledger};
@@ -26,7 +26,7 @@ use crate::inbox;
 use crate::owes;
 use crate::posts::{
     self, Failure, WRITER, append_all, append_one, door_failed, lease_refusal, now, random_hex,
-    run, scan_files, went,
+    run, run_within, scan_files, went,
 };
 use crate::staged::{self, HardLinks, Staged, StagedAttachment};
 
@@ -181,7 +181,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let thread = format!("the post to {task}'s thread");
     let posted = post(
         &shared,
-        &thread,
+        (&thread, StagedAttachment::deadline(&attachments)),
         PostJob {
             place: DoorPlace::Conversation(conversation.clone()),
             text: question.clone(),
@@ -233,7 +233,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let coordinator = "the post to #coordinator";
     let pinged = post(
         &shared,
-        coordinator,
+        (coordinator, DEADLINE),
         PostJob {
             place: DoorPlace::Channel(DoorChannel::Coordinator),
             text: ping,
@@ -261,13 +261,10 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             attached,
         )
         .await?;
-        return Err(Error::new(
-            error.class,
-            Reason::AskNotLogged(format!(
-                "{error}; the question is posted in {task}'s thread as {}, but the ping in #coordinator was not, so nothing is logged",
-                question_ids.join(" ")
-            )),
-        ));
+        return Err(Error::refused(Reason::AskNotLogged(format!(
+            "{error}; the question is posted in {task}'s thread as {}, but the ping in #coordinator was not, so nothing is logged",
+            question_ids.join(" ")
+        ))));
     }
     let ping_ref = ping_ref.ok_or_else(|| {
         Error::bug(Reason::RuntimeFailed(format!(
@@ -375,7 +372,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     let coordinator = "the post to #coordinator";
     let posted = post(
         &shared,
-        coordinator,
+        (coordinator, door::post_deadline(0)),
         PostJob {
             place: DoorPlace::Channel(DoorChannel::Coordinator),
             text,
@@ -462,8 +459,9 @@ impl Failure {
     }
 }
 
-async fn post(shared: &Shared, what: &str, job: PostJob) -> Posted {
-    match run::<_, wire_door::PostAnswer>(shared, JobKind::Post, what, &job).await {
+async fn post(shared: &Shared, (what, deadline): (&str, Duration), job: PostJob) -> Posted {
+    match run_within::<_, wire_door::PostAnswer>(shared, JobKind::Post, what, &job, deadline).await
+    {
         Ok(answer) => Posted {
             failure: answer.failure.clone().map(Failure::Door),
             answer: Some(answer),

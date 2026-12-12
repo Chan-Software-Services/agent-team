@@ -605,6 +605,7 @@ struct Coordinated {
 }
 
 const REPORT: &str = "20261203T120000Z-0a1b2c";
+const LIMIT: Duration = Duration::from_secs(30);
 
 fn notice(id: &str) -> Notice {
     Notice {
@@ -646,7 +647,7 @@ impl Coordinated {
                     name: Some("coordinator".to_owned()),
                     ..LaunchSpec::default()
                 },
-                None,
+                LIMIT,
             )
             .expect("the launch")
             .id
@@ -654,7 +655,7 @@ impl Coordinated {
     }
 
     fn tick(&mut self, found: &[Notice]) -> Vec<String> {
-        let listings = self.harness.list(true, None).expect("the list");
+        let listings = self.harness.list(true, LIMIT).expect("the list");
         let effects = replay::replay(joined(&self.ledger).as_bytes())
             .expect("the ledger replays")
             .effects;
@@ -747,13 +748,16 @@ fn no_notice_is_written_while_the_coordinator_is_away_and_it_goes_on_its_return(
     let found = [notice(REPORT)];
     assert_eq!(machine.tick(&found), Vec::<String>::new());
     let stopped = machine.coordinator();
-    machine.harness.stop(&stopped, None).expect("the stop");
+    machine.harness.stop(&stopped, LIMIT).expect("the stop");
     machine.set("2026-12-03T12:00:15Z");
     assert_eq!(machine.tick(&found), Vec::<String>::new());
     assert!(machine.ledger.is_empty(), "{:?}", machine.ledger);
     assert!(machine.texts().is_empty());
 
-    machine.harness.remove(&stopped, None).expect("the removal");
+    machine
+        .harness
+        .remove(&stopped, LIMIT)
+        .expect("the removal");
     machine.coordinator();
     machine.set("2026-12-03T12:00:25Z");
     machine.tick(&found);
@@ -908,8 +912,8 @@ fn after_three_failed_settles_a_notice_waits_for_a_new_coordinator_session() {
         "the same session is not tried again"
     );
 
-    machine.harness.stop(&first, None).expect("the stop");
-    machine.harness.remove(&first, None).expect("the removal");
+    machine.harness.stop(&first, LIMIT).expect("the stop");
+    machine.harness.remove(&first, LIMIT).expect("the removal");
     machine.coordinator();
     machine.set("2026-12-03T12:20:10Z");
     machine.tick(&found);
@@ -938,7 +942,7 @@ fn a_settled_notice_is_never_claimed_again_and_a_refused_line_writes_nothing() {
 fn a_ledger_that_refuses_the_claim_sends_nothing() {
     let mut machine = Coordinated::new("2026-12-03T12:00:05Z");
     machine.coordinator();
-    let listings = machine.harness.list(true, None).expect("the list");
+    let listings = machine.harness.list(true, LIMIT).expect("the list");
     let lines = machine.notices.tick(
         machine.clock.now(),
         &listings,

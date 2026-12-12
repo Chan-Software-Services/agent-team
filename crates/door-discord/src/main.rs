@@ -65,7 +65,7 @@ fn serve(idle_exit: Option<u64>) -> Result<(), String> {
     let base = discord::base_from(env::var(discord::API_VARIABLE).ok())?;
     let token_file = paths.state_dir().join("doors").join("discord.token");
     config::door_token(&token_file)?;
-    let api = Api::new(base)?;
+    let api = Api::new(base, discord::CALL)?;
     serve::log_to_files(&paths.state_dir())?;
     let staging =
         staging::directory(&paths.runtime_dir(), &team_home).map_err(|error| error.to_string())?;

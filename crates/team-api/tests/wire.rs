@@ -464,11 +464,11 @@ fn door_job() -> DoorJob {
     let mut fields = serde_json::Map::new();
     fields.insert(
         "message".to_owned(),
-        serde_json::json!({"door": "discord", "id": "1449318262117236839"}),
+        serde_json::json!({"door": "discord", "id": "1001"}),
     );
     fields.insert(
         "places".to_owned(),
-        serde_json::json!(["coordinator", 12_345_678_901_234_567_890_u64]),
+        serde_json::json!(["coordinator", u64::MAX]),
     );
     DoorJob {
         id: "job-0a1b2c3d-1".to_owned(),
@@ -483,7 +483,10 @@ fn a_job_frame_is_the_specs_object_with_its_fields_between_kind_and_deadline() {
     let frame = StreamFrame::Job { data: door_job() }.to_sse();
     assert_eq!(
         frame,
-        "event: job\ndata: {\"id\":\"job-0a1b2c3d-1\",\"kind\":\"read-source\",\"message\":{\"door\":\"discord\",\"id\":\"1449318262117236839\"},\"places\":[\"coordinator\",12345678901234567890],\"deadline\":\"2026-12-07T10:00:30Z\"}\n\n"
+        format!(
+            "event: job\ndata: {{\"id\":\"job-0a1b2c3d-1\",\"kind\":\"read-source\",\"message\":{{\"door\":\"discord\",\"id\":\"1001\"}},\"places\":[\"coordinator\",{}],\"deadline\":\"2026-12-07T10:00:30Z\"}}\n\n",
+            u64::MAX
+        )
     );
     assert_eq!(
         StreamFrame::from_sse(&frame),

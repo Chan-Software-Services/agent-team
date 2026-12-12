@@ -237,12 +237,14 @@ fn an_append_in_version_2s_names_is_written_as_given_with_an_id_as_its_doors_ref
 
 #[test]
 fn the_compact_form_is_jqs() {
-    let value: Value =
-        serde_json::from_str("{\"a\": \"x\\u007fy\\n\\u0001\", \"b\": 1.0, \"c\": 100000000000000000001, \"d\": [1, {\"e\": null}]}")
-            .expect("JSON");
+    let past_u64 = format!("1{}1", "0".repeat(19));
+    let value: Value = serde_json::from_str(&format!(
+        r#"{{"a": "x\u007fy\n\u0001", "b": 1.0, "c": {past_u64}, "d": [1, {{"e": null}}]}}"#
+    ))
+    .expect("JSON");
     assert_eq!(
         compact(&value),
-        "{\"a\":\"x\\u007fy\\n\\u0001\",\"b\":1.0,\"c\":100000000000000000001,\"d\":[1,{\"e\":null}]}"
+        format!(r#"{{"a":"x\u007fy\n\u0001","b":1.0,"c":{past_u64},"d":[1,{{"e":null}}]}}"#)
     );
 }
 
@@ -553,7 +555,7 @@ fn a_run_id_ending_in_a_newline_is_refused() {
 
 #[test]
 fn a_whole_number_the_reader_cannot_hold_as_one_is_refused() {
-    for number in ["1e3", "2.0", "18446744073709551616"] {
+    for number in ["1e3", "2.0", &(u128::from(u64::MAX) + 1).to_string()] {
         let event = merged_with("phases_left", &format!("[{number}]"));
         let shown = event["phases_left"][0].to_string();
         assert_the_gate_refuses(

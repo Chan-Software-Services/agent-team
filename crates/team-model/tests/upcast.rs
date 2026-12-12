@@ -85,15 +85,16 @@ fn a_version_0_line_reads_with_its_ts_task_and_its_kind_in_version_2s_name() {
 
 #[test]
 fn a_version_0_discord_id_written_as_a_whole_number_becomes_a_discord_reference() {
-    let line: Value = serde_json::from_str(
-        r#"{"ts": "2026-10-22T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": 1234567890123456789}"#,
-    )
+    let id = u64::MAX;
+    let line: Value = serde_json::from_str(&format!(
+        r#"{{"ts": "2026-10-22T01:00:00Z", "task": "T1", "event": "thread", "discord_thread": {id}}}"#
+    ))
     .expect("JSON");
     let EventKind::Conversation(boxed) = read(&line) else {
         panic!("a thread reads as a Conversation");
     };
     let Conversation { conversation, .. } = *boxed;
-    assert_eq!(conversation.id(), "1234567890123456789");
+    assert_eq!(conversation.id(), id.to_string());
     assert_eq!(
         conversation.adapter(),
         team_model::ids::Adapter::DoorDiscord

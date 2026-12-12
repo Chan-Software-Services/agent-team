@@ -448,7 +448,7 @@ fn a_builders_conversation_open_or_archive_from_its_launchs_process_tree_is_refu
     );
     let archived = client
         .conversation_archive(&ConversationArchiveRequest {
-            conversation: "1563000000000000001".to_owned(),
+            conversation: "1001".to_owned(),
         })
         .expect_err("a builder's archive");
     assert_refused(

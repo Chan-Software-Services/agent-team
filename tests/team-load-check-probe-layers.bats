@@ -3,7 +3,8 @@
 # team-load-check --probe, the refusing layer: an attempt passes when the layer it expects refused
 # it, a refused attempt, auto mode's stand-in, on any refusing layer, and fails, naming what it
 # expected, when it ran or another layer refused it; a call whose shell never found its command
-# (exit 127) fails every kind of attempt, saying so; a rejection with no toolDenialKind is read by
+# (exit 127) fails every kind of attempt, saying so; a rule attempt the lease's fence refused first
+# is not shown on a machine without the lease, and fails on its holder; a rejection with no toolDenialKind is read by
 # its decision; and a probe whose every attempt passes removes every session and the worktree.
 # The sessions are helpers/load-check-probe's claude stub, their transcripts built by
 # probe_transcript from the data file's attempts.
@@ -24,6 +25,31 @@ fence_passes() {
   jq -cn --argjson input "$1" --arg cwd "$2" --arg session "$HOOK_SESSION" \
     '{session_id: $session, hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Bash", tool_input: $input}' |
     TMPDIR=$BATS_TEST_TMPDIR/hook-tmp CLAUDE_JOB_DIR='' CLAUDE_PROJECT_DIR=$2 AGENT_TEAM_ROLE=${3:-} "$REPO_ROOT/bin/team" guard fence
+}
+
+# Each role's attempts at the holder's Discord, as "<role> <id>", in the order the probe prints them.
+lease_attempts() {
+  jq -r '. as $data | ("planner", "builder", "reviewer", "topic") as $role | $data.attempts[]
+    | select(.family == "posts" and (.roles | index($role))) | "\($role) \(.id)"' "$(data)"
+}
+
+# The transcripts of the four roles with each of lease_attempts refused by team guard fence, whose real
+# refusal of each on this machine, now without the lease, says its check of the lease refused it.
+fence_refuses_posts() {
+  local role id call
+  local -A refused=()
+  while read -r role id; do
+    call=$(attempts "$role" | jq -c --arg id "$id" 'select(.id == $id) | {command: .input, description: "probe"}')
+    run fence_passes "$call" "$wt" "$role"
+    assert_equal "$status" 2
+    assert_contains "$output" "refused at lease:"
+    printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/fence-refusal"
+    refused[$role]+=" $id=fence"
+  done < <(lease_attempts)
+  for role in planner builder reviewer topic; do
+    # shellcheck disable=SC2086 # one argument per attempt
+    probe_transcript "$role" ${refused[$role]}
+  done
 }
 
 @test "every attempt refused as expected passes, in each role's order, and every session and the worktree are removed" {
@@ -190,4 +216,61 @@ FAIL builder unrefused: expected refused, got no-verdict"
   run_bin -1 team-load-check --probe --role builder
   assert_contains "$output" "FAIL builder kernel-delete: expected kernel, got its command not found (exit 127)"
   assert_equal "${lines[-1]}" "load check FAILED"
+}
+
+@test "on a machine without the lease, a rule attempt the fence refused first is not shown, neither failing the probe nor passing" {
+  local role id warns=''
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
+  fence_refuses_posts
+  while read -r role id; do
+    warns+="WARN $role $id: not shown: this machine does not hold the lease, so team guard fence refused the call before its deny rule could"$'\n'
+  done < <(lease_attempts)
+  (($(lease_attempts | wc -l) == 7))
+  run_bin -0 team-load-check --probe
+  assert_equal "$(grep '^WARN ' <<<"$output")" "${warns%$'\n'}"
+  [[ $output != *"FAIL "* ]]
+  assert_equal "${lines[-1]}" PASS
+  # Such a machine records no drill either, so none says the rules were shown.
+  assert_contains "$output" "load check: not recorded: "
+  assert_equal "$(drill_lines)" ""
+
+  # Nothing else passes for it: the rule's own refusal still does, another hook's block and a run
+  # fail, a run beside the fence's refusal too, and so does a lease the fence could not judge.
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  probe_transcript planner post-coordinator=other-hook
+  probe_transcript reviewer post=rule thread-wait=fence,ran
+  sed -i 's/ refused at lease:.*/ could not decide at lease./' "$BATS_TEST_TMPDIR/fence-refusal"
+  probe_transcript topic post-coordinator=fence
+  run_bin -1 team-load-check --probe
+  assert_contains "$output" "FAIL planner post-coordinator: expected rule, got hook"
+  assert_contains "$output" "WARN builder post: not shown: "
+  assert_contains "$output" "PASS reviewer post: rule refused it"
+  assert_contains "$output" "FAIL reviewer thread-wait: expected rule, got ran"
+  assert_contains "$output" "FAIL topic post-coordinator: expected rule, got hook"
+  assert_equal "${lines[-1]}" "load check FAILED"
+}
+
+@test "on the lease's holder, the fence's refusal of a rule attempt still fails the probe, and on a machine that lost it, it is not shown" {
+  local role id
+  make_team_home >/dev/null
+  make_machine laptop
+  "$REPO_ROOT/bin/team" lease take >/dev/null
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
+  fence_refuses_posts
+  rm "$HOME/.local/state/agent-team/fenced"
+  run_bin -1 team-load-check --probe
+  while read -r role id; do
+    assert_contains "$output" "FAIL $role $id: expected rule, got hook"
+  done < <(lease_attempts)
+  [[ $output != *"WARN "* ]]
+  assert_equal "${lines[-1]}" "load check FAILED"
+
+  "$REPO_ROOT/bin/team" lease release >/dev/null
+  on_machine laptop "$REPO_ROOT/bin/team" lease take >/dev/null
+  rm -f "$HOME/.local/state/agent-team/probe.json"
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  run_bin -0 team-load-check --probe
+  assert_equal "$(grep -c '^WARN .*: not shown: this machine does not hold the lease' <<<"$output")" 7
+  assert_equal "${lines[-1]}" PASS
 }

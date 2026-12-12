@@ -316,6 +316,15 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
   assert_equal "$(logged)" ""
 }
 
+@test "a ping Discord rate-limits past the door's deadline exits 1, final, naming the question's id, posted already" {
+  refuse_post 1562486564871995482 '{"status": 429, "body": {"message": "You are being rate limited.", "retry_after": 3600, "global": false}, "retry_after": 3600}'
+  run_bin -1 --separate-stderr team ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
+  assert_equal "$output" ""
+  assert_contains "$stderr" "door-discord could not do the post to #coordinator: Discord is rate-limiting the bot (429)"
+  assert_contains "$stderr" "; the question is posted in T7's thread as 1561000000000001001, but the ping in #coordinator was not, so nothing is logged"
+  assert_equal "$(logged)" ""
+}
+
 @test "Discord's 429 past the door's deadline exits 75 and logs nothing" {
   refuse_post 2222 '{"status": 429, "body": {"message": "You are being rate limited.", "retry_after": 3600, "global": false}, "retry_after": 3600}'
   run_bin -75 --separate-stderr team ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md"

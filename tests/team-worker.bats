@@ -1126,10 +1126,8 @@ login_line() {
 @test "an ops launch gets no worker login and is not refused for one" {
   code_checkout
   worker_login_on
-  # Neither the login's file nor a well-formed constant: only a planner's, builder's or reviewer's
-  # launch reads them.
+  # No login's file: only a planner's, builder's or reviewer's launch reads it.
   rm -f "$HOME/.config/agent-team/gh-worker/hosts.yml"
-  printf 'login=a b\n' >"$CODE_CHECKOUT/bin/lib/worker-login"
   open_task T7
   ops_stub
   run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go

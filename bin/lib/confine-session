@@ -57,6 +57,8 @@
 #     or another user's;
 #   - a worktree or a git directory that is no directory, and a home that is none;
 #   - no bash in the four places;
+#   - a directory of kept that the realpath on PATH does not resolve, as macOS's own, which has no
+#     -m ("cannot resolve <path> with <that realpath> -m"), before it makes anything;
 #   - with --role, a confine-writes it cannot read ("cannot read <file>"), a row it cannot read
 #     ("cannot read line <n> of <file>: <row>"), a role no row names ("<file> names no write set
 #     for the role <role>"), a resolved path that is not absolute or holds a .. part ("the write
@@ -206,6 +208,13 @@ resolved() {
   fi
 }
 
+# Prints <path> resolved, missing or not; refuses when the realpath on PATH gives nothing.
+resolve() {
+  local path
+  path=$(realpath -m -- "$1") && [[ -n $path ]] || refuse "cannot resolve $1 with $(type -P realpath) -m"
+  printf '%s\n' "$path"
+}
+
 # Refuses a resolved write path that is not absolute or holds a .. part.
 write_path() {
   [[ $1 == /* ]] || refuse "the write path $1 is not an absolute path"
@@ -323,6 +332,11 @@ for candidate in /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash /bin/b
 done
 [[ -n $shell ]] || refuse "no bash in /opt/homebrew/bin, /usr/local/bin, /usr/bin or /bin"
 
+# Each in an assignment of its own, since a refusal inside another command's argument stops nothing.
+team_home=$(resolve "$team_home")
+kept_config=$(resolve "$kept")
+kept_claude=$(resolve "$home/.claude")
+
 # A write-confined session's rows, resolved and checked before anything is made.
 worktree=$(realpath -- "$worktree")
 git_dir=$(realpath -- "$git_dir")
@@ -389,8 +403,8 @@ if [[ -n $has_role ]]; then
     --args "${ENV_PAIRS[@]}")
 fi
 
-jq -n --arg task "$task" --arg home "$home" --arg team_home "$(realpath -m -- "$team_home")" \
-  --arg config "$(realpath -m -- "$kept")" --arg claude "$(realpath -m -- "$home/.claude")" \
+jq -n --arg task "$task" --arg home "$home" --arg team_home "$team_home" \
+  --arg config "$kept_config" --arg claude "$kept_claude" \
   --arg worktree "$worktree" --arg git_dir "$git_dir" \
   --arg session_tmp "$session_tmp" --arg shell "$shell" \
   '{version: 1, task: $task, home: $home, kept: [$team_home, $config, $claude], worktree: $worktree,

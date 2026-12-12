@@ -10,7 +10,6 @@ use team_model::error::{Error, Reason};
 use crate::verbs::Places;
 
 const LONGEST_SOCKET: usize = 103;
-const WRITE_LIMIT: Duration = Duration::from_secs(10);
 
 #[must_use]
 pub fn socket(places: &Places, pid: u32) -> PathBuf {
@@ -29,7 +28,7 @@ pub fn line(text: &str) -> String {
     format!("{message}\n")
 }
 
-pub fn deliver(socket: &Path, text: &str, limit: Option<Duration>) -> Result<(), Error> {
+pub fn deliver(socket: &Path, text: &str, limit: Duration) -> Result<(), Error> {
     let failed = |error: std::io::Error| {
         Error::unavailable(Reason::SendFailed {
             socket: socket.to_path_buf(),
@@ -37,9 +36,6 @@ pub fn deliver(socket: &Path, text: &str, limit: Option<Duration>) -> Result<(),
         })
     };
     let mut stream = UnixStream::connect(socket).map_err(failed)?;
-    let limit = limit
-        .filter(|limit| !limit.is_zero())
-        .unwrap_or(WRITE_LIMIT);
     stream.set_write_timeout(Some(limit)).map_err(failed)?;
     stream.write_all(line(text).as_bytes()).map_err(failed)?;
     stream.shutdown(Shutdown::Write).map_err(failed)

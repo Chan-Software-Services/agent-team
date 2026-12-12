@@ -250,16 +250,18 @@ STUB
   jq -e '.steps.github.runs == 1' "$state/health.json"
 }
 
-@test "a malformed worker-login constant fails the step with its refusal, the owner's reading still written" {
+@test "a malformed worker-login constant stops the run at the lease step with its refusal, asking GitHub nothing" {
   worker_login_on
   printf '%s\n' login=team-worker-bot login=another-bot >"$CODE_CHECKOUT/bin/lib/worker-login"
   github_budget core 5000 1000 "$reset"
-  run_bin -0 team-timers run
-  assert_equal "$(gh_calls)" "api rate_limit"
-  grep -F "github: failed: $CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line" "$log"
-  jq -e '.core.used == 1000' "$github/budget.json"
+  # teamd serves CODE_CHECKOUT and its lease reads the same constant, so the run ends at the lease
+  # step, before the github step.
+  run_bin -1 team-timers run
+  assert_equal "$(gh_calls)" ""
+  grep -F "lease: not checked: $CODE_CHECKOUT/bin/lib/worker-login is not one login=<a GitHub login> line" "$log"
+  [[ ! -e $github/budget.json ]]
   [[ ! -e $state/github-worker/budget.json ]]
-  jq -e '.steps.github.runs == 1' "$state/health.json"
+  jq -e '.steps.lease.runs == 1 and (.steps | has("github") | not)' "$state/health.json"
 }
 
 @test "a failing read is the step failing alone, and 12 runs in a row raise step-github in the health view" {

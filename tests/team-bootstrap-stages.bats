@@ -324,12 +324,13 @@ $channel-x86_64-unknown-linux-gnu (active)"
   tools_at arch
   worker_login_on team-bot
   # The file is there, so the line fails at an earlier step than the one the secrets step answers.
+  # teamd serves CODE_CHECKOUT and its lease reads the same constant, so the lease line fails too.
   printf '%s\n' 'login=team-bot' 'login=other' >"$CODE_CHECKOUT/bin/lib/worker-login"
   run_bin -1 team-bootstrap --stage check
   assert_equal "$(stage_lines check | grep '^Daniel')" ""
   assert_contains "$output" "check: doctor: FAIL worker login: "
   assert_contains "$output" "; fix: give bin/lib/worker-login its one line through a PR to dev"
-  assert_equal "$(stage_lines check | tail -n1)" "summary: not set up yet: besides Daniel's steps above, these failed: worker login; fix them as their doctor lines say, then team-bootstrap again"
+  assert_equal "$(stage_lines check | tail -n1)" "summary: not set up yet: besides Daniel's steps above, these failed: worker login, lease; fix them as their doctor lines say, then team-bootstrap again"
 }
 
 @test "check names Daniel's /discord:access step while #coordinator lets in others; a missing access.json is the secrets step's alone" {

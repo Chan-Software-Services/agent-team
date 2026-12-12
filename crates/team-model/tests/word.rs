@@ -101,7 +101,7 @@ fn each_transition_of_the_word_machine_is_the_specs() {
 
 #[test]
 fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), String> {
-    let word = id("merge-approved/T12/1562000000000000001")?;
+    let word = id("merge-approved/T12/1001")?;
     let mut words = Words::new();
     let refused = |outcome: Result<WordState, team_model::error::Error>| {
         outcome
@@ -114,7 +114,7 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
         refused(words.step(&word, WordInput::Void)),
         said(
             "word_never_logged",
-            "word merge-approved/T12/1562000000000000001 was never logged"
+            "word merge-approved/T12/1001 was never logged"
         )
     );
     assert_eq!(words.state(&word), None);
@@ -123,7 +123,7 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
         refused(words.step(&word, WordInput::Confirm)),
         said(
             "word_not_deferred",
-            "word merge-approved/T12/1562000000000000001 is not deferred, so there is nothing to confirm"
+            "word merge-approved/T12/1001 is not deferred, so there is nothing to confirm"
         )
     );
     assert_eq!(words.step(&word, WordInput::Defer), Ok(WordState::Deferred));
@@ -131,7 +131,7 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
         refused(words.step(&word, WordInput::Defer)),
         said(
             "word_deferred_already",
-            "word merge-approved/T12/1562000000000000001 is deferred already"
+            "word merge-approved/T12/1001 is deferred already"
         )
     );
     assert_eq!(words.step(&word, WordInput::Void), Ok(WordState::Voided));
@@ -139,14 +139,14 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
         refused(words.step(&word, WordInput::Log)),
         said(
             "word_logged_already",
-            "word merge-approved/T12/1562000000000000001 was logged already"
+            "word merge-approved/T12/1001 was logged already"
         )
     );
     assert_eq!(
         refused(words.step(&word, WordInput::Confirm)),
         said(
             "word_voided_already",
-            "word merge-approved/T12/1562000000000000001 is void"
+            "word merge-approved/T12/1001 is void"
         )
     );
     assert_eq!(words.state(&word), Some(WordState::Voided));
@@ -170,7 +170,7 @@ fn a_word_id_takes_a_word_kind_a_task_or_team_and_a_message_id() -> Result<(), S
     );
     for kind in WORD_KINDS {
         for task in ["T12", "team"] {
-            let text = format!("{kind}/{task}/1562000000000000001");
+            let text = format!("{kind}/{task}/1001");
             let word = id(&text)?;
             assert_eq!(word.as_str(), text);
             assert_eq!(word.kind(), *kind);
@@ -181,10 +181,10 @@ fn a_word_id_takes_a_word_kind_a_task_or_team_and_a_message_id() -> Result<(), S
         }
     }
     let task = TaskId::new("T12").map_err(|error| error.to_string())?;
-    let source = DoorRef::discord("1562000000000000001").map_err(|error| error.to_string())?;
+    let source = DoorRef::discord("1001").map_err(|error| error.to_string())?;
     assert_eq!(
         WordId::of("resumed", &task, &source).map_err(|error| error.to_string())?,
-        id("resumed/T12/1562000000000000001")?
+        id("resumed/T12/1001")?
     );
     for text in [
         "",

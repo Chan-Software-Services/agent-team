@@ -4,6 +4,7 @@ use std::time::Duration;
 use harness_claude_code::verbs::{ClaudeCode, Places};
 use serde::{Serialize, Serializer};
 use serde_json::Value;
+use team_clock::SystemClock;
 use team_core::sessions;
 use team_harness::harness::Harness;
 use team_harness::listing::{Activity, SessionListing};
@@ -13,6 +14,7 @@ use teamd::api::Observe;
 use crate::{Adapter, Streams, json_line, no_adapter, output_failed, own_uid, say, stdin_text};
 
 const ON_STDIN: &str = "on stdin";
+const VERB_LIMIT: Duration = Duration::from_secs(60);
 
 struct Found(Vec<(String, Activity)>);
 
@@ -36,7 +38,7 @@ impl Serialize for Found {
 }
 
 pub(crate) fn observe_harness() -> Observe {
-    Arc::new(|| sessions::observe(&adapter(std::env::consts::OS)?))
+    Arc::new(|| sessions::observe(&adapter(std::env::consts::OS)?, &SystemClock))
 }
 
 pub(crate) fn boxed_adapter() -> Result<Box<dyn Harness>, Error> {
@@ -86,7 +88,7 @@ pub fn activity(os: &str, parse_after: Duration, streams: &mut Streams<'_>) -> R
     let sessions = session_list(&stdin_text(streams.stdin)?)?;
     let mut found = Found(Vec::new());
     for session in sessions.iter().filter_map(SessionListing::from_value) {
-        if let Some(activity) = harness.read_transcript(&session, parse_after, None)?
+        if let Some(activity) = harness.read_transcript(&session, parse_after, VERB_LIMIT)?
             && let Some(session_id) = session.session_id
         {
             found.note(session_id, activity);
@@ -96,11 +98,11 @@ pub fn activity(os: &str, parse_after: Duration, streams: &mut Streams<'_>) -> R
 }
 
 pub fn list(os: &str, all: bool, streams: &mut Streams<'_>) -> Result<(), Error> {
-    let sessions = adapter(os)?.list(all, None)?;
+    let sessions = adapter(os)?.list(all, VERB_LIMIT)?;
     say(streams.stdout, &json_line(&sessions))
 }
 
 pub fn logs(os: &str, id: &str, streams: &mut Streams<'_>) -> Result<(), Error> {
-    let text = adapter(os)?.logs(id, None)?;
+    let text = adapter(os)?.logs(id, VERB_LIMIT)?;
     write!(streams.stdout, "{text}").map_err(|error| output_failed(&error))
 }

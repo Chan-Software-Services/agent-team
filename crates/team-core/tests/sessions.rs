@@ -3,21 +3,28 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
+use team_clock::{FakeClock, SystemClock};
 use team_core::sessions::{
-    self, ASSISTANT, COORDINATOR, Listed, NamedView, POLL_EVERY, Poll, SessionView, View,
+    self, ASSISTANT, COORDINATOR, Listed, NamedView, Need, Poll, SessionView, View,
 };
 use team_harness::fake::{FakeHarness, ScriptedCall, ScriptedTranscript};
-use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls};
+use team_harness::harness::{
+    Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, transcript_timed_out,
+};
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
 use team_model::error::{Error, Reason};
 use team_model::event::{Event, EventKind};
 use team_model::ids::{TaskId, Ts};
 use team_model::session::{SessionActivity, SessionLife, Sessions};
+use tracing::{Level, Metadata, Subscriber, span};
 
 const HOUR: Duration = Duration::from_secs(3600);
+const LIMIT: Duration = Duration::from_secs(30);
 
 fn event(task: &str, kind: &str, fields: &Value) -> Event {
     Event {
@@ -87,7 +94,7 @@ fn script(harness: &FakeHarness, id: &str, quiet: Duration, calls: Vec<ScriptedC
 
 fn view_of(events: &[Event], harness: &FakeHarness) -> View {
     let sessions = Sessions::fold(events);
-    let listed = sessions::observe(harness).expect("the fake's list");
+    let listed = sessions::observe(harness, &SystemClock).expect("the fake's list");
     sessions::view(sessions.standing(), &listed)
 }
 
@@ -111,7 +118,7 @@ fn a_later_launch_of_the_same_ticket_leaves_only_itself_in_the_view() {
         listing("aaaa1111", "T7-builder-01", "running", "busy"),
         listing("bbbb2222", "T7-builder-01", "running", "idle"),
     ]);
-    harness.stop("aaaa1111", None).expect("a stop");
+    harness.stop("aaaa1111", LIMIT).expect("a stop");
     let view = view_of(
         &[
             launch("T7", "aaaa1111", "builder", Some("01"), "brief-build-01"),
@@ -181,8 +188,8 @@ fn a_session_gone_from_the_list_is_gone_and_one_listed_by_its_long_id_is_found()
         listing("aaaa1111", "T7-builder-01", "running", "busy"),
         listing("bbbb2222", "T7-builder-02", "running", "busy"),
     ]);
-    harness.stop("aaaa1111", None).expect("a stop");
-    harness.remove("bbbb2222", None).expect("a removal");
+    harness.stop("aaaa1111", LIMIT).expect("a stop");
+    harness.remove("bbbb2222", LIMIT).expect("a removal");
     let mut long = listing("cccc3333", "T7-reviewer", "running", "idle");
     long.id = Some("ffffffff".to_owned());
     let harness_with_long = FakeHarness::with_sessions(vec![long]);
@@ -352,7 +359,7 @@ fn the_coordinator_and_the_assistant_are_listed_by_name_with_no_life() {
                 name: Some(ASSISTANT.to_owned()),
                 ..team_harness::harness::LaunchSpec::default()
             },
-            None,
+            LIMIT,
         )
         .expect("a launch");
     let view = view_of(&[], &harness);
@@ -360,46 +367,58 @@ fn the_coordinator_and_the_assistant_are_listed_by_name_with_no_life() {
     assert_eq!(view.assistant.activity, SessionActivity::Busy);
 }
 
-struct ListOnly {
-    limits: RefCell<Vec<Option<Duration>>>,
+struct Slow {
+    clock: FakeClock,
+    sessions: Vec<SessionListing>,
+    limits: RefCell<Vec<Duration>>,
 }
 
-impl Harness for ListOnly {
-    fn launch(&self, _: &LaunchSpec, _: Option<Duration>) -> Result<Launched, Error> {
+impl Harness for Slow {
+    fn launch(&self, _: &LaunchSpec, _: Duration) -> Result<Launched, Error> {
         unreachable!("observe launches nothing")
     }
 
-    fn list(&self, _: bool, limit: Option<Duration>) -> Result<Vec<SessionListing>, Error> {
+    fn list(&self, _: bool, limit: Duration) -> Result<Vec<SessionListing>, Error> {
         self.limits.borrow_mut().push(limit);
-        Ok(Vec::new())
+        self.clock.advance(Duration::from_secs(12));
+        Ok(self.sessions.clone())
     }
 
-    fn stop(&self, _: &str, _: Option<Duration>) -> Result<(), Error> {
+    fn stop(&self, _: &str, _: Duration) -> Result<(), Error> {
         unreachable!("observe stops nothing")
     }
 
-    fn remove(&self, _: &str, _: Option<Duration>) -> Result<(), Error> {
+    fn remove(&self, _: &str, _: Duration) -> Result<(), Error> {
         unreachable!("observe removes nothing")
     }
 
-    fn logs(&self, _: &str, _: Option<Duration>) -> Result<String, Error> {
+    fn logs(&self, _: &str, _: Duration) -> Result<String, Error> {
         unreachable!("observe reads no logs")
     }
 
-    fn send(&self, _: &str, _: &str, _: Option<Duration>) -> Result<(), Error> {
+    fn send(&self, _: &str, _: &str, _: Duration) -> Result<(), Error> {
         unreachable!("observe sends nothing")
     }
 
     fn read_transcript(
         &self,
-        _: &SessionListing,
+        session: &SessionListing,
         _: Duration,
-        _: Option<Duration>,
+        limit: Duration,
     ) -> Result<Option<Activity>, Error> {
-        unreachable!("an empty list has no transcript")
+        self.limits.borrow_mut().push(limit);
+        let takes = Duration::from_secs(5);
+        self.clock.advance(takes.min(limit));
+        if limit < takes {
+            return Err(transcript_timed_out(session.named(), limit));
+        }
+        Ok(Some(Activity {
+            quiet: 9000,
+            running: None,
+        }))
     }
 
-    fn tool_calls(&self, _: &str, _: Option<Duration>) -> Result<Option<SessionCalls>, Error> {
+    fn tool_calls(&self, _: &str, _: Duration) -> Result<Option<SessionCalls>, Error> {
         unreachable!("observe reads no calls")
     }
 
@@ -408,13 +427,67 @@ impl Harness for ListOnly {
     }
 }
 
+#[derive(Clone, Default)]
+struct Warnings(Arc<AtomicUsize>);
+
+impl Subscriber for Warnings {
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+        span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        if *event.metadata().level() == Level::WARN {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn enter(&self, _: &span::Id) {}
+
+    fn exit(&self, _: &span::Id) {}
+}
+
 #[test]
-fn the_session_list_is_asked_for_with_a_30_second_limit() {
-    let harness = ListOnly {
+fn the_list_and_every_transcript_share_twenty_seconds_and_a_late_one_is_unknown_with_a_warning() {
+    let ids = ["aaaa1111", "bbbb2222", "cccc3333"];
+    let harness = Slow {
+        clock: FakeClock::new("2026-12-04T10:00:00Z".parse().expect("a time")),
+        sessions: ids
+            .iter()
+            .map(|id| listing(id, "T7-builder", "running", "busy"))
+            .collect(),
         limits: RefCell::new(Vec::new()),
     };
-    sessions::observe(&harness).expect("an empty list");
-    assert_eq!(harness.limits.into_inner(), [Some(Duration::from_secs(30))]);
+    let warnings = Warnings::default();
+    let listed = tracing::subscriber::with_default(warnings.clone(), || {
+        sessions::observe(&harness, &harness.clock).expect("the list")
+    });
+    assert_eq!(
+        harness.limits.into_inner(),
+        [20, 8, 3, 0].map(Duration::from_secs)
+    );
+    let activities: Vec<_> = listed
+        .iter()
+        .map(|read| sessions::activity(Some(&read.listing), read.transcript.as_ref()))
+        .collect();
+    assert_eq!(
+        activities,
+        [
+            SessionActivity::Stalled,
+            SessionActivity::Busy,
+            SessionActivity::Busy
+        ]
+    );
+    assert_eq!(listed[1].transcript, None);
+    assert_eq!(listed[2].transcript, None);
+    assert_eq!(warnings.0.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -423,7 +496,7 @@ fn a_transcript_that_cannot_be_read_leaves_the_listing_s_activity() {
     unstarted.started_at = None;
     let harness = FakeHarness::with_sessions(vec![unstarted]);
     script(&harness, "aaaa1111", Duration::from_secs(9000), Vec::new());
-    let listed = sessions::observe(&harness).expect("the fake's list");
+    let listed = sessions::observe(&harness, &SystemClock).expect("the fake's list");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].transcript, None);
     let view = view_of(
@@ -602,24 +675,61 @@ fn a_session_s_stall_limit_is_its_longest_call_s_none_when_one_has_none_and_the_
     );
 }
 
-#[test]
-fn the_list_is_polled_at_most_once_every_ten_seconds_failures_included() {
-    assert_eq!(POLL_EVERY, Duration::from_secs(10));
-    let start = Instant::now();
-    let mut poll = Poll::new();
-    assert!(poll.due(start));
-    assert!(poll.last().is_none());
-    let failed = Error::unavailable(Reason::NoPlatformAdapter("plan9".to_owned()));
-    poll.store(start, Err(failed.clone()));
-    assert!(!poll.due(start + Duration::from_secs(9)));
-    assert_eq!(poll.last(), Some(&Err(failed)));
-    assert!(poll.due(start + POLL_EVERY));
-    let listed = vec![Listed {
-        listing: listing("aaaa1111", "T7-builder", "running", "busy"),
+fn a_read(id: &str) -> Result<Vec<Listed>, Error> {
+    Ok(vec![Listed {
+        listing: listing(id, "T7-builder", "running", "busy"),
         transcript: None,
-    }];
-    poll.store(start + POLL_EVERY, Ok(listed.clone()));
-    assert!(!poll.due(start + POLL_EVERY + Duration::from_secs(9)));
-    assert!(poll.due(start + 2 * POLL_EVERY));
-    assert_eq!(poll.last(), Some(&Ok(listed)));
+    }])
+}
+
+#[test]
+fn a_read_serves_whoever_asked_before_ten_seconds_past_its_end_a_failure_included() {
+    let start = Instant::now();
+    let at = |seconds: u64| start + Duration::from_secs(seconds);
+    let mut poll = Poll::new();
+    assert_eq!(poll.serving(at(0), Need::Recent), None);
+    let hung = Err(Error::unavailable(Reason::NoPlatformAdapter(
+        "plan9".to_owned(),
+    )));
+    for read in [hung, a_read("aaaa1111")] {
+        poll.store(at(5), at(27), read.clone());
+        for asked in [0, 5, 16, 27, 36] {
+            assert_eq!(
+                poll.serving(at(asked), Need::Recent),
+                Some(&read),
+                "asked at {asked}"
+            );
+        }
+        for asked in [37, 60] {
+            assert_eq!(
+                poll.serving(at(asked), Need::Recent),
+                None,
+                "asked at {asked}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_caller_that_needs_a_fresh_list_is_served_only_by_a_read_started_since_it_asked() {
+    let start = Instant::now();
+    let at = |seconds: u64| start + Duration::from_secs(seconds);
+    let mut poll = Poll::new();
+    assert_eq!(poll.serving(at(0), Need::Fresh), None);
+    let read = a_read("aaaa1111");
+    poll.store(at(5), at(27), read.clone());
+    for asked in [0, 5] {
+        assert_eq!(
+            poll.serving(at(asked), Need::Fresh),
+            Some(&read),
+            "asked at {asked}"
+        );
+    }
+    for asked in [6, 27, 28] {
+        assert_eq!(
+            poll.serving(at(asked), Need::Fresh),
+            None,
+            "asked at {asked}"
+        );
+    }
 }

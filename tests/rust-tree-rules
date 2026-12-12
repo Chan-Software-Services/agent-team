@@ -1,12 +1,50 @@
 #!/usr/bin/env bash
-# Holds every crate of the Rust tree to the crate rules of docs/rust-core.md ("Comments and
-# unsafe"); the section's comment ban is comment-check's to hold. It reads the checkout's root, or
-# <tree>, a directory holding a crates/ directory as the root does (the tests' fixtures). In it, it
-# reads each crate, a directory under crates/ holding a Cargo.toml, and names one whose Cargo.toml
-# has no [lints] table with workspace = true, and one whose root (src/lib.rs, else src/main.rs)
-# does not have #![forbid(unsafe_code)] as its first inner attribute, or that has no root.
-# Each broken rule is one line, the crates by name; paths are relative to the tree; exit 1 on any,
-# 0 with no output when every rule holds. tests/run rust runs it as its ninth step.
+# Holds the Rust tree to the rules of docs/rust-core.md that its text can show. It reads the
+# checkout's root, or <tree>, a directory holding a crates/ directory as the root does (the tests'
+# fixtures).
+# Of "Comments and unsafe" (the section's comment ban is comment-check's to hold), it reads each
+# crate, a directory under crates/ holding a Cargo.toml, and names one whose Cargo.toml has no
+# [lints] table with workspace = true, and one whose root (src/lib.rs, else src/main.rs) does not
+# have #![forbid(unsafe_code)] as its first inner attribute, or that has no root.
+# Of "Crates and their rules", it names each line holding a number of 17 digits or more, single
+# underscores between digits allowed, since such a number could be a real id, in any file under
+# crates/ and any .toml file at the tree's root (not Cargo.lock, whose checksums can hold such
+# runs). It has no exceptions, and its line never quotes the number.
+# Of the same section it also counts, in each .rs file under src/ of team-model, team-core and
+# teamd, the lines that hold a word of each kind, a line once for each kind:
+#   files    std::fs, fs::, File::open, File::create, File::options, OpenOptions, DirBuilder, or
+#            is_dir, is_file, is_symlink, exists, try_exists, metadata, symlink_metadata,
+#            canonicalize, read_dir or read_link called after . or ::, or passed after ::
+#   process  std::process, process::, Command::new
+#   env      std::env, env::
+#   net      std::net, net::, UnixStream, UnixListener, UnixDatagram, TcpStream, TcpListener
+#   os       std::os::, rustix::
+#   clock    now of SystemTime, Instant, Timestamp or Zoned, TimeZone::system, SystemClock,
+#            .elapsed()
+#   names    discord, claude, github, opencode, systemd, launchd, macos or linux, in any case
+# A word counts only when no letter, digit or underscore stands before it (a name of an outside
+# system, and a word that starts with a dot or ::, counts anywhere). team-core is held for every
+# kind, team-model for every kind but names, and teamd, which is the process, for files alone.
+# Test code is not read: a file named tests.rs, and the item under a #[cfg(test)] in column 1, to
+# the next ] in column 1 when a line of it in column 1 ends in [ (a table), to the next } in
+# column 1 when it opens a block, else to the line that its ; or {} ends. A line that starts or
+# ends inside a raw string closes no block or table.
+# It misses a module imported under another name, a macro that hides the call, a call through
+# another crate, a path that only a grouped import holds (use std::{os::fd::AsFd};), and a call of
+# a function imported by its own name (use std::fs::read;), counted at its use line alone. Nor does
+# it compare the list with the base's, so a raised count or a new line passes it. Where a test
+# item ends is read for the shapes above alone: code after a test-only call with a struct literal
+# in it (const CASES: Cases = Cases::new( ... Case { ... }, );) is not counted, and a plain string
+# of several lines with a } in column 1 ends a test module early. Those are review's to catch.
+# The tree's tests/rust-tree-exceptions, empty when the tree has none, says how many such lines
+# each file may keep: "<path> <kind> <count>", one a line, sorted by path then kind in the C
+# locale, under # lines at its top. A file with more of a kind than the list says is named with
+# each of its lines of that kind, and one with fewer, a file that is gone included, until the
+# count is lowered or its line taken out. A line of the list that is not of that form, comes
+# twice or out of order, counts 0 or names a team-model file is named by its number.
+# Each broken rule is one line, naming the crate, the file or the file and line, followed for a
+# file over its count by its lines, indented; paths are relative to the tree; exit 1 on any, 0
+# with no output when every rule holds. tests/run rust runs it as its ninth step.
 #
 # Usage: tests/rust-tree-rules [<tree>]
 set -euo pipefail
@@ -27,6 +65,7 @@ tree=${1:-$root}
 cd "$tree"
 
 why="(docs/rust-core.md, Comments and unsafe)"
+cite="(docs/rust-core.md, Crates and their rules)"
 broken=()
 
 mapfile -d '' manifests < <(find crates -mindepth 2 -maxdepth 2 -type f -name Cargo.toml -print0 | LC_ALL=C sort -z)
@@ -52,6 +91,155 @@ for manifest in "${manifests[@]}"; do
   ' "$crate_root" ||
     broken+=("$crate_root: #![forbid(unsafe_code)] is not its first inner attribute, which every crate's root has $why")
 done
+
+shopt -s nullglob
+root_toml=(*.toml)
+shopt -u nullglob
+status=0
+numbered=$(LC_ALL=C grep -rnaE -- '[0-9](_?[0-9]){16}' crates "${root_toml[@]}" |
+  cut -d: -f1,2 | LC_ALL=C sort -t: -k1,1 -k2,2n) || status=$?
+# grep exits 1 when no line matches, and above 1 when it could not read a file.
+((status <= 1)) || die "could not read every file of $tree for long numbers"
+while IFS= read -r place; do
+  [[ -z $place ]] ||
+    broken+=("$place: a number of 17 digits or more, which could be a real id $cite")
+done <<<"$numbered"
+
+list=tests/rust-tree-exceptions
+
+# "<path> <kind> <line>" for each line of the sources given that holds a word of a kind its crate
+# is held for (see the header).
+counted_lines() {
+  LC_ALL=C awk '
+    BEGIN {
+      start = "(^|[^A-Za-z0-9_])"
+      query = "(is_dir|is_file|is_symlink|exists|try_exists|metadata|symlink_metadata|canonicalize|read_dir|read_link)"
+      files = start "(std::fs|fs::|File::open|File::create|File::options|OpenOptions|DirBuilder)"
+      files = files "|\\." query "\\(|::" query "([^A-Za-z0-9_:]|$)"
+      process = start "(std::process|process::|Command::new)"
+      env = start "(std::env|env::)"
+      net = start "(std::net|net::|UnixStream|UnixListener|UnixDatagram|TcpStream|TcpListener)"
+      os = start "(std::os::|rustix::)"
+      clock = start "((SystemTime|Instant|Timestamp|Zoned)::now([^A-Za-z0-9_]|$)|TimeZone::system|SystemClock)"
+      clock = clock "|\\.elapsed\\(\\)"
+      names = "discord|claude|github|opencode|systemd|launchd|macos|linux"
+    }
+    function count(kind) { print FILENAME, kind, FNR }
+    # Reads a line for raw strings, leaving in raw what closes the one still open after it, else "".
+    # A whole string or a quote character is passed over, so that an r" inside one opens nothing.
+    function read_raw_strings(line,    at, token) {
+      for (;;) {
+        if (raw != "") {
+          at = index(line, raw)
+          if (!at) return
+          line = substr(line, at + length(raw))
+          raw = ""
+        }
+        if (!match(line, /\047\\?"\047|"(\\.|[^"\\])*"|(^|[^A-Za-z0-9_])[bc]?r#*"/)) return
+        token = substr(line, RSTART, RLENGTH)
+        line = substr(line, RSTART + RLENGTH)
+        if (token !~ /^["\047]/) {
+          gsub(/[^#]/, "", token)
+          raw = "\"" token
+        }
+      }
+    }
+    FNR == 1 {
+      skipping = raw = ""
+      daemon = FILENAME ~ /^crates\/teamd\//
+      core = FILENAME ~ /^crates\/team-core\//
+    }
+    skipping != "" {
+      began_in_raw = raw != ""
+      read_raw_strings($0)
+      if (raw != "") next
+      # So that what the string holds in column 1 closes nothing.
+      if (began_in_raw) $0 = "\"" $0
+    }
+    skipping == "to its block" {
+      if (/^[^ ].*\[$/) { skipping = "to its close"; closer = "^]" }
+      else if (/\{$/) { skipping = "to its close"; closer = "^}" }
+      else if (/(;|\{\})$/) skipping = ""
+      next
+    }
+    skipping == "to its close" { if ($0 ~ closer) skipping = ""; next }
+    /^#\[cfg\(test\)\]/ { skipping = "to its block"; next }
+    $0 ~ files { count("files") }
+    daemon { next }
+    $0 ~ process { count("process") }
+    $0 ~ env { count("env") }
+    $0 ~ net { count("net") }
+    $0 ~ os { count("os") }
+    $0 ~ clock { count("clock") }
+    core && tolower($0) ~ names { count("names") }
+  ' "$@"
+}
+
+sources=()
+for crate in team-model team-core teamd; do
+  [[ ! -d crates/$crate/src ]] || sources+=("crates/$crate/src")
+done
+counted=""
+if ((${#sources[@]})); then
+  mapfile -d '' sources < <(find "${sources[@]}" -type f -name '*.rs' ! -name tests.rs -print0 | LC_ALL=C sort -z)
+  ((${#sources[@]} == 0)) || counted=$(counted_lines "${sources[@]}") || die "could not read every source of $tree"
+fi
+
+# <a> sorts before <b> in the C locale.
+sorts_before() {
+  local LC_ALL=C
+  [[ $1 < $2 ]]
+}
+
+# Each is keyed by "<path> <kind>": the lines the tree holds, where they are, and the list's count.
+declare -A held=() places=() allowed=() seen=()
+while read -r path kind line; do
+  [[ -n $path ]] || continue
+  key="$path $kind"
+  held[$key]=$((${held[$key]:-0} + 1))
+  places[$key]+=$'\n'"  $path:$line"
+done <<<"$counted"
+
+if [[ -f $list ]]; then
+  number=0 previous="" top=1
+  while IFS= read -r line || [[ -n $line ]]; do
+    number=$((number + 1))
+    ((!top)) || [[ $line != '#'* ]] || continue
+    top=0
+    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names)\ (0|[1-9][0-9]*)$ ]]; then
+      broken+=("$list:$number: not \"<path> <kind> <count>\"")
+      continue
+    fi
+    path=${BASH_REMATCH[1]} key="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}" count=${BASH_REMATCH[3]}
+    if [[ $path == crates/team-model/* ]]; then
+      broken+=("$list:$number: team-model does no I/O, so it has no exception")
+    elif [[ $count == 0 ]]; then
+      broken+=("$list:$number: a count of 0")
+    elif [[ -n ${seen[$key]:-} ]]; then
+      broken+=("$list:$number: listed twice")
+    else
+      ! sorts_before "$key" "$previous" || broken+=("$list:$number: out of order")
+      allowed[$key]=$count
+    fi
+    seen[$key]=1 previous=$key
+  done <"$list"
+fi
+
+while IFS= read -r key; do
+  [[ -n $key ]] || continue
+  path=${key% *} kind=${key##* }
+  found=${held[$key]:-0} may=${allowed[$key]:-0}
+  said="$path: $found lines of $kind, $may in $list:"
+  if ((found > may)); then
+    reason="reach the machine through a port"
+    [[ $kind != names ]] || reason="the core names no outside system"
+    broken+=("$said $reason $cite${places[$key]}")
+  elif ((found < may && found > 0)); then
+    broken+=("$said lower its count there")
+  elif ((found < may)); then
+    broken+=("$said take its line out")
+  fi
+done < <(printf '%s\n' "${!held[@]}" "${!allowed[@]}" | LC_ALL=C sort -u)
 
 ((${#broken[@]} == 0)) || {
   printf '%s\n' "${broken[@]}"

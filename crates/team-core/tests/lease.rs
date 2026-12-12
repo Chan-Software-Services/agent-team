@@ -26,6 +26,7 @@ const NOW: &str = "2026-12-01T00:00:00Z";
 const FRESH: &str = "2026-11-30T23:50:00Z";
 const LAPTOP: &str = "laptop";
 const MINUTE: Duration = Duration::from_secs(60);
+const LIMIT: Duration = Duration::from_secs(30);
 const UNANSWERED: &str =
     "the lease may or may not have changed; run team lease status once GitHub answers";
 const LEDGER_ONE: &str = "{\"n\":1}\n";
@@ -266,7 +267,7 @@ impl World {
 
     fn live(&self) -> Vec<String> {
         self.harness
-            .list(false, None)
+            .list(false, LIMIT)
             .expect("the fake lists")
             .into_iter()
             .filter_map(|session| session.name)
@@ -1276,11 +1277,11 @@ fn failed(command: &str) -> Error {
 }
 
 impl Harness for Logging<'_> {
-    fn launch(&self, spec: &LaunchSpec, limit: Option<Duration>) -> Result<Launched, Error> {
+    fn launch(&self, spec: &LaunchSpec, limit: Duration) -> Result<Launched, Error> {
         self.inner.launch(spec, limit)
     }
 
-    fn list(&self, all: bool, limit: Option<Duration>) -> Result<Vec<SessionListing>, Error> {
+    fn list(&self, all: bool, limit: Duration) -> Result<Vec<SessionListing>, Error> {
         self.note(if all { "list --all" } else { "list" });
         if (all && self.list_all_fails) || (!all && self.list_fails) {
             return Err(failed("claude agents --json"));
@@ -1288,20 +1289,20 @@ impl Harness for Logging<'_> {
         self.inner.list(all, limit)
     }
 
-    fn stop(&self, id: &str, limit: Option<Duration>) -> Result<(), Error> {
+    fn stop(&self, id: &str, limit: Duration) -> Result<(), Error> {
         self.note(&format!("stop {id}"));
         self.inner.stop(id, limit)
     }
 
-    fn remove(&self, id: &str, limit: Option<Duration>) -> Result<(), Error> {
+    fn remove(&self, id: &str, limit: Duration) -> Result<(), Error> {
         self.inner.remove(id, limit)
     }
 
-    fn logs(&self, id: &str, limit: Option<Duration>) -> Result<String, Error> {
+    fn logs(&self, id: &str, limit: Duration) -> Result<String, Error> {
         self.inner.logs(id, limit)
     }
 
-    fn send(&self, id: &str, text: &str, limit: Option<Duration>) -> Result<(), Error> {
+    fn send(&self, id: &str, text: &str, limit: Duration) -> Result<(), Error> {
         self.inner.send(id, text, limit)
     }
 
@@ -1309,16 +1310,12 @@ impl Harness for Logging<'_> {
         &self,
         session: &SessionListing,
         parse_after: Duration,
-        limit: Option<Duration>,
+        limit: Duration,
     ) -> Result<Option<Activity>, Error> {
         self.inner.read_transcript(session, parse_after, limit)
     }
 
-    fn tool_calls(
-        &self,
-        harness_id: &str,
-        limit: Option<Duration>,
-    ) -> Result<Option<SessionCalls>, Error> {
+    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error> {
         self.inner.tool_calls(harness_id, limit)
     }
 
@@ -1426,7 +1423,7 @@ fn a_failing_stop_still_stops_the_rest_and_disables_the_heartbeat_and_each_failu
 fn failed_stop(id: &str) -> String {
     let harness = FakeHarness::new();
     harness
-        .stop(id, None)
+        .stop(id, LIMIT)
         .expect_err("no such session")
         .to_string()
         .lines()

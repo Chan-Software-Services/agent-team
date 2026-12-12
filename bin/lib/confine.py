@@ -8,8 +8,8 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
                     directory is refused (exit 3)
   --session <file>  add the roots of a worker's or gate agent's session, read from its session
                     file (below), which bin/lib/confine-session wrote at the launch
-  --shell           run the session file's shell, with the words after -- as its arguments;
-                    a usage error without --session
+  --shell           run the session file's shell, with the words after -- as its arguments,
+                    on macOS after --noprofile (below); a usage error without --session
   --entry <form>    set AGENT_TEAM_CONFINE_SHELL=1 (shell) or AGENT_TEAM_CONFINE_PREFIX=1 (prefix)
                     for the command, which shows the load check which form ran; never read here
   --abi             print the kernel's Landlock ABI version, 0 when it has none, and exit
@@ -116,12 +116,14 @@ session tmp (the marker file .confine-no-writes in it).
 Seatbelt. macOS has no Landlock, and there a --session command runs unconfined until the switch is
 on: the file <home>/.config/agent-team/confine/seatbelt-on, home being the session file's, whose
 content is never read. Read on macOS alone and at each command, missing it is off; one that cannot
-be looked up is refused (exit 3). It stays off until the drill has passed on that Mac, since no
-run here has shown what its kernel refuses. With it on, the command and every process it starts run
-in a Seatbelt profile built from the roots or the write set a domain has on Linux, by
-/usr/bin/sandbox-exec -p <profile>, which Apple deprecates and whose profile language it does not
-document. Seatbelt reads the last rule that matches, so each profile allows everything, denies, and
-then allows again what the set names, each path resolved through its links and quoted:
+be looked up is refused (exit 3). It is made once the drill has passed on that Mac, since no CI job
+shows what a Mac's kernel refuses. The drill passed on macOS 14.8.9 (arm64): that kernel refused
+what each domain says it refuses, a write through a hard link made inside to a file outside and a
+remove-only session's move of a file outside among it. With the switch on, the command and every
+process it starts run in a Seatbelt profile built from the roots or the write set a domain has on
+Linux, by /usr/bin/sandbox-exec -p <profile>, which Apple deprecates and whose profile language it
+does not document. Seatbelt reads the last rule that matches, so each profile allows everything,
+denies, and then allows again what the set names, each path resolved through its links and quoted:
   - the write domain denies file-write* and allows it beneath each dir, and file-write-data on each
     file and on the devices a Mac's tools write: /dev/fd/<n>, /dev/tty, /dev/zero and
     /dev/dtracehelper. It also denies opening an app (lsopen), Apple Events, and, where that macOS
@@ -139,16 +141,30 @@ variable for that. A --root or another session file narrows nothing there, and a
 sandbox already holds gets no profile of the team's and no notice, though the variables of its
 domain, AGENT_TEAM_CONFINE_WRITES and AGENT_TEAM_LEDGER_RELAY among them, are set for it as in the
 team's own profile, so they do not say there that its writes are held.
+On macOS, with the switch on or off, --shell gives the shell --noprofile before the words, so a login
+shell, as Claude Code's shell snapshot is, reads no profile file: macOS's /etc/profile runs
+path_helper, which puts /usr/bin, with its bash 3.2 and Apple's git, ahead of the PATH the session
+was launched with. The user's own bash login files (~/.bash_profile, ~/.bash_login, ~/.profile,
+which an installer may write) are skipped on purpose too: a Mac user's login files are zsh's, and
+the team's tool directories reach a command through that PATH (team_tool_path), not through a login
+file. So a command there finds first what that PATH finds first. On Linux a login shell reads them, as the user's bash does.
 The command gets the variables of its domain, as on Linux, with the session tmp as
 MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and ~/Library/Caches/ms-playwright
 in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.
+Chrome starts each of its processes in a sandbox of its own, which is refused inside this one, and
+it exits 1. So the command that enters a write domain's profile also gets --no-sandbox as a word of
+CHROME_DEVTOOLS_AXI_CHROME_ARGS, after what that holds, which chrome-devtools-axi's bridge hands
+Chrome. What then holds a page that breaks out of Chrome is the profile, as for any command of the
+session: the write set and the write domain's denials above, and nothing on reads or the network.
+It is added nowhere else: not on Linux, with the switch off, in a remove-only domain, whose profile
+lets every file be written, or where some other sandbox holds the command. A command that sets the
+variable itself has to name the flag too.
 A path holding a control character ("cannot build the Seatbelt profile: the path <path> holds a
 control character"), a command word sandbox-exec would read as its option, a system without
 sandbox_check or with no /usr/bin/sandbox-exec is refused (exit 3); a profile sandbox-exec cannot
 enter ends with its own message and status. In each the command does not run.
-Not held, beside what each domain leaves: Docker's daemon, whose socket no profile denies, and
-whatever the drill has not shown yet, a write through a hard link made inside to a file outside
-among it, and a command some other sandbox already holds.
+Not held, beside what each domain leaves: Docker's daemon, whose socket no profile denies, and a
+command some other sandbox already holds.
 
 Where the kernel has no Landlock, or only ABI 1 (no REFER), and on macOS with the switch off or
 no --session, the command runs unconfined, and stderr says so: "confine: this machine has no
@@ -200,6 +216,8 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 SEATBELT_SWITCH = ".config/agent-team/confine/seatbelt-on"
 # The env object's names whose path differs on macOS, each under the session file's home.
 MACOS_ENV = {"PLAYWRIGHT_BROWSERS_PATH": "Library/Caches/ms-playwright"}
+CHROME_ARGS = "CHROME_DEVTOOLS_AXI_CHROME_ARGS"  # split on whitespace by axi's bridge
+CHROME_NO_SANDBOX = "--no-sandbox"
 ENTRIES = {"shell": "AGENT_TEAM_CONFINE_SHELL", "prefix": "AGENT_TEAM_CONFINE_PREFIX"}
 
 
@@ -549,6 +567,13 @@ def seatbelt_profile(roots, rules=None):
     return "\n".join(lines) + "\n"
 
 
+def _chrome_without_sandbox():
+    """Tell axi's bridge to start Chrome with no sandbox of its own, keeping the arguments set."""
+    words = os.environ.get(CHROME_ARGS, "").split()
+    if CHROME_NO_SANDBOX not in words:
+        os.environ[CHROME_ARGS] = " ".join(words + [CHROME_NO_SANDBOX])
+
+
 def _seatbelt_command(command, roots, rules):
     """The command as it runs in its profile: by sandbox-exec, or as it is where this process is
     already in one; Refused when the kernel does not say whether it is, the profile cannot be
@@ -609,7 +634,10 @@ def main(argv):
                 env = _session_env(session_file, session)
                 rules = write_set(session_file, session, entries)
             if shell:
-                command = [session["shell"]] + command
+                # macOS's /etc/profile runs path_helper, which puts /usr/bin and its bash 3.2 ahead of
+                # the PATH the session was launched with; the user's own bash login files are skipped on
+                # purpose too, since the team's tool directories come from that PATH (team_tool_path).
+                command = [session["shell"]] + (["--noprofile"] if sys.platform == "darwin" else []) + command
         version = abi()
         if seatbelt:
             env.update({name: os.path.join(session["home"], path)
@@ -627,6 +655,10 @@ def main(argv):
         if seatbelt:
             inner, command = command, _seatbelt_command(command, roots, rules)
             wrapped = command is not inner
+            # Here, not at the session's launch: the switch is read at each command, so only the
+            # command that starts the bridge knows whether its Chrome will be in the profile.
+            if wrapped and rules is not None:
+                _chrome_without_sandbox()
         elif version < NEEDED_ABI:
             _unconfined_notice(version, tmp)
         elif rules is not None and version >= WRITES_ABI:

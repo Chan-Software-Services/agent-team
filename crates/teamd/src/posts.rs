@@ -29,6 +29,7 @@ use team_platform::{Platform, ProcessSpec, Stdio};
 use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
+use crate::asks::discord_id;
 use crate::doors;
 use crate::staged::{self, HardLinks, Staged, StagedAttachment, StagedText};
 
@@ -118,7 +119,9 @@ async fn send(
         flags: 0,
     };
     let what = format!("the post to {}", place.named);
-    let answered = run::<_, wire_door::PostAnswer>(shared, JobKind::Post, &what, &job).await;
+    let deadline = StagedAttachment::deadline(&attachments);
+    let answered =
+        run_within::<_, wire_door::PostAnswer>(shared, JobKind::Post, &what, &job, deadline).await;
     let (answer, failure) = match answered {
         Ok(answer) => {
             let failure = answer.failure.clone();
@@ -200,6 +203,9 @@ pub(crate) fn door_failed(what: &str, failure: &DoorFailure, messages: &[String]
         what: what.to_owned(),
         reason: went(&failure.reason, messages),
     };
+    if !messages.is_empty() {
+        return Error::refused(reason);
+    }
     match failure.class {
         DoorFailureClass::Unavailable => Error::unavailable(reason),
         DoorFailureClass::Refused | DoorFailureClass::NotFound => Error::refused(reason),
@@ -304,6 +310,11 @@ pub async fn open(
             "only the assistant's conversation opens from a message (--from)",
         ));
     }
+    let from_message = request
+        .from
+        .as_deref()
+        .map(|message| door_reference(message, "message", conversation_refused))
+        .transpose()?;
     if let Some(task) = &task {
         let known = conversations(shared.as_ref(), task).await?;
         let logged = known.and_then(|known| match request.kind {
@@ -330,7 +341,6 @@ pub async fn open(
     };
     scan(&shared, what, task.as_ref(), &staged.path, &[]).await?;
     drop(staged);
-    let from_message = request.from.as_deref().map(DoorRef::discord).transpose()?;
     let job = ConversationOpenJob {
         parent,
         name,
@@ -382,7 +392,7 @@ pub async fn archive(
     shared: Arc<Shared>,
     request: ConversationArchiveRequest,
 ) -> Result<ConversationArchiveAnswer, Error> {
-    let conversation = DoorRef::discord(request.conversation.as_str())?;
+    let conversation = door_reference(&request.conversation, "conversation", conversation_refused)?;
     lease_refusal(&shared, ARCHIVES).await?;
     let what = format!("the archive of conversation {}", conversation.id());
     let answer: wire_door::ConversationArchiveAnswer = run(
@@ -398,6 +408,13 @@ pub async fn archive(
     Ok(ConversationArchiveAnswer {
         already: answer.already,
     })
+}
+
+fn door_reference(id: &str, what: &str, refused: fn(&str) -> Error) -> Result<DoorRef, Error> {
+    if !discord_id(id) {
+        return Err(refused(&format!("{id} is no Discord {what} id")));
+    }
+    DoorRef::discord(id)
 }
 
 fn conversation_word(kind: ConversationKind) -> &'static str {
@@ -642,10 +659,16 @@ pub(crate) async fn run_within<J: Serialize, A: DeserializeOwned>(
             wait,
         })
         .await?;
-    serde_json::from_value(Value::Object(result.0)).map_err(|error| {
-        Error::bug(Reason::RuntimeFailed(format!(
+    let failure = result
+        .0
+        .get("failure")
+        .cloned()
+        .and_then(|failure| serde_json::from_value::<DoorFailure>(failure).ok());
+    serde_json::from_value(Value::Object(result.0)).map_err(|error| match failure {
+        Some(failure) => door_failed(what, &failure, &[]),
+        None => Error::bug(Reason::RuntimeFailed(format!(
             "door-discord's answer to {what} does not read: {error}"
-        )))
+        ))),
     })
 }
 

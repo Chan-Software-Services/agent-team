@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use team_model::error::Error;
+use team_model::error::{Error, Reason};
 
 use crate::listing::{Activity, SessionListing};
 
@@ -93,24 +93,28 @@ pub struct SessionCalls {
     pub end_context: Option<u64>,
 }
 
+#[must_use]
+pub fn transcript_timed_out(session: &str, limit: Duration) -> Error {
+    Error::unavailable(Reason::CommandTimedOut {
+        command: format!("the read of session {session}'s transcript"),
+        limit,
+    })
+}
+
 pub trait Harness {
-    fn launch(&self, spec: &LaunchSpec, limit: Option<Duration>) -> Result<Launched, Error>;
-    fn list(&self, all: bool, limit: Option<Duration>) -> Result<Vec<SessionListing>, Error>;
-    fn stop(&self, id: &str, limit: Option<Duration>) -> Result<(), Error>;
-    fn remove(&self, id: &str, limit: Option<Duration>) -> Result<(), Error>;
-    fn logs(&self, id: &str, limit: Option<Duration>) -> Result<String, Error>;
-    fn send(&self, id: &str, text: &str, limit: Option<Duration>) -> Result<(), Error>;
+    fn launch(&self, spec: &LaunchSpec, limit: Duration) -> Result<Launched, Error>;
+    fn list(&self, all: bool, limit: Duration) -> Result<Vec<SessionListing>, Error>;
+    fn stop(&self, id: &str, limit: Duration) -> Result<(), Error>;
+    fn remove(&self, id: &str, limit: Duration) -> Result<(), Error>;
+    fn logs(&self, id: &str, limit: Duration) -> Result<String, Error>;
+    fn send(&self, id: &str, text: &str, limit: Duration) -> Result<(), Error>;
     fn read_transcript(
         &self,
         session: &SessionListing,
         parse_after: Duration,
-        limit: Option<Duration>,
+        limit: Duration,
     ) -> Result<Option<Activity>, Error>;
-    fn tool_calls(
-        &self,
-        harness_id: &str,
-        limit: Option<Duration>,
-    ) -> Result<Option<SessionCalls>, Error>;
+    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error>;
     fn capabilities(&self) -> HarnessCapabilities;
 }
 

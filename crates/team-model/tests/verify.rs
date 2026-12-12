@@ -9,12 +9,12 @@ use team_model::verify::{
     WordContext, places_text, verify, verify_read,
 };
 
-const MESSAGE: &str = "1562000000000000001";
-const TASK_CONVERSATION: &str = "1562000000000000100";
-const LATEST_CONVERSATION: &str = "1562000000000000101";
-const COORDINATOR: &str = "1562000000000000200";
-const ASSISTANT: &str = "1562000000000000300";
-const ELSEWHERE: &str = "1562000000000000999";
+const MESSAGE: &str = "1001";
+const TASK_CONVERSATION: &str = "1100";
+const LATEST_CONVERSATION: &str = "1101";
+const COORDINATOR: &str = "1200";
+const ASSISTANT: &str = "1300";
+const ELSEWHERE: &str = "1999";
 const BOUND: &str = "2026-12-07T10:00:00Z";
 
 type Outcome = Result<(Class, Check, String), String>;
@@ -105,7 +105,7 @@ fn kinds() -> Vec<Kind> {
             target: "held-2",
             places: task_or_coordinator(),
             places_words: "the task's conversation or #coordinator",
-            what: "the hold it lifts, in message 1562000000000000050",
+            what: "the hold it lifts, in message 1050",
             since_message: true,
             good: (TASK_CONVERSATION, Role::Other),
         },
@@ -133,7 +133,7 @@ fn kinds() -> Vec<Kind> {
 fn context(kind: &Kind, stage: Stage) -> Result<WordContext, String> {
     let bound = if kind.since_message {
         Bound::Message {
-            message: door("1562000000000000050")?,
+            message: door("1050")?,
             created: ts(BOUND)?,
         }
     } else {
@@ -527,7 +527,7 @@ fn a_recheck_voids_a_word_for_each_check_but_an_outage_a_bound_and_no_text() -> 
 #[test]
 fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_a_word_elsewhere()
 -> Result<(), String> {
-    const INTERVIEW: &str = "1562000000000000102";
+    const INTERVIEW: &str = "1102";
     let interview = door(INTERVIEW)?;
     let table: Vec<(&str, WordKind, &str, String)> = ReadKind::ALL
         .iter()
@@ -721,16 +721,16 @@ fn kind_of_read(
 fn a_message_in_its_bound_messages_second_is_before_it_only_when_its_id_is_lower()
 -> Result<(), String> {
     let bound = Bound::Message {
-        message: door("1579438571520000100")?,
+        message: door("1100")?,
         created: ts(BOUND)?,
     };
-    assert!(bound.excludes(&door("1579438571520000099")?, &ts(BOUND)?));
-    assert!(!bound.excludes(&door("1579438571520000100")?, &ts(BOUND)?));
-    assert!(!bound.excludes(&door("1579438571520000101")?, &ts(BOUND)?));
-    assert!(bound.excludes(&door("1579438571520000101")?, &ts("2026-12-07T09:59:59Z")?));
-    assert!(!bound.excludes(&door("1579438571520000099")?, &ts("2026-12-07T10:00:01Z")?));
+    assert!(bound.excludes(&door("1099")?, &ts(BOUND)?));
+    assert!(!bound.excludes(&door("1100")?, &ts(BOUND)?));
+    assert!(!bound.excludes(&door("1101")?, &ts(BOUND)?));
+    assert!(bound.excludes(&door("1101")?, &ts("2026-12-07T09:59:59Z")?));
+    assert!(!bound.excludes(&door("1099")?, &ts("2026-12-07T10:00:01Z")?));
     let at = Bound::At(ts(BOUND)?);
-    assert!(at.excludes(&door("1579438571520000101")?, &ts("2026-12-07T09:59:59Z")?));
-    assert!(!at.excludes(&door("1579438571520000099")?, &ts(BOUND)?));
+    assert!(at.excludes(&door("1101")?, &ts("2026-12-07T09:59:59Z")?));
+    assert!(!at.excludes(&door("1099")?, &ts(BOUND)?));
     Ok(())
 }

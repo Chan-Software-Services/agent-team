@@ -24,6 +24,7 @@ use teamd::watch;
 use tempfile::TempDir;
 
 const MACHINE: &str = "home-pc";
+const LIMIT: Duration = Duration::from_secs(30);
 const NOW: &str = "2026-12-01T00:00:00Z";
 const MINUTE_ON: &str = "2026-12-01T00:01:00Z";
 const TWO_ON: &str = "2026-12-01T00:02:00Z";
@@ -183,7 +184,7 @@ impl World {
 
     fn live(&self) -> Vec<String> {
         self.harness
-            .list(false, None)
+            .list(false, LIMIT)
             .expect("the fake lists")
             .into_iter()
             .filter_map(|session| session.name)
