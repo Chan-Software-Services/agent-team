@@ -167,3 +167,11 @@ removed memory/agent-team/drain-at-the-claim.md"
   run_bin -0 team memory list
   assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/MEMORY.md")" "1"
 }
+
+@test "each memory verb is refused to a worker session, logging nothing" {
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory collect T1 --file "agent-team:$memories"
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory approve "$FACT_ID"
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory drop "$FACT_ID" --reason r
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory ticket "$RULE_ID" --summary x
+}

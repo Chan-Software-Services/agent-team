@@ -459,6 +459,41 @@ d-after: after names T99, which was never proposed"
   assert_contains "$output" "1. a-one (proj, priority 1, S): the first"
 }
 
+@test "each queue write is refused to a worker session, which still reads the queue, and the assistant may approve" {
+  verbs_opened T5
+  ready a-one 1 S "the first"
+  run_bin -0 team queue propose b-two --project proj --summary "the second" --body "$BATS_TEST_TMPDIR/body.md"
+  printf 'proposal\tpriority\nb-two\t3\n' >"$BATS_TEST_TMPDIR/table.tsv"
+  local queue=(propose c-three --project proj --summary x --body "$BATS_TEST_TMPDIR/body.md")
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue "${queue[@]}"
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue amend b-two --priority 1
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue approve b-two --by coordinator --reason r
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue drop b-two --reason r
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue take T5 a-one
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue set "$BATS_TEST_TMPDIR/table.tsv"
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue tidy
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue import
+  # The architecture review's planner reads the queue, and teamd tells no planner from a builder,
+  # so a worker's read is served.
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  AGENT_TEAM_ROLE=builder AGENT_TEAM_TASK=T7 run -0 --separate-stderr as_launch c0000007 "$REPO_ROOT/bin/team" queue list
+  assert_contains "$output" "a-one"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  # The assistant runs every team queue form as the coordinator does.
+  AGENT_TEAM_ROLE=assistant run_bin -0 team queue approve b-two --by coordinator --reason r
+  assert_equal "$output" "approved b-two by the coordinator"
+  assert_equal "$(logged | tail -n 1)" '["team","proposal-approved","b-two"]'
+}
+
+@test "set refuses a table file that is not there, naming it, logging nothing" {
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true)
+  run_bin -1 --separate-stderr team queue set "$BATS_TEST_TMPDIR/none.tsv"
+  assert_contains "$stderr" "$BATS_TEST_TMPDIR/none.tsv"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true)" "$before"
+}
+
 @test "a malformed command line is a usage error, logging nothing" {
   local body=$BATS_TEST_TMPDIR/body.md
   run_bin -2 team queue
