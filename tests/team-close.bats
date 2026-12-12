@@ -187,6 +187,92 @@ rm 4f2a9c1e archive:2 worktrees:2"
 closed"
 }
 
+@test "a close proposes each memory the task's worktree wrote, before the archive, as a proposal of its project" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- '---\nname: slot-memory\ndescription: a fact the builder learned\n---\n\nIt holds.\n' \
+    >"$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-memory-slot-memory"
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, kind, project, summary, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-memory-slot-memory","kind":"fact","project":"home","summary":"a fact the builder learned","from":["T1"]}'
+  assert_equal "$(cat "$TEAM_HOME/tasks/T1/scratch/memory.md")" "$(printf -- '---\nname: slot-memory\ndescription: a fact the builder learned\n---\n\nIt holds.')"
+  check_passes_unchained
+}
+
+@test "a close leaves out, naming it, a memory.md that is a link, printing nothing of what it points at" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- 'fixture-secret-line\n---\nname: outside\ndescription: not the task'"'"'s\n---\n\nx\n' \
+    >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out .scratch/task/memory.md of $slot: .scratch/task/memory.md is a link, so no memory of it is proposed"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "a close archives no memory.md that is a link, so a later collect reads nothing of what it pointed at" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- 'fixture-secret-line\n---\nname: outside\ndescription: not the task'"'"'s\n---\n\nx\n' \
+    >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out of tasks/T1/scratch: memory.md (link)"
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch/memory.md && ! -L $TEAM_HOME/tasks/T1/scratch/memory.md ]]
+
+  run_bin -0 --separate-stderr team memory collect T1
+  [[ $stderr$output != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "a close proposes each queue item the task's worktree wrote, naming and passing over a malformed one and a link" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task/queue-items"
+  printf -- '---\nsummary: fix the retry hack in fetch\nproject: home\npriority: 3\nsize: S\n---\n# Fix the retry hack\n\nfetch.sh retries forever.\n' \
+    >"$slot/.scratch/task/queue-items/retry-hack.md"
+  printf -- '---\nsummary: no project here\npriority: 3\nsize: S\n---\n# Half an item\n' \
+    >"$slot/.scratch/task/queue-items/half.md"
+  printf -- '---\nsummary: too high\nproject: home\npriority: 9\nsize: S\n---\n# Nine\n' \
+    >"$slot/.scratch/task/queue-items/nine.md"
+  printf -- 'fixture-secret-line\n' >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/queue-items/linked.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-item-retry-hack"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/half.md of $slot: its front matter has no project"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/linked.md of $slot: .scratch/task/queue-items/linked.md is a link, so no queue item of it is proposed"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/nine.md of $slot: error: invalid value '9' for '--priority <N>': 9 is not in 1..=4"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, kind, project, summary, priority, size, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-item-retry-hack","kind":"work","project":"home","summary":"fix the retry hack in fetch","priority":3,"size":"S","from":["T1"]}'
+  assert_equal "$(cat "$TEAM_HOME/proposals/$(jq -r 'select(.event == "proposal-proposed") | .body' "$TEAM_HOME/ledger.jsonl").md")" "$(printf -- '# Fix the retry hack\n\nfetch.sh retries forever.')"
+}
+
+@test "a close passes over a queue-items folder that is a link, naming it" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task" "$BATS_TEST_TMPDIR/items"
+  printf -- '---\nsummary: s\nproject: home\npriority: 3\nsize: S\n---\n# T\n' >"$BATS_TEST_TMPDIR/items/x.md"
+  ln -s "$BATS_TEST_TMPDIR/items" "$slot/.scratch/task/queue-items"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items of $slot: .scratch/task/queue-items is a link, so no queue item of it is proposed"
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
 @test "a close takes the task out of the inbox teamd writes to waiting.md, and writes no waiting.md itself" {
   run_bin -0 team-open home feature feat work "Do the work"
   ledger_line '{ts: "2026-10-22T02:11:00Z", task: "T1", event: "asked", id: "go", text: "Go on?"}'
@@ -2158,6 +2244,28 @@ feat/T10-work--03
 main"
   assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" --arg twt "$twt3" '[$wt, $twt]')"
   check_passes_unchained
+}
+
+@test "the close proposes each queue item a ticket worktree returned before left in its archive, naming a link" {
+  open_home_task
+  open_ticket 03
+  mkdir -p "$twt/.scratch/task/queue-items"
+  printf -- '---\nsummary: drop the stale cache\nproject: home\npriority: 2\nsize: M\n---\n# Drop the stale cache\n' \
+    >"$twt/.scratch/task/queue-items/x.md"
+  commit_in "$twt" three.txt
+  integrate
+  run_bin -0 --separate-stderr team-close T1 --ticket 03
+  [[ -f $TEAM_HOME/tasks/T1/scratch--03/queue-items/x.md ]]
+  printf -- 'fixture-secret-line\n' >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$TEAM_HOME/tasks/T1/scratch--03/queue-items/linked.md"
+  work_and_push "$wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-item-x"
+  assert_contains "$stderr" "team-close: left out queue-items/linked.md of $TEAM_HOME/tasks/T1/scratch--03: queue-items/linked.md is a link, so no queue item of it is proposed"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, summary, priority, size, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-item-x","summary":"drop the stale cache","priority":2,"size":"M","from":["T1"]}'
 }
 
 @test "the close with no ticket branch on origin says nothing of origin's" {

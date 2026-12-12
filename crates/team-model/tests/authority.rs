@@ -34,6 +34,7 @@ const READERS: &[Verb] = &[
     Verb::Sessions,
     Verb::ReportShow,
     Verb::ListInbox,
+    Verb::Queue,
     Verb::NoticeList,
     Verb::Uptake,
     Verb::UptimeStatus,
@@ -89,7 +90,7 @@ fn a_door_holds_hello_events_and_door_result() {
 }
 
 #[test]
-fn the_verbs_are_steps_three_to_five_and_phase_two_and_threes_by_their_wire_names() {
+fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names() {
     let names: Vec<&str> = Verb::ALL.iter().map(|verb| verb.name()).collect();
     assert_eq!(
         names,
@@ -126,6 +127,23 @@ fn the_verbs_are_steps_three_to_five_and_phase_two_and_threes_by_their_wire_name
             "notice_list",
             "uptime_status",
             "uptime_run",
+            "queue",
+            "queue_propose",
+            "queue_amend",
+            "queue_approve",
+            "queue_drop",
+            "queue_take",
+            "queue_set",
+            "queue_tidy",
+            "queue_import",
+            "findings_record",
+            "findings_triage",
+            "findings_list",
+            "memory_collect",
+            "memory_list",
+            "memory_approve",
+            "memory_drop",
+            "memory_ticket",
         ]
     );
 }
@@ -171,6 +189,23 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("notice_list", None),
             ("uptime_status", None),
             ("uptime_run", Some("checks no production")),
+            ("queue", None),
+            ("queue_propose", Some("keeps no queue")),
+            ("queue_amend", Some("keeps no queue")),
+            ("queue_approve", Some("keeps no queue")),
+            ("queue_drop", Some("keeps no queue")),
+            ("queue_take", Some("keeps no queue")),
+            ("queue_set", Some("keeps no queue")),
+            ("queue_tidy", Some("keeps no queue")),
+            ("queue_import", Some("keeps no queue")),
+            ("findings_record", Some("keeps no findings")),
+            ("findings_triage", Some("keeps no findings")),
+            ("findings_list", None),
+            ("memory_collect", Some("keeps no memory")),
+            ("memory_list", None),
+            ("memory_approve", Some("keeps no memory")),
+            ("memory_drop", Some("keeps no memory")),
+            ("memory_ticket", Some("keeps no memory")),
         ]
     );
 }

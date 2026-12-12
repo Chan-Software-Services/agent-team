@@ -16,11 +16,13 @@ use team_model::upcast;
 use team_platform::Platform;
 
 use crate::conversations::Conversations;
+use crate::findings::Findings;
 use crate::items::Items;
 use crate::items::inbox::Inbox;
 use crate::items::notices::Notices;
 use crate::items::owes::Owes;
 use crate::ledger::{Appended, not_newer, read_ledger, reader_problem, torn};
+use crate::queue::Queue;
 use crate::reports::recorded::{self, Recorded};
 use crate::words::Words;
 
@@ -34,6 +36,8 @@ pub enum Machine {
     Effect,
     Item,
     Word,
+    Proposal,
+    Finding,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -87,6 +91,8 @@ pub struct Replay {
     pub owes: Owes,
     pub words: Words,
     pub conversations: Conversations,
+    pub queue: Queue,
+    pub findings: Findings,
 }
 
 impl Replay {
@@ -123,6 +129,8 @@ impl Replay {
             owes: Owes::new(),
             words: Words::new(),
             conversations: Conversations::new(),
+            queue: Queue::new(),
+            findings: Findings::new(),
         }
     }
 
@@ -166,6 +174,7 @@ impl Replay {
                 .or_insert_with(|| answered(task, kind));
             recorded::fold(&mut self.reports, value);
         }
+        self.queue.name(value);
         let mut refusal = |machine: Machine, problems: Vec<String>| {
             self.report.bad.push(BadEvent {
                 line: number,
@@ -184,6 +193,7 @@ impl Replay {
                 Vec::new()
             };
             TABLE.step(state, value);
+            self.queue.step(task, value, state);
             if !problems.is_empty() {
                 refusal(Machine::Lifecycle, problems);
             }
@@ -216,6 +226,12 @@ impl Replay {
                 self.owes.apply(&event);
                 if let Some(Err(error)) = self.words.apply(number, &event) {
                     refusal(Machine::Word, vec![error.to_string()]);
+                }
+                if let Some(Err(error)) = self.queue.apply(&event) {
+                    refusal(Machine::Proposal, vec![error.to_string()]);
+                }
+                for error in self.findings.apply(&event) {
+                    refusal(Machine::Finding, vec![error.to_string()]);
                 }
             }
             Err(error) => self.note_unreadable(number, reader_problem(&error)),

@@ -1,8 +1,8 @@
 ---
 layer: implementation
 kind: adr
-describes: [templates/briefs/review/, bin/team-queue, bin/team-next]
-verified: 2026-12-03
+describes: [templates/briefs/review/, crates/teamd/src/findings.rs, bin/team-next]
+verified: 2026-12-12
 sources: [H313 Q3, H313 Q9, H313 Q11, H313 Q16, T713 Q1]
 status: accepted
 ---
@@ -21,7 +21,7 @@ A task that keeps failing review pauses at every third review with findings (its
 ## Consequences
 
 - The review briefs under `templates/briefs/review/` ask for a `## Design` section and a `design=` list of the design notes' numbers.
-- `team-queue notes` holds a new review-notes item for the architecture review's triage, in a project that turns the design watch on.
+- `team findings record` holds a new review-notes proposal, Proposed, for the architecture review's triage, in a project that turns the design watch on.
 - `team-next` pauses such a task by asking Daniel, in a project that turns the design watch on.
 - Correctness, security and real-data findings still go back before the merge, as they did.
 

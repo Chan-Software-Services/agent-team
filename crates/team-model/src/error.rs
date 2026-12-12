@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::authority::{Principal, Verb};
-use crate::ids::{Adapter, DoorKind};
+use crate::ids::{Adapter, BodyHash, DoorKind};
 use crate::lease::{Anchor, NotHolding};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -340,6 +340,25 @@ pub enum Reason {
         since: Option<String>,
         until: String,
     },
+    InvalidProposalId(String),
+    InvalidFindingId(String),
+    InvalidBodyHash(String),
+    ProposalNeverProposed(String),
+    ProposalProposedAlready(String),
+    ProposalNotApproved(String),
+    ProposalApprovedAlready(String),
+    ProposalOpenedAlready(String),
+    ProposalDroppedAlready(String),
+    ProposalExpiredAlready(String),
+    FindingNeverRecorded(String),
+    FindingRecordedAlready(String),
+    FindingTriagedAlready(String),
+    FindingExpiredAlready(String),
+    FindingWentBack(String),
+    BodyChanged {
+        named: BodyHash,
+        holds: BodyHash,
+    },
     InvalidItemId(String),
     InvalidWordId(String),
     ItemNeverOpened(String),
@@ -412,6 +431,9 @@ pub enum Reason {
     WordRefused(String),
     InboxRefused(String),
     OweRefused(String),
+    MemoryRefused(String),
+    FindingsRefused(String),
+    QueueRefused(String),
     DoorFailed {
         door: DoorKind,
         what: String,
@@ -577,6 +599,22 @@ impl Reason {
             Reason::PathNotAbsolute { .. } => "path_not_absolute",
             Reason::WorktreeNotADirectory(..) => "worktree_not_a_directory",
             Reason::SplitOutsideWindow { .. } => "split_outside_window",
+            Reason::InvalidProposalId(..) => "invalid_proposal_id",
+            Reason::InvalidFindingId(..) => "invalid_finding_id",
+            Reason::InvalidBodyHash(..) => "invalid_body_hash",
+            Reason::ProposalNeverProposed(..) => "proposal_never_proposed",
+            Reason::ProposalProposedAlready(..) => "proposal_proposed_already",
+            Reason::ProposalNotApproved(..) => "proposal_not_approved",
+            Reason::ProposalApprovedAlready(..) => "proposal_approved_already",
+            Reason::ProposalOpenedAlready(..) => "proposal_opened_already",
+            Reason::ProposalDroppedAlready(..) => "proposal_dropped_already",
+            Reason::ProposalExpiredAlready(..) => "proposal_expired_already",
+            Reason::FindingNeverRecorded(..) => "finding_never_recorded",
+            Reason::FindingRecordedAlready(..) => "finding_recorded_already",
+            Reason::FindingTriagedAlready(..) => "finding_triaged_already",
+            Reason::FindingExpiredAlready(..) => "finding_expired_already",
+            Reason::FindingWentBack(..) => "finding_went_back",
+            Reason::BodyChanged { .. } => "body_changed",
             Reason::InvalidItemId(..) => "invalid_item_id",
             Reason::InvalidWordId(..) => "invalid_word_id",
             Reason::ItemNeverOpened(..) => "item_never_opened",
@@ -617,6 +655,9 @@ impl Reason {
             Reason::WordRefused(_) => "word_refused",
             Reason::InboxRefused(_) => "inbox_refused",
             Reason::OweRefused(_) => "owe_refused",
+            Reason::MemoryRefused(_) => "memory_refused",
+            Reason::FindingsRefused(_) => "findings_refused",
+            Reason::QueueRefused(_) => "queue_refused",
             Reason::DoorFailed { .. } => "door_failed",
             Reason::EventsPastTheLedger { .. } => "events_past_the_ledger",
         }
@@ -1222,6 +1263,22 @@ impl fmt::Display for Reason {
                 ),
                 None => write!(formatter, "the split {split} is not before --until {until}"),
             },
+            Reason::InvalidProposalId(text) => write!(formatter, "'{text}' is not a proposal id, which is letters, digits, dots, underscores and dashes, starts with a letter or digit and does not end in .md"),
+            Reason::InvalidFindingId(text) => write!(formatter, "'{text}' is not a finding id, which looks like <task>/<its review's time>/<its number>"),
+            Reason::InvalidBodyHash(text) => write!(formatter, "'{text}' is not a body's sha256, which is 64 lowercase hex digits"),
+            Reason::ProposalNeverProposed(text) => write!(formatter, "proposal {text} was never proposed"),
+            Reason::ProposalProposedAlready(text) => write!(formatter, "proposal {text} was proposed already; its id is taken for good"),
+            Reason::ProposalNotApproved(text) => write!(formatter, "proposal {text} is not approved, so no task may open it"),
+            Reason::ProposalApprovedAlready(text) => write!(formatter, "proposal {text} is approved already"),
+            Reason::ProposalOpenedAlready(text) => write!(formatter, "proposal {text} is opened already: a task builds it"),
+            Reason::ProposalDroppedAlready(text) => write!(formatter, "proposal {text} was dropped"),
+            Reason::ProposalExpiredAlready(text) => write!(formatter, "proposal {text} has expired"),
+            Reason::FindingNeverRecorded(text) => write!(formatter, "finding {text} was never recorded"),
+            Reason::FindingRecordedAlready(text) => write!(formatter, "finding {text} is recorded already"),
+            Reason::FindingTriagedAlready(text) => write!(formatter, "finding {text} has its fate already"),
+            Reason::FindingExpiredAlready(text) => write!(formatter, "finding {text} has expired"),
+            Reason::FindingWentBack(text) => write!(formatter, "finding {text} was sent back to the builder, so it waits on no triage"),
+            Reason::BodyChanged { named, holds } => write!(formatter, "proposals/{named}.md was changed by hand: its bytes hash to {holds}"),
             Reason::InvalidItemId(id) => write!(
                 formatter,
                 "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>"
@@ -1325,7 +1382,10 @@ impl fmt::Display for Reason {
             | Reason::AnswerRefused(why)
             | Reason::WordRefused(why)
             | Reason::InboxRefused(why)
-            | Reason::OweRefused(why) => formatter.write_str(why),
+            | Reason::OweRefused(why)
+            | Reason::FindingsRefused(why)
+            | Reason::QueueRefused(why)
+            | Reason::MemoryRefused(why) => formatter.write_str(why),
             Reason::DoorFailed { door, what, reason } => {
                 write!(formatter, "{door} could not do {what}: {reason}")
             }
@@ -2266,6 +2326,66 @@ mod tests {
                 "the split 2026-12-04T00:00:00Z is not before --until 2026-12-03T00:00:00Z",
             ),
             (
+                Reason::InvalidProposalId("x".to_owned()),
+                "'x' is not a proposal id, which is letters, digits, dots, underscores and dashes, starts with a letter or digit and does not end in .md",
+            ),
+            (
+                Reason::InvalidFindingId("x".to_owned()),
+                "'x' is not a finding id, which looks like <task>/<its review's time>/<its number>",
+            ),
+            (
+                Reason::InvalidBodyHash("x".to_owned()),
+                "'x' is not a body's sha256, which is 64 lowercase hex digits",
+            ),
+            (
+                Reason::ProposalNeverProposed("a-slug".to_owned()),
+                "proposal a-slug was never proposed",
+            ),
+            (
+                Reason::ProposalProposedAlready("a-slug".to_owned()),
+                "proposal a-slug was proposed already; its id is taken for good",
+            ),
+            (
+                Reason::ProposalNotApproved("a-slug".to_owned()),
+                "proposal a-slug is not approved, so no task may open it",
+            ),
+            (
+                Reason::ProposalApprovedAlready("a-slug".to_owned()),
+                "proposal a-slug is approved already",
+            ),
+            (
+                Reason::ProposalOpenedAlready("a-slug".to_owned()),
+                "proposal a-slug is opened already: a task builds it",
+            ),
+            (
+                Reason::ProposalDroppedAlready("a-slug".to_owned()),
+                "proposal a-slug was dropped",
+            ),
+            (
+                Reason::ProposalExpiredAlready("a-slug".to_owned()),
+                "proposal a-slug has expired",
+            ),
+            (
+                Reason::FindingNeverRecorded("T1/2026-12-10T09:30:00Z/3".to_owned()),
+                "finding T1/2026-12-10T09:30:00Z/3 was never recorded",
+            ),
+            (
+                Reason::FindingRecordedAlready("T1/2026-12-10T09:30:00Z/3".to_owned()),
+                "finding T1/2026-12-10T09:30:00Z/3 is recorded already",
+            ),
+            (
+                Reason::FindingTriagedAlready("T1/2026-12-10T09:30:00Z/3".to_owned()),
+                "finding T1/2026-12-10T09:30:00Z/3 has its fate already",
+            ),
+            (
+                Reason::FindingExpiredAlready("T1/2026-12-10T09:30:00Z/3".to_owned()),
+                "finding T1/2026-12-10T09:30:00Z/3 has expired",
+            ),
+            (
+                Reason::FindingWentBack("T1/2026-12-10T09:30:00Z/3".to_owned()),
+                "finding T1/2026-12-10T09:30:00Z/3 was sent back to the builder, so it waits on no triage",
+            ),
+            (
                 Reason::InvalidItemId("request/T1".to_owned()),
                 "'request/T1' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>",
             ),
@@ -2420,6 +2540,12 @@ mod tests {
                     "waiting.json cannot be read: its schema is not team-waiting/1".to_owned(),
                 ),
                 "waiting.json cannot be read: its schema is not team-waiting/1",
+            ),
+            (
+                Reason::MemoryRefused(
+                    "memory/proj/one.md is there already: drop the memory or rename it".to_owned(),
+                ),
+                "memory/proj/one.md is there already: drop the memory or rename it",
             ),
             (
                 Reason::LinkRefused("example.org has nothing public at this link (404)".to_owned()),

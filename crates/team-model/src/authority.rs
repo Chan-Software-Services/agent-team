@@ -189,6 +189,23 @@ pub enum Verb {
     NoticeList,
     UptimeStatus,
     UptimeRun,
+    Queue,
+    QueuePropose,
+    QueueAmend,
+    QueueApprove,
+    QueueDrop,
+    QueueTake,
+    QueueSet,
+    QueueTidy,
+    QueueImport,
+    FindingsRecord,
+    FindingsTriage,
+    FindingsList,
+    MemoryCollect,
+    MemoryList,
+    MemoryApprove,
+    MemoryDrop,
+    MemoryTicket,
 }
 
 impl Verb {
@@ -225,6 +242,23 @@ impl Verb {
         Verb::NoticeList,
         Verb::UptimeStatus,
         Verb::UptimeRun,
+        Verb::Queue,
+        Verb::QueuePropose,
+        Verb::QueueAmend,
+        Verb::QueueApprove,
+        Verb::QueueDrop,
+        Verb::QueueTake,
+        Verb::QueueSet,
+        Verb::QueueTidy,
+        Verb::QueueImport,
+        Verb::FindingsRecord,
+        Verb::FindingsTriage,
+        Verb::FindingsList,
+        Verb::MemoryCollect,
+        Verb::MemoryList,
+        Verb::MemoryApprove,
+        Verb::MemoryDrop,
+        Verb::MemoryTicket,
     ];
 
     #[must_use]
@@ -262,6 +296,23 @@ impl Verb {
             Verb::NoticeList => "notice_list",
             Verb::UptimeStatus => "uptime_status",
             Verb::UptimeRun => "uptime_run",
+            Verb::Queue => "queue",
+            Verb::QueuePropose => "queue_propose",
+            Verb::QueueAmend => "queue_amend",
+            Verb::QueueApprove => "queue_approve",
+            Verb::QueueDrop => "queue_drop",
+            Verb::QueueTake => "queue_take",
+            Verb::QueueSet => "queue_set",
+            Verb::QueueTidy => "queue_tidy",
+            Verb::QueueImport => "queue_import",
+            Verb::FindingsRecord => "findings_record",
+            Verb::FindingsTriage => "findings_triage",
+            Verb::FindingsList => "findings_list",
+            Verb::MemoryCollect => "memory_collect",
+            Verb::MemoryList => "memory_list",
+            Verb::MemoryApprove => "memory_approve",
+            Verb::MemoryDrop => "memory_drop",
+            Verb::MemoryTicket => "memory_ticket",
         }
     }
 
@@ -284,6 +335,18 @@ impl Verb {
             Verb::OweAdd | Verb::OweDone | Verb::OweRenew => Some("keeps no owe"),
             Verb::NoticeJudge => Some("judges no notice"),
             Verb::UptimeRun => Some("checks no production"),
+            Verb::QueuePropose
+            | Verb::QueueAmend
+            | Verb::QueueApprove
+            | Verb::QueueDrop
+            | Verb::QueueTake
+            | Verb::QueueSet
+            | Verb::QueueTidy
+            | Verb::QueueImport => Some("keeps no queue"),
+            Verb::FindingsRecord | Verb::FindingsTriage => Some("keeps no findings"),
+            Verb::MemoryCollect | Verb::MemoryApprove | Verb::MemoryDrop | Verb::MemoryTicket => {
+                Some("keeps no memory")
+            }
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -296,6 +359,9 @@ impl Verb {
             | Verb::ListInbox
             | Verb::NoticeList
             | Verb::UptimeStatus
+            | Verb::Queue
+            | Verb::FindingsList
+            | Verb::MemoryList
             | Verb::Events
             | Verb::DoorResult => None,
         }
@@ -340,6 +406,23 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::NoticeList,
     Verb::UptimeStatus,
     Verb::UptimeRun,
+    Verb::Queue,
+    Verb::QueuePropose,
+    Verb::QueueAmend,
+    Verb::QueueApprove,
+    Verb::QueueDrop,
+    Verb::QueueTake,
+    Verb::QueueSet,
+    Verb::QueueTidy,
+    Verb::QueueImport,
+    Verb::FindingsRecord,
+    Verb::FindingsTriage,
+    Verb::FindingsList,
+    Verb::MemoryCollect,
+    Verb::MemoryList,
+    Verb::MemoryApprove,
+    Verb::MemoryDrop,
+    Verb::MemoryTicket,
 ];
 
 const READERS: &[Verb] = &[
@@ -348,6 +431,7 @@ const READERS: &[Verb] = &[
     Verb::Sessions,
     Verb::ReportShow,
     Verb::ListInbox,
+    Verb::Queue,
     Verb::NoticeList,
     Verb::Uptake,
     Verb::UptimeStatus,

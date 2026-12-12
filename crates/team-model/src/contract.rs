@@ -98,9 +98,8 @@ impl KindSpec {
             .chain(self.optional.iter())
             .chain(std::iter::once(&NOTE_FIELD))
         {
-            match types.iter_mut().find(|(known, _)| known == name) {
-                Some(entry) => entry.1 = *want,
-                None => types.push((name, *want)),
+            if !types.iter().any(|(known, _)| known == name) {
+                types.push((name, *want));
             }
         }
         types
@@ -211,10 +210,28 @@ pub const TEAMD_KINDS: &[&str] = &[
     "word-voided",
     "word-deferred",
     "word-confirmed",
+    "proposal-proposed",
+    "proposal-amended",
+    "proposal-approved",
+    "proposal-opened",
+    "proposal-dropped",
+    "proposal-expired",
+    "finding-recorded",
+    "finding-triaged",
+    "finding-expired",
     "ledger-accepted",
 ];
 
-pub const TEAM_KINDS: &[&str] = &["item-numbered", "inbox-posted", "ledger-accepted"];
+pub const TEAM_KINDS: &[&str] = &[
+    "item-numbered",
+    "inbox-posted",
+    "proposal-proposed",
+    "proposal-amended",
+    "proposal-approved",
+    "proposal-dropped",
+    "proposal-expired",
+    "ledger-accepted",
+];
 
 pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 
@@ -247,7 +264,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-confirmed",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2140,6 +2157,192 @@ const KINDS: &[KindSpec] = &[
             "a deferred word read back unchanged, so it counts again; written by teamd alone, from step 4",
         ),
         required: &[("word", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "proposal-proposed",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("proposal", FieldType::String),
+            (
+                "kind",
+                FieldType::OneOf(&["work", "review-notes", "redesign", "fact", "rule"]),
+            ),
+            ("project", FieldType::String),
+            ("summary", FieldType::String),
+            ("priority", FieldType::Number),
+            ("size", FieldType::OneOf(&["S", "M", "L"])),
+            ("body", FieldType::String),
+        ],
+        optional: &[
+            ("after", FieldType::Array),
+            ("waits", FieldType::String),
+            ("from", FieldType::Array),
+            ("guarded", FieldType::String),
+            ("alone", FieldType::Boolean),
+            ("takes", FieldType::Array),
+        ],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "proposal-amended",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits or guarded, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
+        ),
+        required: &[("proposal", FieldType::String)],
+        optional: &[
+            (
+                "kind",
+                FieldType::OneOf(&["work", "review-notes", "redesign", "fact", "rule"]),
+            ),
+            ("project", FieldType::String),
+            ("summary", FieldType::String),
+            ("priority", FieldType::Number),
+            ("size", FieldType::OneOf(&["S", "M", "L"])),
+            ("body", FieldType::String),
+            ("after", FieldType::Array),
+            ("waits", FieldType::String),
+            ("from", FieldType::Array),
+            ("guarded", FieldType::String),
+            ("alone", FieldType::Boolean),
+            ("takes", FieldType::Array),
+        ],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "proposal-approved",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: true,
+        retired: None,
+        about: Some(
+            "a proposal may be opened (a fact or a rule may be filed): by daniel, with message, a door's reference to their message, a word bound to the body the proposal held at this line, the coordinator, whose reason is the note, a rule of the team's, or the import of the queue files; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("proposal", FieldType::String),
+            (
+                "by",
+                FieldType::OneOf(&["daniel", "coordinator", "rule", "import"]),
+            ),
+        ],
+        optional: &[("message", FieldType::Id)],
+        field_writers: &[],
+        field_when: &[("message", &[("by", &["daniel"])])],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "proposal-opened",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "an approved proposal was taken by the task, which builds it; written by teamd alone, from step 4",
+        ),
+        required: &[("proposal", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "proposal-dropped",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a proposal left the queue unbuilt, with the reason; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("proposal", FieldType::String),
+            ("reason", FieldType::String),
+        ],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "proposal-expired",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a proposal nobody approved in time left the queue; written by teamd alone, from step 4",
+        ),
+        required: &[("proposal", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "finding-recorded",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), waiting in proposal, the task's review-notes proposal, for its fate; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("finding", FieldType::String),
+            ("proposal", FieldType::String),
+            ("note", FieldType::OneOf(&["change", "before"])),
+            ("design", FieldType::Boolean),
+        ],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "finding-triaged",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a recorded finding's fate: patch or design keeps it, in proposal when given, else in the one it was recorded in, and drop lets it go; written by teamd alone, from step 4",
+        ),
+        required: &[
+            ("finding", FieldType::String),
+            ("fate", FieldType::OneOf(&["patch", "design", "drop"])),
+        ],
+        optional: &[("proposal", FieldType::String)],
+        field_writers: &[],
+        field_when: &[("proposal", &[("fate", &["patch", "design"])])],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "finding-expired",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a recorded finding no triage reached in time; written by teamd alone, from step 4",
+        ),
+        required: &[("finding", FieldType::String)],
         optional: &[],
         field_writers: &[],
         field_when: &[],

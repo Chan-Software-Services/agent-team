@@ -186,6 +186,15 @@ inbox-posted teamd place messages items
 word-voided teamd word reason
 word-deferred teamd word reason
 word-confirmed teamd word
+proposal-proposed teamd proposal kind project summary priority size body
+proposal-amended teamd proposal
+proposal-approved teamd proposal by
+proposal-opened teamd proposal
+proposal-dropped teamd proposal reason
+proposal-expired teamd proposal
+finding-recorded teamd finding proposal note design
+finding-triaged teamd finding fate
+finding-expired teamd finding
 ledger-accepted teamd machine epoch anchor ledger
 TABLE
   )
@@ -217,6 +226,9 @@ TABLE
   assert_equal "$(jq -c '.kinds["ci-rerun"].required' "$CONTRACT")" '{"url":"string","head":"string","check":"string","run":"digits","job":"digits"}'
   assert_equal "$(jq -c '.kinds["plan-approved"] | [.required, .optional]' "$CONTRACT")" \
     '[{"by":["Daniel","coordinator"]},{"ask":"string","message":"id","plan":"object","scope":"array","parallel":"string"}]'
+  # A kind's own note, a finding's, stands in place of the free text every other kind takes.
+  assert_equal "$(jq -c 'include "ledger"; include "upcast"; [.kinds["finding-recorded", "finding-triaged"] | field_types(.).note]' \
+    -L "$REPO_ROOT/bin/lib" "$CONTRACT")" '[["change","before"],"string"]'
   [[ $STRICT_FROM =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
 }
 

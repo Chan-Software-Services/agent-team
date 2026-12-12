@@ -430,6 +430,18 @@ fn serve(
                     Job::Owes(_, reply) => {
                         let _ignored = reply.send(Err(unserved("an owe")));
                     }
+                    Job::Queue(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a read of the queue")));
+                    }
+                    Job::Memory(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a memory")));
+                    }
+                    Job::Findings(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a findings change")));
+                    }
+                    Job::QueueChange(_, reply) => {
+                        let _ignored = reply.send(Err(unserved("a change of the queue")));
+                    }
                 }
             }
         });

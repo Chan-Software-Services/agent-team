@@ -1,5 +1,5 @@
 use crate::error::{Error, Reason};
-use crate::event::{Event, EventKind, PlanApprovedBy};
+use crate::event::{Event, EventKind, PlanApprovedBy, ProposalApprovedBy};
 use crate::ids::{DoorRef, WordId};
 use crate::lifecycle::named;
 
@@ -135,6 +135,11 @@ fn logged_message(kind: &EventKind) -> Option<&DoorRef> {
     }
     if let EventKind::ArchitectureSchedule(schedule) = kind {
         return Some(&schedule.message);
+    }
+    if let EventKind::ProposalApproved(approved) = kind {
+        return (approved.by == ProposalApprovedBy::Daniel)
+            .then_some(approved.message.as_ref())
+            .flatten();
     }
     None
 }

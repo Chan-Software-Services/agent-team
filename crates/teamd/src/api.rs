@@ -55,7 +55,7 @@ use crate::stream::{self, EventBody};
 use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
-use crate::{inbox, inbox_post, notices, owes};
+use crate::{findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -87,6 +87,19 @@ pub enum Job {
         oneshot::Sender<Result<inbox::Planned, Error>>,
     ),
     Owes(owes::Change, oneshot::Sender<Result<owes::Changed, Error>>),
+    Queue(queue::Reading, oneshot::Sender<Result<queue::Seen, Error>>),
+    Memory(
+        memory::Change,
+        oneshot::Sender<Result<memory::Changed, Error>>,
+    ),
+    Findings(
+        findings::Change,
+        oneshot::Sender<Result<findings::Changed, Error>>,
+    ),
+    QueueChange(
+        queue_verbs::Change,
+        oneshot::Sender<Result<queue_verbs::Changed, Error>>,
+    ),
     Stop,
 }
 
@@ -462,6 +475,59 @@ async fn answer(
         Target::NoticeList => json(&detached(shared, notices::list).await?),
         Target::UptimeStatus => json(&detached(shared, uptime::status_of).await?),
         Target::UptimeRun => json(&detached(shared, uptime::run).await?),
+        Target::Queue => json(&detached(shared, queue::list).await?),
+        Target::QueuePropose => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::propose(shared, request)).await?)
+        }
+        Target::QueueAmend => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::amend(shared, request)).await?)
+        }
+        Target::QueueApprove => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::approve(shared, request)).await?)
+        }
+        Target::QueueDrop => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::drop(shared, request)).await?)
+        }
+        Target::QueueTake => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::take(shared, request)).await?)
+        }
+        Target::QueueSet => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| queue_verbs::set(shared, request)).await?)
+        }
+        Target::QueueTidy => json(&detached(shared, queue_verbs::tidy).await?),
+        Target::QueueImport => json(&detached(shared, queue_verbs::import).await?),
+        Target::FindingsRecord => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| findings::record(shared, request)).await?)
+        }
+        Target::FindingsTriage => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| findings::triage(shared, request)).await?)
+        }
+        Target::FindingsList => json(&detached(shared, findings::list).await?),
+        Target::MemoryCollect => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::collect(shared, request)).await?)
+        }
+        Target::MemoryList => json(&detached(shared, memory::list).await?),
+        Target::MemoryApprove => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::approve(shared, request)).await?)
+        }
+        Target::MemoryDrop => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::drop(shared, request)).await?)
+        }
+        Target::MemoryTicket => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::ticket(shared, request)).await?)
+        }
     }
 }
 

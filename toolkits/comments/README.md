@@ -1,7 +1,7 @@
 # comments
 
 The `/delete-comment <path>` skill, for a cleanup task that takes a project's comments out and keeps what they knew.
-It lists the comments under a path with `comment-check list` (`crates/comment-check/`) and sorts each into one of four kinds: a Tautology or a Stale comment is deleted, an Excuse becomes a queue item file in the task directory, and a Decision record moves into an ADR or a constant's name.
+It lists the comments under a path with `comment-check list` (`crates/comment-check/`) and sorts each into one of four kinds: a Tautology or a Stale comment is deleted, an Excuse becomes a queue item file in the task directory, which `team-close` proposes to the queue, and a Decision record moves into an ADR or a constant's name.
 It then lowers the project's comment baseline and writes a table of every comment, with its kind and where it went, for the PR body.
 
 ## When the coordinator gives it

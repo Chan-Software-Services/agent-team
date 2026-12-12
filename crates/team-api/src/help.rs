@@ -269,17 +269,26 @@ fn call(words: &str, command: &Command) -> String {
         })
 }
 
+fn positionals(words: &str, command: &Command) -> String {
+    shown(command)
+        .filter(|arg| arg.is_positional())
+        .fold(words.to_owned(), |line, arg| {
+            format!("{line} {}", form(arg))
+        })
+}
+
 fn usage(words: &str, command: &Command) -> Vec<String> {
     if !command.has_subcommands() {
         return vec![call(words, command)];
     }
+    let words = positionals(words, command);
     command
         .get_subcommands()
         .filter(|sub| !sub.is_hide_set())
         .map(|sub| {
             let words = format!("{words} {}", sub.get_name());
             if sub.has_subcommands() {
-                format!("{words} <command>")
+                format!("{} <command>", positionals(&words, sub))
             } else {
                 call(&words, sub)
             }

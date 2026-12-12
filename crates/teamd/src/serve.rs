@@ -22,7 +22,7 @@ use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::session::TaskSession;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tracing::Level;
@@ -228,6 +228,13 @@ async fn listen(
     let keeping = serving
         .inbox
         .then(|| tokio::spawn(teamd::inbox::keep(Arc::clone(&shared), stopping.clone())));
+    let queue_beat = Arc::new(Notify::new());
+    let queueing = tokio::spawn(teamd::queue::keep(
+        Arc::clone(&shared),
+        Arc::clone(&queue_beat),
+        stopping.clone(),
+    ));
+    let filing = tokio::spawn(teamd::memory::finish(Arc::clone(&shared)));
     let rechecking = tokio::spawn(teamd::words::rechecking(
         Arc::clone(&shared),
         wanted,
@@ -277,8 +284,11 @@ async fn listen(
                         watchdog.alive();
                         shared.rechecks.want(Recheck::Deferred);
                         shared.inbox.beat();
+                        queue_beat.notify_one();
                         tokio::spawn(teamd::notices::beat(Arc::clone(&shared)));
                         tokio::spawn(teamd::uptime::beat(Arc::clone(&shared)));
+                        tokio::spawn(teamd::findings::beat(Arc::clone(&shared)));
+                        tokio::spawn(teamd::queue_verbs::beat(Arc::clone(&shared)));
                     }
                 }
                 beats.send_replace(scheduler.as_ref().and_then(Scheduler::beating));
@@ -305,6 +315,12 @@ async fn listen(
         && let Err(error) = keeping.await
     {
         tracing::warn!("the inbox's keeping ended badly: {error}");
+    }
+    if let Err(error) = queueing.await {
+        tracing::warn!("the queue's keeping ended badly: {error}");
+    }
+    if let Err(error) = filing.await {
+        tracing::warn!("the filing of staged memories ended badly: {error}");
     }
     if !owning.is_finished() {
         owning.abort();
@@ -522,6 +538,54 @@ fn write(
                     tracing::info!("a change of the owes answered no one");
                 }
             }
+            Job::Findings(change, reply) => {
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
+                    .and_then(|()| {
+                        teamd::findings::changed(
+                            platform.as_ref(),
+                            &mut writer,
+                            change,
+                            &SystemClock,
+                        )
+                    });
+                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the findings answered no one");
+                }
+            }
+            Job::QueueChange(change, reply) => {
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
+                    .and_then(|()| {
+                        teamd::queue_verbs::changed(
+                            platform.as_ref(),
+                            &mut writer,
+                            change,
+                            &SystemClock,
+                        )
+                    });
+                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the queue answered no one");
+                }
+            }
+            Job::Queue(reading, reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .and_then(|replay| teamd::queue::read(platform.as_ref(), replay, reading));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of the queue answered no one");
+                }
+            }
+            Job::Memory(change, reply) => {
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
+                    .and_then(|()| teamd::memory::changed(platform.as_ref(), &mut writer, change));
+                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the memories answered no one");
+                }
+            }
             Job::Stop => break,
         }
     }
@@ -632,6 +696,8 @@ fn machine_name(machine: Machine) -> &'static str {
         Machine::Effect => "effect",
         Machine::Item => "item",
         Machine::Word => "word",
+        Machine::Proposal => "proposal",
+        Machine::Finding => "finding",
     }
 }
 

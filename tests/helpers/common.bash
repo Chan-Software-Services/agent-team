@@ -306,7 +306,7 @@ sandbox() {
   # The scripts' clock seams stand at one instant, 2026-11-15T12:00:00Z, so no fixture date (a
   # review date, an until, an age, a queue item's after:) falls due on the real clock:
   # team-current's, team-sweep's, the nightly suite's, the compact hold's and team-digest's, the
-  # last two in epoch seconds as compact-hold.sh and team-digest read them, and team-queue's day.
+  # last two in epoch seconds as compact-hold.sh and team-digest read them.
   # A test of the real clock unsets one; tests/repo.bats holds that every TEAM_*_NOW and
   # TEAM_*_TODAY seam of bin/ is here. The time zone is UTC, as CI's is, so that instant is
   # noon on every machine, outside the hours from 01:00 to 03:59 local time in which the
@@ -314,7 +314,7 @@ sandbox() {
   export TZ=UTC0
   export TEAM_CURRENT_NOW=2026-11-15T12:00:00Z TEAM_SWEEP_NOW=2026-11-15T12:00:00Z
   export TEAM_NIGHTLY_SUITE_NOW=2026-11-15T12:00:00Z
-  export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000 TEAM_QUEUE_TODAY=2026-11-15
+  export TEAM_COMPACT_HOLD_NOW=1794744000 TEAM_DIGEST_NOW=1794744000
 
   # git reads only the sandbox's config: user.name "Team Test", user.email
   # team-test@example.invalid, init.defaultBranch main, advice.detachedHead false and
@@ -943,11 +943,33 @@ plan_md() {
   printf '%s\n' "${2:-# $1 plan}" >"$TEAM_HOME/tasks/$1/plan.md"
 }
 
-# queued_line <file>...: for each queued file, the line team-open --queued writes into a plan, by
-# which the plan cites it.
+# queued_line <id>...: for each proposal, the line team-open --queued writes into a plan, by which
+# the plan cites it.
 queued_line() {
   # shellcheck disable=SC2016 # the backticks are the line's own.
-  printf 'From the queue: `tasks/queued/%s`: a summary\n' "$@"
+  printf 'From the queue: `%s`: a summary\n' "$@"
+}
+
+# queue_proposal <ts> <id> [<jq object of fields>]: a proposal logged by hand at <ts>, a work item of
+# project proj, "the <id>", priority 1, size S, but for the fields given, its body "# <id>" in the
+# proposals store; then the test's teamd stops, so the next call starts one that reads it.
+queue_proposal() {
+  local body hash
+  body="# $2"
+  hash=$(printf '%s\n' "$body" | sha256sum | cut -d' ' -f1)
+  mkdir -p "$TEAM_HOME/proposals"
+  printf '%s\n' "$body" >"$TEAM_HOME/proposals/$hash.md"
+  queue_event "$1" team proposal-proposed "$2" "$(jq -cn --arg id "$2" --arg hash "$hash" \
+    '{kind: "work", project: "proj", summary: "the \($id)", priority: 1, size: "S", body: $hash} + '"${3:-{\}}")"
+}
+
+# queue_event <ts> <task> <event> <id> [<jq object of fields>]: a proposal event logged by hand at
+# <ts>, as queue_proposal: queue_event 2026-11-01T00:00:00Z team proposal-approved node-pin
+# '{by: "coordinator", note: "a fix"}'.
+queue_event() {
+  jq -cn --arg ts "$1" --arg task "$2" --arg event "$3" --arg id "$4" \
+    '{ts: $ts, task: $task, event: $event, proposal: $id} + '"${5:-{\}}" >>"$TEAM_HOME/ledger.jsonl"
+  teamd_test_stop
 }
 
 # opened_task T<n> [<path>]: append the task's thread and opened (project proj, path <path>,
