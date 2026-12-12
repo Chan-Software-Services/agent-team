@@ -43,9 +43,13 @@
 # ~/.config/agent-team/confine/T<n>/, the session directories bin/lib/confine-session wrote for
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
 # team memory collect T<n> with --file <project>:<task directory>/memory.md for each worktree
-# whose path holds no link (one that does is left out and named), which proposes each memory the task's sessions wrote there or in a ticket's archive, its lines
-# on stderr after "team-close: ", a failure stopping the close with its reason, the task half
-# closed, and a second close proposing none twice;
+# whose path holds no link (one that does is left out and named), which proposes each memory
+# the task's sessions wrote there or in a ticket's archive, its lines on stderr after
+# "team-close: ", a failure stopping the close with its reason, the task half closed, and a
+# second close proposing none twice;
+# team queue propose <project>-t<n>-item-<slug> --from T<n> for each <task directory>/queue-items/
+# <slug>.md of a worktree, its front matter's summary, project, priority and size the fields and
+# the rest the body, one that is malformed, refused or has a link in its path left out and named;
 # each worktree's task directory mirrored to tasks/T<n>/scratch/ (the opened project) or
 # tasks/T<n>/scratch-<project>/ (an added one), a ticket worktree's to its task worktree's with
 # --NN after it (scratch--03), less what archive_left_out (bin/lib/team.sh)
@@ -747,23 +751,76 @@ if [[ -L $session_dirs || -e $session_dirs ]]; then
   fi
 fi
 
+# Whether a file a worker wrote at <relative path> under <worktree> may be read: fail, naming it,
+# when its path holds a link, as a removal there is, since a link may point at any file:
+# unlinked <worktree> <relative path> <what is proposed of it>
+unlinked() {
+  local link
+  if link=$(linked_part "$1" "$2"); then
+    echo "team-close: left out $2 of $1: $link is a link, so no $3 of it is proposed" >&2
+    return 1
+  fi
+}
+
 # Propose each memory the task's sessions wrote, before the archive: each worktree's memory.md
-# and those of the archive (a ticket's, returned before), which teamd reads itself. A memory.md
-# with a link in its path is left out, as a removal there is, since it may point at any file.
+# and those of the archive (a ticket's, returned before), which teamd reads itself.
 memory_files=()
 for wt in "${worktrees[@]}"; do
   memory_project=$(field project "$wt")
   memory_worktree=$(field worktree "$wt")
   memory_path=$(team_project "$memory_project" task_dir)/memory.md
-  if memory_link=$(linked_part "$memory_worktree" "$memory_path"); then
-    echo "team-close: left out $memory_path of $memory_worktree: $memory_link is a link, so no memory of it is proposed" >&2
-    continue
-  fi
+  unlinked "$memory_worktree" "$memory_path" memory || continue
   memory_files+=(--file "$memory_project:$memory_worktree/$memory_path")
 done
 collected=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" memory collect "$task" "${memory_files[@]}" </dev/null 2>&1) ||
   die "${collected:-team memory collect $task failed}"
 while IFS= read -r line; do echo "team-close: $line" >&2; done < <(grep . <<<"$collected")
+
+# One key's value in a queue item's front matter, empty when it has none: item_key <key> <front matter>
+item_key() { sed -n "s/^$1:[[:space:]]*//p" <<<"$2" | head -n 1; }
+
+# Propose each queue item a session wrote, <task directory>/queue-items/<slug>.md, as the work
+# proposal <project>-t<n>-item-<slug>: its front matter gives the fields, the rest is the body.
+# One that is malformed or refused is named and passed over; the close goes on.
+item_body=$(team_mktemp)
+for wt in "${worktrees[@]}"; do
+  item_worktree=$(field worktree "$wt")
+  item_dir=$(team_project "$(field project "$wt")" task_dir)/queue-items
+  [[ -e $item_worktree/$item_dir || -L $item_worktree/$item_dir ]] || continue
+  unlinked "$item_worktree" "$item_dir" "queue item" || continue
+  for item in "$item_worktree/$item_dir"/*.md; do
+    [[ -e $item || -L $item ]] || continue
+    item_path=$item_dir/${item##*/}
+    unlinked "$item_worktree" "$item_path" "queue item" || continue
+    if [[ $(head -n 1 -- "$item") != --- ]] || ! item_front=$(awk 'NR == 1 { next } /^---$/ { closed = 1; exit } { print } END { exit !closed }' "$item"); then
+      echo "team-close: left out $item_path of $item_worktree: it opens with no front matter between --- lines" >&2
+      continue
+    fi
+    item_missing=''
+    for key in summary project priority size; do
+      [[ -n $(item_key "$key" "$item_front") ]] || { item_missing=$key; break; }
+    done
+    if [[ -n $item_missing ]]; then
+      echo "team-close: left out $item_path of $item_worktree: its front matter has no $item_missing" >&2
+      continue
+    fi
+    awk 'closed { print; next } NR > 1 && /^---$/ { closed = 1 }' "$item" >"$item_body"
+    item_project=$(item_key project "$item_front")
+    item_slug=${item##*/}
+    item_id=$item_project-${task,,}-item-${item_slug%.md}
+    if proposed=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" queue propose "$item_id" \
+      --project "$item_project" --summary "$(item_key summary "$item_front")" \
+      --priority "$(item_key priority "$item_front")" --size "$(item_key size "$item_front")" \
+      --from "$task" --body "$item_body" </dev/null 2>&1); then
+      while IFS= read -r line; do echo "team-close: $line" >&2; done < <(grep . <<<"$proposed")
+    else
+      case $? in
+      1 | 2) echo "team-close: left out $item_path of $item_worktree: $(grep -m 1 . <<<"$proposed")" >&2 ;;
+      *) die "${proposed:-team queue propose $item_id failed}" ;;
+      esac
+    fi
+  done
+done
 
 # Mirror each worktree's task directory into tasks/T<n>/.
 archived=()

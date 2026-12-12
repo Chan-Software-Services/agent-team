@@ -218,6 +218,44 @@ closed"
   assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
+@test "a close proposes each queue item the task's worktree wrote, naming and passing over a malformed one and a link" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task/queue-items"
+  printf -- '---\nsummary: fix the retry hack in fetch\nproject: home\npriority: 3\nsize: S\n---\n# Fix the retry hack\n\nfetch.sh retries forever.\n' \
+    >"$slot/.scratch/task/queue-items/retry-hack.md"
+  printf -- '---\nsummary: no project here\npriority: 3\nsize: S\n---\n# Half an item\n' \
+    >"$slot/.scratch/task/queue-items/half.md"
+  printf -- '---\nsummary: too high\nproject: home\npriority: 9\nsize: S\n---\n# Nine\n' \
+    >"$slot/.scratch/task/queue-items/nine.md"
+  printf -- 'fixture-secret-line\n' >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/queue-items/linked.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-item-retry-hack"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/half.md of $slot: its front matter has no project"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/linked.md of $slot: .scratch/task/queue-items/linked.md is a link, so no queue item of it is proposed"
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items/nine.md of $slot: error: invalid value '9' for '--priority <N>': 9 is not in 1..=4"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, kind, project, summary, priority, size, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-item-retry-hack","kind":"work","project":"home","summary":"fix the retry hack in fetch","priority":3,"size":"S","from":["T1"]}'
+  assert_equal "$(cat "$TEAM_HOME/proposals/$(jq -r 'select(.event == "proposal-proposed") | .body' "$TEAM_HOME/ledger.jsonl").md")" "$(printf -- '# Fix the retry hack\n\nfetch.sh retries forever.')"
+}
+
+@test "a close passes over a queue-items folder that is a link, naming it" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task" "$BATS_TEST_TMPDIR/items"
+  printf -- '---\nsummary: s\nproject: home\npriority: 3\nsize: S\n---\n# T\n' >"$BATS_TEST_TMPDIR/items/x.md"
+  ln -s "$BATS_TEST_TMPDIR/items" "$slot/.scratch/task/queue-items"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out .scratch/task/queue-items of $slot: .scratch/task/queue-items is a link, so no queue item of it is proposed"
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
 @test "a close takes the task out of the inbox teamd writes to waiting.md, and writes no waiting.md itself" {
   run_bin -0 team-open home feature feat work "Do the work"
   ledger_line '{ts: "2026-10-22T02:11:00Z", task: "T1", event: "asked", id: "go", text: "Go on?"}'
