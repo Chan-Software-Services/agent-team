@@ -50,7 +50,11 @@
 # branch_ci too, local_checks or not, "Run only the tests you wrote or changed, never the whole
 # suite, which CI runs on your branch's head: " and its changed_tests), ui, task_branch and
 # task_worktree (the task worktree's branch and path, the same as branch and worktree without
-# --ticket), parallel, captures and ci, from the ledger and projects.toml.
+# --ticket), parallel, captures, ci and pause, from the ledger and projects.toml.
+# pause is empty unless Daniel answered the design pause (team-next's ask design-<the first 8 of the
+# latest review's head>) with 3 or 5: then a newline and a list item's continuation telling the
+# builder to name the one thing the failed fixes all assumed, test it on its own, and write what it
+# found and showed in <task_dir>/build-notes/design-pause.md before the first fix.
 # ci is empty unless the project has branch_ci: then a newline and two lines, each a list item's
 # continuation, telling the builder to push the brief's branch, if that head is not on origin yet,
 # to run team_bin's team-ci-run <project> <branch> <the full sha it pushed> with Bash
@@ -154,7 +158,10 @@
 # on origin/<base>, each by short sha and subject, a merge of origin/<base> with its conflicted
 # files (git merge-tree of its parents) or no conflicts, and how many other commits came from the
 # base, not to be reviewed; and the build notes under the worktree's <task_dir>/build-notes/
-# changed after the latest review.
+# changed after the latest review; and, when Daniel answered that review's design pause with 1, 3
+# or 5, a line telling the reviewer to read the assumption the failed fixes shared and its test
+# first (build-notes/design-pause.md, after a redesign the plan's "What the failed fixes assumed"
+# section) and to report a missing or untested one as blocking.
 # instruction_files, in the reviewer, rereview and verify templates and their before-pr/ ones, is
 # always derived and never set: after the same fetch of origin/<base> into the worktree (and of
 # head, when it lacks it), git diff --name-status -M of origin/<base>...<head> gives every path the
@@ -202,7 +209,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 code=$(dirname "$(dirname "$TEAM_LIB")")
 briefs=$code/templates/briefs
 usage="usage: team-brief T<n> <template> [--project <name>] [--ticket <NN>] [--toolkit <name>]... [--set key=value]... [--set-file key=path]... [--name <suffix>] [--force]"
-fact_keys=(task title path project repo base branch worktree task_dir plan thread interview_thread team_home team_code team_bin local_checks tests ui task_branch task_worktree parallel captures ci)
+fact_keys=(task title path project repo base branch worktree task_dir plan thread interview_thread team_home team_code team_bin local_checks tests ui task_branch task_worktree parallel captures ci pause)
 
 positionals=() project='' ticket='' name='' force='' toolkits=()
 declare -A sets=()
@@ -327,11 +334,13 @@ json_vars repo='.repo | tostring' base='.base | tostring' task_dir='.task_dir | 
 # outcome failed logged after that review on a PR of the project's repo, or naming no PR
 # (failed_ci_after: team-next T<n> --ci's on a pass, or the findings round's look), as its head
 # and the names of its failures of the PR's own (empty when none).
-review='' review_head='' sent_list='' ci_round=''
+review='' review_head='' sent_list='' ci_round='' pause_answer=''
 json_vars --ledger review='. as $events | project_reviews($project) | last | if . == null then null else $events[.] end | tojson' \
   review_head='. as $events | project_reviews($project) | last | select(. != null) | $events[.].head // empty' \
   sent_list='. as $events | project_reviews($project) | last | select(. != null) | $events[.].sent_back // [] | map(tostring)
     | if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' \
+  pause_answer='. as $events | project_reviews($project) | last | select(. != null) | $events[.].head[:8] as $h
+    | $events | design_answer("design-\($h)")' \
   ci_round='(project_reviews($project) | last) as $r | select($r != null)
     | failed_ci_after($r; $repo) as $c | select($c != null) | .[$c]
     | {head, names: [(.failed // [])[] | select(.class == "pr") | .name]} | tojson' \
@@ -433,6 +442,11 @@ fi
 # What Daniel pointed at, when team-ui or team-thread wait kept it: the files at the top of ui/
 # (attachments, and a flat capture an older team-ui left), each capture-<k>/ with a note or an element
 # by number, with its kind, and a count of the others.
+# The step a round takes when Daniel's answer to the latest review's design pause was to narrow (3) or
+# go one more round (5): the assumption first, as builder-round's step 4 places it.
+values[pause]=''
+[[ $pause_answer != [35] ]] ||
+  values[pause]=$'\n'"   Daniel answered the design pause of the review your findings come from with $pause_answer, so before the first fix name the one thing the failed fixes all assumed, test that assumption on its own, and write the assumption, the test and what it showed in \`${values[task_dir]}/build-notes/design-pause.md\`; the next review reads that note first."
 ui=$TEAM_HOME/tasks/$task/ui values[ui]=''
 mapfile -t ui_files < <(find "$ui" -maxdepth 1 -type f ! -name '.*' -printf '%f\n' 2>/dev/null | LC_ALL=C sort)
 mapfile -t ui_captures < <(find "$ui" -mindepth 1 -maxdepth 1 -type d -regex '.*/capture-[1-9][0-9]*' -printf '%f\n' 2>/dev/null | sort -V)
@@ -954,6 +968,9 @@ if deriving since; then
       lines+=("" "Build notes changed since the last review: $(printf "\`${values[task_dir]}/build-notes/%s\`\n" "${changed[@]}" |
         paste -sd ',' | sed 's/,/, /g').")
     fi
+  fi
+  if [[ $review != null && $pause_answer == [135] ]]; then
+    lines+=("" "Daniel answered the design pause of that review, \`design-${of:0:8}\`, with $pause_answer: the one thing the failed fixes all assumed, the test of it and what the test showed are in \`${values[task_dir]}/build-notes/design-pause.md\`, or after a redesign in the plan's \"What the failed fixes assumed\" section; read them first, judge whether this round's fixes rest on what the test showed, and report a missing or untested one as \`blocking\`.")
   fi
   [[ ! -v sets[since] ]] || lines+=("" "The coordinator adds: ${sets[since]}")
   # The first line is blank when there is no review to describe.

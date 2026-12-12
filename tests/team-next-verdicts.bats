@@ -543,7 +543,7 @@ rereviewing() {
   # Once Daniel answered, the round line, to a holder under the mark, at 250k, and gone.
   answered "$fix"
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
-  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)")"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)$(pause_step)")"
   live b0000001 250000
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "send to T7-builder (b0000001, 250k): $stow")"
@@ -553,6 +553,32 @@ rereviewing() {
     "$(answered_line "$fix" "T7-builder b0000001 is gone: recover it (the recover-worker skill), then send it $stow")"
   assert_equal "$(ask_calls | wc -l)" 1
   assert_equal "$(bg_calls)" ""
+}
+
+@test "Daniel's answer 3 or 5 sends the holder the step to name and test the failed fixes' shared assumption first, and 4, a revert, sends the plain line" {
+  local fix
+  fix=$(commit two.txt "fix: findings 1 and 2")
+  rereviewing "$fix" '[1, 2]' '{widening: [2, 4]}'
+  ask_stub
+  sends_verdict r0000003 findings .scratch/task/rereview-2.md 'findings={"blocking":2}' 'widening=[3,4]'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  answered "$fix" 4
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)")"
+  answered "$fix" '**3**'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)$(pause_step)")"
+  # An answer by the waiting list's number is read from its own part, a task id before the number is no number,
+  # and an answer that holds no one number says so and carries the step, never the plain line.
+  answered "$fix" $'1. yes\n2. **3**' 2
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)$(pause_step)")"
+  answered "$fix" 'T7 **4**'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)")"
+  answered "$fix" 'one more round'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md); team-next could not read Daniel's answer to design-${fix:0:8} as one number from 1 to 5, so read it as the design-pause skill's step 1 does, and if it is 3 or 5, send the builder this too: $(pause_step | cut -c3-)")"
 }
 
 @test "a churn pauses the same way whatever areas the review found, guardrails, permissions and secrets among them" {
@@ -653,7 +679,7 @@ review_round() {
   # Answered, the rerun prints the round line.
   answered "$h3"
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
-  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$h3" "$(fix_line 1 .scratch/task/rereview-3.md)")"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$h3" "$(fix_line 1 .scratch/task/rereview-3.md)$(pause_step)")"
   # The 4th and 5th send the round as before.
   review_round 4
   run_bin -0 --separate-stderr team-next T7 --sent-back 1 --report "$id"
