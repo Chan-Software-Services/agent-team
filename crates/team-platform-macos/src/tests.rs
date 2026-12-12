@@ -378,10 +378,10 @@ fn a_bootout_whose_job_never_goes_fails_at_the_bound_and_bootstraps_nothing() {
     );
     assert_eq!(
         error.reason,
-        Reason::ServiceCommandFailed {
+        Reason::from(PlatformReason::ServiceCommandFailed {
             command: format!("launchctl {}", bootout_call()),
             cause: "the job was still loaded after 2s".to_owned(),
-        }
+        })
     );
     assert_eq!(launchd.calls(), [bootout_call()]);
 }

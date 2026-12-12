@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use rustix::fs::fcntl_fullfsync;
 use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
-use team_model::error::{Error, FileAction, PlatformReason};
+use team_model::error::{Error, FileAction, PlatformReason, Reason};
 use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
@@ -146,7 +146,11 @@ impl MacPlatform {
         );
         match ran {
             Ok(ran) => launchd::checked(ran).map(drop)?,
-            Err(error) if matches!(error.reason, Reason::CommandTimedOut { .. }) => {}
+            Err(error)
+                if matches!(
+                    error.reason,
+                    Reason::Platform(PlatformReason::CommandTimedOut { .. })
+                ) => {}
             Err(error) => return Err(error),
         }
         while self.job(name)? != Job::NotLoaded {
