@@ -441,6 +441,11 @@ answered_line() {
   echo "Daniel answered design-${1:0:8}: for redesign follow the design-pause skill; for narrow, revert or one more round: $2"
 }
 
+# pause_step: what a holder's round message ends with once Daniel answered the design pause with 3 or 5.
+pause_step() {
+  echo "; before the first fix, name the one thing the failed fixes all assumed, test it on its own, and write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md, which the next review reads first"
+}
+
 # pause_question <head> <reason> <findings> <file> [churn]: the question team-next hands team ask
 # for the design pause of <head>'s review on PR 9, the line **4** only with a fifth argument.
 pause_question() {
@@ -496,7 +501,7 @@ ask_calls() {
 
 # answered <head>: Daniel's answer to the ask design-<head8>, logged as team answer logs it.
 answered() {
-  event answered "$(jq -cn --arg id "design-${1:0:8}" '{id: $id, answer: "5", message: "1570000000000000003"}')"
+  event answered "$(jq -cn --arg id "design-${1:0:8}" --arg a "${2:-5}" '{id: $id, answer: $a, message: "1570000000000000003"}')"
 }
 
 # ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's head.

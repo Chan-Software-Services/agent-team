@@ -300,6 +300,12 @@ def pr_heads($url):
 # $head may be sent.
 def head_logged($url; $head): first(pr_heads($url)[] | select(same_head(.head; $head))) // null;
 
+# The number of Daniel's answer to the design pause <id>, the first digit 1 to 5 of the latest answered
+# event's text, "" while it is unanswered or holds none. Over the events.
+def design_answer($id):
+  [.[] | select(.event == "answered" and .id == $id)] | last
+  | if . == null then "" else first((.answer // .text // "" | tostring | capture("(?<n>[1-5])").n), "") end;
+
 # Whether this event, logged after the ask $ask (an asked event, or the fold's record of one),
 # settles it: the answered with its id, or for history a merge-preapproved with it (a kind retired
 # by T276), or, for an ask with no script, a merge-approved whose url (a trailing slash aside) the

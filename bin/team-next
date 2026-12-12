@@ -460,7 +460,11 @@
 # the ask logged and unanswered it asks nothing again and prints "paused: Daniel's answer to
 # design-<head8> is awaited; nothing goes to the builder until then"; answered, "Daniel answered
 # design-<head8>: for redesign follow the design-pause skill; for narrow, revert or one more round:
-# <the round line>". A team ask that exits 75 makes it exit 75, "team-next: asking Daniel
+# <the round line>", the line of a holder's message ending, when Daniel's answer was 3 or 5, with
+# "; before the first fix, name the one thing the failed fixes all assumed, test it on its own, and
+# write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md,
+# which the next review reads first" (a fresh builder's builder-round brief carries it too, and the
+# next rereview's since says to read the note). A team ask that exits 75 makes it exit 75, "team-next: asking Daniel
 # design-<head8> waits on Discord: <its last line>; run the same command again"; any other failure
 # exit 1 with team ask's last stderr line; either way the review stays logged, and the rerun logs
 # nothing twice and asks again, since no asked was logged. Nothing is launched either way.
@@ -1986,7 +1990,7 @@ findings_look() {
 # the header): the round line in fix, or, with the pause due, the ask to Daniel, or what it waits
 # on; <where> is the findings file, or "the review of <head8>", as the question names it.
 design_pause() {
-  local where=$1 pause k='' id='' churn='' asked='' open='' holder_branch='' areas='' project='' watch reason='' place question errors rc=0 last whom
+  local where=$1 pause k='' id='' churn='' asked='' open='' answer='' holder_branch='' areas='' project='' watch reason='' place question errors rc=0 last whom
   local -a reasons=()
   # Over the ledger as it was before this run logged anything, the reviews before the index that
   # holds this one on a rerun: the count of the PR's findings reviews in the verdict's project
@@ -2009,12 +2013,13 @@ design_pause() {
          else "" end),
        asked: any($events[]; .event == "asked" and .id == $id),
        open: any($events | lifecycle.asks[]; .id == $id and (.passed | not)),
+       answer: ($events | design_answer($id)),
        branch: ([$events[] | select(.event == "launch" and .role == "builder" and (.ticket | type) != "string"
          and (.project == null or .project == $project))] | last | .branch // ""),
        areas: [($review.guarded // [])[] | select(IN("guardrails", "permissions", "secrets"))],
        project: (if $project != "" then $project else [$events[] | select(.event == "opened")] | first | .project // "" end)}' \
     -c --argjson review "$review" --argjson held "$held" --arg project "$launch_project" <<<"$events") || exit 1
-  json_vars k=.k id=.id churn=.churn asked=.asked open=.open holder_branch=.branch areas='.areas | tojson' \
+  json_vars k=.k id=.id churn=.churn asked=.asked open=.open answer=.answer holder_branch=.branch areas='.areas | tojson' \
     project=.project <<<"$pause" || exit 1
   # A project without design_watch keeps the churn line, which leaves the decision to the
   # coordinator, or to Daniel when the review found guarded areas, and never pauses.
@@ -2043,6 +2048,10 @@ design_pause() {
     if [[ $open == true ]]; then
       echo "paused: Daniel's answer to $id is awaited; nothing goes to the builder until then"
     else
+      # A holder takes the step in its message; a fresh builder's brief carries it (team-brief's pause).
+      if [[ $holds == holds && $answer == [35] ]]; then
+        fix+="; before the first fix, name the one thing the failed fixes all assumed, test it on its own, and write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md, which the next review reads first"
+      fi
       echo "Daniel answered $id: for redesign follow the design-pause skill; for narrow, revert or one more round: $fix"
     fi
     return
