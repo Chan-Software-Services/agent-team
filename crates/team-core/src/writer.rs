@@ -62,6 +62,7 @@ pub struct Mark {
     pub lines: u64,
     pub chain_head: String,
     pub unextended: bool,
+    pub replays: u64,
 }
 
 #[derive(Debug)]
@@ -73,6 +74,7 @@ pub struct Writer {
     stale: bool,
     checked: Option<Anchor>,
     unextended: Option<Unextended>,
+    replays: u64,
 }
 
 impl Writer {
@@ -89,6 +91,7 @@ impl Writer {
             stale: false,
             checked: None,
             unextended: None,
+            replays: 0,
         };
         writer.replay_whole(platform)?;
         writer.checked = held_anchor(platform)?;
@@ -127,6 +130,7 @@ impl Writer {
             lines: self.replay.report.total,
             chain_head: self.replay.prev.clone(),
             unextended: self.unextended.is_some(),
+            replays: self.replays,
         }
     }
 
@@ -284,6 +288,7 @@ impl Writer {
         self.state = state;
         self.stale = false;
         self.checked = None;
+        self.replays += 1;
         Ok(())
     }
 }

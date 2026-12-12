@@ -222,6 +222,7 @@ fn the_mark_moves_with_an_append_and_stays_through_a_refused_one() {
             lines: 0,
             chain_head: chain::prev(b""),
             unextended: false,
+            replays: 1,
         }
     );
     writer

@@ -690,6 +690,10 @@ impl Written {
     }
 
     fn append(&mut self, event: &str) -> Result<(), Error> {
+        self.append_keyed(event, None)
+    }
+
+    fn append_keyed(&mut self, event: &str, key: Option<&str>) -> Result<(), Error> {
         let by = if event == RAN {
             "team-run-approved"
         } else {
@@ -699,7 +703,7 @@ impl Written {
             writer: by.to_owned(),
             event: event.to_owned(),
             wait: None,
-            key: None,
+            key: key.map(str::to_owned),
         };
         self.writer.append(&self.platform, &request).map(|_| ())
     }
@@ -720,6 +724,35 @@ fn a_refused_append_publishes_no_snapshot_and_an_append_does() {
     assert_eq!(snapshot.borrow_and_update().lines, 1);
     assert!(!publisher.moved(&written.writer));
     assert!(!snapshot.has_changed().expect("the publisher is there"));
+}
+
+#[test]
+fn an_append_that_writes_nothing_after_a_whole_replay_publishes_the_replayed_ledger() {
+    let mut written = Written::new();
+    let (mut publisher, mut snapshot) = Publisher::new(&written.writer);
+    written.append(CLAIMED).expect("the claim");
+    written
+        .append_keyed(RAN, Some("k-1"))
+        .expect("the keyed append");
+    assert!(publisher.moved(&written.writer));
+    assert_eq!(snapshot.borrow_and_update().standing, 1);
+    let ledger = ledger_path(written.writer.home());
+    let text = fs::read_to_string(&ledger).expect("the ledger");
+    let edited = text.replacen(
+        r#""event":"effect-claimed","effect":"merge","target":"T1","key":"pr-1""#,
+        r#""event":"ran","id":"a0","exit":0"#,
+        1,
+    );
+    assert_ne!(edited, text, "the first line is the claim");
+    fs::write(&ledger, edited).expect("the ledger edited");
+    written
+        .append_keyed(RAN, Some("k-1"))
+        .expect("the keyed append answered already");
+    assert_eq!(written.writer.replay().report.total, 2);
+    assert_eq!(Snapshot::of(&written.writer).standing, 0);
+    assert!(publisher.moved(&written.writer));
+    assert!(snapshot.has_changed().expect("the publisher is there"));
+    assert_eq!(snapshot.borrow_and_update().standing, 0);
 }
 
 #[test]
