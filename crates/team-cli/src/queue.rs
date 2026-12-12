@@ -18,7 +18,7 @@ use crate::queue_list;
 pub enum Command {
     #[command(
         about = "Propose work for the queue, under an id no other proposal has",
-        after_long_help = "Sends the queue_propose verb to teamd, which writes the body to the team home's proposals/ and logs proposal-proposed, and prints \"proposed <id>\".\nThe defaults are kind work, priority 2 and size M. A proposal stays Proposed until it is approved, and one nobody approved expires 30 days after it was proposed, at a heartbeat mark.\nRefuses an id another proposal has, a project projects.toml does not name, a summary of more than one line, an after condition it does not read and a proposal that takes itself.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Sends the queue_propose verb to teamd, which writes the body to the team home's proposals/ and logs proposal-proposed, and prints \"proposed <id>\".\nThe defaults are kind work, priority 2 and size M. A proposal stays Proposed until it is approved, and one nobody approved expires 30 days after it was proposed, at a heartbeat mark.\nRefuses an id another proposal has, a project projects.toml does not name, a summary of more than one line and a proposal that takes itself; an after condition it does not read is logged, and team queue check names it.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     Propose {
         #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id, a slug")]

@@ -1306,7 +1306,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `effect-settled` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
 | `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `finding-expired` | `teamd`, the heartbeat's expiry of a finding no triage reached in 14 days (step 4) | an unmet triage's expiry (step 4) | `none` |
-| `finding-recorded` | `teamd`, for `team findings record`, which `team-next` runs (step 4) | `team findings record` (step 4) | `none` |
+| `finding-recorded` | `teamd`, for `team findings record`, which `team-next` runs, and `team queue import` (step 4) | `team findings record` (step 4) | `none` |
 | `finding-triaged` | `teamd`, for `team findings triage` (step 4) | `team findings triage` (step 4) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
 | `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
@@ -1334,12 +1334,12 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | `plan-approved` | `team-log` (the coordinator's), `teamd` (Daniel's, `team word log`, which `team-log` runs) | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
-| `proposal-amended` | `teamd`, for a review-notes proposal's later review for `team findings record` (step 4); no other script or service writes it | `team queue amend` (step 4) | `none` |
-| `proposal-approved` | `teamd`, for a review-notes proposal approved by rule for `team findings record` (step 4); no other script or service writes it | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
-| `proposal-dropped` | `teamd`, for a review-notes proposal whose findings were all let go or expired (step 4); no other script or service writes it | `team queue drop` (step 4) | `none` |
-| `proposal-expired` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | an unapproved proposal's expiry (step 4) | `none` |
-| `proposal-opened` | none: in the contract from step 4 and built in `team_model::proposal`, with no script or service writing it | `team queue take` (step 4) | `none` |
-| `proposal-proposed` | `teamd`, for a review-notes proposal for `team findings record` (step 4); no other script or service writes it | `team queue propose` (step 4) | `none` |
+| `proposal-amended` | `teamd`, for `team queue amend` and `set`, `team memory ticket`, and a review-notes proposal's later review for `team findings record` (step 4) | `team queue amend` (step 4) | `none` |
+| `proposal-approved` | `teamd`, for `team queue approve`, `team queue import`, `team memory approve` and a review-notes proposal approved by rule for `team findings record` (step 4) | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
+| `proposal-dropped` | `teamd`, for `team queue drop`, `team memory drop` and a review-notes proposal whose findings were all let go or expired (step 4) | `team queue drop` (step 4) | `none` |
+| `proposal-expired` | `teamd`, the heartbeat's expiry of a proposal nobody approved in 30 days (step 4) | an unapproved proposal's expiry (step 4) | `none` |
+| `proposal-opened` | `teamd`, for `team queue take`, `tidy` and `import` (step 4) | `team queue take` (step 4) | `none` |
+| `proposal-proposed` | `teamd`, for `team queue propose`, `team queue import`, `team memory collect` and a review-notes proposal for `team findings record` (step 4) | `team queue propose` (step 4) | `none` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
 | `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
