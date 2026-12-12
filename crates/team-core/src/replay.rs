@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -8,11 +9,13 @@ use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
 use team_model::effect::{EffectInput, EffectKey, Effects};
 use team_model::error::Error;
+use team_model::event::{Event, EventKind};
 use team_model::lifecycle::{LifecycleState, Status, TABLE};
 use team_model::plan::{Plan, PlanEvent};
 use team_model::rename::wire_upcast;
 use team_model::session::Sessions;
 use team_model::upcast;
+use team_model::word::WordInput;
 use team_platform::Platform;
 
 use crate::conversations::Conversations;
@@ -74,18 +77,18 @@ impl Report {
 pub struct Replay {
     pub report: Report,
     pub prev: String,
-    pub effects: Effects,
+    pub effects: Arc<Effects>,
     pub effect_tasks: HashMap<EffectKey, String>,
     pub plans: HashMap<String, Plan>,
     pub lifecycles: HashMap<String, LifecycleState>,
     pub keys: HashMap<String, Appended>,
-    pub sessions: Sessions,
+    pub sessions: Arc<Sessions>,
     pub reports: BTreeMap<String, Recorded>,
     pub items: Items,
-    pub notices: Notices,
+    pub notices: Arc<Notices>,
     pub inbox: Inbox,
     pub owes: Owes,
-    pub words: Words,
+    pub words: Arc<Words>,
     pub conversations: Conversations,
 }
 
@@ -110,18 +113,18 @@ impl Replay {
                 unreadable: Vec::new(),
             },
             prev: chain::prev(b""),
-            effects: Effects::new(),
+            effects: Arc::new(Effects::new()),
             effect_tasks: HashMap::new(),
             plans: HashMap::new(),
             lifecycles: HashMap::new(),
             keys: HashMap::new(),
-            sessions: Sessions::new(),
+            sessions: Arc::new(Sessions::new()),
             reports: BTreeMap::new(),
             items: Items::new(),
-            notices: Notices::new(),
+            notices: Arc::new(Notices::new()),
             inbox: Inbox::new(),
             owes: Owes::new(),
-            words: Words::new(),
+            words: Arc::new(Words::new()),
             conversations: Conversations::new(),
         }
     }
@@ -203,24 +206,50 @@ impl Replay {
                 if let Some((key, EffectInput::Claim)) = EffectInput::of(&event.kind) {
                     self.effect_tasks.insert(key, task.to_owned());
                 }
-                if let Some(Err(error)) = self.effects.apply(&event.kind) {
+                if EffectInput::of(&event.kind).is_some()
+                    && let Some(Err(error)) = Arc::make_mut(&mut self.effects).apply(&event.kind)
+                {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
-                self.sessions.apply(&event);
+                if moves_sessions(&event) {
+                    Arc::make_mut(&mut self.sessions).apply(&event);
+                }
                 self.conversations.apply(&event);
                 if let Some(Err(error)) = self.items.apply(number, &event) {
                     refusal(Machine::Item, vec![error.to_string()]);
                 }
-                self.notices.apply(&event);
+                if moves_notices(&event) {
+                    Arc::make_mut(&mut self.notices).apply(&event);
+                }
                 self.inbox.apply(number, &event);
                 self.owes.apply(&event);
-                if let Some(Err(error)) = self.words.apply(number, &event) {
+                if WordInput::of(&event).is_some()
+                    && let Some(Err(error)) = Arc::make_mut(&mut self.words).apply(number, &event)
+                {
                     refusal(Machine::Word, vec![error.to_string()]);
                 }
             }
             Err(error) => self.note_unreadable(number, reader_problem(&error)),
         }
     }
+}
+
+fn moves_sessions(event: &Event) -> bool {
+    matches!(
+        event.kind,
+        EventKind::Launch(_) | EventKind::Stowed(_) | EventKind::Closed(_)
+    )
+}
+
+fn moves_notices(event: &Event) -> bool {
+    matches!(
+        event.kind,
+        EventKind::ItemOpened(_)
+            | EventKind::ItemSurfaced(_)
+            | EventKind::ItemReminded(_)
+            | EventKind::ItemClosed(_)
+            | EventKind::EffectSettled(_)
+    )
 }
 
 fn text<'value>(value: &'value Value, key: &str) -> &'value str {

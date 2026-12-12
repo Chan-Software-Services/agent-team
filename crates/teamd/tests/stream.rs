@@ -18,13 +18,14 @@ use team_api::wire::{
 use team_core::door::JobKind;
 use team_core::ledger::ledger_path;
 use team_core::sessions::Poll;
-use team_model::effect::Effects;
+use team_core::writer::{self, Writer};
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::DoorKind;
+use team_model::lifecycle::TABLE;
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
 use team_platform::socket::Peer;
-use teamd::api::{Activity, Identity, Job, Shared, Snapshot, connection};
+use teamd::api::{Activity, Identity, Job, Publisher, Shared, Snapshot, connection};
 use teamd::doors::{self, Doors, Request};
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
 use teamd::stream::KEEP_ALIVE;
@@ -54,12 +55,11 @@ fn snapshot(lines: u64) -> Arc<Snapshot> {
         },
         standing: 0,
         unextended: false,
-        sessions: Vec::new(),
-        known: Vec::new(),
-        effects: Effects::default(),
+        sessions: Arc::default(),
+        effects: Arc::default(),
         kinds: HashMap::new(),
-        notices: team_core::items::notices::Notices::default(),
-        deferred: Vec::new(),
+        notices: Arc::default(),
+        words: Arc::default(),
         over: HashSet::new(),
     })
 }
@@ -233,7 +233,7 @@ fn serve(
             observe: Arc::new(|| Ok(Vec::new())),
             poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
             code: home.to_path_buf(),
-            intake: tokio::sync::Mutex::new(()),
+            intake: teamd::reports::Intake::default(),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
             doors: Doors::new(),
@@ -650,4 +650,83 @@ fn raw(socket: &Path, request: &str) -> String {
     let mut answer = String::new();
     let _read = stream.read_to_string(&mut answer);
     answer
+}
+
+const RAN: &str = r#"{"ts":"2026-12-07T10:00:00Z","task":"T1","event":"ran","id":"a1","exit":1}"#;
+const CLAIMED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"effect-claimed","effect":"merge","target":"T1","key":"pr-1"}"#;
+
+struct Written {
+    _root: TempDir,
+    platform: FakePlatform,
+    writer: Writer,
+}
+
+impl Written {
+    fn new() -> Written {
+        let root = TempDir::new().expect("a temporary directory");
+        let platform = FakePlatform::new(root.path()).expect("the fake platform");
+        let home = root.path().join("records");
+        fs::create_dir_all(&home).expect("the team home");
+        let writer = Writer::open(&platform, &home, TABLE.lifecycle_from.map(str::to_owned))
+            .expect("the writer");
+        Written {
+            _root: root,
+            platform,
+            writer,
+        }
+    }
+
+    fn append(&mut self, event: &str) -> Result<(), Error> {
+        let by = if event == RAN {
+            "team-run-approved"
+        } else {
+            "teamd"
+        };
+        let request = writer::Request {
+            writer: by.to_owned(),
+            event: event.to_owned(),
+            wait: None,
+            key: None,
+        };
+        self.writer.append(&self.platform, &request).map(|_| ())
+    }
+}
+
+#[test]
+fn a_refused_append_publishes_no_snapshot_and_an_append_does() {
+    let mut written = Written::new();
+    let (mut publisher, mut snapshot) = Publisher::new(&written.writer);
+    written
+        .append("not json")
+        .expect_err("a line that is not JSON");
+    assert!(!publisher.moved(&written.writer));
+    assert!(!snapshot.has_changed().expect("the publisher is there"));
+    written.append(RAN).expect("the append");
+    assert!(publisher.moved(&written.writer));
+    assert!(snapshot.has_changed().expect("the publisher is there"));
+    assert_eq!(snapshot.borrow_and_update().lines, 1);
+    assert!(!publisher.moved(&written.writer));
+    assert!(!snapshot.has_changed().expect("the publisher is there"));
+}
+
+#[test]
+fn a_snapshot_before_an_append_that_changes_no_effect_shares_the_effects_with_the_one_after() {
+    let mut written = Written::new();
+    let (mut publisher, snapshot) = Publisher::new(&written.writer);
+    let before = Arc::clone(&snapshot.borrow());
+    written.append(RAN).expect("the append");
+    assert!(publisher.moved(&written.writer));
+    let after = Arc::clone(&snapshot.borrow());
+    assert_eq!(after.lines, 1);
+    assert!(Arc::ptr_eq(&before.effects, &after.effects));
+    assert!(Arc::ptr_eq(&before.sessions, &after.sessions));
+    assert!(Arc::ptr_eq(&before.notices, &after.notices));
+    assert!(Arc::ptr_eq(&before.words, &after.words));
+
+    written.append(CLAIMED).expect("the claim");
+    assert!(publisher.moved(&written.writer));
+    let claimed = Arc::clone(&snapshot.borrow());
+    assert!(!Arc::ptr_eq(&after.effects, &claimed.effects));
+    assert_eq!((after.standing, claimed.standing), (0, 1));
+    assert!(after.effects.interrupted().is_empty());
 }

@@ -57,6 +57,13 @@ pub struct Unextended {
     pub ledger: Anchor,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    pub lines: u64,
+    pub chain_head: String,
+    pub unextended: bool,
+}
+
 #[derive(Debug)]
 pub struct Writer {
     home: PathBuf,
@@ -112,6 +119,15 @@ impl Writer {
     #[must_use]
     pub fn replay(&self) -> &Replay {
         &self.replay
+    }
+
+    #[must_use]
+    pub fn mark(&self) -> Mark {
+        Mark {
+            lines: self.replay.report.total,
+            chain_head: self.replay.prev.clone(),
+            unextended: self.unextended.is_some(),
+        }
     }
 
     pub fn refresh(&mut self, platform: &dyn Platform) -> Result<Option<u64>, Error> {

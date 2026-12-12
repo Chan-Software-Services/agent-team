@@ -21,7 +21,6 @@ use team_core::lease::Ports;
 use team_core::ledger::Appended;
 use team_core::sessions::Poll;
 use team_core::writer::{Answer, Request};
-use team_model::effect::Effects;
 use team_model::error::{Class, Error, Reason};
 use team_model::lease::{Anchor, Lease, LocalLease, State, Time};
 use team_platform::Platform;
@@ -345,12 +344,11 @@ fn serve(
             },
             standing: 0,
             unextended: false,
-            sessions: Vec::new(),
-            known: Vec::new(),
-            effects: Effects::default(),
+            sessions: Arc::default(),
+            effects: Arc::default(),
             kinds: HashMap::new(),
-            notices: team_core::items::notices::Notices::default(),
-            deferred: Vec::new(),
+            notices: Arc::default(),
+            words: Arc::default(),
             over: HashSet::new(),
         }));
         let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
@@ -375,7 +373,7 @@ fn serve(
             observe: Arc::new(|| Ok(Vec::new())),
             poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
             code: home.to_path_buf(),
-            intake: tokio::sync::Mutex::new(()),
+            intake: teamd::reports::Intake::default(),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
             doors: Doors::new(),

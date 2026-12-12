@@ -29,16 +29,15 @@ use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
 use team_core::sessions::{self, Listed, NamedView, Need, Poll, View};
-use team_core::words::Word;
-use team_core::writer::{self, Answer, Batch, Batched, Request, THIS_MACHINE, Writer};
+use team_core::words::Words;
+use team_core::writer::{self, Answer, Batch, Batched, Mark, Request, THIS_MACHINE, Writer};
 use team_harness::harness::Harness;
 use team_harness::listing::{RunningCall, StallLimit};
 use team_model::authority::{Principal, Verb, authorize};
 use team_model::effect::Effects;
 use team_model::error::{Error, Reason};
 use team_model::ids::TaskId;
-use team_model::session::TaskSession;
-use team_model::word::WordState;
+use team_model::session::Sessions;
 use team_platform::socket::Hangup;
 use team_platform::{Platform, UnixStream};
 use team_vcs::vcs::Vcs;
@@ -96,19 +95,18 @@ pub struct Found {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Snapshot {
     pub lines: u64,
     pub chain_head: Option<String>,
     pub replay: ReplayStatus,
     pub standing: u64,
     pub unextended: bool,
-    pub sessions: Vec<TaskSession>,
-    pub known: Vec<TaskSession>,
-    pub effects: Effects,
+    pub sessions: Arc<Sessions>,
+    pub effects: Arc<Effects>,
     pub kinds: HashMap<String, u64>,
-    pub notices: Notices,
-    pub deferred: Vec<Word>,
+    pub notices: Arc<Notices>,
+    pub words: Arc<Words>,
     pub over: HashSet<String>,
 }
 
@@ -128,20 +126,43 @@ impl Snapshot {
             },
             standing: replay.effects.interrupted().len() as u64,
             unextended: writer.unextended().is_some(),
-            sessions: replay.sessions.standing().cloned().collect(),
-            known: replay.sessions.all().to_vec(),
-            effects: replay.effects.clone(),
+            sessions: Arc::clone(&replay.sessions),
+            effects: Arc::clone(&replay.effects),
             kinds: replay.inbox.seen().clone(),
-            notices: replay.notices.clone(),
-            deferred: replay
-                .words
-                .all()
-                .iter()
-                .filter(|word| word.state == WordState::Deferred)
-                .cloned()
-                .collect(),
+            notices: Arc::clone(&replay.notices),
+            words: Arc::clone(&replay.words),
             over: replay.over(),
         }
+    }
+}
+
+pub struct Publisher {
+    published: watch::Sender<Arc<Snapshot>>,
+    mark: Mark,
+}
+
+impl Publisher {
+    #[must_use]
+    pub fn new(writer: &Writer) -> (Publisher, watch::Receiver<Arc<Snapshot>>) {
+        let (published, snapshot) = watch::channel(Arc::new(Snapshot::of(writer)));
+        let publisher = Publisher {
+            published,
+            mark: writer.mark(),
+        };
+        (publisher, snapshot)
+    }
+
+    pub fn publish(&mut self, writer: &Writer) {
+        self.mark = writer.mark();
+        self.published.send_replace(Arc::new(Snapshot::of(writer)));
+    }
+
+    pub fn moved(&mut self, writer: &Writer) -> bool {
+        if writer.mark() == self.mark {
+            return false;
+        }
+        self.publish(writer);
+        true
     }
 }
 
@@ -164,7 +185,7 @@ pub struct Shared {
     pub observe: Observe,
     pub poll: Arc<tokio::sync::Mutex<Poll>>,
     pub code: PathBuf,
-    pub intake: tokio::sync::Mutex<()>,
+    pub intake: reports::Intake,
     pub vcs: VcsFactory,
     pub harness: HarnessFactory,
     pub doors: Doors,
@@ -542,7 +563,10 @@ fn status(shared: &Shared) -> Result<Status, Error> {
 async fn sessions_of(shared: &Shared) -> Result<SessionsAnswer, Error> {
     let listed = polled(&shared.poll, &shared.observe, std::time::Instant::now()).await?;
     let snapshot = Arc::clone(&shared.snapshot.borrow());
-    Ok(sessions_answer(sessions::view(&snapshot.sessions, &listed)))
+    Ok(sessions_answer(sessions::view(
+        snapshot.sessions.standing(),
+        &listed,
+    )))
 }
 
 pub async fn recorded(shared: &Shared, id: &str) -> Result<Option<Found>, Error> {

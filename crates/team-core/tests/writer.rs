@@ -12,7 +12,7 @@ use team_clock::FakeClock;
 use team_core::lease::{Leases, Place, Ports};
 use team_core::ledger::{self, Appended};
 use team_core::replay;
-use team_core::writer::{Batch, Fenced, Request, Unextended, Writer, fenced};
+use team_core::writer::{Batch, Fenced, Mark, Request, Unextended, Writer, fenced};
 use team_harness::fake::FakeHarness;
 use team_model::chain;
 use team_model::error::{Class, Error, Reason};
@@ -209,6 +209,66 @@ fn each_append_is_written_once_and_folded_in_as_a_full_replay_would() {
     assert_eq!(writer.replay().report.total, 2);
     assert_eq!(writer.refresh(&home.platform).expect("the refresh"), None);
     assert_folded_as_a_full_replay(&home, &writer);
+}
+
+#[test]
+fn the_mark_moves_with_an_append_and_stays_through_a_refused_one() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let empty = writer.mark();
+    assert_eq!(
+        empty,
+        Mark {
+            lines: 0,
+            chain_head: chain::prev(b""),
+            unextended: false,
+        }
+    );
+    writer
+        .append(
+            &home.platform,
+            &request("team-run-approved", "not json", None),
+        )
+        .expect_err("a line that is not JSON");
+    assert_eq!(writer.mark(), empty);
+    writer
+        .append(
+            &home.platform,
+            &request("team-run-approved", RAN, Some("k-1")),
+        )
+        .expect("the append");
+    let appended = writer.mark();
+    assert_eq!(appended.lines, 1);
+    assert_eq!(appended.chain_head, chain::prev(home.text().as_bytes()));
+    writer
+        .append(&home.platform, &request("team-merge", QUEUED, Some("k-1")))
+        .expect("the keyed append");
+    assert_eq!(writer.mark(), appended);
+}
+
+#[test]
+fn the_mark_names_a_ledger_that_does_not_extend_the_anchor() {
+    let home = Home::new();
+    home.name_machine("box-1");
+    let (_, two) = home.two_lines_then_one();
+    home.record("box-1", State::Held);
+    home.probe(&held("box-1", Anchor::of(two.as_bytes())));
+    let writer = home.open().expect("the writer");
+    assert!(writer.mark().unextended);
+}
+
+#[test]
+fn an_append_that_changes_no_effect_leaves_the_effects_shared() {
+    let home = Home::new();
+    let mut writer = home.open().expect("the writer");
+    let before = writer.replay().clone();
+    writer
+        .append(&home.platform, &request("team-run-approved", RAN, None))
+        .expect("the append");
+    assert!(Arc::ptr_eq(&before.effects, &writer.replay().effects));
+    assert!(Arc::ptr_eq(&before.sessions, &writer.replay().sessions));
+    assert!(Arc::ptr_eq(&before.notices, &writer.replay().notices));
+    assert!(Arc::ptr_eq(&before.words, &writer.replay().words));
 }
 
 #[test]

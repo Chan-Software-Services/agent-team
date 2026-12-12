@@ -316,7 +316,7 @@ async fn act(
         withheld,
         told,
     };
-    let mut machine = shared.snapshot.borrow().effects.clone();
+    let mut machine = shared.snapshot.borrow().effects.as_ref().clone();
     let claimed = effects::claim(&mut machine, TaskId::team().as_str(), &key, &now);
     let claimed = match claimed {
         Ok(line) => append_one(shared, line).await,
@@ -579,7 +579,7 @@ pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
                 &snapshot.over,
                 &interrupted,
             ),
-            word_wanted(&snapshot.deferred),
+            word_wanted(snapshot.words.all()),
             snapshot
                 .notices
                 .standing()
@@ -759,7 +759,7 @@ fn plan_left(shared: &Shared) -> Option<Left> {
     };
     let (standing, mut effects) = {
         let snapshot = shared.snapshot.borrow();
-        (snapshot.notices.clone(), snapshot.effects.clone())
+        (snapshot.notices.clone(), snapshot.effects.as_ref().clone())
     };
     let now = posts::now();
     let taken = taken_at(shared.platform.as_ref());

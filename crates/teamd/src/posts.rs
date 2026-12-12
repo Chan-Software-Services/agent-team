@@ -108,7 +108,7 @@ async fn send(
         target: place.target.clone(),
         key: id.clone(),
     };
-    let mut effects = shared.snapshot.borrow().effects.clone();
+    let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
     let claimed = effects::claim(&mut effects, place.task.as_str(), &key, &now())?;
     append_one(shared, claimed).await?;
     let job = PostJob {

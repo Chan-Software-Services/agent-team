@@ -996,7 +996,7 @@ async fn act(
             key: effect_key(&notice.id, due.act, &now),
         })
         .collect();
-    let mut machine = shared.snapshot.borrow().effects.clone();
+    let mut machine = shared.snapshot.borrow().effects.as_ref().clone();
     let claims: Result<Vec<String>, Error> = keys
         .iter()
         .map(|key| effects::claim(&mut machine, task.as_str(), key, &now))

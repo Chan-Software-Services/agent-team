@@ -1288,6 +1288,9 @@ fn the_event_stream_sends_each_appended_line_and_a_reconnect_with_after_misses_n
         .expect("the second append");
     let mut events = client.events(Some(0)).expect("the stream opens");
     assert_eq!(stream_ids(&client, &mut events, 2), [1, 2]);
+    client
+        .append(&append(NEWER, None))
+        .expect_err("a line newer than the contract");
     client.append(&append(RAN, None)).expect("the third append");
     assert_eq!(stream_ids(&client, &mut events, 1), [3]);
     drop(events);
@@ -4454,14 +4457,13 @@ fn in_process(
             },
             standing: 0,
             unextended: false,
-            sessions: Vec::new(),
-            known: Vec::new(),
+            sessions: Arc::default(),
             effects: team_core::replay::replay(home.text().as_bytes())
                 .expect("the ledger replays")
                 .effects,
             kinds: HashMap::new(),
-            notices: team_core::items::notices::Notices::default(),
-            deferred: Vec::new(),
+            notices: Arc::default(),
+            words: Arc::default(),
             over: HashSet::new(),
         }))
         .1,
@@ -4480,7 +4482,7 @@ fn in_process(
         observe: Arc::new(|| Ok(Vec::new())),
         poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
         code: home.root.clone(),
-        intake: tokio::sync::Mutex::new(()),
+        intake: teamd::reports::Intake::default(),
         vcs: Arc::new(move || Err(unserved("GitHub"))),
         harness: Arc::new(move || Err(unserved("harness"))),
         doors: Doors::new(),

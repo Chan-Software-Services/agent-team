@@ -32,7 +32,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
-use teamd::api::{self, Activity, Found, Identity, Job, Shared, SharedPlatform, Snapshot};
+use teamd::api::{self, Activity, Found, Identity, Job, Publisher, Shared, SharedPlatform};
 use teamd::doors::Doors;
 use teamd::inbox::{self, Keeper};
 use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
@@ -145,7 +145,7 @@ async fn listen(
     let staging = staging::directory(&platform.runtime_dir(), home)?;
     staged::prepare(&staging)?;
     let (jobs, queue) = mpsc::channel(QUEUED_APPENDS);
-    let (published, snapshot) = watch::channel(Arc::new(Snapshot::of(&writer)));
+    let (mut published, snapshot) = Publisher::new(&writer);
     let writes = Arc::clone(&platform);
     let settled = reconciled.is_some();
     let Standing {
@@ -162,7 +162,7 @@ async fn listen(
             writer,
             settled,
             queue,
-            &published,
+            &mut published,
             &interrupts,
         );
     });
@@ -203,7 +203,7 @@ async fn listen(
         observe: session::observe_harness(),
         poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
         code: serving.code.clone(),
-        intake: tokio::sync::Mutex::new(()),
+        intake: reports::Intake::default(),
         vcs: Arc::new(move || vcs::boxed(&served, Arc::clone(&github))),
         harness: Arc::new(session::boxed_adapter),
         doors,
@@ -370,7 +370,7 @@ fn reconcile(platform: &SharedPlatform, code: &Path, writer: &mut Writer) -> Sta
     for line in &reconciled.logs {
         tracing::warn!("reconciler: {line}");
     }
-    let mut machine = writer.replay().effects.clone();
+    let mut machine = writer.replay().effects.as_ref().clone();
     let ts = format!("{:.0}", SystemClock.now());
     for (claim, settle) in &reconciled.settles {
         let written =
@@ -440,7 +440,7 @@ fn write(
     mut writer: Writer,
     mut reconciled: bool,
     mut queue: mpsc::Receiver<Job>,
-    published: &watch::Sender<Arc<Snapshot>>,
+    published: &mut Publisher,
     interrupts: &mpsc::UnboundedSender<Vec<Claim>>,
 ) {
     let mut late = Vec::new();
@@ -489,7 +489,7 @@ fn write(
                 let answer = refreshed(platform, &mut writer, published).map(|replay| {
                     (
                         notice::owed_in(replay),
-                        replay.effects.clone(),
+                        replay.effects.as_ref().clone(),
                         mem::take(&mut late),
                     )
                 });
@@ -508,7 +508,7 @@ fn write(
                 let answer = refreshed(platform, &mut writer, published)
                     .map(|_| ())
                     .and_then(|()| inbox::planned(platform.as_ref(), &mut writer, planning, ready));
-                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a run of the inbox answered no one");
                 }
@@ -517,7 +517,7 @@ fn write(
                 let answer = ready
                     .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
                     .and_then(|()| owes::changed(platform.as_ref(), &mut writer, change));
-                published.send_replace(Arc::new(Snapshot::of(&writer)));
+                published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a change of the owes answered no one");
                 }
@@ -531,30 +531,30 @@ fn reconcile_once_held(
     platform: &SharedPlatform,
     code: &Path,
     writer: &mut Writer,
-    published: &watch::Sender<Arc<Snapshot>>,
+    published: &mut Publisher,
 ) -> Result<Standing, Error> {
     writer::holding(platform.as_ref())?;
     refreshed(platform, writer, published)?;
     tracing::info!("this machine holds the lease now: the reconciler runs");
     let standing = reconcile(platform, code, writer);
-    published.send_replace(Arc::new(Snapshot::of(writer)));
+    published.moved(writer);
     Ok(standing)
 }
 
 fn refreshed<'writer>(
     platform: &SharedPlatform,
     writer: &'writer mut Writer,
-    published: &watch::Sender<Arc<Snapshot>>,
+    published: &mut Publisher,
 ) -> Result<&'writer Replay, Error> {
     if writer.refresh(platform.as_ref())?.is_some() {
-        published.send_replace(Arc::new(Snapshot::of(writer)));
+        published.publish(writer);
     }
     Ok(writer.replay())
 }
 
 fn answered<T>(
     writer: &Writer,
-    published: &watch::Sender<Arc<Snapshot>>,
+    published: &mut Publisher,
     from: &str,
     answer: Result<T, Error>,
     reply: oneshot::Sender<Result<T, Error>>,
@@ -562,7 +562,7 @@ fn answered<T>(
     if let Err(error) = &answer {
         tracing::info!("an append from {from} was refused: {error}");
     }
-    published.send_replace(Arc::new(Snapshot::of(writer)));
+    published.moved(writer);
     if reply.send(answer).is_err() {
         tracing::info!("an append from {from} answered no one");
     }

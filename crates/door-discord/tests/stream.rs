@@ -33,7 +33,6 @@ use team_api::wire::{
 use team_core::door::JobKind;
 use team_core::ledger::ledger_path;
 use team_core::sessions::Poll;
-use team_model::effect::Effects;
 use team_model::error::{Error, Reason};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
@@ -175,12 +174,11 @@ fn serve_teamd(
             },
             standing: 0,
             unextended: false,
-            sessions: Vec::new(),
-            known: Vec::new(),
-            effects: Effects::default(),
+            sessions: Arc::default(),
+            effects: Arc::default(),
             kinds: HashMap::new(),
-            notices: team_core::items::notices::Notices::default(),
-            deferred: Vec::new(),
+            notices: Arc::default(),
+            words: Arc::default(),
             over: HashSet::new(),
         }));
         let (stopping_sender, stopping) = watch::channel(false);
@@ -203,7 +201,7 @@ fn serve_teamd(
             poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
             staging: home.join("staged"),
             code: home.to_path_buf(),
-            intake: tokio::sync::Mutex::new(()),
+            intake: teamd::reports::Intake::default(),
             vcs: Arc::new(|| Err(unserved("GitHub"))),
             harness: Arc::new(|| Err(unserved("a harness"))),
             doors: Doors::new(),

@@ -658,7 +658,9 @@ impl Coordinated {
         let listings = self.harness.list(true, LIMIT).expect("the list");
         let effects = replay::replay(joined(&self.ledger).as_bytes())
             .expect("the ledger replays")
-            .effects;
+            .effects
+            .as_ref()
+            .clone();
         let ledger = &mut self.ledger;
         self.notices.tick(
             self.clock.now(),
