@@ -245,11 +245,48 @@ fn an_unchanged_schema_or_one_that_only_adds_has_no_breaking_change() {
     let added = changed(|schema| {
         schema["$defs"]["Hello"]["properties"]["user"] = json!({"type": "string"});
         schema["$defs"]["Added"] = json!({"type": "object", "properties": {}});
-        schema["$defs"]["Kind"]["enum"] = json!(["refused", "bug", "conflict"]);
         schema["verbs"]["status"] = json!({"method": "GET", "path": "/v1/status"});
         schema["verbs"]["hello"]["request"] = json!({"$ref": "#/$defs/Added"});
     });
     assert_eq!(breaking_changes(&small(), &added), Vec::<String>::new());
+}
+
+#[test]
+fn a_value_added_to_an_enum_type_an_answer_reaches_is_breaking_and_named() {
+    let added = changed(|schema| {
+        schema["$defs"]["Kind"]["enum"] = json!(["refused", "bug", "conflict"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &added),
+        ["Kind gained the value \"conflict\""]
+    );
+    let nested = |edit: fn(&mut Value)| {
+        let mut schema = small();
+        schema["$defs"]["Hello"]["properties"]["state"] = json!({"$ref": "#/$defs/State"});
+        schema["$defs"]["State"] = json!({"type": "string", "enum": ["held", "released"]});
+        edit(&mut schema);
+        schema
+    };
+    let before = nested(|_| {});
+    let after = nested(|schema| {
+        schema["$defs"]["State"]["enum"] = json!(["held", "released", "deferred"]);
+    });
+    assert_eq!(
+        breaking_changes(&before, &after),
+        ["State gained the value \"deferred\""]
+    );
+    assert_eq!(breaking_changes(&after, &before).len(), 1);
+}
+
+#[test]
+fn a_value_added_to_an_enum_type_only_a_request_reaches_is_not_breaking() {
+    let before = changed(|schema| {
+        schema["verbs"]["hello"]["request"] = json!({"$ref": "#/$defs/Tool"});
+        schema["$defs"]["Tool"] = json!({"type": "string", "enum": ["a"]});
+    });
+    let mut after = before.clone();
+    after["$defs"]["Tool"]["enum"] = json!(["a", "b"]);
+    assert_eq!(breaking_changes(&before, &after), Vec::<String>::new());
 }
 
 fn with_a_reason_that_answers() -> Value {

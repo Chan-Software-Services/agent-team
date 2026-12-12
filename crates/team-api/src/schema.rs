@@ -287,10 +287,21 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
 pub fn breaking_changes(old: &Value, new: &Value) -> Vec<String> {
     let mut problems = Vec::new();
     let sent = sent_types(old);
+    let mut answered = answered_types(old);
+    answered.extend(answered_types(new));
     for (name, was) in entries(&old["$defs"]) {
         match new["$defs"].get(name) {
             None => problems.push(format!("the type {name} was removed")),
-            Some(now) => type_changes(name, was, now, sent.contains(name), &mut problems),
+            Some(now) => type_changes(
+                name,
+                was,
+                now,
+                Reach {
+                    sent: sent.contains(name),
+                    answered: answered.contains(name),
+                },
+                &mut problems,
+            ),
         }
     }
     if old.get("error").is_some() && old["error"] != new["error"] {
@@ -320,18 +331,37 @@ fn entries(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
     value.as_object().into_iter().flatten()
 }
 
+#[derive(Clone, Copy)]
+struct Reach {
+    sent: bool,
+    answered: bool,
+}
+
 fn sent_types(schema: &Value) -> BTreeSet<String> {
-    let mut sent = BTreeSet::new();
     let mut queue: Vec<String> = Vec::new();
     for (_verb, entry) in entries(&schema["verbs"]) {
         refs_in(&entry["request"], &mut queue);
     }
+    reached(schema, queue)
+}
+
+fn answered_types(schema: &Value) -> BTreeSet<String> {
+    let mut queue: Vec<String> = Vec::new();
+    for (_verb, entry) in entries(&schema["verbs"]) {
+        refs_in(&entry["answer"], &mut queue);
+    }
+    refs_in(&schema["error"], &mut queue);
+    reached(schema, queue)
+}
+
+fn reached(schema: &Value, mut queue: Vec<String>) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
     while let Some(name) = queue.pop() {
-        if sent.insert(name.clone()) {
+        if found.insert(name.clone()) {
             refs_in(&schema["$defs"][name.as_str()], &mut queue);
         }
     }
-    sent
+    found
 }
 
 fn refs_in(value: &Value, found: &mut Vec<String>) {
@@ -351,7 +381,7 @@ fn refs_in(value: &Value, found: &mut Vec<String>) {
     }
 }
 
-fn type_changes(name: &str, was: &Value, now: &Value, sent: bool, problems: &mut Vec<String>) {
+fn type_changes(name: &str, was: &Value, now: &Value, reach: Reach, problems: &mut Vec<String>) {
     if let (Some(properties), Some(current)) =
         (was["properties"].as_object(), now["properties"].as_object())
     {
@@ -363,7 +393,7 @@ fn type_changes(name: &str, was: &Value, now: &Value, sent: bool, problems: &mut
                         &format!("{name}.{property}"),
                         schema,
                         retyped,
-                        sent,
+                        reach.sent,
                         problems,
                     );
                 }
@@ -377,6 +407,11 @@ fn type_changes(name: &str, was: &Value, now: &Value, sent: bool, problems: &mut
     {
         for value in values.iter().filter(|value| !current.contains(value)) {
             problems.push(format!("{name} lost the value {value}"));
+        }
+        if reach.answered {
+            for value in current.iter().filter(|value| !values.contains(value)) {
+                problems.push(format!("{name} gained the value {value}"));
+            }
         }
         return;
     }
