@@ -418,7 +418,7 @@ fn approvable(
     }
     let project = replay.queue.project(id).unwrap_or_default().to_owned();
     let memory = body_of(platform, home, proposal)?;
-    Filing { platform, home }.taken(&project, &memory.name)?;
+    Filing { platform, home }.taken(id, &project, &memory.name)?;
     Ok(Approvable {
         id: id.clone(),
         body: proposal.body.clone(),
@@ -453,18 +453,26 @@ fn approved(
         filing.unstage(&id)?;
         return Err(error);
     }
-    let file = filing
-        .finish(&id, &found.project)
-        .map_err(|error| {
-            refused(format!(
+    let file = match filing.finish(&id, &found.project) {
+        Ok(Some(file)) => file,
+        Ok(None) => memory::file(&found.project, &found.memory.name)?,
+        Err(error) => {
+            return Err(refused(format!(
                 "{id} is approved, and teamd files it at its next start: {error}"
-            ))
-        })?
-        .unwrap_or_else(|| memory::file(&found.project, &found.memory.name));
+            )));
+        }
+    };
+    let index = memory::index(&found.project)?;
+    let warnings = platform
+        .read(&home.join(&index))?
+        .and_then(|bytes| memory::past_cap(&index, &String::from_utf8_lossy(&bytes)))
+        .into_iter()
+        .collect();
     Ok(Changed::Approved(MemoryApproveAnswer {
         proposal: id.to_string(),
         file: file.display().to_string(),
         line: memory::index_line(&found.memory),
+        warnings,
     }))
 }
 
@@ -517,7 +525,9 @@ fn listed(platform: &dyn Platform, home: &Path, replay: &Replay) -> MemoryListAn
                 let file = filed(proposal)
                     .then(|| body_of(platform, home, proposal).ok())
                     .flatten()
-                    .map(|memory| memory::file(&project, &memory.name).display().to_string());
+                    .and_then(|memory| memory::file(&project, &memory.name).ok())
+                    .filter(|file| matches!(platform.file_state(&home.join(file)), Ok(Some(_))))
+                    .map(|file| file.display().to_string());
                 MemoryItem {
                     proposal: proposal.id.to_string(),
                     kind: proposal.kind.as_str().to_owned(),
@@ -544,11 +554,15 @@ fn finished(platform: &dyn Platform, home: &Path, replay: &Replay) -> Result<Vec
         let proposal = replay.queue.proposals().get(&id);
         match (proposal, replay.queue.project(&id)) {
             (Some(proposal), Some(project)) if filed(proposal) => {
-                if let Some(file) = filing.finish(&id, project)? {
-                    said.push(format!(
+                match filing.finish(&id, project) {
+                    Ok(Some(file)) => said.push(format!(
                         "{id} was approved before teamd stopped: filed {}",
                         file.display()
-                    ));
+                    )),
+                    Ok(None) => {}
+                    Err(error) => said.push(format!(
+                        "{id} was approved before teamd stopped and is not filed: {error}"
+                    )),
                 }
             }
             _ => {

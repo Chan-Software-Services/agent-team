@@ -49,7 +49,7 @@ pub enum Command {
     },
     #[command(
         about = "List the memory proposals",
-        after_long_help = "Reads teamd's memory_list answer: each fact and rule proposal, one line each, \"<id> <state> <kind> <project>: <summary>\", and \"filed <file>\" after an approved one.\n--json prints {items}, each {proposal, kind, state, project, summary, body, from, file}."
+        after_long_help = "Reads teamd's memory_list answer: each fact and rule proposal, one line each, \"<id> <state> <kind> <project>: <summary>\", and \"filed <file>\" after an approved one whose file is there.\n--json prints {items}, each {proposal, kind, state, project, summary, body, from, file}."
     )]
     List {
         #[arg(value_name = "TASK", value_parser = task, help = "Only this task's, as T<n>")]
@@ -59,7 +59,7 @@ pub enum Command {
     },
     #[command(
         about = "Approve a memory, which files it",
-        after_long_help = "Sends the memory_approve verb to teamd, which content-scans the memory (surface team-memory), refuses a name its project's memory directory holds already, logs proposal-approved by the coordinator, and writes memory/<project>/<name>.md and its line in that directory's MEMORY.md.\nA rule is refused until the architecture review decides it: --rule files it the same way.\nThe text is staged first under the team home's ignored .scratch/memory-filing/<id>.md, so a teamd stopped between the approval and the file finishes it at its next start on the holder; a filed memory deleted by hand is never filed again.\nPrints \"filed <file>\"."
+        after_long_help = "Sends the memory_approve verb to teamd, which content-scans the memory (surface team-memory), refuses a name its project's memory directory holds already, logs proposal-approved by the coordinator, and writes memory/<project>/<name>.md and its line in that directory's MEMORY.md.\nA rule is refused until the architecture review decides it: --rule files it the same way.\nA name is refused when it is MEMORY in any case, or when the project is no directory name.\nThe text is staged first under the team home's ignored .scratch/memory-filing/<id>.md, so a teamd stopped between the approval and the file finishes it at its next start on the holder; a filed memory deleted by hand is never filed again, and one whose file another memory took meanwhile is left staged and named in teamd's log.\nPrints \"filed <file>\", and warns on stderr when the project's MEMORY.md is past the 200 lines or 25,000 characters a session loads."
     )]
     Approve {
         #[arg(value_name = "ID", value_parser = proposal, help = "The memory's proposal id")]
@@ -110,6 +110,9 @@ pub fn run(
                 id: id.to_string(),
                 rule,
             })?;
+            for warning in &answer.warnings {
+                let _ignored = writeln!(stderr, "team memory approve: {warning}");
+            }
             Ok(format!("filed {}\n", answer.file))
         }
         Command::Drop { id, reason } => {

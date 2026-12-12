@@ -10,6 +10,8 @@ pub const INDEX: &str = "MEMORY.md";
 pub const STAGED: &str = ".scratch/memory-filing";
 const FENCE: &str = "---";
 const LINE_CAP: usize = 200;
+const INDEX_LINES: usize = 200;
+const INDEX_CHARACTERS: usize = 25_000;
 const CUT: &str = "...";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +87,11 @@ fn block(lines: &[&str]) -> Result<Memory, String> {
             "a memory's name is letters, digits, dots, dashes and underscores, not {name:?}"
         ));
     }
+    if Some(name.to_ascii_uppercase().as_str()) == INDEX.strip_suffix(".md") {
+        return Err(format!(
+            "a memory may not be named {name}, which is its directory's index"
+        ));
+    }
     let Some(close) = close else {
         return Err(format!(
             "the memory {name}'s front matter has no closing ---"
@@ -153,16 +160,33 @@ pub fn proposal(project: &str, task: &TaskId, name: &str) -> Result<ProposalId, 
     ))
 }
 
-#[must_use]
-pub fn file(project: &str, name: &str) -> PathBuf {
-    Path::new(DIRECTORY)
-        .join(project)
-        .join(format!("{name}.md"))
+fn directory(project: &str) -> Result<PathBuf, Error> {
+    if !valid_name(project) {
+        return Err(refused(format!(
+            "the project {project:?} is no directory name: letters, digits, dots, dashes and underscores"
+        )));
+    }
+    Ok(Path::new(DIRECTORY).join(project))
+}
+
+pub fn file(project: &str, name: &str) -> Result<PathBuf, Error> {
+    Ok(directory(project)?.join(format!("{name}.md")))
+}
+
+pub fn index(project: &str) -> Result<PathBuf, Error> {
+    Ok(directory(project)?.join(INDEX))
 }
 
 #[must_use]
-pub fn index(project: &str) -> PathBuf {
-    Path::new(DIRECTORY).join(project).join(INDEX)
+pub fn past_cap(path: &Path, index: &str) -> Option<String> {
+    let lines = index.lines().count();
+    let characters = index.encode_utf16().count();
+    (lines > INDEX_LINES || characters > INDEX_CHARACTERS).then(|| {
+        format!(
+            "{} holds {lines} lines and {characters} characters, past the {INDEX_LINES} lines or {INDEX_CHARACTERS} characters a session loads: merge or move lines out of it",
+            path.display()
+        )
+    })
 }
 
 #[must_use]
@@ -212,6 +236,13 @@ pub fn unindexed(index: &str, name: &str) -> String {
         .collect()
 }
 
+fn taken(proposal: &ProposalId, path: &Path) -> Error {
+    let path = path.display();
+    refused(format!(
+        "{path} is there already: to update it, drop this one with team memory drop {proposal} --reason <text> and edit {path} by hand; to file it as a new memory, give it another name with team queue amend {proposal} --body <file> and approve it again"
+    ))
+}
+
 pub struct Filing<'a> {
     pub platform: &'a dyn Platform,
     pub home: &'a Path,
@@ -225,13 +256,10 @@ impl Filing<'_> {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
     }
 
-    pub fn taken(&self, project: &str, name: &str) -> Result<(), Error> {
-        let path = file(project, name);
+    pub fn taken(&self, proposal: &ProposalId, project: &str, name: &str) -> Result<(), Error> {
+        let path = file(project, name)?;
         if self.platform.read(&self.home.join(&path))?.is_some() {
-            return Err(refused(format!(
-                "{} is there already: drop the memory, or rename it in the file and approve it again",
-                path.display()
-            )));
+            return Err(taken(proposal, &path));
         }
         Ok(())
     }
@@ -255,16 +283,19 @@ impl Filing<'_> {
             return Ok(None);
         };
         let memory = read(&text)?;
-        let index_path = index(project);
+        let filed = file(project, &memory.name)?;
+        if self.text(&filed)?.is_some_and(|there| there != memory.text) {
+            return Err(taken(proposal, &filed));
+        }
+        let index_path = index(project)?;
         let index = self.text(&index_path)?;
         let wanted = indexed(index.as_deref(), &memory);
         self.platform
-            .create_dir_all(&self.home.join(DIRECTORY).join(project))?;
+            .create_dir_all(&self.home.join(directory(project)?))?;
         if index.as_deref() != Some(wanted.as_str()) {
             self.platform
                 .replace_atomically(&self.home.join(&index_path), wanted.as_bytes())?;
         }
-        let filed = file(project, &memory.name);
         self.platform
             .replace_atomically(&self.home.join(&filed), memory.text.as_bytes())?;
         self.unstage(proposal)?;
@@ -284,7 +315,7 @@ impl Filing<'_> {
     }
 
     pub fn unfile(&self, project: &str, name: &str) -> Result<Option<PathBuf>, Error> {
-        let index_path = index(project);
+        let index_path = index(project)?;
         if let Some(index) = self.text(&index_path)? {
             let kept = unindexed(&index, name);
             if kept != index {
@@ -292,7 +323,7 @@ impl Filing<'_> {
                     .replace_atomically(&self.home.join(&index_path), kept.as_bytes())?;
             }
         }
-        let filed = file(project, name);
+        let filed = file(project, name)?;
         let path = self.home.join(&filed);
         if self.platform.file_state(&path)?.is_none() {
             return Ok(None);

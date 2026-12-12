@@ -145,13 +145,64 @@ fn the_index_gains_a_line_once_and_loses_it_by_the_memorys_file() {
 #[test]
 fn a_memorys_file_is_under_its_projects_memory_directory() {
     assert_eq!(
-        memory::file("agent-team", "drain-at-the-claim"),
-        std::path::PathBuf::from("memory/agent-team/drain-at-the-claim.md")
+        memory::file("agent-team", "drain-at-the-claim").ok(),
+        Some(std::path::PathBuf::from(
+            "memory/agent-team/drain-at-the-claim.md"
+        ))
     );
     assert_eq!(
-        memory::index("agent-team"),
-        std::path::PathBuf::from("memory/agent-team/MEMORY.md")
+        memory::index("agent-team").ok(),
+        Some(std::path::PathBuf::from("memory/agent-team/MEMORY.md"))
     );
+}
+
+#[test]
+fn a_memorys_file_and_index_refuse_a_project_that_is_no_name() {
+    for project in ["../outside", "a/b", ".hidden", ""] {
+        let refusals = [
+            memory::file(project, "drain-at-the-claim").map(|_| ()),
+            memory::index(project).map(|_| ()),
+        ];
+        for refusal in refusals {
+            let error = refusal.expect_err("refused");
+            assert_eq!(error.class, Class::Refused);
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "the project {project:?} is no directory name: letters, digits, dots, dashes and underscores"
+                )
+            );
+        }
+    }
+}
+
+#[test]
+fn a_memory_named_as_the_index_is_refused_in_any_case() {
+    for name in ["MEMORY", "memory", "Memory"] {
+        let text = format!("---\nname: {name}\ndescription: d\n---\nx\n");
+        assert_eq!(
+            memory::read(&text).map_err(|error| error.to_string()),
+            Err(format!(
+                "a memory may not be named {name}, which is its directory's index"
+            ))
+        );
+    }
+}
+
+#[test]
+fn an_index_past_200_lines_or_25000_characters_is_named_with_both_counts() {
+    let path = std::path::Path::new("memory/proj/MEMORY.md");
+    let lines = "- [a](a.md)\n".repeat(200);
+    assert_eq!(memory::past_cap(path, &lines), None);
+    let more = format!("{lines}- [b](b.md)\n");
+    assert_eq!(
+        memory::past_cap(path, &more),
+        Some("memory/proj/MEMORY.md holds 201 lines and 2412 characters, past the 200 lines or 25000 characters a session loads: merge or move lines out of it".to_owned())
+    );
+    let long = format!("- [a](a.md) - {}\n", "x".repeat(25_000));
+    assert!(memory::past_cap(path, &long).is_some());
+    let wide = format!("- [a](a.md) - {}\n", "\u{1f600}".repeat(12_500));
+    assert!(memory::past_cap(path, &wide).is_some());
 }
 
 struct Home {
@@ -252,17 +303,19 @@ fn a_name_the_project_holds_is_taken_and_unfiling_removes_the_file_and_its_line(
     let first = memory::split(TWO).memories.remove(0);
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
-    filing.taken("proj", &first.name).expect("free");
+    filing.taken(&proposal, "proj", &first.name).expect("free");
     filing.stage(&proposal, &first).expect("staged");
     filing.finish(&proposal, "proj").expect("finished");
-    let taken = filing.taken("proj", &first.name).expect_err("taken");
+    let taken = filing
+        .taken(&proposal, "proj", &first.name)
+        .expect_err("taken");
     assert_eq!(taken.class, Class::Refused);
     assert_eq!(
         taken.to_string(),
-        "memory/proj/drain-at-the-claim.md is there already: drop the memory, or rename it in the file and approve it again"
+        "memory/proj/drain-at-the-claim.md is there already: to update it, drop this one with team memory drop proj-t7-memory-drain-at-the-claim --reason <text> and edit memory/proj/drain-at-the-claim.md by hand; to file it as a new memory, give it another name with team queue amend proj-t7-memory-drain-at-the-claim --body <file> and approve it again"
     );
     filing
-        .taken("other", &first.name)
+        .taken(&proposal, "other", &first.name)
         .expect("another project's is free");
 
     let unfiled = filing.unfile("proj", &first.name).expect("unfiled");
@@ -279,6 +332,49 @@ fn a_name_the_project_holds_is_taken_and_unfiling_removes_the_file_and_its_line(
             .unfile("proj", &first.name)
             .expect("nothing to unfile"),
         None
+    );
+}
+
+#[test]
+fn a_staged_memory_is_not_finished_over_another_memorys_file_and_its_own_file_passes() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let proposal = id("proj-t7-memory-drain-at-the-claim");
+    let filing = home.filing();
+    std::fs::create_dir_all(home.home.join("memory/proj")).expect("the directory");
+    std::fs::write(
+        home.home.join("memory/proj/drain-at-the-claim.md"),
+        "another memory's text\n",
+    )
+    .expect("another memory's file");
+    filing.stage(&proposal, &first).expect("staged");
+    let refused = filing.finish(&proposal, "proj").expect_err("refused");
+    assert!(
+        refused
+            .to_string()
+            .starts_with("memory/proj/drain-at-the-claim.md is there already: "),
+        "{refused}"
+    );
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some("another memory's text\n")
+    );
+    assert_eq!(home.text("memory/proj/MEMORY.md"), None);
+    assert_eq!(
+        filing.left().expect("left"),
+        std::slice::from_ref(&proposal)
+    );
+
+    std::fs::write(
+        home.home.join("memory/proj/drain-at-the-claim.md"),
+        &first.text,
+    )
+    .expect("its own file, as a crash after the write leaves it");
+    assert_eq!(
+        filing.finish(&proposal, "proj").expect("finished"),
+        Some(std::path::PathBuf::from(
+            "memory/proj/drain-at-the-claim.md"
+        ))
     );
 }
 

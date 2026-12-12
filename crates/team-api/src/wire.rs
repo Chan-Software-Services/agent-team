@@ -1195,6 +1195,8 @@ pub struct MemoryApproveAnswer {
     pub proposal: String,
     pub file: String,
     pub line: String,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

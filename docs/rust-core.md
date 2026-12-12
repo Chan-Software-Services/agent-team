@@ -193,8 +193,8 @@ A finding the architecture review's triage has not reached 14 days after its rev
 
 A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).
 From step 4, `team-close` runs `team memory collect`, which opens one proposal per memory of the task's `memory.md` files, `rule` for a `feedback` memory and `fact` otherwise; the coordinator approves a fact at the close, and a rule waits for the weekly architecture review (T738 Q8); the coordinator's `team memory approve` content-scans a memory and files it as `memory/<project>/<name>.md` with its `MEMORY.md` line, a `rule` only with `--rule`, the architecture review's word, and `team memory ticket` turns a `rule` into a `work` proposal.
-`teamd` stages the memory's text under the team home's ignored `.scratch/memory-filing/` before it logs `proposal-approved`, writes the line and the file, then removes the staged copy, and at each start on the holder it finishes a staged copy whose proposal is approved and removes one whose proposal is not.
-It finishes only what it staged and never refiles an approved memory from the ledger alone, though the spec's letter has the start file each approved memory not yet filed, since a wrong memory Daniel or the coordinator deleted by hand must stay deleted.
+`teamd` stages the memory's text under the team home's ignored `.scratch/memory-filing/` before it logs `proposal-approved`, writes the line and the file, then removes the staged copy, and at each start on the holder it finishes a staged copy whose proposal is approved and removes one whose proposal is not, but leaves staged, and names in its log, one whose file another memory took meanwhile.
+It finishes only what it staged and never refiles an approved memory from the ledger alone, since a wrong memory Daniel or the coordinator deleted by hand must stay deleted.
 
 ## Authority
 

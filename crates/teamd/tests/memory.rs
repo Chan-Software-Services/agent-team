@@ -451,8 +451,12 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
 
     home.write("memory/proj/ticket-scratch.md", "by hand\n");
     assert_eq!(
-        served.approve(TICKET_ID, false).map_err(|error| error.to_string()),
-        Err("memory/proj/ticket-scratch.md is there already: drop the memory, or rename it in the file and approve it again".to_owned())
+        served
+            .approve(TICKET_ID, false)
+            .map_err(|error| error.to_string()),
+        Err(format!(
+            "memory/proj/ticket-scratch.md is there already: to update it, drop this one with team memory drop {TICKET_ID} --reason <text> and edit memory/proj/ticket-scratch.md by hand; to file it as a new memory, give it another name with team queue amend {TICKET_ID} --body <file> and approve it again"
+        ))
     );
     let listed = served.client.memory_list().expect("the list");
     let files: Vec<Option<&str>> = listed
@@ -487,6 +491,110 @@ fn a_memory_the_scan_refuses_is_neither_approved_nor_filed() {
     assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
     assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
     assert_eq!(home.staged(), Vec::<String>::new());
+}
+
+#[test]
+fn the_list_names_an_approved_memorys_file_only_once_it_is_there() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    home.body(FACT);
+    let served = home.serve();
+    let listed = served.client.memory_list().expect("the list");
+    let shown: Vec<(&str, Option<&str>)> = listed
+        .items
+        .iter()
+        .map(|item| (item.state.as_str(), item.file.as_deref()))
+        .collect();
+    assert_eq!(shown, [("approved", None)]);
+    home.write("memory/proj/drain-at-the-claim.md", FACT);
+    let listed = served.client.memory_list().expect("the list");
+    assert_eq!(
+        listed.items[0].file.as_deref(),
+        Some("memory/proj/drain-at-the-claim.md")
+    );
+}
+
+#[test]
+fn a_start_leaves_staged_a_memory_whose_name_another_memory_filed_since() {
+    const OTHER_ID: &str = "proj-t8-memory-drain-at-the-claim";
+    const LATER_ID: &str = "proj-t7-memory-later";
+    let other = FACT.replace("nothing", "little");
+    let later = FACT.replace("drain-at-the-claim", "later");
+    let home = Home::new(&[
+        opened("T7"),
+        opened("T8"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+        proposed(OTHER_ID, "fact", &other),
+        proposed(LATER_ID, "fact", &later),
+        approved(LATER_ID),
+    ]);
+    for text in [FACT, &other, &later] {
+        home.body(text);
+    }
+    let served = home.serve();
+    served.approve(OTHER_ID, false).expect("filed");
+    drop(served);
+    home.write(&format!(".scratch/memory-filing/{FACT_ID}.md"), FACT);
+    home.write(&format!(".scratch/memory-filing/{LATER_ID}.md"), &later);
+
+    let again = home.serve();
+    until("the start files the later memory", || {
+        home.text("memory/proj/later.md").is_some()
+    });
+    again
+        .client
+        .memory_list()
+        .expect("the list, after the start's one job");
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some(other.as_str())
+    );
+    assert_eq!(home.staged(), [format!("{FACT_ID}.md")]);
+}
+
+#[test]
+fn approve_refuses_a_memory_whose_project_is_no_directory_name() {
+    let home = Home::new(&[
+        opened("T7"),
+        json!({
+            "ts": START, "task": "team", "event": "proposal-proposed", "proposal": "a-fact",
+            "kind": "fact", "project": "../outside", "summary": "s", "priority": 3, "size": "S",
+            "body": BodyHash::of(FACT.as_bytes()),
+        }),
+    ]);
+    home.body(FACT);
+    let served = home.serve();
+    assert_eq!(
+        served.approve("a-fact", false).map_err(|error| error.to_string()),
+        Err("the project \"../outside\" is no directory name: letters, digits, dots, dashes and underscores".to_owned())
+    );
+    assert!(!home.root.join("outside").exists());
+    assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
+}
+
+#[test]
+fn approve_warns_when_the_index_is_past_what_a_session_loads() {
+    let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
+    home.body(FACT);
+    home.write("memory/proj/MEMORY.md", &"- [a](a.md)\n".repeat(200));
+    let served = home.serve();
+    let answer = served
+        .client
+        .memory_approve(&MemoryApproveRequest {
+            id: FACT_ID.to_owned(),
+            rule: false,
+        })
+        .expect("filed");
+    assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
+    assert!(
+        answer.warnings[0].starts_with("memory/proj/MEMORY.md holds 201 lines and "),
+        "{:?}",
+        answer.warnings
+    );
 }
 
 #[test]
