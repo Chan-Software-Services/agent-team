@@ -1,0 +1,6 @@
+[
+  { "name": ".github", "path": ".github", "size": 0, "type": "dir" },
+  { "name": "Cargo.toml", "path": "Cargo.toml", "size": 412, "type": "file" },
+  { "name": "README.md", "path": "README.md", "size": 96, "type": "file" },
+  { "name": "src", "path": "src", "size": 0, "type": "dir" }
+]

@@ -19,8 +19,8 @@ setup() {
 @test "the Rust fold, check-lifecycle and replay-check agree with the jq oracle on the fixture" {
   run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
   assert_equal "$output" "$fixture: 12 tasks: the Rust fold agrees with the jq fold
-$fixture: check-lifecycle agrees, 34 of 146 lines break the table
-$fixture: replay-check agrees, 34 of 146 lines break a table"
+$fixture: check-lifecycle agrees, 34 of 149 lines break the table
+$fixture: replay-check agrees, 34 of 149 lines break a table"
   assert_equal "$stderr" ""
 }
 
@@ -41,7 +41,7 @@ $fixture: replay-check agrees, 34 of 146 lines break a table"
       previous_chained=0
     fi
   done
-  assert_equal "$chained" 18
+  assert_equal "$chained" 21
 }
 
 @test "with no seam set it folds with the teamd built in the checkout it is run from" {
@@ -66,8 +66,8 @@ replay-check"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
   assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 1 of 12 tasks
 T5: .lifecycle.since
-$fixture: check-lifecycle agrees, 34 of 146 lines break the table
-$fixture: replay-check agrees, 34 of 146 lines break a table"
+$fixture: check-lifecycle agrees, 34 of 149 lines break the table
+$fixture: replay-check agrees, 34 of 149 lines break a table"
 }
 
 @test "a difference in every task names the first five, in the ledger's order" {
@@ -80,8 +80,8 @@ T2: .lifecycle.seen
 T3: .lifecycle.asks[0].i
 T4: .lifecycle.seen
 T5: .lifecycle.seen
-$fixture: check-lifecycle agrees, 34 of 146 lines break the table
-$fixture: replay-check agrees, 34 of 146 lines break a table"
+$fixture: check-lifecycle agrees, 34 of 149 lines break the table
+$fixture: replay-check agrees, 34 of 149 lines break a table"
 }
 
 @test "a check-lifecycle and replay-check difference is named by its path and both counts" {
@@ -90,8 +90,8 @@ $fixture: replay-check agrees, 34 of 146 lines break a table"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
   assert_equal "${#lines[@]}" 3
   assert_equal "${lines[0]}" "$fixture: 12 tasks: the Rust fold agrees with the jq fold"
-  [[ ${lines[1]} =~ ^"$fixture: check-lifecycle differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 146 lines break the table, the jq oracle 34 of 146"$ ]]
-  [[ ${lines[2]} =~ ^"$fixture: replay-check differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 146 lines break the lifecycle table, the jq oracle 34 of 146"$ ]]
+  [[ ${lines[1]} =~ ^"$fixture: check-lifecycle differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 149 lines break the table, the jq oracle 34 of 149"$ ]]
+  [[ ${lines[2]} =~ ^"$fixture: replay-check differs at .bad["[0-9]+"].problems[0]: teamd finds 34 of 149 lines break the lifecycle table, the jq oracle 34 of 149"$ ]]
 }
 
 @test "a replay-check that alone differs is named by its path and exits 1" {
@@ -100,8 +100,8 @@ $fixture: replay-check agrees, 34 of 146 lines break a table"
     run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
   assert_equal "${#lines[@]}" 3
   assert_equal "${lines[0]}" "$fixture: 12 tasks: the Rust fold agrees with the jq fold"
-  assert_equal "${lines[1]}" "$fixture: check-lifecycle agrees, 34 of 146 lines break the table"
-  assert_equal "${lines[2]}" "$fixture: replay-check differs at .bad[0].problems[0]: teamd finds 34 of 146 lines break the lifecycle table, the jq oracle 34 of 146"
+  assert_equal "${lines[1]}" "$fixture: check-lifecycle agrees, 34 of 149 lines break the table"
+  assert_equal "${lines[2]}" "$fixture: replay-check differs at .bad[0].problems[0]: teamd finds 34 of 149 lines break the lifecycle table, the jq oracle 34 of 149"
   assert_equal "$stderr" ""
 }
 
@@ -109,7 +109,7 @@ $fixture: replay-check agrees, 34 of 146 lines break a table"
   local teamd=$TEAM_TEAMD
   FOLD_TEAMD=$teamd FOLD_REWRITE=plan TEAM_TEAMD=$REPO_ROOT/tests/fixtures/fold/teamd-rewriting-replay-check \
     run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$fixture"
-  assert_equal "${lines[2]}" "$fixture: replay-check agrees, 35 of 146 lines break a table"
+  assert_equal "${lines[2]}" "$fixture: replay-check agrees, 35 of 149 lines break a table"
 }
 
 @test "a failing replay-check stops the check with its reason" {

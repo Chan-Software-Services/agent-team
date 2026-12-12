@@ -329,6 +329,29 @@ T3 stowing
 T1 stowed"
 }
 
+@test "a builder fixing findings sent to it by message after its pr is in the stowing's and the stowed's roles, and not once it delivers again" {
+  local url=https://github.com/owner/home/pull/1 event
+  # Each delivers its PR and a review sends findings back, with no launch; T2 delivers again.
+  while IFS= read -r event; do
+    jq -c '{ts: (now | todate)} + .' <<<"$event" >>"$TEAM_HOME/ledger.jsonl"
+  done <<EVENTS
+{"task": "T1", "event": "pr", "url": "$url", "head": "$head1"}
+{"task": "T1", "event": "review", "verdict": "findings", "head": "$head1", "sent_back": [1, 2]}
+{"task": "T2", "event": "pr", "url": "${url%1}2", "head": "$head2"}
+{"task": "T2", "event": "review", "verdict": "findings", "head": "$head2", "sent_back": [1]}
+{"task": "T2", "event": "pr", "url": "${url%1}2", "head": "$head2"}
+EVENTS
+
+  run_bin -0 team-stow --begin T1 T2
+  assert_equal "$(jq -r 'select(.event == "stowing") | "\(.task) \(.roles | tojson)"' "$TEAM_HOME/ledger.jsonl")" 'T1 ["builder"]
+T2 []'
+  run_bin -0 team-stow T1 T2
+  assert_contains "$output" "stowed: T1 roles builder;"
+  assert_contains "$output" "stowed: T2 roles none;"
+  assert_equal "$(stowed_events | jq -r '"\(.task) \(.roles | tojson)"')" 'T1 ["builder"]
+T2 []'
+}
+
 @test "a branch refused after the stowing --begin logged gives its stow-failed, and the others still stow" {
   run_bin -0 team-stow --begin T1 T2
   git -C "${wt1:?}" push -q origin feat/T1-work1

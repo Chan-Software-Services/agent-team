@@ -7,7 +7,6 @@
 )]
 
 use std::fs;
-#[cfg(target_os = "linux")]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -15,6 +14,8 @@ use std::process::{Command, Output};
 use serde_json::{Value, json};
 
 const REEL: &str = "https://www.instagram.com/reel/C0ffee12345/?igsh=tracker";
+const NEWER: &str = "2027.01.02";
+const NEWER_SHA256: &str = "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf";
 
 struct Machine {
     dir: tempfile::TempDir,
@@ -45,12 +46,30 @@ impl Machine {
         self.at("home/.local/state/agent-team/fetches")
     }
 
+    #[cfg(target_os = "linux")]
     fn logged(&self) -> Vec<Value> {
         fs::read_to_string(self.fetches().join("log.jsonl"))
             .unwrap_or_default()
             .lines()
             .map(|line| serde_json::from_str(line).expect("a JSON line"))
             .collect()
+    }
+
+    fn updated_yt_dlp(&self, looked_for: &str) {
+        let tools = self.at("home/.local/share/agent-team/fetch");
+        let state = self.at("home/.local/state/agent-team/fetch");
+        for directory in [&tools, &state] {
+            fs::create_dir_all(directory).expect("directory");
+        }
+        let program = tools.join(format!("yt-dlp-{NEWER}"));
+        fs::write(&program, "#!/bin/sh\n").expect("program");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("mode");
+        fs::write(
+            tools.join("yt-dlp.versions"),
+            format!("{NEWER} {NEWER_SHA256}\n"),
+        )
+        .expect("versions");
+        fs::write(state.join("yt-dlp.last"), format!("{looked_for}\n")).expect("last look");
     }
 
     #[cfg(target_os = "linux")]
@@ -167,22 +186,27 @@ fn a_link_the_fetcher_never_reads_is_refused_before_anything_starts() {
 }
 
 #[test]
-fn a_kind_with_no_adapter_yet_is_refused_and_logged() {
-    for (link, words, kind) in [
-        ("https://arxiv.org/abs/2401.00001", "paper", "paper"),
-        ("https://example.com/a-post", "web page", "web"),
+#[cfg(target_os = "linux")]
+fn every_kind_of_link_is_read_in_the_sandbox() {
+    for (link, kind) in [
+        (REEL, "reel"),
+        ("https://www.youtube.com/watch?v=C0ffee12345", "video"),
+        ("https://arxiv.org/abs/2401.00001", "paper"),
+        ("https://github.com/example/kettles", "repository"),
+        ("https://example.com/kettles", "web"),
     ] {
         let machine = Machine::new();
-        assert_eq!(
-            said(&machine.run(&[link])),
-            refused(1, &format!("the fetcher reads no {words} yet"))
+        let (code, _, stderr) = said(&machine.run(&[link]));
+        assert_eq!(code, Some(75), "{link}: {stderr}");
+        assert!(
+            stderr.starts_with("the sandbox does not start here"),
+            "{link}: {stderr}"
         );
-        assert_eq!(entries(&machine.fetches()), ["log.jsonl"]);
         let [logged] = &machine.logged()[..] else {
             panic!("{:?}", machine.logged());
         };
         assert_eq!(logged["kind"], json!(kind));
-        assert_eq!(logged["result"], json!("kind_not_read"));
+        assert_eq!(logged["result"], json!("sandbox_not_started"), "{link}");
     }
 }
 
@@ -304,35 +328,75 @@ fn the_capabilities_name_what_each_kind_lacks() {
     let (code, stdout, stderr) = said(&machine.run(&["--capabilities"]));
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
     let lines: Vec<&str> = stdout.lines().collect();
-    let reel = lines.first().expect("a line");
-    assert!(
-        reel.starts_with("reel: cannot be fetched, for lack of bubblewrap"),
-        "{reel}"
+    let [reel, video, paper, repository, web, yt_dlp, installable] = &lines[..] else {
+        panic!("{lines:?}");
+    };
+    for (line, kind) in [
+        (reel, "reel"),
+        (video, "video"),
+        (paper, "paper"),
+        (repository, "repository"),
+        (web, "web"),
+    ] {
+        let start = format!("{kind}: cannot be fetched, for lack of bubblewrap");
+        assert!(line.starts_with(&start), "{line}");
+    }
+    assert_eq!(
+        *yt_dlp,
+        "yt-dlp: not installed, newest release never looked for"
     );
     assert_eq!(
-        lines.get(1..).expect("the rest"),
-        [
-            "video: not read yet",
-            "paper: not read yet",
-            "repository: not read yet",
-            "web: not read yet",
-            "team fetch --install puts in place: yt-dlp, whisper-cli, the speech model, the voice detection model",
-        ]
+        *installable,
+        "team fetch --install puts in place: yt-dlp, whisper-cli, the speech model, the voice detection model"
     );
     let (code, stdout, _) = said(&machine.run(&["--capabilities", "--json"]));
     assert_eq!(code, Some(0));
     let answer: Value = serde_json::from_str(&stdout).expect("JSON");
-    assert_eq!(answer["kinds"][0]["kind"], json!("reel"));
-    assert_eq!(answer["kinds"][0]["read"], json!(true));
-    assert_eq!(answer["kinds"][0]["extent"], json!("none"));
     assert_eq!(
-        answer["kinds"][0]["missing"][0],
-        json!({"name": "bubblewrap", "installable": false})
+        answer["yt_dlp"],
+        json!({"version": null, "looked_for": null})
     );
+    let kinds = answer["kinds"].as_array().expect("kinds");
     assert_eq!(
-        answer["kinds"][4],
-        json!({"kind": "web", "read": false, "extent": "none", "missing": []})
+        kinds.iter().map(|can| &can["kind"]).collect::<Vec<_>>(),
+        ["reel", "video", "paper", "repository", "web"]
     );
+    for can in kinds {
+        assert_eq!(can["extent"], json!("none"));
+        assert_eq!(
+            can["missing"][0],
+            json!({"name": "bubblewrap", "installable": false})
+        );
+    }
+}
+
+#[test]
+fn the_capabilities_say_yt_dlps_version_and_when_it_was_last_looked_for() {
+    let machine = Machine::new();
+    machine.updated_yt_dlp("2027-01-03T08:30:00Z");
+    let (code, stdout, stderr) = said(&machine.run(&["--capabilities"]));
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    let line = "yt-dlp: 2027.01.02, newest release last looked for at 2027-01-03T08:30:00Z";
+    assert!(stdout.lines().any(|said| said == line), "{stdout}");
+
+    let (_, stdout, _) = said(&machine.run(&["--capabilities", "--json"]));
+    let answer: Value = serde_json::from_str(&stdout).expect("JSON");
+    assert_eq!(
+        answer["yt_dlp"],
+        json!({"version": "2027.01.02", "looked_for": "2027-01-03T08:30:00Z"})
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_log_names_the_yt_dlp_in_use() {
+    let machine = Machine::new();
+    machine.updated_yt_dlp("2027-01-03T08:30:00Z");
+    said(&machine.run(&[REEL]));
+    let [logged] = &machine.logged()[..] else {
+        panic!("{:?}", machine.logged());
+    };
+    assert_eq!(logged["yt_dlp"], json!("2027.01.02"));
 }
 
 #[test]
