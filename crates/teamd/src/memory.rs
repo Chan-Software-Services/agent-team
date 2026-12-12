@@ -12,6 +12,7 @@ use team_api::wire::{
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::memory::{self, Filing, Memory};
+use team_core::proposing;
 use team_core::queue::filed;
 use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
@@ -477,7 +478,7 @@ fn dropped(
     let home = writer.home().to_path_buf();
     let replay = writer.replay();
     let proposal = memory_proposal(replay, id)?;
-    replay.queue.proposals().next(id, ProposalInput::Drop)?;
+    proposing::droppable(replay, id)?;
     let filing = Filing {
         platform,
         home: &home,

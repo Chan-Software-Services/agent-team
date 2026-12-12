@@ -604,7 +604,7 @@ fn an_opened_one_whose_task_closed_with_no_whole_merge_stays_a_problem() {
     assert_eq!(
         ledger.problems(),
         [
-            "a-part: opened names T5, which closed at 2026-01-02T00:00:00Z with no whole merge: propose its work again under a new id"
+            "a-part: opened names T5, which closed at 2026-01-02T00:00:00Z with no whole merge: drop it with team queue drop a-part --reason <text>, then propose its work again under a new id"
         ]
     );
     assert_eq!(names(&ledger.view().unranked), ["a-part"]);

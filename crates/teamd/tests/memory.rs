@@ -490,6 +490,30 @@ fn a_memory_the_scan_refuses_is_neither_approved_nor_filed() {
 }
 
 #[test]
+fn drop_refuses_a_memory_a_task_opened_and_did_not_close() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed("a-fact", "fact", FACT),
+        approved("a-fact"),
+        json!({"ts": START, "task": "T7", "event": "proposal-opened", "proposal": "a-fact"}),
+    ]);
+    let served = home.serve();
+    let refused = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: "a-fact".to_owned(),
+            reason: "wrong".to_owned(),
+        })
+        .map(|_| ())
+        .map_err(|error| error.to_string());
+    assert_eq!(
+        refused,
+        Err("proposal a-fact is opened already: a task builds it; only once T7 closes with no whole merge may it be dropped".to_owned())
+    );
+    assert_eq!(home.events("proposal-dropped"), Vec::<Value>::new());
+}
+
+#[test]
 fn drop_unfiles_a_filed_memory_and_ticket_turns_a_proposed_rule_into_work() {
     let (home, served) = collected();
     served.approve(FACT_ID, false).expect("filed");

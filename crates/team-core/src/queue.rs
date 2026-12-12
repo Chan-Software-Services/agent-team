@@ -583,6 +583,35 @@ fn number(task: &TaskId) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
+fn facts<'replay>(
+    replay: &'replay Replay,
+    task: &str,
+) -> Option<(&'replay TaskFacts, &'replay LifecycleState)> {
+    replay
+        .queue
+        .tasks
+        .get(task)
+        .zip(replay.lifecycles.get(task))
+}
+
+fn whole(replay: &Replay, task: &str) -> bool {
+    facts(replay, task).is_some_and(|(facts, state)| {
+        state.phase == Phase::Merged || (!facts.closed.is_empty() && facts.merged_with_none_left)
+    })
+}
+
+#[must_use]
+pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay str> {
+    let (facts, state) = facts(replay, task)?;
+    let merges = state
+        .path
+        .as_str()
+        .is_some_and(|path| BUILT_BY_MERGING.contains(&path));
+    (merges && !whole(replay, task))
+        .then(|| facts.closed.last().map(String::as_str))
+        .flatten()
+}
+
 impl<'fold> Fold<'fold> {
     fn new(replay: &'fold Replay, outside: &'fold Outside) -> Fold<'fold> {
         let mut fold = Fold {
@@ -627,21 +656,11 @@ impl<'fold> Fold<'fold> {
     }
 
     fn whole(&self, task: &str) -> bool {
-        self.facts(task).is_some_and(|(facts, state)| {
-            state.phase == Phase::Merged
-                || (!facts.closed.is_empty() && facts.merged_with_none_left)
-        })
+        whole(self.replay, task)
     }
 
     fn unbuilt(&self, task: &str) -> Option<&str> {
-        let (facts, state) = self.facts(task)?;
-        let merges = state
-            .path
-            .as_str()
-            .is_some_and(|path| BUILT_BY_MERGING.contains(&path));
-        (merges && !self.whole(task))
-            .then(|| facts.closed.last().map(String::as_str))
-            .flatten()
+        unbuilt(self.replay, task)
     }
 
     fn end(&self, task: &TaskId) -> Option<End> {
@@ -851,7 +870,8 @@ impl<'fold> Fold<'fold> {
             }
             if let Some(ts) = self.unbuilt(name) {
                 problems.push(format!(
-                    "opened names {task}, which closed at {ts} with no whole merge: propose its work again under a new id"
+                    "opened names {task}, which closed at {ts} with no whole merge: drop it with team queue drop {} --reason <text>, then propose its work again under a new id",
+                    proposal.id
                 ));
             }
         } else {

@@ -397,6 +397,52 @@ fn take_opens_approved_proposals_for_an_open_task_and_part_adds_the_task_to_from
 }
 
 #[test]
+fn drop_takes_an_opened_proposal_only_once_its_task_closed_with_no_whole_merge() {
+    let local = Local::new(&[opened("T7", "proj"), opened("T8", "proj")]);
+    let mut writer = local.writer();
+    let clock = clock();
+    for proposal in ["a-slug", "b-slug"] {
+        propose(&local, &mut writer, proposal, &clock);
+        approve(&local, &mut writer, proposal, &clock);
+    }
+    for (task_id, proposal) in [("T7", "a-slug"), ("T8", "b-slug")] {
+        local.change(
+            &mut writer,
+            Change::Take {
+                task: task(task_id),
+                proposals: vec![id(proposal)],
+                part: false,
+            },
+            &clock,
+        );
+    }
+    let drop = |proposal: &str| Change::Drop {
+        proposal: id(proposal),
+        reason: "its task closed unbuilt".to_owned(),
+    };
+    let refused = local.refusal(&mut writer, drop("a-slug"), &clock);
+    assert_eq!(
+        refused,
+        "proposal a-slug is opened already: a task builds it; only once T7 closes with no whole merge may it be dropped"
+    );
+    let start = local.ledger().len();
+    fs::write(
+        ledger_path(&local.home),
+        format!(
+            "{}{}\n",
+            fs::read_to_string(ledger_path(&local.home)).expect("the ledger"),
+            closed("T8")
+        ),
+    )
+    .expect("T8's close");
+    let mut writer = local.writer();
+    local.change(&mut writer, drop("b-slug"), &clock);
+    let ledger = local.ledger();
+    assert_eq!(kinds(&ledger[start + 1..]), ["proposal-dropped"]);
+    assert_eq!(ledger[start + 1]["proposal"], "b-slug");
+}
+
+#[test]
 fn take_refuses_a_task_with_no_opened_and_a_closed_one() {
     let local = Local::new(&[opened("T7", "proj"), closed("T7")]);
     let mut writer = local.writer();

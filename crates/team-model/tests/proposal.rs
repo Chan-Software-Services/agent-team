@@ -139,7 +139,7 @@ fn each_transition_of_the_proposal_machine_is_the_specs() {
             "opened amend opened-already",
             "opened approve opened-already",
             "opened open opened-already",
-            "opened drop opened-already",
+            "opened drop dropped",
             "opened expire opened-already",
             "dropped propose proposed-already",
             "dropped amend dropped-already",
@@ -187,7 +187,7 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
         ),
         (
             &[Propose, Approve, Open],
-            Drop,
+            Amend,
             "proposal_opened_already",
             "proposal a-slug is opened already: a task builds it",
         ),

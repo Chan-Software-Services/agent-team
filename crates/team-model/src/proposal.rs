@@ -138,11 +138,7 @@ pub static TABLE: &[Transition] = &[
         ProposalInput::Open,
         Err(ProposalRefusal::OpenedAlready),
     ),
-    row(
-        OPENED,
-        ProposalInput::Drop,
-        Err(ProposalRefusal::OpenedAlready),
-    ),
+    row(OPENED, ProposalInput::Drop, Ok(ProposalState::Dropped)),
     row(
         OPENED,
         ProposalInput::Expire,

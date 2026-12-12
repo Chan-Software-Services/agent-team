@@ -92,7 +92,7 @@ pub enum Command {
     },
     #[command(
         about = "Drop a proposal from the queue, unbuilt",
-        after_long_help = "Sends the queue_drop verb to teamd, which logs proposal-dropped with the reason, and prints \"dropped <id>: <reason>\".\nRefuses an opened, dropped or expired proposal.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Sends the queue_drop verb to teamd, which logs proposal-dropped with the reason, and prints \"dropped <id>: <reason>\".\nRefuses a dropped or expired proposal, and an opened one unless the task that opened it closed with no whole merge, whose work is then proposed again under a new id.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     Drop {
         #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id")]

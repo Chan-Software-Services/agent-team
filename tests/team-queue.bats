@@ -112,7 +112,7 @@ logged() {
   run_bin -0 team queue take T5 node-pin
   assert_equal "$output" "took node-pin for T5"
   run_bin -1 --separate-stderr team queue drop node-pin --reason "not wanted"
-  assert_equal "$stderr" "proposal node-pin is opened already: a task builds it"
+  assert_equal "$stderr" "proposal node-pin is opened already: a task builds it; only once T5 closes with no whole merge may it be dropped"
   ready drill 3 S "drill the bootstrap"
   run_bin -0 team queue drop drill --reason "not wanted"
   assert_equal "$output" "dropped drill: not wanted"

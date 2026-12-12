@@ -300,11 +300,24 @@ pub fn approve(
     Ok(Value::Object(event))
 }
 
+pub fn droppable(replay: &Replay, proposal: &ProposalId) -> Result<(), Error> {
+    let proposals = replay.queue.proposals();
+    proposals.next(proposal, ProposalInput::Drop)?;
+    if proposals.state(proposal) != Some(ProposalState::Opened) {
+        return Ok(());
+    }
+    let task = replay.queue.opened_by(proposal);
+    if task.is_some_and(|task| crate::queue::unbuilt(replay, task.as_str()).is_some()) {
+        return Ok(());
+    }
+    let task = task.map_or_else(|| "its task".to_owned(), ToString::to_string);
+    Err(refused(format!(
+        "proposal {proposal} is opened already: a task builds it; only once {task} closes with no whole merge may it be dropped"
+    )))
+}
+
 pub fn drop(replay: &Replay, proposal: &ProposalId, reason: &str, at: &Ts) -> Result<Value, Error> {
-    replay
-        .queue
-        .proposals()
-        .next(proposal, ProposalInput::Drop)?;
+    droppable(replay, proposal)?;
     if reason.trim().is_empty() {
         return Err(refused(format!("{proposal}: a drop names its reason")));
     }
