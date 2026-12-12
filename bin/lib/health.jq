@@ -54,7 +54,9 @@ def health_retired_steps: ["inbox", "uptime"];
 # heartbeat logs of its own accord, one added later included, counts for nothing until it is put
 # here. Left out: denied, the hooks'; the retired kinds, which nothing logs; item-numbered,
 # item-surfaced, item-reminded, item-expired, inbox-posted, effect-settled, proposal-expired,
-# finding-expired and the words' re-checks, teamd's; and the kinds health_attending_mixed takes apart.
+# finding-expired and the words' re-checks, teamd's; proposal-opened, which the heartbeat's tidy logs
+# in the same shape as team queue take, whose task's launch counts; and the kinds
+# health_attending_mixed takes apart.
 def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
   "closed", "merged", "queued", "dequeued", "trial-unmarked", "trial-marked", "history-rewritten",
@@ -64,18 +66,19 @@ def health_attending: [
   "merge-default-restored", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
   "retro-change", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
   "rehomed", "walk", "walk-message", "attachment-posted", "attachment-retracted", "ledger-accepted",
-  "proposal-proposed", "proposal-amended", "proposal-opened", "proposal-dropped", "finding-recorded",
-  "finding-triaged"];
+  "proposal-proposed", "proposal-amended", "finding-recorded", "finding-triaged"];
 # The kinds both log: an item opened with no rule is an owe or an ask someone added (a rule's is the
 # inbox's, a notice is teamd's); an item closed as done with no note is a team owe done (a note says
 # the condition teamd saw met, or the renewal the opened line counts for); an effect claimed under a
 # post- or ask- key is a team post or team ask; a proposal approved by a rule is teamd's, by anyone
-# else someone's.
+# else someone's; a proposal dropped because its findings were all let go or expired is teamd's
+# findings beat's (team-core's findings::DROPPED), with any other reason someone's.
 def health_attending_mixed:
   if .event == "item-opened" then .kind == "request" and .rule == null
   elif .event == "item-closed" then (.item | type == "string" and startswith("request/")) and .reason == "done" and .note == null
   elif .event == "effect-claimed" then .effect == "door-post" and (.key | type == "string" and test("^(post|ask)-"))
   elif .event == "proposal-approved" then .by != "rule"
+  elif .event == "proposal-dropped" then .reason != "its findings were all let go or expired"
   else false end;
 # The ledger read in one pass, over its raw lines (jq -nR): the lines that are not JSON objects,
 # counted, the first 100 of them by line number, and the ts of the last line someone attending
