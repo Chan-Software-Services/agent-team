@@ -308,6 +308,26 @@ fn on_an_app_project_the_verdict_is_taken_only_from_the_latest_reviewer_there() 
 }
 
 #[test]
+fn a_verdict_from_a_non_reviewer_is_refused_by_its_role_and_after_the_apps_latest_reviewer_rule() {
+    let builder = launch("builder", "b0000001", Some("proj"), Some("brief-review"));
+    assert_eq!(
+        refusal(&builder, &facts(), clean("pass", "abc1234")),
+        ["the verdict report is a reviewer's, and T7-builder (b0000001) is the task's builder"]
+    );
+    let app = Facts {
+        reviewers: vec![reviewer()],
+        apps: vec!["proj".to_owned()],
+        ..facts()
+    };
+    assert_eq!(
+        refusal(&builder, &app, clean("pass", "abc1234")),
+        [
+            "the report's session b0000001 is not T7's latest reviewer session, T7-reviewer (r0000001): the reviewer App posts agent-review on proj, so its verdict is taken only from that session"
+        ]
+    );
+}
+
+#[test]
 fn with_the_app_off_or_on_only_elsewhere_an_older_reviewers_verdict_is_taken() {
     let older = launch("reviewer", "r0000001", Some("proj"), Some("brief-review"));
     let latest = launch("reviewer", "r0000002", Some("proj"), Some("brief-review"));

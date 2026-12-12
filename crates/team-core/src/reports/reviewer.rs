@@ -7,7 +7,7 @@ use team_model::role::Role;
 use team_model::session::TaskSession;
 
 use super::simple::{Check, Events, one, text_value};
-use super::{Fields, Sender, event_value};
+use super::{Fields, Sender, event_value, wrong_sender};
 
 const SERIOUS: [&str; 4] = ["blocking", "correctness", "security", "real-data"];
 const FINDING_KINDS: [&str; 6] = [
@@ -79,6 +79,9 @@ pub fn verdict(
         return Err(vec![format!(
             "the verdict report's pass takes a PR url or a head of 7 to 40 hex digits, got '{target}'"
         )]);
+    }
+    if let Some(problem) = wrong_sender("verdict", sender) {
+        return Err(vec![problem]);
     }
     if let Some(project) = &sender.project
         && !facts.pr_project.is_empty()

@@ -2,8 +2,11 @@
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 use team_core::reports::intake::{self, Caller, Handling, Stamp, caller, event_line};
+use team_core::reports::reviewer::{self, Facts};
 use team_harness::listing::SessionListing;
 use team_model::authority;
 use team_model::ids::TaskId;
@@ -315,12 +318,34 @@ fn from_role(role: Role, kind: &str) -> Handling {
     )
 }
 
+fn verdict_problems(role: Role) -> Vec<String> {
+    let Handling::Review(review) = from_role(role, "verdict") else {
+        panic!("a verdict is held for its review, whoever sent it");
+    };
+    let facts = Facts {
+        reviewers: Vec::new(),
+        heads: BTreeMap::new(),
+        apps: Vec::new(),
+        pr_project: String::new(),
+    };
+    match reviewer::verdict(&review.launch, &facts, &review.verdict) {
+        Ok(_) => Vec::new(),
+        Err(problems) => problems,
+    }
+}
+
 #[test]
 fn each_report_kind_is_taken_from_the_roles_the_table_names_and_refused_from_any_other() {
     for kind in team_model::report::KINDS {
         let roles = authority::reporters(kind);
         assert!(!roles.is_empty(), "{kind} has no row in REPORTS");
         for role in Role::ALL {
+            if kind == "verdict" {
+                let said = verdict_problems(*role);
+                let wrong = said.iter().any(|problem| problem.contains("is the task's"));
+                assert_eq!(wrong, !roles.contains(role), "{kind} from {role}: {said:?}");
+                continue;
+            }
             let handling = from_role(*role, kind);
             if roles.contains(role) {
                 if let Handling::Refused(verdict) = &handling {
@@ -336,15 +361,9 @@ fn each_report_kind_is_taken_from_the_roles_the_table_names_and_refused_from_any
                 }
             } else {
                 let owner = roles[0];
-                let expected = if kind == "verdict" {
-                    format!(
-                        "the verdict report is a {owner}'s, and T7-{role} (5eb003da) is the task's {role}"
-                    )
-                } else {
-                    format!(
-                        "the {kind} report is a {owner}'s, but its sender is a {role} (5eb003da)"
-                    )
-                };
+                let expected = format!(
+                    "the {kind} report is a {owner}'s, but its sender is a {role} (5eb003da)"
+                );
                 assert_eq!(problems(handling), [expected], "{kind} from {role}");
             }
         }
@@ -366,7 +385,7 @@ fn the_builders_kinds_and_the_reviewers_verdict_are_refused_in_their_old_words()
         ["the merged-base report is a builder's, but its sender is a planner (5eb003da)"]
     );
     assert_eq!(
-        problems(from_role(Role::Builder, "verdict")),
+        verdict_problems(Role::Builder),
         ["the verdict report is a reviewer's, and T7-builder (5eb003da) is the task's builder"]
     );
 }
