@@ -347,6 +347,7 @@ pub fn checked(ran: Ran) -> Result<String, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use team_model::error::Reason;
 
     fn spec() -> ServiceSpec {
         ServiceSpec {
@@ -480,7 +481,7 @@ e</string>
             let refused = plist(&bad, &state()).expect_err("a control character");
             assert_eq!(
                 refused.reason,
-                PlatformReason::PlistUnwritable(text.to_owned())
+                Reason::from(PlatformReason::PlistUnwritable(text.to_owned()))
             );
         }
     }
@@ -493,7 +494,7 @@ e</string>
         };
         assert_eq!(
             plist(&relative, &state()).expect_err("relative").reason,
-            PlatformReason::PlistUnwritable("bin/teamd".to_owned())
+            Reason::from(PlatformReason::PlistUnwritable("bin/teamd".to_owned()))
         );
         let named = ServiceSpec {
             name: "a/b".to_owned(),
@@ -501,7 +502,7 @@ e</string>
         };
         assert_eq!(
             plist(&named, &state()).expect_err("a bad name").reason,
-            PlatformReason::InvalidServiceName("a/b".to_owned())
+            Reason::from(PlatformReason::InvalidServiceName("a/b".to_owned()))
         );
         let variable = ServiceSpec {
             environment: vec![("TEAM-HOME".to_owned(), "x".to_owned())],
@@ -511,7 +512,7 @@ e</string>
             plist(&variable, &state())
                 .expect_err("a bad variable")
                 .reason,
-            PlatformReason::InvalidVariableName("TEAM-HOME".to_owned())
+            Reason::from(PlatformReason::InvalidVariableName("TEAM-HOME".to_owned()))
         );
     }
 
