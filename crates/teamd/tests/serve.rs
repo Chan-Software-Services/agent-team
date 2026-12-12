@@ -18,7 +18,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::{Client, Events, REPORT_WAIT};
+use team_api::client::{Client, ClientError, Events, REPORT_WAIT};
 use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
@@ -931,8 +931,8 @@ fn a_fenced_machine_shows_its_fence_and_refuses_an_append_with_the_spec_words() 
             since: "2026-12-01T09:30:00Z".to_owned()
         })
     );
-    let error: Error = client.append(&append(RAN, None)).expect_err("fenced");
-    assert_eq!(error.class, Class::Refused);
+    let error: ClientError = client.append(&append(RAN, None)).expect_err("fenced");
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(
         error.to_string(),
         "box-1 is fenced since 2026-12-01T09:30:00Z: teamd appends nothing until a take clears the fence"
@@ -1043,10 +1043,10 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
     );
     let mut service = home.serve(SAFETY_IDLE);
     let client = home.connect(&mut service);
-    let error: Error = client
+    let error: ClientError = client
         .append(&append(RAN, None))
         .expect_err("not extending");
-    assert_eq!(error.class, Class::Refused);
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(
         error.to_string(),
         "the team home's ledger does not extend the lease's anchor (line 2, head aaaaaaaaaaaa): it has 0 lines, the last with head ; pull the team home, or pass it with team lease take --accept-ledger on Daniel's terminal"
@@ -1191,10 +1191,10 @@ fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_n
     };
     lease_on_origin(&home, &held_on_origin("box-1", anchor));
     let (mut service, client) = serve_until_the_watch_read_origin(&home);
-    let error: Error = client
+    let error: ClientError = client
         .append(&append(RAN, None))
         .expect_err("not extending");
-    assert_eq!(error.class, Class::Refused, "{error}\n{}", home.log());
+    assert_eq!(error.class(), Class::Refused, "{error}\n{}", home.log());
     assert!(
         error
             .to_string()
@@ -1219,7 +1219,7 @@ fn a_machine_that_never_took_the_lease_is_refused_once_its_watch_has_read_anothe
     lease_on_origin(&home, &held_on_origin("box-2", Anchor::of(b"")));
     let (mut service, client) = serve_until_the_watch_read_origin(&home);
     let error = client.append(&append(RAN, None)).expect_err("never taken");
-    assert_eq!(error.class, Class::Refused, "{error}\n{}", home.log());
+    assert_eq!(error.class(), Class::Refused, "{error}\n{}", home.log());
     assert_eq!(
         error.to_string(),
         "box-1 has never taken the lease, and origin holds one: teamd appends nothing here until team-resume takes it"
@@ -1893,8 +1893,8 @@ fn a_report_from_a_process_in_its_launchs_tree_is_recorded_in_the_ledger_alone_a
     let unknown = client
         .report_show(&task_one(), "20261202T213309Z-ffffff")
         .expect_err("no such report");
-    assert_eq!(unknown.class, Class::Refused, "{unknown}");
-    assert_eq!(unknown.reason.id(), "no_such_report", "{unknown}");
+    assert_eq!(unknown.class(), Class::Refused, "{unknown}");
+    assert_eq!(unknown.reason_id(), "no_such_report", "{unknown}");
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -1916,8 +1916,8 @@ fn a_report_whose_id_is_not_the_shape_team_mcp_makes_is_refused_and_kept_nowhere
             REPORT_WAIT,
         )
         .expect_err("a report under a sentence for an id");
-    assert_eq!(refused.class, Class::Refused, "{refused}");
-    assert_eq!(refused.reason.id(), "report_id_unsafe", "{refused}");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
+    assert_eq!(refused.reason_id(), "report_id_unsafe", "{refused}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
 
@@ -2026,8 +2026,8 @@ fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_
     let later = client
         .report(&report, REPORT_WAIT)
         .expect_err("a report whose append outwaits the lock");
-    assert_eq!(later.class, Class::Unavailable, "{later}");
-    assert_eq!(later.reason.id(), "ledger_lock_outwaited", "{later}");
+    assert_eq!(later.class(), Class::Unavailable, "{later}");
+    assert_eq!(later.reason_id(), "ledger_lock_outwaited", "{later}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
     drop(lock);
@@ -2148,8 +2148,8 @@ fn an_id_the_ledger_holds_for_another_launch_or_another_kind_is_refused_as_taken
                 REPORT_WAIT,
             )
             .expect_err("a report under an id another report holds");
-        assert_eq!(taken.class, Class::Refused, "{id}: {taken}");
-        assert_eq!(taken.reason.id(), "report_id_taken", "{id}: {taken}");
+        assert_eq!(taken.class(), Class::Refused, "{id}: {taken}");
+        assert_eq!(taken.reason_id(), "report_id_taken", "{id}: {taken}");
         assert_eq!(
             taken.to_string(),
             format!("report id {id} is another report's in the ledger"),
@@ -2241,7 +2241,7 @@ fn a_pr_report_github_cannot_be_reached_for_is_unavailable_with_no_line_then_rec
     let later = client
         .report(&report, REPORT_WAIT)
         .expect_err("a pr report GitHub cannot be reached for");
-    assert_eq!(later.class, Class::Unavailable, "{later}");
+    assert_eq!(later.class(), Class::Unavailable, "{later}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
     fs::remove_file(&down).expect("GitHub is back");
@@ -2342,8 +2342,8 @@ fn a_report_from_a_process_outside_every_launchs_tree_is_refused_and_kept_nowher
         .expect_err("a report from no launch");
     let _ignored = stranger.kill();
     let _ignored = stranger.wait();
-    assert_eq!(refused.class, Class::Refused, "{refused}");
-    assert_eq!(refused.reason.id(), "report_from_no_launch", "{refused}");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
+    assert_eq!(refused.reason_id(), "report_from_no_launch", "{refused}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
     assert_eq!(
@@ -2398,7 +2398,7 @@ fn a_report_claiming_another_launch_is_refused_and_logs_nothing() {
     let shown = client
         .report_show(&task_one(), REPORT_ID)
         .expect_err("a refused report the ledger does not hold");
-    assert_eq!(shown.reason.id(), "no_such_report", "{shown}");
+    assert_eq!(shown.reason_id(), "no_such_report", "{shown}");
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -2553,8 +2553,8 @@ fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
             split: Some("2026-12-03T00:00:00Z".to_owned()),
         })
         .expect_err("a split after until is refused");
-    assert_eq!(outside.class, Class::Refused);
-    assert_eq!(outside.reason.id(), "split_outside_window");
+    assert_eq!(outside.class(), Class::Refused);
+    assert_eq!(outside.reason_id(), "split_outside_window");
     let unreadable = client
         .uptake(&UptakeQuery {
             tool: UptakeTool::Codegraph,
@@ -2564,7 +2564,7 @@ fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
             split: None,
         })
         .expect_err("a time that is no timestamp is refused");
-    assert_eq!(unreadable.class, Class::Refused);
+    assert_eq!(unreadable.class(), Class::Refused);
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -2651,7 +2651,7 @@ fn door_job(door: &Client, events: &mut Events) -> team_api::wire::DoorJob {
 fn post_in_thread(
     home: &Home,
     request: PostRequest,
-) -> thread::JoinHandle<Result<team_api::wire::PostAnswer, Error>> {
+) -> thread::JoinHandle<Result<team_api::wire::PostAnswer, ClientError>> {
     let runtime = home.agent_runtime();
     let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
@@ -2772,7 +2772,7 @@ fn a_post_refused_before_the_door_logs_nothing_and_says_why() {
         .expect_err("a blank post is refused");
     let file = home.root.join("post.txt");
     assert_eq!(
-        (blank.class, blank.to_string()),
+        (blank.class(), blank.to_string()),
         (
             Class::Refused,
             format!("nothing to post: {} is blank", file.display())
@@ -2804,7 +2804,7 @@ fn a_post_refused_before_the_door_logs_nothing_and_says_why() {
     let fenced = client
         .post(&post_to_t1(&home, "the text", Vec::new()))
         .expect_err("a fenced machine posts nothing");
-    assert_eq!(fenced.class, Class::Refused);
+    assert_eq!(fenced.class(), Class::Refused);
     assert!(
         fenced
             .to_string()
@@ -2829,7 +2829,7 @@ fn a_machine_that_slept_posts_nothing_until_its_probe_is_fresh_and_posts_while_o
     let slept = client
         .post(&post_to_t1(&home, "sent after the sleep", Vec::new()))
         .expect_err("a machine whose probe is stale posts nothing");
-    assert_eq!(slept.class, Class::Refused);
+    assert_eq!(slept.class(), Class::Refused);
     let text = slept.to_string();
     assert!(
         text.starts_with("box-1 cannot tell whether it still holds the lease (")
@@ -2945,7 +2945,7 @@ fn a_post_naming_anything_but_a_regular_file_is_refused_while_teamd_answers() {
         let error = answered
             .expect("the caller ends")
             .expect_err("the post is refused");
-        assert_eq!((error.class, error.to_string()), (Class::Refused, why));
+        assert_eq!((error.class(), error.to_string()), (Class::Refused, why));
         client.status().expect("teamd still answers");
     }
     assert_eq!(home.text(), before);
@@ -2987,7 +2987,7 @@ fn a_posts_text_is_scanned_as_it_was_read_when_its_file_changes_meanwhile() {
         fs::read_to_string(home.root.join("post.txt")).expect("the file"),
         "for nobody"
     );
-    assert_eq!(error.class, Class::Refused, "{error}");
+    assert_eq!(error.class(), Class::Refused, "{error}");
     assert!(error.to_string().contains("owner:name"), "{error}");
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
@@ -3052,7 +3052,7 @@ fn with_no_door_a_post_waits_its_deadline_and_is_unavailable_with_only_its_faile
     let words =
         "door-discord is not connected: the post to T1's thread was not done; nothing is logged";
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (Class::Unavailable, 75, words.to_owned())
     );
     let lines = effect_lines(&home);
@@ -3104,7 +3104,7 @@ fn a_part_done_post_answered_just_past_its_deadline_is_refused_as_final_naming_t
         .expect("the caller ends")
         .expect_err("a part-done post fails");
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (
             Class::Refused,
             1,
@@ -3186,7 +3186,7 @@ fn a_conversation_id_that_is_no_discord_id_is_refused_before_any_door_job() {
             })
             .expect_err("no conversation of that id is archived");
         assert_eq!(
-            (error.class, error.exit_code(), error.to_string()),
+            (error.class(), error.exit_code(), error.to_string()),
             (
                 Class::Refused,
                 1,
@@ -3202,7 +3202,7 @@ fn a_conversation_id_that_is_no_discord_id_is_refused_before_any_door_job() {
             })
             .expect_err("no thread opens from that message");
         assert_eq!(
-            (error.class, error.exit_code(), error.to_string()),
+            (error.class(), error.exit_code(), error.to_string()),
             (Class::Refused, 1, format!("{id} is no Discord message id"))
         );
     }
@@ -3228,7 +3228,7 @@ fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_
         .join()
         .expect("the caller ends")
         .expect_err("the caller loses its post");
-    assert_eq!((error.class, error.exit_code()), (Class::Unavailable, 75));
+    assert_eq!((error.class(), error.exit_code()), (Class::Unavailable, 75));
     let claimed = effect_lines(&home);
     assert_eq!(claimed.len(), 1, "{claimed:?}");
     let key = claimed[0]["key"].clone();
@@ -3259,7 +3259,7 @@ fn a_machine_that_released_the_lease_settles_no_claim_and_appends_nothing() {
     let client = home.connect(&mut service);
     assert_eq!(home.text(), before, "the start changed the ledger");
     let error = client.append(&append(RAN, None)).expect_err("released");
-    assert_eq!(error.class, Class::Refused);
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(
         error.to_string(),
         "box-1 released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again"
@@ -3406,7 +3406,7 @@ fn a_post_whose_claim_was_asked_for_as_the_lease_was_taken_is_never_settled_as_a
         .join()
         .expect("the caller ends")
         .expect_err("the post was asked for before the take");
-    assert_eq!(refused.reason.id(), "append_without_lease", "{refused}");
+    assert_eq!(refused.reason_id(), "append_without_lease", "{refused}");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -3577,7 +3577,7 @@ fn found(from_owner: bool, edited: bool, created: &str, conversation: &str) -> V
     })
 }
 
-fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, Error>> {
+fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
     let runtime = home.agent_runtime();
     let records = home.records();
     let request = AnswerAskRequest {
@@ -3702,7 +3702,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
-fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, Error>> {
+fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
     let file = home.root.join("question.md");
     fs::write(&file, "Which name?\n").expect("the question");
     let request = AskRequest {
@@ -3744,7 +3744,7 @@ fn an_ask_with_a_message_posted_and_then_a_failure_is_refused_as_final_whatever_
         .expect("the caller ends")
         .expect_err("a part-done question fails");
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (
             Class::Refused,
             1,
@@ -3774,7 +3774,7 @@ fn an_ask_with_a_message_posted_and_then_a_failure_is_refused_as_final_whatever_
         .expect("the caller ends")
         .expect_err("an ask with no ping fails");
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (
             Class::Refused,
             1,
@@ -3994,7 +3994,7 @@ fn a_doors_bug_answer_to_a_read_reaches_the_caller_in_the_doors_words() {
         .expect("the caller ends")
         .expect_err("a bug reads nothing");
     assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
+        (error.class(), error.exit_code(), error.to_string()),
         (
             Class::Bug,
             70,
@@ -4046,7 +4046,7 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
             .join()
             .expect("the caller ends")
             .expect_err("the answer is refused");
-        assert_eq!((error.class, error.to_string()), (Class::Refused, words));
+        assert_eq!((error.class(), error.to_string()), (Class::Refused, words));
     }
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
@@ -4060,7 +4060,7 @@ const DELETED_WORD: u64 = message_id(1_796_637_900_000, 1);
 fn read_word_in_thread(
     home: &Home,
     request: ReadWordRequest,
-) -> thread::JoinHandle<Result<ReadWordAnswer, Error>> {
+) -> thread::JoinHandle<Result<ReadWordAnswer, ClientError>> {
     let runtime = home.agent_runtime();
     let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.read_word(&request))
@@ -4147,7 +4147,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
             .join()
             .expect("the caller ends")
             .expect_err("a refusal");
-        assert_eq!(refusal.class, Class::Refused, "{refusal}");
+        assert_eq!(refusal.class(), Class::Refused, "{refusal}");
         assert!(
             refusal.to_string().starts_with(&words),
             "{refusal} / {words}"
@@ -4161,7 +4161,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
             ..merge_word_request()
         })
         .expect_err("a message its id says was sent before the bound");
-    assert_eq!(early.class, Class::Refused, "{early}");
+    assert_eq!(early.class(), Class::Refused, "{early}");
     assert_eq!(
         early.to_string(),
         format!("message {MERGE_WORD} was sent before 2026-12-07T11:00:00Z")
@@ -4174,7 +4174,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
             ..merge_word_request()
         })
         .expect_err("an unknown kind");
-    assert_eq!(unknown.class, Class::Refused, "{unknown}");
+    assert_eq!(unknown.class(), Class::Refused, "{unknown}");
     assert!(unknown.to_string().contains("merge"), "{unknown}");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
@@ -4249,7 +4249,7 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
             line: json!({"ts": "2026-12-07T10:07:00Z", "task": "T1", "event": "plan-approved", "by": "coordinator", "message": PLAN_WORD.to_string()}),
         })
         .expect_err("the coordinator's approval");
-    assert_eq!(coordinators.class, Class::Refused, "{coordinators}");
+    assert_eq!(coordinators.class(), Class::Refused, "{coordinators}");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

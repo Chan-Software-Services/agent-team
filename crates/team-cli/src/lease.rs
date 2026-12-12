@@ -4,10 +4,10 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
-    ErrorEnvelope, LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest,
-    LeaseStatus, LeaseSteal, LeaseTakeRequest,
+    LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseStatus,
+    LeaseSteal, LeaseTakeRequest,
 };
 use team_model::error::{
     Class, Error, FileAction, LeaseReason, PlatformReason, Reason, TeamdReason,
@@ -89,7 +89,12 @@ pub fn refusal(verb: &Verb, env: &Env) -> Option<Error> {
     })
 }
 
-pub fn run(platform: &dyn Platform, env: &Env, verb: Verb, out: &mut Out) -> Result<(), Error> {
+pub fn run(
+    platform: &dyn Platform,
+    env: &Env,
+    verb: Verb,
+    out: &mut Out,
+) -> Result<(), ClientError> {
     let home = platform.team_home()?;
     let connected = Client::connect(&platform.runtime_dir(), &home);
     if let Verb::Status { json } = verb {
@@ -98,7 +103,7 @@ pub fn run(platform: &dyn Platform, env: &Env, verb: Verb, out: &mut Out) -> Res
     let client = connected?;
     match verb {
         Verb::Status { .. } => Ok(()),
-        Verb::Check => out.print(&(client.lease_check()?.line + "\n")),
+        Verb::Check => Ok(out.print(&(client.lease_check()?.line + "\n"))?),
         Verb::Take {
             steal,
             accept_ledger,
@@ -115,16 +120,18 @@ pub fn run(platform: &dyn Platform, env: &Env, verb: Verb, out: &mut Out) -> Res
 
 fn status(
     platform: &dyn Platform,
-    connected: Result<Client, Error>,
+    connected: Result<Client, ClientError>,
     json: bool,
     out: &mut Out,
-) -> Result<(), Error> {
+) -> Result<(), ClientError> {
     let answer = connected.and_then(|client| client.lease_status());
     match answer {
         Ok(answer) => {
-            let unconfirmed = answer
-                .unconfirmed
-                .map(|error| Error::from(ErrorEnvelope { error }));
+            let unconfirmed = answer.unconfirmed.map(|error| ClientError::Answered {
+                class: error.class.into(),
+                reason: error.reason,
+                message: error.message,
+            });
             shown(
                 &answer.lease,
                 json,
@@ -137,7 +144,7 @@ fn status(
             let lease =
                 LeaseStatus::of(&local_records(platform)?.last_known(&platform.machine()?, now()));
             shown(&lease, json, Some(TEAMD_UNCONFIRMED), out)?;
-            Err(Error::from(LeaseReason::LeaseUnconfirmed(
+            Err(ClientError::local(LeaseReason::LeaseUnconfirmed(
                 error.to_string(),
             )))
         }
@@ -145,16 +152,18 @@ fn status(
     }
 }
 
-fn unanswered(error: &Error) -> bool {
-    error.class == Class::Unavailable
-        && matches!(
-            error.reason,
-            Reason::Teamd(
+fn unanswered(error: &ClientError) -> bool {
+    matches!(
+        error.as_local(),
+        Some(Error {
+            class: Class::Unavailable,
+            reason: Reason::Teamd(
                 TeamdReason::TeamdNotRunning(..)
                     | TeamdReason::TeamdUnreachable { .. }
                     | TeamdReason::TeamdServesOtherHome { .. }
-            )
-        )
+            ),
+        })
+    )
 }
 
 fn shown(
@@ -235,7 +244,7 @@ fn take(
     steal: bool,
     accept_ledger: bool,
     out: &mut Out,
-) -> Result<(), Error> {
+) -> Result<(), ClientError> {
     let mut request = LeaseTakeRequest {
         steal: steal.then(LeaseSteal::default),
         accept_ledger: accept_ledger.then(LeaseAccept::default),
@@ -247,7 +256,7 @@ fn take(
             return answered(&answer, out);
         }
         let unreadable = |problem: String| {
-            Error::from(TeamdReason::TeamdAnswerUnreadable {
+            ClientError::local(TeamdReason::TeamdAnswerUnreadable {
                 socket: client.socket().to_owned(),
                 problem,
             })
@@ -304,11 +313,12 @@ pub fn ask(tty: &Path, prompt: &str, terminal: fn(String) -> LeaseReason) -> Res
     Ok(typed)
 }
 
-fn answered(answer: &LeaseAnswer, out: &mut Out) -> Result<(), Error> {
+fn answered(answer: &LeaseAnswer, out: &mut Out) -> Result<(), ClientError> {
     for warning in &answer.warnings {
         out.warn(&format!("{warning}\n"))?;
     }
-    out.print(&format!("{}\n", answer.text))
+    out.print(&format!("{}\n", answer.text))?;
+    Ok(())
 }
 
 fn written(path: &Path, error: &std::io::Error) -> Error {

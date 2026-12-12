@@ -97,11 +97,10 @@ fn every_class_comes_back_from_its_envelope_with_its_reason_and_words() {
         let sent = one_of(*class);
         let text = serde_json::to_string(&ErrorEnvelope::from(&sent)).expect("serializes");
         let read: ErrorEnvelope = serde_json::from_str(&text).expect("parses");
-        let back = Error::from(read);
-        assert_eq!(back.class, *class);
-        assert_eq!(back.reason.id(), sent.reason.id());
-        assert_eq!(back.to_string(), sent.to_string());
-        assert_eq!(exit_code(&back), class.exit_code());
+        assert_eq!(Class::from(read.error.class), *class);
+        assert_eq!(read.error.reason, sent.reason.id());
+        assert_eq!(read.error.message, sent.to_string());
+        assert_eq!(exit_code(&sent), class.exit_code());
     }
 }
 

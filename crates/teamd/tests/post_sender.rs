@@ -11,14 +11,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::{Client, Events};
+use team_api::client::{Client, ClientError, Events};
 use team_api::wire::{
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, DoorJob, DoorJobKind,
     DoorJobResult, LeaseAnchorRequest, LeaseReleaseRequest, LeaseSteal, LeaseTakeRequest,
     PostAnswer, PostRequest, PostTo, StreamFrame,
 };
 use team_clock::{Clock, SystemClock};
-use team_model::error::{Class, Error};
+use team_model::error::Class;
 use team_model::lease::{PROBE, Probe};
 use tempfile::TempDir;
 
@@ -271,7 +271,10 @@ fn request(to: PostTo, task: Option<&str>, file: &Path, attach: Vec<PathBuf>) ->
     }
 }
 
-fn in_thread(home: &Home, request: PostRequest) -> thread::JoinHandle<Result<PostAnswer, Error>> {
+fn in_thread(
+    home: &Home,
+    request: PostRequest,
+) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
     let runtime = home.agent_runtime();
     let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
@@ -298,9 +301,9 @@ fn answer(door: &Client, job: &DoorJob, result: &Value) {
     .expect("the result is taken");
 }
 
-fn assert_refused(error: &Error, words: &str) {
+fn assert_refused(error: &ClientError, words: &str) {
     assert_eq!(
-        (error.class, error.to_string()),
+        (error.class(), error.to_string()),
         (Class::Refused, words.to_owned())
     );
 }
@@ -508,7 +511,7 @@ fn a_lease_command_is_refused_while_the_session_list_cannot_be_read() {
     let before = home.text();
     let refused = client.lease_renew().expect_err("a renew by who knows whom");
     assert_eq!(
-        (refused.class, refused.reason.id()),
+        (refused.class(), refused.reason_id()),
         (Class::Unavailable, "command_failed"),
         "{refused}"
     );

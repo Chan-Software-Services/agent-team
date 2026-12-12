@@ -28,8 +28,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use team_api::client::ClientError;
 use team_api::help;
-use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool, exit_code};
+use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
 use team_cli::mcp;
 use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
@@ -851,12 +852,12 @@ fn run(
     env: &Env,
     stdin: &mut dyn Read,
     out: &mut Out<'_>,
-) -> Result<u8, Error> {
+) -> Result<u8, ClientError> {
     match command.group {
         Group::Lease(lease) => {
             let verb = lease.verb();
             if let Some(refused) = lease::refusal(&verb, &env.lease) {
-                return Err(refused);
+                return Err(ClientError::from(refused));
             }
             lease::run(
                 platform(os)?.as_ref(),
@@ -871,25 +872,16 @@ fn run(
         }
         Group::Status { json } => {
             let text = status::run(platform(os)?.as_ref(), json)?;
-            out.stdout
-                .write_all(text.as_bytes())
-                .map_err(|error| output_failed(&error))
-                .map(|()| 0)
+            write_out(out, &text)
         }
         Group::Sessions { json } => {
             let text = sessions::run(platform(os)?.as_ref(), json)?;
-            out.stdout
-                .write_all(text.as_bytes())
-                .map_err(|error| output_failed(&error))
-                .map(|()| 0)
+            write_out(out, &text)
         }
         Group::Report(ReportCommand::Show { task, id, json }) => {
             let platform = platform(os)?;
             let text = report::show(platform.as_ref(), &TaskId::new(task)?, &id, json)?;
-            out.stdout
-                .write_all(text.as_bytes())
-                .map_err(|error| output_failed(&error))
-                .map(|()| 0)
+            write_out(out, &text)
         }
         Group::Uptake(UptakeCommand::Codegraph {
             project,
@@ -906,10 +898,7 @@ fn run(
                 split,
             };
             let text = uptake::run(platform(os)?.as_ref(), &query, json)?;
-            out.stdout
-                .write_all(text.as_bytes())
-                .map_err(|error| output_failed(&error))
-                .map(|()| 0)
+            write_out(out, &text)
         }
         Group::Mcp {
             task,
@@ -932,6 +921,7 @@ fn run(
             server
                 .serve(&mut io::BufReader::new(stdin), out.stdout)
                 .map(|()| 0)
+                .map_err(ClientError::from)
         }
         Group::Ask {
             task,
@@ -1194,20 +1184,17 @@ fn run(
                     launcher,
                 },
             )?;
-            out.stdout
-                .write_all(text.as_bytes())
-                .map_err(|error| output_failed(&error))
-                .map(|()| 0)
+            write_out(out, &text)
         }
-        Group::Fetch(asked) => fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out),
-        Group::FetchInside { program } => fetch::inside(program),
+        Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
+        Group::FetchInside { program } => Ok(fetch::inside(program)?),
     }
 }
 
-fn write_out(out: &mut Out<'_>, text: &str) -> Result<u8, Error> {
+fn write_out<E: From<Error>>(out: &mut Out<'_>, text: &str) -> Result<u8, E> {
     out.stdout
         .write_all(text.as_bytes())
-        .map_err(|error| output_failed(&error))
+        .map_err(|error| E::from(output_failed(&error)))
         .map(|()| 0)
 }
 
@@ -1236,7 +1223,7 @@ fn answer_line(
     };
     run(command, os, env, stdin, out).unwrap_or_else(|error| {
         let _ignored = writeln!(out.stderr, "{error}");
-        exit_code(&error)
+        error.exit_code()
     })
 }
 
@@ -1285,7 +1272,7 @@ mod tests {
         line.iter().map(OsString::from).collect()
     }
 
-    fn outcome(line: &[&str], os: &str) -> (Result<u8, Error>, String) {
+    fn outcome(line: &[&str], os: &str) -> (Result<u8, ClientError>, String) {
         let command = parse(&words(line), &mut Vec::new()).expect("the command line parses");
         let mut stdout = Vec::new();
         let env = Env {
@@ -1653,7 +1640,7 @@ mod tests {
         for os in ["windows", "freebsd"] {
             let error = Adapter::for_os(os).expect_err("refused");
             assert_eq!(
-                (error.class, error.to_string(), exit_code(&error)),
+                (error.class, error.to_string(), error.exit_code()),
                 (
                     Class::Unavailable,
                     format!("no platform adapter for {os}"),
@@ -1690,14 +1677,14 @@ mod tests {
         }
         let (result, stdout) = outcome(&["team", "word", "log", "{"], std::env::consts::OS);
         let error = result.expect_err("refused");
-        assert_eq!((error.class, stdout), (Class::Refused, String::new()));
+        assert_eq!((error.class(), stdout), (Class::Refused, String::new()));
         assert!(
             error
                 .to_string()
                 .starts_with("team word log takes one ledger line, a JSON object: "),
             "{error}"
         );
-        assert_eq!(exit_code(&error), 1);
+        assert_eq!(error.exit_code(), 1);
     }
 
     #[test]
@@ -2006,14 +1993,14 @@ mod tests {
             let (result, stdout) = outcome(line, os);
             let error = result.expect_err("refused");
             assert_eq!(
-                (error.class, error.to_string(), stdout),
+                (error.class(), error.to_string(), stdout),
                 (
                     Class::Unavailable,
                     format!("no platform adapter for {os}"),
                     String::new()
                 )
             );
-            assert_eq!(exit_code(&error), 75);
+            assert_eq!(error.exit_code(), 75);
         }
     }
 }

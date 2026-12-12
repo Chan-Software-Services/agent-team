@@ -287,7 +287,7 @@ fn judge_refuses_teamds_own_sources_an_unknown_one_a_post_with_no_text_and_a_key
                 remind: None,
             })
             .expect_err("refused");
-        assert_eq!(error.class, Class::Refused, "{error}");
+        assert_eq!(error.class(), Class::Refused, "{error}");
         error.to_string()
     };
     assert!(refused("door", Vec::new()).contains("teamd judges the door notices itself"));

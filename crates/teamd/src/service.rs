@@ -110,7 +110,15 @@ fn served_home(platform: &dyn Platform) -> Result<PathBuf, Error> {
 fn look(runtime_dir: &Path, home: &Path, wait: Duration) -> LastLook {
     match Client::connect_within(runtime_dir, home, wait) {
         Ok(client) => LastLook::Teamd(client.hello().pid),
-        Err(error) if matches!(error.reason, Reason::Teamd(TeamdReason::TeamdNotRunning(_))) => {
+        Err(error)
+            if matches!(
+                error.as_local(),
+                Some(Error {
+                    reason: Reason::Teamd(TeamdReason::TeamdNotRunning(_)),
+                    ..
+                })
+            ) =>
+        {
             LastLook::NotRunning
         }
         Err(error) => LastLook::Failed(error.to_string()),

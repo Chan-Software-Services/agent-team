@@ -236,11 +236,6 @@ pub enum Reason {
     Word(WordReason),
     Door(DoorReason),
     Config(ConfigReason),
-    Remote {
-        class: Class,
-        id: String,
-        message: String,
-    },
 }
 
 pub const TABLES: &[(&str, &[(&str, Class)])] = &[
@@ -280,7 +275,6 @@ impl Reason {
             Reason::Word(reason) => reason.id(),
             Reason::Door(reason) => reason.id(),
             Reason::Config(reason) => reason.id(),
-            Reason::Remote { id, .. } => id,
         }
     }
 
@@ -302,7 +296,6 @@ impl Reason {
             Reason::Word(reason) => reason.class(),
             Reason::Door(reason) => reason.class(),
             Reason::Config(reason) => reason.class(),
-            Reason::Remote { class, .. } => *class,
         }
     }
 }
@@ -325,7 +318,6 @@ impl fmt::Display for Reason {
             Reason::Word(reason) => reason.fmt(formatter),
             Reason::Door(reason) => reason.fmt(formatter),
             Reason::Config(reason) => reason.fmt(formatter),
-            Reason::Remote { message, .. } => formatter.write_str(message),
         }
     }
 }

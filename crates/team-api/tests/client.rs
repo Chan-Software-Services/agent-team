@@ -11,7 +11,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
-use team_api::client::{Client, Events, UPTAKE_WAIT};
+use team_api::client::{Client, ClientError, Events, UPTAKE_WAIT};
 use team_api::wire::{
     API_VERSION, Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello,
     LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer,
@@ -402,8 +402,8 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
         .next_frame(&mut events, FRAME_WAIT)
         .expect_err("unreadable");
 
-    assert_eq!(error.class, Class::Bug);
-    assert_eq!(error.reason.id(), "teamd_answer_unreadable");
+    assert_eq!(error.class(), Class::Bug);
+    assert_eq!(error.reason_id(), "teamd_answer_unreadable");
     assert!(error.to_string().contains("not UTF-8"), "{error}");
     assert!(!error.to_string().contains('\u{fffd}'), "{error}");
     assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(Some(after)));
@@ -437,11 +437,43 @@ fn every_error_envelope_comes_back_as_its_error() {
         let error = client.status().expect_err("refused");
 
         let sent = sent_error(class);
-        assert_eq!(error.class, class);
-        assert_eq!(error.reason.id(), sent.reason.id());
+        assert!(
+            matches!(&error, ClientError::Answered { class: answered, reason, message }
+                if *answered == class && *reason == sent.reason.id() && *message == sent.to_string()),
+            "{error:?}"
+        );
+        assert_eq!(error.class(), class);
+        assert_eq!(error.reason_id(), sent.reason.id());
         assert_eq!(error.to_string(), sent.to_string());
-        assert_eq!(team_api::wire::exit_code(&error), class.exit_code());
+        assert_eq!(error.exit_code(), class.exit_code());
     }
+}
+
+#[test]
+fn an_answered_id_this_client_does_not_know_keeps_its_class_message_and_exit_code() {
+    fn newer(method: &str, path: &str, body: &str, home: &Path) -> (u16, String) {
+        if path == "/v1/status" {
+            (
+                team_api::wire::http_status(Class::Conflict),
+                r#"{"error":{"class":"conflict","reason":"a_reason_a_newer_teamd_made","message":"its own words"}}"#.to_owned(),
+            )
+        } else {
+            healthy(method, path, body, home)
+        }
+    }
+    let fixture = fixture();
+    serve(&fixture, newer);
+    let client = Client::connect(&fixture.runtime, &fixture.home).expect("connects");
+
+    let error = client.status().expect_err("answered");
+
+    assert!(
+        matches!(&error, ClientError::Answered { class: Class::Conflict, reason, message }
+            if reason == "a_reason_a_newer_teamd_made" && message == "its own words"),
+        "{error:?}"
+    );
+    assert_eq!(error.to_string(), "its own words");
+    assert_eq!(error.exit_code(), Class::Conflict.exit_code());
 }
 
 fn sent_error(class: Class) -> Error {
@@ -485,7 +517,7 @@ fn a_service_of_another_home_is_unavailable_naming_both() {
 
     let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.class(), Class::Unavailable);
     assert_eq!(
         error.to_string(),
         format!(
@@ -502,8 +534,8 @@ fn a_missing_service_is_unavailable_with_the_specs_words() {
 
     let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
-    assert_eq!(error.reason.id(), "teamd_not_running");
+    assert_eq!(error.class(), Class::Unavailable);
+    assert_eq!(error.reason_id(), "teamd_not_running");
     assert_eq!(
         error.to_string(),
         format!(
@@ -522,8 +554,8 @@ fn a_socket_nobody_listens_on_is_not_running() {
 
     let error = Client::connect(&fixture.runtime, &fixture.home).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
-    assert_eq!(error.reason.id(), "teamd_not_running");
+    assert_eq!(error.class(), Class::Unavailable);
+    assert_eq!(error.reason_id(), "teamd_not_running");
 }
 
 #[test]
@@ -542,8 +574,8 @@ fn an_answer_that_is_not_the_api_is_a_bug_naming_the_socket() {
 
     let error = client.status().expect_err("unreadable");
 
-    assert_eq!(error.class, Class::Bug);
-    assert_eq!(error.reason.id(), "teamd_answer_unreadable");
+    assert_eq!(error.class(), Class::Bug);
+    assert_eq!(error.reason_id(), "teamd_answer_unreadable");
     assert!(
         error.to_string().starts_with(&format!(
             "the teamd at {} answered what this client cannot read: ",
@@ -568,7 +600,7 @@ fn an_error_status_without_an_envelope_is_a_bug_naming_the_status() {
 
     let error = client.status().expect_err("unreadable");
 
-    assert_eq!(error.class, Class::Bug);
+    assert_eq!(error.class(), Class::Bug);
     assert!(error.to_string().contains("HTTP 404"), "{error}");
 }
 
@@ -579,8 +611,8 @@ fn a_home_that_does_not_exist_is_unavailable_before_any_connection() {
 
     let error = Client::connect(&fixture.runtime, &missing).expect_err("refused");
 
-    assert_eq!(error.class, Class::Unavailable);
-    assert_eq!(error.reason.id(), "path_unavailable");
+    assert_eq!(error.class(), Class::Unavailable);
+    assert_eq!(error.reason_id(), "path_unavailable");
 }
 
 #[test]
@@ -612,7 +644,7 @@ fn a_report_waits_for_its_answer_only_as_long_as_it_is_given() {
         took >= Duration::from_millis(1_500) && took < Duration::from_secs(3),
         "{took:?}"
     );
-    assert_eq!(error.class, Class::Unavailable);
+    assert_eq!(error.class(), Class::Unavailable);
     assert!(
         error
             .to_string()

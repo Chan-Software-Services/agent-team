@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::json;
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::paths::code_dir;
 use team_api::wire::{AnswerAskRequest, AskRequest, PushDue};
-use team_model::error::{Error, FileAction, PlatformReason};
+use team_model::error::{FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_platform::Platform;
 
@@ -89,7 +89,11 @@ pub fn path(word: &str) -> Result<PathBuf, String> {
     }
 }
 
-pub fn ask(platform: &dyn Platform, asked: Asked, stderr: &mut dyn Write) -> Result<String, Error> {
+pub fn ask(
+    platform: &dyn Platform,
+    asked: Asked,
+    stderr: &mut dyn Write,
+) -> Result<String, ClientError> {
     let request = AskRequest {
         task: asked.task,
         id: asked.id,
@@ -126,7 +130,7 @@ pub fn answer(
     platform: &dyn Platform,
     answered: Answered,
     stderr: &mut dyn Write,
-) -> Result<String, Error> {
+) -> Result<String, ClientError> {
     let mut words = answered.words.into_iter();
     let request = if let Some(item) = answered.item {
         AnswerAskRequest {
@@ -182,9 +186,9 @@ pub(crate) fn lib() -> PathBuf {
         .map_or_else(|| code_dir().join("bin/lib"), PathBuf::from)
 }
 
-pub(crate) fn absolute(path: &Path) -> Result<PathBuf, Error> {
+pub(crate) fn absolute(path: &Path) -> Result<PathBuf, ClientError> {
     std::path::absolute(path).map_err(|error| {
-        Error::from(PlatformReason::PathUnavailable {
+        ClientError::local(PlatformReason::PathUnavailable {
             action: FileAction::Read,
             path: path.to_path_buf(),
             cause: error.to_string(),

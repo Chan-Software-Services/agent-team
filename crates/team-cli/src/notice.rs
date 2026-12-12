@@ -2,9 +2,9 @@ use std::io::Write;
 use std::path::Path;
 
 use serde::Deserialize;
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{NoticeJudgeRequest, NoticeProblem, NoticeShown};
-use team_model::error::{Error, ItemReason, TeamdReason};
+use team_model::error::{ItemReason, TeamdReason};
 use team_platform::Platform;
 
 use crate::ask::after;
@@ -22,8 +22,8 @@ enum Problems {
     },
 }
 
-fn refused(why: String) -> Error {
-    Error::from(ItemReason::NoticeRefused(why))
+fn refused(why: String) -> ClientError {
+    ClientError::local(ItemReason::NoticeRefused(why))
 }
 
 pub fn request(
@@ -31,7 +31,7 @@ pub fn request(
     problems: &Path,
     remind: Option<u64>,
     bytes: &[u8],
-) -> Result<NoticeJudgeRequest, Error> {
+) -> Result<NoticeJudgeRequest, ClientError> {
     let read: Problems = serde_json::from_slice(bytes).map_err(|error| {
         refused(format!(
             "{} is not a JSON array of problems or an object of problems, ends and close: {error}",
@@ -59,7 +59,7 @@ pub fn judge(
     platform: &dyn Platform,
     (source, problems, remind): (&str, &Path, Option<u64>),
     stderr: &mut dyn Write,
-) -> Result<String, Error> {
+) -> Result<String, ClientError> {
     let bytes = std::fs::read(problems)
         .map_err(|error| refused(format!("cannot read {}: {error}", problems.display())))?;
     let request = request(source, problems, remind, &bytes)?;
@@ -68,10 +68,10 @@ pub fn judge(
     after("team notice judge", answer.push.as_ref(), stderr);
     serde_json::to_string(&answer)
         .map(|json| json + "\n")
-        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))
+        .map_err(|error| ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string())))
 }
 
-pub fn list(platform: &dyn Platform, digest: bool, json: bool) -> Result<String, Error> {
+pub fn list(platform: &dyn Platform, digest: bool, json: bool) -> Result<String, ClientError> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let mut answer = client.notice_list()?;
     if digest {
@@ -83,7 +83,9 @@ pub fn list(platform: &dyn Platform, digest: bool, json: bool) -> Result<String,
     if json {
         return serde_json::to_string(&answer)
             .map(|json| json + "\n")
-            .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())));
+            .map_err(|error| {
+                ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
+            });
     }
     Ok(answer
         .notices

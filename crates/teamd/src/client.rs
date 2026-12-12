@@ -2,7 +2,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{AppendAnswer, AppendRequest};
 use team_core::ledger;
 use team_model::error::{Error, Reason, TeamdReason};
@@ -18,7 +18,7 @@ pub fn append(
     writer: &str,
     wait: Option<Duration>,
     streams: &mut Streams<'_>,
-) -> Result<(), Error> {
+) -> Result<(), ClientError> {
     let input = stdin_text(streams.stdin)?;
     let event = Value::Object(ledger::one_object(&input)?);
     let home = platform.team_home()?;
@@ -32,10 +32,10 @@ pub fn append(
     for warning in &answer.warnings {
         say(streams.stderr, warning)?;
     }
-    say(
+    Ok(say(
         streams.stdout,
         &format!("{} {} {}", answer.push, answer.task, answer.kind),
-    )
+    )?)
 }
 
 fn through_service(
@@ -43,15 +43,20 @@ fn through_service(
     home: &std::path::Path,
     request: &AppendRequest,
     service_wait: Duration,
-) -> Result<AppendAnswer, Error> {
+) -> Result<AppendAnswer, ClientError> {
     let started = Instant::now();
     loop {
         let answered = Client::connect(&platform.runtime_dir(), home)
             .and_then(|client| client.append(request));
         match answered {
             Err(error)
-                if matches!(error.reason, Reason::Teamd(TeamdReason::TeamdNotRunning(_)))
-                    && started.elapsed() + RETRY_EVERY <= service_wait =>
+                if matches!(
+                    error.as_local(),
+                    Some(Error {
+                        reason: Reason::Teamd(TeamdReason::TeamdNotRunning(_)),
+                        ..
+                    })
+                ) && started.elapsed() + RETRY_EVERY <= service_wait =>
             {
                 thread::sleep(RETRY_EVERY);
             }

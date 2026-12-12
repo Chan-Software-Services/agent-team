@@ -393,7 +393,7 @@ fn an_after_past_the_ledgers_end_or_not_a_number_is_refused() {
     let client = teamd.client();
     let error = client.events(Some(3)).expect_err("past the end");
     assert_eq!(
-        (error.class, error.to_string()),
+        (error.class(), error.to_string()),
         (
             Class::Refused,
             "the ledger has 2 lines, so there is no line 3 to stream after".to_owned()
@@ -461,7 +461,7 @@ fn a_job_goes_to_its_doors_stream_alone_and_its_answer_reaches_the_caller() {
         .door_result(&taken.id, &result("twice"))
         .expect_err("a second answer");
     assert_eq!(
-        (again.class, again.to_string()),
+        (again.class(), again.to_string()),
         (
             Class::Refused,
             format!(
@@ -631,8 +631,8 @@ fn a_command_line_caller_may_not_answer_a_doors_job_and_the_doors_own_answer_sti
         .expect_err("the command line is no door");
     assert_eq!(
         (
-            refused.class,
-            refused.reason.id().to_owned(),
+            refused.class(),
+            refused.reason_id().to_owned(),
             refused.to_string()
         ),
         (

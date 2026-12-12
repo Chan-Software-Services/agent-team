@@ -251,6 +251,43 @@ fn a_refused_answer_is_not_sent_again() {
     assert!(server.unanswered.is_empty());
 }
 
+fn from_a_newer_teamd(class: &str) -> (u16, String) {
+    let class_of = match class {
+        "refused" => 403,
+        "conflict" => 409,
+        "unavailable" => 503,
+        _ => 500,
+    };
+    (
+        class_of,
+        json!({"error": {"class": class, "reason": "a_reason_a_newer_teamd_made", "message": "its words"}})
+            .to_string(),
+    )
+}
+
+#[test]
+fn an_answered_id_this_client_does_not_know_is_sent_again_or_not_by_its_class() {
+    let refused = fixture(|_, _| from_a_newer_teamd("refused"));
+    let time = Time::new();
+    let mut stops = server(&refused, &time, 300);
+    let (said, error) = call(&mut stops, "paused", json!({"why": "the base moved"}));
+    assert_eq!(posts(&refused).len(), 1);
+    assert_eq!((said, error), ("refused: its words".to_owned(), true));
+
+    let held = fixture(|count, report| match count {
+        0 => from_a_newer_teamd("conflict"),
+        1 => from_a_newer_teamd("unavailable"),
+        2 => from_a_newer_teamd("bug"),
+        _ => recorded(report),
+    });
+    let time = Time::new();
+    let mut again = server(&held, &time, 300);
+    let (said, error) = call(&mut again, "paused", json!({"why": "the base moved"}));
+    assert_eq!(posts(&held).len(), 4);
+    assert!(said.starts_with("recorded: "), "{said}");
+    assert!(!error);
+}
+
 #[test]
 fn the_give_up_answer_names_the_id_and_the_true_seconds_and_a_same_fields_call_sends_it_again() {
     let fixture = fixture(|count, report| {
@@ -274,10 +311,10 @@ fn the_give_up_answer_names_the_id_and_the_true_seconds_and_a_same_fields_call_s
         (
             format!(
                 "teamd has not answered report {id} in 10s: {}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
-                Error::from(
-                    serde_json::from_str::<ErrorEnvelope>(&envelope(&unavailable()).1)
-                        .expect("envelope")
-                )
+                serde_json::from_str::<ErrorEnvelope>(&envelope(&unavailable()).1)
+                    .expect("envelope")
+                    .error
+                    .message
             ),
             true
         )

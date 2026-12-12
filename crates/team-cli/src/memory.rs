@@ -3,12 +3,12 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use clap::Subcommand;
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
     MemoryTicketRequest,
 };
-use team_model::error::{Error, TeamdReason};
+use team_model::error::TeamdReason;
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
@@ -93,7 +93,7 @@ pub enum Command {
     },
 }
 
-fn client(platform: &dyn Platform) -> Result<Client, Error> {
+fn client(platform: &dyn Platform) -> Result<Client, ClientError> {
     Client::connect(&platform.runtime_dir(), &platform.team_home()?)
 }
 
@@ -101,7 +101,7 @@ pub fn run(
     platform: &dyn Platform,
     command: Command,
     stderr: &mut dyn Write,
-) -> Result<String, Error> {
+) -> Result<String, ClientError> {
     match command {
         Command::Collect { task, files } => collect(platform, &task, &files, stderr),
         Command::List { task, json } => list(platform, task.as_ref(), json),
@@ -141,7 +141,7 @@ fn collect(
     task: &TaskId,
     given: &[Given],
     stderr: &mut dyn Write,
-) -> Result<String, Error> {
+) -> Result<String, ClientError> {
     let mut files = Vec::new();
     for file in given {
         if let Some(bytes) = platform.read(&file.path)? {
@@ -157,8 +157,9 @@ fn collect(
         files,
     })?;
     for why in &answer.unread {
-        writeln!(stderr, "team memory: not proposed: {why}")
-            .map_err(|error| Error::from(TeamdReason::OutputUnwritable(error.to_string())))?;
+        writeln!(stderr, "team memory: not proposed: {why}").map_err(|error| {
+            ClientError::local(TeamdReason::OutputUnwritable(error.to_string()))
+        })?;
     }
     let mut text = String::new();
     for id in &answer.opened {
@@ -170,7 +171,7 @@ fn collect(
     Ok(text)
 }
 
-fn list(platform: &dyn Platform, task: Option<&TaskId>, json: bool) -> Result<String, Error> {
+fn list(platform: &dyn Platform, task: Option<&TaskId>, json: bool) -> Result<String, ClientError> {
     let mut answer = client(platform)?.memory_list()?;
     if let Some(task) = task {
         answer
@@ -178,8 +179,9 @@ fn list(platform: &dyn Platform, task: Option<&TaskId>, json: bool) -> Result<St
             .retain(|item| item.from.iter().any(|from| *from == task.as_str()));
     }
     if json {
-        let mut text = serde_json::to_string(&answer)
-            .map_err(|error| Error::from(TeamdReason::OutputUnwritable(error.to_string())))?;
+        let mut text = serde_json::to_string(&answer).map_err(|error| {
+            ClientError::local(TeamdReason::OutputUnwritable(error.to_string()))
+        })?;
         text.push('\n');
         return Ok(text);
     }

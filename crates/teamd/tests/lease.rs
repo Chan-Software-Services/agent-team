@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseState,
     LeaseSteal, LeaseTakeRequest, ReplayStatus, ScheduleStatus, canonical_home, socket_path,
@@ -517,8 +517,8 @@ fn written(text: &str) -> LeaseAnswer {
     }
 }
 
-fn refused(error: &Error) -> (Class, &str) {
-    (error.class, error.reason.id())
+fn refused(error: &ClientError) -> (Class, &str) {
+    (error.class(), error.reason_id())
 }
 
 fn accept(lines: Option<&str>) -> LeaseTakeRequest {
@@ -839,7 +839,7 @@ fn a_take_with_both_asks_for_the_holder_then_the_count_and_appends_ledger_accept
     let error = client
         .lease_take(&both(Some("laptop"), Some("2")))
         .expect_err("a wrong count");
-    assert_eq!(error.class, Class::Refused);
+    assert_eq!(error.class(), Class::Refused);
     assert_eq!(teamd.tip("lease", "lease.json"), Some(tip));
     assert_eq!(teamd.appended(), Vec::new());
     assert_eq!(

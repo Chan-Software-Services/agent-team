@@ -510,7 +510,7 @@ fn adopt_keeps_a_waiting_json_it_cannot_read_whose_rules_fail_or_that_is_off_the
     let client = home.connect(&mut service);
     let error = client.adopt_inbox().expect_err("refused");
     assert_eq!(
-        (error.class, error.to_string()),
+        (error.class(), error.to_string()),
         (
             Class::Refused,
             "waiting.json cannot be read: its schema is not team-waiting/1".to_owned()
@@ -531,7 +531,7 @@ fn adopt_keeps_a_waiting_json_it_cannot_read_whose_rules_fail_or_that_is_off_the
     home.unwatched();
     let error = client.adopt_inbox().expect_err("refused");
     assert_eq!(
-        (error.class, error.to_string()),
+        (error.class(), error.to_string()),
         (
             Class::Refused,
             "waiting.json is kept, since who holds the lease could not be read (run `team lease status`, which says why)".to_owned()
@@ -577,7 +577,7 @@ fn adopt_keeps_the_waiting_json_when_the_lease_leaves_while_the_rules_run() {
     let client = home.connect(&mut service);
     let error = client.adopt_inbox().expect_err("refused");
     assert_eq!(
-        (error.class, error.to_string()),
+        (error.class(), error.to_string()),
         (
             Class::Refused,
             "waiting.json is kept, since this machine does not hold the lease".to_owned()
