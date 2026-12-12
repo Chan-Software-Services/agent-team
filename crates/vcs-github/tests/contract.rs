@@ -373,12 +373,12 @@ fatal() {
   exit 128
 }
 case "$3" in
-  hash-object|mktree) cat >/dev/null; echo 1111111111111111111111111111111111111111 ;;
-  commit-tree) echo 2222222222222222222222222222222222222222 ;;
+  hash-object|mktree) cat >/dev/null; echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+  commit-tree) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   push)
     [ -f "$here/reject" ] || fatal
     printf 'To https://worker:s3cret-word@host.invalid/x.git\n'
-    printf '!\t2222222222222222222222222222222222222222:refs/heads/records\t[remote rejected] (https://worker:s3cret-word@host.invalid/x said no)\n'
+    printf '!\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:refs/heads/records\t[remote rejected] (https://worker:s3cret-word@host.invalid/x said no)\n'
     printf 'Done\n'
     exit 1 ;;
   *) fatal ;;

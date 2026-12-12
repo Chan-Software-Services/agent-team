@@ -372,7 +372,7 @@ fn left_record() -> Value {
         "health/checkpoint": {"source": "health", "key": "checkpoint", "state": "posted",
             "since": "2026-12-02T00:00:00Z", "text": "checkpoint fails", "detail": null,
             "holding": "2026-12-01T00:00:00Z", "opened": "2026-12-02T00:00:00Z",
-            "posted": "2026-12-02T00:01:00Z", "message": "1561000000000001001"},
+            "posted": "2026-12-02T00:01:00Z", "message": "1001"},
         "quota/seven_day/90/2099-01-01T00:00:00Z": {"source": "quota",
             "key": "seven_day/90/2099-01-01T00:00:00Z", "state": "open", "since": null,
             "text": "the week is at 91%", "detail": null, "holding": null,
@@ -380,7 +380,7 @@ fn left_record() -> Value {
         "uptime/site": {"source": "uptime", "key": "site", "state": "posted",
             "since": "2026-12-02T00:00:00Z", "text": "site is down", "detail": null,
             "holding": "2026-12-01T00:00:00Z", "opened": "2026-12-02T00:00:00Z",
-            "posted": "2026-12-02T00:01:00Z", "message": "1561000000000001002"}
+            "posted": "2026-12-02T00:01:00Z", "message": "1002"}
     }})
 }
 

@@ -584,7 +584,7 @@ fn a_caller_that_names_itself_teamd_is_refused_a_granting_word_and_the_ledger_is
     let word = json!({
         "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "plan-approved", "by": "Daniel",
         "ask": "plan", "plan": {"tasks/T1/plan.md": "ab12"}, "scope": ["src/"],
-        "message": {"door": "discord", "id": PLAN_WORD},
+        "message": {"door": "discord", "id": PLAN_WORD.to_string()},
     })
     .to_string();
     let checked = said(&home.one_shot(&["ledger", "check", "--writer", "teamd"], &word));
@@ -3532,10 +3532,21 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
 }
 
 const OPENED: &str = r#"{"ts":"2026-12-07T10:00:01Z","task":"T1","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T1-x","base":"dev","base_sha":"0123456","worktree":"/work/T1"}"#;
-const QUESTION: &str = "1565000000000000005";
-const PING: &str = "1565000000000000006";
-const REPLY: &str = "1565000000000000099";
-const ASKED: &str = r#"{"ts":"2026-12-07T10:01:00Z","task":"T1","event":"asked","id":"q1","text":"Which name?","message":{"door":"discord","id":"1565000000000000005"}}"#;
+const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
+
+const fn message_id(milliseconds: u64, sequence: u64) -> u64 {
+    ((milliseconds - DISCORD_EPOCH_MS) << 22) + sequence
+}
+
+const QUESTION: u64 = message_id(1_793_195_476_293, 5);
+const PING: u64 = message_id(1_793_195_476_293, 6);
+const REPLY: u64 = message_id(1_793_195_476_293, 99);
+
+fn asked_line() -> String {
+    format!(
+        r#"{{"ts":"2026-12-07T10:01:00Z","task":"T1","event":"asked","id":"q1","text":"Which name?","message":{{"door":"discord","id":"{QUESTION}"}}}}"#
+    )
+}
 
 fn asking_home() -> (Home, String) {
     let (home, token) = door_home();
@@ -3573,7 +3584,7 @@ fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, Error>> 
         task: Some("T1".to_owned()),
         id: Some("q1".to_owned()),
         item: None,
-        message: REPLY.to_owned(),
+        message: REPLY.to_string(),
         channel: None,
     };
     thread::spawn(move || Client::connect(&runtime, &records)?.answer_ask(&request))
@@ -3616,7 +3627,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     );
     door.door_result(
         &question.id,
-        &door_answer(&json!({"messages": [{"door": "discord", "id": QUESTION}]})),
+        &door_answer(&json!({"messages": [{"door": "discord", "id": QUESTION.to_string()}]})),
     )
     .expect("the question's result is taken");
     let ping = door_job(&door, &mut jobs);
@@ -3633,7 +3644,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     );
     door.door_result(
         &ping.id,
-        &door_answer(&json!({"messages": [{"door": "discord", "id": PING}]})),
+        &door_answer(&json!({"messages": [{"door": "discord", "id": PING.to_string()}]})),
     )
     .expect("the ping's result is taken");
     let answer = caller.join().expect("the caller ends").expect("the ask");
@@ -3645,8 +3656,8 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
         AskAnswer {
             task: "T1".to_owned(),
             id: "q1".to_owned(),
-            question: vec![QUESTION.to_owned()],
-            ping: PING.to_owned(),
+            question: vec![QUESTION.to_string()],
+            ping: PING.to_string(),
             push: None,
             item: None,
         }
@@ -3664,7 +3675,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
         "request/T1/q1/{}",
         batch[0]["ts"].as_str().expect("the batch's ts")
     );
-    let question_ref = json!({"door": "discord", "id": QUESTION});
+    let question_ref = json!({"door": "discord", "id": QUESTION.to_string()});
     assert_eq!(
         effect_lines(&home)[1..],
         [
@@ -3683,7 +3694,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
             }),
             json!({
                 "task": "T1", "event": "item-surfaced", "item": item,
-                "place": "coordinator", "messages": [{"door": "discord", "id": PING}],
+                "place": "coordinator", "messages": [{"door": "discord", "id": PING.to_string()}],
             }),
             json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
         ]
@@ -3839,7 +3850,7 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
     );
     door.door_result(
         &post.id,
-        &door_answer(&json!({"messages": [{"door": "discord", "id": QUESTION}]})),
+        &door_answer(&json!({"messages": [{"door": "discord", "id": QUESTION.to_string()}]})),
     )
     .expect("the post's result is taken");
     let answer = caller.join().expect("the caller ends").expect("the ask");
@@ -3850,7 +3861,11 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
             answer.question.clone(),
             answer.ping.as_str()
         ),
-        ("team", vec![QUESTION.to_owned()], QUESTION)
+        (
+            "team",
+            vec![QUESTION.to_string()],
+            QUESTION.to_string().as_str()
+        )
     );
     let item = format!("request/team/{hex}");
     let lines = effect_lines(&home)[1..].to_vec();
@@ -3879,7 +3894,7 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
         lines[2..],
         [
             json!({"task": "team", "event": "item-surfaced", "item": item, "place": "coordinator",
-                "messages": [{"door": "discord", "id": QUESTION}]}),
+                "messages": [{"door": "discord", "id": QUESTION.to_string()}]}),
             json!({"task": "team", "event": "effect-settled", "effect": "door-post", "target": "coordinator", "outcome": "done"}),
         ]
     );
@@ -3906,7 +3921,7 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
 #[test]
 fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verified() {
     let (home, token) = asking_home();
-    home.append_outside(ASKED);
+    home.append_outside(&asked_line());
     let mut service = serve_on_path(&home);
     home.connect(&mut service);
     let door =
@@ -3918,7 +3933,7 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
     assert_eq!(
         Value::Object(read.fields.clone()),
         json!({
-            "message": {"door": "discord", "id": REPLY},
+            "message": {"door": "discord", "id": REPLY.to_string()},
             "places": [{"door": "discord", "id": "500"}, "coordinator"],
         })
     );
@@ -3949,7 +3964,7 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
         answered,
         json!({
             "task": "T1", "event": "answered", "id": "q1", "answer": "The new one.",
-            "message": {"door": "discord", "id": REPLY},
+            "message": {"door": "discord", "id": REPLY.to_string()},
         })
     );
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
@@ -3993,7 +4008,7 @@ fn a_doors_bug_answer_to_a_read_reaches_the_caller_in_the_doors_words() {
 #[test]
 fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_logging_nothing() {
     let (home, token) = asking_home();
-    home.append_outside(ASKED);
+    home.append_outside(&asked_line());
     let mut service = serve_on_path(&home);
     home.connect(&mut service);
     let door =
@@ -4038,9 +4053,9 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
 }
 
 const PR: &str = r#"{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"pr","url":"https://github.com/owner/proj/pull/7","head":"abcdef1234567"}"#;
-const MERGE_WORD: &str = "1579438571520000000";
-const PLAN_WORD: &str = "1579438319861760000";
-const DELETED_WORD: &str = "1579438571520000001";
+const MERGE_WORD: u64 = message_id(1_796_637_900_000, 0);
+const PLAN_WORD: u64 = message_id(1_796_637_840_000, 0);
+const DELETED_WORD: u64 = message_id(1_796_637_900_000, 1);
 
 fn read_word_in_thread(
     home: &Home,
@@ -4053,7 +4068,7 @@ fn read_word_in_thread(
 
 fn merge_word_request() -> ReadWordRequest {
     ReadWordRequest {
-        message: MERGE_WORD.to_owned(),
+        message: MERGE_WORD.to_string(),
         kind: "merge".to_owned(),
         task: Some("T1".to_owned()),
         places: Vec::new(),
@@ -4076,7 +4091,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
     assert_eq!(
         Value::Object(read.fields.clone()),
         json!({
-            "message": {"door": "discord", "id": MERGE_WORD},
+            "message": {"door": "discord", "id": MERGE_WORD.to_string()},
             "places": [{"door": "discord", "id": "500"}, "coordinator"],
         })
     );
@@ -4092,7 +4107,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
             channel: "500".to_owned(),
             who: "daniel (111)".to_owned(),
             message: WordMessage {
-                id: MERGE_WORD.to_owned(),
+                id: MERGE_WORD.to_string(),
                 content: "The new one.".to_owned(),
                 created: "2026-12-07T10:05:00Z".to_owned(),
             },
@@ -4175,7 +4190,7 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
     let mut jobs = door.events(None).expect("the door's stream");
     let line = json!({
         "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "merge-approved",
-        "url": "https://github.com/owner/proj/pull/7", "message": MERGE_WORD, "head": "abcdef1234567",
+        "url": "https://github.com/owner/proj/pull/7", "message": MERGE_WORD.to_string(), "head": "abcdef1234567",
     });
     let log = |line: Value| {
         let runtime = home.agent_runtime();
@@ -4224,14 +4239,14 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
         json!({
             "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "merge-approved",
             "url": "https://github.com/owner/proj/pull/7", "head": "abcdef1234567",
-            "message": {"door": "discord", "id": MERGE_WORD},
+            "message": {"door": "discord", "id": MERGE_WORD.to_string()},
         })
     );
 
     let coordinators = Client::connect(&home.agent_runtime(), &home.records())
         .expect("a client")
         .log_word(&LogWordRequest {
-            line: json!({"ts": "2026-12-07T10:07:00Z", "task": "T1", "event": "plan-approved", "by": "coordinator", "message": PLAN_WORD}),
+            line: json!({"ts": "2026-12-07T10:07:00Z", "task": "T1", "event": "plan-approved", "by": "coordinator", "message": PLAN_WORD.to_string()}),
         })
         .expect_err("the coordinator's approval");
     assert_eq!(coordinators.class, Class::Refused, "{coordinators}");
@@ -4287,12 +4302,12 @@ fn serve_holding_beside(home: &Home, sessions: &Value) -> Child {
     command.spawn().expect("teamd serve starts")
 }
 
-fn reread(door: &Client, jobs: &mut Events, message: &str, answer: &Value) {
+fn reread(door: &Client, jobs: &mut Events, message: u64, answer: &Value) {
     let read = door_job(door, jobs);
     assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
     assert_eq!(
         read.fields["message"],
-        json!({"door": "discord", "id": message})
+        json!({"door": "discord", "id": message.to_string()})
     );
     door.door_result(&read.id, &door_answer(answer))
         .expect("the read's result is taken");
@@ -4595,7 +4610,7 @@ fn a_re_check_asked_at_a_start_with_a_stale_probe_runs_whole_at_the_first_beat_a
             .expect("a job");
         assert_eq!(
             read.fields["message"],
-            json!({"door": "discord", "id": MERGE_WORD})
+            json!({"door": "discord", "id": MERGE_WORD.to_string()})
         );
         shared
             .doors

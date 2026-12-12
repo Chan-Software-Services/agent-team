@@ -782,10 +782,14 @@ fn form(payload: Value, files: &[&Planned]) -> Body {
 mod tests {
     use super::*;
 
+    fn message_id(milliseconds: u64, sequence: u64) -> String {
+        (((milliseconds - DISCORD_EPOCH_MS.unsigned_abs()) << 22) + sequence).to_string()
+    }
+
     #[test]
     fn a_message_id_gives_its_creation_second() {
         assert_eq!(
-            created("175928847299117063").as_deref(),
+            created(&message_id(1_462_015_105_796, 131_079)).as_deref(),
             Some("2016-04-30T11:18:25Z")
         );
         assert_eq!(created("not a number"), None);
@@ -793,8 +797,8 @@ mod tests {
 
     #[test]
     fn a_snowflake_is_digits_alone() {
-        assert!(snowflake("1562486564871995482"));
-        for refused in ["", "12a", "../users/@me", "123456789012345678901"] {
+        assert!(snowflake(&u64::MAX.to_string()));
+        for refused in ["", "12a", "../users/@me", &"1".repeat(21)] {
             assert!(!snowflake(refused), "{refused}");
         }
     }

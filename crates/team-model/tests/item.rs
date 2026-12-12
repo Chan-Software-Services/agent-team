@@ -206,22 +206,19 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
             "request/pr/https://github.com/Chan-Software-Services/agent-team/pull/360",
             ItemKind::Request,
         ),
-        (
-            "request/interview/T7/1562000000000000001",
-            ItemKind::Request,
-        ),
-        ("request/topic/T7/1562000000000000001", ItemKind::Request),
+        ("request/interview/T7/1001", ItemKind::Request),
+        ("request/topic/T7/1001", ItemKind::Request),
         ("request/walk/T7/2026-12-07T09:30:00Z", ItemKind::Request),
         (
             "request/pr/https://github.com/Chan-Software-Services/agent-team/pull/360/2026-12-08T01:00:00Z",
             ItemKind::Request,
         ),
         (
-            "request/interview/T7/1562000000000000001/2026-12-08T01:00:00Z",
+            "request/interview/T7/1001/2026-12-08T01:00:00Z",
             ItemKind::Request,
         ),
         (
-            "request/topic/T7/1562000000000000001/2026-12-08T01:00:00Z",
+            "request/topic/T7/1001/2026-12-08T01:00:00Z",
             ItemKind::Request,
         ),
         (

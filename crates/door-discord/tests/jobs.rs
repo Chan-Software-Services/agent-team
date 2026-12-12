@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use door_discord::config::{Channels, Discord};
 use door_discord::discord::{Api, CALL};
-use door_discord::jobs::Door;
+use door_discord::jobs::{DISCORD_EPOCH_MS, Door};
 use fake::{Answer, FakeDiscord, limited, lost, ok, slow, status};
 use serde_json::{Map, Value, json};
 use team_api::door::DoorChannel;
@@ -18,12 +18,12 @@ use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult};
 use tempfile::TempDir;
 
 const TOKEN: &str = "fake-bot-token-0123456789";
-const DANIEL: &str = "100000000000000001";
-const BOT: &str = "200000000000000002";
-const COORDINATOR: &str = "300000000000000003";
-const INTERVIEW: &str = "400000000000000004";
-const ASSISTANT: &str = "500000000000000005";
-const MESSAGE: &str = "175928847299117063";
+const DANIEL: &str = "1001";
+const BOT: &str = "1002";
+const COORDINATOR: &str = "1003";
+const INTERVIEW: &str = "1004";
+const ASSISTANT: &str = "1005";
+const MESSAGE: u64 = message_id(1_462_015_105_796, 131_079);
 const SHORT: Duration = Duration::from_millis(200);
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
 
@@ -133,13 +133,17 @@ fn door_on(root: &Path, api: Api) -> Door {
     )
 }
 
-fn discord(id: &str) -> Value {
-    json!({"door": "discord", "id": id})
+const fn message_id(milliseconds: u64, sequence: u64) -> u64 {
+    ((milliseconds - DISCORD_EPOCH_MS.unsigned_abs()) << 22) + sequence
 }
 
-fn message(id: &str, author: &str, extra: Value) -> Value {
+fn discord(id: impl ToString) -> Value {
+    json!({"door": "discord", "id": id.to_string()})
+}
+
+fn message(id: impl ToString, author: &str, extra: Value) -> Value {
     let mut found = json!({
-        "id": id,
+        "id": id.to_string(),
         "content": "approve",
         "author": {"id": author, "username": "daniel"},
         "edited_timestamp": null,
@@ -260,7 +264,7 @@ fn read_source_is_from_the_owner_only_for_an_allowed_author_who_is_no_bot_and_sa
 #[test]
 fn read_source_in_a_thread_takes_its_parent_channels_role() {
     let fixture = Fixture::new();
-    let thread = "600000000000000006";
+    let thread = "1006";
     fixture.discord.on(
         &format!("GET channels/{thread}/messages/{MESSAGE}"),
         vec![ok(message(MESSAGE, DANIEL, json!({})))],
@@ -922,7 +926,7 @@ fn an_upload_that_hangs_ends_at_the_jobs_deadline() {
 #[test]
 fn post_to_a_missing_conversation_is_not_found() {
     let fixture = Fixture::new();
-    let answer = fixture.post(json!({"place": discord("700000000000000007"), "text": "hello"}));
+    let answer = fixture.post(json!({"place": discord("1007"), "text": "hello"}));
     assert_eq!(failure(&answer).0, "not-found");
 }
 
@@ -931,7 +935,7 @@ fn a_discord_call_with_no_answer_within_its_bound_is_unavailable() {
     let fixture = Fixture::bounded(SHORT);
     fixture.discord.on(
         &format!("PATCH channels/{COORDINATOR}/messages/{MESSAGE}"),
-        vec![slow(Duration::from_secs(2), json!({"id": MESSAGE}))],
+        vec![slow(Duration::from_secs(2), json!({"id": MESSAGE.to_string()}))],
     );
     let started = Instant::now();
     let answer = fixture.run(
@@ -957,7 +961,7 @@ fn edit_patches_the_message_text() {
     let fixture = Fixture::new();
     fixture.discord.on(
         &format!("PATCH channels/{COORDINATOR}/messages/{MESSAGE}"),
-        vec![ok(json!({"id": MESSAGE}))],
+        vec![ok(json!({"id": MESSAGE.to_string()}))],
     );
     let answer = fixture.run(
         DoorJobKind::Edit,
@@ -976,7 +980,7 @@ fn edit_with_no_mentions_parses_none() {
     let fixture = Fixture::new();
     fixture.discord.on(
         &format!("PATCH channels/{COORDINATOR}/messages/{MESSAGE}"),
-        vec![ok(json!({"id": MESSAGE}))],
+        vec![ok(json!({"id": MESSAGE.to_string()}))],
     );
     let answer = fixture.run(
         DoorJobKind::Edit,

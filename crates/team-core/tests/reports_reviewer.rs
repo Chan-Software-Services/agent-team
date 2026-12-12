@@ -478,10 +478,11 @@ fn the_verdict_kind_is_never_given_events_without_the_reviewers_facts() {
 
 #[test]
 fn a_gate_types_its_pairs_as_team_log_does() {
+    let long_digits = "1".repeat(17);
     let events = gate(json!({
         "run": " r-17 ", "head": "abc1234", "outcome": "red", "cause": "review",
         "minutes": "build: 3, test : 4.5, note: slow", "approved": "a, b", "count": "12",
-        "flag": "true", "big": "12345678901234567", "data": "[1, 2]"
+        "flag": "true", "big": long_digits, "data": "[1, 2]"
     }))
     .unwrap();
     assert_eq!(
@@ -489,7 +490,7 @@ fn a_gate_types_its_pairs_as_team_log_does() {
         [json!({
             "task": "T7", "event": "gate-run", "run": "r-17", "head": "abc1234", "outcome": "red", "cause": "review",
             "minutes": {"build": 3, "test": 4.5, "note": "slow"}, "approved": ["a", "b"], "count": 12,
-            "flag": true, "big": "12345678901234567", "data": [1, 2]
+            "flag": true, "big": long_digits, "data": [1, 2]
         })]
     );
     let none = gate(json!({"run": "r", "head": "abc1234", "outcome": "pushed", "approved": "none", "minutes": "{\"a\": 1}"})).unwrap();

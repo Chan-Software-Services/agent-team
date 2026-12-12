@@ -743,23 +743,15 @@ mod tests {
 
     #[test]
     fn door_ref_is_a_door_and_its_wire_names_its_door() {
-        let message = DoorRef::discord("1234567890123456789").unwrap();
+        let id = u64::MAX.to_string();
+        let wire = format!(r#"{{"door":"discord","id":"{id}"}}"#);
+        let message = DoorRef::discord(id.as_str()).unwrap();
         assert_eq!(message.adapter(), Adapter::DoorDiscord);
         assert_eq!(message.door(), "discord");
-        assert_eq!(message.id(), "1234567890123456789");
-        assert_eq!(
-            serde_json::to_string(&message).unwrap(),
-            r#"{"door":"discord","id":"1234567890123456789"}"#
-        );
-        assert_eq!(
-            DoorRef::of("discord", "1234567890123456789").unwrap(),
-            message
-        );
-        for older in [
-            r#"{"door":"discord","id":"1234567890123456789"}"#,
-            "\"1234567890123456789\"",
-            "1234567890123456789",
-        ] {
+        assert_eq!(message.id(), id);
+        assert_eq!(serde_json::to_string(&message).unwrap(), wire);
+        assert_eq!(DoorRef::of("discord", id.as_str()).unwrap(), message);
+        for older in [&wire, &format!("\"{id}\""), &id] {
             assert_eq!(
                 serde_json::from_str::<DoorRef>(older).unwrap(),
                 message,

@@ -150,7 +150,7 @@ mod tests {
             "https://github.com/o/../pull/1",
             "https://github.com/o_x/r/pull/1",
             "https://gitlab.com/o/r/pull/1",
-            "https://github.com/o/r/pull/99999999999999999999999",
+            &format!("https://github.com/o/r/pull/{}", "9".repeat(23)),
             "o/r#1",
         ] {
             let error = PrUrl::parse(url).expect_err(url);
