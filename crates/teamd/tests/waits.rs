@@ -3,7 +3,7 @@
 mod support;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -59,6 +59,49 @@ fn hold_the_ledger_lock(served: &Served) -> fs::File {
         .expect("the lock file opens");
     lock.lock().expect("the test takes the lock");
     lock
+}
+
+fn files_under(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            files.extend(files_under(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+fn assert_no_report_file(served: &Served, worktree: &Path) {
+    let home = served.home();
+    let kept: Vec<PathBuf> = files_under(home)
+        .into_iter()
+        .filter(|path| {
+            ![
+                home.join("ledger.jsonl"),
+                home.join("ledger.jsonl.lock"),
+                home.join("projects.toml"),
+            ]
+            .contains(path)
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        Vec::<PathBuf>::new(),
+        "teamd kept a file in the team home"
+    );
+    assert_eq!(
+        files_under(worktree),
+        Vec::<PathBuf>::new(),
+        "teamd wrote into {}",
+        worktree.display()
+    );
 }
 
 fn opened_and_launched(worktree: &Path) -> String {
@@ -152,6 +195,7 @@ fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_
         fs::read_to_string(served.home().join("ledger.jsonl")).expect("the ledger"),
         before
     );
+    assert_no_report_file(&served, &worktree);
     drop(lock);
 
     let verdict = client
@@ -160,6 +204,7 @@ fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_
     let verdict = serde_json::to_value(&verdict).expect("the verdict");
     assert_eq!(verdict["outcome"], "recorded", "{verdict}");
     assert_eq!(lines_of_report(&served), 1);
+    assert_no_report_file(&served, &worktree);
 }
 
 fn door_served() -> (Served, String) {
@@ -387,7 +432,7 @@ fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_
     let client = served.client();
     let before = fs::read_to_string(served.home().join("ledger.jsonl")).expect("the ledger");
     assert_eq!(before.lines().count(), 3, "{before}");
-    let waits = "the reconciler waits for the lease: box-1 released the lease";
+    let waits = "the reconciler waits for the lease: box-1 released the lease: teamd appends nothing here until team-resume, or team lease take, takes it again";
     assert!(served.log.text().contains(waits), "{}", served.log.text());
 
     lease_record(&served.platform().state_dir(), State::Held);
@@ -424,7 +469,6 @@ fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_
             started.elapsed() < Duration::from_secs(10),
             "no second poll"
         );
-        served.refresh();
         thread::sleep(Duration::from_millis(20));
     }
     let appended = team_api::wire::AppendRequest {
