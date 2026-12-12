@@ -1767,7 +1767,7 @@ impl Act {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Call<'a> {
-    Discord,
+    DoorPost,
     Bash(&'a [Act]),
 }
 
@@ -2195,7 +2195,7 @@ pub fn fence_verdict(input: &FenceInput<'_>, role: Role, call: Call<'_>) -> Judg
         checks: Vec::new(),
     };
     let decided = match call {
-        Call::Discord => {
+        Call::DoorPost => {
             let posts = match role {
                 Role::Assistant => ASSISTANT_POSTS,
                 Role::Worker | Role::Coordinator => POSTS,

@@ -203,16 +203,62 @@ fn small() -> Value {
         "generated": GENERATED,
         "api": 1,
         "verbs": {
-            "hello": {"method": "GET", "path": "/v1/hello", "answer": {"$ref": "#/$defs/Hello"}}
+            "hello": {"method": "GET", "path": "/v1/hello", "answer": {"$ref": "#/$defs/Hello"}},
+            "say": {
+                "method": "POST",
+                "path": "/v1/say",
+                "request": {"$ref": "#/$defs/Say"},
+                "answer": {"$ref": "#/$defs/Said"}
+            },
+            "bye": {"method": "POST", "path": "/v1/bye"}
         },
         "error": {"$ref": "#/$defs/Kind"},
         "$defs": {
             "Hello": {
                 "type": "object",
-                "properties": {"pid": {"type": "integer"}, "machine": {"type": "string"}},
+                "properties": {
+                    "pid": {"type": "integer"},
+                    "machine": {"type": "string"},
+                    "mood": {"$ref": "#/$defs/Mood"}
+                },
                 "required": ["pid", "machine"]
             },
-            "Kind": {"type": "string", "enum": ["refused", "bug"]}
+            "Kind": {"type": "string", "enum": ["refused", "bug"]},
+            "Mood": {"type": "string", "enum": ["calm", "busy"]},
+            "Say": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "tone": {"$ref": "#/$defs/Tone"},
+                    "to": {"$ref": "#/$defs/To"},
+                    "place": {"$ref": "#/$defs/Place"}
+                },
+                "required": ["text"]
+            },
+            "Tone": {"type": "string", "enum": ["plain", "loud"]},
+            "To": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+            "Place": {
+                "type": "object",
+                "properties": {"channel": {"type": "string"}, "thread": {"type": "string"}},
+                "required": ["channel"]
+            },
+            "Said": {
+                "type": "object",
+                "properties": {"at": {"type": "string"}, "place": {"$ref": "#/$defs/Place"}},
+                "required": ["at"],
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "properties": {"kind": {"type": "string", "const": "posted"}, "id": {"type": "string"}},
+                        "required": ["kind", "id"]
+                    },
+                    {
+                        "type": "object",
+                        "properties": {"kind": {"type": "string", "const": "held"}, "why": {"type": "string"}},
+                        "required": ["kind"]
+                    }
+                ]
+            }
         }
     })
 }
@@ -224,16 +270,143 @@ fn changed(edit: impl FnOnce(&mut Value)) -> Value {
 }
 
 #[test]
-fn an_unchanged_schema_or_one_that_only_adds_has_no_breaking_change() {
+fn an_unchanged_schema_or_one_that_only_adds_what_no_client_misses_has_no_breaking_change() {
     assert_eq!(breaking_changes(&small(), &small()), Vec::<String>::new());
     let added = changed(|schema| {
+        schema["$defs"]["Say"]["properties"]["volume"] = json!({"type": "integer"});
         schema["$defs"]["Hello"]["properties"]["user"] = json!({"type": "string"});
+        schema["$defs"]["Hello"]["required"] = json!(["pid", "machine", "user"]);
+        schema["$defs"]["Tone"]["enum"] = json!(["plain", "loud", "soft"]);
+        schema["$defs"]["To"]["anyOf"] =
+            json!([{"type": "string"}, {"type": "integer"}, {"type": "boolean"}]);
         schema["$defs"]["Added"] = json!({"type": "object", "properties": {}});
-        schema["$defs"]["Kind"]["enum"] = json!(["refused", "bug", "conflict"]);
         schema["verbs"]["status"] = json!({"method": "GET", "path": "/v1/status"});
-        schema["verbs"]["hello"]["request"] = json!({"$ref": "#/$defs/Added"});
+        schema["verbs"]["bye"]["answer"] = json!({"$ref": "#/$defs/Hello"});
     });
     assert_eq!(breaking_changes(&small(), &added), Vec::<String>::new());
+}
+
+#[test]
+fn a_request_property_that_became_required_new_or_old_is_breaking_and_named() {
+    let required = changed(|schema| {
+        schema["$defs"]["Say"]["properties"]["volume"] = json!({"type": "integer"});
+        schema["$defs"]["Say"]["required"] = json!(["text", "tone", "volume"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &required),
+        [
+            "Say.tone became required in a request",
+            "Say.volume became required in a request",
+        ]
+    );
+}
+
+#[test]
+fn an_answer_property_no_longer_required_is_breaking_and_named() {
+    let optional = changed(|schema| schema["$defs"]["Hello"]["required"] = json!(["pid"]));
+    assert_eq!(
+        breaking_changes(&small(), &optional),
+        ["Hello.machine is no longer required in an answer"]
+    );
+}
+
+#[test]
+fn an_enum_an_answer_or_the_error_reaches_that_gained_a_value_is_breaking_and_named() {
+    let gained = changed(|schema| {
+        schema["$defs"]["Kind"]["enum"] = json!(["refused", "bug", "conflict"]);
+        schema["$defs"]["Mood"]["enum"] = json!(["calm", "busy", "sleepy"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &gained),
+        [
+            r#"Kind gained the value "conflict" in an answer"#,
+            r#"Mood gained the value "sleepy" in an answer"#,
+        ]
+    );
+}
+
+const LOST_BRANCH: &str = r#"{"type":"object","properties":{"kind":{"type":"string","const":"lost"}},"required":["kind"]}"#;
+
+#[test]
+fn a_one_of_in_an_answer_that_gained_a_branch_is_breaking_and_named_beside_properties() {
+    let gained = changed(|schema| {
+        if let Some(branches) = schema["$defs"]["Said"]["oneOf"].as_array_mut() {
+            branches.push(parse(LOST_BRANCH));
+        }
+    });
+    assert_eq!(
+        breaking_changes(&small(), &gained),
+        [format!(
+            "Said gained the oneOf branch {LOST_BRANCH} in an answer"
+        )]
+    );
+}
+
+#[test]
+fn a_lost_branch_is_breaking_in_a_request_too_and_a_kept_one_is_compared_with_its_tags() {
+    let lost = changed(|schema| {
+        schema["$defs"]["To"]["anyOf"] = json!([{"type": "string"}]);
+        if let Some(branches) = schema["$defs"]["Said"]["oneOf"].as_array_mut() {
+            branches.pop();
+        }
+        schema["$defs"]["Said"]["oneOf"][0]["properties"]["id"] = json!({"type": "integer"});
+        schema["$defs"]["Said"]["oneOf"][0]["required"] = json!(["kind"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &lost),
+        [
+            r#"To lost the anyOf branch {"type":"integer"}"#,
+            r#"Said[kind="posted"].id was retyped from {"type":"string"} to {"type":"integer"}"#,
+            r#"Said[kind="posted"].id is no longer required in an answer"#,
+            r#"Said lost the oneOf branch {"type":"object","properties":{"kind":{"type":"string","const":"held"},"why":{"type":"string"}},"required":["kind"]}"#,
+        ]
+    );
+}
+
+#[test]
+fn a_verb_that_gained_a_request_is_breaking_and_named() {
+    let gained = changed(|schema| {
+        schema["verbs"]["bye"]["request"] = json!({"$ref": "#/$defs/Tone"});
+    });
+    assert_eq!(
+        breaking_changes(&small(), &gained),
+        [r##"the verb bye gained a request {"$ref":"#/$defs/Tone"}"##]
+    );
+}
+
+#[test]
+fn a_type_both_directions_reach_or_neither_does_is_held_to_both() {
+    let required = changed(|schema| {
+        schema["$defs"]["Place"]["properties"]["server"] = json!({"type": "string"});
+        schema["$defs"]["Place"]["required"] = json!(["channel", "server"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &required),
+        ["Place.server became required in a request"]
+    );
+    let optional = changed(|schema| schema["$defs"]["Place"]["required"] = json!([]));
+    assert_eq!(
+        breaking_changes(&small(), &optional),
+        ["Place.channel is no longer required in an answer"]
+    );
+    let spare = changed(|schema| schema["$defs"]["Spare"] = json!({"enum": ["a"]}));
+    let gained = changed(|schema| schema["$defs"]["Spare"] = json!({"enum": ["a", "b"]}));
+    assert_eq!(
+        breaking_changes(&spare, &gained),
+        [r#"Spare gained the value "b" in an answer"#]
+    );
+}
+
+#[test]
+fn a_type_is_held_by_where_it_is_reached_in_the_old_schema_or_the_new() {
+    let moved = changed(|schema| {
+        schema["$defs"]["Hello"]["properties"]["tone"] = json!({"$ref": "#/$defs/Tone"});
+        schema["$defs"]["Tone"]["enum"] = json!(["plain", "loud", "soft"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &moved),
+        [r#"Tone gained the value "soft" in an answer"#]
+    );
 }
 
 fn without_machine() -> Value {
@@ -292,7 +465,11 @@ fn a_removed_type_value_or_verb_and_a_moved_route_are_breaking_and_named() {
             r##"the verb hello's answer was changed from {"$ref":"#/$defs/Hello"} to {"$ref":"#/$defs/Kind"}"##,
         ]
     );
-    let gone = changed(|schema| schema["verbs"] = json!({}));
+    let gone = changed(|schema| {
+        if let Some(verbs) = schema["verbs"].as_object_mut() {
+            verbs.remove("hello");
+        }
+    });
     assert_eq!(
         breaking_changes(&small(), &gone),
         ["the verb hello was removed"]
@@ -358,16 +535,75 @@ fn published_versions(repo: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+struct IntendedBreak {
+    line: &'static str,
+    why_it_is_safe: &'static str,
+}
+
+const INTENDED_BREAKS: &[IntendedBreak] = &[];
+
+fn unintended(problems: Vec<String>, intended: &[IntendedBreak]) -> Vec<String> {
+    problems
+        .into_iter()
+        .filter(|problem| {
+            !intended
+                .iter()
+                .any(|known| known.line == problem && !known.why_it_is_safe.is_empty())
+        })
+        .collect()
+}
+
 #[test]
-fn no_committed_version_of_the_schema_loses_or_retypes_what_the_generator_now_gives() {
+fn a_line_on_the_list_of_intended_breaks_with_its_reason_hides_that_line_alone() {
+    let both = changed(|schema| {
+        if let Some(properties) = schema["$defs"]["Hello"]["properties"].as_object_mut() {
+            properties.remove("machine");
+        }
+        schema["$defs"]["Hello"]["properties"]["pid"] = json!({"type": "string"});
+    });
+    let problems = || breaking_changes(&small(), &both);
+    assert_eq!(
+        unintended(
+            problems(),
+            &[IntendedBreak {
+                line: PID_RETYPED,
+                why_it_is_safe: "a test"
+            }]
+        ),
+        ["Hello.machine was removed"]
+    );
+    assert_eq!(
+        unintended(
+            problems(),
+            &[IntendedBreak {
+                line: "Hello.machine",
+                why_it_is_safe: "a test"
+            }]
+        ),
+        [PID_RETYPED, "Hello.machine was removed"]
+    );
+    assert_eq!(
+        unintended(
+            problems(),
+            &[IntendedBreak {
+                line: PID_RETYPED,
+                why_it_is_safe: ""
+            }]
+        ),
+        [PID_RETYPED, "Hello.machine was removed"]
+    );
+}
+
+#[test]
+fn no_committed_version_of_the_schema_is_broken_by_what_the_generator_now_gives() {
     let generated = api_schema();
     let mut versions = vec![("the working tree".to_owned(), committed())];
     versions.extend(published_versions(&crate_dir()));
     for (version, text) in versions {
-        let problems = breaking_changes(&parse(&text), &generated);
+        let problems = unintended(breaking_changes(&parse(&text), &generated), INTENDED_BREAKS);
         assert!(
             problems.is_empty(),
-            "{SCHEMA_FILE} as of {version} is broken by the generator's output, and only a version dev published that this checkout is built on binds it, the working tree's being the next one: {}",
+            "{SCHEMA_FILE} as of {version} is broken by the generator's output, and only a version dev published that this checkout is built on binds it, the working tree's being the next one; an intended break goes on INTENDED_BREAKS in crates/team-api/tests/schema.rs, its exact line with why it is safe, which is usually that teamd, team and the door are built and restarted together: {}",
             problems.join("; ")
         );
     }

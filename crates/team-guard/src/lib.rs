@@ -193,7 +193,7 @@ pub fn fence(role: Role, input: &[u8], world: &mut impl World) -> Outcome {
         );
     };
     if DISCORD.contains(&tool) {
-        return judge(checks, role, Call::Discord, world);
+        return judge(checks, role, Call::DoorPost, world);
     }
     if tool != "Bash" {
         return Outcome::pass(checks);
