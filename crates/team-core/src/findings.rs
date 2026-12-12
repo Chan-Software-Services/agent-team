@@ -399,6 +399,12 @@ pub fn record(
         .map(|queued| FindingId::of(task_id, ts, queued.number))
         .collect::<Result<Vec<_>, _>>()?;
     if let Some(proposal) = replay.findings.recorded(&ids) {
+        let theirs = replay.queue.project(proposal).unwrap_or(project);
+        if theirs != project {
+            return Err(refused(format!(
+                "{named} in project {project} was logged at {ts}, as was a review of project {theirs} whose notes hold the same finding ids in proposal {proposal}; a finding's id names no project, so its notes are not recorded: keep them by hand with team queue propose"
+            )));
+        }
         return Ok(Recorded::Already(format!(
             "already recorded {named} in proposal {proposal}"
         )));

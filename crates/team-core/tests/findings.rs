@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 use team_core::findings::{self, DROPPED, Recorded, Recording, Shown};
 use team_core::replay::{Machine, Replay};
+use team_model::error::Class;
 use team_model::event::FindingFate;
 use team_model::finding::FindingState;
 use team_model::ids::{BodyHash, FindingId, ProposalId, TaskId, Ts};
@@ -647,6 +648,33 @@ fn reviews_of_one_task_in_two_projects_each_go_to_their_own_proposal_with_their_
         ledger.proposal_state("other-t7-review-notes"),
         Some(ProposalState::Approved)
     );
+}
+
+#[test]
+fn a_second_projects_review_at_the_same_second_whose_note_numbers_clash_is_refused_by_name() {
+    let mut ledger = Ledger::new();
+    for line in [
+        json!({"ts": AT, "task": "T7", "event": "launch", "role": "reviewer", "session": "a0000001", "project": "proj", "worktree": "/w/T7", "toolkits": []}),
+        json!({"ts": AT, "task": "T7", "event": "launch", "role": "reviewer", "session": "a0000002", "project": "other", "worktree": "/w/T7", "toolkits": []}),
+        json!({"ts": AT, "task": "T7", "event": "review", "verdict": "pass", "head": HEAD, "change": [3]}),
+        json!({"ts": AT, "task": "T7", "event": "done", "role": "reviewer", "session": "a0000001"}),
+        json!({"ts": AT, "task": "T7", "event": "review", "verdict": "pass", "head": SECOND, "change": [3]}),
+        json!({"ts": AT, "task": "T7", "event": "done", "role": "reviewer", "session": "a0000002"}),
+    ] {
+        ledger.line(&line);
+    }
+    ledger.record(&Ledger::recording(AT, Some(REVIEW), true));
+    let mut other = Ledger::recording(AT, Some(REVIEW), false);
+    other.project = "other".to_owned();
+    let refused = ledger.try_record(&other).expect_err("refused");
+    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "T7's review of 1234abcd in project other was logged at {AT}, as was a review of project proj whose notes hold the same finding ids in proposal proj-t7-review-notes; a finding's id names no project, so its notes are not recorded: keep them by hand with team queue propose"
+        )
+    );
+    assert_eq!(ledger.proposal_state("other-t7-review-notes"), None);
 }
 
 #[test]
