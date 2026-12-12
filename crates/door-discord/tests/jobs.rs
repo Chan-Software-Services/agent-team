@@ -226,6 +226,37 @@ fn read_source_reads_each_place_in_turn_and_answers_what_daniel_said_there() {
 }
 
 #[test]
+fn read_source_gives_the_time_of_the_message_its_job_is_bound_by_as_it_gives_the_read_ones() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("GET channels/{COORDINATOR}/messages/{MESSAGE}"),
+        vec![ok(message(MESSAGE, DANIEL, json!({})))],
+    );
+    let earlier = message_id(1_462_015_045_000, 3);
+    let same_second = MESSAGE + 1;
+    let mut answers = Vec::new();
+    for bound in [earlier, same_second] {
+        let answer = fixture.run(
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["coordinator"], "since": discord(bound)}),
+            Duration::from_secs(20),
+        );
+        answers.push((answer["created"].clone(), answer["since"].clone()));
+    }
+    assert_eq!(
+        answers,
+        vec![
+            (json!("2016-04-30T11:18:25Z"), json!("2016-04-30T11:17:25Z")),
+            (json!("2016-04-30T11:18:25Z"), json!("2016-04-30T11:18:25Z")),
+        ]
+    );
+    assert_eq!(
+        fixture.discord.lines(),
+        vec![format!("GET channels/{COORDINATOR}/messages/{MESSAGE}"); 2]
+    );
+}
+
+#[test]
 fn read_source_is_from_the_owner_only_for_an_allowed_author_who_is_no_bot_and_says_an_edit() {
     let fixture = Fixture::new();
     fixture.discord.on(
@@ -1288,6 +1319,10 @@ fn naming(wrong: &Value) -> Vec<(DoorJobKind, Value)> {
         (
             DoorJobKind::ReadSource,
             json!({"message": discord(MESSAGE), "places": ["coordinator", wrong]}),
+        ),
+        (
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["coordinator"], "since": wrong}),
         ),
         (DoorJobKind::Post, json!({"place": wrong, "text": "hello"})),
         (

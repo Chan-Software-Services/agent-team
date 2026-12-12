@@ -3578,6 +3578,7 @@ const fn message_id(milliseconds: u64, sequence: u64) -> u64 {
 const QUESTION: u64 = message_id(1_793_195_476_293, 5);
 const PING: u64 = message_id(1_793_195_476_293, 6);
 const REPLY: u64 = message_id(1_793_195_476_293, 99);
+const QUESTION_TIME: &str = "2026-10-28T13:51:16Z";
 
 fn asked_line() -> String {
     format!(
@@ -3605,6 +3606,11 @@ fn found(from_owner: bool, edited: bool, created: &str, conversation: &str) -> V
         "edited": edited,
         "content": "The new one.",
     })
+}
+
+fn bounded(mut found: Value, since: &str) -> Value {
+    found["since"] = json!(since);
+    found
 }
 
 fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, Error>> {
@@ -3967,11 +3973,15 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
         json!({
             "message": {"door": "discord", "id": REPLY.to_string()},
             "places": [{"door": "discord", "id": "500"}, "coordinator"],
+            "since": {"door": "discord", "id": QUESTION.to_string()},
         })
     );
     door.door_result(
         &read.id,
-        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+        &door_answer(&bounded(
+            found(true, false, QUESTION_TIME, "500"),
+            QUESTION_TIME,
+        )),
     )
     .expect("the read's result is taken");
     let answer = caller.join().expect("the caller ends").expect("the answer");
@@ -4072,7 +4082,7 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
         let caller = answer_q1(&home);
         let job = door_job(&door, &mut jobs);
         assert_eq!(job.kind, team_api::wire::DoorJobKind::ReadSource);
-        door.door_result(&job.id, &door_answer(&read))
+        door.door_result(&job.id, &door_answer(&bounded(read, QUESTION_TIME)))
             .expect("the read's result is taken");
         let error = caller
             .join()
@@ -4080,6 +4090,41 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
             .expect_err("the answer is refused");
         assert_eq!((error.class, error.to_string()), (Class::Refused, words));
     }
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_found_answer_that_gives_no_time_for_the_question_is_a_bug_and_logs_nothing() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let before = home.text();
+    let caller = answer_q1(&home);
+    let job = door_job(&door, &mut jobs);
+    door.door_result(
+        &job.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("no time for the bound is a bug");
+    assert_eq!(
+        (error.class, error.exit_code(), error.to_string()),
+        (
+            Class::Bug,
+            70,
+            format!(
+                "door-discord could not do the read of message {REPLY}: the door gave no time for message {QUESTION}"
+            )
+        )
+    );
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
@@ -4186,18 +4231,60 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
         );
     }
 
-    let early = Client::connect(&home.agent_runtime(), &home.records())
-        .expect("a client")
-        .read_word(&ReadWordRequest {
-            since: Some("2026-12-07T11:00:00Z".to_owned()),
-            ..merge_word_request()
-        })
-        .expect_err("a message its id says was sent before the bound");
-    assert_eq!(early.class, Class::Refused, "{early}");
-    assert_eq!(
-        early.to_string(),
-        format!("message {MERGE_WORD} was sent before 2026-12-07T11:00:00Z")
-    );
+    let at = "2026-12-07T10:05:00Z";
+    for (message, since, sent, words) in [
+        (
+            MERGE_WORD,
+            "2026-12-07T11:00:00Z".to_owned(),
+            None,
+            Some("2026-12-07T11:00:00Z".to_owned()),
+        ),
+        (
+            MERGE_WORD,
+            DELETED_WORD.to_string(),
+            Some(DELETED_WORD),
+            Some(format!("message {DELETED_WORD}")),
+        ),
+        (DELETED_WORD, MERGE_WORD.to_string(), Some(MERGE_WORD), None),
+    ] {
+        let caller = read_word_in_thread(
+            &home,
+            ReadWordRequest {
+                message: message.to_string(),
+                since: Some(since),
+                ..merge_word_request()
+            },
+        );
+        let read = door_job(&door, &mut jobs);
+        assert_eq!(
+            read.fields.get("since"),
+            sent.map(|sent| json!({"door": "discord", "id": sent.to_string()}))
+                .as_ref()
+        );
+        let mut answer = found(true, false, at, "500");
+        if sent.is_some() {
+            answer["since"] = json!(at);
+        }
+        door.door_result(&read.id, &door_answer(&answer))
+            .expect("the read's result is taken");
+        let read = caller.join().expect("the caller ends");
+        match words {
+            Some(what) => {
+                let early = read.expect_err("a message sent before the bound");
+                assert_eq!(early.class, Class::Refused, "{early}");
+                assert_eq!(
+                    early.to_string(),
+                    format!("message {message} was sent before {what}")
+                );
+            }
+            None => assert_eq!(
+                read.expect("a word sent in the bound's second after it")
+                    .message
+                    .id,
+                message.to_string()
+            ),
+        }
+    }
 
     let unknown = Client::connect(&home.agent_runtime(), &home.records())
         .expect("a client")

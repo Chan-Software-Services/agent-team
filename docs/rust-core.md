@@ -737,6 +737,10 @@ Until step 6 `teamd` composes the text of its posts, an ask's ping among them, a
 The mention is the door's already: a post job with `mention_owner`, which an ask's ping and an ask of the team's set, is posted with the door's owners' mentions and a space before its text, before the text is cut, each Discord user id in `allowFrom` of the channel plugin's `access.json` as `<@id>` in that order.
 With no owner on record the door refuses the post and sends nothing, so an ask's question is posted and its ping fails, and `teamd` reads no file of the channel plugin.
 The field is left off the wire when false, so every other post is as it was, and a door that does not know it posts the ping without the mention.
+The time a word is bound by is the door's too: a read of a word's source names the message that bounds it, `since`, and the door's `found` answer gives that message's time beside the read one's, both taken from the message ids to the second.
+`teamd` judges the bound only after the read, two messages of one second told apart by their ids, and keeps no Discord epoch.
+A bound by a time (`team word read --since <time>`, an ask whose question names no message, a PR's head or a plan's ask) sends no `since`, and neither does a read with no bound.
+A `found` answer with no `since` for a read that named one is a bug, "the door gave no time for message <id>", which a door from before the field gives until it is restarted.
 A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
 
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
@@ -783,9 +787,9 @@ An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
 That rule means that no behaviour of theirs is keyed on which adapter runs (T767 Q9).
 A text check in `tests/rust-tree-rules` holds it in part: each file of `team-core` is held to its count in `tests/rust-tree-exceptions` of lines that reach the machine directly or name an outside system, and a raised count or a new line of the list is left to review ([Crates and their rules](#crates-and-their-rules)).
-One exception is step 4's shape: the core composes an ask's ping and the inbox's lines, and `teamd` the rest of its posts, in Discord's markup, and `teamd` sends the door each one finished, and takes a time out of a Discord message id.
-Step 6 moves the rendering and that time into the door, step 5c moves the harness's words out of the core and step 5d the reading of a PR's address.
-Three small parts come before step 6: the post job says to mention Daniel and the door fills in the ids, and the fence's `Call::Discord` is renamed `Call::DoorPost`, both built, and a word's time bound comes from the door's own read, which is to come.
+One exception is step 4's shape: the core composes an ask's ping and the inbox's lines, and `teamd` the rest of its posts, in Discord's markup, and `teamd` sends the door each one finished.
+Step 6 moves the rendering into the door, step 5c moves the harness's words out of the core and step 5d the reading of a PR's address.
+Three small parts came before step 6, and all are built: the post job says to mention Daniel and the door fills in the ids, the fence's `Call::Discord` is renamed `Call::DoorPost`, and a word's time bound comes from the door's own read.
 A door depends on `team-api` only.
 `teamd` alone wires adapters to the core.
 The table above is what `tests/crate-rules`, a step of `tests/run rust`, holds the workspace to: each member's normal and build dependencies on other members stay within its row.

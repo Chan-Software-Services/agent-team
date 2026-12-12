@@ -20,8 +20,8 @@ use team_model::word::WordState;
 use tokio::sync::{mpsc, watch};
 
 use crate::api::Shared;
-use crate::asks::{discord_id, events_of, push_due, snowflake_time, source_read, task_of};
-use crate::posts::{append_all, lease_refusal, now, random_hex, run, run_within};
+use crate::asks::{SinceAsked, discord_id, events_of, push_due, read_back, source_read, task_of};
+use crate::posts::{append_all, lease_refusal, now, random_hex, run_within};
 
 pub const RECHECK_WAIT: Duration = Duration::from_secs(10);
 pub const DOOR_WAIT: Duration = Duration::from_secs(120);
@@ -97,18 +97,8 @@ pub async fn read(shared: Arc<Shared>, request: ReadWordRequest) -> Result<ReadW
         named
     };
     let since = request.since.as_deref().map(since_of).transpose()?;
-    sent_since(message, since.as_ref())?;
     let reference = DoorRef::discord(message)?;
-    let read: SourceAnswer = run(
-        &shared,
-        JobKind::ReadSource,
-        &format!("the read of message {message}"),
-        &ReadSourceJob {
-            message: reference.clone(),
-            places: doors.iter().map(|door| door.place.clone()).collect(),
-        },
-    )
-    .await?;
+    let (read, since) = read_back(&shared, &reference, places_of(&doors), since).await?;
     let context = WordContext {
         message: reference,
         stage: Stage::First,
@@ -120,7 +110,7 @@ pub async fn read(shared: Arc<Shared>, request: ReadWordRequest) -> Result<ReadW
         since,
         places: rules,
     };
-    let read = topic_thread(source_read(read)?, &events);
+    let read = topic_thread(read, &events);
     let verified = verify::verify_read(kind, &read, &context).map_err(|refusal| refusal.error)?;
     Ok(answer_of(message, &verified, &doors))
 }
@@ -140,18 +130,14 @@ pub async fn proposal_word(
         bound: Bound::At(body_set.clone()),
         what: format!("proposal {proposal}'s body as set at {body_set}"),
     };
-    sent_since(message, Some(&since))?;
     let rules = vec![PlaceRule::Role(Role::Coordinator)];
     let doors = doors_of(&rules, &[], None);
     let reference = DoorRef::discord(message)?;
-    let read: SourceAnswer = run(
+    let (read, since) = read_back(
         shared,
-        JobKind::ReadSource,
-        &format!("the read of message {message}"),
-        &ReadSourceJob {
-            message: reference.clone(),
-            places: doors.iter().map(|door| door.place.clone()).collect(),
-        },
+        &reference,
+        places_of(&doors),
+        Some(SinceAsked::At(since)),
     )
     .await?;
     let context = WordContext {
@@ -159,11 +145,10 @@ pub async fn proposal_word(
         stage: Stage::First,
         target: format!("proposal {proposal}'s approval"),
         conversations: Vec::new(),
-        since: Some(since),
+        since,
         places: rules,
     };
-    verify::verify(WordKind::ProposalApproval, &source_read(read)?, &context)
-        .map_err(|refusal| refusal.error)?;
+    verify::verify(WordKind::ProposalApproval, &read, &context).map_err(|refusal| refusal.error)?;
     Ok(reference)
 }
 
@@ -219,20 +204,16 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
     }
     let events = events_of(&shared, &task).await?;
     let (kind, named, since) = granting(&event, &line, &task, &events)?;
-    sent_since(&message, since.as_ref())?;
     lease_refusal(&shared, WORDS).await?;
     let conversations = conversations(&events);
     let rules = kind.rules(&named, None)?;
     let doors = doors_of(&rules, &conversations, None);
     let reference = DoorRef::discord(message.as_str())?;
-    let read: SourceAnswer = run(
+    let (read, since) = read_back(
         &shared,
-        JobKind::ReadSource,
-        &format!("the read of message {message}"),
-        &ReadSourceJob {
-            message: reference.clone(),
-            places: doors.iter().map(|door| door.place.clone()).collect(),
-        },
+        &reference,
+        places_of(&doors),
+        since.map(SinceAsked::At),
     )
     .await?;
     let context = WordContext {
@@ -243,7 +224,7 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
         since,
         places: rules,
     };
-    verify::verify_read(kind, &source_read(read)?, &context).map_err(|refusal| refusal.error)?;
+    verify::verify_read(kind, &read, &context).map_err(|refusal| refusal.error)?;
     let word = WordId::of(&event, &task, &reference)?;
     let batched = append_all(
         &shared,
@@ -442,7 +423,8 @@ async fn reread(shared: &Shared, word: &words::InForce) -> Option<Value> {
         &what,
         &ReadSourceJob {
             message: word.message.clone(),
-            places: doors.iter().map(|door| door.place.clone()).collect(),
+            places: places_of(&doors),
+            since: None,
         },
         RECHECK_WAIT,
     )
@@ -599,29 +581,14 @@ fn named_place(place: &str) -> Result<Door, Error> {
     })
 }
 
-fn sent_since(message: &str, since: Option<&Since>) -> Result<(), Error> {
-    match since {
-        Some(since)
-            if since
-                .bound
-                .excludes(&DoorRef::discord(message)?, &snowflake_time(message)?) =>
-        {
-            Err(Error::refused(Reason::WordBeforeBound {
-                message: message.to_owned(),
-                what: since.what.clone(),
-            }))
-        }
-        _ => Ok(()),
-    }
+fn places_of(doors: &[Door]) -> Vec<DoorPlace> {
+    doors.iter().map(|door| door.place.clone()).collect()
 }
 
-fn since_of(since: &str) -> Result<Since, Error> {
+fn since_of(since: &str) -> Result<SinceAsked, Error> {
     if discord_id(since) {
-        return Ok(Since {
-            bound: Bound::Message {
-                created: snowflake_time(since)?,
-                message: DoorRef::discord(since)?,
-            },
+        return Ok(SinceAsked::Message {
+            message: DoorRef::discord(since)?,
             what: format!("message {since}"),
         });
     }
@@ -630,10 +597,10 @@ fn since_of(since: &str) -> Result<Since, Error> {
             "--since {since} is neither a UTC time nor a Discord message id"
         ))
     })?;
-    Ok(Since {
+    Ok(SinceAsked::At(Since {
         bound: Bound::At(at),
         what: since.to_owned(),
-    })
+    }))
 }
 
 fn conversations(events: &[Value]) -> Vec<DoorRef> {

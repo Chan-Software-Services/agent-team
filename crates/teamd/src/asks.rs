@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use team_api::door::{
-    self as wire_door, DoorChannel, DoorMentions, DoorPlace, PlaceRole, PostJob, ReadSourceJob,
-    SourceAnswer,
+    self as wire_door, DoorChannel, DoorFailure, DoorFailureClass, DoorMentions, DoorPlace,
+    PlaceRole, PostJob, ReadSourceJob, SourceAnswer,
 };
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
 use team_core::door::{self, DEADLINE, JobKind};
@@ -29,8 +29,6 @@ use crate::posts::{
     run_within, scan_files, went,
 };
 use crate::staged::{self, HardLinks, Staged, StagedAttachment};
-
-const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
 pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
     let Principal::Session {
@@ -624,15 +622,11 @@ pub async fn answer(
     };
     let rules = kind.rules(&named, None)?;
     let reference = DoorRef::discord(message)?;
-    let what = format!("the read of message {message}");
-    let read: SourceAnswer = run(
+    let (read, since) = read_back(
         &shared,
-        JobKind::ReadSource,
-        &what,
-        &ReadSourceJob {
-            message: reference.clone(),
-            places,
-        },
+        &reference,
+        places,
+        Some(since(&task, &id, &asked)?),
     )
     .await?;
     let context = WordContext {
@@ -640,11 +634,10 @@ pub async fn answer(
         stage: Stage::First,
         target: format!("{task} ask {id}"),
         conversations,
-        since: Some(since(&task, &id, &asked)?),
+        since,
         places: rules,
     };
-    let verified = verify::verify_read(kind, &source_read(read)?, &context)
-        .map_err(|refusal| refusal.error)?;
+    let verified = verify::verify_read(kind, &read, &context).map_err(|refusal| refusal.error)?;
     if verified.content.trim().is_empty() {
         return Err(Error::refused(Reason::WordHasNoText(message.to_owned())));
     }
@@ -745,36 +738,85 @@ async fn numbered(
     Err(answer_refused(&refusal))
 }
 
-pub(crate) fn since(task: &TaskId, id: &str, asked: &Value) -> Result<Since, Error> {
+pub(crate) fn since(task: &TaskId, id: &str, asked: &Value) -> Result<SinceAsked, Error> {
     let question = asked
         .get("message")
         .map(items::door_id)
         .filter(|question| discord_id(question));
     Ok(match question {
-        Some(question) => Since {
-            bound: Bound::Message {
-                created: snowflake_time(&question)?,
-                message: DoorRef::discord(question.as_str())?,
-            },
+        Some(question) => SinceAsked::Message {
             what: format!("{task}'s question {id} (message {question})"),
+            message: DoorRef::discord(question)?,
         },
         None => {
             let at = asked.get("ts").and_then(Value::as_str).unwrap_or_default();
-            Since {
+            SinceAsked::At(Since {
                 bound: Bound::At(Ts::new(at)?),
                 what: format!("{task} asked {id} at {at}"),
-            }
+            })
         }
     })
 }
 
-pub(crate) fn snowflake_time(id: &str) -> Result<Ts, Error> {
-    let milliseconds = id
-        .parse::<u64>()
-        .ok()
-        .and_then(|id| (id >> 22).checked_add(DISCORD_EPOCH_MS))
-        .ok_or_else(|| answer_refused(&format!("{id} is not a Discord message id")))?;
-    Ok(Ts::at(UNIX_EPOCH + Duration::from_millis(milliseconds)))
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SinceAsked {
+    At(Since),
+    Message { message: DoorRef, what: String },
+}
+
+pub(crate) async fn read_back(
+    shared: &Shared,
+    message: &DoorRef,
+    places: Vec<DoorPlace>,
+    since: Option<SinceAsked>,
+) -> Result<(SourceRead, Option<Since>), Error> {
+    let what = format!("the read of message {}", message.id());
+    let read: SourceAnswer = run(
+        shared,
+        JobKind::ReadSource,
+        &what,
+        &ReadSourceJob {
+            message: message.clone(),
+            places,
+            since: match &since {
+                Some(SinceAsked::Message { message, .. }) => Some(message.clone()),
+                Some(SinceAsked::At(_)) | None => None,
+            },
+        },
+    )
+    .await?;
+    let since = match (since, &read) {
+        (None, _) => None,
+        (Some(SinceAsked::At(since)), _) => Some(since),
+        (
+            Some(SinceAsked::Message { message, what }),
+            SourceAnswer::Found {
+                since: Some(created),
+                ..
+            },
+        ) => Some(Since {
+            bound: Bound::Message {
+                created: Ts::new(created)?,
+                message,
+            },
+            what,
+        }),
+        (Some(SinceAsked::Message { message, .. }), SourceAnswer::Found { since: None, .. }) => {
+            return Err(door_failed(
+                &what,
+                &DoorFailure::new(
+                    DoorFailureClass::Bug,
+                    format!("the door gave no time for message {}", message.id()),
+                ),
+                &[],
+            ));
+        }
+        (
+            Some(SinceAsked::Message { .. }),
+            SourceAnswer::NotFound | SourceAnswer::Unreachable { .. },
+        ) => None,
+    };
+    Ok((source_read(read)?, since))
 }
 
 pub(crate) fn source_read(answer: SourceAnswer) -> Result<SourceRead, Error> {
@@ -786,6 +828,7 @@ pub(crate) fn source_read(answer: SourceAnswer) -> Result<SourceRead, Error> {
             author,
             place,
             created,
+            since: _,
             edited,
             content,
         } => SourceRead::Found {

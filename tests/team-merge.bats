@@ -357,12 +357,14 @@ proj_moved() {
   assert_equal "$(stub_calls curl)" ""
 }
 
-@test "an approval sent before the PR's pr event is refused without asking Discord" {
+@test "an approval sent before the PR's pr event is refused once the door has read it back" {
   # 1562631575961600000 is 01:00, an hour before the pr event at 02:00.
   jq -c 'if .event == "merge-approved" then .message = "1562631575961600000" else . end' \
     "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  daniel_said 1562631575961600000 1563 "merge it"
   refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the pr event of https://github.com/owner/proj/pull/5, so it is not Daniel's word on this PR"
+  assert_equal "$(reads)" "1563 1562631575961600000"
   assert_equal "$(stub_calls curl)" ""
 }
 
@@ -1445,6 +1447,7 @@ SH
 
 @test "a per-head word sent before the pr event falls to the default word, both words' reasons named when it does not hold" {
   both_words 1562631575961600000
+  daniel_said 1562631575961600000 1563 "merge it"
   review "$head" findings
   refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the pr event of https://github.com/owner/proj/pull/5, so it is not Daniel's word on this PR" \
     "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(ask_per_head)"

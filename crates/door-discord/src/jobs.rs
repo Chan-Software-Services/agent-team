@@ -28,6 +28,7 @@ const NO_OWNER: &str = "no Discord user id in allowFrom of ~/.claude/channels/di
 struct Reading<'a> {
     token: &'a Secret,
     owners: &'a [String],
+    since: Option<&'a str>,
     deadline: Timestamp,
 }
 
@@ -159,6 +160,19 @@ impl Door {
             })
         };
         let message = discord_id(&job.message, "message")?;
+        let since = job
+            .since
+            .as_ref()
+            .map(|since| {
+                let since = discord_id(since, "message")?;
+                created(&since).ok_or_else(|| {
+                    DoorFailure::new(
+                        DoorFailureClass::Bug,
+                        format!("message {since} has no time"),
+                    )
+                })
+            })
+            .transpose()?;
         let token = match self.discord.bot_token() {
             Ok(token) => token,
             Err(reason) => return unreachable(reason),
@@ -185,6 +199,7 @@ impl Door {
                     let reading = Reading {
                         token: &token,
                         owners: &owners,
+                        since: since.as_deref(),
                         deadline,
                     };
                     return Ok(self
@@ -242,6 +257,7 @@ impl Door {
                 role,
             },
             created: created(message).ok_or_else(unlike)?,
+            since: reading.since.map(str::to_owned),
             edited: !found.get("edited_timestamp").is_none_or(Value::is_null),
             content: found
                 .get("content")
@@ -584,6 +600,7 @@ impl Refers for ReadSourceJob {
     fn references(&self) -> Vec<(&DoorRef, &'static str)> {
         std::iter::once((&self.message, "message"))
             .chain(self.places.iter().filter_map(place_reference))
+            .chain(self.since.iter().map(|since| (since, "message")))
             .collect()
     }
 }

@@ -79,6 +79,8 @@ pub enum DoorPlace {
 pub struct ReadSourceJob {
     pub message: DoorRef,
     pub places: Vec<DoorPlace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<DoorRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -186,6 +188,8 @@ pub enum SourceAnswer {
         author: String,
         place: FoundPlace,
         created: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<String>,
         edited: bool,
         content: String,
     },
