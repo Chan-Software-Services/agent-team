@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tests/run rust, the Rust part of the code's checks: its nine steps in order with their flags,
+# tests/run rust, the Rust part of the code's checks: its ten steps in order with their flags,
 # the stop at a failing step, the missing tool's line, the jobs and compiler wrapper it sets, that
 # it takes no heavy-run lock, its --changed and --list forms, and plain tests/run running all four
 # parts. Every Rust tool is a logging stub in a checkout of its own; tests/run rust itself runs the
@@ -22,7 +22,7 @@ link_script() {
 }
 
 # A checkout of its own at <copy>, committed and tagged base: this checkout's bin/, tests/run,
-# tests/crate-rules and tests/rust-tree-rules, and a crate that keeps the Rust tree's rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a
+# tests/crate-rules, tests/rust-tree-rules and tests/rust-reads, and a crate that keeps the Rust tree's rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a
 # part that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
 # cargo-deny log each call, and the jobs and wrapper each step sees, to $STUB_CALLS/rust-env;
 # cargo-deny refuses the fixture's crate as the real one does (exit 4, naming it and its license)
@@ -35,6 +35,7 @@ rust_checkout() {
   link_shared tests-run "$REPO_ROOT/tests/run" "$copy/tests/run"
   link_shared tests-crate-rules "$REPO_ROOT/tests/crate-rules" "$copy/tests/crate-rules"
   link_shared tests-rust-tree-rules "$REPO_ROOT/tests/rust-tree-rules" "$copy/tests/rust-tree-rules"
+  link_shared tests-rust-reads "$REPO_ROOT/tests/rust-reads" "$copy/tests/rust-reads"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >>"$STUB_CALLS/team-heavy"' 'exit 1' |
     link_script team-heavy-refusing "$copy/bin/team-heavy"
   printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == jobs ]] && echo 7' | link_script team-capacity "$copy/bin/team-capacity"
@@ -84,7 +85,7 @@ path_without() {
   echo "$links"
 }
 
-@test "tests/run rust runs its nine steps in order, each named first, with their flags, and takes no heavy-run lock" {
+@test "tests/run rust runs its ten steps in order, each named first, with their flags, and takes no heavy-run lock" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   run -0 --separate-stderr "$copy/tests/run" rust
@@ -96,7 +97,8 @@ rust: cargo-deny --locked --config deny.toml check
 rust: the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)
 rust: the crate rules hold
 rust: the comment checker holds the Rust tree
-rust: every crate takes the workspace's lints"
+rust: every crate takes the workspace's lints
+rust: every file a crate reads is a Rust path"
   assert_equal "$(cat "$STUB_CALLS/cargo.log")" '["fmt","--all","--check"]
 ["clippy","--workspace","--all-targets","--locked","--","-D","warnings"]
 ["nextest","run","--workspace","--locked","--no-tests=pass"]
@@ -147,8 +149,8 @@ rust: the comment checker holds the Rust tree failed"
   [[ $output != *"rust: every crate"* ]]
 }
 
-# The last step runs tests/rust-tree-rules on the checkout's crates/.
-@test "tests/run rust fails the last step on a crate without the workspace's lints, naming it" {
+# The ninth step runs tests/rust-tree-rules on the checkout's crates/.
+@test "tests/run rust fails the lints step on a crate without the workspace's lints, naming it" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   echo '[package]' >"$copy/crates/team-core/Cargo.toml"
@@ -156,6 +158,19 @@ rust: the comment checker holds the Rust tree failed"
   assert_contains "$output" "rust: every crate takes the workspace's lints
 crates/team-core/Cargo.toml: no [lints] with workspace = true, which every crate takes (docs/rust-core.md, Comments and unsafe)
 rust: every crate takes the workspace's lints failed"
+}
+
+# The last step runs tests/rust-reads on the checkout's crates/ and its list of Rust paths.
+@test "tests/run rust fails the last step on a crate that reads a file the Rust paths lack, naming it" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  mkdir -p "$copy/data"
+  echo '{}' >"$copy/data/shape.json"
+  echo 'pub const SHAPE: &str = include_str!("../../../data/shape.json");' >>"$copy/crates/team-core/src/lib.rs"
+  run -1 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "rust: every file a crate reads is a Rust path
+crates/team-core/src/lib.rs:3: reads data/shape.json, which the Rust paths of tests/run do not match
+rust: every file a crate reads is a Rust path failed"
 }
 
 # The policy step passes only when cargo-deny refuses the fixture naming its crate and its license,
@@ -260,6 +275,40 @@ rust: cargo fmt --all --check"
   [[ ! -e $STUB_CALLS/team-heavy ]]
 }
 
+# crates/team-model's lifecycle test reads bin/lib/time.jq, so a change to it alone can break it.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/time.jq alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  rm -f "${copy:?}/bin/lib/time.jq"
+  echo '# changed' >"$copy/bin/lib/time.jq"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  bin/lib/time.jq
+rust: cargo fmt --all --check"
+}
+
+# team-cli's guard test imports bin/lib/fence_rules.py, which imports bin/lib/command_text.py.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/command_text.py alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  rm -f "${copy:?}/bin/lib/command_text.py"
+  echo '# changed' >"$copy/bin/lib/command_text.py"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  bin/lib/command_text.py
+rust: cargo fmt --all --check"
+}
+
+# team-core's report tests run bin/team-tickets, which sources bin/lib/team.sh.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/team.sh alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  cat "$copy/bin/lib/team.sh" >"$BATS_TEST_TMPDIR/keep"
+  rm -f "${copy:?}/bin/lib/team.sh"
+  { cat "$BATS_TEST_TMPDIR/keep"; echo '# changed'; } >"$copy/bin/lib/team.sh"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  bin/lib/team.sh
+rust: cargo fmt --all --check"
+}
+
 # team-core's and teamd's tests embed the fold fixture, so a change to it alone can break them.
 @test "tests/run rust --changed runs the steps on a change to the fold fixture alone" {
   local copy=$BATS_TEST_TMPDIR/copy
@@ -279,12 +328,21 @@ rust: cargo fmt --all --check"
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
-    bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules tests/rust-tree-exceptions \
+    bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules tests/rust-tree-exceptions tests/rust-reads \
+    bin/lib/time.jq bin/lib/ledger.jq bin/lib/stall-limits.json bin/lib/command_text.py bin/lib/team.sh bin/lib/platform.sh bin/lib/github-login.sh bin/lib/temp-files.sh bin/lib/teamd.sh bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
+    tests/fixtures/ledger-shapes/v0-v1.jsonl tests/fixtures/reports/builder/one.json \
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json; do
     mkdir -p "$copy/$(dirname "$path")"
-    rm -f "${copy:?}/$path"
-    echo x >"$copy/$path"
+    # A shell library the run sources, and a Python module, keeps its text and gains a comment line.
+    if [[ $path == *.sh || $path == *.py ]]; then
+      cat "$copy/$path" >"$BATS_TEST_TMPDIR/keep"
+      rm -f "${copy:?}/$path"
+      { cat "$BATS_TEST_TMPDIR/keep"; echo '# x'; } >"$copy/$path"
+    else
+      rm -f "${copy:?}/$path"
+      echo x >"$copy/$path"
+    fi
   done
   mkdir -p "$copy/tests/fixtures/rust-denied" "$copy/tests/fixtures/comment-checked" "$copy/toolkits/rusty" "$copy/crates-old"
   echo x >"$copy/tests/fixtures/comment-checked/lib.rs"
@@ -298,6 +356,9 @@ rust: cargo fmt --all --check"
   echo x >"$copy/bin/lib/lifecycle.json.bak"
   echo x >"$copy/tests/crate-rules.bats"
   echo x >"$copy/tests/rust-tree-rules.bats"
+  echo x >"$copy/tests/rust-reads.bats"
+  echo x >"$copy/servers.md"
+  echo x >"$copy/bin/team-timers.bak"
   # The lock pins the comment checker. It stays valid JSON, since the library reads it.
   rm -f "${copy:?}/bin/lib/tools.lock"
   { cat "$REPO_ROOT/bin/lib/tools.lock" && echo; } >"$copy/bin/lib/tools.lock"
@@ -306,21 +367,37 @@ rust: cargo fmt --all --check"
 .github/workflows/rust-macos.yml
 Cargo.lock
 Cargo.toml
+bin/lib/command_text.py
 bin/lib/fence_rules.py
+bin/lib/github-login.sh
+bin/lib/inbox-rules
 bin/lib/ledger-contract.json
+bin/lib/ledger.jq
 bin/lib/lifecycle.json
+bin/lib/platform.sh
 bin/lib/repo-moves.json
+bin/lib/stall-limits.json
+bin/lib/team.sh
+bin/lib/teamd.sh
+bin/lib/temp-files.sh
+bin/lib/time.jq
 bin/lib/tools.lock
+bin/team-timers
 clippy.toml
 comment-check-baseline.json
 comment-check.toml
 crates/new/Cargo.toml
 deny.toml
 rust-toolchain.toml
+servers/fetch-extract.mjs
 tests/crate-rules
 tests/fixtures/comment-check/baseline/src/lib.rs
 tests/fixtures/fold/ledger.jsonl
+tests/fixtures/ledger-2026-10-23.jsonl
+tests/fixtures/ledger-shapes/v0-v1.jsonl
+tests/fixtures/reports/builder/one.json
 tests/fixtures/rust-deny/Cargo.toml
+tests/rust-reads
 tests/rust-tree-exceptions
 tests/rust-tree-rules
 tests/toolkits/fixtures/rust-crate/src/lib.rs

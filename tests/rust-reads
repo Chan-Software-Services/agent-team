@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Holds the Rust paths of tests/run (its rust_paths) to the files the crates read from outside
+# crates/, so that tests/run rust --changed runs the Rust check on a change to any of them. It reads
+# the checkout's root, or <tree>, a directory laid out as the root is (the tests' fixtures): the
+# Rust paths are the rust_paths='...' line of <tree>/tests/run, and the crates' files each .rs file
+# under <tree>/crates/.
+# It takes each string literal of a .rs file that holds a / (or is the argument of an embed or of
+# repo_file), a string that runs over more lines and a raw string read by its # count included, one
+# inside a // comment, one starting with / and one holding whitespace, {}, *, ? or \ apart, and reads
+# it as a path from the file's own directory (what include_str! and include_bytes! take), its crate's
+# directory (what a join on env!("CARGO_MANIFEST_DIR") takes, as does a /-leading literal that follows
+# env!("CARGO_MANIFEST_DIR"), in a concat! whose arguments sit on one line or on up to three), and, in a
+# source that names a root helper (repo_file(, a bare code() or code_dir() call) or a "../ join, the
+# root (what a join on that helper takes), with . and .. folded. A path that is a file or directory of
+# the tree outside crates/ is one the crate reads; the root itself is no read, as "../.." names it only
+# to join the rest on it. A file read must match the Rust paths, and a directory read (a jq -L or
+# TEAM_LIB directory, whose files are not named) at least one file under it, the .git, target, node_modules, .scratch, .claude and .codegraph
+# directories apart: a directory the Rust paths name in part is one they name, and which of its files a
+# crate reads is review's.
+# It is blind to a path built at run time (a join of two literals, a format!), to a block comment that
+# holds a quote (it does not know /* */, so it takes that quote to open a string that closes at the
+# next quote, and the pairing of every later string in the file is off), to a file that a script or module a
+# crate runs or loads reads in turn (a source, an import, a jq include: bin/lib/team.sh and the
+# libraries it sources, command_text.py, which fence_rules.py imports), to a file a directory read hides
+# (bin/lib/ledger.jq and stall-limits.json behind a jq -L bin/lib), and to a file a crate reads from a
+# code checkout it is handed at run time (bin/team-level, content-scan, post-checks); and a literal that
+# is a file of the tree by chance counts as a read. Those are review's to catch, and a chance one is
+# renamed; the Rust paths hold each such file by hand.
+# Each read the Rust paths do not match is one line, "<file>:<line>: reads <path>, which the Rust
+# paths of tests/run do not match", for a directory "<file>:<line>: reads <path>/, none of whose
+# <n> files, the first <file>, is matched by the Rust paths of tests/run", by file then line; exit 1
+# on any, 0 with no output when every read is matched. tests/run rust runs it as its tenth step.
+#
+# Usage: tests/rust-reads [<tree>]
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# It needs no team home, as tests/run does not.
+# shellcheck disable=SC2034 # read by bin/lib/team.sh
+team_home_report=1
+# shellcheck source=bin/lib/team.sh
+source "$root/bin/lib/team.sh" "$@"
+
+usage="usage: tests/rust-reads [<tree>]"
+(($# <= 1)) || usage_error "$usage"
+[[ ${1:-} != -* ]] || usage_error "$usage"
+
+tree=${1:-$root}
+[[ -d $tree/crates ]] || die "no crates directory under $tree"
+[[ -f $tree/tests/run ]] || die "no tests/run under $tree"
+cd "$tree"
+
+paths=$(sed -n "s/^rust_paths='\(.*\)'\$/\1/p" tests/run)
+[[ -n $paths && $paths != *$'\n'* ]] || die "tests/run has no one line of rust_paths='...' under $tree"
+
+listing=$(team_mktemp)
+sources=$(team_mktemp)
+find . \( -name .git -o -name target -o -name node_modules -o -name .scratch -o -name .claude -o -name .codegraph \) -prune \
+  -o -type f -print | LC_ALL=C sort | sed 's|^\./||' >"$listing"
+grep -E '^crates/.*\.rs$' "$listing" >"$sources" || (($? == 1))
+mapfile -t source_files <"$sources"
+# The sources that name the repository root: a root helper, or a join that climbs out of the crate.
+rooted=$(team_mktemp)
+((${#source_files[@]} == 0)) || grep -lE 'repo_file\(|(^|[^.[:alnum:]_])code\(\)|code_dir\(|(^|[^\\])"(\.\./)+[^"]' "${source_files[@]}" >"$rooted" || (($? == 1))
+
+# The tree's files, then each source's lines.
+broken=$(RUST_PATHS=$paths LC_ALL=C awk '
+  # <path> with . and .. folded, "" for the root, and ".." first when it climbs out of the tree.
+  function fold(path,    n, parts, i, out, depth) {
+    n = split(path, parts, "/")
+    depth = 0
+    for (i = 1; i <= n; i++) {
+      if (parts[i] == "" || parts[i] == ".") continue
+      if (parts[i] == "..") {
+        if (depth == 0) return ".."
+        depth--
+      } else out[++depth] = parts[i]
+    }
+    path = ""
+    for (i = 1; i <= depth; i++) path = path (i > 1 ? "/" : "") out[i]
+    return path
+  }
+  function dirname(path) { sub(/\/?[^\/]*$/, "", path); return path }
+  BEGIN { rust = ENVIRON["RUST_PATHS"]; quote = sprintf("%c", 34) }
+  # The first file: every file of the tree, and each directory above one.
+  FILENAME == ARGV[1] {
+    files[$0] = 1
+    ordered[++count] = $0
+    for (dir = dirname($0); dir != ""; dir = dirname(dir)) dirs[dir] = 1
+    next
+  }
+  FILENAME == ARGV[2] { rooted[$0] = 1; next }
+  FNR == 1 {
+    split(FILENAME, segments, "/")
+    crate = segments[1] "/" segments[2]
+    bases[1] = dirname(FILENAME)
+    bases[2] = crate
+    nbases = (FILENAME in rooted) ? 3 : 2
+    bases[3] = ""
+    open = 0
+    before = ""
+    prev = ""
+  }
+  # One string literal: its text, what stood before its opening quote on that line and the two lines before it, and where it began.
+  function emit(literal, ctx, lineno,    b, first, last, found, rel) {
+    first = 1
+    last = nbases
+    if (literal ~ /^\//) {
+      # Only a join on the crate directory takes a leading /.
+      if (ctx !~ /concat!\([[:space:]]*env!\("CARGO_MANIFEST_DIR"\),[[:space:]]*$/) return
+      first = last = 2
+      literal = substr(literal, 2)
+    }
+    if (literal == "" || literal ~ /[[:space:]{}*?\\]/) return
+    if (literal !~ /\// && ctx !~ /(repo_file|include(_str|_bytes)?!)\($/) return
+    for (b = first; b <= last; b++) {
+      found = fold(bases[b] "/" literal)
+      if (found == "" || found == "..") continue
+      if (found ~ /^crates(\/|$)/) {
+        if ((found in files) || (found in dirs)) break
+        continue
+      }
+      if (found in files) { read[FILENAME ":" lineno "\t" found] = 1; break }
+      if (found in dirs) { read[FILENAME ":" lineno "\t" found "/"] = 1; break }
+    }
+  }
+  # A string stays open from one line to the next, until its closing quote: a " for an ordinary string,
+  # a " and as many # as it opened with for a raw one.
+  {
+    line = $0
+    prior = before
+    for (;;) {
+      if (open) {
+        if (open == 1) {
+          closed = match(line, /^(\\.|[^"\\])*"/)
+          width = RLENGTH
+          text = substr(line, 1, width - 1)
+        } else {
+          width = index(line, rawend)
+          closed = width > 0
+          text = substr(line, 1, width - 1)
+          width += length(rawend) - 1
+        }
+        if (!closed) { acc = acc line "\n"; break }
+        emit(acc text, ctx, openline)
+        open = 0
+        prior = prior substr(line, 1, width)
+        line = substr(line, width + 1)
+        continue
+      }
+      if (!match(line, /\047\\?"\047|\/\/|r#*"|"/)) break
+      token = substr(line, RSTART, RLENGTH)
+      ctx = prior substr(line, 1, RSTART - 1)
+      prior = prior substr(line, 1, RSTART + RLENGTH - 1)
+      line = substr(line, RSTART + RLENGTH)
+      if (token == "//") break
+      if (substr(token, 1, 1) == "\047") continue
+      open = 1
+      if (token != quote) { open = 2; rawend = quote substr(token, 2, length(token) - 2) }
+      acc = ""
+      openline = FNR
+    }
+    # The two lines before the next one, kept in front of what stands before its literal, so that a
+    # concat! whose arguments sit on separate lines reads as one that does not.
+    before = prev "\n" $0 "\n"
+    prev = $0
+  }
+  END {
+    for (place in read) {
+      split(place, parts, "\t")
+      path = parts[2]
+      if (path !~ /\/$/) {
+        if (path !~ rust) print parts[1] "\t" path
+        continue
+      }
+      total = 0
+      matched = 0
+      for (i = 1; i <= count; i++) {
+        if (index(ordered[i], path) != 1) continue
+        if (!total++) first = ordered[i]
+        if (ordered[i] ~ rust) matched++
+      }
+      if (!matched) print parts[1] "\t" path "\t" first "\t" total - 1
+    }
+  }
+' "$listing" "$rooted" "${source_files[@]}" | LC_ALL=C sort -t$'\t' -k1,1V -k2,2) || die "could not read the crates' files of $tree"
+
+[[ -z $broken ]] || {
+  while IFS=$'\t' read -r place path first more; do
+    if [[ -z $first ]]; then
+      echo "$place: reads $path, which the Rust paths of tests/run do not match"
+    else
+      echo "$place: reads $path, none of whose $((more + 1)) files, the first $first, is matched by the Rust paths of tests/run"
+    fi
+  done <<<"$broken"
+  exit 1
+}
