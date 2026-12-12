@@ -937,7 +937,10 @@ team-merge: the inbox adopted waiting.json's numbers"
   mkdir -p "$TEAM_HOME/tasks/queued"
   cp "$REPO_ROOT"/tests/fixtures/queue/{node-pin,index}.md "$TEAM_HOME/tasks/queued/"
   run_bin -0 --separate-stderr team-merge T14
+  # Each line the import said comes first, so a note it left out of the triage is seen.
   assert_contains "$stderr" "team-merge: door-discord installed and started as agent-team-door-discord
+team-merge: imported tasks/queued/node-pin.md as proposal node-pin"
+  assert_contains "$stderr" "
 team-merge: the queue files moved into proposals"
   [[ -z $(find "$TEAM_HOME/tasks/queued" -type f) ]]
   assert_equal "$(jq -r 'select(.event | startswith("proposal-")) | "\(.event) \(.proposal)"' "$TEAM_HOME/ledger.jsonl")" \

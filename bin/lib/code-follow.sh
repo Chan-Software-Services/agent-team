@@ -156,6 +156,7 @@ _ensure_teamd() {
   if compgen -G "$TEAM_HOME/tasks/queued/*.md" >/dev/null; then
     # Its problems follow its lines on stdout, so the last line said is the reason.
     if TEAM_HOME=$TEAM_HOME "$CODE_FOLLOW_CHECKOUT/bin/team" queue import >"$dir/import" 2>&1 </dev/null; then
+      grep . "$dir/import" | sed "s/^/$say: /" >&2 || true
       echo "$say: the queue files moved into proposals" >&2
     else
       said=$(grep . "$dir/import" | tail -n 1) || said='team queue import failed'
