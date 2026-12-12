@@ -634,17 +634,41 @@ impl<'fold> Fold<'fold> {
                 continue;
             };
             if let Some(end) = fields.opened.as_ref().and_then(|task| fold.end(task)) {
-                fold.left.insert(&proposal.id, end.clone());
-                for taken in &fields.takes {
-                    fold.left.entry(taken).or_insert_with(|| end.clone());
-                }
+                fold.left.insert(&proposal.id, end);
             }
             fold.queued
                 .insert(&proposal.id, Standing { proposal, fields });
         }
+        let carried: Vec<(&ProposalId, End)> = fold
+            .queued
+            .iter()
+            .filter_map(|(id, standing)| Some((standing, fold.left.get(id)?)))
+            .flat_map(|(standing, end)| {
+                standing
+                    .fields
+                    .takes
+                    .iter()
+                    .map(move |taken| (taken, end.clone()))
+            })
+            .filter(|(taken, _)| fold.carried(taken))
+            .collect();
+        for (taken, end) in carried {
+            fold.left.entry(taken).or_insert(end);
+        }
         let left = &fold.left;
         fold.queued.retain(|id, _| !left.contains_key(id));
         fold
+    }
+
+    fn carried(&self, taken: &ProposalId) -> bool {
+        let opened = self
+            .queued
+            .get(taken)
+            .is_some_and(|standing| standing.fields.opened.is_some());
+        let held = self.queued.iter().any(|(id, standing)| {
+            !self.left.contains_key(id) && standing.fields.takes.contains(taken)
+        });
+        !opened && !held
     }
 
     fn facts(&self, task: &str) -> Option<(&TaskFacts, &LifecycleState)> {

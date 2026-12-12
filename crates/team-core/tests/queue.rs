@@ -376,6 +376,29 @@ fn a_taken_proposal_leaves_the_queue_with_its_taker() {
 }
 
 #[test]
+fn a_taken_proposal_stays_while_another_standing_proposal_takes_it_or_another_task_opened_it() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5", "T6", "T7"]);
+    for proposal in ["a", "b", "c"] {
+        ledger.ready(proposal, 2, "S", &[]);
+    }
+    ledger.open("c", "T7");
+    ledger.queued("bundle", &json!({"takes": ["a", "b", "c"]}));
+    ledger.queued("second", &json!({"takes": ["b"]}));
+    ledger.open("bundle", "T5");
+    ledger.open("second", "T6");
+
+    ledger.merged("T5", START, &json!([]));
+    let view = ledger.view();
+    let left: Vec<&str> = view.left.keys().map(ProposalId::as_str).collect();
+    assert_eq!(left, ["a", "bundle"]);
+    assert_eq!(names(&view.taken), ["b"]);
+    let mut opened = names(&view.opened);
+    opened.sort_unstable();
+    assert_eq!(opened, ["c", "second"]);
+}
+
+#[test]
 fn a_phase_of_two_repositories_is_merged_once_no_pr_of_the_task_is_open() {
     let (other, own) = (
         "https://github.com/owner/other/pull/2",
