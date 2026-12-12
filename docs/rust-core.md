@@ -719,7 +719,7 @@ A door attests only what its own kind can read back, and never grants ([Authorit
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
 The API is versioned from its first release (`/v1`), and its generated schema is what a check holds against a breaking change.
 A client reads an error `teamd` answered as `team_api::client::ClientError::Answered`, with the class, the reason id as text and the message, so an id a newer `teamd` made reads on an older client, and a failure on the client's own side is `ClientError::Local`.
-The schema's error `reason` is a string with an `enum` of every reason id, held equal to `team_model::error`'s tables by a test, and the no-breaking-change check takes an `enum` or a value added to an answer's string as compatible and a value removed as breaking.
+The schema's error `reason` is a string with an `enum` of every reason id, held equal to `team_model::error`'s tables by a test, and the no-breaking-change check takes an `enum` or a value added to an answer's string as compatible and a value removed as breaking, and takes a value added to a named enum type an answer reaches as breaking too, since a client reads those as closed enums.
 
 From Daniel's interface requirements, the API is to carry a list of sessions and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the words; the interfaces themselves are built after the core (H178 req).
 The list of sessions (`sessions`) and the event push (`events`) are built; Daniel's verified message and file transfer are step 6's, and a session's stream and signed actions come with the interfaces after the core (T767 Q10).
