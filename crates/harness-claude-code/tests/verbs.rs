@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use harness_claude_code::send;
 use harness_claude_code::verbs::ClaudeCode;
 use rustix::io::Errno;
-use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use team_harness::harness::{Harness, LaunchSpec, Launched, Permissions};
 use team_harness::listing::SessionListing;
 use team_model::error::{Class, Error, Reason};
@@ -508,13 +508,9 @@ fn full_socket(stub: &Stub, pid: u32) -> Full {
     rustix::net::listen(&listener, 0).expect("a listen that takes one waiting connection");
     let mut waiting = Vec::new();
     loop {
-        let sender = rustix::net::socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::NONBLOCK,
-            None,
-        )
-        .expect("a sender");
+        let sender =
+            rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None).expect("a sender");
+        rustix::io::ioctl_fionbio(&sender, true).expect("a sender that does not block");
         match rustix::net::connect(&sender, &address) {
             Ok(()) => waiting.push(sender),
             Err(Errno::AGAIN | Errno::CONNREFUSED) => break,
