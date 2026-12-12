@@ -350,7 +350,7 @@ One error type in `team-model` has four classes, each with its exit code (T648 g
 A malformed command line stays exit 2, the command line's alone.
 Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line.
 Only `teamd ledger replay-check`, or an append to a running `teamd` whose ledger tore under it, meets that 70, since the next start of `teamd` cuts the line.
-A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
+A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_outwaited`, in 75, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
 An effect that is no step of an action is retried only through its claim, under its idempotency key, so a retry is the same effect; an action's step is retried as [The engine's handlers](#the-engines-handlers) says.
@@ -408,7 +408,7 @@ The action it makes due runs in the engine's runtime, never in the connection, s
 A caller that wants to follow an action reads its lines.
 
 **Effect kinds and the reconciler.**
-An effect kind is a variant of `team-model`'s closed `EffectKind`, which step 5a builds, and `team-core`'s `effects::check` is an exhaustive `match` from each kind to its check, so a kind with no check does not compile.
+An effect kind is a variant of `team-model`'s closed `EffectKind`, and `team-core`'s `effects::check` is an exhaustive `match` from each kind to its check, so a kind with no check does not compile.
 A check is one of three:
 
 - `Verify`, a read through a port that says whether the effect happened, as for a push, a merge, a launch or a stack.
