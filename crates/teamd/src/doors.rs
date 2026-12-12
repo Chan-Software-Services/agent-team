@@ -19,10 +19,10 @@ const JOB_ID_BYTES: usize = 16;
 
 pub type JobSender = mpsc::UnboundedSender<DoorJob>;
 
-#[derive(Default)]
 pub struct Doors {
     state: Mutex<State>,
     tokens: RwLock<Vec<(DoorKind, Vec<u8>)>>,
+    grace: Duration,
 }
 
 #[derive(Default)]
@@ -46,10 +46,25 @@ pub struct Request {
     pub wait: Duration,
 }
 
+impl Default for Doors {
+    fn default() -> Doors {
+        Doors::new()
+    }
+}
+
 impl Doors {
     #[must_use]
     pub fn new() -> Doors {
-        Doors::default()
+        Doors::with_grace(ANSWER_GRACE)
+    }
+
+    #[must_use]
+    pub fn with_grace(grace: Duration) -> Doors {
+        Doors {
+            state: Mutex::default(),
+            tokens: RwLock::default(),
+            grace,
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -152,7 +167,7 @@ impl Doors {
             self.state().jobs.delivery(&waiting.id),
             Some(Delivery::Sent { .. })
         );
-        if taken && let Ok(Ok(result)) = tokio::time::timeout(ANSWER_GRACE, answer).await {
+        if taken && let Ok(Ok(result)) = tokio::time::timeout(self.grace, answer).await {
             return Ok(result);
         }
         Err(waiting.expire())

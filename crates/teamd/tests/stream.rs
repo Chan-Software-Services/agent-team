@@ -1,68 +1,29 @@
 #![cfg(test)]
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod support;
+
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc as std_mpsc};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
+use support::{Layout, Served};
 use team_api::client::{Client, Events};
-use team_api::wire::{
-    DoorJob, DoorJobKind, DoorJobResult, ReplayStatus, ScheduleStatus, StreamFrame, canonical_home,
-    socket_path,
-};
-use team_core::door::JobKind;
+use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, StreamFrame, socket_path};
+use team_core::door::{ANSWER_GRACE, JobKind};
 use team_core::ledger::ledger_path;
-use team_core::sessions::Poll;
-use team_model::effect::Effects;
-use team_model::error::{Class, Error, TeamdReason};
+use team_model::error::{Class, Error};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
-use team_platform::socket::Peer;
-use teamd::api::{Activity, Identity, Job, Shared, Snapshot, connection};
-use teamd::doors::{self, Doors, Request};
-use teamd::lease::{LeasePorts, LeaseService, PortsFactory};
+use teamd::doors::{self, Request};
 use teamd::stream::KEEP_ALIVE;
-use tempfile::TempDir;
-use tokio::sync::{mpsc, oneshot, watch};
 
-const UID: u32 = 4242;
-const NOW: &str = "2026-12-07T10:00:00Z";
 const FRAME_WAIT: Duration = Duration::from_secs(10);
-
-fn unserved(what: &str) -> Error {
-    Error::from(TeamdReason::RequestUnreadable(format!(
-        "the stream test's teamd serves no {what}"
-    )))
-}
-
-fn snapshot(lines: u64) -> Arc<Snapshot> {
-    Arc::new(Snapshot {
-        lines,
-        chain_head: None,
-        replay: ReplayStatus {
-            total: lines,
-            bad: 0,
-            versions: BTreeMap::new(),
-            breaks: 0,
-            unreadable: 0,
-        },
-        standing: 0,
-        unextended: false,
-        sessions: Vec::new(),
-        known: Vec::new(),
-        effects: Effects::default(),
-        kinds: HashMap::new(),
-        notices: team_core::items::notices::Notices::default(),
-        deferred: Vec::new(),
-        over: HashSet::new(),
-    })
-}
 
 fn line(number: u64) -> String {
     format!(
@@ -71,98 +32,72 @@ fn line(number: u64) -> String {
 }
 
 struct Teamd {
-    root: TempDir,
-    home: PathBuf,
-    platform: Arc<FakePlatform>,
-    shared: Arc<Shared>,
-    published: watch::Sender<Arc<Snapshot>>,
-    lines: u64,
-    stop: Option<oneshot::Sender<()>>,
-    server: Option<JoinHandle<()>>,
-}
-
-impl Drop for Teamd {
-    fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ignored = stop.send(());
-        }
-        if let Some(server) = self.server.take() {
-            let _ignored = server.join();
-        }
-    }
+    served: Served,
 }
 
 impl Teamd {
     fn start(ledger: &[String], keep_alive: Duration) -> Teamd {
-        let root = TempDir::new().expect("a temporary directory");
-        let platform = Arc::new(FakePlatform::new(root.path()).expect("the fake platform"));
-        platform.set_peer(Some(Peer {
-            uid: UID,
-            gid: UID,
-            pid: None,
-        }));
-        fs::create_dir_all(platform.runtime_dir()).expect("the runtime directory");
-        let home = root.path().join("records");
-        fs::create_dir_all(&home).expect("the team home");
+        Teamd::start_graced(ledger, keep_alive, ANSWER_GRACE)
+    }
+
+    fn start_graced(ledger: &[String], keep_alive: Duration, grace: Duration) -> Teamd {
         let text: String = ledger.iter().map(|line| format!("{line}\n")).collect();
-        fs::write(ledger_path(&home), text).expect("the ledger");
-        let lines = ledger.len() as u64;
-        let (published, snapshot) = watch::channel(snapshot(lines));
-        let (stop, stopped) = oneshot::channel();
-        let (ready, listening) = std_mpsc::channel();
-        let server = {
-            let platform = Arc::clone(&platform);
-            let home = home.clone();
-            thread::spawn(move || serve(platform, &home, snapshot, keep_alive, stopped, &ready))
-        };
-        let shared = listening
-            .recv_timeout(Duration::from_secs(20))
-            .expect("teamd listens");
+        let layout = Layout::new(None).ledger(&text);
+        let mut parts = layout.parts();
+        parts.keep_alive = keep_alive;
+        parts.door_grace = grace;
         Teamd {
-            root,
-            home,
-            platform,
-            shared,
-            published,
-            lines,
-            stop: Some(stop),
-            server: Some(server),
+            served: layout.serve(parts),
         }
     }
 
     fn append(&mut self, text: &str) {
         let mut ledger = OpenOptions::new()
             .append(true)
-            .open(ledger_path(&self.home))
+            .open(ledger_path(&self.home()))
             .expect("the ledger opens");
         ledger
             .write_all(format!("{text}\n").as_bytes())
             .expect("the line is written");
-        self.lines += 1;
-        self.published.send_replace(snapshot(self.lines));
+        self.served.refresh();
+    }
+
+    fn home(&self) -> PathBuf {
+        self.served.home().clone()
+    }
+
+    fn platform(&self) -> Arc<FakePlatform> {
+        Arc::clone(self.served.platform())
     }
 
     fn client(&self) -> Client {
-        Client::connect(&self.platform.runtime_dir(), &self.home).expect("the client connects")
+        self.served.client()
     }
 
     fn token(&self) -> String {
-        doors::write_token(self.platform.as_ref(), DoorKind::Discord, false)
+        let platform = self.platform();
+        doors::write_token(platform.as_ref(), DoorKind::Discord, false)
             .expect("the token is written");
-        assert!(self.shared.doors.reload(self.platform.as_ref()).is_empty());
-        fs::read_to_string(doors::token_path(self.platform.as_ref(), DoorKind::Discord))
+        assert!(
+            self.served
+                .shared
+                .doors
+                .reload(platform.as_ref())
+                .is_empty()
+        );
+        fs::read_to_string(doors::token_path(platform.as_ref(), DoorKind::Discord))
             .expect("the token reads")
             .trim()
             .to_owned()
     }
 
     fn door(&self) -> Client {
-        Client::connect_as_door(&self.platform.runtime_dir(), &self.home, &self.token())
+        Client::connect_as_door(&self.platform().runtime_dir(), &self.home(), &self.token())
             .expect("the door connects")
     }
 
     fn run(&self, what: &str, wait: Duration) -> JoinHandle<Result<DoorJobResult, Error>> {
-        let shared = Arc::clone(&self.shared);
+        let shared = Arc::clone(&self.served.shared);
         let mut fields = Map::new();
         fields.insert("message".to_owned(), json!({"door": "discord", "id": "7"}));
         let request = Request {
@@ -182,120 +117,12 @@ impl Teamd {
     }
 
     fn socket(&self) -> PathBuf {
-        socket_path(&self.platform.runtime_dir(), &self.home).expect("the socket path")
+        socket_path(&self.platform().runtime_dir(), &self.home()).expect("the socket path")
     }
 
     fn root(&self) -> &Path {
-        self.root.path()
+        self.served.layout.root.path()
     }
-}
-
-fn serve(
-    platform: Arc<FakePlatform>,
-    home: &Path,
-    snapshot: watch::Receiver<Arc<Snapshot>>,
-    keep_alive: Duration,
-    stopped: oneshot::Receiver<()>,
-    ready: &std_mpsc::Sender<Arc<Shared>>,
-) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
-    runtime.block_on(async move {
-        let socket = socket_path(&platform.runtime_dir(), home).expect("a socket path");
-        let listener = platform
-            .listen(&socket)
-            .expect("teamd listens")
-            .into_tokio()
-            .expect("a tokio listener");
-        let (jobs, mut queue) = mpsc::channel(16);
-        let (_schedule_sender, schedule) = watch::channel(ScheduleStatus {
-            last_run: None,
-            last_exit: None,
-        });
-        let (stopping_sender, stopping) = watch::channel(false);
-        let ports: PortsFactory = Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")));
-        let shared = Arc::new(Shared {
-            platform: platform.clone(),
-            identity: Identity {
-                team_home: canonical_home(home).expect("the home"),
-                started_at: NOW.to_owned(),
-                uid: UID,
-                user: "daniel".to_owned(),
-            },
-            jobs,
-            snapshot,
-            schedule,
-            beating: watch::channel(None).1,
-            activity: Activity::new(tokio::time::Instant::now()),
-            lease: LeaseService::new(ports, home.to_path_buf(), home.to_path_buf()),
-            observe: Arc::new(|| Ok(Vec::new())),
-            poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
-            code: home.to_path_buf(),
-            intake: tokio::sync::Mutex::new(()),
-            vcs: Arc::new(|| Err(unserved("GitHub"))),
-            harness: Arc::new(|| Err(unserved("a harness"))),
-            doors: Doors::new(),
-            staging: home.join("staged"),
-            keep_alive,
-            rechecks: teamd::words::Rechecks::channel().0,
-            inbox: teamd::inbox::Keeper::new(home),
-            interrupted: teamd::notices::Interrupted::default(),
-        });
-        tokio::spawn(async move {
-            while let Some(job) = queue.recv().await {
-                match job {
-                    Job::Stop => break,
-                    Job::Conversations { reply, .. } => {
-                        let _ignored = reply.send(Err(unserved("a conversations read")));
-                    }
-                    Job::Append(_, _, reply) => {
-                        let _ignored = reply.send(Err(unserved("an append")));
-                    }
-                    Job::AppendAll(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a batch")));
-                    }
-                    Job::Recorded { reply, .. } => {
-                        let _ignored = reply.send(Err(unserved("a report")));
-                    }
-                    Job::Owed(reply) => {
-                        let _ignored = reply.send(Err(unserved("a notice")));
-                    }
-                    Job::Inbox(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("the inbox")));
-                    }
-                    Job::Owes(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("an owe")));
-                    }
-                    Job::Queue(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a read of the queue")));
-                    }
-                    Job::Memory(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a memory")));
-                    }
-                    Job::Findings(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a findings change")));
-                    }
-                    Job::QueueChange(_, reply) => {
-                        let _ignored = reply.send(Err(unserved("a change of the queue")));
-                    }
-                }
-            }
-        });
-        ready.send(Arc::clone(&shared)).expect("the test waits");
-        let mut stopped = stopped;
-        loop {
-            tokio::select! {
-                accepted = listener.accept() => {
-                    let (stream, _) = accepted.expect("a connection");
-                    tokio::spawn(connection(Arc::clone(&shared), stream, stopping.clone()));
-                }
-                _ = &mut stopped => break,
-            }
-        }
-        stopping_sender.send_replace(true);
-    });
 }
 
 fn next(client: &Client, events: &mut Events) -> StreamFrame {
@@ -476,7 +303,7 @@ fn a_job_goes_to_its_doors_stream_alone_and_its_answer_reaches_the_caller() {
             .is_err(),
         "Daniel's stream carries no job"
     );
-    assert_eq!(teamd.shared.doors.pending(), 0);
+    assert_eq!(teamd.served.shared.doors.pending(), 0);
 }
 
 #[test]
@@ -532,7 +359,7 @@ fn a_job_no_door_takes_within_its_deadline_answers_unavailable_with_the_specs_wo
                 .to_owned()
         )
     );
-    assert_eq!(teamd.shared.doors.pending(), 0);
+    assert_eq!(teamd.served.shared.doors.pending(), 0);
     let door = teamd.door();
     let mut jobs = door.events(None).expect("the door's stream");
     assert!(
@@ -566,7 +393,7 @@ fn a_job_taken_and_not_answered_is_sent_again_when_the_door_reconnects() {
 
 #[test]
 fn a_job_taken_and_not_answered_by_its_deadline_says_it_may_be_done() {
-    let teamd = Teamd::start(&[line(1)], KEEP_ALIVE);
+    let teamd = Teamd::start_graced(&[line(1)], KEEP_ALIVE, Duration::from_millis(100));
     let door = teamd.door();
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = teamd.run("the read of message 7", Duration::from_secs(1));

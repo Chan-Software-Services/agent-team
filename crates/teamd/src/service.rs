@@ -13,6 +13,11 @@ use team_model::ids::DoorKind;
 use crate::doors;
 use crate::watchdog;
 
+mod serve;
+mod writing;
+
+pub use serve::{Flow, Outside, Parts, Running, log_tokens, serve_on};
+
 pub const NAME: &str = "agent-team-teamd";
 pub const DOOR_NAME: &str = "agent-team-door-discord";
 pub const SERVE_LIMIT: Duration = Duration::from_secs(90);

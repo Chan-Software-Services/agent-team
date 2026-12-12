@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 mod common;
+mod support;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -23,15 +24,14 @@ use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
     LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordRequest, NamedSession, PostRequest, PostTo,
-    ReadWordAnswer, ReadWordRequest, ReplayStatus, ScheduleStatus, StreamFrame, Unextended,
-    UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
+    ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame, Unextended, UptakeQuery,
+    UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
 };
 use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
-use team_core::sessions::Poll;
 use team_model::chain;
 use team_model::effect::{EffectKey, EffectKind};
-use team_model::error::{Class, Error, TeamdReason};
+use team_model::error::Class;
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
 use team_model::report::Report;
@@ -39,10 +39,7 @@ use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::paths::Environment;
-use teamd::api::{self, Identity, Job, Shared, Snapshot};
-use teamd::doors::Doors;
-use teamd::lease::LeaseService;
-use teamd::stream::KEEP_ALIVE;
+use teamd::api::{Job, Shared, Snapshot};
 use teamd::words::{self, Recheck, Rechecks};
 use tokio::sync::{mpsc, watch};
 
@@ -4427,69 +4424,32 @@ fn in_process(
     platform: Arc<FakePlatform>,
     rechecks: Rechecks,
 ) -> (Arc<Shared>, mpsc::Receiver<Job>) {
-    let unserved = |what: &str| {
-        Error::from(TeamdReason::RequestUnreadable(format!(
-            "the re-check's test serves no {what}"
-        )))
-    };
     let (jobs, queue) = mpsc::channel(16);
-    let shared = Shared {
-        platform,
-        identity: Identity {
-            team_home: canonical_home(&home.records()).expect("the home"),
-            started_at: ago(FRESH),
-            uid: 4242,
-            user: "daniel".to_owned(),
+    let snapshot = Snapshot {
+        lines: 0,
+        chain_head: None,
+        replay: ReplayStatus {
+            total: 0,
+            bad: 0,
+            versions: BTreeMap::new(),
+            breaks: 0,
+            unreadable: 0,
         },
-        jobs,
-        snapshot: watch::channel(Arc::new(Snapshot {
-            lines: 0,
-            chain_head: None,
-            replay: ReplayStatus {
-                total: 0,
-                bad: 0,
-                versions: BTreeMap::new(),
-                breaks: 0,
-                unreadable: 0,
-            },
-            standing: 0,
-            unextended: false,
-            sessions: Vec::new(),
-            known: Vec::new(),
-            effects: team_core::replay::replay(home.text().as_bytes())
-                .expect("the ledger replays")
-                .effects,
-            kinds: HashMap::new(),
-            notices: team_core::items::notices::Notices::default(),
-            deferred: Vec::new(),
-            over: HashSet::new(),
-        }))
-        .1,
-        schedule: watch::channel(ScheduleStatus {
-            last_run: None,
-            last_exit: None,
-        })
-        .1,
-        beating: watch::channel(None).1,
-        activity: api::Activity::new(tokio::time::Instant::now()),
-        lease: LeaseService::new(
-            Arc::new(move || Err(unserved("lease"))),
-            home.records(),
-            home.root.clone(),
-        ),
-        observe: Arc::new(|| Ok(Vec::new())),
-        poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
-        code: home.root.clone(),
-        intake: tokio::sync::Mutex::new(()),
-        vcs: Arc::new(move || Err(unserved("GitHub"))),
-        harness: Arc::new(move || Err(unserved("harness"))),
-        doors: Doors::new(),
-        staging: home.root.join("staged"),
-        keep_alive: KEEP_ALIVE,
-        rechecks,
-        inbox: teamd::inbox::Keeper::new(&home.root),
-        interrupted: teamd::notices::Interrupted::default(),
+        standing: 0,
+        unextended: false,
+        sessions: Vec::new(),
+        known: Vec::new(),
+        effects: team_core::replay::replay(home.text().as_bytes())
+            .expect("the ledger replays")
+            .effects,
+        kinds: HashMap::new(),
+        notices: team_core::items::notices::Notices::default(),
+        deferred: Vec::new(),
+        over: HashSet::new(),
     };
+    let mut parts = support::parts(&platform, home.records(), home.root.clone());
+    parts.identity.started_at = ago(FRESH);
+    let shared = parts.detached(jobs, watch::channel(Arc::new(snapshot)).1, rechecks);
     (Arc::new(shared), queue)
 }
 
