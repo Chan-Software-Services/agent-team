@@ -4322,3 +4322,82 @@ fn a_re_check_asked_at_a_start_with_a_stale_probe_runs_whole_at_the_first_beat_a
         );
     });
 }
+
+#[test]
+fn a_heartbeat_beat_on_the_lease_expires_a_pending_finding_15_days_old_and_off_it_asks_nothing() {
+    let home = Home::new();
+    fs::create_dir_all(home.records().join(team_core::bodies::STORE)).expect("the store");
+    let platform = fake_platform(&home);
+    let reviewed_at = ago(Duration::from_hours(15 * 24));
+    for event in [
+        json!({"ts": reviewed_at, "task": "T7", "event": "opened", "project": "proj",
+            "path": "feature", "type": "feat", "title": "X", "branch": "feat/T7-x",
+            "base": "dev", "base_sha": "0".repeat(40), "worktree": "/w/T7"}),
+        json!({"ts": reviewed_at, "task": "T7", "event": "review", "verdict": "pass",
+            "head": "abcdef1234567890abcdef1234567890abcdef12", "change": [3]}),
+    ] {
+        home.append_outside(&event.to_string());
+    }
+    let mut writer = team_core::writer::Writer::open(
+        platform.as_ref(),
+        &home.records(),
+        team_model::lifecycle::TABLE
+            .lifecycle_from
+            .map(str::to_owned),
+    )
+    .expect("the writer");
+    let recording = team_core::findings::Recording {
+        task: "T7".parse().expect("a task"),
+        project: "proj".to_owned(),
+        review: reviewed_at.parse().expect("a time"),
+        file: team_core::findings::Shown {
+            path: None,
+            text: None,
+            home: None,
+        },
+        task_dir: ".scratch/task".to_owned(),
+        design_watch: true,
+    };
+    teamd::findings::changed(
+        platform.as_ref(),
+        &mut writer,
+        teamd::findings::Change::Record(Box::new(recording)),
+        &SystemClock,
+    )
+    .expect("recorded");
+    let recorded = ledger_lines(&home).len();
+
+    current_thread().block_on(async {
+        let (shared, mut jobs) = in_process(&home, Arc::clone(&platform), Rechecks::channel().0);
+        let unheld = tokio::time::timeout(START_WAIT, teamd::findings::beat(Arc::clone(&shared)));
+        assert!(
+            unheld.await.is_ok(),
+            "off the lease, a beat ends without asking the writer"
+        );
+        assert!(
+            jobs.try_recv().is_err(),
+            "off the lease, a beat asks nothing"
+        );
+
+        hold_here(&home, FRESH);
+        let beat = tokio::spawn(teamd::findings::beat(Arc::clone(&shared)));
+        let asked = tokio::time::timeout(START_WAIT, jobs.recv())
+            .await
+            .expect("the beat asks the writer")
+            .expect("a job");
+        let Job::Findings(change, reply) = asked else {
+            panic!("the beat asked for another job: {asked:?}");
+        };
+        let answer = teamd::findings::changed(platform.as_ref(), &mut writer, change, &SystemClock);
+        reply.send(answer).expect("the beat waits");
+        beat.await.expect("the beat ends");
+    });
+    let events: Vec<Value> = ledger_lines(&home)[recorded..]
+        .iter()
+        .map(|line| line["event"].clone())
+        .collect();
+    assert_eq!(
+        events,
+        [json!("finding-expired"), json!("proposal-dropped")]
+    );
+}
