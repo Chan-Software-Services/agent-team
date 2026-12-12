@@ -613,22 +613,60 @@ fn ensure_stops_an_installed_service_that_is_not_active_and_has_no_binary() {
 fn ensure_all_ensures_teamd_though_the_doors_binary_is_not_built() {
     let machine = Machine::new();
     fs::remove_file(machine.door_binary()).expect("removed");
-    let (teamd, door) = machine
-        .while_serving(AT_ONCE, || {
-            service::ensure_all(
-                &machine.platform,
-                &machine.spec(),
-                &machine.door_spec(),
-                UnitPath::Kept,
-            )
-        })
-        .expect("teamd ensured");
-    assert_eq!(teamd, Ensured::Installed);
+    let (teamd, door) = machine.while_serving(AT_ONCE, || {
+        service::ensure_all(
+            &machine.platform,
+            &machine.spec(),
+            &machine.door_spec(),
+            UnitPath::Kept,
+        )
+    });
+    assert_eq!(teamd.expect("teamd ensured"), Ensured::Installed);
     assert_eq!(
         door.expect_err("no binary").to_string(),
         unbuilt(&machine, "door-discord")
     );
     assert_eq!(machine.lifecycle(), ["install", "start"]);
+}
+
+#[test]
+fn ensure_all_ensures_the_door_though_teamds_binary_is_not_built() {
+    let machine = Machine::new();
+    fs::remove_file(machine.binary()).expect("removed");
+    let (teamd, door) = service::ensure_all(
+        &machine.platform,
+        &machine.spec(),
+        &machine.door_spec(),
+        UnitPath::Kept,
+    );
+    assert_eq!(
+        teamd.expect_err("no binary").to_string(),
+        unbuilt(&machine, "teamd")
+    );
+    assert_eq!(door.expect("the door ensured"), Ensured::Installed);
+    assert!(machine.door_pid().is_some());
+    assert!(!machine.installed());
+}
+
+#[test]
+fn ensure_all_gives_both_errors_when_neither_binary_is_built() {
+    let machine = Machine::new();
+    fs::remove_file(machine.binary()).expect("removed");
+    fs::remove_file(machine.door_binary()).expect("removed");
+    let (teamd, door) = service::ensure_all(
+        &machine.platform,
+        &machine.spec(),
+        &machine.door_spec(),
+        UnitPath::Kept,
+    );
+    assert_eq!(
+        teamd.expect_err("no teamd").to_string(),
+        unbuilt(&machine, "teamd")
+    );
+    assert_eq!(
+        door.expect_err("no door").to_string(),
+        unbuilt(&machine, "door-discord")
+    );
 }
 
 #[test]
@@ -743,7 +781,7 @@ fn status_text_has_a_line_for_each_and_names_the_fix() {
     assert_eq!(
         text().lines().nth(2),
         Some(
-            "teamd current: no, its unit is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
+            "teamd current: no, its unit is not this checkout's, is newer than its process, is not the one systemd loaded or enabled, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
         )
     );
 }
@@ -1047,17 +1085,18 @@ fn running_current(machine: &Machine) {
 }
 
 fn ensure_all(machine: &Machine) -> (Ensured, Ensured) {
-    let (teamd, door) = machine
-        .while_serving(AT_ONCE, || {
-            service::ensure_all(
-                &machine.platform,
-                &machine.spec(),
-                &machine.door_spec(),
-                UnitPath::Kept,
-            )
-        })
-        .expect("ensured");
-    (teamd, door.expect("the door ensured"))
+    let (teamd, door) = machine.while_serving(AT_ONCE, || {
+        service::ensure_all(
+            &machine.platform,
+            &machine.spec(),
+            &machine.door_spec(),
+            UnitPath::Kept,
+        )
+    });
+    (
+        teamd.expect("teamd ensured"),
+        door.expect("the door ensured"),
+    )
 }
 
 fn token(machine: &Machine) -> PathBuf {
@@ -1088,6 +1127,55 @@ fn ensure_all_restarts_a_running_current_teamd_that_has_not_read_the_doors_new_t
         fs::read_to_string(token(&machine)).expect("the token"),
         written
     );
+}
+
+#[test]
+fn ensure_all_restarts_a_running_current_teamd_whose_token_is_newer_than_its_process() {
+    let machine = Machine::new();
+    running_current(&machine);
+    assert_eq!(ensure_all(&machine).0, Ensured::TokenRead);
+    let since = machine
+        .platform
+        .service_status(NAME)
+        .expect("status")
+        .since
+        .expect("its start");
+    File::options()
+        .write(true)
+        .open(token(&machine))
+        .and_then(|file| file.set_modified(since + Duration::from_secs(1)))
+        .expect("the token's time");
+    let (teamd, door) = ensure_all(&machine);
+    assert_eq!((teamd, door), (Ensured::TokenRead, Ensured::Current));
+    assert_eq!(
+        machine.lifecycle(),
+        ["install", "start", "restart", "install", "start", "restart"]
+    );
+}
+
+#[test]
+fn ensure_all_counts_a_token_written_in_the_second_teamd_started_as_read() {
+    let machine = Machine::new();
+    running_current(&machine);
+    ensure_all(&machine);
+    let since = machine
+        .platform
+        .service_status(NAME)
+        .expect("status")
+        .since
+        .expect("its start");
+    let second = since
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .expect("after the epoch")
+        .as_secs();
+    File::options()
+        .write(true)
+        .open(token(&machine))
+        .and_then(|file| {
+            file.set_modified(SystemTime::UNIX_EPOCH + Duration::new(second, 999_999_999))
+        })
+        .expect("the token's time");
+    assert_eq!(ensure_all(&machine), (Ensured::Current, Ensured::Current));
 }
 
 #[test]
@@ -1128,6 +1216,7 @@ fn ensure_teamd(machine: &Machine) -> Result<(), Error> {
         &machine.door_spec(),
         UnitPath::Kept,
     )
+    .0
     .map(drop)
 }
 
@@ -1154,13 +1243,13 @@ fn start_restart_and_ensure_return_only_once_the_started_teamd_answers() {
             service::restart(&machine.platform).expect("restarted");
         }),
         ("ensure", |machine| {
-            let (_, door) = service::ensure_all(
+            let (teamd, door) = service::ensure_all(
                 &machine.platform,
                 &machine.spec(),
                 &machine.door_spec(),
                 UnitPath::Kept,
-            )
-            .expect("ensured");
+            );
+            teamd.expect("teamd ensured");
             door.expect("the door ensured");
         }),
     ];
@@ -1357,17 +1446,15 @@ fn a_stop_whose_teamd_never_goes_is_still_active_at_the_limit() {
 fn a_door_start_the_service_manager_does_not_finish_in_time_is_the_doors_error() {
     let machine = Machine::new();
     machine.platform.time_out_starts();
-    let (teamd, door) = machine
-        .while_serving(AT_ONCE, || {
-            service::ensure_all(
-                &machine.platform,
-                &machine.spec(),
-                &machine.door_spec(),
-                UnitPath::Kept,
-            )
-        })
-        .expect("teamd ensured");
-    assert_eq!(teamd, Ensured::Installed);
+    let (teamd, door) = machine.while_serving(AT_ONCE, || {
+        service::ensure_all(
+            &machine.platform,
+            &machine.spec(),
+            &machine.door_spec(),
+            UnitPath::Kept,
+        )
+    });
+    assert_eq!(teamd.expect("teamd ensured"), Ensured::Installed);
     assert_eq!(
         door.expect_err("the door's start").reason.id(),
         "command_timed_out"

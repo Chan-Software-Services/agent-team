@@ -299,6 +299,23 @@ pub fn status(platform: &dyn Platform, unit: &str) -> Result<ServiceStatus, Erro
     Ok(parse_status(&shown))
 }
 
+#[must_use]
+pub fn parse_reloaded_and_enabled(text: &str) -> bool {
+    let fields: BTreeMap<&str, &str> = text
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .collect();
+    fields.get("NeedDaemonReload") == Some(&"no") && fields.get("UnitFileState") == Some(&"enabled")
+}
+
+pub fn reloaded_and_enabled(platform: &dyn Platform, unit: &str) -> Result<bool, Error> {
+    let shown = systemctl(
+        platform,
+        &["show", unit, "-p", "NeedDaemonReload,UnitFileState"],
+    )?;
+    Ok(parse_reloaded_and_enabled(&shown))
+}
+
 fn notify_address(socket: &OsStr) -> io::Result<SocketAddr> {
     match socket.as_bytes() {
         [b'@', name @ ..] => SocketAddr::from_abstract_name(name),

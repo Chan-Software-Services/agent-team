@@ -20,7 +20,9 @@ use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{
     Environment, FileIdentity, Notice, Platform, STOP_LIMIT, ServiceSpec, ServiceStatus,
 };
-use team_platform_linux::systemd::{environment, parse_status, status, unit_file};
+use team_platform_linux::systemd::{
+    environment, parse_reloaded_and_enabled, parse_status, reloaded_and_enabled, status, unit_file,
+};
 use team_platform_linux::{LinuxPlatform, running_program};
 
 fn spec() -> ServiceSpec {
@@ -325,6 +327,62 @@ fn a_services_status_asks_systemd_for_its_watchdog() {
             "-p",
             "LoadState,ActiveState,MainPID,ExecMainStartTimestamp,WatchdogUSec",
             "--timestamp=unix",
+        ]]
+    );
+}
+
+#[test]
+fn a_unit_is_taken_as_written_only_when_systemd_needs_no_reload_and_calls_it_enabled() {
+    assert!(parse_reloaded_and_enabled(
+        "NeedDaemonReload=no\nUnitFileState=enabled\n"
+    ));
+    assert!(parse_reloaded_and_enabled(
+        "UnitFileState=enabled\nNeedDaemonReload=no\n"
+    ));
+    for shown in [
+        "NeedDaemonReload=yes\nUnitFileState=enabled\n",
+        "NeedDaemonReload=no\nUnitFileState=disabled\n",
+        "NeedDaemonReload=no\nUnitFileState=enabled-runtime\n",
+        "NeedDaemonReload=no\nUnitFileState=linked\n",
+        "NeedDaemonReload=no\nUnitFileState=\n",
+        "NeedDaemonReload=no\n",
+        "UnitFileState=enabled\n",
+        "",
+    ] {
+        assert!(!parse_reloaded_and_enabled(shown), "{shown:?}");
+    }
+}
+
+#[test]
+fn whether_a_unit_is_reloaded_and_enabled_is_asked_of_systemctl_show() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let platform = FakePlatform::new(root.path()).expect("the fake platform");
+    platform.script_exit(&PathBuf::from("systemctl"), 0);
+    assert!(!reloaded_and_enabled(&platform, "teamd.service").expect("systemctl answers"));
+    let asked: Vec<Vec<String>> = platform
+        .operations()
+        .into_iter()
+        .filter_map(|operation| {
+            if let Operation::Spawn { spec } = operation {
+                Some(
+                    spec.args
+                        .iter()
+                        .map(|arg| arg.to_string_lossy().into_owned())
+                        .collect(),
+                )
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [[
+            "--user",
+            "show",
+            "teamd.service",
+            "-p",
+            "NeedDaemonReload,UnitFileState",
         ]]
     );
 }

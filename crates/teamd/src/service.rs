@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use team_api::client::{ANSWER_WAIT, Client};
@@ -369,18 +369,45 @@ pub fn ensure_all(
     spec: &ServiceSpec,
     door_spec: &ServiceSpec,
     path: UnitPath,
-) -> Result<(Ensured, Result<Ensured, Error>), Error> {
+) -> (Result<Ensured, Error>, Result<Ensured, Error>) {
+    let teamd = ensure_teamd(platform, spec, path);
+    (teamd, ensure(platform, door_spec, UnitPath::Kept))
+}
+
+fn ensure_teamd(
+    platform: &dyn Platform,
+    spec: &ServiceSpec,
+    path: UnitPath,
+) -> Result<Ensured, Error> {
     let mut written = false;
     for door in DoorKind::ALL {
         written |= doors::write_token(platform, *door, false)?;
     }
     let (mut teamd, mut cut) = ensure_unit(platform, spec, path)?;
-    if written && teamd == Ensured::Current {
+    if teamd == Ensured::Current && (written || token_unread(platform)?) {
         cut = restart_unit(platform, NAME)?;
         teamd = Ensured::TokenRead;
     }
     wait_after(platform, cut, SERVE_LIMIT)?;
-    Ok((teamd, ensure(platform, door_spec, UnitPath::Kept)))
+    Ok(teamd)
+}
+
+fn token_unread(platform: &dyn Platform) -> Result<bool, Error> {
+    let Some(started) = platform.service_status(NAME)?.since else {
+        return Ok(false);
+    };
+    for door in DoorKind::ALL {
+        let written = platform.file_state(&doors::token_path(platform, *door))?;
+        if written.is_some_and(|written| whole_seconds(written.modified) > whole_seconds(started)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn whole_seconds(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -465,7 +492,7 @@ impl UnitReport {
             None if self.current => "current: yes".to_owned(),
             None if !self.installed => "current: no".to_owned(),
             None if !self.unit_current => {
-                "current: no, its unit is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
+                "current: no, its unit is not this checkout's, is newer than its process, is not the one systemd loaded or enabled, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
                     .to_owned()
             }
             None => "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"

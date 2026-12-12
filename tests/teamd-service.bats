@@ -374,3 +374,92 @@ units() {
   [[ ! -e $(units)/agent-team-door-discord.service ]]
   assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)".*door')" ""
 }
+
+# teamd service ensure on TEAM_HOME with the checkout's binaries, as run sets status, output and
+# stderr.
+ensure() {
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure "$@"
+}
+
+# The current: line teamd service status gives the unit <program>, failing when the status fails.
+current_line() {
+  local said
+  said=$(env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service status)
+  grep "^$1 current: " <<<"$said"
+}
+
+@test "teamd service ensure rewrites and restarts a unit systemd has not reloaded or does not call enabled, which status calls not current" {
+  fake_service_managers
+  ensure
+  assert_equal "$status" 0
+  local stale="current: no, its unit is not this checkout's, is newer than its process, is not the one systemd loaded or enabled, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
+  # teamd's unit was replaced after systemd last read it: the file is the wanted one, systemd runs
+  # another.
+  echo '[Service]' >"$HOME/.fake-systemd/agent-team-teamd.service.loaded"
+  assert_equal "$(current_line teamd)" "teamd $stale"
+  : >"$STUB_CALLS/systemctl.log"
+  ensure
+  assert_equal "$stderr" ""
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' "teamd's unit rewritten and teamd restarted" "door-discord is running and current")"
+  assert_equal "$(stub_calls systemctl | grep -E '"(daemon-reload|enable|restart)"')" "$(printf '%s\n' \
+    '["--user","daemon-reload"]' '["--user","enable","agent-team-teamd.service"]' '["--user","restart","agent-team-teamd.service"]')"
+  assert_equal "$(current_line teamd)" "teamd current: yes"
+  ensure
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current")"
+  # The door's unit is disabled, as a systemctl --user disable without --now leaves it running.
+  rm "$HOME/.fake-systemd/agent-team-door-discord.service.enabled"
+  assert_equal "$(current_line door-discord)" "door-discord $stale"
+  ensure
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord's unit rewritten and door-discord restarted")"
+  [[ -e $HOME/.fake-systemd/agent-team-door-discord.service.enabled ]]
+  ensure
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current")"
+}
+
+# wall-clock: the token's time is the file's, which the clock shim does not move, and the
+# process's is the fake systemd's date.
+# bats test_tags=wall-clock
+@test "teamd service ensure restarts a current teamd whose door's token is newer than its process, as a run that failed after writing it leaves it" {
+  fake_service_managers
+  ensure
+  assert_equal "$status" 0
+  # teamd started an hour ago from a unit written two hours ago, and the token is written now.
+  echo "@$(($(date +%s) - 3600))" >"$HOME/.fake-systemd/agent-team-teamd.service.ExecMainStartTimestamp"
+  touch -d '2 hours ago' "$(units)/agent-team-teamd.service"
+  touch "$HOME/.local/state/agent-team/doors/discord.token"
+  ensure
+  assert_equal "$stderr" ""
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' "teamd restarted: it had not read the door's new token" "door-discord is running and current")"
+  ensure
+  assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current")"
+}
+
+@test "teamd service ensure with no teamd binary still ensures the door, prints its line and exits with teamd's error" {
+  fake_service_managers
+  local code
+  code=$(realpath "$BATS_TEST_TMPDIR")/code
+  mkdir -p "$code/target/release"
+  printf '#!/bin/sh\nexit 0\n' >"$code/target/release/door-discord"
+  chmod +x "$code/target/release/door-discord"
+  ensure --code "$code"
+  assert_equal "$status" 1
+  assert_equal "$output" "door-discord installed and started as agent-team-door-discord"
+  assert_equal "$stderr" "target/release/teamd is not built; run cargo build --release --locked --bin teamd in $code"
+  [[ ! -e $(units)/agent-team-teamd.service && -e $(units)/agent-team-door-discord.service ]]
+}
+
+@test "teamd service ensure with neither binary says both errors and exits with teamd's" {
+  fake_service_managers
+  local code
+  code=$(realpath "$BATS_TEST_TMPDIR")/code
+  mkdir -p "$code/target/release"
+  ensure --code "$code"
+  assert_equal "$status" 1
+  assert_equal "$output" ""
+  assert_equal "$stderr" "$(printf '%s\n' \
+    "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in $code" \
+    "target/release/teamd is not built; run cargo build --release --locked --bin teamd in $code")"
+}

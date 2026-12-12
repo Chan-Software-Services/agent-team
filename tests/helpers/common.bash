@@ -1252,7 +1252,10 @@ fake_service_lines() {
 # <property>,... <unit>..., one block of <property>=<value> lines per unit as systemd prints
 # them, a blank line between (the units before -p or after it, --timestamp=unix ignored), Id the
 # unit's name and a property with no file LoadState loaded or not-found by its unit file,
-# ActiveState active or inactive by enable --now, start and stop, "[not set]" for a Memory or CPU
+# ActiveState active or inactive by enable --now, start and stop, NeedDaemonReload yes when the
+# unit file differs from the copy the last daemon-reload kept in ~/.fake-systemd/<unit>.loaded,
+# else no (a test changes that copy to stand for a unit replaced and never reloaded),
+# UnitFileState enabled or disabled by enable and disable, "[not set]" for a Memory or CPU
 # one (a unit that is not running), else empty, and set-property --runtime <unit>
 # <property>=<value>... on a unit file there, which keeps each value for show (CPUQuota=<n>% as
 # CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a
@@ -1296,6 +1299,8 @@ if [[ ${2:-} == show && " ${*:3} " == *" -p "* ]]; then
       elif [[ -e $state/$name.$prop ]]; then echo "$prop=$(cat "$state/$name.$prop")"
       elif [[ $prop == LoadState ]]; then if [[ -f $units/$name ]]; then echo LoadState=loaded; else echo LoadState=not-found; fi
       elif [[ $prop == ActiveState ]]; then if [[ -e $state/$name.active ]]; then echo ActiveState=active; else echo ActiveState=inactive; fi
+      elif [[ $prop == NeedDaemonReload ]]; then if [[ -e $state/$name.loaded ]] && ! cmp -s "$units/$name" "$state/$name.loaded"; then echo NeedDaemonReload=yes; else echo NeedDaemonReload=no; fi
+      elif [[ $prop == UnitFileState ]]; then if [[ ! -f $units/$name ]]; then echo UnitFileState=; elif [[ -e $state/$name.enabled ]]; then echo UnitFileState=enabled; else echo UnitFileState=disabled; fi
       elif [[ $prop == Memory* || $prop == CPU* ]]; then echo "$prop=[not set]"
       else echo "$prop="; fi
     done
@@ -1338,7 +1343,9 @@ for name in "${names[@]}"; do
   fi
 done
 case $verb in
-  daemon-reload) ;;
+  daemon-reload)
+    for loaded in "$state"/*.loaded; do [[ ! -e $loaded || -f $units/$(basename "$loaded" .loaded) ]] || rm -f "$loaded"; done
+    for unit in "$units"/*; do [[ ! -f $unit ]] || cp "$unit" "$state/${unit##*/}.loaded"; done ;;
   enable) for name in "${names[@]}"; do touch "$state/$name.enabled"; if ((now)); then touch "$state/$name.active"; fake_main_stop "$state" "$name"; main_start "$name"; fi; done ;;
   disable) for name in "${names[@]}"; do rm -f "$state/$name.enabled"; if ((now)); then rm -f "$state/$name.active"; fake_main_stop "$state" "$name"; fi; done ;;
   start | restart) for name in "${names[@]}"; do

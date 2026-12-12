@@ -475,13 +475,39 @@ fn run_service(
             } else {
                 service::UnitPath::Kept
             };
-            let (teamd, door) =
-                service::ensure_all(platform, &spec(&code)?, &door_spec(&code)?, path)?;
-            say(streams.stdout, &teamd.line(service::Unit::Teamd))?;
-            door?.line(service::Unit::DoorDiscord)
+            let door_spec = door_spec(&code)?;
+            let (teamd, door) = match spec(&code) {
+                Ok(spec) => service::ensure_all(platform, &spec, &door_spec, path),
+                Err(error) => (
+                    Err(error),
+                    service::ensure(platform, &door_spec, service::UnitPath::Kept),
+                ),
+            };
+            return ensured(teamd, door, streams);
         }
     };
     say(streams.stdout, &line)
+}
+
+fn ensured(
+    teamd: Result<service::Ensured, Error>,
+    door: Result<service::Ensured, Error>,
+    streams: &mut Streams<'_>,
+) -> Result<(), Error> {
+    if let Ok(ensured) = &teamd {
+        say(streams.stdout, &ensured.line(service::Unit::Teamd))?;
+    }
+    if let Ok(ensured) = &door {
+        say(streams.stdout, &ensured.line(service::Unit::DoorDiscord))?;
+    }
+    match (teamd, door) {
+        (Err(teamd), Err(door)) => {
+            say(streams.stderr, &door.to_string())?;
+            Err(teamd)
+        }
+        (Err(failed), Ok(_)) | (Ok(_), Err(failed)) => Err(failed),
+        (Ok(_), Ok(_)) => Ok(()),
+    }
 }
 
 fn run_ledger(
