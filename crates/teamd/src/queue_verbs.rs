@@ -4,14 +4,14 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 use team_api::wire::{
-    QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueFields,
-    QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    PushDue, QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest,
+    QueueFields, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
 };
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::proposing::{self, Approver, Changes, Fields, INDEX, Projects, QUEUED};
-use team_core::writer::{Batch, Writer};
+use team_core::writer::{Batch, Batched, Writer};
 use team_model::error::{Error, Reason};
 use team_model::event::ProposalSize;
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
@@ -20,6 +20,7 @@ use team_platform::Platform;
 use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
+use crate::asks::push_due;
 use crate::posts::{self, APPEND_WAIT, WRITER, lease_refusal};
 use crate::queue::{self, Pass, Reading};
 use crate::words;
@@ -68,6 +69,29 @@ pub struct Changed {
     pub lines: Vec<String>,
     pub problems: Vec<String>,
     pub body: Option<(BodyHash, Ts)>,
+    pub push: Option<PushDue>,
+}
+
+impl Changed {
+    fn pushed(&mut self, batched: &Batched) {
+        let Some(due) = push_due(batched) else {
+            return;
+        };
+        let push = self.push.get_or_insert_with(|| PushDue {
+            tasks: Vec::new(),
+            kinds: Vec::new(),
+        });
+        for task in due.tasks {
+            if !push.tasks.contains(&task) {
+                push.tasks.push(task);
+            }
+        }
+        for kind in due.kinds {
+            if !push.kinds.contains(&kind) {
+                push.kinds.push(kind);
+            }
+        }
+    }
 }
 
 fn refused(why: String) -> Error {
@@ -132,6 +156,7 @@ fn answered(changed: Changed) -> QueueChangeAnswer {
     QueueChangeAnswer {
         lines: changed.lines,
         problems: changed.problems,
+        push: changed.push,
     }
 }
 
@@ -304,13 +329,16 @@ fn appended(
     writer: &mut Writer,
     changes: Changes,
 ) -> Result<Changed, Error> {
-    if !changes.events.is_empty() {
-        writer.append_all_unless_gone(platform, &batch(&changes.events, None), &|| false)?;
-    }
-    Ok(Changed {
+    let mut changed = Changed {
         lines: changes.lines,
         ..Changed::default()
-    })
+    };
+    if !changes.events.is_empty() {
+        let batched =
+            writer.append_all_unless_gone(platform, &batch(&changes.events, None), &|| false)?;
+        changed.pushed(&batched);
+    }
+    Ok(changed)
 }
 
 fn with_body(
@@ -320,11 +348,13 @@ fn with_body(
     event: Value,
     line: String,
 ) -> Result<Changed, Error> {
-    bodies::append(platform, writer, body, &batch(&[event], None), &|| false)?;
-    Ok(Changed {
+    let batched = bodies::append(platform, writer, body, &batch(&[event], None), &|| false)?;
+    let mut changed = Changed {
         lines: vec![line],
         ..Changed::default()
-    })
+    };
+    changed.pushed(&batched);
+    Ok(changed)
 }
 
 pub fn changed(
@@ -513,7 +543,8 @@ fn import_all(platform: &dyn Platform, writer: &mut Writer, at: &Ts) -> Result<C
         match imported {
             Ok(imported) => {
                 let batch = batch(&imported.events, Some(key));
-                bodies::append(platform, writer, &imported.body, &batch, &|| false)?;
+                let batched = bodies::append(platform, writer, &imported.body, &batch, &|| false)?;
+                changed.pushed(&batched);
                 changed.lines.extend(imported.lines);
                 removed.push(file.clone());
             }

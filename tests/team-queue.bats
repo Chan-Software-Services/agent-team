@@ -433,6 +433,23 @@ d-after: after names T99, which was never proposed"
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
+@test "approve and import push the approval to origin at once, as each push kind is" {
+  local team_origin
+  team_origin=$(git -C "${TEAM_HOME:?}" remote get-url origin)
+  "$REPO_ROOT/bin/team" lease take >/dev/null
+  run_bin -0 team queue propose node-pin --project proj --summary "pin Node 24" --body "$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 --separate-stderr team queue approve node-pin --by coordinator --reason "pins what CI runs"
+  assert_equal "$stderr" ""
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger team proposal-approved"
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | tail -n 1 | jq -r '[.event, .proposal] | join(" ")')" \
+    "proposal-approved node-pin"
+  mkdir -p "$TEAM_HOME/tasks/queued"
+  printf -- '---\nsummary: drill the bootstrap\nproject: proj\npriority: 2\nsize: S\n---\n# drill the bootstrap\n' >"$TEAM_HOME/tasks/queued/drill.md"
+  run_bin -0 --separate-stderr team queue import
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | tail -n 1 | jq -r '[.event, .proposal] | join(" ")')" \
+    "proposal-approved drill"
+}
+
 @test "list, check and waits run in an assistant session as for the coordinator, writing nothing" {
   ready a-one 1 S "the first"
   queue_proposal 2026-01-01T00:00:00Z b-bad '{priority: 5}'

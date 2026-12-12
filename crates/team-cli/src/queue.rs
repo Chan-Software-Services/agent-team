@@ -60,7 +60,7 @@ pub enum Command {
     },
     #[command(
         about = "Approve a proposal, on a message of Daniel's or by the coordinator",
-        after_long_help = "Sends the queue_approve verb to teamd and prints \"approved <id> on message <message id>\" or \"approved <id> by the coordinator\".\nWith --message, teamd reads Daniel's message back from #coordinator and verifies it as their approval of the proposal, sent after its body was last set, and logs proposal-approved by daniel with the message; it refuses the approval when the body changed in the meantime, since the word was given for another body.\nWith --by coordinator, it logs proposal-approved by coordinator, the reason its note.\nRefuses a fact or a rule, which team memory approve files.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd or the door does not answer.",
+        after_long_help = "Sends the queue_approve verb to teamd and prints \"approved <id> on message <message id>\" or \"approved <id> by the coordinator\".\nWith --message, teamd reads Daniel's message back from #coordinator and verifies it as their approval of the proposal, sent after its body was last set, and logs proposal-approved by daniel with the message; it refuses the approval when the body changed in the meantime, since the word was given for another body.\nWith --by coordinator, it logs proposal-approved by coordinator, the reason its note.\nRefuses a fact or a rule, which team memory approve files.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd or the door does not answer.",
         group(ArgGroup::new("word").required(true).args(["message", "by"]))
     )]
     Approve {
@@ -164,7 +164,7 @@ pub enum Command {
     Tidy,
     #[command(
         about = "Import the queue files of tasks/queued/ as proposals, once",
-        after_long_help = "Sends the queue_import verb to teamd, which reads each file of tasks/queued/ but index.md, writes its body to proposals/ and logs, under the key import/<file>, so a rerun logs nothing twice: proposal-proposed with its front matter's fields; proposal-approved by import, but for a review-notes file whose waits line names the triage; proposal-opened for one with opened: T<n>; and finding-recorded for each \"- Note <n>\" line under a \"Review: <ts>\" line of a review-notes file.\nThen it removes each imported file, and index.md once every file is imported; a file it cannot import (no front matter, a key it does not read, a required key missing or malformed) stays, named, and it exits 1.\nThe code checkout's follow, which team-merge, team-open and team-resume share, runs it while tasks/queued/ holds a .md file.\nExits 0 done, 1 refused or a file not imported, 75 when teamd does not answer."
+        after_long_help = "Sends the queue_import verb to teamd, which reads each file of tasks/queued/ but index.md, writes its body to proposals/ and logs, under the key import/<file>, so a rerun logs nothing twice: proposal-proposed with its front matter's fields; proposal-approved by import, but for a review-notes file whose waits line names the triage; proposal-opened for one with opened: T<n>; and finding-recorded for each \"- Note <n>\" line under a \"Review: <ts>\" line of a review-notes file.\nThen it removes each imported file, and index.md once every file is imported; a file it cannot import (no front matter, a key it does not read, a required key missing or malformed) stays, named, and it exits 1.\nThe code checkout's follow, which team-merge, team-open and team-resume share, runs it while tasks/queued/ holds a .md file.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nExits 0 done, 1 refused or a file not imported, 75 when teamd does not answer."
     )]
     Import,
 }
@@ -395,5 +395,6 @@ pub fn run(
             ));
         }
     };
+    crate::ask::after("team queue", answer.push.as_ref(), stderr);
     Ok(said(&answer))
 }

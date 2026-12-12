@@ -1072,6 +1072,8 @@ pub struct QueueChangeAnswer {
     pub lines: Vec<String>,
     #[serde(default)]
     pub problems: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushDue>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

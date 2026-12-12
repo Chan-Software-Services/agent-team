@@ -4110,6 +4110,16 @@
             "type": "string"
           },
           "default": []
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
