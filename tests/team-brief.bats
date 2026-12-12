@@ -1214,6 +1214,20 @@ $(names_fix)
       assert_contains "$(<"$output")" "Daniel answered the design pause of that review, \`design-${reviewed:0:8}\`, with ${answer//[^1-5]/}: the one thing the failed fixes all assumed, the test of it and what the test showed are in \`.work/task/$note\`, or after a redesign in the plan's \"What the failed fixes assumed\" section; read them first, judge whether this round's fixes rest on what the test showed, and report a missing or untested one as \`blocking\`."
     fi
   done
+  # An answer by the waiting list's number is read from its own part, and a task id before the number is no number.
+  local item
+  for item in 'T14 **5**|' $'1. yes\n2. **3**|2'; do
+    event T14 answered "$(jq -cn --arg id "design-${reviewed:0:8}" --arg a "${item%|*}" --arg i "${item#*|}" \
+      '{id: $id, answer: $a} + (if $i == "" then {} else {item: ($i | tonumber)} end)')"
+    run_bin -0 team-brief T14 builder-round --name "round-$RANDOM" --set pr=none --set goal=g
+    assert_contains "$(<"$output")" "design pause of the review your findings come from with ${item//[^35]/}, so before"
+    run_bin -0 --separate-stderr team-brief T14 rereview --name "rereview-$RANDOM" --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 --set head="$head"
+    assert_contains "$(<"$output")" "\`design-${reviewed:0:8}\`, with ${item//[^35]/}:"
+  done
+  # An answer holding no one number sends no step, and names no number in the since.
+  event T14 answered "$(jq -cn --arg id "design-${reviewed:0:8}" '{id: $id, answer: "one more round"}')"
+  run_bin -0 team-brief T14 builder-round --name "round-$RANDOM" --set pr=none --set goal=g
+  refute_grep -e 'failed fixes all assumed' "$output"
 }
 
 @test "a merged PR is no PR: a later phase's re-review reads the local head before its gate and names no PR, until the phase has its own" {

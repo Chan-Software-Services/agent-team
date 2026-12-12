@@ -464,7 +464,9 @@
 # "; before the first fix, name the one thing the failed fixes all assumed, test it on its own, and
 # write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md,
 # which the next review reads first" (a fresh builder's builder-round brief carries it too, and the
-# next rereview's since says to read the note). A team ask that exits 75 makes it exit 75, "team-next: asking Daniel
+# next rereview's since says to read the note); an answer of Daniel's that holds no one number from 1
+# to 5 (design_answer in bin/lib/ledger.jq reads it by its item, or from each line after a list marker
+# and this task's id) ends the line, whoever the round goes to, with that said and the step. A team ask that exits 75 makes it exit 75, "team-next: asking Daniel
 # design-<head8> waits on Discord: <its last line>; run the same command again"; any other failure
 # exit 1 with team ask's last stderr line; either way the review stays logged, and the rerun logs
 # nothing twice and asks again, since no asked was logged. Nothing is launched either way.
@@ -1990,7 +1992,7 @@ findings_look() {
 # the header): the round line in fix, or, with the pause due, the ask to Daniel, or what it waits
 # on; <where> is the findings file, or "the review of <head8>", as the question names it.
 design_pause() {
-  local where=$1 pause k='' id='' churn='' asked='' open='' answer='' holder_branch='' areas='' project='' watch reason='' place question errors rc=0 last whom
+  local where=$1 pause k='' id='' churn='' asked='' open='' answer='' step='' holder_branch='' areas='' project='' watch reason='' place question errors rc=0 last whom
   local -a reasons=()
   # Over the ledger as it was before this run logged anything, the reviews before the index that
   # holds this one on a rerun: the count of the PR's findings reviews in the verdict's project
@@ -2049,8 +2051,12 @@ design_pause() {
       echo "paused: Daniel's answer to $id is awaited; nothing goes to the builder until then"
     else
       # A holder takes the step in its message; a fresh builder's brief carries it (team-brief's pause).
+      step="before the first fix, name the one thing the failed fixes all assumed, test it on its own, and write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md, which the next review reads first"
       if [[ $holds == holds && $answer == [35] ]]; then
-        fix+="; before the first fix, name the one thing the failed fixes all assumed, test it on its own, and write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md, which the next review reads first"
+        fix+="; $step"
+      elif [[ $answer == '?' ]]; then
+        # An answer that is not one number from 1 to 5 reads as none, which must not pass for a choice that has no step.
+        fix+="; team-next could not read Daniel's answer to $id as one number from 1 to 5, so read it as the design-pause skill's step 1 does, and if it is 3 or 5, send the builder this too: $step"
       fi
       echo "Daniel answered $id: for redesign follow the design-pause skill; for narrow, revert or one more round: $fix"
     fi

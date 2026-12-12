@@ -40,5 +40,6 @@ The ask parks the task until Daniel answers, so `team-next` and `team-worker` re
 - For **3**, add to the message "make each finding a documented limit in the code's header instead of widening the fix"; for **4**, "revert the fix that widened"; for **5**, send it as it is.
 - For **3** and **5**, `team-next` has already put the next step into the round: before the first fix, the builder names the one thing the failed fixes all assumed, tests it on its own, and writes the assumption, the test and what it showed in `.scratch/task/build-notes/design-pause.md`.
   A holder gets it at the end of the message the line prints, and a fresh `builder-round` brief carries it as part of its step 4, so send both as printed and add nothing of your own.
+  When the line says `team-next` could not read Daniel's answer as one number, it ends with the step too: settle the number as step 1 says, and send the step to the builder only for **3** or **5**.
 - When the round's PR comes back, the rereview's `--since <file>` names Daniel's choice, so the reviewer judges the round by it.
   For **1**, **3** and **5** `team-brief`'s derived since also tells the reviewer to read the assumption and its test first, in that note (after a redesign, in the plan's `## What the failed fixes assumed` section), and to report a missing or untested one as `blocking`.

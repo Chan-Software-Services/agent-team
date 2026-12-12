@@ -568,6 +568,17 @@ rereviewing() {
   answered "$fix" '**3**'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)$(pause_step)")"
+  # An answer by the waiting list's number is read from its own part, a task id before the number is no number,
+  # and an answer that holds no one number says so and carries the step, never the plain line.
+  answered "$fix" $'1. yes\n2. **3**' 2
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)$(pause_step)")"
+  answered "$fix" 'T7 **4**'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)")"
+  answered "$fix" 'one more round'
+  run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md); team-next could not read Daniel's answer to design-${fix:0:8} as one number from 1 to 5, so read it as the design-pause skill's step 1 does, and if it is 3 or 5, send the builder this too: $(pause_step | cut -c3-)")"
 }
 
 @test "a churn pauses the same way whatever areas the review found, guardrails, permissions and secrets among them" {

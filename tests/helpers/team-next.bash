@@ -499,9 +499,10 @@ ask_calls() {
   stub_calls team | jq -c 'select(.[0] == "ask") | .[1:]'
 }
 
-# answered <head>: Daniel's answer to the ask design-<head8>, logged as team answer logs it.
+# answered <head> [<answer text> [<item>]]: Daniel's answer to the ask design-<head8>, logged as team answer logs it.
 answered() {
-  event answered "$(jq -cn --arg id "design-${1:0:8}" --arg a "${2:-5}" '{id: $id, answer: $a, message: "1570000000000000003"}')"
+  event answered "$(jq -cn --arg id "design-${1:0:8}" --arg a "${2:-5}" --argjson item "${3:-null}" \
+    '{id: $id, answer: $a, message: "1570000000000000003"} + (if $item == null then {} else {item: $item} end)')"
 }
 
 # ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's head.
