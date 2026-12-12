@@ -8,6 +8,17 @@ use team_model::ids::{DoorKind, TaskId};
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 
+pub const ANSWER_GRACE: Duration = Duration::from_secs(5);
+
+const UPLOAD_STEP: u64 = 512 * 1024;
+const UPLOAD_MOST: u64 = 120;
+
+#[must_use]
+pub fn post_deadline(attached: u64) -> Duration {
+    let steps = attached.div_ceil(UPLOAD_STEP).min(UPLOAD_MOST);
+    DEADLINE + Duration::from_secs(steps)
+}
+
 pub const INTERVIEW_POSTERS: &[&str] = &["planner", "topic"];
 
 pub fn worker_post(

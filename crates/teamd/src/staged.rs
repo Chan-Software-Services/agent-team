@@ -3,9 +3,11 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use team_api::door::{DoorAttachment, MAX_FILE, image_type, name_fault};
 use team_api::staging::{Opened, Unread, read_once};
+use team_core::door;
 use team_model::error::{Error, FileAction, Reason};
 use team_platform::files::unavailable;
 
@@ -64,9 +66,18 @@ pub(crate) struct StagedAttachment {
     pub(crate) real: PathBuf,
     pub(crate) name: String,
     copy: Staged,
+    size: u64,
 }
 
 impl StagedAttachment {
+    pub(crate) fn deadline(attached: &[StagedAttachment]) -> Duration {
+        door::post_deadline(
+            attached
+                .iter()
+                .fold(0, |sum, image| sum.saturating_add(image.size)),
+        )
+    }
+
     pub(crate) fn for_door(&self) -> DoorAttachment {
         DoorAttachment {
             path: self.copy.path.clone(),
@@ -142,6 +153,7 @@ pub(crate) async fn attachments(
             .into_iter()
             .map(|Image { name, opened }| {
                 Ok(StagedAttachment {
+                    size: u64::try_from(opened.bytes.len()).unwrap_or(u64::MAX),
                     copy: Staged::within(directory, &opened.bytes)?,
                     real: opened.path,
                     name,

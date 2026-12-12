@@ -534,7 +534,7 @@ $RANKED"
   assert_equal "$output" "wrote waiting.md: 5 items
 posted https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/1561000000000001001"
   assert_equal "$(channels)" "$COORDINATOR"
-  assert_equal "$(discord_calls POST . | jq -c '.body | del(.content)')" '{"allowed_mentions":{"parse":[]},"flags":4}'
+  assert_equal "$(discord_calls POST . | jq -c '.body | del(.content, .nonce, .enforce_nonce)')" '{"allowed_mentions":{"parse":[]},"flags":4}'
   # The post is waiting.md's lines, the resources line, then the foot.
   assert_equal "$(posted_shown | sed '$d')" "$(waiting_shown)
 Resources: manual, full (90%): no reading of the machine's load yet, so no budget"
@@ -637,7 +637,7 @@ posted https://discord.com/channels/$INBOX_GUILD/$ASSISTANT/1561000000000001001"
   # A new message in #assistant, with no resources line, no health line and no foot of
   # #coordinator's post.
   assert_equal "$(channels)" "$ASSISTANT"
-  assert_equal "$(discord_calls POST . | jq -c '.body | del(.content)')" '{"allowed_mentions":{"parse":[]},"flags":4}'
+  assert_equal "$(discord_calls POST . | jq -c '.body | del(.content, .nonce, .enforce_nonce)')" '{"allowed_mentions":{"parse":[]},"flags":4}'
   # Each item without what it unblocks, then the digest's foot, between the head and the tail.
   assert_equal "$(posted_shown)" "$(cat "$BATS_TEST_TMPDIR/head")
 

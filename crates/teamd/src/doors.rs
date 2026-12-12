@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, DoorResultAnswer};
 use team_clock::{Clock, SystemClock};
-use team_core::door::{Job, JobKind, Jobs};
+use team_core::door::{ANSWER_GRACE, Delivery, Job, JobKind, Jobs};
 use team_model::authority::Principal;
 use team_model::error::{Error, Reason};
 use team_model::ids::DoorKind;
@@ -126,7 +126,7 @@ impl Doors {
             kind: request.kind,
             what: request.what,
             fields: request.fields,
-            deadline: format!("{deadline:.0}"),
+            deadline: format!("{deadline:.3}"),
             wait: request.wait,
         };
         let (answered, answer) = oneshot::channel();
@@ -142,10 +142,20 @@ impl Doors {
             }
         }
         let waiting = Waiting { doors: self, id };
-        match tokio::time::timeout(request.wait, answer).await {
-            Ok(Ok(result)) => Ok(result),
-            Ok(Err(_)) | Err(_) => Err(waiting.expire()),
+        let mut answer = answer;
+        match tokio::time::timeout(request.wait, &mut answer).await {
+            Ok(Ok(result)) => return Ok(result),
+            Ok(Err(_)) => return Err(waiting.expire()),
+            Err(_) => {}
         }
+        let taken = matches!(
+            self.state().jobs.delivery(&waiting.id),
+            Some(Delivery::Sent { .. })
+        );
+        if taken && let Ok(Ok(result)) = tokio::time::timeout(ANSWER_GRACE, answer).await {
+            return Ok(result);
+        }
+        Err(waiting.expire())
     }
 
     pub fn answer(

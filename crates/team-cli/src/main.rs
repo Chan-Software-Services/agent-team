@@ -75,7 +75,7 @@ enum Group {
     Uptake(UptakeCommand),
     #[command(
         about = "Serve the team's messaging MCP server over stdio for one session",
-        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line.\nWrites MCP answers on stdout, and sends each report to teamd over its socket, with the session id CLAUDE_CODE_SESSION_ID names when it is set and not empty; teamd takes the report as the launch whose Claude process the sender runs under, and answers its verdict.\nRefuses a report's arguments that no report kind takes, sending nothing.\nA report teamd does not answer with a verdict or a refusal is kept on the server's unanswered list, in memory for the life of the process, and sent again under its id after 1, 2, 4, 8 and 15 seconds, then every 15, while fewer than --resend-for seconds have passed since the call began, a wait cut to the time left; each send waits for teamd's answer the time left, at least 1 second and at most 150; then the answer says it is not recorded yet, and a later call with the same kind and fields sends it again under the same id.\nReads no cancel: a call Claude Code cancels runs its resends on, and when teamd answers within them the report leaves the list, so a later call with the same kind and fields sends it under a new id and it is logged twice.\nWith --task T0, the load check's, it lists the report tool and refuses every report, sending nothing."
     )]
     Mcp {
         #[arg(
@@ -89,9 +89,9 @@ enum Group {
         #[arg(
             long = "resend-for",
             value_name = "SECONDS",
-            default_value_t = 300,
+            default_value_t = 120,
             value_parser = clap::value_parser!(u64).range(1..),
-            help = "How long a report teamd does not answer is sent again under its id, in whole seconds from 1; 300 when not given"
+            help = "How long a report teamd does not answer is sent again under its id, in whole seconds from 1; 120 when not given"
         )]
         resend_for: u64,
     },
@@ -1480,9 +1480,9 @@ mod tests {
     }
 
     #[test]
-    fn mcp_takes_resend_for_in_whole_seconds_from_1_300_when_not_given() {
+    fn mcp_takes_resend_for_in_whole_seconds_from_1_120_when_not_given() {
         for (line, seconds) in [
-            (&["team", "mcp", "--task", "T1", "--session", "s"][..], 300),
+            (&["team", "mcp", "--task", "T1", "--session", "s"][..], 120),
             (
                 &[
                     "team",

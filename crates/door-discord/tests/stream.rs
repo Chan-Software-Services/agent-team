@@ -200,7 +200,7 @@ fn serve_teamd(
             activity: Activity::new(tokio::time::Instant::now()),
             lease: LeaseService::new(ports, home.to_path_buf(), home.to_path_buf()),
             observe: Arc::new(|| Ok(Vec::new())),
-            poll: tokio::sync::Mutex::new(Poll::new()),
+            poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
             staging: home.join("staged"),
             code: home.to_path_buf(),
             intake: tokio::sync::Mutex::new(()),
@@ -270,7 +270,7 @@ fn door_at(root: &Path, discord: &FakeDiscord) -> Door {
     .expect("the access file");
     let channels = Channels::parse(&format!("coordinator={COORDINATOR}\n"));
     Door::new(
-        Api::new(discord.base()).expect("the client"),
+        Api::new(discord.base(), door_discord::discord::CALL).expect("the client"),
         channels,
         Discord::new(dir),
         root.join("staged"),
@@ -306,9 +306,15 @@ fn a_post_job_teamd_queues_goes_to_discord_through_the_door_and_its_answer_comes
     );
     let calls = discord.calls();
     assert_eq!(calls.len(), 1);
+    let payload = calls[0].json();
+    let nonce = payload["nonce"].as_str().expect("a nonce");
+    assert!(nonce.len() == 22 && nonce.ends_with("-0"), "{nonce}");
     assert_eq!(
-        calls[0].json(),
-        json!({"content": "hello from teamd", "allowed_mentions": {"parse": ["users"]}})
+        payload,
+        json!({
+            "content": "hello from teamd", "allowed_mentions": {"parse": ["users"]},
+            "nonce": nonce, "enforce_nonce": true,
+        })
     );
     let started = Instant::now();
     door.join().expect("the door exits when idle");

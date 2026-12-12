@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use serde_json::{Map, json};
-use team_core::door::{DEADLINE, Delivery, Job, JobKind, Jobs, worker_post};
+use team_core::door::{DEADLINE, Delivery, Job, JobKind, Jobs, post_deadline, worker_post};
 use team_model::authority::{Principal, SessionKind};
 use team_model::error::{Class, Reason};
 use team_model::ids::{DoorKind, TaskId};
@@ -24,6 +24,23 @@ fn job(id: &str, kind: JobKind, what: &str) -> Job {
 
 fn ids(jobs: &[Job]) -> Vec<&str> {
     jobs.iter().map(|job| job.id.as_str()).collect()
+}
+
+const KIB: u64 = 1024;
+const MIB: u64 = 1024 * KIB;
+
+#[test]
+fn a_posts_deadline_is_30_seconds_and_1_more_for_each_512_kib_or_part_of_it_at_most_120_more() {
+    let seconds = |bytes: u64| post_deadline(bytes).as_secs();
+    assert_eq!(post_deadline(0), DEADLINE);
+    assert_eq!(seconds(0), 30);
+    assert_eq!(seconds(1), 31);
+    assert_eq!(seconds(512 * KIB), 31);
+    assert_eq!(seconds(512 * KIB + 1), 32);
+    assert_eq!(seconds(5 * MIB), 40);
+    assert_eq!(seconds(60 * MIB), 150);
+    assert_eq!(seconds(200 * MIB), 150);
+    assert_eq!(seconds(u64::MAX), 150);
 }
 
 #[test]

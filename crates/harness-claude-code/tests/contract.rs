@@ -20,6 +20,7 @@ use team_harness::fake::{ScriptedCall, ScriptedTranscript};
 use team_harness::harness::{Harness, SessionCalls, ToolCall};
 use team_harness::listing::{RunningCall, SessionListing, StallLimit};
 
+const LIMIT: Duration = Duration::from_secs(30);
 const STUB: &str = r#"#!/bin/bash
 set -euo pipefail
 store='@STATE@'
@@ -226,12 +227,12 @@ fn a_prefix_that_names_two_transcripts_has_no_tool_calls() {
         write_lines(&projects.join(project).join(name), &line);
     }
     assert_eq!(
-        harness.tool_calls("0b5e7a1d", None).expect("the read"),
+        harness.tool_calls("0b5e7a1d", LIMIT).expect("the read"),
         None
     );
     assert!(
         harness
-            .tool_calls("0b5e7a1d-1111", None)
+            .tool_calls("0b5e7a1d-1111", LIMIT)
             .expect("the read")
             .is_some()
     );
@@ -251,7 +252,7 @@ fn a_malformed_transcript_line_is_skipped() {
     )
     .expect("the transcript");
     assert_eq!(
-        harness.tool_calls("0b5e7a1d", None).expect("the read"),
+        harness.tool_calls("0b5e7a1d", LIMIT).expect("the read"),
         Some(SessionCalls {
             calls: vec![
                 ToolCall {
@@ -283,7 +284,7 @@ fn a_command_is_read_only_from_a_bash_call() {
         ],
     );
     let read = harness
-        .tool_calls("0b5e7a1d", None)
+        .tool_calls("0b5e7a1d", LIMIT)
         .expect("the read")
         .expect("the session's calls");
     let commands: Vec<Option<String>> = read.calls.into_iter().map(|call| call.command).collect();
@@ -354,7 +355,7 @@ fn running_calls(own: &[Value], subagent: &[Value]) -> Vec<RunningCall> {
         ..SessionListing::default()
     };
     harness
-        .read_transcript(&session, Duration::ZERO, None)
+        .read_transcript(&session, Duration::ZERO, LIMIT)
         .expect("the read")
         .expect("an activity")
         .running

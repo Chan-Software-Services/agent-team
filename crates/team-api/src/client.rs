@@ -28,15 +28,18 @@ use crate::wire::{
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
-const REPORT_WAIT: Duration = Duration::from_secs(150);
-const POST_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
-const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30 + 30 + 30);
-const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 30);
-const WORD_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
+pub const REPORT_WAIT: Duration = Duration::from_secs(150);
+const DOOR_JOB: u64 = 30 + 5;
+const POST_JOB: u64 = 30 + 120 + 5;
+const POST_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + 30);
+const CONVERSATION_WAIT: Duration = Duration::from_secs(30 + 30 + DOOR_JOB + 30);
+const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + DOOR_JOB + 30 + 30);
+const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + DOOR_JOB + 30);
+const WORD_WAIT: Duration = Duration::from_secs(60 + DOOR_JOB + 30);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
-const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + 30 * 8);
-const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + 30 * 8 + 30);
-const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + 30 + 30));
+const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + DOOR_JOB * 8);
+const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + DOOR_JOB * 8 + 30);
+const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + DOOR_JOB + 30));
 const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
@@ -157,12 +160,8 @@ impl Client {
         )
     }
 
-    pub fn report(&self, report: &Report) -> Result<Verdict, Error> {
-        self.call(
-            &Target::Report,
-            Some(body(report, &self.socket)?),
-            REPORT_WAIT,
-        )
+    pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, Error> {
+        self.call(&Target::Report, Some(body(report, &self.socket)?), wait)
     }
 
     pub fn lease_status(&self) -> Result<LeaseStatusAnswer, Error> {
@@ -300,7 +299,7 @@ impl Client {
         self.call(
             &Target::ConversationOpen,
             Some(body(request, &self.socket)?),
-            POST_WAIT,
+            CONVERSATION_WAIT,
         )
     }
 
@@ -311,7 +310,7 @@ impl Client {
         self.call(
             &Target::ConversationArchive,
             Some(body(request, &self.socket)?),
-            POST_WAIT,
+            CONVERSATION_WAIT,
         )
     }
 
@@ -392,7 +391,7 @@ pub enum Next {
 pub struct Events {
     body: Incoming,
     driver: JoinHandle<()>,
-    buffer: String,
+    buffer: Vec<u8>,
 }
 
 impl Events {
@@ -415,15 +414,18 @@ impl Events {
         Ok(Events {
             body: response.into_body(),
             driver,
-            buffer: String::new(),
+            buffer: Vec::new(),
         })
     }
 
     async fn next(&mut self) -> Result<Option<StreamFrame>, Failure> {
         loop {
-            while let Some(end) = self.buffer.find("\n\n") {
-                let block: String = self.buffer.drain(..end + 2).collect();
-                if let Some(frame) = StreamFrame::from_sse(&block) {
+            while let Some(end) = self.buffer.windows(2).position(|pair| pair == b"\n\n") {
+                let block: Vec<u8> = self.buffer.drain(..end + 2).collect();
+                let block = std::str::from_utf8(&block).map_err(|cause| {
+                    Failure::Unreadable(format!("a frame of the stream is not UTF-8: {cause}"))
+                })?;
+                if let Some(frame) = StreamFrame::from_sse(block) {
                     return frame.map(Some).map_err(Failure::Unreadable);
                 }
             }
@@ -432,7 +434,7 @@ impl Events {
                 Some(Err(cause)) => return Err(Failure::Unreachable(cause.to_string())),
                 Some(Ok(frame)) => {
                     if let Ok(data) = frame.into_data() {
-                        self.buffer.push_str(&String::from_utf8_lossy(&data));
+                        self.buffer.extend_from_slice(&data);
                     }
                 }
             }
@@ -497,7 +499,15 @@ async fn exchange<T: DeserializeOwned>(
 }
 
 fn no_answer(wait: Duration) -> Failure {
-    Failure::Unreachable(format!("no answer within {} seconds", wait.as_secs()))
+    Failure::Unreachable(format!("no answer within {} seconds", seconds(wait)))
+}
+
+fn seconds(wait: Duration) -> String {
+    if wait.subsec_millis() == 0 {
+        wait.as_secs().to_string()
+    } else {
+        format!("{:.3}", wait.as_secs_f64())
+    }
 }
 
 async fn round_trip(
@@ -584,5 +594,27 @@ fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
             "HTTP {} without an error envelope ({cause})",
             status.as_u16()
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{ASK_WAIT, CONVERSATION_WAIT, POST_WAIT, WORD_WAIT, seconds};
+
+    #[test]
+    fn a_wait_is_named_in_whole_seconds_or_to_the_millisecond() {
+        assert_eq!(seconds(Duration::from_secs(30)), "30");
+        assert_eq!(seconds(Duration::from_micros(30_000_400)), "30");
+        assert_eq!(seconds(Duration::from_millis(2_996)), "2.996");
+    }
+
+    #[test]
+    fn a_wait_that_holds_door_jobs_gives_each_its_deadline_and_5_seconds_more() {
+        assert_eq!(POST_WAIT.as_secs(), 245);
+        assert_eq!(ASK_WAIT.as_secs(), 310);
+        assert_eq!(CONVERSATION_WAIT.as_secs(), 125);
+        assert_eq!(WORD_WAIT.as_secs(), 125);
     }
 }

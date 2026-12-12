@@ -17,6 +17,7 @@ use team_model::error::{Class, Error, Reason};
 use tempfile::TempDir;
 
 const ID: &str = "4d5e6f70";
+const LIMIT: Duration = Duration::from_secs(30);
 const STARTED: &str =
     "Started background session 4d5e6f70 (n). Attach with: claude attach 4d5e6f70";
 
@@ -100,7 +101,7 @@ exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
                 directory: Some(self.work()),
                 ..spec
             },
-            None,
+            LIMIT,
         )
     }
 }
@@ -120,15 +121,15 @@ fn failed(command: &str, cause: &str) -> Reason {
 fn each_verb_runs_claude_with_its_own_words() {
     let stub = Stub::new();
     stub.answer("[]", 0);
-    stub.claude.list(false, None).expect("the list");
+    stub.claude.list(false, LIMIT).expect("the list");
     assert_eq!(stub.argv(), words(&["agents", "--json"]));
-    stub.claude.list(true, None).expect("the whole list");
+    stub.claude.list(true, LIMIT).expect("the whole list");
     assert_eq!(stub.argv(), words(&["agents", "--json", "--all"]));
-    stub.claude.stop(ID, None).expect("the stop");
+    stub.claude.stop(ID, LIMIT).expect("the stop");
     assert_eq!(stub.argv(), words(&["stop", ID]));
-    stub.claude.remove(ID, None).expect("the removal");
+    stub.claude.remove(ID, LIMIT).expect("the removal");
     assert_eq!(stub.argv(), words(&["rm", ID]));
-    stub.claude.logs(ID, None).expect("the logs");
+    stub.claude.logs(ID, LIMIT).expect("the logs");
     assert_eq!(stub.argv(), words(&["logs", ID]));
 }
 
@@ -136,27 +137,27 @@ fn each_verb_runs_claude_with_its_own_words() {
 fn a_verb_that_exits_non_zero_is_unavailable_with_its_last_error_line() {
     let stub = Stub::new();
     stub.exit(0);
-    stub.claude.stop(ID, None).expect("exit 0 succeeds");
+    stub.claude.stop(ID, LIMIT).expect("exit 0 succeeds");
     for rc in [1, 3] {
         stub.exit(rc);
         let failures = [
             (
-                stub.claude.stop(ID, None).expect_err("stop"),
+                stub.claude.stop(ID, LIMIT).expect_err("stop"),
                 "claude stop 4d5e6f70",
                 "stop 4d5e6f70",
             ),
             (
-                stub.claude.remove(ID, None).expect_err("rm"),
+                stub.claude.remove(ID, LIMIT).expect_err("rm"),
                 "claude rm 4d5e6f70",
                 "rm 4d5e6f70",
             ),
             (
-                stub.claude.logs(ID, None).expect_err("logs"),
+                stub.claude.logs(ID, LIMIT).expect_err("logs"),
                 "claude logs 4d5e6f70",
                 "logs 4d5e6f70",
             ),
             (
-                stub.claude.list(true, None).expect_err("list"),
+                stub.claude.list(true, LIMIT).expect_err("list"),
                 "claude agents --json --all",
                 "agents --json --all",
             ),
@@ -176,7 +177,7 @@ fn logs_are_claude_s_output_as_it_wrote_it() {
     let stub = Stub::new();
     let text = "first line\n  second: \"quoted\" é\n\n";
     stub.answer(text, 0);
-    assert_eq!(stub.claude.logs(ID, None).expect("the logs"), text);
+    assert_eq!(stub.claude.logs(ID, LIMIT).expect("the logs"), text);
 }
 
 #[test]
@@ -186,7 +187,7 @@ fn a_list_reads_each_session_object_and_skips_the_rest() {
         r#"[{"id":"4d5e6f70","name":"T7-builder","state":"running","sessionId":"s-1","startedAt":1700000000000,"pid":4242,"cwd":"/w","kind":"bg","status":"busy"},"text",{"id":"0badc0de","state":"stopped"}]"#,
         0,
     );
-    let sessions = stub.claude.list(true, None).expect("the list");
+    let sessions = stub.claude.list(true, LIMIT).expect("the list");
     assert_eq!(
         sessions,
         vec![
@@ -214,14 +215,14 @@ fn a_list_reads_each_session_object_and_skips_the_rest() {
 fn a_list_that_is_not_a_json_array_is_unavailable() {
     let stub = Stub::new();
     stub.answer("Not logged in\n", 0);
-    let failure = stub.claude.list(false, None).expect_err("not JSON");
+    let failure = stub.claude.list(false, LIMIT).expect_err("not JSON");
     assert_eq!(failure.class, Class::Unavailable);
     assert!(
         matches!(&failure.reason, Reason::SessionListNotJson { from, .. } if from == "from claude agents --json"),
         "{failure:?}"
     );
     stub.answer("{\"sessions\":[]}", 0);
-    let failure = stub.claude.list(true, None).expect_err("not an array");
+    let failure = stub.claude.list(true, LIMIT).expect_err("not an array");
     assert_eq!(failure.class, Class::Unavailable);
     assert_eq!(
         failure.reason,
@@ -233,7 +234,7 @@ fn a_list_that_is_not_a_json_array_is_unavailable() {
 fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
     let stub = Stub::new();
     stub.hang();
-    let limit = Some(Duration::from_secs(1));
+    let limit = Duration::from_secs(1);
     let started = Instant::now();
     let failures = [
         (
@@ -431,7 +432,7 @@ fn a_launch_into_a_missing_directory_never_runs_claude() {
                 directory: Some(missing.clone()),
                 ..LaunchSpec::default()
             },
-            None,
+            LIMIT,
         )
         .expect_err("refused");
     assert_eq!(refused.class, Class::Refused);
