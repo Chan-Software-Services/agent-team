@@ -333,7 +333,16 @@ pub fn count(
         let Some(role) = ROLES.iter().position(|role| *role == launch.role) else {
             continue;
         };
-        let calls = harness.tool_calls(&launch.session, READ_LIMIT)?;
+        let calls = harness
+            .tool_calls(&launch.session, READ_LIMIT)
+            .unwrap_or_else(|error| {
+                tracing::warn!(
+                    session = launch.session,
+                    %error,
+                    "its transcript is unread, so it counts as missing"
+                );
+                None
+            });
         keyed
             .entry((role, period(launch, split), arm(launch)))
             .or_default()

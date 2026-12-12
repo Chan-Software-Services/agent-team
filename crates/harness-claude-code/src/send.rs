@@ -1,9 +1,12 @@
-use std::io::Write;
+use std::io::{self, Write};
 use std::net::Shutdown;
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use rustix::net::sockopt::{Timeout, set_socket_timeout};
+use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use serde_json::json;
 use team_model::error::{Error, Reason};
 
@@ -28,17 +31,51 @@ pub fn line(text: &str) -> String {
     format!("{message}\n")
 }
 
-pub fn deliver(socket: &Path, text: &str, limit: Duration) -> Result<(), Error> {
-    let failed = |error: std::io::Error| {
+#[cfg(not(target_vendor = "apple"))]
+fn unconnected() -> rustix::io::Result<OwnedFd> {
+    rustix::net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        rustix::net::SocketFlags::CLOEXEC,
+        None,
+    )
+}
+
+#[cfg(target_vendor = "apple")]
+fn unconnected() -> rustix::io::Result<OwnedFd> {
+    let socket = rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
+    rustix::io::fcntl_setfd(&socket, rustix::io::FdFlags::CLOEXEC)?;
+    Ok(socket)
+}
+
+pub fn deliver(socket: &Path, text: &str, started: Instant, limit: Duration) -> Result<(), Error> {
+    let failed = |cause: String| {
         Error::unavailable(Reason::SendFailed {
             socket: socket.to_path_buf(),
-            cause: error.to_string(),
+            cause,
         })
     };
-    let mut stream = UnixStream::connect(socket).map_err(failed)?;
-    stream.set_write_timeout(Some(limit)).map_err(failed)?;
-    stream.write_all(line(text).as_bytes()).map_err(failed)?;
-    stream.shutdown(Shutdown::Write).map_err(failed)
+    let io_failed = |error: io::Error| failed(error.to_string());
+    let errno_failed = |errno: rustix::io::Errno| io_failed(errno.into());
+    let left = || {
+        let left = limit.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            Err(failed(format!(
+                "the send's {} s ran out",
+                limit.as_secs_f64()
+            )))
+        } else {
+            Ok(left)
+        }
+    };
+    let address = SocketAddrUnix::new(socket).map_err(errno_failed)?;
+    let sender = unconnected().map_err(errno_failed)?;
+    set_socket_timeout(&sender, Timeout::Send, Some(left()?)).map_err(errno_failed)?;
+    rustix::net::connect(&sender, &address).map_err(errno_failed)?;
+    let mut stream = UnixStream::from(sender);
+    stream.set_write_timeout(Some(left()?)).map_err(io_failed)?;
+    stream.write_all(line(text).as_bytes()).map_err(io_failed)?;
+    stream.shutdown(Shutdown::Write).map_err(io_failed)
 }
 
 #[cfg(test)]

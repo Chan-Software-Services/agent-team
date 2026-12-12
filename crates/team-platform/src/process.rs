@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use team_model::error::{Error, FileAction, Reason};
+use rustix::process::{Pid, kill_process_group};
+use team_model::error::{Class, Error, FileAction, Reason};
 
 use crate::Platform;
 use crate::files::unavailable;
@@ -304,6 +305,69 @@ pub fn reap(child: Child) -> Result<ExitStatus, Error> {
     }
 }
 
+fn kill_itself(child: &mut Child) {
+    if let Some(pid) = child
+        .group
+        .and_then(|group| i32::try_from(group).ok())
+        .and_then(Pid::from_raw)
+    {
+        let _gone = kill_process_group(pid, rustix::process::Signal::KILL);
+    }
+    if let State::Running(running) = &mut child.state {
+        let _gone = running.kill();
+    }
+}
+
+fn left(first: Option<&Error>, pid: u32) -> Error {
+    let unended = format!(
+        "it did not end within {} s of KILL, so it is left",
+        AFTER_TERMINATE.as_secs()
+    );
+    Error::new(
+        first.map_or(Class::Unavailable, |first| first.class),
+        Reason::WaitFailed {
+            pid,
+            cause: first.map_or(unended.clone(), |first| format!("{first}; {unended}")),
+        },
+    )
+}
+
+fn stopped<P: Platform + ?Sized>(platform: &P, mut child: Child, first: Error) -> Error {
+    if platform.signal(&child, Signal::Kill).is_err() {
+        kill_itself(&mut child);
+    }
+    match wait(&mut child, AFTER_TERMINATE) {
+        Ok(Some(_)) => first,
+        Ok(None) | Err(_) => left(Some(&first), child.id),
+    }
+}
+
+fn ended<P: Platform + ?Sized>(
+    platform: &P,
+    mut child: Child,
+    limit: Duration,
+) -> Result<Option<ExitStatus>, Error> {
+    match platform.wait(&mut child, limit) {
+        Ok(Some(_)) => return platform.reap(child).map(Some),
+        Ok(None) => {}
+        Err(error) => return Err(stopped(platform, child, error)),
+    }
+    let terminated = platform
+        .signal(&child, Signal::Terminate)
+        .and_then(|()| platform.wait(&mut child, AFTER_TERMINATE));
+    if let Err(error) = terminated {
+        return Err(stopped(platform, child, error));
+    }
+    if let Err(error) = platform.signal(&child, Signal::Kill) {
+        return Err(stopped(platform, child, error));
+    }
+    match platform.wait(&mut child, AFTER_TERMINATE) {
+        Ok(Some(_)) => platform.reap(child).map(|_| None),
+        Ok(None) => Err(left(None, child.id)),
+        Err(error) => Err(stopped(platform, child, error)),
+    }
+}
+
 pub(crate) fn finish<P: Platform + ?Sized>(
     platform: &P,
     mut child: Child,
@@ -312,17 +376,7 @@ pub(crate) fn finish<P: Platform + ?Sized>(
     let captured = mem::take(&mut child.captured);
     let status = match limit {
         None => Some(platform.reap(child)?),
-        Some(limit) => {
-            if platform.wait(&mut child, limit)?.is_some() {
-                Some(platform.reap(child)?)
-            } else {
-                platform.signal(&child, Signal::Terminate)?;
-                platform.wait(&mut child, AFTER_TERMINATE)?;
-                platform.signal(&child, Signal::Kill)?;
-                platform.reap(child)?;
-                None
-            }
-        }
+        Some(limit) => ended(platform, child, limit)?,
     };
     let (stdout, stderr) = captured.collect();
     Ok(Finished {

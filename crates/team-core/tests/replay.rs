@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use team_core::ledger::Appended;
@@ -204,6 +205,34 @@ fn the_effect_table_names_a_settle_with_no_claim_and_counts_the_standing_claims(
         effects[0].problems
     );
     assert_eq!(replay.effects.interrupted().len(), 2);
+}
+
+#[test]
+fn a_replay_shares_each_part_a_line_leaves_alone_and_copies_the_one_it_changes() {
+    let mut replay = replayed(&format!("{OPENED}\n"));
+    let held = replay.clone();
+    replay
+        .fold_line(effect("effect-claimed", &json!({})).as_bytes())
+        .expect("the claim");
+    assert!(!Arc::ptr_eq(&held.effects, &replay.effects));
+    assert!(held.effects.interrupted().is_empty());
+    assert_eq!(replay.effects.interrupted().len(), 1);
+    assert!(Arc::ptr_eq(&held.sessions, &replay.sessions));
+    assert!(Arc::ptr_eq(&held.notices, &replay.notices));
+    assert!(Arc::ptr_eq(&held.words, &replay.words));
+
+    let claimed = replay.clone();
+    let launch = json!({
+        "ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "launch", "role": "builder",
+        "session": "aaaa1111", "toolkits": [], "worktree": "/work/T1",
+    });
+    replay
+        .fold_line(launch.to_string().as_bytes())
+        .expect("the launch");
+    assert!(!Arc::ptr_eq(&claimed.sessions, &replay.sessions));
+    assert!(claimed.sessions.all().is_empty());
+    assert_eq!(replay.sessions.all().len(), 1);
+    assert!(Arc::ptr_eq(&claimed.effects, &replay.effects));
 }
 
 #[test]

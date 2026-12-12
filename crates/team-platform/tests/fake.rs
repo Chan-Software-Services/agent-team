@@ -20,6 +20,7 @@ fn spec(name: &str) -> ServiceSpec {
         environment: vec![("TEAM_HOME".to_owned(), "/srv/team".to_owned())],
         working_directory: None,
         watchdog: None,
+        stop_limit: None,
     }
 }
 
@@ -643,6 +644,59 @@ fn keep_running_on_stop_records_the_stop_and_leaves_the_service_active() {
     );
     assert_eq!(fake.service_status("teamd").expect("a status"), before);
     assert_eq!(before.program, FileIdentity::of(&program));
+}
+
+#[test]
+fn a_draining_stop_or_restart_is_cut_and_shows_the_old_process_stopping_until_it_is_drained() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    installed_program(root.path(), &fake);
+    fake.service_start("teamd").expect("a start");
+    fake.drain_stops();
+    for (verb, command) in [
+        (
+            FakePlatform::service_stop as fn(&FakePlatform, &str) -> _,
+            "stop",
+        ),
+        (FakePlatform::service_restart, "restart"),
+    ] {
+        let old = fake.service_status("teamd").expect("a status").main_pid;
+        let error = verb(&fake, "teamd").expect_err("cut");
+        assert_eq!(
+            error.reason,
+            Reason::CommandTimedOut {
+                command: command.to_owned(),
+                limit: Duration::from_secs(10),
+            }
+        );
+        let stopping = fake.service_status("teamd").expect("a status");
+        assert_eq!(
+            (
+                stopping.active,
+                stopping.stopping,
+                stopping.main_pid,
+                stopping.program
+            ),
+            (false, true, old, None),
+            "{command}"
+        );
+        if command == "stop" {
+            fake.drained("teamd").expect("drained");
+            assert_eq!(
+                fake.service_status("teamd").expect("a status"),
+                ServiceStatus {
+                    installed: true,
+                    ..ServiceStatus::NOT_INSTALLED
+                }
+            );
+            fake.service_start("teamd").expect("a start");
+        }
+    }
+    let restarted_from = fake.service_status("teamd").expect("a status").main_pid;
+    fake.drained("teamd").expect("drained");
+    let started = fake.service_status("teamd").expect("a status");
+    assert!(started.active && !started.stopping, "{started:?}");
+    assert!(started.main_pid.is_some() && started.main_pid != restarted_from);
 }
 
 #[test]

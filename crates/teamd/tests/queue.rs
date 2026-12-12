@@ -610,7 +610,7 @@ fn shared(
         observe: Arc::new(|| Ok(Vec::new())),
         poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
         code: home.clone(),
-        intake: tokio::sync::Mutex::new(()),
+        intake: teamd::reports::Intake::default(),
         vcs: Arc::new(|| Err(unserved("GitHub"))),
         harness: Arc::new(|| Err(unserved("a harness"))),
         doors: Doors::new(),
@@ -619,6 +619,7 @@ fn shared(
         rechecks: teamd::words::Rechecks::channel().0,
         inbox: teamd::inbox::Keeper::new(home),
         interrupted: teamd::notices::Interrupted::default(),
+        acting: teamd::acting::Acting::new(canonical_home(home).expect("the home")),
     }
 }
 

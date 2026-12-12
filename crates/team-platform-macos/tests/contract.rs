@@ -129,6 +129,7 @@ fn a_killed_service_comes_back() {
             environment: Vec::new(),
             working_directory: Some(root.path().to_path_buf()),
             watchdog: None,
+            stop_limit: None,
         })
         .expect("the install");
     let installed = Installed {
@@ -168,6 +169,7 @@ fn a_job_started_again_on_its_loaded_definition_does_not_match_a_newer_one() {
         environment: vec![("AGENT_TEAM_CONTRACT".to_owned(), value.to_owned())],
         working_directory: Some(root.path().to_path_buf()),
         watchdog: None,
+        stop_limit: None,
     };
     let (older, newer) = (defined("1"), defined("2"));
     platform.service_install(&older).expect("the install");
