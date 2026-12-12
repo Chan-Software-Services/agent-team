@@ -9,7 +9,7 @@ use team_core::fence::{self, Holds};
 use team_core::{items, ledger, words};
 use team_model::authority::WordKind;
 use team_model::canonical::RepoMoves;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason, WordReason};
 use team_model::ids::{DoorKind, DoorRef, ProposalId, TaskId, Ts, WordId};
 use team_model::lease::WORDS;
 use team_model::lifecycle::same_head;
@@ -383,7 +383,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
         )?)))
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))));
     let held = match found {
         Ok(Some(held)) => held,
         Ok(None) => return false,
@@ -606,7 +606,7 @@ fn sent_since(message: &str, since: Option<&Since>) -> Result<(), Error> {
                 .bound
                 .excludes(&DoorRef::discord(message)?, &snowflake_time(message)?) =>
         {
-            Err(Error::refused(Reason::WordBeforeBound {
+            Err(Error::from(WordReason::WordBeforeBound {
                 message: message.to_owned(),
                 what: since.what.clone(),
             }))
@@ -662,5 +662,5 @@ fn text_of<'event>(event: &'event Value, field: &str) -> Option<&'event str> {
 }
 
 fn refused(why: &str) -> Error {
-    Error::refused(Reason::WordRefused(why.to_owned()))
+    Error::from(WordReason::WordRefused(why.to_owned()))
 }

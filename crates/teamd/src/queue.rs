@@ -8,7 +8,7 @@ use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
 use team_core::queue::{self, FILE, Item, OpenTask, Outside, View};
 use team_core::replay::Replay;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::event::{
     ProposalAmended, ProposalApproved, ProposalDropped, ProposalExpired, ProposalOpened,
     ProposalProposed,
@@ -161,7 +161,11 @@ async fn seen(shared: &Arc<Shared>, pass: Pass) -> Result<Seen, Error> {
         now: SystemTime::now(),
     };
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Queue(reading, reply))

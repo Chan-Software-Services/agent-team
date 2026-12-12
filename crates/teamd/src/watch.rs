@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, LeaseReason, Reason};
 use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
@@ -33,7 +33,12 @@ pub async fn tick(lease: &LeaseService) -> Result<String, Error> {
 fn log(read: &Result<String, Error>) {
     match read {
         Ok(line) => tracing::debug!("the lease watch read: {line}"),
-        Err(error) if matches!(error.reason, Reason::LeaseLostFenced { .. }) => {
+        Err(error)
+            if matches!(
+                error.reason,
+                Reason::Lease(LeaseReason::LeaseLostFenced { .. })
+            ) =>
+        {
             tracing::warn!("the lease watch fenced this machine: {error}");
         }
         Err(error) if error.class == Class::Refused => {

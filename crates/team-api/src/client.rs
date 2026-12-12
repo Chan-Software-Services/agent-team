@@ -8,7 +8,7 @@ use hyper::{Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::ids::TaskId;
 use team_model::report::{Report, Verdict};
 use tokio::runtime::Runtime;
@@ -118,7 +118,7 @@ impl Client {
             ))
             .map_err(|failure| failure.into_error(&socket, home))?;
         if hello.team_home != canonical {
-            return Err(Error::unavailable(Reason::TeamdServesOtherHome {
+            return Err(Error::from(TeamdReason::TeamdServesOtherHome {
                 socket,
                 serves: hello.team_home,
                 home: canonical,
@@ -600,9 +600,9 @@ enum Failure {
 impl Failure {
     fn into_error(self, socket: &Path, home: &Path) -> Error {
         match self {
-            Failure::NotRunning => Error::unavailable(Reason::TeamdNotRunning(home.to_path_buf())),
+            Failure::NotRunning => Error::from(TeamdReason::TeamdNotRunning(home.to_path_buf())),
             Failure::Unreachable(cause) => unreachable(socket, &cause),
-            Failure::Unreadable(problem) => Error::bug(Reason::TeamdAnswerUnreadable {
+            Failure::Unreadable(problem) => Error::from(TeamdReason::TeamdAnswerUnreadable {
                 socket: socket.to_path_buf(),
                 problem,
             }),
@@ -612,7 +612,7 @@ impl Failure {
 }
 
 fn unreachable(socket: &Path, cause: &str) -> Error {
-    Error::unavailable(Reason::TeamdUnreachable {
+    Error::from(TeamdReason::TeamdUnreachable {
         socket: socket.to_path_buf(),
         cause: cause.to_owned(),
     })
@@ -620,9 +620,9 @@ fn unreachable(socket: &Path, cause: &str) -> Error {
 
 fn body(request: &impl Serialize, socket: &Path) -> Result<Vec<u8>, Error> {
     serde_json::to_vec(request).map_err(|cause| {
-        Error::bug(Reason::TeamdUnreachable {
+        Error::from(TeamdReason::RequestNotSerialized {
             socket: socket.to_path_buf(),
-            cause: format!("the request did not serialize: {cause}"),
+            cause: cause.to_string(),
         })
     })
 }

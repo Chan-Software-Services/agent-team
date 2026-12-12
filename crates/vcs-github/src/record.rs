@@ -6,7 +6,7 @@ use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason, VcsReason};
 use team_platform::{Platform, ProcessSpec, Stdio, files};
 use team_vcs::lineage::{self, GitOutput};
 use team_vcs::types::{Record, RecordRead, RecordWrite};
@@ -166,7 +166,7 @@ impl Call<'_> {
 
     fn ended(&self, arguments: &[&str], output: Option<GitOutput>) -> Result<GitOutput, Error> {
         output.ok_or_else(|| {
-            Error::unavailable(Reason::CommandTimedOut {
+            Error::from(PlatformReason::CommandTimedOut {
                 command: self.command_text(arguments),
                 limit: self.limit,
             })
@@ -178,7 +178,7 @@ impl Call<'_> {
         if output.code == Some(0) {
             return Ok(output);
         }
-        Err(Error::refused(Reason::CommandFailed {
+        Err(Error::from(VcsReason::GitFailed {
             command: self.command_text(arguments),
             cause: without_credentials(&lineage::cause_of(&output)),
         }))

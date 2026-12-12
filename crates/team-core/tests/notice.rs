@@ -5,7 +5,7 @@ use team_core::effects::{self, Settle};
 use team_core::notice::{self, LeftOut, Notice};
 use team_core::replay::Replay;
 use team_model::effect::{EffectKey, Effects};
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, EffectReason, Reason};
 
 const ID: &str = "20261202T213300Z-0a1b2c";
 const TS: &str = "2026-12-02T21:34:00Z";
@@ -289,12 +289,21 @@ fn the_effect_machine_refuses_a_settle_with_no_claim_and_a_claim_on_a_done_key()
     let key = notice::key(ID);
     let error = effects::settle(&mut effects, "T7", &key, &Settle::Done, TS).unwrap_err();
     assert_eq!(error.class, Class::Refused);
-    assert!(matches!(error.reason, Reason::EffectNoClaimStanding(_)));
+    assert!(matches!(
+        error.reason,
+        Reason::Effect(EffectReason::EffectNoClaimStanding(_))
+    ));
     effects::claim(&mut effects, "T7", &key, TS).unwrap();
     effects::settle(&mut effects, "T7", &key, &Settle::Done, TS).unwrap();
     let error = effects::claim(&mut effects, "T7", &key, TS).unwrap_err();
     assert_eq!(error.class, Class::Refused);
-    assert!(matches!(error.reason, Reason::EffectDoneAlready(_)));
+    assert!(matches!(
+        error.reason,
+        Reason::Effect(EffectReason::EffectDoneAlready(_))
+    ));
     let error = effects::settle(&mut effects, "T7", &key, &Settle::Done, TS).unwrap_err();
-    assert!(matches!(error.reason, Reason::EffectNoClaimStanding(_)));
+    assert!(matches!(
+        error.reason,
+        Reason::Effect(EffectReason::EffectNoClaimStanding(_))
+    ));
 }

@@ -9,7 +9,7 @@ use team_api::wire::{
 use team_core::fence::{self, Holds};
 use team_core::items::owes::{self, Adding, Ending, Kind, List, Opened, Owe, Places};
 use team_core::writer::{Batch, Writer};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, Ts};
 use team_model::lease::OWES;
 use team_platform::Platform;
@@ -91,7 +91,7 @@ pub async fn add(shared: Arc<Shared>, request: OweAddRequest) -> Result<OweAddAn
             .await
             .why_not()
     {
-        return Err(Error::refused(Reason::OweRefused(format!(
+        return Err(Error::from(ItemReason::OweRefused(format!(
             "the line is kept, since {why}"
         ))));
     }
@@ -240,7 +240,11 @@ pub async fn merged(shared: Arc<Shared>) {
 
 async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Owes(change, reply))
@@ -310,16 +314,14 @@ pub fn changed(
             ];
             for line in &asking.after {
                 events.push(serde_json::from_str(line).map_err(|error| {
-                    Error::bug(Reason::RuntimeFailed(format!(
-                        "a line to log with the ask does not read: {error}"
-                    )))
+                    Error::from(ItemReason::AskLineUnreadable(error.to_string()))
                 })?);
             }
             (events, Changed::Opened(Box::new(opened)))
         }
         Change::Unasked(key) => {
             if open.keyed(&TaskId::team(), &key).is_some() {
-                return Err(Error::refused(Reason::AskRefused(format!(
+                return Err(Error::from(ItemReason::AskRefused(format!(
                     "the team's {key} is open still: team owe done its id first, or ask with another id"
                 ))));
             }
@@ -393,14 +395,14 @@ fn task_of(task: &str) -> Result<TaskId, Error> {
     }
     match TaskId::new(task) {
         Ok(id) if !id.is_team() => Ok(id),
-        _ => Err(Error::refused(Reason::OweRefused(format!(
+        _ => Err(Error::from(ItemReason::OweRefused(format!(
             "the task is T<n> or -, not '{task}'"
         )))),
     }
 }
 
 fn unexpected(changed: &Changed) -> Error {
-    Error::bug(Reason::RuntimeFailed(format!(
+    Error::from(TeamdReason::WriterAnswerUnexpected(format!(
         "the owes' writer job answered {changed:?}"
     )))
 }

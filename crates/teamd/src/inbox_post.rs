@@ -12,7 +12,7 @@ use team_api::wire::{InboxAnswer, PostInboxAnswer, PostInboxRequest};
 use team_core::door::JobKind;
 use team_core::{door_post, effects, ledger};
 use team_model::effect::EffectKey;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::lease::{ASSISTANT_POSTS, POSTS};
 use team_model::lifecycle::{Status, StowState, TABLE};
 use team_platform::{Finished, ProcessSpec, Stdio};
@@ -382,7 +382,7 @@ async fn stowed(shared: &Arc<Shared>) -> Result<Vec<String>, Error> {
     let platform = Arc::clone(&shared.platform);
     let tasks = tokio::task::spawn_blocking(move || ledger::by_task(platform.as_ref(), &path))
         .await
-        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
     Ok(stowed_awaiting_resume(&tasks))
 }
 
@@ -421,7 +421,7 @@ async fn health(shared: &Arc<Shared>, warnings: &mut Vec<String>) -> Result<Opti
         running.finish(child, Some(HEALTH_LIMIT))
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))));
     let why = match finished {
         Ok(Finished {
             status: Some(status),
@@ -556,5 +556,5 @@ pub fn link(guild: Option<&str>, channel: Option<&str>, place: &str, message: &s
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::InboxRefused(why))
+    Error::from(ItemReason::InboxRefused(why))
 }

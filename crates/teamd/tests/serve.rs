@@ -31,7 +31,7 @@ use team_core::effects::Claim;
 use team_core::sessions::Poll;
 use team_model::chain;
 use team_model::effect::EffectKey;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, TeamdReason};
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
 use team_model::report::Report;
@@ -2027,7 +2027,7 @@ fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_
         .report(&report, REPORT_WAIT)
         .expect_err("a report whose append outwaits the lock");
     assert_eq!(later.class, Class::Unavailable, "{later}");
-    assert_eq!(later.reason.id(), "ledger_lock_held", "{later}");
+    assert_eq!(later.reason.id(), "ledger_lock_outwaited", "{later}");
     assert_eq!(home.text(), before);
     assert_no_report_file(&home, &[&worktree]);
     drop(lock);
@@ -4428,7 +4428,7 @@ fn in_process(
     rechecks: Rechecks,
 ) -> (Arc<Shared>, mpsc::Receiver<Job>) {
     let unserved = |what: &str| {
-        Error::conflict(Reason::RequestUnreadable(format!(
+        Error::from(TeamdReason::RequestUnreadable(format!(
             "the re-check's test serves no {what}"
         )))
     };

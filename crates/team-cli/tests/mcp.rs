@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::wire::{API_VERSION, ErrorEnvelope, Hello, http_status, socket_path};
 use team_cli::mcp::{Clock, Server, Sleeper, SystemClock, ThreadSleeper};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LedgerReason, ReportReason};
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Verdict};
 use team_platform::fake::FakePlatform;
@@ -181,7 +181,7 @@ fn envelope(error: &Error) -> (u16, String) {
 }
 
 fn unavailable() -> Error {
-    Error::unavailable(Reason::LedgerLockHeld(Some(Duration::from_secs(10))))
+    Error::from(LedgerReason::LedgerLockHeld(Some(Duration::from_secs(10))))
 }
 
 fn recorded(report: &Value) -> (u16, String) {
@@ -205,10 +205,7 @@ fn identity(post: &Value) -> (Value, Value) {
 fn a_report_answered_on_its_third_attempt_is_sent_three_times_under_one_id() {
     let fixture = fixture(|count, report| match count {
         0 => envelope(&unavailable()),
-        1 => envelope(&Error::bug(Reason::Remote {
-            id: "internal".to_owned(),
-            message: "teamd failed".to_owned(),
-        })),
+        1 => envelope(&Error::from(LedgerReason::LedgerTorn(9))),
         _ => recorded(report),
     });
     let time = Time::new();
@@ -240,7 +237,8 @@ fn a_report_answered_on_its_third_attempt_is_sent_three_times_under_one_id() {
 
 #[test]
 fn a_refused_answer_is_not_sent_again() {
-    let fixture = fixture(|_, _| envelope(&Error::refused(Reason::ReportFromNoLaunch(Some(42)))));
+    let fixture =
+        fixture(|_, _| envelope(&Error::from(ReportReason::ReportFromNoLaunch(Some(42)))));
     let time = Time::new();
     let mut server = server(&fixture, &time, 300);
 
@@ -248,7 +246,7 @@ fn a_refused_answer_is_not_sent_again() {
 
     assert_eq!(posts(&fixture).len(), 1);
     assert_eq!(time.waits(), Vec::<u64>::new());
-    let refusal = Error::refused(Reason::ReportFromNoLaunch(Some(42)));
+    let refusal = Error::from(ReportReason::ReportFromNoLaunch(Some(42)));
     assert_eq!((said, error), (format!("refused: {refusal}"), true));
     assert!(server.unanswered.is_empty());
 }

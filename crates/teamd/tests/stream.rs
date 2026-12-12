@@ -19,7 +19,7 @@ use team_core::door::JobKind;
 use team_core::ledger::ledger_path;
 use team_core::sessions::Poll;
 use team_model::effect::Effects;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, TeamdReason};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -36,7 +36,7 @@ const NOW: &str = "2026-12-07T10:00:00Z";
 const FRAME_WAIT: Duration = Duration::from_secs(10);
 
 fn unserved(what: &str) -> Error {
-    Error::conflict(Reason::RequestUnreadable(format!(
+    Error::from(TeamdReason::RequestUnreadable(format!(
         "the stream test's teamd serves no {what}"
     )))
 }

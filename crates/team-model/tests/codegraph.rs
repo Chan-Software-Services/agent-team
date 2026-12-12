@@ -7,7 +7,7 @@ use team_model::codegraph::{
     BuiltinServer, Channel, Filter, INDEX, LaunchFacts, LaunchRole, Search, SimpleCommand,
     builtin_servers, query_call, reminder, reminder_due, simple_commands, tree_searches,
 };
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, HarnessReason, Reason};
 
 const ROOT: &str = "/work/tree";
 const HOME: &str = "/home/u";
@@ -506,7 +506,7 @@ fn a_launch_role_is_parsed_from_its_word_and_any_other_word_is_refused() {
         assert_eq!(error.class, Class::Refused, "{word:?}");
         assert_eq!(
             error.reason,
-            Reason::UnknownLaunchRole(word.to_owned()),
+            Reason::from(HarnessReason::UnknownLaunchRole(word.to_owned())),
             "{word:?}"
         );
     }

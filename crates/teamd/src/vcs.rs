@@ -1,7 +1,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_vcs::vcs::Vcs;
 use vcs_github::gh::{GitHub, Settings};
 use vcs_github::git::SharedPlatform;
@@ -17,7 +17,7 @@ pub fn github(code: &Path, platform: SharedPlatform) -> Result<GitHub, Error> {
     let home = env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
-        .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
+        .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
     let worker_login = code.join("bin/lib/worker-login");
     GitHub::new(&Settings::new(&home, &worker_login), platform)
 }

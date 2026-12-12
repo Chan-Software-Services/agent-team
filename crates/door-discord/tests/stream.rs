@@ -34,7 +34,7 @@ use team_core::door::JobKind;
 use team_core::ledger::ledger_path;
 use team_core::sessions::Poll;
 use team_model::effect::Effects;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -50,7 +50,7 @@ const TOKEN: &str = "fake-bot-token-for-the-stream";
 const COORDINATOR: &str = "1003";
 
 fn unserved(what: &str) -> Error {
-    Error::conflict(Reason::RequestUnreadable(format!(
+    Error::from(TeamdReason::RequestUnreadable(format!(
         "the door's test teamd serves no {what}"
     )))
 }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, HarnessReason, VcsReason};
 
 use crate::harness::{
     Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, ToolCall,
@@ -120,7 +120,7 @@ impl FakeHarness {
 }
 
 fn no_such_session(verb: &str, id: &str) -> Error {
-    Error::unavailable(Reason::CommandFailed {
+    Error::from(VcsReason::CommandFailed {
         command: format!("claude {verb} {id}"),
         cause: format!("exit 1: no session {id}"),
     })
@@ -143,7 +143,7 @@ impl Harness for FakeHarness {
             .as_ref()
             .filter(|directory| !directory.is_dir())
         {
-            return Err(Error::refused(Reason::LaunchDirectoryMissing(
+            return Err(Error::from(HarnessReason::LaunchDirectoryMissing(
                 directory.clone(),
             )));
         }
@@ -216,15 +216,15 @@ impl Harness for FakeHarness {
             .sessions
             .iter()
             .find(|session| session.id.as_deref() == Some(id))
-            .ok_or_else(|| Error::refused(Reason::NoSuchSession(id.to_owned())))?;
+            .ok_or_else(|| Error::from(HarnessReason::NoSuchSession(id.to_owned())))?;
         if session.pid.is_none() {
-            return Err(Error::unavailable(Reason::NoLiveProcess(
+            return Err(Error::from(HarnessReason::NoLiveProcess(
                 session.named().to_owned(),
             )));
         }
         if tables.failing_sends > 0 {
             tables.failing_sends -= 1;
-            return Err(Error::unavailable(Reason::SendFailed {
+            return Err(Error::from(HarnessReason::SendFailed {
                 socket: format!("/fake/{id}.sock").into(),
                 cause: "scripted failure".to_owned(),
             }));
@@ -252,7 +252,7 @@ impl Harness for FakeHarness {
             return Err(transcript_timed_out(session_id, limit));
         }
         let Some(started_at) = session.started_at else {
-            return Err(Error::refused(Reason::NoStartedAt(
+            return Err(Error::from(HarnessReason::NoStartedAt(
                 session_id.chars().take(8).collect(),
             )));
         };

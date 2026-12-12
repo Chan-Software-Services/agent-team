@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use team_api::client::Client;
 use team_api::wire::{Hello, LeaseAnchor, Status};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LeaseReason, TeamdReason};
 use team_model::lease::Anchor;
 use team_platform::Platform;
 
@@ -22,7 +22,7 @@ pub fn json_line(client: &Client, answer: &impl Serialize) -> Result<String, Err
     serde_json::to_string(answer)
         .map(|text| text + "\n")
         .map_err(|error| {
-            Error::bug(Reason::TeamdAnswerUnreadable {
+            Error::from(TeamdReason::TeamdAnswerUnreadable {
                 socket: client.socket().to_owned(),
                 problem: error.to_string(),
             })
@@ -63,7 +63,7 @@ pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
     let unextended = status.unextended.as_ref().map(|held| {
         (
             "anchor",
-            Error::refused(Reason::LedgerNotExtending {
+            Error::from(LeaseReason::LedgerNotExtending {
                 anchor: anchor(&held.anchor),
                 ledger: anchor(&held.ledger),
                 stealing: false,

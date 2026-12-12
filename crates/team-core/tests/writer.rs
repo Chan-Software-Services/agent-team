@@ -15,7 +15,7 @@ use team_core::replay;
 use team_core::writer::{Batch, Fenced, Request, Unextended, Writer, fenced};
 use team_harness::fake::FakeHarness;
 use team_model::chain;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, LeaseReason, LedgerReason, Reason};
 use team_model::lease::{Anchor, Lease, LocalLease, NotHolding, PROBE, Probe, RECORD, State};
 use team_model::lifecycle::TABLE;
 use team_platform::Platform;
@@ -345,7 +345,7 @@ fn a_caller_gone_while_the_lock_is_held_elsewhere_appends_nothing() {
         )
         .expect_err("a caller gone");
     hang_up.join().expect("the hang-up");
-    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(error.reason, Reason::from(LedgerReason::CallerGone));
     assert!(started.elapsed() < Duration::from_secs(5));
     drop(held);
     assert_eq!(home.text(), "");
@@ -367,7 +367,7 @@ fn a_caller_gone_before_the_append_starts_appends_nothing() {
             &|| true,
         )
         .expect_err("a caller gone");
-    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(error.reason, Reason::from(LedgerReason::CallerGone));
     assert_eq!(home.text(), "");
 }
 
@@ -387,7 +387,7 @@ fn a_caller_gone_while_the_lock_is_taken_appends_nothing() {
             &gone,
         )
         .expect_err("a caller gone");
-    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(error.reason, Reason::from(LedgerReason::CallerGone));
     assert_eq!(asked.get(), 2);
     assert_eq!(home.text(), "");
     writer
@@ -611,7 +611,7 @@ fn a_caller_gone_while_the_ledger_is_replayed_appends_nothing() {
             &replayed,
         )
         .expect_err("a caller gone");
-    assert_eq!(error.reason, Reason::CallerGone);
+    assert_eq!(error.reason, Reason::from(LedgerReason::CallerGone));
     assert_eq!(home.text(), before);
 }
 
@@ -719,10 +719,10 @@ fn a_fence_with_no_since_is_dated_from_its_modification_time() {
         .expect_err("fenced");
     assert_eq!(
         error.reason,
-        Reason::MachineFenced {
+        Reason::from(LeaseReason::MachineFenced {
             machine: "this machine".to_owned(),
             since: "2025-12-01T09:34:56Z".to_owned()
-        }
+        })
     );
 }
 
@@ -790,11 +790,11 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_appends_nothing_with_the_tak
     assert_eq!(error.class, Class::Refused);
     assert_eq!(
         error.reason,
-        Reason::LedgerNotExtending {
+        Reason::from(LeaseReason::LedgerNotExtending {
             anchor: unextended.anchor.clone(),
             ledger: unextended.ledger.clone(),
             stealing: false,
-        }
+        })
     );
     assert_eq!(
         error.to_string(),
@@ -832,11 +832,11 @@ fn a_ledger_rewritten_below_the_anchor_after_an_append_refuses_the_next_one() {
     };
     assert_eq!(
         error.reason,
-        Reason::LedgerNotExtending {
+        Reason::from(LeaseReason::LedgerNotExtending {
             anchor,
             ledger: unextended.ledger.clone(),
             stealing: false,
-        }
+        })
     );
     assert_eq!(writer.unextended(), Some(&unextended));
     assert_eq!(home.text(), one);
@@ -868,11 +868,11 @@ fn an_anchor_check_that_could_not_read_the_ledger_is_made_again_on_the_next_appe
         .expect_err("not extending");
     assert_eq!(
         error.reason,
-        Reason::LedgerNotExtending {
+        Reason::from(LeaseReason::LedgerNotExtending {
             anchor,
             ledger: Anchor::of(one.as_bytes()),
             stealing: false,
-        }
+        })
     );
     assert_eq!(home.text(), one);
 }
@@ -980,7 +980,7 @@ fn a_machine_whose_record_does_not_say_it_holds_appends_nothing_and_says_why() {
         };
         assert_eq!(
             ran(&home, &mut writer),
-            Err(Error::refused(Reason::AppendWithoutLease {
+            Err(Error::from(LeaseReason::AppendWithoutLease {
                 machine: machine.to_owned(),
                 why,
             }))
@@ -1007,7 +1007,7 @@ fn a_probe_that_cannot_be_read_refuses_an_append_only_where_there_is_no_record()
     let probe = home.state(PROBE, b"not json");
     assert_eq!(
         ran(&home, &mut writer),
-        Err(Error::refused(Reason::AppendWithoutLease {
+        Err(Error::from(LeaseReason::AppendWithoutLease {
             machine: "box-1".to_owned(),
             why: NotHolding::Unreadable(probe),
         }))
@@ -1035,10 +1035,10 @@ fn a_damaged_lease_record_refuses_an_append_and_a_take_lets_it_pass() {
     let refused = ran(&home, &mut writer).expect_err("a damaged record");
     assert_eq!(
         refused.reason,
-        Reason::AppendWithoutLease {
+        Reason::from(LeaseReason::AppendWithoutLease {
             machine: "box-1".to_owned(),
             why: NotHolding::Unreadable(record),
-        }
+        })
     );
     assert_eq!(home.text(), "");
     let vcs = FakeVcs::new(ScriptedGithub {
@@ -1102,10 +1102,10 @@ fn a_lease_released_while_an_append_waits_for_the_ledgers_lock_refuses_that_appe
     assert!(held.borrow().is_none(), "the append never waited");
     assert_eq!(
         refused.reason,
-        Reason::AppendWithoutLease {
+        Reason::from(LeaseReason::AppendWithoutLease {
             machine: "box-1".to_owned(),
             why: NotHolding::Released,
-        }
+        })
     );
     assert_eq!(home.text(), "");
 }

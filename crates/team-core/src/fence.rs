@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
-use team_model::error::Reason;
+use team_model::error::{LeaseReason, Reason};
 use team_model::lease::{
     FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
 };
@@ -77,7 +77,7 @@ pub fn holds_here(platform: &dyn Platform) -> Holds {
     };
     match lease_refusal(platform, "") {
         None if named => Holds::Here,
-        Some(Reason::LeaseRefusalUnread { .. }) => Holds::Unread,
+        Some(Reason::Lease(LeaseReason::LeaseRefusalUnread { .. })) => Holds::Unread,
         _ => Holds::Elsewhere,
     }
 }
@@ -87,7 +87,7 @@ pub fn held_or_unleased(platform: &dyn Platform) -> Holds {
     match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
         Reading::Absent => match lease_refusal(platform, "") {
             None => Holds::Here,
-            Some(Reason::LeaseRefusalUnread { .. }) => Holds::Unread,
+            Some(Reason::Lease(LeaseReason::LeaseRefusalUnread { .. })) => Holds::Unread,
             Some(_) => Holds::Elsewhere,
         },
         Reading::Read(_) | Reading::Unreadable => holds_here(platform),

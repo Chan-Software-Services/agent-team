@@ -14,7 +14,7 @@ use team_api::wire::{
     API_VERSION, ErrorEnvelope, Hello, LeaseAnchor, LeaseAnswer, LeaseCheckAnswer, LeaseOutcome,
     LeaseState, LeaseStatus, LeaseStatusAnswer, LeaseTakeRequest, http_status, socket_path,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LeaseReason};
 
 struct Fixture {
     _root: common::Home,
@@ -265,7 +265,7 @@ fn status_prints_the_lease_as_lines_and_as_one_pretty_object() {
 #[test]
 fn status_with_github_unreachable_prints_the_last_known_lease_marked_and_exits_75() {
     let fixture = fixture();
-    let unreachable = Error::unavailable(Reason::GithubUnreachable {
+    let unreachable = Error::from(LeaseReason::GithubUnreachable {
         reason: "timed out".to_owned(),
         what: "showing the last known lease, unconfirmed".to_owned(),
     });
@@ -395,7 +395,7 @@ fn check_prints_its_line_or_exits_1_saying_why_not() {
     assert_eq!(text(&output.stdout), "box holds the lease, epoch 5\n");
 
     let fixture = self::fixture();
-    let refused = Error::refused(Reason::LeaseReleased {
+    let refused = Error::from(LeaseReason::LeaseReleased {
         holder: Some("mac".to_owned()),
         epoch: 5,
     });
@@ -494,10 +494,9 @@ fn take_renew_release_and_anchor_print_teamds_words_and_send_their_options() {
 fn a_refused_or_moving_take_exits_by_its_class() {
     for (error, code) in [
         (
-            Error::refused(Reason::LeaseHeld {
+            Error::from(LeaseReason::LeaseHeldStale {
                 holder: "mac".to_owned(),
                 epoch: 5,
-                stale: false,
                 age_minutes: Some(5),
                 unchanged_minutes: 4,
                 accepting: false,
@@ -505,7 +504,7 @@ fn a_refused_or_moving_take_exits_by_its_class() {
             1,
         ),
         (
-            Error::unavailable(Reason::LeaseMoved {
+            Error::from(LeaseReason::LeaseMoved {
                 attempts: 10,
                 last: "rejected".to_owned(),
             }),
@@ -552,7 +551,7 @@ fn stealing(holders: &'static [&'static str]) -> Box<Route> {
                         None,
                     )
                 } else {
-                    failed(&Error::refused(Reason::StealMistyped {
+                    failed(&Error::from(LeaseReason::StealMistyped {
                         typed: typed.to_owned(),
                         holder: now.to_owned(),
                     }))
@@ -605,7 +604,7 @@ fn a_mistyped_name_refuses_and_no_terminal_steals_nothing() {
         text(&output.stderr),
         format!(
             "{}\n",
-            Error::refused(Reason::StealMistyped {
+            Error::from(LeaseReason::StealMistyped {
                 typed: "macc".to_owned(),
                 holder: "mac".to_owned()
             })
@@ -672,7 +671,7 @@ fn accept_ledger_takes_only_on_the_line_count_typed() {
                     Some("12") => {
                         answer(LeaseOutcome::Written, "box holds the lease, epoch 6", None)
                     }
-                    Some(typed) => failed(&Error::refused(Reason::AcceptLedgerMiscount {
+                    Some(typed) => failed(&Error::from(LeaseReason::AcceptLedgerMiscount {
                         typed: typed.to_owned(),
                         lines: 12,
                     })),

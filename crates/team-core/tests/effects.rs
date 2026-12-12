@@ -6,7 +6,7 @@ use team_core::effects::{self, CHECKS, Check, Claim, Row, Settle};
 use team_core::replay;
 use team_core::{door_post, notice};
 use team_model::effect::EffectKey;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, Pr, PrState, RateLimit};
 use team_vcs::vcs::Vcs;
@@ -189,7 +189,7 @@ fn a_check_that_cannot_answer_leaves_the_claim_standing_and_logs() {
         reconciled.logs
     );
 
-    let unbuilt = || -> Result<Box<dyn Vcs>, Error> { Err(Error::refused(Reason::HomeUnset)) };
+    let unbuilt = || -> Result<Box<dyn Vcs>, Error> { Err(Error::from(PlatformReason::HomeUnset)) };
     let reconciled = effects::reconcile(&standing, FAKE_ROWS, &unbuilt);
     assert!(reconciled.settles.is_empty());
     assert_eq!(reconciled.logs.len(), 1);

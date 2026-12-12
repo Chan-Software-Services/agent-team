@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::error::{Error, Reason};
+use crate::error::{Error, GuardReason};
 use crate::ids::{DoorKind, DoorRef, TaskId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -463,7 +463,7 @@ pub fn authorize(principal: &Principal, verb: Verb) -> Result<(), Error> {
     if verbs(principal).contains(&verb) {
         Ok(())
     } else {
-        Err(Error::refused(Reason::VerbNotGranted {
+        Err(Error::from(GuardReason::VerbNotGranted {
             principal: principal.clone(),
             verb,
         }))

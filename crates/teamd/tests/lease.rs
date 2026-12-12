@@ -22,7 +22,7 @@ use team_core::ledger::Appended;
 use team_core::sessions::Poll;
 use team_core::writer::{Answer, Request};
 use team_model::effect::Effects;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, TeamdReason};
 use team_model::lease::{Anchor, Lease, LocalLease, State, Time};
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -41,7 +41,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use team_harness::fake::FakeHarness;
 
 fn unserved(what: &str) -> Error {
-    Error::conflict(Reason::RequestUnreadable(format!(
+    Error::from(TeamdReason::RequestUnreadable(format!(
         "the lease test's teamd serves no {what}"
     )))
 }
@@ -390,7 +390,7 @@ fn serve(
                 match job {
                     Job::Append(request, _, reply) => {
                         let answer = if refuse.load(Ordering::SeqCst) {
-                            Err(Error::conflict(Reason::RequestUnreadable(
+                            Err(Error::from(TeamdReason::RequestUnreadable(
                                 "the test refuses appends".to_owned(),
                             )))
                         } else {

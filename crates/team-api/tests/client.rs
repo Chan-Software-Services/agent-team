@@ -17,7 +17,7 @@ use team_api::wire::{
     LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer,
     Status, StreamFrame, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
 };
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::report::Report;
 
@@ -445,7 +445,16 @@ fn every_error_envelope_comes_back_as_its_error() {
 }
 
 fn sent_error(class: Class) -> Error {
-    Error::new(class, Reason::LedgerTorn(9))
+    match class {
+        Class::Refused => Error::from(IdReason::InvalidTaskId("t".to_owned())),
+        Class::Conflict => Error::from(LedgerReason::LedgerLockHeld(None)),
+        Class::Unavailable => Error::from(PlatformReason::PathUnavailable {
+            action: FileAction::Read,
+            path: PathBuf::from("/h/records/ledger.jsonl"),
+            cause: "gone".to_owned(),
+        }),
+        Class::Bug => Error::from(LedgerReason::LedgerTorn(9)),
+    }
 }
 
 fn answer_status_with(

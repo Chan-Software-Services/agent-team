@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, IdReason, Reason};
 use team_model::event::{Event, EventKind};
 use team_model::ids::{DoorRef, TaskId, Ts, WORD_KINDS, WordId};
 use team_model::word::{TABLE, WordInput, WordRefusal, WordState, Words, transition};
@@ -200,7 +200,10 @@ fn a_word_id_takes_a_word_kind_a_task_or_team_and_a_message_id() -> Result<(), S
     ] {
         assert_eq!(
             WordId::new(text).map_err(|error| (error.class, error.reason)),
-            Err((Class::Refused, Reason::InvalidWordId(text.to_owned()))),
+            Err((
+                Class::Refused,
+                Reason::from(IdReason::InvalidWordId(text.to_owned()))
+            )),
             "{text}"
         );
     }

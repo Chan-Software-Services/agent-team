@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 use team_model::chain::sha256_hex;
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{Class, Error, FileAction, PlatformReason, Reason};
 use team_model::lease::{LeaseView, State};
 use team_model::session::{SessionActivity, SessionLife};
 
@@ -284,13 +284,11 @@ impl From<&Error> for ErrorEnvelope {
 
 impl From<ErrorEnvelope> for Error {
     fn from(envelope: ErrorEnvelope) -> Self {
-        Error::new(
-            envelope.error.class.into(),
-            Reason::Remote {
-                id: envelope.error.reason,
-                message: envelope.error.message,
-            },
-        )
+        Error::from(Reason::Remote {
+            class: envelope.error.class.into(),
+            id: envelope.error.reason,
+            message: envelope.error.message,
+        })
     }
 }
 
@@ -311,7 +309,7 @@ pub fn exit_code(error: &Error) -> u8 {
 
 pub fn canonical_home(home: &Path) -> Result<PathBuf, Error> {
     home.canonicalize().map_err(|cause| {
-        Error::unavailable(Reason::PathUnavailable {
+        Error::from(PlatformReason::PathUnavailable {
             action: FileAction::Read,
             path: home.to_path_buf(),
             cause: cause.to_string(),

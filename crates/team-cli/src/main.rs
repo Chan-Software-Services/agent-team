@@ -31,7 +31,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::help;
 use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool, exit_code};
 use team_cli::mcp;
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::lease::Role;
 use team_platform::Platform;
@@ -750,11 +750,11 @@ fn platform(os: &str) -> Result<Box<dyn Platform>, Error> {
 }
 
 fn no_adapter(os: &str) -> Error {
-    Error::unavailable(Reason::NoPlatformAdapter(os.to_owned()))
+    Error::from(PlatformReason::NoPlatformAdapter(os.to_owned()))
 }
 
 fn output_failed(error: &io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
+    Error::from(PlatformReason::PathUnavailable {
         action: FileAction::Append,
         path: PathBuf::from("/dev/stdout"),
         cause: error.to_string(),

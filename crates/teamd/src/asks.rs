@@ -15,7 +15,7 @@ use team_core::{door_post, effects, ledger};
 use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
 use team_model::effect::{EffectKey, Effects};
-use team_model::error::{Error, Reason};
+use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
 use team_model::ids::{DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
@@ -47,7 +47,7 @@ pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
     } else {
         "a"
     };
-    Err(Error::refused(Reason::AskRefused(format!(
+    Err(Error::from(ItemReason::AskRefused(format!(
         "{article} {role} session {does}: that is the coordinator's; send it your message"
     ))))
 }
@@ -224,11 +224,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         .as_ref()
         .and_then(|answer| answer.messages.first())
         .cloned()
-        .ok_or_else(|| {
-            Error::bug(Reason::RuntimeFailed(format!(
-                "door-discord's answer to {thread} names no message"
-            )))
-        })?;
+        .ok_or_else(|| Error::from(DoorReason::AnswerNamesNoMessage(thread.to_string())))?;
 
     let coordinator = "the post to #coordinator";
     let pinged = post(
@@ -261,16 +257,13 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             attached,
         )
         .await?;
-        return Err(Error::refused(Reason::AskNotLogged(format!(
+        return Err(Error::from(ItemReason::AskNotLogged(format!(
             "{error}; the question is posted in {task}'s thread as {}, but the ping in #coordinator was not, so nothing is logged",
             question_ids.join(" ")
         ))));
     }
-    let ping_ref = ping_ref.ok_or_else(|| {
-        Error::bug(Reason::RuntimeFailed(format!(
-            "door-discord's answer to {coordinator} names no message"
-        )))
-    })?;
+    let ping_ref = ping_ref
+        .ok_or_else(|| Error::from(DoorReason::AnswerNamesNoMessage(coordinator.to_string())))?;
 
     let ts = now();
     let item = ItemId::ask(&task, &id, &Ts::new(ts.clone())?)?;
@@ -402,11 +395,10 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
         .as_ref()
         .map(|answer| answer.messages.clone())
         .unwrap_or_default();
-    let first = messages.first().cloned().ok_or_else(|| {
-        Error::bug(Reason::RuntimeFailed(format!(
-            "door-discord's answer to {coordinator} names no message"
-        )))
-    })?;
+    let first = messages
+        .first()
+        .cloned()
+        .ok_or_else(|| Error::from(DoorReason::AnswerNamesNoMessage(coordinator.to_string())))?;
     let settled = effects::settle(
         &mut effects,
         TEAM_TASK,
@@ -662,7 +654,7 @@ pub async fn answer(
     let verified = verify::verify_read(kind, &source_read(read)?, &context)
         .map_err(|refusal| refusal.error)?;
     if verified.content.trim().is_empty() {
-        return Err(Error::refused(Reason::WordHasNoText(message.to_owned())));
+        return Err(Error::from(WordReason::WordHasNoText(message.to_owned())));
     }
     let text = match request.item {
         None => vec![verified.content.clone()],
@@ -849,7 +841,7 @@ pub(crate) async fn events_of(shared: &Arc<Shared>, task: &TaskId) -> Result<Vec
     let task = task.as_str().to_owned();
     tokio::task::spawn_blocking(move || ledger::task_events(platform.as_ref(), &path, &task))
         .await
-        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
 }
 
 pub(crate) fn open(
@@ -895,9 +887,9 @@ pub(crate) fn discord_id(id: &str) -> bool {
 }
 
 fn ask_refused(why: &str) -> Error {
-    Error::refused(Reason::AskRefused(why.to_owned()))
+    Error::from(ItemReason::AskRefused(why.to_owned()))
 }
 
 fn answer_refused(why: &str) -> Error {
-    Error::refused(Reason::AnswerRefused(why.to_owned()))
+    Error::from(ItemReason::AnswerRefused(why.to_owned()))
 }

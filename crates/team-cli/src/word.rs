@@ -3,7 +3,7 @@ use std::io::Write;
 use serde_json::Value;
 use team_api::client::Client;
 use team_api::wire::{LogWordRequest, ReadWordRequest};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason, WordReason};
 use team_platform::Platform;
 
 use crate::ask::after;
@@ -27,13 +27,13 @@ pub fn read(platform: &dyn Platform, read: Read) -> Result<String, Error> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.read_word(&request)?;
     let line = serde_json::to_string(&answer)
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))?;
     Ok(format!("{line}\n"))
 }
 
 pub fn log(platform: &dyn Platform, line: &str, stderr: &mut dyn Write) -> Result<String, Error> {
     let line: Value = serde_json::from_str(line).map_err(|error| {
-        Error::refused(Reason::WordRefused(format!(
+        Error::from(WordReason::WordRefused(format!(
             "team word log takes one ledger line, a JSON object: {error}"
         )))
     })?;

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use team_guard::World;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_model::lease::{Reading, Role};
 use team_platform::Environment;
 use team_platform::fake::FakePlatform;
@@ -119,7 +119,7 @@ fn a_platform_that_cannot_start_refuses_saying_why() {
     let mut stderr = Vec::new();
     let code = fence(
         Role::Worker,
-        Err(Error::refused(Reason::HomeUnset)),
+        Err(Error::from(PlatformReason::HomeUnset)),
         &Settings::default(),
         &mut GH.as_bytes(),
         &mut stderr,

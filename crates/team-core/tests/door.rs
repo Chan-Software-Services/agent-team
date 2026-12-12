@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Map, json};
 use team_core::door::{DEADLINE, Delivery, Job, JobKind, Jobs, post_deadline, worker_post};
 use team_model::authority::{Principal, SessionKind};
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, DoorReason, Reason};
 use team_model::ids::{DoorKind, TaskId};
 
 fn job(id: &str, kind: JobKind, what: &str) -> Job {
@@ -100,7 +100,10 @@ fn an_answered_job_is_gone_and_a_second_answer_is_refused_naming_it() {
         .answer(DoorKind::Discord, "j-1")
         .expect_err("answered already");
     assert_eq!(again.class, Class::Refused);
-    assert_eq!(again.reason, Reason::NoSuchDoorJob("j-1".to_owned()));
+    assert_eq!(
+        again.reason,
+        Reason::from(DoorReason::NoSuchDoorJob("j-1".to_owned()))
+    );
     assert!(jobs.pending().is_empty());
 }
 
@@ -205,9 +208,9 @@ fn any_other_post_of_a_work_session_is_refused_with_the_specs_words() {
         assert_eq!(refused.class, Class::Refused, "{role}");
         assert_eq!(
             refused.reason,
-            Reason::PostRefused(format!(
+            Reason::from(DoorReason::PostRefused(format!(
                 "{named} posts only to its own task's interview conversation"
-            )),
+            ))),
             "{role} {interview:?}"
         );
     }

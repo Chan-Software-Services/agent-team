@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use team_model::effect::{EffectKey, Effects};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason};
 use team_model::event::{Event, EventKind, ItemOpened, ItemSurfacedPlace};
 use team_model::ids::{DoorRef, ItemId, ItemKind, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_id, notice_source};
@@ -215,7 +215,7 @@ impl Notices {
 
 pub fn row(source: &str) -> Result<&'static NoticeSource, Error> {
     notice_source(source)
-        .ok_or_else(|| Error::refused(Reason::NoticeSourceUnknown(source.to_owned())))
+        .ok_or_else(|| Error::from(ItemReason::NoticeSourceUnknown(source.to_owned())))
 }
 
 #[must_use]
@@ -241,7 +241,9 @@ pub fn fresh_id(
     }
     let again = ItemId::new(format!("notice/{source}/{key}@{now}"))?;
     if used(&again) {
-        return Err(Error::refused(Reason::ItemOpenedAlready(again.to_string())));
+        return Err(Error::from(ItemReason::ItemOpenedAlready(
+            again.to_string(),
+        )));
     }
     Ok(again)
 }

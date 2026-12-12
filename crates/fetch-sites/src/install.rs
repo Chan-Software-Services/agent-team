@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use team_fetch::text::Line;
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{DoorReason, Error, FileAction};
 use team_platform::files::{rename_over, unavailable};
 use team_platform::{Platform, ProcessSpec, Stdio};
 
@@ -192,9 +192,7 @@ impl From<NotInstalled> for Error {
             | NotInstalled::NotDownloaded { .. }
             | NotInstalled::WrongSize { .. }
             | NotInstalled::WrongBytes { .. }
-            | NotInstalled::NotUnpacked { .. } => {
-                Error::new(Class::Unavailable, Reason::FetchUnavailable(words))
-            }
+            | NotInstalled::NotUnpacked { .. } => Error::from(DoorReason::FetchUnavailable(words)),
         }
     }
 }

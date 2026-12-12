@@ -17,7 +17,7 @@ use team_core::replay;
 use team_harness::fake::FakeHarness;
 use team_harness::harness::{Harness, LaunchSpec};
 use team_model::effect::Effects;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform, ProcessSpec, Stdio};
 use teamd::schedule::{Notices, Scheduler, Ticked};
@@ -949,7 +949,7 @@ fn a_ledger_that_refuses_the_claim_sends_nothing() {
         &machine.harness,
         vec![notice(REPORT)],
         Effects::new(),
-        &mut |_line| Err(Error::refused(Reason::HomeUnset)),
+        &mut |_line| Err(Error::from(PlatformReason::HomeUnset)),
     );
     assert!(machine.texts().is_empty(), "no send without its claim");
     assert_eq!(lines.len(), 1, "{lines:?}");

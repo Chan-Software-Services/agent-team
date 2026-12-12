@@ -17,7 +17,7 @@ use team_harness::harness::{
     Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, transcript_timed_out,
 };
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_model::event::{Event, EventKind};
 use team_model::ids::{TaskId, Ts};
 use team_model::session::{SessionActivity, SessionLife, Sessions};
@@ -688,7 +688,7 @@ fn a_read_serves_whoever_asked_before_ten_seconds_past_its_end_a_failure_include
     let at = |seconds: u64| start + Duration::from_secs(seconds);
     let mut poll = Poll::new();
     assert_eq!(poll.serving(at(0), Need::Recent), None);
-    let hung = Err(Error::unavailable(Reason::NoPlatformAdapter(
+    let hung = Err(Error::from(PlatformReason::NoPlatformAdapter(
         "plan9".to_owned(),
     )));
     for read in [hung, a_read("aaaa1111")] {

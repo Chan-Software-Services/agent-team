@@ -1,4 +1,4 @@
-use crate::error::{Error, Reason};
+use crate::error::{Error, ItemReason};
 use crate::event::{Event, EventKind, FindingFate};
 use crate::ids::{FindingId, ProposalId};
 use crate::lifecycle::named;
@@ -189,12 +189,12 @@ impl FindingRefusal {
     #[must_use]
     pub fn error(self, finding: &FindingId) -> Error {
         let finding = finding.to_string();
-        Error::refused(match self {
-            FindingRefusal::NeverRecorded => Reason::FindingNeverRecorded(finding),
-            FindingRefusal::RecordedAlready => Reason::FindingRecordedAlready(finding),
-            FindingRefusal::TriagedAlready => Reason::FindingTriagedAlready(finding),
-            FindingRefusal::ExpiredAlready => Reason::FindingExpiredAlready(finding),
-            FindingRefusal::WentBack => Reason::FindingWentBack(finding),
+        Error::from(match self {
+            FindingRefusal::NeverRecorded => ItemReason::FindingNeverRecorded(finding),
+            FindingRefusal::RecordedAlready => ItemReason::FindingRecordedAlready(finding),
+            FindingRefusal::TriagedAlready => ItemReason::FindingTriagedAlready(finding),
+            FindingRefusal::ExpiredAlready => ItemReason::FindingExpiredAlready(finding),
+            FindingRefusal::WentBack => ItemReason::FindingWentBack(finding),
         })
     }
 }

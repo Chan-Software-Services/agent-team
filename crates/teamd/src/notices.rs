@@ -19,7 +19,7 @@ use team_core::items::notices::{
     ended_line, opened_line, reminded_line, surfaced_line,
 };
 use team_model::effect::{EffectKey, EffectState};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason};
 use team_model::ids::{DoorRef, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
 use team_model::lease::{LocalLease, RECORD, Time};
@@ -80,7 +80,7 @@ pub async fn list(shared: Arc<Shared>) -> Result<NoticeListAnswer, Error> {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::NoticeRefused(why))
+    Error::from(ItemReason::NoticeRefused(why))
 }
 
 fn wanted_of(row: &NoticeSource, problems: &[NoticeProblem]) -> Result<Vec<Wanted>, Error> {

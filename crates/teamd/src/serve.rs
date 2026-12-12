@@ -18,7 +18,7 @@ use team_core::replay::{Machine, Replay};
 use team_core::sessions::Poll;
 use team_core::writer::{self, Request, Writer};
 use team_core::{ledger, replay};
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{Class, Error, FileAction, PlatformReason, TeamdReason};
 use team_model::session::TaskSession;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
@@ -118,7 +118,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+        .map_err(|error| Error::from(TeamdReason::RuntimeNotBuilt(error.to_string())))?;
     let outcome = runtime.block_on(listen(
         platform, identity, writer, &home, serving, reconciled,
     ));
@@ -333,7 +333,7 @@ async fn listen(
     }
     let written = writing
         .await
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())));
+        .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())));
     if let Some(watching) = watching {
         let watch_stop = watching.abort_handle();
         if tokio::time::timeout(DRAIN, watching).await.is_err() {
@@ -641,7 +641,7 @@ fn log_to_files(platform: &dyn Platform) -> Result<(), Error> {
         .max_log_files(LOGS_KEPT)
         .build(&directory)
         .map_err(|error| {
-            Error::unavailable(Reason::PathUnavailable {
+            Error::from(PlatformReason::PathUnavailable {
                 action: FileAction::Append,
                 path: directory.clone(),
                 cause: error.to_string(),
@@ -716,7 +716,7 @@ fn instance_lock(platform: &dyn Platform, home: &Path) -> Result<LockGuard, Erro
                 .map(|text| text.trim().to_owned())
                 .filter(|pid| !pid.is_empty())
                 .unwrap_or_else(|| "unknown".to_owned());
-            return Err(Error::unavailable(Reason::TeamdAlreadyServes {
+            return Err(Error::from(TeamdReason::TeamdAlreadyServes {
                 home: home.to_path_buf(),
                 pid,
             }));
@@ -748,11 +748,11 @@ fn remove_socket(platform: &dyn Platform, socket: &Path) {
 }
 
 fn signal_failed(error: &io::Error) -> Error {
-    Error::bug(Reason::RuntimeFailed(error.to_string()))
+    Error::from(TeamdReason::SignalHandlerFailed(error.to_string()))
 }
 
 fn unavailable(action: FileAction, path: &Path, error: &io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
+    Error::from(PlatformReason::PathUnavailable {
         action,
         path: path.to_path_buf(),
         cause: error.to_string(),

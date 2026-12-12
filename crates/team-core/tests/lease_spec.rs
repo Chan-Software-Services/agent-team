@@ -14,7 +14,7 @@ use team_clock::FakeClock;
 use team_core::lease::{Leases, Place, Ports};
 use team_core::writer::{Answer, Request, Writer};
 use team_harness::fake::FakeHarness;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, LeaseReason, Reason};
 use team_model::lease::{Anchor, Lease, LocalLease, Probe, State as Held, Typed};
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -395,7 +395,9 @@ impl Lease2Spec {
             Err(error)
                 if matches!(
                     error.downcast_ref::<Error>().map(|error| &error.reason),
-                    Some(Reason::MachineFenced { .. } | Reason::AppendWithoutLease { .. })
+                    Some(Reason::Lease(
+                        LeaseReason::MachineFenced { .. } | LeaseReason::AppendWithoutLease { .. }
+                    ))
                 ) =>
             {
                 Ok(())

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::json;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, HarnessReason};
 
 use crate::verbs::Places;
 
@@ -30,7 +30,7 @@ pub fn line(text: &str) -> String {
 
 pub fn deliver(socket: &Path, text: &str, limit: Duration) -> Result<(), Error> {
     let failed = |error: std::io::Error| {
-        Error::unavailable(Reason::SendFailed {
+        Error::from(HarnessReason::SendFailed {
             socket: socket.to_path_buf(),
             cause: error.to_string(),
         })

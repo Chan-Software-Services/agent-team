@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use team_model::effect::{
     EffectInput, EffectKey, EffectRefusal, EffectState, Effects, TABLE, transition,
 };
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, EffectReason, Reason};
 use team_model::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
 
 fn key(effect: &str, target: &str, name: &str) -> EffectKey {
@@ -124,7 +124,10 @@ fn a_refused_step_is_refused_naming_the_effect_key_and_moves_nothing() {
         error
             .as_ref()
             .is_err_and(|error| error.class == Class::Refused
-                && error.reason == Reason::EffectNoClaimStanding("merge T1 pr-1".to_owned())
+                && error.reason
+                    == Reason::from(EffectReason::EffectNoClaimStanding(
+                        "merge T1 pr-1".to_owned()
+                    ))
                 && error.to_string() == "effect merge T1 pr-1 has no claim standing")
     );
     assert_eq!(effects.state(&merge), None);

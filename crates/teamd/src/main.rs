@@ -18,7 +18,7 @@ use team_api::paths::code_dir;
 use team_api::schema::api_schema_json;
 use team_core::ledger;
 use team_model::contract::contract_json;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_model::ids::DoorKind;
 use team_model::lifecycle::lifecycle_json;
 use team_model::rename::upcast_jq;
@@ -332,7 +332,7 @@ fn platform(os: &str) -> Result<Box<dyn Platform + Send + Sync>, Error> {
 }
 
 fn no_adapter(os: &str) -> Error {
-    Error::unavailable(Reason::NoPlatformAdapter(os.to_owned()))
+    Error::from(PlatformReason::NoPlatformAdapter(os.to_owned()))
 }
 
 fn own_uid() -> u32 {
@@ -340,7 +340,7 @@ fn own_uid() -> u32 {
 }
 
 fn output_failed(error: &io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
+    Error::from(PlatformReason::PathUnavailable {
         action: team_model::error::FileAction::Append,
         path: PathBuf::from("/dev/stdout"),
         cause: error.to_string(),
@@ -359,7 +359,7 @@ fn json_line(value: &impl Serialize) -> String {
 fn stdin_text(stdin: &mut dyn Read) -> Result<String, Error> {
     let mut bytes = Vec::new();
     stdin.read_to_end(&mut bytes).map_err(|error| {
-        Error::unavailable(Reason::PathUnavailable {
+        Error::from(PlatformReason::PathUnavailable {
             action: team_model::error::FileAction::Read,
             path: PathBuf::from("/dev/stdin"),
             cause: error.to_string(),
@@ -447,7 +447,7 @@ fn run_service(
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path = path
             .to_str()
-            .ok_or_else(|| Error::refused(Reason::UnitPathUnwritable(PathBuf::from(&path))))?;
+            .ok_or_else(|| Error::from(PlatformReason::UnitPathUnwritable(PathBuf::from(&path))))?;
         service::spec(&platform.team_home()?, code, path)
     };
     let door_spec = |code: &Path| service::door_spec(&platform.team_home()?, code);

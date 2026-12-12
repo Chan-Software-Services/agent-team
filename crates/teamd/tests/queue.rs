@@ -18,7 +18,7 @@ use team_api::wire::{QueueAnswer, QueueItem, ScheduleStatus, canonical_home};
 use team_core::ledger::ledger_path;
 use team_core::sessions::Poll;
 use team_core::writer::{Request, Writer};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::ids::BodyHash;
 use team_model::lifecycle::TABLE;
 use team_platform::fake::FakePlatform;
@@ -577,7 +577,7 @@ impl Log {
 }
 
 fn unserved(what: &str) -> Error {
-    Error::conflict(Reason::RequestUnreadable(format!(
+    Error::from(TeamdReason::RequestUnreadable(format!(
         "the queue test's teamd serves no {what}"
     )))
 }

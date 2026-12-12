@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::Value;
 use team_model::canonical::RepoMoves;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::rename::wire_upcast;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
@@ -529,8 +529,8 @@ fn output_of(script: &str, finished: Finished) -> Result<String, ChildFailure> {
                 .find(|line| !line.trim().is_empty())
                 .map_or_else(|| format!("{script} failed"), str::to_owned),
         )),
-        None => Err(ChildFailure::Failed(Error::unavailable(
-            Reason::CommandTimedOut {
+        None => Err(ChildFailure::Failed(Error::from(
+            PlatformReason::CommandTimedOut {
                 command: script.to_owned(),
                 limit: CHILD_LIMIT,
             },
@@ -541,6 +541,7 @@ fn output_of(script: &str, finished: Finished) -> Result<String, ChildFailure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use team_model::error::{LedgerReason, TeamdReason};
 
     #[test]
     fn a_child_that_did_not_finish_is_unavailable_as_timed_out_naming_it_and_its_limit() {
@@ -554,7 +555,7 @@ mod tests {
         };
         assert_eq!(
             error,
-            Error::unavailable(Reason::CommandTimedOut {
+            Error::from(PlatformReason::CommandTimedOut {
                 command: "team-tickets".to_owned(),
                 limit: Duration::from_secs(60),
             })
@@ -564,16 +565,16 @@ mod tests {
     #[test]
     fn only_a_refused_error_is_a_refusal_and_any_other_is_answered_as_itself() {
         let words = |error: &Error| format!("{error}, so nothing");
-        let reason = || Reason::NoPr("a url".to_owned());
-        let refused = Error::refused(reason());
+        let reason = || team_model::error::VcsReason::NoPr("a url".to_owned());
+        let refused = Error::from(reason());
         assert_eq!(
             unlogged(refused.clone(), words),
             Unlogged::Refused(vec![words(&refused)])
         );
         for error in [
-            Error::unavailable(reason()),
-            Error::conflict(reason()),
-            Error::bug(reason()),
+            Error::from(LedgerReason::LedgerLockHeld(None)),
+            Error::from(TeamdReason::TeamdNotRunning(std::path::PathBuf::from("/h"))),
+            Error::from(LedgerReason::LedgerTorn(9)),
         ] {
             assert_eq!(
                 unlogged(error.clone(), words),

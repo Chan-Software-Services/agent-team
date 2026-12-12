@@ -8,7 +8,7 @@ use team_api::wire::{
     MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
     MemoryTicketRequest,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
@@ -158,7 +158,7 @@ fn collect(
     })?;
     for why in &answer.unread {
         writeln!(stderr, "team memory: not proposed: {why}")
-            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+            .map_err(|error| Error::from(TeamdReason::OutputUnwritable(error.to_string())))?;
     }
     let mut text = String::new();
     for id in &answer.opened {
@@ -179,7 +179,7 @@ fn list(platform: &dyn Platform, task: Option<&TaskId>, json: bool) -> Result<St
     }
     if json {
         let mut text = serde_json::to_string(&answer)
-            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+            .map_err(|error| Error::from(TeamdReason::OutputUnwritable(error.to_string())))?;
         text.push('\n');
         return Ok(text);
     }

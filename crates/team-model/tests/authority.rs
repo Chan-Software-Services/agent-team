@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use team_model::authority::{Principal, SessionKind, Verb, authorize, verbs};
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, GuardReason};
 use team_model::ids::{DoorKind, TaskId};
 
 fn session(kind: SessionKind, role: &str) -> Principal {
@@ -302,7 +302,7 @@ fn a_verb_the_principal_lacks_is_refused_naming_both() {
 fn the_refusal_carries_the_principal_and_the_verb() {
     assert_eq!(
         authorize(&DISCORD, Verb::Append),
-        Err(Error::refused(Reason::VerbNotGranted {
+        Err(Error::from(GuardReason::VerbNotGranted {
             principal: DISCORD,
             verb: Verb::Append,
         }))

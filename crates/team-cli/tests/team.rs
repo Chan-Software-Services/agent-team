@@ -14,7 +14,7 @@ use team_api::wire::{
     NamedSession, ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow,
     SessionsAnswer, Status, exit_code, http_status, socket_path,
 };
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
 use team_model::report::{Outcome, Verdict, tool_schema};
 
 struct Fixture {
@@ -303,7 +303,13 @@ fn each_error_class_the_service_answers_exits_by_its_code() {
         (Class::Bug, 70),
     ] {
         let fixture = fixture();
-        let error = Error::new(class, Reason::LedgerTorn(9));
+        let error = match class {
+            Class::Refused => Error::from(IdReason::InvalidTaskId("t".to_owned())),
+            Class::Conflict => Error::from(LedgerReason::LedgerLockHeld(None)),
+            Class::Unavailable => Error::from(TeamdReason::TeamdNotRunning(PathBuf::from("/run"))),
+            Class::Bug => Error::from(LedgerReason::LedgerTorn(9)),
+        };
+        assert_eq!(error.class, class);
         serve(
             &fixture,
             "/v1/status",
@@ -386,7 +392,7 @@ fn report_show_json_prints_the_answer_as_one_object() {
 #[test]
 fn report_show_of_a_report_the_ledger_does_not_hold_exits_1_naming_it() {
     let fixture = fixture();
-    let error = Error::refused(Reason::NoSuchReport {
+    let error = Error::from(ReportReason::NoSuchReport {
         task: "T1".to_owned(),
         id: REPORT_ID.to_owned(),
     });

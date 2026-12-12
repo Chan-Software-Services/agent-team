@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 
-use crate::error::{Error, Reason};
+use crate::error::{Error, HarnessReason};
 
 pub const INDEX: &str = ".codegraph/codegraph.db";
 
@@ -222,7 +222,7 @@ impl FromStr for LaunchRole {
             .iter()
             .copied()
             .find(|role| role.word() == text)
-            .ok_or_else(|| Error::refused(Reason::UnknownLaunchRole(text.to_owned())))
+            .ok_or_else(|| Error::from(HarnessReason::UnknownLaunchRole(text.to_owned())))
     }
 }
 

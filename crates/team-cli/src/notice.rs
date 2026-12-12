@@ -4,7 +4,7 @@ use std::path::Path;
 use serde::Deserialize;
 use team_api::client::Client;
 use team_api::wire::{NoticeJudgeRequest, NoticeProblem, NoticeShown};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_platform::Platform;
 
 use crate::ask::after;
@@ -23,7 +23,7 @@ enum Problems {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::NoticeRefused(why))
+    Error::from(ItemReason::NoticeRefused(why))
 }
 
 pub fn request(
@@ -68,7 +68,7 @@ pub fn judge(
     after("team notice judge", answer.push.as_ref(), stderr);
     serde_json::to_string(&answer)
         .map(|json| json + "\n")
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))
 }
 
 pub fn list(platform: &dyn Platform, digest: bool, json: bool) -> Result<String, Error> {
@@ -83,7 +83,7 @@ pub fn list(platform: &dyn Platform, digest: bool, json: bool) -> Result<String,
     if json {
         return serde_json::to_string(&answer)
             .map(|json| json + "\n")
-            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())));
+            .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())));
     }
     Ok(answer
         .notices

@@ -5,7 +5,7 @@ use serde_json::Value;
 use team_api::client::Client;
 use team_api::wire::{AppendAnswer, AppendRequest};
 use team_core::ledger;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, Reason, TeamdReason};
 use team_platform::Platform;
 
 use crate::{Streams, say, stdin_text};
@@ -50,7 +50,7 @@ fn through_service(
             .and_then(|client| client.append(request));
         match answered {
             Err(error)
-                if matches!(error.reason, Reason::TeamdNotRunning(_))
+                if matches!(error.reason, Reason::Teamd(TeamdReason::TeamdNotRunning(_)))
                     && started.elapsed() + RETRY_EVERY <= service_wait =>
             {
                 thread::sleep(RETRY_EVERY);

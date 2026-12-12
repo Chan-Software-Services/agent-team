@@ -1,4 +1,4 @@
-use crate::error::{Error, Reason};
+use crate::error::{Error, ItemReason};
 use crate::event::{Event, EventKind};
 use crate::ids::{ItemId, TaskId};
 use crate::lifecycle::named;
@@ -129,13 +129,13 @@ impl ItemRefusal {
     #[must_use]
     pub fn error(self, item: &ItemId) -> Error {
         let item = item.to_string();
-        Error::refused(match self {
-            ItemRefusal::NeverOpened => Reason::ItemNeverOpened(item),
-            ItemRefusal::OpenedAlready => Reason::ItemOpenedAlready(item),
-            ItemRefusal::NotSurfaced => Reason::ItemNotSurfaced(item),
-            ItemRefusal::AnsweredAlready => Reason::ItemAnsweredAlready(item),
-            ItemRefusal::ExpiredAlready => Reason::ItemExpiredAlready(item),
-            ItemRefusal::ClosedAlready => Reason::ItemClosedAlready(item),
+        Error::from(match self {
+            ItemRefusal::NeverOpened => ItemReason::ItemNeverOpened(item),
+            ItemRefusal::OpenedAlready => ItemReason::ItemOpenedAlready(item),
+            ItemRefusal::NotSurfaced => ItemReason::ItemNotSurfaced(item),
+            ItemRefusal::AnsweredAlready => ItemReason::ItemAnsweredAlready(item),
+            ItemRefusal::ExpiredAlready => ItemReason::ItemExpiredAlready(item),
+            ItemRefusal::ClosedAlready => ItemReason::ItemClosedAlready(item),
         })
     }
 }

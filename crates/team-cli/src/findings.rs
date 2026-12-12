@@ -5,7 +5,7 @@ use team_api::client::Client;
 use team_api::wire::{
     FindingListed, FindingsFate, FindingsListAnswer, FindingsRecordRequest, FindingsTriageRequest,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason, TeamdReason};
 use team_model::ids::{FindingId, ProposalId, TaskId, Ts};
 use team_platform::Platform;
 
@@ -141,7 +141,9 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, Error> {
             if json {
                 return serde_json::to_string(&answer)
                     .map(|text| format!("{text}\n"))
-                    .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())));
+                    .map_err(|error| {
+                        Error::from(TeamdReason::AnswerNotSerialized(error.to_string()))
+                    });
             }
             Ok(shown(&answer, pending))
         }
@@ -156,7 +158,11 @@ fn findings_file(file: &Path) -> Result<(Option<String>, Option<String>), Error>
         file.to_path_buf()
     } else {
         std::env::current_dir()
-            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?
+            .map_err(|error| {
+                Error::from(PlatformReason::CurrentDirectoryUnreadable(
+                    error.to_string(),
+                ))
+            })?
             .join(file)
     };
     let text = std::fs::read(&path)

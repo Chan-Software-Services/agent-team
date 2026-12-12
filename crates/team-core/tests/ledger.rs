@@ -14,7 +14,7 @@ use team_core::ledger::{
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
 use team_model::contract::CONTRACT;
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, LedgerReason, Reason};
 use team_model::lease::Anchor;
 use team_model::lifecycle::TABLE;
 use team_model::plan::Plan;
@@ -620,7 +620,7 @@ fn reader_problem(event: &Value) -> String {
     let reason = upcast(1, &stored)
         .expect_err("the reader cannot read it")
         .reason;
-    let Reason::UnreadableLine { problem, .. } = reason else {
+    let Reason::Ledger(LedgerReason::UnreadableLine { problem, .. }) = reason else {
         panic!("not a line the reader cannot read: {reason:?}");
     };
     problem
@@ -1263,10 +1263,10 @@ fn every_reader_refuses_a_newer_version_line() {
         );
         assert!(matches!(
             error.reason,
-            Reason::NewerSchema {
+            Reason::Ledger(LedgerReason::NewerSchema {
                 line: 2,
                 version: 3
-            }
+            })
         ));
     }
 }

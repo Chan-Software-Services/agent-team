@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use team_api::client::Client;
 use team_api::wire::{PostRequest, PostTo};
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_platform::Platform;
 
@@ -56,7 +56,7 @@ fn request(asked: Asked) -> Result<PostRequest, Error> {
 
 fn absolute(path: &Path) -> Result<PathBuf, Error> {
     std::path::absolute(path).map_err(|error| {
-        Error::unavailable(Reason::PathUnavailable {
+        Error::from(PlatformReason::PathUnavailable {
             action: FileAction::Read,
             path: path.to_path_buf(),
             cause: error.to_string(),

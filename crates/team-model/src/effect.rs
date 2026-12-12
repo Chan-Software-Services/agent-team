@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::error::{Error, Reason};
+use crate::error::{EffectReason, Error};
 use crate::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
 use crate::lifecycle::named;
 
@@ -123,9 +123,9 @@ impl EffectRefusal {
     #[must_use]
     pub fn error(self, key: &EffectKey) -> Error {
         let key = key.to_string();
-        Error::refused(match self {
-            EffectRefusal::DoneAlready => Reason::EffectDoneAlready(key),
-            EffectRefusal::NoClaimStanding => Reason::EffectNoClaimStanding(key),
+        Error::from(match self {
+            EffectRefusal::DoneAlready => EffectReason::EffectDoneAlready(key),
+            EffectRefusal::NoClaimStanding => EffectReason::EffectNoClaimStanding(key),
         })
     }
 }

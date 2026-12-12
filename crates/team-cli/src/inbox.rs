@@ -4,7 +4,7 @@ use team_api::client::Client;
 use team_api::wire::{InboxAnswer, PostInboxRequest};
 
 use crate::ask::after;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_platform::Platform;
 
 pub enum Shape {
@@ -48,7 +48,7 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
     match shape {
         Shape::Json => serde_json::to_string(&inbox)
             .map(|json| json + "\n")
-            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string()))),
+            .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string()))),
         Shape::Item(number) => item(&inbox, number).map(|name| name + "\n"),
         Shape::Lines => {
             say_failure(&inbox, stderr);
@@ -58,7 +58,7 @@ pub fn run(platform: &dyn Platform, shape: Shape, stderr: &mut dyn Write) -> Res
             if inbox.as_of.is_none()
                 && let Some(failure) = inbox.failure
             {
-                return Err(Error::refused(Reason::InboxRefused(format!(
+                return Err(Error::from(ItemReason::InboxRefused(format!(
                     "waiting.md is not written: {failure}"
                 ))));
             }
@@ -92,5 +92,5 @@ fn item(inbox: &InboxAnswer, number: u32) -> Result<String, Error> {
     inbox
         .named(number)
         .map(str::to_owned)
-        .map_err(|why| Error::refused(Reason::InboxRefused(why)))
+        .map_err(|why| Error::from(ItemReason::InboxRefused(why)))
 }

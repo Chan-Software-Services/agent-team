@@ -9,7 +9,7 @@ use team_harness::harness::{
     Harness, HarnessCapabilities, LaunchSpec, Launched, Permissions, SessionCalls,
 };
 use team_harness::listing::{Activity, SessionListing};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, HarnessReason, PlatformReason, VcsReason};
 use team_platform::{Environment, Platform, ProcessSpec, Stdio};
 
 use crate::{send, transcript};
@@ -87,7 +87,7 @@ impl Ran {
 }
 
 fn command_failed(command: &str, cause: String) -> Error {
-    Error::unavailable(Reason::CommandFailed {
+    Error::from(VcsReason::CommandFailed {
         command: command.to_owned(),
         cause,
     })
@@ -146,7 +146,7 @@ pub fn launch_words(spec: &LaunchSpec) -> Result<Vec<String>, Error> {
     if let Some(prompt) = &spec.prompt {
         let last_option = words.iter().rev().nth(1).map(String::as_str);
         if last_option.is_some_and(|option| MANY_VALUED.contains(&option)) {
-            return Err(Error::refused(Reason::PromptAfterManyValuedOption));
+            return Err(Error::from(HarnessReason::PromptAfterManyValuedOption));
         }
         words.push(prompt.clone());
     }
@@ -179,7 +179,7 @@ impl ClaudeCode {
         let child = self.platform.spawn(&spec)?;
         let finished = self.platform.finish(child, Some(limit))?;
         let Some(status) = finished.status else {
-            return Err(Error::unavailable(Reason::CommandTimedOut {
+            return Err(Error::from(PlatformReason::CommandTimedOut {
                 command,
                 limit,
             }));
@@ -210,7 +210,7 @@ impl Harness for ClaudeCode {
             .as_ref()
             .filter(|directory| !directory.is_dir())
         {
-            return Err(Error::refused(Reason::LaunchDirectoryMissing(
+            return Err(Error::from(HarnessReason::LaunchDirectoryMissing(
                 directory.clone(),
             )));
         }
@@ -238,13 +238,13 @@ impl Harness for ClaudeCode {
         let ran = self.run(command.clone(), words, None, limit)?.succeeded()?;
         let from = format!("from {command}");
         let value: Value = serde_json::from_str(&ran.stdout).map_err(|error| {
-            Error::unavailable(Reason::SessionListNotJson {
+            Error::from(HarnessReason::SessionListNotJson {
                 from: from.clone(),
                 cause: error.to_string(),
             })
         })?;
         let Value::Array(sessions) = value else {
-            return Err(Error::unavailable(Reason::SessionListNotArray(from)));
+            return Err(Error::from(HarnessReason::SessionListNotArray(from)));
         };
         Ok(sessions
             .iter()
@@ -269,10 +269,10 @@ impl Harness for ClaudeCode {
         let session = sessions
             .iter()
             .find(|session| session.id.as_deref() == Some(id))
-            .ok_or_else(|| Error::refused(Reason::NoSuchSession(id.to_owned())))?;
+            .ok_or_else(|| Error::from(HarnessReason::NoSuchSession(id.to_owned())))?;
         let pid = session
             .pid
-            .ok_or_else(|| Error::unavailable(Reason::NoLiveProcess(session.named().to_owned())))?;
+            .ok_or_else(|| Error::from(HarnessReason::NoLiveProcess(session.named().to_owned())))?;
         send::deliver(&send::socket(&self.places, pid), text, limit)
     }
 

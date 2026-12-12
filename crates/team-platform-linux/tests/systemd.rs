@@ -15,7 +15,7 @@ use std::process::{self, Command};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, PlatformReason, Reason};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, FileIdentity, Notice, Platform, ServiceSpec, ServiceStatus};
 use team_platform_linux::systemd::{environment, parse_status, status, unit_file};
@@ -168,7 +168,10 @@ fn a_unit_refuses_what_it_cannot_say() {
     ] {
         let refused = unit_file(&unwritable).expect_err("an unwritable path");
         assert_eq!(refused.class, Class::Refused);
-        assert_eq!(refused.reason, Reason::UnitPathUnwritable(path));
+        assert_eq!(
+            refused.reason,
+            Reason::from(PlatformReason::UnitPathUnwritable(path))
+        );
     }
     for name in ["1TEAM", "TEAM HOME", "TEAM=HOME", ""] {
         let variable = ServiceSpec {
@@ -177,7 +180,10 @@ fn a_unit_refuses_what_it_cannot_say() {
         };
         let refused = unit_file(&variable).expect_err("a bad variable name");
         assert_eq!(refused.class, Class::Refused);
-        assert_eq!(refused.reason, Reason::InvalidVariableName(name.to_owned()));
+        assert_eq!(
+            refused.reason,
+            Reason::from(PlatformReason::InvalidVariableName(name.to_owned()))
+        );
     }
     let named = ServiceSpec {
         name: "../teamd".to_owned(),
@@ -185,7 +191,7 @@ fn a_unit_refuses_what_it_cannot_say() {
     };
     assert_eq!(
         unit_file(&named).expect_err("a bad name").reason,
-        Reason::InvalidServiceName("../teamd".to_owned())
+        Reason::from(PlatformReason::InvalidServiceName("../teamd".to_owned()))
     );
 }
 
@@ -363,7 +369,10 @@ fn a_notice_that_cannot_be_sent_is_unavailable() {
             .expect_err("no service manager there");
         assert_eq!(error.class, Class::Unavailable, "{socket:?}");
         assert!(
-            matches!(error.reason, Reason::ServiceNotifyFailed { .. }),
+            matches!(
+                error.reason,
+                Reason::Platform(PlatformReason::ServiceNotifyFailed { .. })
+            ),
             "{error}"
         );
         assert!(

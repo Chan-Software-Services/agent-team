@@ -8,7 +8,7 @@ use std::time::Duration;
 use team_api::door::{DoorAttachment, MAX_FILE, image_type, name_fault};
 use team_api::staging::{Opened, Unread, read_once};
 use team_core::door;
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, TeamdReason};
 use team_platform::files::unavailable;
 
 use crate::api::Shared;
@@ -210,10 +210,10 @@ fn is_shared(opened: &Opened, links: HardLinks) -> bool {
 }
 
 fn not_staged(path: &Path, error: &io::Error) -> Error {
-    Error::unavailable(Reason::RuntimeFailed(format!(
-        "cannot stage a file at {}: {error}",
-        path.display()
-    )))
+    Error::from(TeamdReason::NotStaged {
+        path: path.to_path_buf(),
+        cause: error.to_string(),
+    })
 }
 
 async fn blocking<T: Send + 'static>(
@@ -223,5 +223,5 @@ async fn blocking<T: Send + 'static>(
     let shared = Arc::clone(shared);
     tokio::task::spawn_blocking(move || stage(&shared.staging))
         .await
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?
+        .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?
 }

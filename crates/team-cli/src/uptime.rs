@@ -2,7 +2,7 @@ use std::io::Write;
 
 use team_api::client::Client;
 use team_api::wire::{UptimeCheckShown, UptimeRunAnswer, UptimeStatusAnswer};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::lease::Time;
 use team_platform::Platform;
 
@@ -11,7 +11,7 @@ use crate::ask::after;
 fn json_line<T: serde::Serialize>(answer: &T) -> Result<String, Error> {
     serde_json::to_string(answer)
         .map(|json| json + "\n")
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+        .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))
 }
 
 pub fn status(platform: &dyn Platform, json: bool) -> Result<String, Error> {

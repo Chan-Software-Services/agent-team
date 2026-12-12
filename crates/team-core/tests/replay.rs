@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use team_core::ledger::Appended;
 use team_core::replay::{self, Machine, Replay};
 use team_model::chain;
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, LedgerReason, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::rename::wire_upcast;
 use team_platform::fake::FakePlatform;
@@ -157,7 +157,10 @@ fn a_torn_last_line_stops_the_replay_as_the_append_does() {
     let error =
         replay::replay(format!("{OPENED}\n{{\"ts\":").as_bytes()).expect_err("a torn ledger");
     assert_eq!(error.class, Class::Bug);
-    assert_eq!(error.reason, Reason::LedgerTorn(OPENED.len() as u64 + 1));
+    assert_eq!(
+        error.reason,
+        Reason::from(LedgerReason::LedgerTorn(OPENED.len() as u64 + 1))
+    );
 }
 
 #[test]
@@ -170,10 +173,10 @@ fn a_line_of_a_newer_schema_stops_the_replay_as_the_append_does() {
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
-        Reason::NewerSchema {
+        Reason::from(LedgerReason::NewerSchema {
             line: 2,
             version: 3
-        }
+        })
     );
 }
 

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::io::Errno;
 use rustix::net::{RecvFlags, recv};
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 
 use crate::files::unavailable;
 
@@ -30,15 +30,11 @@ impl Listener {
     }
 
     pub fn into_tokio(self) -> Result<UnixListener, Error> {
-        let fail = |cause: String| {
-            Error::bug(Reason::PathUnavailable {
-                action: FileAction::Listen,
-                path: self.path.clone(),
-                cause,
-            })
-        };
         if tokio::runtime::Handle::try_current().is_err() {
-            return Err(fail("no tokio runtime is running".to_owned()));
+            return Err(Error::from(PlatformReason::ListenerNotAdopted {
+                path: self.path.clone(),
+                cause: "no tokio runtime is running".to_owned(),
+            }));
         }
         self.listener
             .set_nonblocking(true)
@@ -57,7 +53,7 @@ pub struct Peer {
 
 pub fn listen(path: &Path, limit: usize) -> Result<Listener, Error> {
     if path.as_os_str().len() > limit {
-        return Err(Error::unavailable(Reason::SocketPathTooLong {
+        return Err(Error::from(PlatformReason::SocketPathTooLong {
             path: path.to_path_buf(),
             limit,
         }));
@@ -98,14 +94,16 @@ fn replace_stale(path: &Path) -> Result<StdUnixListener, Error> {
     let fail = |error: io::Error| unavailable(FileAction::Listen, path, &error);
     let metadata = fs::symlink_metadata(path).map_err(fail)?;
     if !metadata.file_type().is_socket() {
-        return Err(Error::unavailable(Reason::PathUnavailable {
+        return Err(Error::from(PlatformReason::PathUnavailable {
             action: FileAction::Listen,
             path: path.to_path_buf(),
             cause: "it is not a socket".to_owned(),
         }));
     }
     match StdUnixStream::connect(path) {
-        Ok(_) => Err(Error::conflict(Reason::SocketServed(path.to_path_buf()))),
+        Ok(_) => Err(Error::from(PlatformReason::SocketServed(
+            path.to_path_buf(),
+        ))),
         Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
             fs::remove_file(path).map_err(fail)?;
             StdUnixListener::bind(path).map_err(fail)
@@ -117,7 +115,7 @@ fn replace_stale(path: &Path) -> Result<StdUnixListener, Error> {
 pub fn peer(stream: &UnixStream) -> Result<Peer, Error> {
     let credentials = stream
         .peer_cred()
-        .map_err(|error| Error::unavailable(Reason::PeerUnreadable(error.to_string())))?;
+        .map_err(|error| Error::from(PlatformReason::PeerUnreadable(error.to_string())))?;
     Ok(Peer {
         uid: credentials.uid(),
         gid: credentials.gid(),
@@ -131,7 +129,7 @@ pub struct Hangup(OwnedFd);
 impl Hangup {
     pub fn of(stream: &UnixStream) -> Result<Hangup, Error> {
         let unreadable =
-            |error: io::Error| Error::unavailable(Reason::PeerUnreadable(error.to_string()));
+            |error: io::Error| Error::from(PlatformReason::PeerUnreadable(error.to_string()));
         let watched = stream.as_fd().try_clone_to_owned().map_err(unreadable)?;
         Ok(Hangup(watched))
     }

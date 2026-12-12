@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use rustix::fs::fcntl_fullfsync;
 use rustix::io::Errno;
 use rustix::process::{Pid, kill_process_group};
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
@@ -58,7 +58,7 @@ impl MacPlatform {
         let home = env::var_os("HOME")
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
-            .ok_or_else(|| Error::refused(Reason::HomeUnset))?;
+            .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
         Ok(Self::new(Environment {
             home,
             team_home: env::var_os("TEAM_HOME"),
@@ -90,7 +90,9 @@ impl MacPlatform {
         if path.exists() {
             Ok(path)
         } else {
-            Err(Error::refused(Reason::ServiceNotInstalled(name.to_owned())))
+            Err(Error::from(PlatformReason::ServiceNotInstalled(
+                name.to_owned(),
+            )))
         }
     }
 
@@ -120,7 +122,7 @@ impl MacPlatform {
 
     fn bootstrap(&self, plist: &Path) -> Result<(), Error> {
         let plist = plist.to_str().ok_or_else(|| {
-            Error::refused(Reason::PlistUnwritable(
+            Error::from(PlatformReason::PlistUnwritable(
                 plist.to_string_lossy().into_owned(),
             ))
         })?;
@@ -136,7 +138,7 @@ impl MacPlatform {
         let deadline = Instant::now() + BOOTOUT_WAIT;
         while self.job(name)? != Job::NotLoaded {
             if Instant::now() >= deadline {
-                return Err(Error::unavailable(Reason::ServiceCommandFailed {
+                return Err(Error::from(PlatformReason::ServiceCommandFailed {
                     command: format!("launchctl bootout {target}"),
                     cause: format!("the job was still loaded after {}s", BOOTOUT_WAIT.as_secs()),
                 }));
@@ -460,7 +462,7 @@ impl Platform for MacPlatform {
             return Ok(());
         };
         let failed = |cause: String| {
-            Error::unavailable(Reason::SignalFailed {
+            Error::from(PlatformReason::SignalFailed {
                 group,
                 signal: signal.name().to_owned(),
                 cause,

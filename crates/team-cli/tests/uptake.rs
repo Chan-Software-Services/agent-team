@@ -13,7 +13,7 @@ use team_api::wire::{
     API_VERSION, ErrorEnvelope, Hello, UptakeAnswer, UptakeArm, UptakeGroup, UptakePeriod,
     UptakeQuery, UptakeSpread, UptakeStopRule, UptakeTool, http_status, socket_path,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{ClockReason, Error};
 
 struct Fixture {
     _root: common::Home,
@@ -425,7 +425,7 @@ fn uptake_without_a_service_exits_75() {
 #[test]
 fn a_split_teamd_refuses_exits_1_naming_it() {
     let fixture = fixture();
-    let error = Error::refused(Reason::SplitOutsideWindow {
+    let error = Error::from(ClockReason::SplitOutsideWindow {
         split: "2026-12-08T00:00:00Z".to_owned(),
         since: None,
         until: "2026-12-07T00:00:00Z".to_owned(),

@@ -6,7 +6,7 @@ use serde_json::json;
 use team_api::client::Client;
 use team_api::paths::code_dir;
 use team_api::wire::{AnswerAskRequest, AskRequest, PushDue};
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_platform::Platform;
 
@@ -184,7 +184,7 @@ pub(crate) fn lib() -> PathBuf {
 
 pub(crate) fn absolute(path: &Path) -> Result<PathBuf, Error> {
     std::path::absolute(path).map_err(|error| {
-        Error::unavailable(Reason::PathUnavailable {
+        Error::from(PlatformReason::PathUnavailable {
             action: FileAction::Read,
             path: path.to_path_buf(),
             cause: error.to_string(),

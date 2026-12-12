@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Map, Value, json};
 use team_model::contract::CONTRACT;
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, LedgerReason, Reason};
 use team_model::event::{
     AttachmentRetracted, Closed, Conversation, HistoryRewritten, Merged, Review, ReviewVerdict,
 };
@@ -246,10 +246,10 @@ fn a_version_above_the_current_is_unavailable_naming_the_line_and_the_build() {
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
-        Reason::NewerSchema {
+        Reason::from(LedgerReason::NewerSchema {
             line: 7,
             version: 3
-        }
+        })
     );
     assert_eq!(
         error.to_string(),

@@ -7,7 +7,7 @@ use team_api::wire::{
     QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueFields,
     QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason};
 use team_model::event::ProposalSize;
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
@@ -277,7 +277,7 @@ fn read_file(path: &Path) -> Result<String, Error> {
     std::fs::read(path)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .map_err(|error| {
-            Error::refused(Reason::QueueRefused(format!(
+            Error::from(ItemReason::QueueRefused(format!(
                 "cannot read {}: {error}",
                 path.display()
             )))

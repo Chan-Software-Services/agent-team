@@ -22,7 +22,7 @@ use team_core::writer::{Batch, Batched, Request};
 use team_core::{door_post, effects};
 use team_model::authority::Principal;
 use team_model::effect::EffectKey;
-use team_model::error::{Error, Reason};
+use team_model::error::{DoorReason, Error, PlatformReason, TeamdReason};
 use team_model::ids::{DoorKind, DoorRef, TaskId};
 use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
 use team_platform::{Platform, ProcessSpec, Stdio};
@@ -198,18 +198,20 @@ pub(crate) fn went(reason: &str, messages: &[String]) -> String {
 }
 
 pub(crate) fn door_failed(what: &str, failure: &DoorFailure, messages: &[String]) -> Error {
-    let reason = Reason::DoorFailed {
-        door: DoorKind::Discord,
-        what: what.to_owned(),
-        reason: went(&failure.reason, messages),
-    };
+    let door = DoorKind::Discord;
+    let what = what.to_owned();
+    let reason = went(&failure.reason, messages);
     if !messages.is_empty() {
-        return Error::refused(reason);
+        return Error::from(DoorReason::DoorFailed { door, what, reason });
     }
     match failure.class {
-        DoorFailureClass::Unavailable => Error::unavailable(reason),
-        DoorFailureClass::Refused | DoorFailureClass::NotFound => Error::refused(reason),
-        DoorFailureClass::Bug => Error::bug(reason),
+        DoorFailureClass::Unavailable => {
+            Error::from(DoorReason::DoorFailedUnavailable { door, what, reason })
+        }
+        DoorFailureClass::Refused | DoorFailureClass::NotFound => {
+            Error::from(DoorReason::DoorFailed { door, what, reason })
+        }
+        DoorFailureClass::Bug => Error::from(DoorReason::DoorFailedBug { door, what, reason }),
     }
 }
 
@@ -276,7 +278,7 @@ pub async fn open(
 ) -> Result<ConversationOpenAnswer, Error> {
     let name: String = request.name.chars().take(100).collect();
     if name.trim().is_empty() || name.contains('\n') {
-        return Err(Error::refused(Reason::ConversationRefused(
+        return Err(Error::from(DoorReason::ConversationRefused(
             "a conversation's name is one line that is not blank".to_owned(),
         )));
     }
@@ -493,11 +495,11 @@ fn task_of(task: Option<&str>) -> Result<TaskId, Error> {
 }
 
 pub(crate) fn refused(why: &str) -> Error {
-    Error::refused(Reason::PostRefused(why.to_owned()))
+    Error::from(DoorReason::PostRefused(why.to_owned()))
 }
 
 fn conversation_refused(why: &str) -> Error {
-    Error::refused(Reason::ConversationRefused(why.to_owned()))
+    Error::from(DoorReason::ConversationRefused(why.to_owned()))
 }
 
 pub(crate) async fn on_lease(shared: &Arc<Shared>, judge: fn(&dyn Platform) -> Holds) -> Holds {
@@ -512,8 +514,8 @@ pub(crate) async fn lease_refusal(shared: &Arc<Shared>, does: &'static str) -> R
     let refusal =
         tokio::task::spawn_blocking(move || fence::lease_refusal(platform.as_ref(), does))
             .await
-            .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
-    refusal.map_or(Ok(()), |reason| Err(Error::refused(reason)))
+            .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
+    refusal.map_or(Ok(()), |reason| Err(Error::from(reason)))
 }
 
 async fn post_checks(
@@ -563,9 +565,9 @@ pub(crate) async fn bounded(
         running.finish(child, Some(limit))
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
     match finished.status {
-        None => Err(Error::unavailable(Reason::CommandTimedOut {
+        None => Err(Error::from(PlatformReason::CommandTimedOut {
             command: shown,
             limit,
         })),
@@ -644,9 +646,7 @@ pub(crate) async fn run_within<J: Serialize, A: DeserializeOwned>(
     let fields = match serde_json::to_value(job) {
         Ok(Value::Object(fields)) => fields,
         Ok(_) | Err(_) => {
-            return Err(Error::bug(Reason::RuntimeFailed(format!(
-                "{what}'s door job did not serialize as an object"
-            ))));
+            return Err(Error::from(DoorReason::JobNotAnObject(what.to_owned())));
         }
     };
     let result = shared
@@ -666,9 +666,10 @@ pub(crate) async fn run_within<J: Serialize, A: DeserializeOwned>(
         .and_then(|failure| serde_json::from_value::<DoorFailure>(failure).ok());
     serde_json::from_value(Value::Object(result.0)).map_err(|error| match failure {
         Some(failure) => door_failed(what, &failure, &[]),
-        None => Error::bug(Reason::RuntimeFailed(format!(
-            "door-discord's answer to {what} does not read: {error}"
-        ))),
+        None => Error::from(DoorReason::AnswerUnreadable {
+            what: what.to_owned(),
+            cause: error.to_string(),
+        }),
     })
 }
 
@@ -677,7 +678,11 @@ pub async fn conversations(
     task: &TaskId,
 ) -> Result<Option<TaskConversations>, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Conversations {
@@ -691,7 +696,11 @@ pub async fn conversations(
 
 pub(crate) async fn append_one(shared: &Shared, event: String) -> Result<(), Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     let request = Request {
         writer: WRITER.to_owned(),
         event,
@@ -712,7 +721,11 @@ pub(crate) async fn append_all(
     key: &str,
 ) -> Result<Batched, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     let batch = Batch {
         writer: WRITER.to_owned(),
         events,
@@ -734,9 +747,10 @@ pub(crate) fn now() -> String {
 pub(crate) fn random_hex() -> Result<String, Error> {
     let mut bytes = [0_u8; 4];
     getrandom::fill(&mut bytes).map_err(|error| {
-        Error::unavailable(Reason::RuntimeFailed(format!(
-            "no random bytes for a post's id: {error}"
-        )))
+        Error::from(PlatformReason::RandomBytesUnavailable {
+            what: "a post's id".to_owned(),
+            cause: error.to_string(),
+        })
     })?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
