@@ -18,7 +18,7 @@ use team_api::wire::{
 };
 use team_clock::{Clock, SystemClock};
 use team_model::chain;
-use team_model::error::{Class};
+use team_model::error::Class;
 use team_model::lease::{PROBE, Probe};
 use team_model::upcast::CURRENT_VERSION;
 use tempfile::TempDir;
