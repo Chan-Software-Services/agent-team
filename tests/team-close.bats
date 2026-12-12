@@ -203,6 +203,21 @@ closed"
   check_passes_unchained
 }
 
+@test "a close leaves out, naming it, a memory.md that is a link, printing nothing of what it points at" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- 'fixture-secret-line\n---\nname: outside\ndescription: not the task'"'"'s\n---\n\nx\n' \
+    >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out .scratch/task/memory.md of $slot: .scratch/task/memory.md is a link, so no memory of it is proposed"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
 @test "a close takes the task out of the inbox teamd writes to waiting.md, and writes no waiting.md itself" {
   run_bin -0 team-open home feature feat work "Do the work"
   ledger_line '{ts: "2026-10-22T02:11:00Z", task: "T1", event: "asked", id: "go", text: "Go on?"}'
