@@ -19,9 +19,9 @@ use team_core::conversations::TaskConversations;
 use team_core::door::{self, DEADLINE, JobKind};
 use team_core::fence::{self, Holds};
 use team_core::writer::{Batch, Batched, Request};
-use team_core::{door_post, effects};
+use team_core::{door_act, door_post, effects};
 use team_model::authority::Principal;
-use team_model::effect::EffectKey;
+use team_model::effect::{EffectKey, Effects};
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorKind, DoorRef, TaskId};
 use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
@@ -247,28 +247,89 @@ async fn retract(
         place: DoorPlace::Conversation(conversation.clone()),
     };
     let what = format!("the retract of message {message} in {task}'s interview thread");
-    let answer: DoneAnswer = run(shared, JobKind::Retract, &what, &job).await?;
-    if let Some(failure) = answer.failure {
-        return Err(door_failed(&what, &failure, &[]));
-    }
-    append_one(
+    let acted = Acted::claim(
         shared,
-        json!({
-            "ts": now(),
-            "task": task.as_str(),
-            "event": "attachment-retracted",
-            "conversation_kind": "interview",
-            "conversation": conversation,
-            "message": reference,
-        })
-        .to_string(),
+        task.clone(),
+        door_act::retracting(conversation.id(), message),
     )
     .await?;
+    let answered = match run::<_, DoneAnswer>(shared, JobKind::Retract, &what, &job).await {
+        Ok(DoneAnswer { failure: None }) => Ok(()),
+        Ok(DoneAnswer {
+            failure: Some(failure),
+        }) if failure.class == DoorFailureClass::NotFound => Ok(()),
+        Ok(DoneAnswer {
+            failure: Some(failure),
+        }) => Err(door_refused(&what, &failure)),
+        Err(error) => Err(teamd_failed(error)),
+    };
+    let retracted = json!({
+        "ts": now(),
+        "task": task.as_str(),
+        "event": "attachment-retracted",
+        "conversation_kind": "interview",
+        "conversation": conversation,
+        "message": reference,
+    });
+    acted
+        .settled(shared, answered.map(|()| ((), Some(retracted.to_string()))))
+        .await?;
     Ok(PostAnswer {
         post: String::new(),
         messages: Vec::new(),
         retracted: Some(message.to_owned()),
     })
+}
+
+struct Acted {
+    task: TaskId,
+    key: EffectKey,
+    effects: Effects,
+    _acting: Token,
+}
+
+impl Acted {
+    async fn claim(shared: &Shared, task: TaskId, key: EffectKey) -> Result<Acted, Error> {
+        let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
+        let claimed = effects::claim(&mut effects, task.as_str(), &key, &now())?;
+        let acting = claim(shared, claimed).await?;
+        Ok(Acted {
+            task,
+            key,
+            effects,
+            _acting: acting,
+        })
+    }
+
+    async fn settled<T>(
+        mut self,
+        shared: &Shared,
+        outcome: Result<(T, Option<String>), (String, Error)>,
+    ) -> Result<T, Error> {
+        let (settle, logged, result) = match outcome {
+            Ok((value, logged)) => (effects::Settle::Done, logged, Ok(value)),
+            Err((reason, error)) => (effects::Settle::Failed(reason), None, Err(error)),
+        };
+        let mut lines = vec![effects::settle(
+            &mut self.effects,
+            self.task.as_str(),
+            &self.key,
+            &settle,
+            &now(),
+        )?];
+        lines.extend(logged);
+        let batch = format!("{}-{}", self.key.key, random_hex()?);
+        append_all(shared, lines, &batch).await?;
+        result
+    }
+}
+
+fn door_refused(what: &str, failure: &DoorFailure) -> (String, Error) {
+    (failure.reason.clone(), door_failed(what, failure, &[]))
+}
+
+fn teamd_failed(error: Error) -> (String, Error) {
+    (error.to_string(), error)
 }
 
 pub async fn open(
@@ -316,6 +377,7 @@ pub async fn open(
         .as_deref()
         .map(|message| door_reference(message, "message", conversation_refused))
         .transpose()?;
+    let _one_at_a_time = shared.openings.lock().await;
     if let Some(task) = &task {
         let known = conversations(shared.as_ref(), task).await?;
         let logged = known.and_then(|known| match request.kind {
@@ -347,42 +409,61 @@ pub async fn open(
         name,
         from_message,
     };
-    let named = match &task {
-        Some(task) => format!(
-            "the opening of {task}'s {}",
-            conversation_word(request.kind)
+    let (named, key) = match &task {
+        Some(task) => (
+            format!(
+                "the opening of {task}'s {}",
+                conversation_word(request.kind)
+            ),
+            door_act::task_opening(parent.name(), task.as_str(), kind_word(request.kind)),
         ),
-        None => "the opening of a thread under #assistant".to_owned(),
+        None => (
+            "the opening of a thread under #assistant".to_owned(),
+            door_act::assistant_opening(parent.name(), &random_hex()?),
+        ),
     };
-    let answer: wire_door::ConversationOpenAnswer =
-        run(&shared, JobKind::ConversationOpen, &named, &job).await?;
-    let conversation = match (answer.conversation, answer.failure) {
-        (_, Some(failure)) => return Err(door_failed(&named, &failure, &[])),
-        (Some(conversation), None) => conversation,
-        (None, None) => {
-            return Err(door_failed(
-                &named,
-                &DoorFailure::new(
-                    DoorFailureClass::Bug,
-                    "the door's answer names no conversation",
-                ),
-                &[],
-            ));
-        }
+    let acted = Acted::claim(&shared, task.clone().unwrap_or_else(TaskId::team), key).await?;
+    let answered = run::<_, wire_door::ConversationOpenAnswer>(
+        &shared,
+        JobKind::ConversationOpen,
+        &named,
+        &job,
+    )
+    .await;
+    let opened = match answered {
+        Ok(wire_door::ConversationOpenAnswer {
+            failure: Some(failure),
+            ..
+        }) => Err(door_refused(&named, &failure)),
+        Ok(wire_door::ConversationOpenAnswer {
+            conversation: Some(conversation),
+            failure: None,
+        }) => Ok(conversation),
+        Ok(wire_door::ConversationOpenAnswer {
+            conversation: None,
+            failure: None,
+        }) => Err(door_refused(
+            &named,
+            &DoorFailure::new(
+                DoorFailureClass::Bug,
+                "the door's answer names no conversation",
+            ),
+        )),
+        Err(error) => Err(teamd_failed(error)),
     };
-    if let (Some(task), Some(event)) = (&task, event) {
-        append_one(
-            &shared,
+    let logged = |conversation: DoorRef| {
+        let line = task.as_ref().zip(event).map(|(task, event)| {
             json!({
                 "ts": now(),
                 "task": task.as_str(),
                 "event": event,
                 "conversation": conversation,
             })
-            .to_string(),
-        )
-        .await?;
-    }
+            .to_string()
+        });
+        (conversation, line)
+    };
+    let conversation = acted.settled(&shared, opened.map(logged)).await?;
     Ok(ConversationOpenAnswer {
         conversation: conversation.id().to_owned(),
         opened: true,
@@ -396,19 +477,31 @@ pub async fn archive(
     let conversation = door_reference(&request.conversation, "conversation", conversation_refused)?;
     lease_refusal(&shared, ARCHIVES).await?;
     let what = format!("the archive of conversation {}", conversation.id());
-    let answer: wire_door::ConversationArchiveAnswer = run(
+    let acted = Acted::claim(
+        &shared,
+        TaskId::team(),
+        door_act::archiving(conversation.id(), &random_hex()?),
+    )
+    .await?;
+    let answered = run::<_, wire_door::ConversationArchiveAnswer>(
         &shared,
         JobKind::ConversationArchive,
         &what,
         &ConversationArchiveJob { conversation },
     )
-    .await?;
-    if let Some(failure) = answer.failure {
-        return Err(door_failed(&what, &failure, &[]));
-    }
-    Ok(ConversationArchiveAnswer {
-        already: answer.already,
-    })
+    .await;
+    let archived = match answered {
+        Ok(wire_door::ConversationArchiveAnswer {
+            failure: Some(failure),
+            ..
+        }) => Err(door_refused(&what, &failure)),
+        Ok(answer) => Ok(answer.already),
+        Err(error) => Err(teamd_failed(error)),
+    };
+    let already = acted
+        .settled(&shared, archived.map(|already| (already, None)))
+        .await?;
+    Ok(ConversationArchiveAnswer { already })
 }
 
 fn door_reference(id: &str, what: &str, refused: fn(&str) -> Error) -> Result<DoorRef, Error> {
@@ -416,6 +509,15 @@ fn door_reference(id: &str, what: &str, refused: fn(&str) -> Error) -> Result<Do
         return Err(refused(&format!("{id} is no Discord {what} id")));
     }
     DoorRef::discord(id)
+}
+
+fn kind_word(kind: ConversationKind) -> &'static str {
+    match kind {
+        ConversationKind::Task => "task",
+        ConversationKind::Interview => "interview",
+        ConversationKind::Topic => "topic",
+        ConversationKind::Assistant => "assistant",
+    }
 }
 
 fn conversation_word(kind: ConversationKind) -> &'static str {

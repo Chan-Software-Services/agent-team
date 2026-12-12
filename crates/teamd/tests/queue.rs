@@ -620,6 +620,7 @@ fn shared(
         inbox: teamd::inbox::Keeper::new(home),
         interrupted: teamd::notices::Interrupted::default(),
         acting: teamd::acting::Acting::new(canonical_home(home).expect("the home")),
+        openings: tokio::sync::Mutex::default(),
     }
 }
 

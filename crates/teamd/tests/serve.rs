@@ -3535,7 +3535,36 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
         .expect("the caller ends")
         .expect("the archive");
     assert!(archived.already);
-    assert_eq!(home.text(), before);
+    let archive_lines: Vec<(Value, Value, Value, Value)> = ledger_lines(&home)
+        .split_off(before.lines().count())
+        .into_iter()
+        .map(|line| {
+            (
+                line["event"].clone(),
+                line["task"].clone(),
+                line["effect"].clone(),
+                line["target"].clone(),
+            )
+        })
+        .collect();
+    let archiving = (json!("team"), json!("conversation-archive"), json!("700"));
+    assert_eq!(
+        archive_lines,
+        [
+            (
+                json!("effect-claimed"),
+                archiving.0.clone(),
+                archiving.1.clone(),
+                archiving.2.clone()
+            ),
+            (
+                json!("effect-settled"),
+                archiving.0,
+                archiving.1,
+                archiving.2
+            ),
+        ]
+    );
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -4497,6 +4526,7 @@ fn in_process(
         inbox: teamd::inbox::Keeper::new(&home.root),
         interrupted: teamd::notices::Interrupted::default(),
         acting: teamd::acting::Acting::new(canonical_home(&home.records()).expect("the home")),
+        openings: tokio::sync::Mutex::default(),
     };
     (Arc::new(shared), queue)
 }

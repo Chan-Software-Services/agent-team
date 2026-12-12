@@ -6,7 +6,7 @@ use team_model::error::Error;
 use team_vcs::vcs::Vcs;
 
 use crate::replay::Replay;
-use crate::{door_post, notice};
+use crate::{door_act, door_post, notice};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settle {
@@ -35,6 +35,18 @@ pub static CHECKS: &[Row] = &[
     Row {
         effect: door_post::EFFECT,
         check: Check::Fail(door_post::INTERRUPTED),
+    },
+    Row {
+        effect: door_act::OPEN,
+        check: Check::Fail(door_act::OPEN_INTERRUPTED),
+    },
+    Row {
+        effect: door_act::ARCHIVE,
+        check: Check::Fail(door_act::ARCHIVE_INTERRUPTED),
+    },
+    Row {
+        effect: door_act::RETRACT,
+        check: Check::Fail(door_act::RETRACT_INTERRUPTED),
     },
 ];
 

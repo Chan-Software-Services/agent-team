@@ -216,6 +216,7 @@ async fn listen(
         inbox: Keeper::new(&serving.code),
         interrupted: teamd::notices::Interrupted::default(),
         acting,
+        openings: tokio::sync::Mutex::default(),
     });
     let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(

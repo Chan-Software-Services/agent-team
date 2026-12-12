@@ -334,10 +334,16 @@ On macOS the text guards, with what they run on, stay until how its workers are 
 Every outside effect is one generic pair of events, `effect-claimed` and `effect-settled`, each with an effect key (kind, target, idempotency key), and every lifecycle action that moves into the engine claims first.
 A lifecycle action is an ordered list of such effects and of recorded waits, which [The engine's handlers](#the-engines-handlers) says how to run.
 The reconciler there settles, at a start or a takeover, what a stop of `teamd` left claimed (H259 r1).
-A stop of `teamd` waits for the effects it has begun: each claim of a door's act (a post, both kinds of ask, the posted inbox and digest, a notice and an uptime notice) is counted from just before its claim's append until its settle's append has answered, and while `teamd` drains it begins none, so a new one is refused in 75 as `teamd` not running, with nothing logged.
+A stop of `teamd` waits for the effects it has begun: each claim of a door's act (a post, both kinds of ask, the posted inbox and digest, a notice, an uptime notice, and a conversation's opening, its archiving and an image's retract) is counted from just before its claim's append until its settle's append has answered, and while `teamd` drains it begins none, so a new one is refused in 75 as `teamd` not running, with nothing logged.
 A notice to a session is not counted, since its check is a resend, so a cut one is harmless.
-Today a post in a door that was interrupted, which no port can check, opens a notice saying it may have happened (step 4).
-That notice closes once a later post of its kind goes out there, claimed after the interruption was recorded, or once its task closes.
+Every door job that leaves something in Discord is claimed before it is sent and settled once it is answered, the settle and the line the act logs in one append.
+An opening is `conversation-open`, under `open-<task>-<kind>`, or `open-assistant-<hex>` with no task, its parent channel the target; an archiving is `conversation-archive` under `archive-<hex>`, since a conversation may be archived again; a retract is `attachment-retract` under `retract-<message>`; the last two have the conversation as the target, and an opening or an archiving with no task is claimed under `team`.
+Reading a word's source leaves nothing in Discord, and a notice's edit is made inside its notice's own claim, so neither is claimed.
+Openings are made one at a time, each reading the ledger's conversations after the one before has logged its line, so two at once open one thread and the second answers the first's id.
+A retract the door answers as not found, of an image the ledger records, is logged as retracted, so a retract cut off after its act ends on its retry.
+Today a post or an opening in a door that was interrupted, which no port can check, opens a notice saying it may have happened (step 4); an opening's says a thread no line names may stand under its channel.
+That notice closes once a later one of its kind is made there, claimed after the interruption was recorded, or once its task closes.
+An interrupted archiving or retract opens none, since doing it again is harmless.
 A `teamd` started where an append would be refused for want of the lease settles nothing until the machine takes it; its reconciler then runs once, before its next append and within one poll of the session list.
 
 One error type in `team-model` has four classes, each with its exit code (T648 gap2):

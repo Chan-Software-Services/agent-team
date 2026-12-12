@@ -11,13 +11,13 @@ use team_api::wire::{
     NoticeProblem, NoticeShown,
 };
 use team_core::door::JobKind;
-use team_core::door_post;
 use team_core::effects::{self, Claim, Settle};
 use team_core::fence::{self, Holds};
 use team_core::items::notices::{
     self, Action, Do, Judging, Notice, State, Wanted, closed_line, digest_line, effect_key,
     ended_line, opened_line, reminded_line, surfaced_line,
 };
+use team_core::{door_act, door_post};
 use team_model::effect::{EffectKey, EffectState};
 use team_model::error::{Error, Reason};
 use team_model::ids::{DoorRef, TaskId};
@@ -639,10 +639,25 @@ fn door_text(Claim { task, key }: &Claim) -> String {
     } else {
         ", or once its task closes"
     };
+    if key.effect == door_act::OPEN {
+        let of = if task == TaskId::team().as_str() {
+            String::new()
+        } else {
+            format!(" for {task}")
+        };
+        return format!(
+            "teamd stopped during the opening of a thread{of} under #{} ({}), so it may have opened a thread no line names: look under #{} for it, and archive it if it is there. This notice closes once a later opening of its kind is made there, claimed after the interruption was recorded{ends}.",
+            key.target, key.key, key.target
+        );
+    }
     format!(
         "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later one of its kind goes out there, claimed after the interruption was recorded{ends}.",
         key.target, key.key
     )
+}
+
+fn wants_a_notice(effect: &str) -> bool {
+    effect == door_post::EFFECT || effect == door_act::OPEN
 }
 
 #[must_use]
@@ -675,7 +690,7 @@ pub fn door_wanted(
         }
     }
     for claim in interrupted {
-        if claim.key.effect != door_post::EFFECT || !still(claim) {
+        if !wants_a_notice(&claim.key.effect) || !still(claim) {
             continue;
         }
         let key = door_key(&claim.key);
