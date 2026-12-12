@@ -55,7 +55,7 @@ fn notice(key: &str, state: State, since: &str, holding: &str) -> Notice {
         tried: None,
         posted: (state != State::Open).then(|| since.to_owned()),
         message: (state != State::Open)
-            .then(|| DoorRef::discord("1561000000000001002".to_owned()).ok())
+            .then(|| DoorRef::discord("1002".to_owned()).ok())
             .flatten(),
         reminded: None,
         ended: None,

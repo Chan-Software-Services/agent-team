@@ -18,7 +18,7 @@ const START_WAIT: Duration = Duration::from_secs(20);
 const RAN: &str = r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"ran","id":"a1","exit":0}"#;
 const INTERVIEW: &str = "request/interview/T9/9999";
 const WALK: &str = "request/walk/T14/2026-12-08T09:00:00Z";
-const POSTED: &str = "1569000000000000001";
+const POSTED: &str = "1001";
 
 static HOMES: AtomicUsize = AtomicUsize::new(0);
 
@@ -62,7 +62,7 @@ impl Home {
         );
         fs::write(
             home.code().join("bin/lib/discord-channels"),
-            "coordinator=1\nassistant=1570965039278596199\n",
+            "coordinator=1\nassistant=1005\n",
         )
         .expect("the channels");
         home.rules(&json!([]));
@@ -451,7 +451,7 @@ fn adopt_numbers_once_from_a_left_waiting_json_keeps_its_post_and_deletes_it() {
         json!({"schema": "team-waiting/1",
             "items": [{"n": 4, "key": "interview T9 9999", "line": "- **4** T9 Nine"},
                 {"n": 1, "key": "ask T3 gone 2026-12-07T10:00:00Z", "line": "- **1** T3 gone"}],
-            "posted": {"at": "2026-12-08T09:30:00Z", "channel": "1570965039278596199",
+            "posted": {"at": "2026-12-08T09:30:00Z", "channel": "1005",
                 "messages": [POSTED],
                 "items": [{"n": 4, "key": "interview T9 9999", "line": "- **4** T9 Nine"},
                     {"n": 1, "key": "ask T3 gone 2026-12-07T10:00:00Z", "line": "- **1** T3 gone"}]}})

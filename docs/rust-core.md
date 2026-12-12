@@ -741,7 +741,7 @@ A port's trait, its types, its fake and its contract suite live in the port's ow
 An adapter is a crate of its own.
 `team-core` and `team-model` depend on no adapter and name no OS, harness, door or host.
 That rule means that no behaviour of theirs is keyed on which adapter runs (T767 Q9).
-A text check in `tests/rust-tree-rules`, locked to today's exceptions so that their list can only shrink, is to hold it, and is not built.
+A text check in `tests/rust-tree-rules` holds it in part: each file of `team-core` is held to its count in `tests/rust-tree-exceptions` of lines that reach the machine directly or name an outside system, and a raised count or a new line of the list is left to review ([Crates and their rules](#crates-and-their-rules)).
 One exception is step 4's shape: the core composes an ask's ping and the inbox's lines, and `teamd` the rest of its posts, in Discord's markup, and `teamd` sends the door each one finished; it reads who to mention from the channel plugin's `access.json` and takes a time out of a Discord message id.
 Step 6 moves the rendering, the mention and that time into the door, step 5c moves the harness's words out of the core and step 5d the reading of a PR's address.
 Three small parts are to come before step 6, and none is built: the post job says to mention Daniel and the door fills in the ids, a word's time bound comes from the door's own read, and the fence's `Call::Discord` is renamed `Call::DoorPost`.
@@ -752,6 +752,20 @@ There, the ports are `team-platform`, `team-vcs`, `team-harness`, `team-clock`, 
 A member with no row fails, so a new crate's row is written with the crate.
 
 A dev-dependency is outside the rules, since no build of the crate links it.
+
+No number of 17 digits or more, single underscores between digits allowed, is written under `crates/` or in a `.toml` file at the root, since it could be a real id and the repository is public.
+`tests/rust-tree-rules`, a step of `tests/run rust`, names each such line, with no exception; a test that needs such a number builds it as it runs.
+
+The same check reads the text of three crates' sources, tests apart, for what the graph cannot show.
+It counts the lines of `team-core` that reach the machine directly (its files, processes, environment, network, OS calls or clock) or name an outside system, and the lines of `teamd`, which is the process, that reach its files directly.
+`team-model` does no I/O, so any such call there fails.
+What the other two still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
+A file with more lines than its count fails, and so does one with fewer until the list says so, so a count goes down as the calls leave.
+A new line of the list is a ticket's to name, as a new crate is.
+A call that moves to another file, in a rename or a split too, takes its count along from one line of the list to the other, a new line included, and needs no ticket while the crate's total for that kind does not rise.
+The check reads text, so it misses a module imported under another name, a macro that hides the call, a call through another crate, a path that only a grouped import holds and a call of a function imported by its own name, whose `use` line alone is counted.
+Nor does it compare the list with the base's, so a change that raises a count or adds a line passes it.
+Those stay review's to catch.
 
 A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources, crates.io only; `Cargo.lock` is committed (T370 d4).
 
@@ -786,7 +800,7 @@ The core is checked in layers, each with the steps it runs at:
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
 | The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
-| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json` ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
+| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names and `teamd`'s direct file calls to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5a on, in CI |
 | The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5a on, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
