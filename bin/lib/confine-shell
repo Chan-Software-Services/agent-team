@@ -14,7 +14,8 @@
 #
 # so the words reach the real bash unchanged, inside the domain: a login shell's profile files,
 # the file BASH_ENV names and the snapshot's own script all run confined, and no shell of the
-# session's runs before it.
+# session's runs before it. On macOS --noprofile goes before them, so a login shell there reads no
+# profile file (confine.py's --help says why).
 # The prefix form is how Claude Code runs what has no Bash tool's shell: each shell-form hook
 # command and the status line command, as /bin/sh -c "<prefix> '<line>'", and each stdio MCP
 # server's start, the prefix itself with the line as its one argument; and a Bash call's line is

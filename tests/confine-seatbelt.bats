@@ -77,7 +77,8 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
   bash_call 'echo "$AGENT_TEAM_CONFINE_SHELL $AGENT_TEAM_CONFINE_PREFIX"'
   assert_equal "$status: $output: $stderr" "0: 1 1: "
   assert_equal "$(entries)" 1
-  assert_equal "$(head -n 2 "$LOG/1.command")" "$(jq -r .shell "$SFILE")
+  assert_equal "$(head -n 3 "$LOG/1.command")" "$(jq -r .shell "$SFILE")
+--noprofile
 -c"
 }
 
@@ -92,6 +93,28 @@ UNCONFINED="confine: this machine has no Landlock (ABI 0), so this command runs 
     rm "$HOME/outside"
   done
   assert_equal "$(entries)" 0
+}
+
+@test "a session's login shell on a Mac reads no profile, so its commands find what the PATH it was launched with finds first" {
+  local line switch launched=$PATH
+  session planner
+  # As macOS's /etc/profile does by path_helper, a login file puts a directory holding an older
+  # bash ahead of the PATH the session was launched with.
+  mkdir "$BOX/system"
+  printf '#!/bin/sh\necho "bash 3.2"\n' >"$BOX/system/bash"
+  chmod +x "$BOX/system/bash"
+  echo "PATH=$BOX/system:\$PATH" >"$HOME/.bash_profile"
+  printf -v line '%q %q' "$PROGRAM" 'echo "$PATH"'
+  for switch in on off; do
+    rm -f "$SWITCH"
+    [[ $switch == off ]] || touch "$SWITCH"
+    run --separate-stderr env -C "$WT" "$PROGRAM" -c -l "$line"
+    assert_equal "$switch: $status: $output" "$switch: 0: $launched"
+  done
+  assert_equal "$(entries)" 1
+  # Linux's login shell still reads it, as the user's own bash does; /etc/profile may add after.
+  CONFINE_TEST_PLATFORM=linux CONFINE_TEST_ABI=0 run --separate-stderr env -C "$WT" "$PROGRAM" -c -l "$line"
+  assert_equal "$status: ${output%%:"$launched"*}" "0: $BOX/system"
 }
 
 @test "the switch is macOS's alone: with it on, Linux's wrapper runs no sandbox-exec" {

@@ -8,8 +8,8 @@ Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--e
                     directory is refused (exit 3)
   --session <file>  add the roots of a worker's or gate agent's session, read from its session
                     file (below), which bin/lib/confine-session wrote at the launch
-  --shell           run the session file's shell, with the words after -- as its arguments;
-                    a usage error without --session
+  --shell           run the session file's shell, with the words after -- as its arguments,
+                    on macOS after --noprofile (below); a usage error without --session
   --entry <form>    set AGENT_TEAM_CONFINE_SHELL=1 (shell) or AGENT_TEAM_CONFINE_PREFIX=1 (prefix)
                     for the command, which shows the load check which form ran; never read here
   --abi             print the kernel's Landlock ABI version, 0 when it has none, and exit
@@ -141,6 +141,11 @@ variable for that. A --root or another session file narrows nothing there, and a
 sandbox already holds gets no profile of the team's and no notice, though the variables of its
 domain, AGENT_TEAM_CONFINE_WRITES and AGENT_TEAM_LEDGER_RELAY among them, are set for it as in the
 team's own profile, so they do not say there that its writes are held.
+On macOS, with the switch on or off, --shell gives the shell --noprofile before the words, so a login
+shell, as Claude Code's shell snapshot is, reads no profile file: macOS's /etc/profile runs
+path_helper, which puts /usr/bin, with its bash 3.2 and Apple's git, ahead of the PATH the session
+was launched with, and a Mac user's own login files are zsh's, which bash never reads. So a command
+there finds first what that PATH finds first. On Linux a login shell reads them, as the user's bash does.
 The command gets the variables of its domain, as on Linux, with the session tmp as
 MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and ~/Library/Caches/ms-playwright
 in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.
@@ -626,7 +631,9 @@ def main(argv):
                 env = _session_env(session_file, session)
                 rules = write_set(session_file, session, entries)
             if shell:
-                command = [session["shell"]] + command
+                # macOS's /etc/profile runs path_helper, which puts /usr/bin and its bash 3.2 ahead of
+                # the PATH the session was launched with, and a Mac user's own login files are zsh's.
+                command = [session["shell"]] + (["--noprofile"] if sys.platform == "darwin" else []) + command
         version = abi()
         if seatbelt:
             env.update({name: os.path.join(session["home"], path)
