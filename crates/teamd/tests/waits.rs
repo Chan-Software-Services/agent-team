@@ -3,7 +3,6 @@
 mod support;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
@@ -170,14 +169,6 @@ fn door_served() -> (Served, String) {
 fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
     let layout = layout(Some(std::process::id()));
     let platform = Arc::clone(&layout.platform);
-    let config = platform.config_dir();
-    let details = config.join("owner-details.json");
-    fs::write(
-        &details,
-        r#"{"schema": "team-owner-details/1", "details": []}"#,
-    )
-    .expect("the owner's details");
-    fs::set_permissions(&details, fs::Permissions::from_mode(0o600)).expect("their mode");
     fs::write(
         layout.home.join("projects.toml"),
         concat!(
@@ -195,13 +186,6 @@ fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
         ),
     )
     .expect("the registry");
-    let markers = layout.home.join("projects/proj");
-    fs::create_dir_all(&markers).expect("the project's records");
-    fs::write(
-        markers.join("real-data-markers.json"),
-        r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-    )
-    .expect("its markers");
     let state = platform.state_dir();
     fs::create_dir_all(&state).expect("the state directory");
     let now = SystemClock.now();
@@ -227,6 +211,7 @@ fn door_served_with(more: &[&str], released: bool) -> (Served, String) {
     let layout = layout.ledger(&text);
     let mut parts = layout.parts();
     parts.code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    platform.script_exit(&parts.code.join("bin/lib/content-scan"), 0);
     parts.wait_cap = Some(CAP);
     parts.notice_poll = Duration::from_millis(100);
     parts.harness = Arc::new(|| Ok(Box::new(FakeHarness::new())));
