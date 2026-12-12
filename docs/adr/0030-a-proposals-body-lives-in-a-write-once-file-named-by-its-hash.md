@@ -18,7 +18,7 @@ This keeps ADR 0001's single truth: the ledger decides which body a proposal has
 
 ## Consequences
 
-- A hand edit of a body file is named as a hash mismatch by `team queue check` and the replay, and the body reads as missing until the proposal is amended; nothing repairs it.
+- A hand edit of a body file is named as a hash mismatch by `team queue check` and in `teamd`'s log, and the body reads as missing until the proposal is amended; nothing repairs it.
 - Every body an event ever named stays, since that event keeps naming it; a file no event names, left by a crash between the write and the append or put there by hand, is removed after 24 hours.
 - The ledger grows by one line per edit, never by the text.
 
