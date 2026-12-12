@@ -44,12 +44,15 @@
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
 # team memory collect T<n> with --file <project>:<task directory>/memory.md for each worktree
 # whose path holds no link (one that does is left out and named), which proposes each memory
-# the task's sessions wrote there or in a ticket's archive, its lines on stderr after
+# the task's sessions wrote there or in a ticket's archive (a memory.md there that is a link
+# named and never read), its lines on stderr after
 # "team-close: ", a failure stopping the close with its reason, the task half closed, and a
 # second close proposing none twice;
 # team queue propose <project>-t<n>-item-<slug> --from T<n> for each <task directory>/queue-items/
-# <slug>.md of a worktree, its front matter's summary, project, priority and size the fields and
-# the rest the body, one that is malformed, refused or has a link in its path left out and named;
+# <slug>.md of a worktree, and each queue-items/<slug>.md of the archive of a ticket worktree
+# returned before (tasks/T<n>/scratch--03/), its front matter's summary, project, priority and
+# size the fields and the rest the body, one that is malformed, refused or has a link in its path
+# left out and named;
 # each worktree's task directory mirrored to tasks/T<n>/scratch/ (the opened project) or
 # tasks/T<n>/scratch-<project>/ (an added one), a ticket worktree's to its task worktree's with
 # --NN after it (scratch--03), less what archive_left_out (bin/lib/team.sh)
@@ -781,13 +784,15 @@ item_key() { sed -n "s/^$1:[[:space:]]*//p" <<<"$2" | head -n 1; }
 
 # Propose each queue item a session wrote, <task directory>/queue-items/<slug>.md, as the work
 # proposal <project>-t<n>-item-<slug>: its front matter gives the fields, the rest is the body.
-# One that is malformed or refused is named and passed over; the close goes on.
+# One that is malformed, refused or a link is named and passed over; the close goes on. The items
+# of each open worktree are read there, and those of a ticket worktree returned before from its
+# archive, tasks/T<n>/<archive>--NN/queue-items/: propose_items <root> <queue-items path under it>
 item_body=$(team_mktemp)
-for wt in "${worktrees[@]}"; do
-  item_worktree=$(field worktree "$wt")
-  item_dir=$(team_project "$(field project "$wt")" task_dir)/queue-items
-  [[ -e $item_worktree/$item_dir || -L $item_worktree/$item_dir ]] || continue
-  unlinked "$item_worktree" "$item_dir" "queue item" || continue
+propose_items() {
+  local item_worktree=$1 item_dir=$2 item item_path item_front item_missing key item_project
+  local item_slug item_id proposed line
+  [[ -e $item_worktree/$item_dir || -L $item_worktree/$item_dir ]] || return 0
+  unlinked "$item_worktree" "$item_dir" "queue item" || return 0
   for item in "$item_worktree/$item_dir"/*.md; do
     [[ -e $item || -L $item ]] || continue
     item_path=$item_dir/${item##*/}
@@ -820,6 +825,15 @@ for wt in "${worktrees[@]}"; do
       esac
     fi
   done
+}
+declare -A open_archives=()
+for wt in "${worktrees[@]}"; do
+  open_archives[$(field archive "$wt")]=1
+  propose_items "$(field worktree "$wt")" "$(team_project "$(field project "$wt")" task_dir)/queue-items"
+done
+for item_archive in "$TEAM_HOME/tasks/$task"/scratch*--[0-9][0-9]; do
+  [[ -d $item_archive && ! -L $item_archive && -z ${open_archives[${item_archive##*/}]:-} ]] || continue
+  propose_items "$item_archive" queue-items
 done
 
 # Mirror each worktree's task directory into tasks/T<n>/.

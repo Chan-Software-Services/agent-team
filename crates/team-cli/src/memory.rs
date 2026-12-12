@@ -34,7 +34,7 @@ fn given(word: &str) -> Result<Given, String> {
 pub enum Command {
     #[command(
         about = "Propose each memory a task's sessions wrote",
-        after_long_help = "Sends the memory_collect verb to teamd, which opens one proposal for each memory of each --file and of each memory.md the task's archive in the team home holds (tasks/T<n>/scratch*/), kind rule for a memory of type feedback and fact for any other, from the task.\nA memory proposed already with the same body is kept, so a rerun opens none twice; a memory that cannot be read is named on stderr and proposes nothing, and the run still exits 0.\nPrints each proposal it opened, \"proposed <id>\", and each it kept, \"kept <id>\"."
+        after_long_help = "Sends the memory_collect verb to teamd, which opens one proposal for each memory of each --file and of each memory.md the task's archive in the team home holds (tasks/T<n>/scratch*/), kind rule for a memory of type feedback and fact for any other, from the task.\nA memory proposed already with the same body is kept, so a rerun opens none twice; a memory that cannot be read, or an archive's memory.md that is a link, which is never followed, is named on stderr and proposes nothing, and the run still exits 0.\nPrints each proposal it opened, \"proposed <id>\", and each it kept, \"kept <id>\"."
     )]
     Collect {
         #[arg(value_name = "TASK", value_parser = task, help = "The task, as T<n>")]

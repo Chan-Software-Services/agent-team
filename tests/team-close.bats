@@ -2246,6 +2246,28 @@ main"
   check_passes_unchained
 }
 
+@test "the close proposes each queue item a ticket worktree returned before left in its archive, naming a link" {
+  open_home_task
+  open_ticket 03
+  mkdir -p "$twt/.scratch/task/queue-items"
+  printf -- '---\nsummary: drop the stale cache\nproject: home\npriority: 2\nsize: M\n---\n# Drop the stale cache\n' \
+    >"$twt/.scratch/task/queue-items/x.md"
+  commit_in "$twt" three.txt
+  integrate
+  run_bin -0 --separate-stderr team-close T1 --ticket 03
+  [[ -f $TEAM_HOME/tasks/T1/scratch--03/queue-items/x.md ]]
+  printf -- 'fixture-secret-line\n' >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$TEAM_HOME/tasks/T1/scratch--03/queue-items/linked.md"
+  work_and_push "$wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: proposed home-t1-item-x"
+  assert_contains "$stderr" "team-close: left out queue-items/linked.md of $TEAM_HOME/tasks/T1/scratch--03: queue-items/linked.md is a link, so no queue item of it is proposed"
+  [[ $stderr != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed") | {proposal, summary, priority, size, from}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"proposal":"home-t1-item-x","summary":"drop the stale cache","priority":2,"size":"M","from":["T1"]}'
+}
+
 @test "the close with no ticket branch on origin says nothing of origin's" {
   open_home_task
   work_and_push "$wt" feature.txt
