@@ -3,6 +3,7 @@ use std::future;
 use std::io::{self, Seek, SeekFrom, Write};
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,8 +24,9 @@ use team_model::session::TaskSession;
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio::time::Instant;
+use tokio::time::error::Elapsed;
 use tracing::Level;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::filter::{LevelFilter, filter_fn};
@@ -32,6 +34,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
+use teamd::acting::{Acting, STOP};
 use teamd::api::{self, Activity, Found, Identity, Job, Publisher, Shared, SharedPlatform};
 use teamd::doors::Doors;
 use teamd::inbox::{self, Keeper};
@@ -53,7 +56,6 @@ const LOGS_KEPT: usize = 7;
 const FILE_ONLY: &str = "teamd::file_only";
 const QUEUED_APPENDS: usize = 64;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
-const DRAIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Serving {
@@ -122,6 +124,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
     let outcome = runtime.block_on(listen(
         platform, identity, writer, &home, serving, reconciled,
     ));
+    runtime.shutdown_timeout(STOP.runtime);
     drop(lock);
     outcome
 }
@@ -190,6 +193,7 @@ async fn listen(
     );
     let (github, served) = (Arc::clone(&platform), serving.code.clone());
     let (rechecks, wanted) = Rechecks::channel();
+    let acting = Acting::new(identity.team_home.clone());
     let shared = Arc::new(Shared {
         platform,
         staging,
@@ -211,6 +215,7 @@ async fn listen(
         rechecks,
         inbox: Keeper::new(&serving.code),
         interrupted: teamd::notices::Interrupted::default(),
+        acting,
     });
     let (stop, stopping) = watch::channel(false);
     let notifying = tokio::spawn(reports::send_notices(
@@ -240,6 +245,7 @@ async fn listen(
         teamd::notices::hold(),
     ));
     let mut connections = JoinSet::new();
+    let mut draining: Option<Draining> = None;
     tracing::info!("serving {} on {}", home.display(), socket.display());
     watchdog.ready();
     loop {
@@ -259,17 +265,30 @@ async fn listen(
                 tokio::spawn(teamd::notices::own(Arc::clone(&shared), interrupted));
             }
             _ = terminate.recv() => {
-                tracing::info!("SIGTERM: teamd stops serving");
-                break;
+                if stop_asked("SIGTERM", &shared.acting, &watchdog, &mut draining) {
+                    break;
+                }
             }
             _ = interrupt.recv() => {
-                tracing::info!("SIGINT: teamd stops serving");
-                break;
+                if stop_asked("SIGINT", &shared.acting, &watchdog, &mut draining) {
+                    break;
+                }
             }
             _ = hangup.recv() => {
                 log_tokens(&shared.doors, shared.platform.as_ref(), "on SIGHUP");
             }
-            () = next_wake(scheduler.as_ref()) => {
+            drained = until_drained(&mut draining), if draining.is_some() => {
+                if drained.is_err() {
+                    tracing::warn!(
+                        "{} effects begun were not settled within {} seconds of the stop: teamd stops, and its next start settles them",
+                        shared.acting.held(),
+                        STOP.drain.as_secs()
+                    );
+                    shared.acting.cut();
+                }
+                break;
+            }
+            () = next_wake(scheduler.as_ref()), if draining.is_none() => {
                 if let Some(scheduler) = &mut scheduler {
                     let ticked = scheduler.tick(shared.platform.as_ref(), SystemClock.now());
                     log_schedule(ticked.lines);
@@ -284,51 +303,41 @@ async fn listen(
                 beats.send_replace(scheduler.as_ref().and_then(Scheduler::beating));
                 scheduled.send_replace(schedule_status(scheduler.as_ref()));
             }
-            () = idle_until(idle_at) => {
+            () = idle_until(idle_at), if draining.is_none() => {
                 if let Some(idle) = idle_exit
                     && shared.activity.idle_for(idle)
                 {
-                    tracing::info!("no request for {} seconds: teamd stops serving", idle.as_secs());
-                    break;
+                    let why = format!("no request for {} seconds", idle.as_secs());
+                    stop_asked(&why, &shared.acting, &watchdog, &mut draining);
                 }
             }
         }
     }
-    watchdog.stopping();
     drop(listener);
     remove_socket(shared.platform.as_ref(), &socket);
     stop.send_replace(true);
-    if let Err(error) = rechecking.await {
-        tracing::warn!("the re-check of Daniel's words ended badly: {error}");
-    }
-    if let Some(keeping) = keeping
-        && let Err(error) = keeping.await
-    {
-        tracing::warn!("the inbox's keeping ended badly: {error}");
-    }
+    let mut loops = vec![("the re-check of Daniel's words", rechecking)];
+    loops.extend(keeping.map(|keeping| ("the inbox's keeping", keeping)));
+    loops.push(("the notices to the coordinator", notifying));
     if !owning.is_finished() {
         owning.abort();
     }
-    if let Err(error) = notifying.await {
-        tracing::warn!("the notices to the coordinator ended badly: {error}");
-    }
-    if jobs.send(Job::Stop).await.is_err() {
-        tracing::warn!("the writer had already stopped");
-    }
-    let written = writing
-        .await
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())));
+    end_loops(loops).await;
+    let written = end_writer(&jobs, writing).await;
     if let Some(watching) = watching {
         let watch_stop = watching.abort_handle();
-        if tokio::time::timeout(DRAIN, watching).await.is_err() {
+        if tokio::time::timeout(STOP.lease_watch, watching)
+            .await
+            .is_err()
+        {
             watch_stop.abort();
             tracing::warn!(
                 "the lease watch was still reading {} seconds after teamd stopped serving",
-                DRAIN.as_secs()
+                STOP.lease_watch.as_secs()
             );
         }
     }
-    let drained = tokio::time::timeout(DRAIN, async {
+    let drained = tokio::time::timeout(STOP.connections, async {
         while connections.join_next().await.is_some() {}
     })
     .await;
@@ -336,10 +345,86 @@ async fn listen(
         tracing::warn!(
             "{} connections were still open {} seconds after teamd stopped serving",
             connections.len(),
-            DRAIN.as_secs()
+            STOP.connections.as_secs()
         );
     }
     written
+}
+
+type Draining = Pin<Box<dyn Future<Output = Result<(), Elapsed>> + Send>>;
+
+fn stop_asked(
+    why: &str,
+    acting: &Acting,
+    watchdog: &Watchdog,
+    draining: &mut Option<Draining>,
+) -> bool {
+    if draining.is_some() {
+        tracing::warn!(
+            "{why} during the drain: teamd ends it with {} effects begun, and its next start settles them",
+            acting.held()
+        );
+        acting.cut();
+        return true;
+    }
+    tracing::info!(
+        "{why}: teamd begins no effect and stops once the {} begun are settled, within {} seconds",
+        acting.held(),
+        STOP.drain.as_secs()
+    );
+    watchdog.stopping();
+    let acting = acting.clone();
+    *draining = Some(Box::pin(async move {
+        tokio::time::timeout(STOP.drain, acting.drain()).await
+    }));
+    false
+}
+
+async fn until_drained(draining: &mut Option<Draining>) -> Result<(), Elapsed> {
+    match draining {
+        Some(draining) => draining.await,
+        None => future::pending().await,
+    }
+}
+
+async fn end_loops(loops: Vec<(&'static str, JoinHandle<()>)>) {
+    let stops: Vec<AbortHandle> = loops.iter().map(|(_, task)| task.abort_handle()).collect();
+    let ended = tokio::time::timeout(STOP.loops, async {
+        for (named, task) in loops {
+            if let Err(error) = task.await {
+                tracing::warn!("{named} ended badly: {error}");
+            }
+        }
+    })
+    .await;
+    if ended.is_err() {
+        tracing::warn!(
+            "teamd's loops had not ended {} seconds after it stopped serving, so they are cut",
+            STOP.loops.as_secs()
+        );
+        for stop in stops {
+            stop.abort();
+        }
+    }
+}
+
+async fn end_writer(jobs: &mpsc::Sender<Job>, writing: JoinHandle<()>) -> Result<(), Error> {
+    let ended = tokio::time::timeout(STOP.writer, async {
+        if jobs.send(Job::Stop).await.is_err() {
+            tracing::warn!("the writer had already stopped");
+        }
+        writing.await
+    })
+    .await;
+    match ended {
+        Ok(written) => {
+            written.map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))
+        }
+        Err(_) => Err(Error::bug(Reason::RuntimeFailed(format!(
+            "the ledger's writer had not stopped {} seconds after teamd stopped serving",
+            STOP.writer.as_secs()
+        )))),
+    }
 }
 
 fn log_tokens(doors: &Doors, platform: &dyn Platform, when: &str) {

@@ -6,6 +6,8 @@ use team_model::error::{Error, FileAction, Reason};
 
 use crate::files::{self, FileIdentity};
 
+pub const STOP_LIMIT: Duration = Duration::from_secs(330);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSpec {
     pub name: String,

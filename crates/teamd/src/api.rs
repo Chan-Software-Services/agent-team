@@ -44,6 +44,7 @@ use team_vcs::vcs::Vcs;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::acting::Acting;
 use crate::asks;
 use crate::doors::Doors;
 use crate::lease::{self, LeaseService};
@@ -194,6 +195,7 @@ pub struct Shared {
     pub rechecks: Rechecks,
     pub inbox: inbox::Keeper,
     pub interrupted: notices::Interrupted,
+    pub acting: Acting,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
@@ -513,9 +515,18 @@ where
     F: FnOnce(Arc<Shared>) -> Fut,
     Fut: Future<Output = Result<T, Error>> + Send + 'static,
 {
-    tokio::spawn(work(Arc::clone(shared)))
-        .await
-        .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+    let mut handler = tokio::spawn(work(Arc::clone(shared)));
+    tokio::select! {
+        joined = &mut handler => {
+            joined.unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+        }
+        () = shared.acting.cut_off() => {
+            handler.abort();
+            Err(Error::unavailable(Reason::TeamdNotRunning(
+                shared.identity.team_home.clone(),
+            )))
+        }
+    }
 }
 
 fn hello(shared: &Shared) -> Hello {

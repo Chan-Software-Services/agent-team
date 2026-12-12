@@ -323,6 +323,8 @@ On macOS the text guards, with what they run on, stay until how its workers are 
 Every outside effect is one generic pair of events, `effect-claimed` and `effect-settled`, each with an effect key (kind, target, idempotency key), and every lifecycle action that moves into the engine claims first.
 A lifecycle action is an ordered list of such effects and of recorded waits, which [The engine's handlers](#the-engines-handlers) says how to run.
 The reconciler there settles, at a start or a takeover, what a stop of `teamd` left claimed (H259 r1).
+A stop of `teamd` waits for the effects it has begun: each claim of a door's act (a post, both kinds of ask, the posted inbox and digest, a notice and an uptime notice) is counted from just before its claim's append until its settle's append has answered, and while `teamd` drains it begins none, so a new one is refused in 75 as `teamd` not running, with nothing logged.
+A notice to a session is not counted, since its check is a resend, so a cut one is harmless.
 Today a post in a door that was interrupted, which no port can check, opens a notice saying it may have happened (step 4).
 That notice closes once a later post of its kind goes out there, claimed after the interruption was recorded, or once its task closes.
 A `teamd` started where an append would be refused for want of the lease settles nothing until the machine takes it; its reconciler then runs once, before its next append and within one poll of the session list.
@@ -440,7 +442,10 @@ Five kinds of process make up the running team:
 | A session | A model's run, started by `teamd` through a harness's adapter | Under its harness's own process tree, its shell inside its confinement (on Linux from step 8a the whole of it) and the whole in its task's slice of the team's limit |
 | A guard | A check of one tool call | A short process a harness's hook starts for that call |
 
-`teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`), the writer's queued appends and the keys of appends that carry no `report_id` in memory, and what it must keep across a restart is in the records; a stop loses a job not yet answered, and for a post or an ask, whose effect's claim then has no settle, the next start settles it failed as interrupted.
+`teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`), the writer's queued appends and the keys of appends that carry no `report_id` in memory, and what it must keep across a restart is in the records.
+On `SIGTERM`, `SIGINT` or an idle exit it tells its service manager it is stopping and drains: it begins no effect and waits until those begun are settled, at most 240 seconds, while it goes on serving its socket, the doors' stream and answers, appends and reads, and runs no heartbeat.
+A second signal ends the drain at once, and so do the 240 seconds; an effect still unsettled then has its handler cut and keeps its claim, which the next start settles failed as interrupted, with its notice.
+Then it stops with a bound on each part: the socket goes, its loops have 30 seconds together and are then cut, the writer has 35, the lease watch and the connections 5 each, and the runtime's end 5, which with the drain stay under `team_platform::STOP_LIMIT`, 330 seconds.
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary (H325).
 Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM` (T734).
 A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3), and `team-open` and `team-resume` after a build for a code checkout they moved.

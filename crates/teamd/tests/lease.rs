@@ -382,6 +382,7 @@ fn serve(
             rechecks,
             inbox: teamd::inbox::Keeper::new(home),
             interrupted: teamd::notices::Interrupted::default(),
+            acting: teamd::acting::Acting::new(canonical_home(home).expect("the home")),
         });
         tokio::spawn(async move {
             while let Some(job) = queue.recv().await {

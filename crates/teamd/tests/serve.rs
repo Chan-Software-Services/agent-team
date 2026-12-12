@@ -3374,6 +3374,11 @@ fn a_post_cut_off_before_a_start_without_the_lease_opens_its_notice_once_the_lea
         (&opened[0]["source"], &opened[0]["key"]),
         (&json!("door"), &json!("500/post-0a1b2c3d"))
     );
+    door.door_result(
+        &post.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
+    )
+    .expect("the notice's result is taken");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -4491,6 +4496,7 @@ fn in_process(
         rechecks,
         inbox: teamd::inbox::Keeper::new(&home.root),
         interrupted: teamd::notices::Interrupted::default(),
+        acting: teamd::acting::Acting::new(canonical_home(&home.records()).expect("the home")),
     };
     (Arc::new(shared), queue)
 }

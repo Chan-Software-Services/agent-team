@@ -28,6 +28,7 @@ use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
 use team_platform::{Platform, ProcessSpec, Stdio};
 use tokio::sync::oneshot;
 
+use crate::acting::Token;
 use crate::api::{Job, Shared};
 use crate::asks::discord_id;
 use crate::doors;
@@ -110,7 +111,7 @@ async fn send(
     };
     let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
     let claimed = effects::claim(&mut effects, place.task.as_str(), &key, &now())?;
-    append_one(shared, claimed).await?;
+    let _acting = claim(shared, claimed).await?;
     let job = PostJob {
         place: place.door.clone(),
         text: text.text.clone(),
@@ -704,6 +705,22 @@ pub(crate) async fn append_one(shared: &Shared, event: String) -> Result<(), Err
         .await
         .map_err(|_| stopped())?;
     answered.await.map_err(|_| stopped())?.map(|_| ())
+}
+
+pub(crate) async fn claim(shared: &Shared, event: String) -> Result<Token, Error> {
+    let acting = shared.acting.begin()?;
+    append_one(shared, event).await?;
+    Ok(acting)
+}
+
+pub(crate) async fn claim_all(
+    shared: &Shared,
+    events: Vec<String>,
+    key: &str,
+) -> Result<Token, Error> {
+    let acting = shared.acting.begin()?;
+    append_all(shared, events, key).await?;
+    Ok(acting)
 }
 
 pub(crate) async fn append_all(

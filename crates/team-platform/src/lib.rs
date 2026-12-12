@@ -21,7 +21,7 @@ pub use files::{FileIdentity, FileKind, FileState};
 pub use lock::LockGuard;
 pub use paths::Environment;
 pub use process::{AFTER_TERMINATE, Child, Finished, ProcessSpec, Signal, Stdio};
-pub use service::{Notice, ServiceSpec, ServiceStatus};
+pub use service::{Notice, STOP_LIMIT, ServiceSpec, ServiceStatus};
 pub use socket::{Listener, Peer, UnixListener, UnixStream};
 
 pub trait Platform {
