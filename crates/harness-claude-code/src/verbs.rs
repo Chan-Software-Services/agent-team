@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 use team_harness::harness::{
@@ -265,6 +265,7 @@ impl Harness for ClaudeCode {
     }
 
     fn send(&self, id: &str, text: &str, limit: Duration) -> Result<(), Error> {
+        let started = Instant::now();
         let sessions = self.list(true, limit)?;
         let session = sessions
             .iter()
@@ -273,7 +274,7 @@ impl Harness for ClaudeCode {
         let pid = session
             .pid
             .ok_or_else(|| Error::unavailable(Reason::NoLiveProcess(session.named().to_owned())))?;
-        send::deliver(&send::socket(&self.places, pid), text, limit)
+        send::deliver(&send::socket(&self.places, pid), text, started, limit)
     }
 
     fn read_transcript(

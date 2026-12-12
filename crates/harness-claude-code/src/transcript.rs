@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -11,7 +11,8 @@ use team_harness::harness::{SessionCalls, ToolCall, transcript_timed_out};
 use team_harness::listing::{
     Activity, RunningCall, SessionListing, StallLimit, is_space, shown_command,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, FileAction, Reason};
+use team_platform::files::unavailable;
 
 use crate::iso::epoch_seconds;
 
@@ -19,6 +20,7 @@ const NOTICE_OPEN: &str = "<tool-use-id>";
 const NOTICE_CLOSE: &str = "</tool-use-id>";
 const LONGEST_NOTICED_ID: usize = 200;
 const STOPPER: &str = "TaskStop";
+const LONGEST_LINE: usize = 64 * 1024 * 1024;
 
 struct TimeLeft<'session> {
     session: &'session str,
@@ -202,6 +204,78 @@ fn notice_texts(line: &Map<String, Value>) -> Vec<&str> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    Kept,
+    Skipped,
+    End,
+}
+
+fn next_line(reader: &mut impl BufRead, longest: usize, raw: &mut Vec<u8>) -> io::Result<Line> {
+    raw.clear();
+    let mut started = false;
+    let mut over = false;
+    loop {
+        let available = match reader.fill_buf() {
+            Ok(available) => available,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if available.is_empty() {
+            return Ok(match (started, over) {
+                (false, _) => Line::End,
+                (true, true) => Line::Skipped,
+                (true, false) => Line::Kept,
+            });
+        }
+        started = true;
+        let end = available.iter().position(|byte| *byte == b'\n');
+        let used = end.map_or(available.len(), |end| end + 1);
+        let content = available.get(..end.unwrap_or(used)).unwrap_or_default();
+        if !over && raw.len() + content.len() > longest {
+            over = true;
+            raw.clear();
+            raw.shrink_to(0);
+        }
+        if !over {
+            raw.extend_from_slice(available.get(..used).unwrap_or_default());
+        }
+        reader.consume(used);
+        if end.is_some() {
+            return Ok(if over { Line::Skipped } else { Line::Kept });
+        }
+    }
+}
+
+fn each_line(
+    path: &Path,
+    longest: usize,
+    time_left: &TimeLeft<'_>,
+    mut each: impl FnMut(&[u8]),
+) -> Result<(), Error> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(unavailable(FileAction::Read, path, &error)),
+    };
+    let mut reader = BufReader::new(file);
+    let mut raw = Vec::new();
+    loop {
+        time_left.check()?;
+        match next_line(&mut reader, longest, &mut raw)
+            .map_err(|error| unavailable(FileAction::Read, path, &error))?
+        {
+            Line::End => return Ok(()),
+            Line::Kept => each(&raw),
+            Line::Skipped => tracing::warn!(
+                file = %path.display(),
+                longest,
+                "a transcript line longer than the longest kept is skipped"
+            ),
+        }
+    }
+}
+
 fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
     let names_a_call = |needle: &[u8]| raw.windows(needle.len()).any(|window| window == needle);
     if !names_a_call(b"tool_use") && !names_a_call(b"tool-use-id") {
@@ -276,22 +350,13 @@ fn read_calls(
     path: &Path,
     started: f64,
     subagent: bool,
+    longest: usize,
     time_left: &TimeLeft<'_>,
     calls: &mut Calls,
 ) -> Result<(), Error> {
-    let Ok(file) = File::open(path) else {
-        return Ok(());
-    };
-    let mut reader = BufReader::new(file);
-    let mut raw = Vec::new();
-    loop {
-        time_left.check()?;
-        raw.clear();
-        match reader.read_until(b'\n', &mut raw) {
-            Ok(0) | Err(_) => return Ok(()),
-            Ok(_) => read_line(&raw, started, subagent, calls),
-        }
-    }
+    each_line(path, longest, time_left, |raw| {
+        read_line(raw, started, subagent, calls);
+    })
 }
 
 fn main_transcript(projects: &Path, harness_id: &str) -> Option<(PathBuf, OsString)> {
@@ -326,64 +391,64 @@ fn usage_sum(message: &Map<String, Value>) -> Option<u64> {
     )
 }
 
+fn tool_call_line(
+    raw: &[u8],
+    subagent: bool,
+    calls: &mut Vec<ToolCall>,
+    end_context: &mut Option<u64>,
+) {
+    if !raw
+        .windows(b"assistant".len())
+        .any(|window| window == b"assistant")
+    {
+        return;
+    }
+    let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(raw) else {
+        return;
+    };
+    if line.get("type").and_then(Value::as_str) != Some("assistant") {
+        return;
+    }
+    let Some(message) = line.get("message").and_then(Value::as_object) else {
+        return;
+    };
+    if let Some(sum) = usage_sum(message) {
+        *end_context = Some(sum);
+    }
+    let parts = message.get("content").and_then(Value::as_array);
+    for part in parts.into_iter().flatten().filter_map(Value::as_object) {
+        if part.get("type").and_then(Value::as_str) != Some("tool_use") {
+            continue;
+        }
+        let Some(Value::String(tool)) = part.get("name") else {
+            continue;
+        };
+        let command = part
+            .get("input")
+            .and_then(Value::as_object)
+            .filter(|_| tool == "Bash")
+            .and_then(|input| input.get("command"))
+            .and_then(Value::as_str);
+        calls.push(ToolCall {
+            tool: tool.clone(),
+            command: command.map(str::to_owned),
+            subagent,
+        });
+    }
+}
+
 fn read_tool_calls(
     path: &Path,
     subagent: bool,
+    longest: usize,
     time_left: &TimeLeft<'_>,
     calls: &mut Vec<ToolCall>,
 ) -> Result<Option<u64>, Error> {
-    let Ok(file) = File::open(path) else {
-        return Ok(None);
-    };
-    let mut reader = BufReader::new(file);
-    let mut raw = Vec::new();
     let mut end_context = None;
-    loop {
-        time_left.check()?;
-        raw.clear();
-        match reader.read_until(b'\n', &mut raw) {
-            Ok(0) | Err(_) => return Ok(end_context),
-            Ok(_) => {}
-        }
-        if !raw
-            .windows(b"assistant".len())
-            .any(|window| window == b"assistant")
-        {
-            continue;
-        }
-        let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(&raw) else {
-            continue;
-        };
-        if line.get("type").and_then(Value::as_str) != Some("assistant") {
-            continue;
-        }
-        let Some(message) = line.get("message").and_then(Value::as_object) else {
-            continue;
-        };
-        if let Some(sum) = usage_sum(message) {
-            end_context = Some(sum);
-        }
-        let parts = message.get("content").and_then(Value::as_array);
-        for part in parts.into_iter().flatten().filter_map(Value::as_object) {
-            if part.get("type").and_then(Value::as_str) != Some("tool_use") {
-                continue;
-            }
-            let Some(Value::String(tool)) = part.get("name") else {
-                continue;
-            };
-            let command = part
-                .get("input")
-                .and_then(Value::as_object)
-                .filter(|_| tool == "Bash")
-                .and_then(|input| input.get("command"))
-                .and_then(Value::as_str);
-            calls.push(ToolCall {
-                tool: tool.clone(),
-                command: command.map(str::to_owned),
-                subagent,
-            });
-        }
-    }
+    each_line(path, longest, time_left, |raw| {
+        tool_call_line(raw, subagent, calls, &mut end_context);
+    })?;
+    Ok(end_context)
 }
 
 pub fn tool_calls(
@@ -400,12 +465,18 @@ pub fn tool_calls(
     };
     let main = directory.join(&name);
     let mut calls = Vec::new();
-    let end_context = read_tool_calls(&main, false, &time_left, &mut calls)?;
+    let end_context = read_tool_calls(&main, false, LONGEST_LINE, &time_left, &mut calls)?;
     if let Some(stem) = main.file_stem() {
         let subagents = directory.join(stem).join("subagents");
         for name in names(&subagents) {
             if name.as_bytes().ends_with(b".jsonl") {
-                read_tool_calls(&subagents.join(name), true, &time_left, &mut calls)?;
+                read_tool_calls(
+                    &subagents.join(name),
+                    true,
+                    LONGEST_LINE,
+                    &time_left,
+                    &mut calls,
+                )?;
             }
         }
     }
@@ -456,6 +527,7 @@ pub fn activity(
             path,
             started,
             in_subagents(projects, path),
+            LONGEST_LINE,
             &time_left,
             &mut calls,
         )?;
@@ -501,9 +573,164 @@ mod tests {
         reason = "a failed expectation is the test's report"
     )]
 
-    use serde_json::json;
+    use std::fs;
+    use std::io::{self, BufReader, Read};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
-    use super::{is_session_id, noticed_ids, truthy};
+    use serde_json::json;
+    use tracing::{Level, Metadata, Subscriber, span};
+
+    use super::{
+        Calls, Line, TimeLeft, is_session_id, next_line, noticed_ids, read_calls, read_tool_calls,
+        truthy,
+    };
+
+    const LONGEST: usize = 64;
+
+    #[derive(Clone, Default)]
+    struct Warnings(Arc<AtomicUsize>);
+
+    impl Subscriber for Warnings {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+
+        fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+            span::Id::from_u64(1)
+        }
+
+        fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+
+        fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+
+        fn event(&self, event: &tracing::Event<'_>) {
+            if *event.metadata().level() == Level::WARN {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        fn enter(&self, _: &span::Id) {}
+
+        fn exit(&self, _: &span::Id) {}
+    }
+
+    struct BreaksAfter(&'static [u8]);
+
+    impl Read for BreaksAfter {
+        fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(io::Error::other("the disk went away"));
+            }
+            let read = self.0.len().min(into.len());
+            into[..read].copy_from_slice(&self.0[..read]);
+            self.0 = &self.0[read..];
+            Ok(read)
+        }
+    }
+
+    fn lines(reader: impl Read, longest: usize) -> Vec<(Line, String)> {
+        let mut reader = BufReader::with_capacity(4, reader);
+        let mut raw = Vec::new();
+        let mut read = Vec::new();
+        loop {
+            let line = next_line(&mut reader, longest, &mut raw).expect("a line");
+            read.push((line, String::from_utf8_lossy(&raw).into_owned()));
+            if line == Line::End {
+                return read;
+            }
+        }
+    }
+
+    fn call(id: &str, tool: &str, filler: usize) -> String {
+        let line = json!({
+            "type": "assistant",
+            "timestamp": "2026-12-10T01:00:00.000Z",
+            "filler": "x".repeat(filler),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": id, "name": tool, "input": {}}],
+            },
+        });
+        format!("{line}\n")
+    }
+
+    fn calls_around_a_long_line() -> (tempfile::TempDir, std::path::PathBuf, usize) {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let path = root.path().join("s.jsonl");
+        let short = call("toolu_1", "Read", 0);
+        let longest = short.len() + 8;
+        let text = [
+            short,
+            call("toolu_2", "Grep", longest),
+            call("toolu_3", "Bash", 0),
+        ]
+        .concat();
+        fs::write(&path, text).expect("the transcript");
+        (root, path, longest)
+    }
+
+    #[test]
+    fn a_line_past_the_longest_is_skipped_and_the_lines_around_it_are_read() {
+        assert_eq!(
+            lines(&b"ab\n0123456789\ncdef"[..], 4),
+            [
+                (Line::Kept, "ab\n".to_owned()),
+                (Line::Skipped, String::new()),
+                (Line::Kept, "cdef".to_owned()),
+                (Line::End, String::new()),
+            ]
+        );
+        assert_eq!(
+            lines(&b"abcd\nabcde"[..], 4),
+            [
+                (Line::Kept, "abcd\n".to_owned()),
+                (Line::Skipped, String::new()),
+                (Line::End, String::new()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_read_that_fails_part_way_is_an_error() {
+        let mut reader = BufReader::with_capacity(4, BreaksAfter(b"one\ntw"));
+        let mut raw = Vec::new();
+        assert_eq!(
+            next_line(&mut reader, LONGEST, &mut raw).expect("the first line"),
+            Line::Kept
+        );
+        assert_eq!(raw, b"one\n");
+        let failure = next_line(&mut reader, LONGEST, &mut raw).expect_err("the broken read");
+        assert_eq!(failure.to_string(), "the disk went away");
+    }
+
+    #[test]
+    fn the_tool_calls_before_and_after_a_line_past_the_longest_are_read_with_a_warning() {
+        let (_root, path, longest) = calls_around_a_long_line();
+        let time_left = TimeLeft::of("0b5e7a1d", Duration::from_secs(30));
+        let mut calls = Vec::new();
+        let warnings = Warnings::default();
+        tracing::subscriber::with_default(warnings.clone(), || {
+            read_tool_calls(&path, false, longest, &time_left, &mut calls).expect("the read")
+        });
+        let tools: Vec<&str> = calls.iter().map(|call| call.tool.as_str()).collect();
+        assert_eq!(tools, ["Read", "Bash"]);
+        assert_eq!(warnings.0.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_running_calls_before_and_after_a_line_past_the_longest_are_read() {
+        let (_root, path, longest) = calls_around_a_long_line();
+        let time_left = TimeLeft::of("0b5e7a1d", Duration::from_secs(30));
+        let mut calls = Calls::default();
+        let warnings = Warnings::default();
+        tracing::subscriber::with_default(warnings.clone(), || {
+            read_calls(&path, 0.0, false, longest, &time_left, &mut calls).expect("the read");
+        });
+        assert_eq!(calls.order, ["toolu_1", "toolu_3"]);
+        assert_eq!(warnings.0.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn a_notice_names_each_tool_call_id_between_its_tags() {
