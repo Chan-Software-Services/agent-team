@@ -1,0 +1,2 @@
+# A tree laid out as the root is, for tests/rust-reads.bats.
+rust_paths='^(crates/.+|data/covered\.json|lib/.+|tests/run)$'
