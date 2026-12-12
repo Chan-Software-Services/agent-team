@@ -17,12 +17,14 @@ pub struct ServiceSpec {
     pub environment: Vec<(String, String)>,
     pub working_directory: Option<PathBuf>,
     pub watchdog: Option<Duration>,
+    pub stop_limit: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceStatus {
     pub installed: bool,
     pub active: bool,
+    pub stopping: bool,
     pub main_pid: Option<u32>,
     pub since: Option<SystemTime>,
     pub watchdog: Option<Duration>,
@@ -40,6 +42,7 @@ impl ServiceStatus {
     pub const NOT_INSTALLED: ServiceStatus = ServiceStatus {
         installed: false,
         active: false,
+        stopping: false,
         main_pid: None,
         since: None,
         watchdog: None,

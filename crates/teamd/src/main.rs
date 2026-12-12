@@ -22,7 +22,7 @@ use team_model::error::{Error, Reason};
 use team_model::ids::DoorKind;
 use team_model::lifecycle::lifecycle_json;
 use team_model::rename::upcast_jq;
-use team_platform::Platform;
+use team_platform::{Platform, STOP_LIMIT};
 use teamd::{doors, service};
 
 #[derive(Debug, Parser)]
@@ -456,7 +456,7 @@ fn run_service(
         ServiceCommand::Install => service::install(platform, &spec(&built)?)?,
         ServiceCommand::Uninstall => service::uninstall(platform)?,
         ServiceCommand::Start => service::start(platform)?,
-        ServiceCommand::Stop => service::stop(platform)?,
+        ServiceCommand::Stop => service::stop(platform, STOP_LIMIT)?,
         ServiceCommand::Restart => service::restart(platform)?,
         ServiceCommand::Status { json: true } => json_line(&service::status(
             platform,

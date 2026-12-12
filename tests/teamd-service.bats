@@ -314,13 +314,16 @@ units() {
   # The token first, 32 bytes as hex, 0600.
   [[ $(cat "$token") =~ ^[0-9a-f]{64}$ ]]
   assert_equal "$(stat -c %a "$token")" 600
-  # The door's unit runs the checkout's door-discord serve on the team home, with no watchdog.
+  # teamd's unit gives systemd the stop limit, so its drain is not killed.
+  grep -qx 'TimeoutStopSec=330' "$(units)/agent-team-teamd.service"
+  # The door's unit runs the checkout's door-discord serve on the team home, with no watchdog and
+  # no stop limit.
   local door
   door=$(units)/agent-team-door-discord.service
   grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$door"
   grep -qxF "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$door"
   grep -qx 'Type=exec' "$door"
-  run grep -c '^Watchdog\|^Environment="PATH=' "$door"
+  run grep -c '^Watchdog\|^Environment="PATH=\|^TimeoutStopSec' "$door"
   assert_equal "$output" 0
   [[ -e $HOME/.fake-systemd/agent-team-teamd.service.active && -e $HOME/.fake-systemd/agent-team-door-discord.service.active ]]
   assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)"')" "$(printf '%s\n' \

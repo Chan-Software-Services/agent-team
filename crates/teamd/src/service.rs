@@ -6,7 +6,7 @@ use serde::Serialize;
 use team_api::client::{ANSWER_WAIT, Client};
 use team_clock::Timestamp;
 use team_model::error::{Error, LastLook, Reason};
-use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
+use team_platform::{FileIdentity, Platform, STOP_LIMIT, ServiceSpec, ServiceStatus};
 
 use team_model::ids::DoorKind;
 
@@ -62,6 +62,7 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
         ],
         working_directory: None,
         watchdog: Some(watchdog::LIMIT),
+        stop_limit: Some(STOP_LIMIT),
     })
 }
 
@@ -74,6 +75,7 @@ pub fn door_spec(team_home: &Path, code: &Path) -> Result<ServiceSpec, Error> {
         environment: vec![("TEAM_HOME".to_owned(), text(team_home)?)],
         working_directory: None,
         watchdog: None,
+        stop_limit: None,
     })
 }
 
@@ -124,14 +126,31 @@ pub fn wait_until_it_serves(platform: &dyn Platform, limit: Duration) -> Result<
     wait_after(platform, None, limit)
 }
 
+fn still_active(status: &ServiceStatus) -> Error {
+    Error::unavailable(Reason::ServiceStillActive {
+        name: NAME.to_owned(),
+        pid: status.main_pid,
+    })
+}
+
 fn wait_after(platform: &dyn Platform, cut: Option<Cut>, limit: Duration) -> Result<(), Error> {
     let home = served_home(platform)?;
     let runtime_dir = platform.runtime_dir();
     let before = cut.as_ref().and_then(|cut| cut.before);
-    let began = Instant::now();
+    let asked = Instant::now();
+    let mut began = asked;
     let mut started = None;
     loop {
-        let shown = platform.service_status(NAME)?.main_pid;
+        let status = platform.service_status(NAME)?;
+        if status.stopping && before.is_some() && status.main_pid == before {
+            if asked.elapsed() >= STOP_LIMIT {
+                return Err(still_active(&status));
+            }
+            thread::sleep(RETRY_EVERY);
+            began = Instant::now();
+            continue;
+        }
+        let shown = status.main_pid;
         let pid = shown.filter(|pid| Some(*pid) != before);
         started = started.or(pid);
         let left = limit.saturating_sub(began.elapsed());
@@ -193,17 +212,20 @@ pub fn start(platform: &dyn Platform) -> Result<String, Error> {
     Ok(format!("{NAME} started"))
 }
 
-pub fn stop(platform: &dyn Platform) -> Result<String, Error> {
-    if !platform.service_status(NAME)?.installed {
+pub fn stop(platform: &dyn Platform, limit: Duration) -> Result<String, Error> {
+    let status = platform.service_status(NAME)?;
+    if !status.installed {
         return Ok(format!("{NAME} is not installed; nothing to stop"));
     }
-    platform.service_stop(NAME)?;
+    let asked = Instant::now();
+    if unless_it_goes_on(platform, status.main_pid, platform.service_stop(NAME))?.is_some() {
+        while platform.service_status(NAME)?.stopping && asked.elapsed() < limit {
+            thread::sleep(RETRY_EVERY);
+        }
+    }
     let status = platform.service_status(NAME)?;
-    if status.active {
-        return Err(Error::unavailable(Reason::ServiceStillActive {
-            name: NAME.to_owned(),
-            pid: status.main_pid,
-        }));
+    if status.active || status.stopping {
+        return Err(still_active(&status));
     }
     Ok(format!("{NAME} stopped: its status reads it inactive"))
 }

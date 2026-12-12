@@ -20,7 +20,7 @@ use tempfile::TempDir;
 
 use crate::{
     AFTER_TERMINATE, Capabilities, Environment, FileIdentity, FileKind, FileState, Notice,
-    Platform, ProcessSpec, ServiceSpec, ServiceStatus, Signal, Stdio, UnixStream,
+    Platform, ProcessSpec, STOP_LIMIT, ServiceSpec, ServiceStatus, Signal, Stdio, UnixStream,
 };
 
 pub const CHILD_CASE: &str = "TEAM_PLATFORM_CONTRACT_CHILD";
@@ -1515,6 +1515,7 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         ],
         working_directory: Some(root.path().to_path_buf()),
         watchdog: None,
+        stop_limit: None,
     };
     assert!(!subject.service_matches(&spec).expect("the match"));
     assert_eq!(
@@ -1536,6 +1537,11 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         ..spec.clone()
     };
     assert!(!subject.service_matches(&changed).expect("the match"));
+    let limited = ServiceSpec {
+        stop_limit: Some(STOP_LIMIT),
+        ..spec.clone()
+    };
+    assert!(!subject.service_matches(&limited).expect("the match"));
     assert_eq!(
         subject.service_status(&name).expect("the status"),
         ServiceStatus {

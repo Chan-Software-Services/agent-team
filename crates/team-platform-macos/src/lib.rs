@@ -19,7 +19,7 @@ use team_platform::files::{self, FileIdentity, unavailable};
 use team_platform::service::{check_name, definition_is_current};
 use team_platform::{
     Capabilities, Child, Environment, FileState, Listener, LockGuard, Notice, Peer, Platform,
-    ProcessSpec, ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
+    ProcessSpec, STOP_LIMIT, ServiceSpec, ServiceStatus, Signal, UnixStream, lock, process, socket,
 };
 
 use crate::launchd::{Job, LIMIT};
@@ -31,7 +31,7 @@ const PS: &str = "ps";
 const LSOF: &str = "/usr/sbin/lsof";
 const ANCESTRY_PS: &str = "/bin/ps";
 const BOOTOUT_POLL: Duration = Duration::from_millis(100);
-const BOOTOUT_WAIT: Duration = Duration::from_secs(30);
+const BOOTOUT_BOUND: Duration = STOP_LIMIT.saturating_add(LIMIT);
 const BOOTSTRAP_TRIES: u32 = 3;
 const BOOTSTRAP_PAUSE: Duration = Duration::from_secs(1);
 
@@ -41,6 +41,7 @@ pub struct MacPlatform {
     launchctl: PathBuf,
     ps: PathBuf,
     lsof: PathBuf,
+    bootout_bound: Duration,
 }
 
 impl MacPlatform {
@@ -51,6 +52,7 @@ impl MacPlatform {
             launchctl: PathBuf::from(LAUNCHCTL),
             ps: PathBuf::from(PS),
             lsof: PathBuf::from(LSOF),
+            bootout_bound: BOOTOUT_BOUND,
         }
     }
 
@@ -132,13 +134,27 @@ impl MacPlatform {
             return Ok(());
         }
         let target = target(name);
-        self.launchctl(&["bootout", &target])?;
-        let deadline = Instant::now() + BOOTOUT_WAIT;
+        let deadline = Instant::now() + self.bootout_bound;
+        let ran = launchd::run(
+            self,
+            &self.launchctl,
+            &["bootout", &target],
+            &[],
+            deadline.saturating_duration_since(Instant::now()),
+        );
+        match ran {
+            Ok(ran) => launchd::checked(ran).map(drop)?,
+            Err(error) if matches!(error.reason, Reason::CommandTimedOut { .. }) => {}
+            Err(error) => return Err(error),
+        }
         while self.job(name)? != Job::NotLoaded {
             if Instant::now() >= deadline {
                 return Err(Error::unavailable(Reason::ServiceCommandFailed {
                     command: format!("launchctl bootout {target}"),
-                    cause: format!("the job was still loaded after {}s", BOOTOUT_WAIT.as_secs()),
+                    cause: format!(
+                        "the job was still loaded after {}s",
+                        self.bootout_bound.as_secs()
+                    ),
                 }));
             }
             thread::sleep(BOOTOUT_POLL);

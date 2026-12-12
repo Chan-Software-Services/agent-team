@@ -15,7 +15,7 @@ use team_api::paths::code_dir;
 use team_api::wire::socket_path;
 use team_model::error::{Class, Error};
 use team_platform::fake::{FakePlatform, Operation};
-use team_platform::{Capabilities, Environment, Platform, ServiceSpec};
+use team_platform::{Capabilities, Environment, Platform, STOP_LIMIT, ServiceSpec};
 use teamd::service::{self, DOOR_NAME, Ensured, NAME, Unit, UnitPath};
 use tempfile::TempDir;
 
@@ -23,6 +23,7 @@ const AT_ONCE: Duration = Duration::ZERO;
 const LATE: Duration = Duration::from_millis(400);
 const SOON: Duration = Duration::from_secs(20);
 const ANOTHER_PID: u32 = 17;
+const DRAIN: Duration = Duration::from_secs(20);
 
 struct Machine {
     root: PathBuf,
@@ -219,6 +220,7 @@ fn the_unit_runs_the_checkouts_release_binary_with_the_team_home_and_the_path() 
     );
     assert_eq!(spec.working_directory, None);
     assert_eq!(spec.watchdog, Some(Duration::from_secs(900)));
+    assert_eq!(spec.stop_limit, Some(Duration::from_secs(330)));
 }
 
 #[test]
@@ -266,7 +268,7 @@ fn install_start_stop_restart_and_uninstall_run_the_platforms_lifecycle_and_say_
     );
     assert_ne!(machine.pid(), first);
     assert_eq!(
-        service::stop(platform).expect("stopped"),
+        service::stop(platform, STOP_LIMIT).expect("stopped"),
         "agent-team-teamd stopped: its status reads it inactive"
     );
     assert!(!machine.active());
@@ -372,6 +374,22 @@ fn ensure_gives_an_installed_unit_with_no_watchdog_one_and_restarts_the_service(
     assert_eq!(machine.ensure(), Ensured::Rewritten { restarted: true });
     assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
     assert_ne!(machine.pid(), first);
+}
+
+#[test]
+fn ensure_gives_an_installed_unit_with_no_stop_limit_one_and_restarts_the_service() {
+    let machine = Machine::new();
+    machine.built_at(SystemTime::now() - hours(1));
+    let mut old = machine.spec();
+    old.stop_limit = None;
+    machine.platform.service_install(&old).expect("installed");
+    machine.platform.service_start(NAME).expect("started");
+    let first = machine.pid();
+    assert!(!machine.report().teamd.unit_current);
+    assert_eq!(machine.ensure(), Ensured::Rewritten { restarted: true });
+    assert_eq!(machine.platform.services()[NAME].spec, machine.spec());
+    assert_ne!(machine.pid(), first);
+    assert_eq!(machine.ensure(), Ensured::Current);
 }
 
 #[test]
@@ -674,7 +692,7 @@ fn status_says_installed_active_and_current_in_json() {
         )
     );
     File::create(machine.binary()).expect("the binary is back");
-    service::stop(&machine.platform).expect("stopped");
+    service::stop(&machine.platform, STOP_LIMIT).expect("stopped");
     let stopped = json_of();
     assert_eq!(
         (
@@ -799,7 +817,7 @@ fn stop_answers_that_its_status_reads_the_service_inactive() {
         .expect("installed");
     machine.platform.service_start(NAME).expect("started");
     assert_eq!(
-        service::stop(&machine.platform).expect("stopped"),
+        service::stop(&machine.platform, STOP_LIMIT).expect("stopped"),
         "agent-team-teamd stopped: its status reads it inactive"
     );
     assert!(machine.installed() && !machine.active());
@@ -816,7 +834,7 @@ fn stop_refuses_a_service_that_is_still_active_naming_its_pid() {
     machine.platform.service_start(NAME).expect("started");
     let pid = machine.pid().expect("a pid");
     machine.platform.keep_running_on_stop();
-    let error = service::stop(&machine.platform).expect_err("still active");
+    let error = service::stop(&machine.platform, STOP_LIMIT).expect_err("still active");
     assert_eq!(
         (error.class, error.reason.id(), error.exit_code()),
         (Class::Unavailable, "service_still_active", 75)
@@ -832,7 +850,7 @@ fn stop_refuses_a_service_that_is_still_active_naming_its_pid() {
 fn stop_with_no_installed_service_says_so_and_records_no_stop() {
     let machine = Machine::new();
     assert_eq!(
-        service::stop(&machine.platform).expect("nothing to stop"),
+        service::stop(&machine.platform, STOP_LIMIT).expect("nothing to stop"),
         "agent-team-teamd is not installed; nothing to stop"
     );
     assert!(machine.lifecycle().is_empty());
@@ -861,6 +879,7 @@ fn the_doors_unit_runs_the_checkouts_door_discord_serve_with_the_team_home_and_n
         spec.watchdog, None,
         "door-discord tells the service manager nothing, so a watchdog would kill it"
     );
+    assert_eq!(spec.stop_limit, None);
     assert_eq!(
         (Unit::Teamd.name(), Unit::DoorDiscord.name()),
         (NAME, DOOR_NAME)
@@ -1212,7 +1231,10 @@ fn a_restart_cut_before_the_service_manager_took_it_is_the_commands_own_error() 
             .while_serving(AT_ONCE, || run(&machine))
             .expect_err(verb);
         assert_eq!(error.reason.id(), "command_timed_out", "{verb}: {error}");
-        assert!(began.elapsed() < SOON, "{verb}");
+        assert!(
+            (Duration::from_secs(5)..SOON).contains(&began.elapsed()),
+            "{verb}"
+        );
         assert_eq!(machine.pid(), before, "{verb}");
     }
 }
@@ -1254,6 +1276,81 @@ fn a_cut_restart_is_waited_for_while_the_old_teamd_still_stops() {
     let (said, serves) = said.expect("restarted");
     assert_eq!(said, "agent-team-teamd restarted");
     assert!(serves.is_some() && serves != before, "{serves:?}");
+}
+
+fn drained_restart(run: fn(&Machine) -> Result<(), Error>) -> (Option<u32>, Option<u32>) {
+    let machine = Machine::new();
+    running_current(&machine);
+    let before = machine.pid();
+    machine.platform.drain_stops();
+    let began = Instant::now();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(DRAIN);
+            machine
+                .platform
+                .drained(NAME)
+                .expect("the old teamd is gone");
+        });
+        machine
+            .while_serving(AT_ONCE, || run(&machine))
+            .expect("it waits for the drain");
+    });
+    assert!(began.elapsed() >= DRAIN);
+    (before, machine.pid())
+}
+
+#[test]
+fn a_cut_restart_waits_while_the_old_teamd_drains_and_succeeds_once_the_new_one_serves() {
+    let (before, serves) = drained_restart(|machine| service::restart(&machine.platform).map(drop));
+    assert!(serves.is_some() && serves != before, "{serves:?}");
+}
+
+#[test]
+fn a_cut_ensure_waits_while_the_old_teamd_drains_and_succeeds_once_the_new_one_serves() {
+    let (before, serves) = drained_restart(ensure_teamd);
+    assert!(serves.is_some() && serves != before, "{serves:?}");
+}
+
+#[test]
+fn a_stop_whose_teamd_drains_says_stopped_only_once_it_is_gone() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    machine.platform.drain_stops();
+    let began = Instant::now();
+    let said = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(DRAIN);
+            machine.platform.drained(NAME).expect("teamd is gone");
+        });
+        service::stop(&machine.platform, STOP_LIMIT)
+    });
+    assert_eq!(
+        said.expect("stopped"),
+        "agent-team-teamd stopped: its status reads it inactive"
+    );
+    assert!(began.elapsed() >= DRAIN);
+    assert!(machine.installed() && !machine.active() && machine.pid().is_none());
+}
+
+#[test]
+fn a_stop_whose_teamd_never_goes_is_still_active_at_the_limit() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let pid = machine.pid().expect("a pid");
+    machine.platform.drain_stops();
+    let limit = Duration::from_secs(1);
+    let began = Instant::now();
+    let error = service::stop(&machine.platform, limit).expect_err("still there");
+    assert!(began.elapsed() >= limit && began.elapsed() < SOON);
+    assert_eq!(
+        (error.class, error.reason.id(), error.to_string()),
+        (
+            Class::Unavailable,
+            "service_still_active",
+            format!("agent-team-teamd is still active after its stop (pid {pid})")
+        )
+    );
 }
 
 #[test]

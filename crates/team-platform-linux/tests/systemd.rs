@@ -17,7 +17,9 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use team_model::error::{Class, Reason};
 use team_platform::fake::{FakePlatform, Operation};
-use team_platform::{Environment, FileIdentity, Notice, Platform, ServiceSpec, ServiceStatus};
+use team_platform::{
+    Environment, FileIdentity, Notice, Platform, STOP_LIMIT, ServiceSpec, ServiceStatus,
+};
 use team_platform_linux::systemd::{environment, parse_status, status, unit_file};
 use team_platform_linux::{LinuxPlatform, running_program};
 
@@ -41,6 +43,7 @@ fn spec() -> ServiceSpec {
         ],
         working_directory: Some(PathBuf::from("/srv/team home")),
         watchdog: None,
+        stop_limit: None,
     }
 }
 
@@ -96,6 +99,32 @@ fn a_unit_with_a_watchdog_notifies_and_is_restarted_without_notices() {
         "WantedBy=default.target\n",
     );
     assert_eq!(unit_file(&watched).expect("the unit file"), expected);
+}
+
+#[test]
+fn a_unit_with_a_stop_limit_gives_systemd_its_whole_seconds_rounded_up_and_keeps_the_abort() {
+    let watched = ServiceSpec {
+        watchdog: Some(Duration::from_secs(900)),
+        stop_limit: Some(STOP_LIMIT),
+        ..spec()
+    };
+    let text = unit_file(&watched).expect("the unit file");
+    assert!(
+        text.contains("\nWatchdogSec=900\nWatchdogSignal=SIGTERM\nTimeoutAbortSec=30\nTimeoutStopSec=330\nRestart=always\n"),
+        "{text}"
+    );
+    let rounded = ServiceSpec {
+        stop_limit: Some(Duration::from_millis(1200)),
+        ..spec()
+    };
+    let text = unit_file(&rounded).expect("the unit file");
+    assert!(text.contains("\nTimeoutStopSec=2\n"), "{text}");
+    assert!(!text.contains("TimeoutAbortSec"), "{text}");
+    assert!(
+        !unit_file(&spec())
+            .expect("the unit file")
+            .contains("TimeoutStopSec"),
+    );
 }
 
 #[test]
@@ -197,6 +226,7 @@ fn a_status_is_read_from_systemctl_show() {
         ServiceStatus {
             installed: true,
             active: true,
+            stopping: false,
             main_pid: Some(4321),
             since: Some(UNIX_EPOCH + Duration::from_secs(1_764_681_234)),
             watchdog: None,
@@ -226,6 +256,8 @@ fn a_status_is_read_from_systemctl_show() {
         parse_status(stopping),
         ServiceStatus {
             installed: true,
+            stopping: true,
+            main_pid: Some(4321),
             ..ServiceStatus::NOT_INSTALLED
         }
     );

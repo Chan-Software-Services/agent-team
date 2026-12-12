@@ -129,6 +129,9 @@ pub fn unit_file(spec: &ServiceSpec) -> Result<String, Error> {
             whole_seconds(watchdog)
         );
     }
+    if let Some(limit) = spec.stop_limit {
+        let _ = writeln!(text, "TimeoutStopSec={}", whole_seconds(limit));
+    }
     text.push_str(
         "Restart=always\nRestartSec=2\nKillMode=process\n\n[Install]\nWantedBy=default.target\n",
     );
@@ -213,6 +216,13 @@ pub fn parse_status(text: &str) -> ServiceStatus {
         "active" => {}
         "activating" => {
             return ServiceStatus {
+                main_pid,
+                ..stopped
+            };
+        }
+        "deactivating" => {
+            return ServiceStatus {
+                stopping: true,
                 main_pid,
                 ..stopped
             };
