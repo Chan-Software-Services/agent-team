@@ -260,3 +260,44 @@ proptest! {
         prop_assert!(!breaks(&ledger).is_empty() || prev(&ledger) != head);
     }
 }
+
+proptest! {
+    #[test]
+    fn a_flipped_byte_before_the_head_line_breaks_the_chain(
+        legacy_lines in 0_usize..4,
+        chained_lines in 1_usize..5,
+        at in any::<prop::sample::Index>(),
+        mask in 1_u8..=255,
+    ) {
+        prop_assume!(legacy_lines + chained_lines >= 2);
+        let mut ledger = Vec::new();
+        for task in 0..legacy_lines {
+            legacy(&mut ledger, &format!("T{task}"));
+        }
+        for task in 0..chained_lines {
+            chained(&mut ledger, &format!("T{task}"));
+        }
+        prop_assert_eq!(breaks(&ledger), vec![]);
+        let head = last_line(&ledger).expect("a head line").to_vec();
+        let before = ledger.len() - head.len() - 2;
+        let at = at.index(before);
+        ledger[at] ^= mask;
+        prop_assert!(!breaks(&ledger).is_empty(), "byte {at} xor {mask}");
+        prop_assert_eq!(last_line(&ledger), Some(&head[..]));
+    }
+}
+
+const SHA256SUM_LEDGER: &str = include_str!("fixtures/chain-sha256sum.jsonl");
+
+#[test]
+fn a_ledger_hashed_by_sha256sum_verifies_and_its_head_is_what_sha256sum_gave() {
+    assert_eq!(breaks(SHA256SUM_LEDGER.as_bytes()), vec![]);
+    assert_eq!(
+        sha256_hex(SHA256SUM_LEDGER.as_bytes()),
+        "243d2ffb6c459d9eb81caa6d726901d01a228d417dade49b561cbf5e44fd21a7"
+    );
+    assert_eq!(
+        prev(SHA256SUM_LEDGER.as_bytes()),
+        "3f1d399492b0c2445029da8554cd3811d79aea9662f789931baaafb36b30ef97"
+    );
+}

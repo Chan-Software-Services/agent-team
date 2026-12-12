@@ -29,7 +29,7 @@ const NOT_JSON: &str = "not JSON";
 
 const GONE_CHECK_EVERY: Duration = Duration::from_millis(100);
 
-const TORN_WAIT: Duration = Duration::from_secs(10);
+pub const TORN_WAIT: Duration = Duration::from_secs(10);
 
 const TORN_NAME_DIGITS: usize = 12;
 
@@ -405,12 +405,20 @@ pub(crate) fn torn(ledger: &[u8]) -> Result<(), Error> {
 }
 
 pub fn cut_torn(platform: &dyn Platform, home: &Path) -> Result<Option<Cut>, Error> {
+    cut_torn_within(platform, home, TORN_WAIT)
+}
+
+pub fn cut_torn_within(
+    platform: &dyn Platform,
+    home: &Path,
+    wait: Duration,
+) -> Result<Option<Cut>, Error> {
     let path = ledger_path(home);
     let read = || platform.read(&path).map(Option::unwrap_or_default);
     if torn_at(&read()?).is_none() {
         return Ok(None);
     }
-    let _locked = Locked::take(platform, home, Some(TORN_WAIT), &|| false)?;
+    let _locked = Locked::take(platform, home, Some(wait), &|| false)?;
     let ledger = read()?;
     let Some(start) = torn_at(&ledger) else {
         return Ok(None);

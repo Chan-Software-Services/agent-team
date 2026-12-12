@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_core::ledger::{
-    self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact,
-    cut_torn, fold, lifecycle_from, task_events, written,
+    self, Appended, Cut, LOCK, TAIL_BYTES, TORN_WAIT, check, check_contract, check_lifecycle,
+    compact, cut_torn, cut_torn_within, fold, lifecycle_from, task_events, written,
 };
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
@@ -272,6 +272,39 @@ fn two_appends_chain() {
         text.lines().nth(2),
         Some(chained(QUEUED, &sha256_hex(first.as_bytes())).as_str())
     );
+    assert_eq!(chain::verify(text.as_bytes()), vec![]);
+}
+
+#[test]
+fn two_appenders_on_one_ledger_leave_whole_lines_on_one_chain() {
+    const EACH: usize = 20;
+    let home = Home::new();
+    home.write("{\"task\":\"T1\"}\n");
+    thread::scope(|scope| {
+        for (name, template) in [("team-run-approved", RAN), ("team-merge", QUEUED)] {
+            let home = &home;
+            scope.spawn(move || {
+                for number in 0..EACH {
+                    let event = template
+                        .replace("a1", &format!("{name}-{number}"))
+                        .replace("pull/1", &format!("pull/{number}"));
+                    home.append(name, &event).expect("appended");
+                }
+            });
+        }
+    });
+    let text = home.text();
+    assert!(text.ends_with('\n'));
+    assert_eq!(text.lines().count(), 1 + 2 * EACH);
+    let events: Vec<Value> = text
+        .lines()
+        .skip(1)
+        .map(|line| serde_json::from_str(line).expect("a whole line"))
+        .collect();
+    for event in ["ran", "queued"] {
+        let of = events.iter().filter(|line| line["event"] == event).count();
+        assert_eq!(of, EACH, "{event}");
+    }
     assert_eq!(chain::verify(text.as_bytes()), vec![]);
 }
 
@@ -918,20 +951,27 @@ fn a_torn_line_is_not_cut_while_another_holds_the_ledgers_lock() {
         .platform
         .lock_exclusive(&home.home.join(LOCK), None)
         .expect("the lock");
+    let wait = Duration::from_millis(300);
     let asked = Instant::now();
-    let error = home.cut().expect_err("the lock is held");
-    assert!(asked.elapsed() >= Duration::from_secs(10));
+    let error = cut_torn_within(&home.platform, &home.home, wait).expect_err("the lock is held");
+    assert!(asked.elapsed() >= wait);
+    assert!(asked.elapsed() < Duration::from_secs(2));
     assert_eq!(
         (error.class, error.exit_code(), error.to_string()),
         (
             Class::Conflict,
             75,
-            "could not take the ledger's lock within 10s".to_owned()
+            "could not take the ledger's lock within 300ms".to_owned()
         )
     );
     assert_eq!(home.text(), TORN);
     assert_eq!(home.kept(), []);
     drop(held);
+}
+
+#[test]
+fn the_start_waits_ten_seconds_for_the_lock_before_it_cuts() {
+    assert_eq!(TORN_WAIT, Duration::from_secs(10));
 }
 
 #[test]

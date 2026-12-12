@@ -236,7 +236,7 @@ fn a_list_that_is_not_a_json_array_is_unavailable() {
 fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
     let stub = Stub::new();
     stub.hang();
-    let limit = Duration::from_secs(1);
+    let limit = Duration::from_millis(200);
     let started = Instant::now();
     let failures = [
         (
@@ -263,7 +263,7 @@ fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
         ),
     ];
     assert!(
-        started.elapsed() < Duration::from_secs(9),
+        started.elapsed() < Duration::from_secs(2),
         "{:?}",
         started.elapsed()
     );
@@ -273,7 +273,7 @@ fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
             failure.reason,
             Reason::from(PlatformReason::CommandTimedOut {
                 command: command.to_owned(),
-                limit: Duration::from_secs(1),
+                limit: Duration::from_millis(200),
             })
         );
     }
