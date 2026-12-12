@@ -4,7 +4,7 @@ use team_clock::Clock;
 use team_harness::harness::Harness;
 use team_harness::listing::{Activity, RunningCall, SessionListing, StallLimit};
 use team_model::error::Error;
-use team_model::session::{SessionActivity, SessionLife, TaskSession};
+use team_model::session::{SessionActivity, SessionLife, SessionRef, TaskSession};
 
 pub const DEFAULT: u64 = 3000;
 pub const GATE: u64 = 10_800;
@@ -95,12 +95,13 @@ impl Listed {
 
 #[must_use]
 pub fn listing_is(listing: &SessionListing, session: &str) -> bool {
-    !session.is_empty()
-        && (listing.id.as_deref() == Some(session)
+    let session = SessionRef::new(session);
+    !session.as_str().is_empty()
+        && (listing.id.as_deref() == Some(session.as_str())
             || listing
                 .session_id
                 .as_deref()
-                .is_some_and(|long| long.starts_with(session)))
+                .is_some_and(|long| session.names(long)))
 }
 
 pub fn observe(harness: &dyn Harness, clock: &dyn Clock) -> Result<Vec<Listed>, Error> {

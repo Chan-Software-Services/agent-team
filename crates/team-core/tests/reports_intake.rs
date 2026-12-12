@@ -385,3 +385,34 @@ fn a_pr_or_a_gate_from_a_planner_or_a_reviewer_is_refused_in_the_builders_words(
         }
     }
 }
+
+#[test]
+fn a_launch_of_one_character_vouches_for_no_session_id_that_begins_with_it() {
+    let launch = session("T7", "builder", Some("03"), "5", WORKTREE);
+    let unlisted = Caller {
+        launch: &launch,
+        session_id: None,
+    };
+    assert_eq!(
+        problems(handle(
+            &report(json!({"session_id": FULL_ID})),
+            &unlisted,
+            std::slice::from_ref(&launch)
+        )),
+        [format!(
+            "the report names session id {FULL_ID}, and its sender's is 5"
+        )]
+    );
+    let eight = builder();
+    let unlisted = Caller {
+        launch: &eight,
+        session_id: None,
+    };
+    let Handling::Append(_) = handle(
+        &report(json!({"session_id": FULL_ID})),
+        &unlisted,
+        std::slice::from_ref(&eight),
+    ) else {
+        panic!("an eight-character launch is found by the start of its session id");
+    };
+}

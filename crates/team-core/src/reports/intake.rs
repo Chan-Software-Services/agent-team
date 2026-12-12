@@ -5,7 +5,7 @@ use team_model::contract;
 use team_model::error::Error;
 use team_model::ids::TaskId;
 use team_model::report::{Body, Outcome, Report, ReviewVerdict, Verdict};
-use team_model::session::{SessionLife, TaskSession};
+use team_model::session::{SessionLife, SessionRef, TaskSession};
 
 use super::reviewer;
 use super::{Context, Sender, Unlogged, events};
@@ -125,7 +125,7 @@ pub fn handle(
     if let Some(claimed) = report.session_id.as_deref() {
         let agrees = match caller.session_id.as_deref() {
             Some(known) => claimed == known,
-            None => !launch.session.is_empty() && claimed.starts_with(&launch.session),
+            None => SessionRef::new(&launch.session).names(claimed),
         };
         if !agrees {
             return refuse(format!(

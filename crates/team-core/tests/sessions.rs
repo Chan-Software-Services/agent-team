@@ -733,3 +733,17 @@ fn a_caller_that_needs_a_fresh_list_is_served_only_by_a_read_started_since_it_as
         );
     }
 }
+
+#[test]
+fn a_launch_of_one_character_claims_no_live_session_whose_id_begins_with_it() {
+    let live = listing("b1234567", "builder", "working", "busy");
+    assert!(sessions::listing_is(&live, "b1234567"));
+    assert!(!sessions::listing_is(&live, "b"));
+    assert!(!sessions::listing_is(&live, "b123"));
+    assert!(!sessions::listing_is(&live, ""));
+    let long = live.session_id.clone().expect("a session id");
+    assert!(sessions::listing_is(&live, &long));
+    let bare = SessionListing { id: None, ..live };
+    assert!(sessions::listing_is(&bare, "b1234567"));
+    assert!(!sessions::listing_is(&bare, "b"));
+}
