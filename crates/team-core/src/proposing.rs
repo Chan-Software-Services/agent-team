@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
@@ -689,6 +689,12 @@ pub fn expiries(replay: &Replay, now: Timestamp) -> Result<Changes, Error> {
     Ok(changes)
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Queued {
+    pub files: BTreeSet<String>,
+    pub taken: BTreeMap<String, TaskId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {
     pub proposal: ProposalId,
@@ -748,18 +754,35 @@ fn unfiled(name: &str) -> &str {
     name.strip_suffix(".md").unwrap_or(name)
 }
 
-#[must_use]
-pub fn review_notes(name: &str) -> bool {
-    let stem = unfiled(name);
-    let stem = match stem.rsplit_once('-') {
+fn numberless(stem: &str) -> &str {
+    match stem.rsplit_once('-') {
         Some((head, tail))
             if !tail.is_empty() && tail.bytes().all(|byte| byte.is_ascii_digit()) =>
         {
             head
         }
         _ => stem,
-    };
-    stem.ends_with("-review-notes")
+    }
+}
+
+#[must_use]
+pub fn review_notes(name: &str) -> bool {
+    numberless(unfiled(name)).ends_with("-review-notes")
+}
+
+fn redesign(name: &str) -> bool {
+    unfiled(name)
+        .rsplit_once("-redesign-t")
+        .is_some_and(|(_, task)| !task.is_empty() && task.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn free_review_notes(replay: &Replay, file: &str, queued: &Queued) -> Option<ProposalId> {
+    let base = numberless(unfiled(file));
+    (2..).map(|k| format!("{base}-{k}")).find_map(|name| {
+        let proposal = ProposalId::new(&name).ok()?;
+        (replay.queue.proposals().get(&proposal).is_none() && !queued.files.contains(&name))
+            .then_some(proposal)
+    })
 }
 
 fn reviewed_task(name: &str, from: &[TaskId]) -> Option<TaskId> {
@@ -853,27 +876,55 @@ fn triage_waiting(kind: ProposalKind, waits: Option<&str>) -> bool {
 
 #[must_use]
 pub fn imported(replay: &Replay, file: &str, text: &str) -> bool {
-    let Some(known) = ProposalId::new(unfiled(file))
+    let hash = front(text)
         .ok()
-        .and_then(|proposal| replay.queue.proposals().get(&proposal))
-    else {
-        return false;
-    };
-    known
-        .approval
-        .as_ref()
-        .is_some_and(|approval| approval.by == ProposalApprovedBy::Import)
-        || front(text).is_ok_and(|front| BodyHash::of(front.body.as_bytes()) == known.body)
+        .map(|front| BodyHash::of(front.body.as_bytes()));
+    let proposals = replay.queue.proposals();
+    if let Some(known) = ProposalId::new(unfiled(file))
+        .ok()
+        .and_then(|proposal| proposals.get(&proposal))
+        && (known
+            .approval
+            .as_ref()
+            .is_some_and(|approval| approval.by == ProposalApprovedBy::Import)
+            || hash.as_ref() == Some(&known.body))
+    {
+        return true;
+    }
+    let base = numberless(unfiled(file));
+    review_notes(file)
+        && proposals.proposals().iter().any(|known| {
+            known.kind == ProposalKind::ReviewNotes
+                && numberless(known.id.as_str()) == base
+                && hash.as_ref() == Some(&known.body)
+        })
 }
 
-pub fn import(replay: &Replay, file: &str, text: &str, at: &Ts) -> Result<Imported, String> {
+pub fn import(
+    replay: &Replay,
+    file: &str,
+    text: &str,
+    queued: &Queued,
+    at: &Ts,
+) -> Result<Imported, String> {
     let front = front(text)?;
-    let proposal = ProposalId::new(unfiled(file)).map_err(|error| error.to_string())?;
-    replay
-        .queue
-        .proposals()
-        .next(&proposal, ProposalInput::Propose)
-        .map_err(|error| format!("{error}; remove or rename the file"))?;
+    let named = ProposalId::new(unfiled(file)).map_err(|error| error.to_string())?;
+    let proposals = replay.queue.proposals();
+    let (proposal, taken) = match proposals.next(&named, ProposalInput::Propose) {
+        Ok(_) => (named, None),
+        Err(_)
+            if review_notes(file)
+                && proposals
+                    .get(&named)
+                    .is_some_and(|known| known.kind == ProposalKind::ReviewNotes) =>
+        {
+            let free = free_review_notes(replay, file, queued).ok_or_else(|| {
+                format!("proposal {named} was proposed already, and no free id follows it")
+            })?;
+            (free, Some(named))
+        }
+        Err(error) => return Err(format!("{error}; remove or rename the file")),
+    };
     let required =
         |key: &str| value(&front, key).ok_or_else(|| format!("its front matter has no {key}"));
     let summary = required("summary")?.to_owned();
@@ -920,9 +971,22 @@ pub fn import(replay: &Replay, file: &str, text: &str, at: &Ts) -> Result<Import
     };
     let kind = if review_notes(file) {
         ProposalKind::ReviewNotes
+    } else if redesign(file) {
+        ProposalKind::Redesign
     } else {
         ProposalKind::Work
     };
+    let mut lines = Vec::new();
+    let mut after = Vec::new();
+    for condition in value(&front, "after").map(parts).unwrap_or_default() {
+        let name = unfiled(&condition);
+        match queued.taken.get(name) {
+            Some(task) if condition.ends_with(".md") => lines.push(format!(
+                "{QUEUED}/{file}: after {condition} is met, since {task} took it (tasks/{task}/queued/{condition}), so it is not kept"
+            )),
+            _ => after.push(name.to_owned()),
+        }
+    }
     let waits = value(&front, "waits");
     let waiting = triage_waiting(kind, waits);
     let fields = Fields {
@@ -931,14 +995,7 @@ pub fn import(replay: &Replay, file: &str, text: &str, at: &Ts) -> Result<Import
         summary: Some(summary),
         priority: Some(priority),
         size: Some(size),
-        after: Some(
-            value(&front, "after")
-                .map(parts)
-                .unwrap_or_default()
-                .iter()
-                .map(|condition| unfiled(condition).to_owned())
-                .collect(),
-        ),
+        after: Some(after),
         waits: waits.filter(|_| !waiting).map(str::to_owned),
         from: Some(from.clone()),
         guarded: value(&front, "guarded").map(str::to_owned),
@@ -966,7 +1023,6 @@ pub fn import(replay: &Replay, file: &str, text: &str, at: &Ts) -> Result<Import
             &proposal,
         )));
     }
-    let mut lines = Vec::new();
     let mut recorded = 0;
     if kind == ProposalKind::ReviewNotes {
         let (found, said) = notes(&String::from_utf8_lossy(&body), file);
@@ -1012,9 +1068,10 @@ pub fn import(replay: &Replay, file: &str, text: &str, at: &Ts) -> Result<Import
         1 => ", with 1 finding".to_owned(),
         n => format!(", with {n} findings"),
     };
+    let since = taken.map_or_else(String::new, |taken| format!(", since {taken} was taken"));
     lines.insert(
         0,
-        format!("imported {QUEUED}/{file} as proposal {proposal}, {state}{findings}"),
+        format!("imported {QUEUED}/{file} as proposal {proposal}{since}, {state}{findings}"),
     );
     Ok(Imported {
         proposal,

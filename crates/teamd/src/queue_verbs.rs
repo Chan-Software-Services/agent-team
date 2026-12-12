@@ -453,13 +453,47 @@ fn import_all(platform: &dyn Platform, writer: &mut Writer, at: &Ts) -> Result<C
         .map(str::to_owned)
         .collect();
     files.sort();
+    let mut queued = proposing::Queued {
+        files: files
+            .iter()
+            .map(|file| file.trim_end_matches(".md").to_owned())
+            .collect(),
+        ..proposing::Queued::default()
+    };
+    let mut tasks: Vec<&String> = writer.replay().lifecycles.keys().collect();
+    tasks.sort();
+    for task in tasks {
+        let Ok(task_id) = TaskId::new(task) else {
+            continue;
+        };
+        if task_id.is_team() {
+            continue;
+        }
+        for path in platform.files_in(&writer.home().join("tasks").join(task).join("queued"))? {
+            if let Some(name) = path.file_name().and_then(|name| name.to_str())
+                && let Some(stem) = name.strip_suffix(".md")
+            {
+                queued
+                    .taken
+                    .entry(stem.to_owned())
+                    .or_insert_with(|| task_id.clone());
+            }
+        }
+    }
     let mut changed = Changed::default();
     let mut removed = Vec::new();
     for file in &files {
         let key = format!("{IMPORT_KEY}{file}");
         let path = directory.join(file);
-        let Some(text) = platform.read(&path)? else {
-            continue;
+        let text = match platform.read(&path) {
+            Ok(Some(text)) => text,
+            Ok(None) => continue,
+            Err(error) => {
+                changed.problems.push(format!(
+                    "{QUEUED}/{file}: {error}, so it is not imported: fix it and run team queue import again"
+                ));
+                continue;
+            }
         };
         let text = String::from_utf8(text).map_err(|_| "it is not UTF-8 text".to_owned());
         let replay = writer.replay();
@@ -474,7 +508,8 @@ fn import_all(platform: &dyn Platform, writer: &mut Writer, at: &Ts) -> Result<C
             removed.push(file.clone());
             continue;
         }
-        let imported = text.and_then(|text| proposing::import(writer.replay(), file, &text, at));
+        let imported =
+            text.and_then(|text| proposing::import(writer.replay(), file, &text, &queued, at));
         match imported {
             Ok(imported) => {
                 let batch = batch(&imported.events, Some(key));

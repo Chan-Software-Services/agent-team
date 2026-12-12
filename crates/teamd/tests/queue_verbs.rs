@@ -707,6 +707,137 @@ fn import_leaves_a_file_it_cannot_read_named_and_imports_the_rest() {
     assert_eq!(local.ledger().len(), 2);
 }
 
+#[test]
+fn import_gives_a_redesign_file_the_kind_redesign_and_keeps_its_wait() {
+    let local = Local::new(&[]);
+    let mut writer = local.writer();
+    let clock = clock();
+    local.queued(
+        "agent-team-redesign-t9.md",
+        "---\nsummary: Redesign T9's class\nproject: proj\npriority: 2\nsize: M\nfrom: T9\nwaits: the next architecture review's triage (bin/lib/architecture)\n---\n# Redesign\n",
+    );
+    let imported = local.change(&mut writer, Change::Import, &clock);
+    assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+    let ledger = local.ledger();
+    assert_eq!(kinds(&ledger), ["proposal-proposed", "proposal-approved"]);
+    assert_eq!(
+        (ledger[0]["kind"].clone(), ledger[0]["waits"].clone()),
+        (
+            json!("redesign"),
+            json!("the next architecture review's triage (bin/lib/architecture)")
+        )
+    );
+}
+
+#[test]
+fn import_counts_an_after_naming_a_file_a_task_took_before_as_met_and_keeps_the_rest() {
+    let local = Local::new(&[opened("T1", "proj")]);
+    let mut writer = local.writer();
+    let clock = clock();
+    let taken = local.home.join("tasks/T1/queued");
+    fs::create_dir_all(&taken).expect("the task's queued folder");
+    fs::write(taken.join("b.md"), "---\nsummary: B\n---\n").expect("the taken file");
+    local.queued(
+        "a.md",
+        "---\nsummary: A\nproject: proj\npriority: 2\nsize: M\nafter: b.md, c.md, T7 merged\n---\n# A\n",
+    );
+    let imported = local.change(&mut writer, Change::Import, &clock);
+    assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+    assert_eq!(
+        imported.lines[..2],
+        [
+            "imported tasks/queued/a.md as proposal a, approved",
+            "tasks/queued/a.md: after b.md is met, since T1 took it (tasks/T1/queued/b.md), so it is not kept",
+        ]
+    );
+    assert_eq!(local.ledger()[1]["after"], json!(["c", "T7 merged"]));
+}
+
+#[test]
+fn import_gives_a_review_notes_file_whose_id_a_record_took_the_next_free_id_with_its_findings() {
+    let record = json!({
+        "ts": "2026-12-01T09:30:00Z", "task": "team", "event": "proposal-proposed",
+        "proposal": "proj-t9-review-notes", "kind": "review-notes", "project": "proj",
+        "summary": "T9's review notes", "priority": 3, "size": "S", "from": ["T9"],
+        "body": BodyHash::of(b"# recorded\n"),
+    });
+    let local = Local::new(&[opened("T9", "proj"), record]);
+    let mut writer = local.writer();
+    let clock = clock();
+    local.queued("proj-t9-review-notes.md", NOTES);
+    local.queued(
+        "proj-t9-review-notes-2.md",
+        &NOTES.replace("2026-12-01T09:00:00Z", "2026-12-01T08:00:00Z"),
+    );
+    let imported = local.change(&mut writer, Change::Import, &clock);
+    assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+    assert_eq!(
+        imported.lines[2],
+        "imported tasks/queued/proj-t9-review-notes.md as proposal proj-t9-review-notes-3, since proj-t9-review-notes was taken, proposed, for the architecture review's triage, with 2 findings"
+    );
+    let ledger = local.ledger();
+    let renamed: Vec<_> = ledger
+        .iter()
+        .filter(|event| event["proposal"] == "proj-t9-review-notes-3")
+        .map(|event| event["event"].as_str().expect("a kind").to_owned())
+        .collect();
+    assert_eq!(
+        renamed,
+        ["proposal-proposed", "finding-recorded", "finding-recorded"]
+    );
+    let left: Vec<_> = fs::read_dir(local.home.join("tasks/queued"))
+        .expect("the directory")
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    let mut restarted = local.writer();
+    local.queued("proj-t9-review-notes.md", NOTES);
+    let again = local.change(&mut restarted, Change::Import, &clock);
+    assert_eq!(
+        again.lines,
+        [
+            "tasks/queued/proj-t9-review-notes.md was imported already",
+            "removed 1 file from tasks/queued/",
+        ]
+    );
+    assert_eq!(local.ledger().len(), ledger.len());
+}
+
+#[test]
+fn import_names_a_file_it_cannot_read_and_imports_the_files_after_it() {
+    let local = Local::new(&[]);
+    let mut writer = local.writer();
+    let clock = clock();
+    local.queued("a-unreadable.md", WORK);
+    let unreadable = local.home.join("tasks/queued/a-unreadable.md");
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).expect("its mode");
+    if fs::read(&unreadable).is_ok() {
+        return;
+    }
+    local.queued(
+        "b-work.md",
+        WORK.replace("takes: b-other.md\n", "").as_str(),
+    );
+    let imported = local.change(&mut writer, Change::Import, &clock);
+    assert_eq!(imported.problems.len(), 1, "{:?}", imported.problems);
+    assert!(
+        imported.problems[0].starts_with("tasks/queued/a-unreadable.md: could not read "),
+        "{:?}",
+        imported.problems
+    );
+    assert!(
+        imported.problems[0]
+            .ends_with(", so it is not imported: fix it and run team queue import again"),
+        "{:?}",
+        imported.problems
+    );
+    assert_eq!(
+        imported.lines[0],
+        "imported tasks/queued/b-work.md as proposal b-work, approved"
+    );
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).expect("its mode");
+}
+
 struct Home {
     root: PathBuf,
     _removed_on_drop: TempDir,
