@@ -188,7 +188,7 @@ What the core observes of a session, without asking it: its harness's list (stat
 A workspace type and a deliverable type, each deliverable with its own check, are the route to work other than code, and a playbook's run fits them directly (H259 r10).
 
 A proposal still proposed 30 days after it was proposed expires at a heartbeat mark, and an approved one never does, so approved work stays Daniel's to drop (T738 Q7).
-An opened proposal leaves the queue only by `team queue drop`, and only once the task that opened it closed with no whole merge, its work then proposed again under a new id (T738 f8).
+An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays until `team queue drop` drops it, the only time an opened proposal may be dropped, and its work may then be proposed again under a new id (T738 f8).
 A finding the architecture review's triage has not reached 14 days after its review expires at a heartbeat mark too, and the next review's digest lists it once; a proposed review-notes proposal left with no finding pending or kept is dropped (T738 Q6).
 
 A memory proposal is a proposal of kind `fact` or `rule`; a `rule` is checked for whether a script or a hook could enforce it and becomes a ticket if one can; `MEMORY.md` has a size cap and is scanned for invisible Unicode (H259 r8).
