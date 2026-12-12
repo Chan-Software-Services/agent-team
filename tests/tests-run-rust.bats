@@ -334,7 +334,7 @@ rust: cargo fmt --all --check"
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json; do
     mkdir -p "$copy/$(dirname "$path")"
-    # A library or script the run sources keeps its text and gains a comment line.
+    # A shell library the run sources, and a Python module, keeps its text and gains a comment line.
     if [[ $path == *.sh || $path == *.py ]]; then
       cat "$copy/$path" >"$BATS_TEST_TMPDIR/keep"
       rm -f "${copy:?}/$path"

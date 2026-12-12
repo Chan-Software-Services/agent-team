@@ -5,7 +5,7 @@
 # a file, joins one on its crate's directory or names one through the root helper, where the paths
 # lack it, is named by its file, line and the path; a directory read is held to one matched file
 # under it; with no argument it reads the checkout's own tree, which passes, and a copy of that tree
-# with any one of the paths this check was written for left out of the list fails naming it; and a
+# with any one of the paths it can see left out of the list fails naming it; and a
 # missing tree, a tree without a list and a malformed command line are refused.
 
 load helpers/common
