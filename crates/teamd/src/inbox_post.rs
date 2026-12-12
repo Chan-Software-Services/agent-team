@@ -10,8 +10,8 @@ use team_api::door::{
 };
 use team_api::wire::{InboxAnswer, PostInboxAnswer, PostInboxRequest};
 use team_core::door::JobKind;
-use team_core::{door_post, effects, ledger};
-use team_model::effect::EffectKey;
+use team_core::{effects, ledger};
+use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::lease::{ASSISTANT_POSTS, POSTS};
 use team_model::lifecycle::{Status, StowState, TABLE};
@@ -92,7 +92,7 @@ pub async fn post(
     };
     let id = format!("inbox-{}", posts::random_hex()?);
     let key = EffectKey {
-        effect: door_post::EFFECT.to_owned(),
+        effect: EffectKind::DoorPost.into(),
         target: place.to_owned(),
         key: id.clone(),
     };

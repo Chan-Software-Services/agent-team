@@ -11,14 +11,13 @@ use team_api::wire::{
     NoticeProblem, NoticeShown,
 };
 use team_core::door::JobKind;
-use team_core::door_post;
 use team_core::effects::{self, Claim, Settle};
 use team_core::fence::{self, Holds};
 use team_core::items::notices::{
     self, Action, Do, Judging, Notice, State, Wanted, closed_line, digest_line, effect_key,
     ended_line, opened_line, reminded_line, surfaced_line,
 };
-use team_model::effect::{EffectKey, EffectState};
+use team_model::effect::{EffectKey, EffectKind, EffectName, EffectState};
 use team_model::error::{Error, ItemReason};
 use team_model::ids::{DoorRef, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
@@ -299,7 +298,7 @@ async fn act(
     };
     let (posted, withheld) = scanned(shared, kind, &text).await;
     let key = EffectKey {
-        effect: door_post::EFFECT.to_owned(),
+        effect: EffectKind::DoorPost.into(),
         target: "coordinator".to_owned(),
         key: effect_key(&notice.id, action.act, &now),
     };
@@ -673,7 +672,7 @@ pub fn door_wanted(
         }
     }
     for claim in interrupted {
-        if claim.key.effect != door_post::EFFECT || !still(claim) {
+        if claim.key.effect != EffectKind::DoorPost || !still(claim) {
             continue;
         }
         let key = door_key(&claim.key);
@@ -684,8 +683,10 @@ pub fn door_wanted(
             key,
             since: None,
             text: door_text(claim),
-            detail: Some(json!({"task": claim.task, "effect": claim.key.effect,
-                "target": claim.key.target, "key": claim.key.key})),
+            detail: Some(
+                json!({"task": claim.task, "effect": claim.key.effect.word(),
+                "target": claim.key.target, "key": claim.key.key}),
+            ),
         });
     }
     wanted
@@ -707,7 +708,7 @@ fn claim_of(detail: &Value) -> Option<Claim> {
     Some(Claim {
         task: detail.get("task")?.as_str()?.to_owned(),
         key: EffectKey {
-            effect: detail.get("effect")?.as_str()?.to_owned(),
+            effect: EffectName::from_word(detail.get("effect")?.as_str()?),
             target: detail.get("target")?.as_str()?.to_owned(),
             key: detail.get("key")?.as_str()?.to_owned(),
         },

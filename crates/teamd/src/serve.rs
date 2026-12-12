@@ -11,7 +11,7 @@ use harness_claude_code::verbs::ClaudeCode;
 use team_api::staging;
 use team_api::wire::{ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
-use team_core::effects::{self, CHECKS, Claim};
+use team_core::effects::{self, Claim, check};
 use team_core::lease::Ports;
 use team_core::notice;
 use team_core::replay::{Machine, Replay};
@@ -382,7 +382,7 @@ struct Standing {
 fn reconcile(platform: &SharedPlatform, code: &Path, writer: &mut Writer) -> Standing {
     let standing = effects::standing(writer.replay());
     let vcs = || vcs::boxed(code, Arc::clone(platform));
-    let reconciled = effects::reconcile(&standing, CHECKS, &vcs);
+    let reconciled = effects::reconcile(&standing, check, &vcs);
     for line in &reconciled.logs {
         tracing::warn!("reconciler: {line}");
     }

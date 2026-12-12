@@ -2,14 +2,15 @@
 
 use proptest::prelude::*;
 use team_model::effect::{
-    EffectInput, EffectKey, EffectRefusal, EffectState, Effects, TABLE, transition,
+    EffectInput, EffectKey, EffectKind, EffectName, EffectRefusal, EffectState, Effects, TABLE,
+    transition,
 };
 use team_model::error::{Class, EffectReason, Reason};
 use team_model::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
 
 fn key(effect: &str, target: &str, name: &str) -> EffectKey {
     EffectKey {
-        effect: effect.to_owned(),
+        effect: EffectName::from_word(effect),
         target: target.to_owned(),
         key: name.to_owned(),
     }
@@ -17,7 +18,7 @@ fn key(effect: &str, target: &str, name: &str) -> EffectKey {
 
 fn claimed(key: &EffectKey) -> EventKind {
     EventKind::EffectClaimed(Box::new(EffectClaimed {
-        effect: key.effect.clone(),
+        effect: key.effect.word().to_owned(),
         target: key.target.clone(),
         key: key.key.clone(),
         note: None,
@@ -26,7 +27,7 @@ fn claimed(key: &EffectKey) -> EventKind {
 
 fn settled(key: &EffectKey, outcome: EffectSettledOutcome) -> EventKind {
     EventKind::EffectSettled(Box::new(EffectSettled {
-        effect: key.effect.clone(),
+        effect: key.effect.word().to_owned(),
         target: key.target.clone(),
         key: key.key.clone(),
         outcome,
@@ -271,4 +272,34 @@ fn a_later_effect_counts_only_once_done_and_claimed_after_the_first_was_settled(
     assert!(since(&claimed_after), "the second's last claim counts");
     claimed_after.push(claimed(&first));
     assert!(!since(&claimed_after), "the first is claimed again");
+}
+
+#[test]
+fn an_effect_kind_is_one_of_the_two_the_team_makes_and_any_other_word_is_unnamed() {
+    let words: Vec<&str> = EffectKind::ALL.iter().map(|kind| kind.word()).collect();
+    assert_eq!(words, ["session-send", "door-post"]);
+    for kind in EffectKind::ALL {
+        assert_eq!(EffectKind::from_word(kind.word()), Some(*kind));
+        assert_eq!(EffectName::from_word(kind.word()), EffectName::Kind(*kind));
+        assert_eq!(EffectName::from(*kind).kind(), Some(*kind));
+        assert!(EffectName::from(*kind) == *kind);
+    }
+    for word in ["merge", "", "Door-Post", "door-post "] {
+        assert_eq!(EffectKind::from_word(word), None, "{word:?}");
+        let name = EffectName::from_word(word);
+        assert_eq!(name, EffectName::Unnamed(word.to_owned()));
+        assert_eq!(name.kind(), None);
+        assert_eq!(name.word(), word);
+    }
+}
+
+#[test]
+fn a_claim_of_an_unnamed_kind_stands_and_is_settled_like_any_other() {
+    let unnamed = key("merge", "T9", "pr-1");
+    let mut effects = Effects::new();
+    effects.apply(&claimed(&unnamed));
+    assert_eq!(effects.interrupted(), [&unnamed]);
+    effects.apply(&settled(&unnamed, EffectSettledOutcome::Failed));
+    assert_eq!(effects.state(&unnamed), Some(EffectState::Failed));
+    assert!(effects.interrupted().is_empty());
 }

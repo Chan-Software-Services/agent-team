@@ -2,14 +2,13 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use team_model::effect::{EffectKey, Effects};
+use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{Error, ItemReason};
 use team_model::event::{Event, EventKind, ItemOpened, ItemSurfacedPlace};
 use team_model::ids::{DoorRef, ItemId, ItemKind, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_id, notice_source};
 use team_model::lease::Time;
 
-use crate::door_post;
 use crate::effects::{self, Settle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -619,7 +618,7 @@ pub fn moved(
         let failed =
             |effects: &mut Effects, act: Do, lines: &mut Vec<String>| -> Result<(), Error> {
                 let key = EffectKey {
-                    effect: door_post::EFFECT.to_owned(),
+                    effect: EffectKind::DoorPost.into(),
                     target: "coordinator".to_owned(),
                     key: effect_key(&id, act, now),
                 };

@@ -7,14 +7,13 @@ use serde::Deserialize;
 use team_api::wire::{
     PushDue, UptimeAlert, UptimeCheckShown, UptimePosted, UptimeRunAnswer, UptimeStatusAnswer,
 };
-use team_core::door_post;
 use team_core::effects::{self, Settle};
 use team_core::fence::{self, Holds};
 use team_core::items::notices::{
     self, Closed, Do, Judging, Notice, Plan, State, Wanted, Why, closed_line, effect_key,
     ended_line, opened_line, reminded_line, surfaced_line,
 };
-use team_model::effect::EffectKey;
+use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::{Error, LeaseReason, TeamdReason};
 use team_model::ids::{DoorRef, TaskId};
 use team_model::item::NoticeSource;
@@ -991,7 +990,7 @@ async fn act(
         .notices
         .iter()
         .map(|notice| EffectKey {
-            effect: door_post::EFFECT.to_owned(),
+            effect: EffectKind::DoorPost.into(),
             target: "coordinator".to_owned(),
             key: effect_key(&notice.id, due.act, &now),
         })

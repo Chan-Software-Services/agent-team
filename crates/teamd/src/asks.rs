@@ -11,10 +11,10 @@ use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, P
 use team_core::door::{self, DEADLINE, JobKind};
 use team_core::items;
 use team_core::writer::Batched;
-use team_core::{door_post, effects, ledger};
+use team_core::{effects, ledger};
 use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
-use team_model::effect::{EffectKey, Effects};
+use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
 use team_model::ids::{DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::{ANSWERS, POSTS};
@@ -170,7 +170,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     drop((staged_question, staged_ping, staged_names));
 
     let key = EffectKey {
-        effect: door_post::EFFECT.to_owned(),
+        effect: EffectKind::DoorPost.into(),
         target: conversation.id().to_owned(),
         key: format!("ask-{}", random_hex()?),
     };
@@ -354,7 +354,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     drop(staged);
 
     let effect = EffectKey {
-        effect: door_post::EFFECT.to_owned(),
+        effect: EffectKind::DoorPost.into(),
         target: DoorChannel::Coordinator.name().to_owned(),
         key: format!("ask-{}", random_hex()?),
     };

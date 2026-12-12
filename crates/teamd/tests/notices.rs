@@ -479,10 +479,10 @@ fn a_withheld_post_names_the_scans_check_only_from_its_own_last_line() {
 
 #[test]
 fn a_door_notice_key_is_its_target_and_effect_key_with_no_whitespace() {
-    use team_model::effect::EffectKey;
+    use team_model::effect::{EffectKey, EffectKind};
     assert_eq!(
         teamd::notices::door_key(&EffectKey {
-            effect: "door-post".to_owned(),
+            effect: EffectKind::DoorPost.into(),
             target: "coordinator".to_owned(),
             key: "notice/health/a b\tc/post".to_owned(),
         }),
@@ -547,14 +547,14 @@ fn opened_t5() -> Value {
 #[test]
 fn only_a_post_claimed_after_the_interruption_was_recorded_ends_its_door_notice() {
     use team_core::effects::Claim;
-    use team_model::effect::EffectKey;
+    use team_model::effect::{EffectKey, EffectKind};
     let at = "2026-12-09T10:00:00Z";
     let first = ("coordinator", "ask-0a1b");
     let second = ("coordinator", "ask-3e4f");
     let claim = Claim {
         task: "T5".to_owned(),
         key: EffectKey {
-            effect: "door-post".to_owned(),
+            effect: EffectKind::DoorPost.into(),
             target: first.0.to_owned(),
             key: first.1.to_owned(),
         },
@@ -596,7 +596,7 @@ fn only_a_post_claimed_after_the_interruption_was_recorded_ends_its_door_notice(
 #[test]
 fn an_interrupted_door_post_wants_a_door_notice_until_a_later_one_of_its_kind_goes_out_there() {
     use team_core::effects::Claim;
-    use team_model::effect::EffectKey;
+    use team_model::effect::{EffectKey, EffectKind};
     let opened = opened_t5();
     for (interrupted, others, again) in [
         (
@@ -635,7 +635,7 @@ fn an_interrupted_door_post_wants_a_door_notice_until_a_later_one_of_its_kind_go
         let claim = Claim {
             task: "T5".to_owned(),
             key: EffectKey {
-                effect: "door-post".to_owned(),
+                effect: EffectKind::DoorPost.into(),
                 target: interrupted.0.to_owned(),
                 key: interrupted.1.to_owned(),
             },

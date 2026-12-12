@@ -30,7 +30,7 @@ use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
 use team_core::sessions::Poll;
 use team_model::chain;
-use team_model::effect::EffectKey;
+use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::{Class, Error, TeamdReason};
 use team_model::ids::{DoorKind, TaskId};
 use team_model::lease::{Anchor, Lease, PROBE, Probe, RECORD, State};
@@ -4545,7 +4545,7 @@ fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_
     let cut_off = Claim {
         task: "T1".to_owned(),
         key: EffectKey {
-            effect: "door-post".to_owned(),
+            effect: EffectKind::DoorPost.into(),
             target: "500".to_owned(),
             key: "post-0a1b2c3d".to_owned(),
         },

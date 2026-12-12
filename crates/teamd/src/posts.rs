@@ -17,11 +17,11 @@ use team_api::wire::{
 use team_clock::{Clock, SystemClock};
 use team_core::conversations::TaskConversations;
 use team_core::door::{self, DEADLINE, JobKind};
+use team_core::effects;
 use team_core::fence::{self, Holds};
 use team_core::writer::{Batch, Batched, Request};
-use team_core::{door_post, effects};
 use team_model::authority::Principal;
-use team_model::effect::EffectKey;
+use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::{DoorReason, Error, PlatformReason, TeamdReason};
 use team_model::ids::{DoorKind, DoorRef, TaskId};
 use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
@@ -104,7 +104,7 @@ async fn send(
     .await?;
     let id = format!("post-{}", random_hex()?);
     let key = EffectKey {
-        effect: door_post::EFFECT.to_owned(),
+        effect: EffectKind::DoorPost.into(),
         target: place.target.clone(),
         key: id.clone(),
     };

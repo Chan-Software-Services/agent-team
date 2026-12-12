@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use team_core::effects::{self, Settle};
 use team_core::notice::{self, LeftOut, Notice};
 use team_core::replay::Replay;
-use team_model::effect::{EffectKey, Effects};
+use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{Class, EffectReason, Reason};
 
 const ID: &str = "20261202T213300Z-0a1b2c";
@@ -217,7 +217,7 @@ fn the_notice_s_effect_key_is_session_send_to_the_coordinator_by_report_id() {
     assert_eq!(
         notice::key(ID),
         EffectKey {
-            effect: "session-send".to_owned(),
+            effect: EffectKind::SessionSend.into(),
             target: "coordinator".to_owned(),
             key: ID.to_owned(),
         }

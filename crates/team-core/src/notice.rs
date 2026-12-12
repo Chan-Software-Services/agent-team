@@ -1,11 +1,10 @@
 use crate::replay::Replay;
 use crate::reports::recorded::Recorded;
 use crate::sessions::COORDINATOR;
-use team_model::effect::{EffectKey, EffectState, Effects};
+use team_model::effect::{EffectKey, EffectKind, EffectState, Effects};
 use team_model::report::{KINDS, is_report_id};
 use team_model::session::TaskSession;
 
-pub const EFFECT: &str = "session-send";
 pub const TARGET: &str = COORDINATOR;
 pub const FAILED_SETTLES: u32 = 3;
 
@@ -32,7 +31,7 @@ pub struct Owed {
 #[must_use]
 pub fn key(id: &str) -> EffectKey {
     EffectKey {
-        effect: EFFECT.to_owned(),
+        effect: EffectKind::SessionSend.into(),
         target: TARGET.to_owned(),
         key: id.to_owned(),
     }

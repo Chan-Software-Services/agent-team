@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use team_api::wire::ScheduleStatus;
 use team_clock::{Clock, FakeClock, Timestamp};
-use team_core::effects::{self, CHECKS, Claim};
+use team_core::effects::{self, Claim, check};
 use team_core::notice::{self, Notice};
 use team_core::replay;
 use team_harness::fake::FakeHarness;
@@ -628,7 +628,7 @@ impl Coordinated {
 
     fn resuming(now: &str, ledger: Vec<String>) -> Coordinated {
         let replayed = replay::replay(joined(&ledger).as_bytes()).expect("the ledger replays");
-        let reconciled = effects::reconcile(&effects::standing(&replayed), CHECKS, &|| {
+        let reconciled = effects::reconcile(&effects::standing(&replayed), check, &|| {
             panic!("no check of the notice's kind needs the Vcs")
         });
         assert!(reconciled.settles.is_empty());
