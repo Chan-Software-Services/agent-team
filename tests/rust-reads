@@ -4,18 +4,19 @@
 # the checkout's root, or <tree>, a directory laid out as the root is (the tests' fixtures): the
 # Rust paths are the rust_paths='...' line of <tree>/tests/run, and the crates' files each .rs file
 # under <tree>/crates/.
-# It takes each string literal of a .rs file, one inside a // comment apart, and reads it as a path
-# from three places in turn: the file's own directory (what include_str! and include_bytes! take),
-# its crate's directory (what a join on env!("CARGO_MANIFEST_DIR") takes), and the root (what a
-# join on the repository-root helper takes), a leading / dropped and . and .. folded. A path that
-# is a file or directory of the tree outside crates/ is one the crate reads; the root itself is no
-# read, as "../.." names it only to join the rest on it. A file read must match the Rust paths, and
+# It takes each string literal of a .rs file that holds a / (or is the argument of an embed or of
+# repo_file), one inside a // comment, one starting with / and one holding whitespace, {}, *, ? or \
+# apart, and reads it as a path from the file's own directory (what include_str! and
+# include_bytes! take), its crate's directory (what a join on env!("CARGO_MANIFEST_DIR") takes),
+# and, in a source that names a root helper or a "../ join, the root (what a join on the
+# repository-root helper takes), with . and .. folded. A path that is a file or
+# directory of the tree outside crates/ is one the crate reads; the root itself is no read, as "../.." names it only to join the rest on it. A file read must match the Rust paths, and
 # a directory read (a jq -L or TEAM_LIB directory, whose files are not named) at least one file under
 # it, the .git, target, node_modules, .scratch, .claude and .codegraph directories apart: a directory
 # the Rust paths name in part is one they name, and which of its files a crate reads is review's.
-# It is blind to a path built at run time (a join of two literals, a format!), to a path in a raw
-# string, and to a string that runs over more than one line; and a literal that is a file of the
-# tree by chance counts as a read. Those are review's to catch, and a chance one is renamed.
+# It is blind to a path built at run time (a join of two literals, a format!), to a raw
+# string that holds a quote, and to a string that runs over more than one line; and a literal that is
+# a file of the tree by chance counts as a read. Those are review's to catch, and a chance one is renamed.
 # Each read the Rust paths do not match is one line, "<file>:<line>: reads <path>, which the Rust
 # paths of tests/run do not match", for a directory "<file>:<line>: reads <path>/, none of whose
 # <n> files, the first <file>, is matched by the Rust paths of tests/run", by file then line; exit 1

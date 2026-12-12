@@ -99,8 +99,8 @@ crates/a/src/z.rs:3: reads dir/two.txt, $miss"
     ((status == 1)) || { echo "without $want: status $status"; false; }
     [[ $output == *"reads $want"* ]] || { echo "without $want: $output"; false; }
   done <<'EOF'
-(time@upcast)\.jq|(upcast)\.jq|bin/lib/time.jq
-(time@upcast)\.jq|(time)\.jq|bin/lib/upcast.jq
+(ledger@time@upcast)\.jq|(ledger@upcast)\.jq|bin/lib/time.jq
+(ledger@time@upcast)\.jq|(ledger@time)\.jq|bin/lib/upcast.jq
 2026-10-23\.jsonl@||tests/fixtures/ledger-2026-10-23.jsonl
 @shapes/.+||tests/fixtures/ledger-shapes/v0-v1.jsonl
 @reports/builder||tests/fixtures/reports/builder/

@@ -125,7 +125,8 @@
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json,
 # bin/lib/upcast.jq and bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs
 # the drift tests), bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own), bin/lib/tools.lock
-# (which pins comment-check), bin/lib/time.jq, bin/lib/content-scan, bin/lib/discord-channels,
+# (which pins comment-check), bin/lib/time.jq, bin/lib/ledger.jq and bin/lib/stall-limits.json (which a jq -L bin/lib
+# of team-core's tests includes), bin/lib/content-scan, bin/lib/discord-channels,
 # bin/lib/inbox-rules, bin/lib/post-checks and bin/lib/worker-login, bin/team and bin/team-level,
 # -project, -tickets and -timers (which teamd's and team-core's tests read or run), tests/fixtures/ledger-2026-10-23.jsonl,
 # anything under tests/fixtures/ledger-shapes/ or tests/fixtures/reports/builder/ (which crates' tests read), servers/ (which fetch-sites and
@@ -534,7 +535,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team(-(level|project|tickets|timers))?|bin/lib/((ledger-contract|lifecycle|repo-moves)\.json|(time|upcast)\.jq|fence_rules\.py|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny|rust-reads)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team(-(level|project|tickets|timers))?|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|fence_rules\.py|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny|rust-reads)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {

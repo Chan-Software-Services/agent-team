@@ -306,7 +306,7 @@ rust: cargo fmt --all --check"
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
     bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules tests/rust-tree-exceptions tests/rust-reads \
-    bin/lib/time.jq bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
+    bin/lib/time.jq bin/lib/ledger.jq bin/lib/stall-limits.json bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
     tests/fixtures/ledger-shapes/v0-v1.jsonl tests/fixtures/reports/builder/one.json tests/fixtures/rust-reads/clean/crates/a.rs \
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json; do
@@ -340,8 +340,10 @@ Cargo.toml
 bin/lib/fence_rules.py
 bin/lib/inbox-rules
 bin/lib/ledger-contract.json
+bin/lib/ledger.jq
 bin/lib/lifecycle.json
 bin/lib/repo-moves.json
+bin/lib/stall-limits.json
 bin/lib/time.jq
 bin/lib/tools.lock
 bin/team-timers
