@@ -42,6 +42,8 @@ pub struct Parts {
     pub observe: Observe,
     pub keep_alive: Duration,
     pub door_grace: Duration,
+    pub wait_cap: Option<Duration>,
+    pub notice_poll: Duration,
     pub lease_watch: bool,
     pub inbox: bool,
 }
@@ -55,7 +57,7 @@ impl Parts {
         rechecks: Rechecks,
     ) -> Shared {
         let staging = self.home.join("staged");
-        let doors = Doors::with_grace(self.door_grace);
+        let doors = Doors::with_limits(self.door_grace, self.wait_cap);
         assemble(
             self,
             Channels {
@@ -183,7 +185,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
             None
         }
     };
-    let doors = Doors::with_grace(parts.door_grace);
+    let doors = Doors::with_limits(parts.door_grace, parts.wait_cap);
     log_tokens(&doors, &platform, "at its start");
     let socket = socket_path(&platform.runtime_dir(), &home)?;
     let listener = platform.listen(&socket)?.into_tokio()?;
@@ -199,6 +201,8 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     } = reconciled.unwrap_or_default();
     let notices = crate::schedule::Notices::new(resend);
     let (interrupts, mut late_interrupted) = mpsc::unbounded_channel();
+    let cap = parts.wait_cap;
+    let notice_poll = parts.notice_poll;
     let writing = tokio::task::spawn_blocking(move || {
         writing::write(
             &writes,
@@ -206,8 +210,11 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
             writer,
             settled,
             queued,
-            &published,
-            &interrupts,
+            &writing::Sinks {
+                published: &published,
+                interrupts: &interrupts,
+                cap,
+            },
         );
     });
     let (status, beat) = outside.standing();
@@ -233,6 +240,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
         Arc::clone(&shared),
         notices,
         stopping.clone(),
+        notice_poll,
     ));
     let watching = lease_on.then(|| {
         tokio::spawn(lease_watch::run(

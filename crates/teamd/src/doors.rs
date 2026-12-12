@@ -23,6 +23,7 @@ pub struct Doors {
     state: Mutex<State>,
     tokens: RwLock<Vec<(DoorKind, Vec<u8>)>>,
     grace: Duration,
+    cap: Option<Duration>,
 }
 
 #[derive(Default)]
@@ -55,15 +56,16 @@ impl Default for Doors {
 impl Doors {
     #[must_use]
     pub fn new() -> Doors {
-        Doors::with_grace(ANSWER_GRACE)
+        Doors::with_limits(ANSWER_GRACE, None)
     }
 
     #[must_use]
-    pub fn with_grace(grace: Duration) -> Doors {
+    pub fn with_limits(grace: Duration, cap: Option<Duration>) -> Doors {
         Doors {
             state: Mutex::default(),
             tokens: RwLock::default(),
             grace,
+            cap,
         }
     }
 
@@ -131,7 +133,10 @@ impl Doors {
         }
     }
 
-    pub async fn run(&self, request: Request) -> Result<DoorJobResult, Error> {
+    pub async fn run(&self, mut request: Request) -> Result<DoorJobResult, Error> {
+        if let Some(cap) = self.cap {
+            request.wait = request.wait.min(cap);
+        }
         let id = job_id()?;
         let now = SystemClock.now();
         let deadline = now.saturating_add(request.wait).unwrap_or(now);

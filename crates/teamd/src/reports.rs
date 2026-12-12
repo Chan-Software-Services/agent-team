@@ -7,7 +7,6 @@ use team_clock::{Clock, SystemClock};
 use team_core::reports::Context;
 use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
-use team_core::sessions::POLL_EVERY;
 use team_core::writer::{Batch, Request};
 use team_model::error::{
     Class, Error, LedgerReason, PlatformReason, Reason, ReportReason, TeamdReason,
@@ -307,8 +306,9 @@ pub async fn send_notices(
     shared: Arc<Shared>,
     mut notices: Notices,
     mut stopping: watch::Receiver<bool>,
+    every: Duration,
 ) {
-    let mut poll = tokio::time::interval(POLL_EVERY);
+    let mut poll = tokio::time::interval(every);
     let mut left_out_logged = HashSet::new();
     loop {
         tokio::select! {

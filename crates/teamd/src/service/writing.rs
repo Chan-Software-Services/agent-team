@@ -1,5 +1,6 @@
 use std::mem;
 use std::sync::Arc;
+use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
 use team_core::effects::{self, Claim, check};
@@ -61,15 +62,25 @@ pub fn reconcile(platform: &SharedPlatform, vcs: &VcsFactory, writer: &mut Write
     }
 }
 
+pub struct Sinks<'a> {
+    pub published: &'a watch::Sender<Arc<Snapshot>>,
+    pub interrupts: &'a mpsc::UnboundedSender<Vec<Claim>>,
+    pub cap: Option<Duration>,
+}
+
 pub fn write(
     platform: &SharedPlatform,
     vcs: &VcsFactory,
     mut writer: Writer,
     mut reconciled: bool,
     mut queue: mpsc::Receiver<Job>,
-    published: &watch::Sender<Arc<Snapshot>>,
-    interrupts: &mpsc::UnboundedSender<Vec<Claim>>,
+    sinks: &Sinks<'_>,
 ) {
+    let (published, interrupts, cap) = (sinks.published, sinks.interrupts, sinks.cap);
+    let capped = |wait: Option<Duration>| match (wait, cap) {
+        (Some(wait), Some(cap)) => Some(wait.min(cap)),
+        (wait, _) => wait,
+    };
     let mut late = Vec::new();
     while let Some(job) = queue.blocking_recv() {
         let ready = if reconciled {
@@ -86,7 +97,8 @@ pub fn write(
         };
         reconciled = ready.is_ok();
         match job {
-            Job::Append(request, hangup, reply) => {
+            Job::Append(mut request, hangup, reply) => {
+                request.wait = capped(request.wait);
                 let answer = ready.and_then(|()| {
                     writer.append_unless_gone(platform.as_ref(), &request, &|| {
                         reply.is_closed() || hangup.as_ref().is_some_and(|hangup| hangup.hung_up())
@@ -94,7 +106,8 @@ pub fn write(
                 });
                 answered(&writer, published, &request.writer, answer, reply);
             }
-            Job::AppendAll(batch, reply) => {
+            Job::AppendAll(mut batch, reply) => {
+                batch.wait = capped(batch.wait);
                 let answer = ready.and_then(|()| {
                     writer.append_all_unless_gone(platform.as_ref(), &batch, &|| reply.is_closed())
                 });

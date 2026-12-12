@@ -1,5 +1,6 @@
 #![allow(dead_code, reason = "each test file uses its own part of this module")]
 
+use std::cell::RefCell;
 use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -21,6 +22,10 @@ use teamd::service::{self, Flow, Outside, Parts, Running};
 use teamd::words::Recheck;
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
+
+thread_local! {
+    static LOGGING: RefCell<Option<tracing::dispatcher::DefaultGuard>> = const { RefCell::new(None) };
+}
 
 pub const UID: u32 = 4242;
 pub const NOW: &str = "2026-12-07T10:00:00Z";
@@ -53,6 +58,8 @@ pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Part
         observe: Arc::new(|| Ok(Vec::new())),
         keep_alive: teamd::stream::KEEP_ALIVE,
         door_grace: team_core::door::ANSWER_GRACE,
+        wait_cap: None,
+        notice_poll: team_core::sessions::POLL_EVERY,
         lease_watch: false,
         inbox: false,
     }
@@ -130,9 +137,14 @@ impl Layout {
                     .with_ansi(false)
                     .with_writer(move || log.clone())
                     .finish();
-                let _logging = tracing::subscriber::set_default(subscriber);
+                let dispatch = tracing::Dispatch::new(subscriber);
+                let _logging = tracing::dispatcher::set_default(&dispatch);
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
+                    .on_thread_start(move || {
+                        let guard = tracing::dispatcher::set_default(&dispatch);
+                        LOGGING.with(|held| *held.borrow_mut() = Some(guard));
+                    })
                     .build()
                     .expect("a runtime");
                 runtime.block_on(service::serve_on(

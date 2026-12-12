@@ -12,6 +12,7 @@ use team_clock::{Clock, SystemClock};
 use team_core::door::ANSWER_GRACE;
 use team_core::lease::Ports;
 use team_core::replay;
+use team_core::sessions::POLL_EVERY;
 use team_model::error::{Class, Error, FileAction, PlatformReason, TeamdReason};
 use team_platform::{LockGuard, Platform};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -94,6 +95,8 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
             observe: session::observe_harness(),
             keep_alive: stream::KEEP_ALIVE,
             door_grace: ANSWER_GRACE,
+            wait_cap: None,
+            notice_poll: POLL_EVERY,
             lease_watch: serving.lease_watch,
             inbox: serving.inbox,
         };
