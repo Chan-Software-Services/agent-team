@@ -36,7 +36,6 @@ impl Home {
         for made in [
             root.join("records/projects/proj"),
             root.join(".config/agent-team"),
-            root.join(".claude/channels/discord"),
             root.join(".local/state/agent-team"),
             root.join("bin"),
             common::xdg_runtime_dir(&root),
@@ -103,11 +102,6 @@ impl Home {
             r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
         )
         .expect("its markers");
-        fs::write(
-            self.root.join(".claude/channels/discord/access.json"),
-            r#"{"dmPolicy": "allowlist", "allowFrom": ["111", "222"]}"#,
-        )
-        .expect("the Discord access file");
         self.probe(None);
         let claude = self.root.join("bin/claude");
         fs::write(&claude, "#!/bin/sh\nprintf '[]\\n'\n").expect("the stub claude");

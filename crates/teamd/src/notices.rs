@@ -392,6 +392,7 @@ pub(crate) async fn post_flagged(shared: &Arc<Shared>, text: &str, flags: u64) -
         text: text.to_owned(),
         attachments: Vec::new(),
         mentions: DoorMentions::None,
+        mention_owner: false,
         flags,
     };
     let answered =

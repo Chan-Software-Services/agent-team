@@ -103,6 +103,8 @@ pub struct PostJob {
     pub attachments: Vec<DoorAttachment>,
     #[serde(default)]
     pub mentions: DoorMentions,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mention_owner: bool,
     #[serde(default)]
     pub flags: u64,
 }

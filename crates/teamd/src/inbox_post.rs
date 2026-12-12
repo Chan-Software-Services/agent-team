@@ -119,6 +119,7 @@ pub async fn post(
             text: text.clone(),
             attachments: Vec::new(),
             mentions: DoorMentions::None,
+            mention_owner: false,
             flags: SUPPRESS_EMBEDS,
         };
         let answered =

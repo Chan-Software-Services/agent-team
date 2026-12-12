@@ -30,7 +30,6 @@ use crate::posts::{
 };
 use crate::staged::{self, HardLinks, Staged, StagedAttachment};
 
-const ACCESS: &str = ".claude/channels/discord/access.json";
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
 pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
@@ -115,7 +114,6 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     } else {
         items::first_line(&question)
     };
-    let mentions = mentions()?;
     let mut asked = Map::new();
     asked.insert("task".to_owned(), json!(task.as_str()));
     asked.insert("event".to_owned(), json!("asked"));
@@ -147,7 +145,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     ledger::check(WRITER, &checked.join("\n"))?;
     let attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
     lease_refusal(&shared, POSTS).await?;
-    let ping = items::ping(&mentions, &task, conversation.id(), &line);
+    let ping = items::ping(&task, conversation.id(), &line);
     let staged_question = Staged::write(&shared, format!("{question}\n").as_bytes())?;
     let staged_ping = Staged::write(&shared, format!("{ping}\n").as_bytes())?;
     let names: Vec<String> = attachments
@@ -187,6 +185,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             text: question.clone(),
             attachments: attachments.iter().map(StagedAttachment::for_door).collect(),
             mentions: DoorMentions::Users,
+            mention_owner: false,
             flags: 0,
         },
     )
@@ -239,6 +238,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             text: ping,
             attachments: Vec::new(),
             mentions: DoorMentions::Users,
+            mention_owner: true,
             flags: 0,
         },
     )
@@ -353,10 +353,8 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     }
     let key = format!("ask {id}");
     owes::unasked(&shared, &key).await?;
-    let mentions = mentions()?;
-    let text = format!("{} {question}", mentions.join(" "));
     lease_refusal(&shared, POSTS).await?;
-    let staged = Staged::write(&shared, format!("{text}\n").as_bytes())?;
+    let staged = Staged::write(&shared, format!("{question}\n").as_bytes())?;
     scan_files(&shared, "team-ask", None, &[staged.path.as_path()]).await?;
     drop(staged);
 
@@ -375,9 +373,10 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
         (coordinator, door::post_deadline(0)),
         PostJob {
             place: DoorPlace::Channel(DoorChannel::Coordinator),
-            text,
+            text: question,
             attachments: Vec::new(),
             mentions: DoorMentions::Users,
+            mention_owner: true,
             flags: 0,
         },
     )
@@ -535,21 +534,6 @@ fn hashed(
         )));
     }
     Ok((real, sha256_hex(&bytes)))
-}
-
-fn mentions() -> Result<Vec<String>, Error> {
-    let access = std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(ACCESS))
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .map(|access| items::mentions(&access))
-        .unwrap_or_default();
-    if access.is_empty() {
-        return Err(ask_refused(
-            "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel",
-        ));
-    }
-    Ok(access)
 }
 
 pub async fn answer(

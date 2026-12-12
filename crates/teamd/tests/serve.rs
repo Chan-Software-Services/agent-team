@@ -3588,13 +3588,6 @@ fn asked_line() -> String {
 fn asking_home() -> (Home, String) {
     let (home, token) = door_home();
     home.append_outside(OPENED);
-    let access = home.root.join(".claude/channels/discord");
-    fs::create_dir_all(&access).expect("the Discord access directory");
-    fs::write(
-        access.join("access.json"),
-        r#"{"dmPolicy": "allowlist", "allowFrom": ["111", "222"]}"#,
-    )
-    .expect("the Discord access file");
     (home, token)
 }
 
@@ -3673,9 +3666,10 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
         Value::Object(ping.fields.clone()),
         json!({
             "place": "coordinator",
-            "text": "<@111> <@222> T1 has a question for you in <#500>: Which name?",
+            "text": "T1 has a question for you in <#500>: Which name?",
             "attachments": [],
             "mentions": "users",
+            "mention_owner": true,
             "flags": 0,
         })
     );
@@ -3879,9 +3873,10 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
         Value::Object(post.fields.clone()),
         json!({
             "place": "coordinator",
-            "text": "<@111> <@222> Which name?\n\nThe old one or the new one.",
+            "text": "Which name?\n\nThe old one or the new one.",
             "attachments": [],
             "mentions": "users",
+            "mention_owner": true,
             "flags": 0,
         })
     );

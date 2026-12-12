@@ -117,6 +117,7 @@ async fn send(
         text: text.text.clone(),
         attachments: attachments.iter().map(StagedAttachment::for_door).collect(),
         mentions: DoorMentions::Users,
+        mention_owner: false,
         flags: 0,
     };
     let what = format!("the post to {}", place.named);

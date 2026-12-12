@@ -225,6 +225,13 @@ asked"
   assert_equal "$(logged | jq -r 'select(.event == "asked") | .text')" "${long% }"
 }
 
+@test "a team's ask posts its question in #coordinator with Daniel's mentions first" {
+  echo '{"allowFrom": ["757", 758], "groups": {}}' >"$HOME/.claude/channels/discord/access.json"
+  run_bin -0 team ask team sign-in --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$(channels)" "1562486564871995482"
+  assert_equal "$(posted)" '"<@757> <@758> Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."'
+}
+
 @test "--attach posts each image with the question in the task's thread, none with the ping, and logs the ask as before" {
   local png=$BATS_TEST_TMPDIR/tickets.png
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$png"
@@ -356,7 +363,7 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
   assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
-@test "a task with no thread, a closed or unknown task, a blank file or no allowFrom is refused before any post" {
+@test "a task with no thread, a closed or unknown task or a blank file is refused before any post" {
   run_bin -1 team ask T8 sign-in --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$output" "T8 has no Discord thread in the ledger; team conversation open T8 opens one"
   run_bin -1 team ask T9 sign-in --file "$BATS_TEST_TMPDIR/q.md"
@@ -368,14 +375,25 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
   assert_equal "$output" "nothing to ask: $BATS_TEST_TMPDIR/blank.md is blank"
   run_bin -1 team ask T7 sign-in --file "$BATS_TEST_TMPDIR/none.md"
   assert_equal "$output" "no file to ask: $BATS_TEST_TMPDIR/none.md"
-  local access
-  for access in '' '{"allowFrom": []}' '{"allowFrom": "757"}' '{"allowFrom": ["@everyone"]}'; do
-    printf '%s' "$access" >"$HOME/.claude/channels/discord/access.json"
-    run_bin -1 team ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md"
-    assert_equal "$output" "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel"
-  done
   assert_equal "$(discord_posts)" ""
   assert_equal "$(logged)" ""
+}
+
+@test "with no owner on the door's record the ping sends nothing, and the ask fails naming the question, posted already, its claim settled failed" {
+  local access question=1561000000000001000
+  for access in '' '{"allowFrom": []}' '{"allowFrom": "757"}' '{"allowFrom": ["@everyone"]}'; do
+    printf '%s' "$access" >"$HOME/.claude/channels/discord/access.json"
+    rm -f "$DISCORD_STUB_DIR/calls.jsonl"
+    question=$((question + 1))
+    run_bin -1 --separate-stderr team ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --from planner
+    assert_equal "$output" ""
+    assert_equal "$stderr" "door-discord could not do the post to #coordinator: no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel; the question is posted in T7's thread as $question, but the ping in #coordinator was not, so nothing is logged"
+    assert_equal "$(channels)" "2222"
+  done
+  assert_equal "$(logged)" ""
+  # Each claim is settled failed in the door's words, naming the question that went.
+  assert_equal "$(tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -r 'select(.event == "effect-settled") | [.task, .effect, .target, .outcome, .detail] | join(" ")')" \
+    "$(printf 'T7 door-post 2222 failed no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel: 156100000000000100%s\n' 1 2 3 4)"
 }
 
 @test "a topic task is asked nothing, since its questions are its own, in its thread, and nothing is posted or logged" {

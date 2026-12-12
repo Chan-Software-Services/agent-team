@@ -959,6 +959,104 @@ fn a_discord_call_with_no_answer_within_its_bound_is_unavailable() {
     assert!(took >= SHORT, "{took:?}");
 }
 
+fn owners_on_record(fixture: &Fixture, access: &str) {
+    fs::write(
+        fixture.root.path().join("discord").join("access.json"),
+        access,
+    )
+    .expect("the access file");
+}
+
+#[test]
+fn a_post_that_mentions_the_owner_puts_their_mentions_and_a_space_before_the_text_and_then_cuts_it()
+{
+    let fixture = Fixture::new();
+    owners_on_record(
+        &fixture,
+        r#"{"allowFrom": ["758", "@everyone", 757, "", null], "groups": {}}"#,
+    );
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![ok(json!({"id": "901"})), ok(json!({"id": "902"}))],
+    );
+    let first = "a".repeat(1000);
+    let second = "b".repeat(990);
+    let answer = fixture.post(json!({
+        "place": "coordinator", "text": format!("{first}\n\n{second}"), "mention_owner": true,
+    }));
+    assert_eq!(answer["messages"], json!([discord("901"), discord("902")]));
+    let contents: Vec<Value> = fixture
+        .discord
+        .calls()
+        .iter()
+        .map(|call| call.json()["content"].clone())
+        .collect();
+    assert_eq!(
+        contents,
+        vec![json!(format!("<@758> <@757> {first}")), json!(second)]
+    );
+    assert_eq!(
+        fixture.discord.calls()[0].json()["allowed_mentions"],
+        json!({"parse": ["users"]})
+    );
+}
+
+#[test]
+fn a_post_that_mentions_the_owner_with_no_owner_on_record_is_refused_and_sends_nothing() {
+    let fixture = Fixture::new();
+    for access in [
+        "",
+        r#"{"allowFrom": []}"#,
+        r#"{"allowFrom": "757"}"#,
+        r#"{"allowFrom": ["@everyone"]}"#,
+    ] {
+        owners_on_record(&fixture, access);
+        let answer = fixture.post(json!({
+            "place": "coordinator", "text": "T1 has a question", "mention_owner": true,
+        }));
+        assert_eq!(answer["messages"], json!([]), "{access}");
+        assert_eq!(
+            failure(&answer),
+            (
+                "refused".to_owned(),
+                "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel".to_owned()
+            ),
+            "{access}"
+        );
+    }
+    fs::remove_file(fixture.root.path().join("discord").join("access.json"))
+        .expect("the access file goes");
+    let answer = fixture.post(json!({
+        "place": "coordinator", "text": "T1 has a question", "mention_owner": true,
+    }));
+    assert_eq!(failure(&answer).0, "refused");
+    assert!(fixture.discord.calls().is_empty());
+}
+
+#[test]
+fn a_post_that_does_not_mention_the_owner_needs_no_owner_and_names_none() {
+    let fixture = Fixture::new();
+    owners_on_record(&fixture, r#"{"allowFrom": []}"#);
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![ok(json!({"id": "901"})), ok(json!({"id": "902"}))],
+    );
+    for fields in [
+        json!({"place": "coordinator", "text": "hello"}),
+        json!({"place": "coordinator", "text": "hello", "mention_owner": false}),
+    ] {
+        let answer = fixture.post(fields);
+        assert!(answer.get("failure").is_none(), "{answer:?}");
+    }
+    let contents: Vec<Value> = fixture
+        .discord
+        .calls()
+        .iter()
+        .map(|call| call.json()["content"].clone())
+        .collect();
+    assert_eq!(contents, vec![json!("hello"), json!("hello")]);
+}
+
 #[test]
 fn edit_patches_the_message_text() {
     let fixture = Fixture::new();

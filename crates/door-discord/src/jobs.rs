@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use hyper::Method;
@@ -24,10 +23,11 @@ pub const PUBLIC_THREAD: u64 = 11;
 pub const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
 const NONCE_ID_CHARACTERS: usize = 20;
 const THREAD_TYPES: [u64; 3] = [10, 11, 12];
+const NO_OWNER: &str = "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel";
 
 struct Reading<'a> {
     token: &'a Secret,
-    owners: &'a BTreeSet<String>,
+    owners: &'a [String],
     deadline: Timestamp,
 }
 
@@ -111,6 +111,18 @@ impl Door {
         self.discord
             .bot_token()
             .map_err(|reason| DoorFailure::new(DoorFailureClass::Refused, reason))
+    }
+
+    fn owner_mentions(&self) -> Result<String, DoorFailure> {
+        let owners = self.discord.owners().unwrap_or_default();
+        if owners.is_empty() {
+            return Err(DoorFailure::new(DoorFailureClass::Refused, NO_OWNER));
+        }
+        Ok(owners
+            .iter()
+            .map(|id| format!("<@{id}>"))
+            .collect::<Vec<_>>()
+            .join(" "))
     }
 
     fn place_id(&self, place: &DoorPlace) -> Result<String, DoorFailure> {
@@ -223,7 +235,7 @@ impl Door {
         let bot = author.get("bot").and_then(Value::as_bool) == Some(true);
         let role = self.role(place, channel, reading.token, reading.deadline)?;
         Ok(SourceAnswer::Found {
-            from_owner: reading.owners.contains(author_id) && !bot,
+            from_owner: reading.owners.iter().any(|owner| owner == author_id) && !bot,
             author: format!("{username} ({author_id})"),
             place: FoundPlace {
                 conversation: discord_ref(channel)?,
@@ -291,7 +303,12 @@ impl Door {
         let planned = (|| {
             let token = self.token()?;
             let channel = self.place_id(&job.place)?;
-            let parts = cut::parts(&job.text, LIMIT);
+            let text = if job.mention_owner {
+                format!("{} {}", self.owner_mentions()?, job.text)
+            } else {
+                job.text.clone()
+            };
+            let parts = cut::parts(&text, LIMIT);
             if parts.is_empty() {
                 return Err(DoorFailure::new(
                     DoorFailureClass::Refused,
