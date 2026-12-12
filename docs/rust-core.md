@@ -1411,7 +1411,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | 4, 5b | Their asks and owes are requests from step 4; their `next` and `watch` retire with step 5b's attention items |
 | `proposals/` | the team home | `team-core` | `none` | 4 | Write-once body files, each named by the sha256 the ledger's proposal events carry, written by `teamd` alone ([ADR 0030](adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md)) |
 | `tasks/queue.md` | the team home | `team-core` | `none` | 4 | A projection: the queue, which `teamd` writes after each proposal event and at each heartbeat mark |
-| `tasks/queued/` | the team home | `team-core` | `none` | 4 | Gone: proposals from step 4; `team queue import`, which `team-merge` runs once at phase 4's merge, makes each file a proposal and removes it |
+| `tasks/queued/` | the team home | `team-core` | `none` | 4 | Gone: proposals from step 4; `team queue import`, which the code checkout's follow (`team-merge`, `team-open`, `team-resume`) runs while a file is left, makes each file a proposal and removes it |
 | `machine/secrets.json` | the team home | `team-platform` | `platform` | 8 | Config: `SecretStore`'s manifest |
 | `machine/claude/` | the team home | `team-cli` | `harness` | 8 | Config: `team-config` |
 | `projects/<project>/review-rules.md` | the team home | `team-core` | `none` | 5c | Text: a review brief's standing lines |
