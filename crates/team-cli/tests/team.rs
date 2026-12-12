@@ -4,15 +4,15 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
+use team_api::fake::{Call, Fake, Reply};
 use team_api::wire::{
-    API_VERSION, Activity, CallLimit, EffectsStatus, ErrorEnvelope, Hello, LedgerStatus, Life,
-    NamedSession, ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow,
-    SessionsAnswer, Status, exit_code, http_status, socket_path,
+    Activity, CallLimit, EffectsStatus, ErrorEnvelope, LedgerStatus, Life, NamedSession,
+    ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
+    exit_code, http_status,
 };
 use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
 use team_model::report::{Outcome, Verdict, tool_schema};
@@ -55,17 +55,6 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("utf-8")
 }
 
-fn hello_for(home: &Path) -> Hello {
-    Hello {
-        api: API_VERSION,
-        team_home: home.to_path_buf(),
-        machine: "test-pc".to_owned(),
-        pid: 7,
-        started_at: "2026-12-02T10:00:00Z".to_owned(),
-        version: "0.1.0".to_owned(),
-    }
-}
-
 fn status() -> Status {
     Status {
         serving: true,
@@ -95,33 +84,21 @@ fn json(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("serializes")
 }
 
-fn serve(fixture: &Fixture, path: &'static str, answer: (u16, String)) -> PathBuf {
-    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
-    let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
-    let listener = UnixListener::bind(&socket).expect("bind");
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut request = String::new();
-            reader.read_line(&mut request).expect("request line");
-            let mut header = String::new();
-            while reader.read_line(&mut header).expect("header") > 2 {
-                header.clear();
-            }
-            let (code, body) = match request.split(' ').nth(1) {
-                Some("/v1/hello") => (200, hello.clone()),
-                Some(asked) if asked == path => answer.clone(),
-                _ => (404, String::new()),
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
-    });
+fn serving(fixture: &Fixture, script: impl Fn(&Call) -> Reply + Send + Sync + 'static) -> PathBuf {
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, script).expect("the fake serves");
+    let socket = fake.socket().to_path_buf();
+    fake.detach();
     socket
+}
+
+fn serve(fixture: &Fixture, path: &'static str, answer: (u16, String)) -> PathBuf {
+    serving(fixture, move |call| {
+        if call.path == path {
+            Reply::json(answer.0, answer.1.clone())
+        } else {
+            Reply::status(404)
+        }
+    })
 }
 
 #[test]
@@ -326,37 +303,7 @@ fn each_error_class_the_service_answers_exits_by_its_code() {
 }
 
 fn serve_whatever_is_asked(fixture: &Fixture, answer: (u16, String)) -> PathBuf {
-    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
-    let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
-    let listener = UnixListener::bind(&socket).expect("bind");
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut request = String::new();
-            reader.read_line(&mut request).expect("request line");
-            let mut header = String::new();
-            let mut length = 0;
-            while reader.read_line(&mut header).expect("header") > 2 {
-                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap_or(0);
-                }
-                header.clear();
-            }
-            let mut body = vec![0; length];
-            std::io::Read::read_exact(&mut reader, &mut body).expect("body");
-            let (code, body) = match request.split(' ').nth(1) {
-                Some("/v1/hello") => (200, hello.clone()),
-                _ => answer.clone(),
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
-    });
-    socket
+    serving(fixture, move |_| Reply::json(answer.0, answer.1.clone()))
 }
 
 const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
@@ -595,43 +542,21 @@ fn verdict_for(report: &Value, outcome: Outcome) -> Verdict {
 }
 
 fn serve_reports(fixture: &Fixture, outcomes: Vec<Outcome>) -> std::sync::mpsc::Receiver<Value> {
-    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
-    let hello = json(&hello_for(&fixture.home.canonicalize().expect("canonical")));
-    let listener = UnixListener::bind(&socket).expect("bind");
     let (sent, received) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut outcomes = outcomes.into_iter();
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut request = String::new();
-            reader.read_line(&mut request).expect("request line");
-            let mut length = 0;
-            let mut header = String::new();
-            while reader.read_line(&mut header).expect("header") > 2 {
-                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().expect("a length");
-                }
-                header.clear();
-            }
-            let mut body = vec![0; length];
-            std::io::Read::read_exact(&mut reader, &mut body).expect("body");
-            let (code, answer) = match request.split(' ').take(2).collect::<Vec<_>>()[..] {
-                [_, "/v1/hello"] => (200, hello.clone()),
-                ["POST", "/v1/reports"] => {
-                    let report: Value = serde_json::from_slice(&body).expect("a report");
-                    let verdict = verdict_for(&report, outcomes.next().expect("an outcome"));
-                    sent.send(report).expect("the test listens");
-                    (200, json(&verdict))
-                }
-                _ => (404, String::new()),
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
+    let outcomes = std::sync::Mutex::new(outcomes.into_iter());
+    serving(fixture, move |call| {
+        if (call.method.as_str(), call.path.as_str()) != ("POST", "/v1/reports") {
+            return Reply::status(404);
         }
+        let report: Value = serde_json::from_str(&call.body).expect("a report");
+        let outcome = outcomes
+            .lock()
+            .expect("outcomes")
+            .next()
+            .expect("an outcome");
+        let verdict = verdict_for(&report, outcome);
+        sent.send(report).expect("the test listens");
+        Reply::json(200, json(&verdict))
     });
     received
 }

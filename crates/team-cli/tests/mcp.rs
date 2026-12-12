@@ -3,14 +3,12 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::wire::{API_VERSION, ErrorEnvelope, Hello, http_status, socket_path};
+use team_api::fake::{Fake, Reply, Seen};
+use team_api::wire::{ErrorEnvelope, http_status};
 use team_cli::mcp::{Clock, Server, Sleeper, SystemClock, ThreadSleeper};
 use team_model::error::{Error, LedgerReason, ReportReason};
 use team_model::ids::TaskId;
@@ -18,7 +16,7 @@ use team_model::report::{Outcome, Verdict};
 use team_platform::fake::FakePlatform;
 use team_platform::paths::Environment;
 
-type Posts = Arc<Mutex<Vec<Value>>>;
+type Posts = Seen;
 type Answer = fn(usize, &Value) -> (u16, String);
 
 const HOLD: u16 = 0;
@@ -51,59 +49,18 @@ fn fixture(answer: Answer) -> Fixture {
 
 fn serve(platform: &FakePlatform, home: &Path, answer: Answer) -> Posts {
     let runtime = team_platform::Platform::runtime_dir(platform);
-    let socket = socket_path(&runtime, home).expect("socket");
-    let hello = serde_json::to_string(&Hello {
-        api: API_VERSION,
-        team_home: home.canonicalize().expect("canonical"),
-        machine: "test-pc".to_owned(),
-        pid: 7,
-        started_at: "2026-12-05T10:00:00Z".to_owned(),
-        version: "0.1.0".to_owned(),
-    })
-    .expect("hello");
-    let listener = UnixListener::bind(&socket).expect("bind");
-    let posts: Posts = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&posts);
-    std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut request = String::new();
-            reader.read_line(&mut request).expect("request line");
-            let mut length = 0;
-            let mut header = String::new();
-            while reader.read_line(&mut header).expect("header") > 2 {
-                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().expect("a length");
-                }
-                header.clear();
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).expect("body");
-            let (code, text) = match request.split(' ').take(2).collect::<Vec<_>>()[..] {
-                [_, "/v1/hello"] => (200, hello.clone()),
-                ["POST", "/v1/reports"] => {
-                    let report: Value = serde_json::from_slice(&body).expect("a report");
-                    let mut posts = seen.lock().expect("posts");
-                    let answered = answer(posts.len(), &report);
-                    posts.push(report);
-                    answered
-                }
-                _ => (404, String::new()),
-            };
-            if code == HOLD {
-                held.push(stream);
-                continue;
-            }
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
-                text.len()
-            );
+    let fake = Fake::serve(&runtime, home, move |call| {
+        if (call.method.as_str(), call.path.as_str()) != ("POST", "/v1/reports") {
+            return Reply::status(404);
         }
-    });
-    posts
+        let report: Value = serde_json::from_str(&call.body).expect("a report");
+        match answer(call.nth, &report) {
+            (HOLD, _) => Reply::hold(),
+            (code, text) => Reply::json(code, text),
+        }
+    })
+    .expect("the fake serves");
+    fake.detach()
 }
 
 struct Time {
@@ -170,7 +127,13 @@ fn call(server: &mut Server<'_>, kind: &str, fields: Value) -> (String, bool) {
 }
 
 fn posts(fixture: &Fixture) -> Vec<Value> {
-    fixture.posts.lock().expect("posts").clone()
+    fixture
+        .posts
+        .all()
+        .iter()
+        .filter(|call| call.path == "/v1/reports")
+        .map(|call| serde_json::from_str(&call.body).expect("a report"))
+        .collect()
 }
 
 fn envelope(error: &Error) -> (u16, String) {
