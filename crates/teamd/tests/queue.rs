@@ -608,7 +608,7 @@ fn shared(
         activity: Activity::new(tokio::time::Instant::now()),
         lease: LeaseService::new(ports, home.clone(), home.clone()),
         observe: Arc::new(|| Ok(Vec::new())),
-        poll: tokio::sync::Mutex::new(Poll::new()),
+        poll: Arc::new(tokio::sync::Mutex::new(Poll::new())),
         code: home.clone(),
         intake: tokio::sync::Mutex::new(()),
         vcs: Arc::new(|| Err(unserved("GitHub"))),
