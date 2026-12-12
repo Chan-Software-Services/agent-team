@@ -198,7 +198,9 @@ fn unless_it_goes_on(
 }
 
 fn start_unit(platform: &dyn Platform, name: &str) -> Result<Option<Cut>, Error> {
-    unless_it_goes_on(platform, None, platform.service_start(name))
+    let status = platform.service_status(name)?;
+    let before = status.main_pid.filter(|_| status.stopping);
+    unless_it_goes_on(platform, before, platform.service_start(name))
 }
 
 fn restart_unit(platform: &dyn Platform, name: &str) -> Result<Option<Cut>, Error> {

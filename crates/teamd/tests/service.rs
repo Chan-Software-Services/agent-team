@@ -6,6 +6,7 @@ mod common;
 use std::fs::{self, File};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1398,6 +1399,44 @@ fn a_cut_restart_waits_while_the_old_teamd_drains_and_succeeds_once_the_new_one_
 #[test]
 fn a_cut_ensure_waits_while_the_old_teamd_drains_and_succeeds_once_the_new_one_serves() {
     let (before, serves) = drained_restart(ensure_teamd);
+    assert!(serves.is_some() && serves != before, "{serves:?}");
+}
+
+#[test]
+fn a_cut_start_that_finds_teamd_draining_waits_for_it_and_counts_only_a_new_process() {
+    let machine = Machine::new();
+    machine.installed_and_started();
+    let before = machine.pid();
+    machine.platform.drain_stops();
+    machine
+        .platform
+        .service_stop(NAME)
+        .expect_err("the stop is cut while teamd drains");
+    machine.platform.time_out_starts();
+    machine.platform.leave_starts_undone(true);
+    let gone = Mutex::new(None);
+    let said = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(Duration::from_secs(3));
+            machine
+                .platform
+                .drained(NAME)
+                .expect("the old teamd is gone");
+            *gone.lock().expect("the time it went") = Some(Instant::now());
+            machine.platform.leave_starts_undone(false);
+            let _cut = machine.platform.service_start(NAME);
+        });
+        machine.while_serving(AT_ONCE, || {
+            service::start(&machine.platform).map(|said| (said, machine.pid(), Instant::now()))
+        })
+    });
+    let (said, serves, ended) = said.expect("started");
+    assert_eq!(said, "agent-team-teamd started");
+    let gone = gone
+        .into_inner()
+        .expect("the time it went")
+        .expect("the old teamd went");
+    assert!(ended >= gone, "the start ended before the old teamd went");
     assert!(serves.is_some() && serves != before, "{serves:?}");
 }
 
