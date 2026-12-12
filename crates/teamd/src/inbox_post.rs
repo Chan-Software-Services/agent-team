@@ -20,7 +20,7 @@ use team_platform::{Finished, ProcessSpec, Stdio};
 use crate::api::Shared;
 use crate::asks::push_due;
 use crate::inbox;
-use crate::posts::{self, Failure, append_all, append_one, door_failed};
+use crate::posts::{self, Failure, append_all, door_failed};
 use crate::staged::Staged;
 
 pub const MESSAGE_LIMIT: usize = 2000;
@@ -96,9 +96,9 @@ pub async fn post(
         target: place.to_owned(),
         key: id.clone(),
     };
-    let mut claimed = shared.snapshot.borrow().effects.clone();
+    let mut claimed = shared.snapshot.borrow().effects.as_ref().clone();
     let claim = effects::claim(&mut claimed, "team", &key, &posts::now())?;
-    append_one(&shared, claim).await?;
+    let _acting = posts::claim(&shared, claim).await?;
     let what = if digest.is_some() {
         "the post of the digest"
     } else {

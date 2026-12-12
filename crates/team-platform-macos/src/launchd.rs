@@ -122,6 +122,10 @@ pub fn plist(spec: &ServiceSpec, state_dir: &Path) -> Result<String, Error> {
         key(&mut out, "\t", name)?;
         out.push_str("\t<true/>\n");
     }
+    if let Some(limit) = spec.stop_limit {
+        key(&mut out, "\t", "ExitTimeOut")?;
+        let _ = writeln!(out, "\t<integer>{}</integer>", whole_seconds(limit));
+    }
     key(&mut out, "\t", "ThrottleInterval")?;
     out.push_str("\t<integer>2</integer>\n</dict>\n</plist>\n");
     let digest = sha256_hex(out.as_bytes());
@@ -130,6 +134,11 @@ pub fn plist(spec: &ServiceSpec, state_dir: &Path) -> Result<String, Error> {
     string(&mut marker, "\t\t", &digest)?;
     out.insert_str(environment_end, &marker);
     Ok(out)
+}
+
+fn whole_seconds(span: Duration) -> u64 {
+    let round_up = u64::from(span.subsec_nanos() > 0);
+    span.as_secs().saturating_add(round_up).max(1)
 }
 
 fn element<'text>(text: &'text str, tag: &str) -> Option<(&'text str, &'text str)> {
@@ -358,6 +367,7 @@ mod tests {
             ],
             working_directory: Some(PathBuf::from("/Users/me")),
             watchdog: None,
+            stop_limit: None,
         }
     }
 
@@ -417,6 +427,26 @@ e</string>
             ..spec()
         };
         assert_eq!(plist(&watched, &state()).expect("the plist"), WRITTEN);
+    }
+
+    #[test]
+    fn a_stop_limit_is_launchds_exit_time_out_in_whole_seconds_rounded_up() {
+        for (limit, seconds) in [
+            (team_platform::STOP_LIMIT, 330),
+            (Duration::from_millis(1200), 2),
+        ] {
+            let limited = ServiceSpec {
+                stop_limit: Some(limit),
+                ..spec()
+            };
+            let text = plist(&limited, &state()).expect("the plist");
+            let wanted = format!(
+                "\t<key>AbandonProcessGroup</key>\n\t<true/>\n\t<key>ExitTimeOut</key>\n\t<integer>{seconds}</integer>\n\t<key>ThrottleInterval</key>\n"
+            );
+            assert!(text.contains(&wanted), "{text}");
+            assert_ne!(definition(&text), definition(WRITTEN));
+        }
+        assert!(!WRITTEN.contains("ExitTimeOut"));
     }
 
     #[test]

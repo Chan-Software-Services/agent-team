@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod acting;
 pub mod api;
 pub mod asks;
 pub mod doors;

@@ -1,6 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
@@ -16,7 +16,7 @@ use team_model::session::TaskSession;
 use team_platform::{ProcessSpec, Stdio};
 use team_vcs::types::{Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{OwnedMutexGuard, mpsc, oneshot, watch};
 
 use crate::api::{self, Found, Job, OwedRead, Shared, SharedPlatform};
 use crate::post_sender;
@@ -27,12 +27,64 @@ pub const APPEND_WAIT: Duration = Duration::from_secs(30);
 const FACTS_WAIT: Duration = Duration::from_secs(60);
 const VERDICT_FACTS: &str = "bin/lib/verdict-facts";
 
+#[derive(Default)]
+pub struct Intake {
+    tasks: Mutex<HashMap<TaskId, TaskLock>>,
+}
+
+#[derive(Default)]
+struct TaskLock {
+    lock: Arc<tokio::sync::Mutex<()>>,
+    users: usize,
+}
+
+impl Intake {
+    pub async fn judging(&self, task: &TaskId) -> Judging<'_> {
+        let lock = {
+            let mut tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+            let entry = tasks.entry(task.clone()).or_default();
+            entry.users += 1;
+            Arc::clone(&entry.lock)
+        };
+        let mut judging = Judging {
+            intake: self,
+            task: task.clone(),
+            held: None,
+        };
+        judging.held = Some(lock.lock_owned().await);
+        judging
+    }
+}
+
+pub struct Judging<'intake> {
+    intake: &'intake Intake,
+    task: TaskId,
+    held: Option<OwnedMutexGuard<()>>,
+}
+
+impl Drop for Judging<'_> {
+    fn drop(&mut self) {
+        drop(self.held.take());
+        let mut tasks = self
+            .intake
+            .tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = tasks.get_mut(&self.task) {
+            entry.users -= 1;
+            if entry.users == 0 {
+                tasks.remove(&self.task);
+            }
+        }
+    }
+}
+
 pub async fn take(shared: &Shared, pid: Option<u32>, report: Report) -> Result<Verdict, Error> {
     if !is_report_id(&report.id) {
         return Err(Error::refused(Reason::ReportIdUnsafe(report.id)));
     }
-    let _judging = shared.intake.lock().await;
     let (launch, session_id, known) = launch_of(shared, pid).await?;
+    let _judging = shared.intake.judging(&launch.task).await;
     if let Some(Found { recorded, .. }) = api::recorded(shared, &report.id).await? {
         let same = recorded.task == launch.task.as_str()
             && recorded.session == launch.session
@@ -458,5 +510,53 @@ impl Vcs for Unready {
 
     fn file_at(&self, _repo: &Path, _commit: &str, _path: &str) -> Result<Vec<u8>, Error> {
         Err(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use team_model::ids::TaskId;
+
+    use super::Intake;
+
+    fn task(id: &str) -> TaskId {
+        TaskId::new(id).expect("a task id")
+    }
+
+    fn held(intake: &Intake) -> usize {
+        intake.tasks.lock().expect("the tasks").len()
+    }
+
+    #[tokio::test]
+    async fn one_tasks_judging_waits_for_its_own_and_not_for_anothers() {
+        let intake = Intake::default();
+        let first = intake.judging(&task("T1")).await;
+        let other = tokio::time::timeout(Duration::from_secs(5), intake.judging(&task("T2")))
+            .await
+            .expect("T2 is not held by T1");
+        assert_eq!(held(&intake), 2);
+        let one = task("T1");
+        let waited = tokio::time::timeout(Duration::from_millis(50), intake.judging(&one));
+        assert!(waited.await.is_err(), "a second judging of T1 waits");
+        drop(first);
+        let second = tokio::time::timeout(Duration::from_secs(5), intake.judging(&task("T1")))
+            .await
+            .expect("T1 once its first judging ends");
+        drop((second, other));
+        assert_eq!(held(&intake), 0);
+    }
+
+    #[tokio::test]
+    async fn a_waiter_that_leaves_and_the_last_holder_leave_no_entry() {
+        let intake = Intake::default();
+        let first = intake.judging(&task("T1")).await;
+        let one = task("T1");
+        let left = tokio::time::timeout(Duration::from_millis(20), intake.judging(&one));
+        assert!(left.await.is_err());
+        assert_eq!(held(&intake), 1);
+        drop(first);
+        assert_eq!(held(&intake), 0);
     }
 }

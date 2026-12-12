@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use team_api::client::{ANSWER_WAIT, Client};
 use team_clock::Timestamp;
 use team_model::error::{Error, LastLook, Reason};
-use team_platform::{FileIdentity, Platform, ServiceSpec, ServiceStatus};
+use team_platform::{FileIdentity, Platform, STOP_LIMIT, ServiceSpec, ServiceStatus};
 
 use team_model::ids::DoorKind;
 
@@ -62,6 +62,7 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
         ],
         working_directory: None,
         watchdog: Some(watchdog::LIMIT),
+        stop_limit: Some(STOP_LIMIT),
     })
 }
 
@@ -74,6 +75,7 @@ pub fn door_spec(team_home: &Path, code: &Path) -> Result<ServiceSpec, Error> {
         environment: vec![("TEAM_HOME".to_owned(), text(team_home)?)],
         working_directory: None,
         watchdog: None,
+        stop_limit: None,
     })
 }
 
@@ -124,14 +126,31 @@ pub fn wait_until_it_serves(platform: &dyn Platform, limit: Duration) -> Result<
     wait_after(platform, None, limit)
 }
 
+fn still_active(status: &ServiceStatus) -> Error {
+    Error::unavailable(Reason::ServiceStillActive {
+        name: NAME.to_owned(),
+        pid: status.main_pid,
+    })
+}
+
 fn wait_after(platform: &dyn Platform, cut: Option<Cut>, limit: Duration) -> Result<(), Error> {
     let home = served_home(platform)?;
     let runtime_dir = platform.runtime_dir();
     let before = cut.as_ref().and_then(|cut| cut.before);
-    let began = Instant::now();
+    let asked = Instant::now();
+    let mut began = asked;
     let mut started = None;
     loop {
-        let shown = platform.service_status(NAME)?.main_pid;
+        let status = platform.service_status(NAME)?;
+        if status.stopping && before.is_some() && status.main_pid == before {
+            if asked.elapsed() >= STOP_LIMIT {
+                return Err(still_active(&status));
+            }
+            thread::sleep(RETRY_EVERY);
+            began = Instant::now();
+            continue;
+        }
+        let shown = status.main_pid;
         let pid = shown.filter(|pid| Some(*pid) != before);
         started = started.or(pid);
         let left = limit.saturating_sub(began.elapsed());
@@ -179,7 +198,9 @@ fn unless_it_goes_on(
 }
 
 fn start_unit(platform: &dyn Platform, name: &str) -> Result<Option<Cut>, Error> {
-    unless_it_goes_on(platform, None, platform.service_start(name))
+    let status = platform.service_status(name)?;
+    let before = status.main_pid.filter(|_| status.stopping);
+    unless_it_goes_on(platform, before, platform.service_start(name))
 }
 
 fn restart_unit(platform: &dyn Platform, name: &str) -> Result<Option<Cut>, Error> {
@@ -193,17 +214,20 @@ pub fn start(platform: &dyn Platform) -> Result<String, Error> {
     Ok(format!("{NAME} started"))
 }
 
-pub fn stop(platform: &dyn Platform) -> Result<String, Error> {
-    if !platform.service_status(NAME)?.installed {
+pub fn stop(platform: &dyn Platform, limit: Duration) -> Result<String, Error> {
+    let status = platform.service_status(NAME)?;
+    if !status.installed {
         return Ok(format!("{NAME} is not installed; nothing to stop"));
     }
-    platform.service_stop(NAME)?;
+    let asked = Instant::now();
+    if unless_it_goes_on(platform, status.main_pid, platform.service_stop(NAME))?.is_some() {
+        while platform.service_status(NAME)?.stopping && asked.elapsed() < limit {
+            thread::sleep(RETRY_EVERY);
+        }
+    }
     let status = platform.service_status(NAME)?;
-    if status.active {
-        return Err(Error::unavailable(Reason::ServiceStillActive {
-            name: NAME.to_owned(),
-            pid: status.main_pid,
-        }));
+    if status.active || status.stopping {
+        return Err(still_active(&status));
     }
     Ok(format!("{NAME} stopped: its status reads it inactive"))
 }
@@ -347,18 +371,45 @@ pub fn ensure_all(
     spec: &ServiceSpec,
     door_spec: &ServiceSpec,
     path: UnitPath,
-) -> Result<(Ensured, Result<Ensured, Error>), Error> {
+) -> (Result<Ensured, Error>, Result<Ensured, Error>) {
+    let teamd = ensure_teamd(platform, spec, path);
+    (teamd, ensure(platform, door_spec, UnitPath::Kept))
+}
+
+fn ensure_teamd(
+    platform: &dyn Platform,
+    spec: &ServiceSpec,
+    path: UnitPath,
+) -> Result<Ensured, Error> {
     let mut written = false;
     for door in DoorKind::ALL {
         written |= doors::write_token(platform, *door, false)?;
     }
     let (mut teamd, mut cut) = ensure_unit(platform, spec, path)?;
-    if written && teamd == Ensured::Current {
+    if teamd == Ensured::Current && (written || token_unread(platform)?) {
         cut = restart_unit(platform, NAME)?;
         teamd = Ensured::TokenRead;
     }
     wait_after(platform, cut, SERVE_LIMIT)?;
-    Ok((teamd, ensure(platform, door_spec, UnitPath::Kept)))
+    Ok(teamd)
+}
+
+fn token_unread(platform: &dyn Platform) -> Result<bool, Error> {
+    let Some(started) = platform.service_status(NAME)?.since else {
+        return Ok(false);
+    };
+    for door in DoorKind::ALL {
+        let written = platform.file_state(&doors::token_path(platform, *door))?;
+        if written.is_some_and(|written| whole_seconds(written.modified) > whole_seconds(started)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn whole_seconds(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -443,7 +494,7 @@ impl UnitReport {
             None if self.current => "current: yes".to_owned(),
             None if !self.installed => "current: no".to_owned(),
             None if !self.unit_current => {
-                "current: no, its unit is not this checkout's, is newer than its process, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
+                "current: no, its unit is not this checkout's, is newer than its process, is not the one systemd loaded or enabled, or, on macOS, is not the one launchd loaded (teamd service ensure rewrites it)"
                     .to_owned()
             }
             None => "current: no, its process does not run the unit's binary as it is now (teamd service ensure restarts it)"

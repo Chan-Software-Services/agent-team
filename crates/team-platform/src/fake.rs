@@ -145,6 +145,14 @@ impl FakeService {
         self.status = stopped(self.spec.watchdog);
         self.started_with = None;
     }
+
+    fn drain(&mut self) {
+        self.status = ServiceStatus {
+            main_pid: self.status.main_pid,
+            stopping: true,
+            ..stopped(self.spec.watchdog)
+        };
+    }
 }
 
 #[derive(Debug, Default)]
@@ -159,6 +167,8 @@ struct Tables {
     service_notify_fails: bool,
     failing_read: Option<PathBuf>,
     keep_running_on_stop: bool,
+    drain_stops: bool,
+    draining: BTreeMap<String, bool>,
     time_out_starts: bool,
     leave_starts_undone: bool,
     capabilities: Option<Capabilities>,
@@ -262,6 +272,41 @@ impl FakePlatform {
 
     pub fn keep_running_on_stop(&self) {
         self.tables().keep_running_on_stop = true;
+    }
+
+    pub fn drain_stops(&self) {
+        self.tables().drain_stops = true;
+    }
+
+    pub fn drained(&self, name: &str) -> Result<(), Error> {
+        let restarts = self.tables().draining.remove(name);
+        self.with_service(name, |service, next_pid| match restarts {
+            Some(true) => service.start(next_pid),
+            Some(false) => service.stop(),
+            None => {}
+        })
+    }
+
+    fn drains(&self, name: &str, restarts: bool, command: &str) -> Result<(), Error> {
+        let mut tables = self.tables();
+        let Tables {
+            services,
+            drain_stops,
+            draining,
+            ..
+        } = &mut *tables;
+        let Some(service) = services.get_mut(name) else {
+            return Ok(());
+        };
+        if !*drain_stops || !service.status.active {
+            return Ok(());
+        }
+        service.drain();
+        draining.insert(name.to_owned(), restarts);
+        Err(Error::unavailable(Reason::CommandTimedOut {
+            command: command.to_owned(),
+            limit: Duration::from_secs(10),
+        }))
     }
 
     pub fn time_out_starts(&self) {
@@ -567,6 +612,8 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceStop {
             name: name.to_owned(),
         });
+        check_name(name)?;
+        self.drains(name, false, "stop")?;
         let keeps_running = self.tables().keep_running_on_stop;
         self.with_service(name, |service, _| {
             if !keeps_running {
@@ -579,6 +626,8 @@ impl Platform for FakePlatform {
         self.record(Operation::ServiceRestart {
             name: name.to_owned(),
         });
+        check_name(name)?;
+        self.drains(name, true, "restart")?;
         let undone = self.tables().leave_starts_undone;
         self.with_service(name, |service, next_pid| {
             if !undone {
@@ -747,6 +796,7 @@ fn started(next_pid: &mut u32, spec: &ServiceSpec) -> ServiceStatus {
     ServiceStatus {
         installed: true,
         active: true,
+        stopping: false,
         main_pid: Some(pid),
         since: Some(SystemTime::now()),
         watchdog: spec.watchdog,

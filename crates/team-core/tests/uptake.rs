@@ -1,16 +1,24 @@
 #![cfg(test)]
 
 use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use team_core::ledger;
 use team_core::uptake::{self, Arm, Group, Launch, Period, Query, Spread, StopRule, Uptake};
 use team_harness::fake::FakeHarness;
-use team_harness::harness::{SessionCalls, ToolCall};
-use team_model::error::{Class, Reason};
+use team_harness::harness::{
+    Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls, ToolCall,
+};
+use team_harness::listing::{Activity, SessionListing};
+use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::ids::{TaskId, Ts};
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
+use tracing::{Level, Metadata, Subscriber, span};
 
 const NOW: &str = "2026-12-31T00:00:00Z";
 const SEARCH: &str = "grep -rn foo src";
@@ -637,4 +645,109 @@ fn with_project_launch(session: &str) -> Value {
         Some("agent-team"),
         &["codegraph"],
     )
+}
+
+struct Unreadable {
+    inner: FakeHarness,
+    session: &'static str,
+}
+
+impl Harness for Unreadable {
+    fn launch(&self, spec: &LaunchSpec, limit: Duration) -> Result<Launched, Error> {
+        self.inner.launch(spec, limit)
+    }
+
+    fn list(&self, all: bool, limit: Duration) -> Result<Vec<SessionListing>, Error> {
+        self.inner.list(all, limit)
+    }
+
+    fn stop(&self, id: &str, limit: Duration) -> Result<(), Error> {
+        self.inner.stop(id, limit)
+    }
+
+    fn remove(&self, id: &str, limit: Duration) -> Result<(), Error> {
+        self.inner.remove(id, limit)
+    }
+
+    fn logs(&self, id: &str, limit: Duration) -> Result<String, Error> {
+        self.inner.logs(id, limit)
+    }
+
+    fn send(&self, id: &str, text: &str, limit: Duration) -> Result<(), Error> {
+        self.inner.send(id, text, limit)
+    }
+
+    fn read_transcript(
+        &self,
+        session: &SessionListing,
+        parse_after: Duration,
+        limit: Duration,
+    ) -> Result<Option<Activity>, Error> {
+        self.inner.read_transcript(session, parse_after, limit)
+    }
+
+    fn tool_calls(&self, harness_id: &str, limit: Duration) -> Result<Option<SessionCalls>, Error> {
+        if harness_id == self.session {
+            return Err(Error::unavailable(Reason::PathUnavailable {
+                action: FileAction::Read,
+                path: PathBuf::from("/home/w/.claude/projects/-home-w/r0000001.jsonl"),
+                cause: "Is a directory (os error 21)".to_owned(),
+            }));
+        }
+        self.inner.tool_calls(harness_id, limit)
+    }
+
+    fn capabilities(&self) -> HarnessCapabilities {
+        self.inner.capabilities()
+    }
+}
+
+#[derive(Clone, Default)]
+struct Warnings(Arc<AtomicUsize>);
+
+impl Subscriber for Warnings {
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+        span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        if *event.metadata().level() == Level::WARN {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn enter(&self, _: &span::Id) {}
+
+    fn exit(&self, _: &span::Id) {}
+}
+
+#[test]
+fn a_transcript_that_does_not_read_is_counted_as_missing_with_a_warning() {
+    let harness = Unreadable {
+        inner: FakeHarness::new(),
+        session: "r0000001",
+    };
+    using_session(&harness.inner, "r0000002");
+    let launches = [
+        launch("2026-12-01T00:00:00Z", "reviewer", "r0000001"),
+        launch("2026-12-01T00:00:01Z", "reviewer", "r0000002"),
+    ];
+    let warnings = Warnings::default();
+    let answer = tracing::subscriber::with_default(warnings.clone(), || {
+        uptake::count(&launches, &all(), &ts(NOW), &harness).expect("an uptake")
+    });
+    let group = only(&answer);
+    assert_eq!(
+        (group.sessions, group.read, group.missing, group.using),
+        (2, 1, 1, 1)
+    );
+    assert_eq!(warnings.0.load(Ordering::SeqCst), 1);
 }

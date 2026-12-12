@@ -25,8 +25,8 @@ print)
   fi
   ;;
 bootout)
-  [ ! -f "$dir/bootout-hangs" ] || exec sleep 15
-  rm -f "$dir/loaded-${2##*/}" ;;
+  rm -f "$dir/loaded-${2##*/}"
+  [ ! -f "$dir/bootout-hangs" ] || exec sleep 12 ;;
 bootstrap) : >"$dir/loaded-$(basename "$3" .plist)" ;;
 *) exit 127 ;;
 esac
@@ -131,21 +131,26 @@ fn teamd_reaches_launchctl_and_ps_on_its_path() {
 }
 
 #[test]
-fn a_restart_whose_bootout_outlasts_its_limit_fails_in_that_commands_words() {
+fn a_restart_whose_bootout_outlasts_one_commands_limit_still_ends_in_a_bootstrap() {
     let root = Root::loaded("hangs");
     fs::write(root.0.join("stubs/bootout-hangs"), "").expect("a bootout that hangs");
-    let restart = root.teamd(&["service", "restart"]);
-    assert_eq!(restart.status.code(), Some(75), "{restart:?}");
-    let said = String::from_utf8_lossy(&restart.stderr);
-    assert!(
-        said.contains("launchctl bootout") && said.contains("did not end within 10s"),
-        "{said}"
+    let began = Instant::now();
+    let restart = answers::while_answering(
+        &root.0.join(".local/state/agent-team/run"),
+        &root.0.join("records"),
+        Duration::ZERO,
+        || answers::hello(&root.0.join("records"), 4242),
+        || root.teamd(&["service", "restart"]),
     );
-    assert!(
-        !root.calls("launchctl").contains("bootstrap"),
-        "{}",
-        root.calls("launchctl")
-    );
+    assert!(restart.status.success(), "{restart:?}");
+    assert!(began.elapsed() >= Duration::from_secs(12), "{restart:?}");
+    let calls = root.calls("launchctl");
+    let verbs: Vec<&str> = calls
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|verb| *verb != "print")
+        .collect();
+    assert_eq!(verbs, ["bootout", "bootstrap"], "{calls}");
 }
 
 #[test]
@@ -199,6 +204,13 @@ fn teamd_service_ensure_writes_the_doors_token_then_installs_both_launch_agents_
         "{door}"
     );
     assert!(door.contains("<string>serve</string>"), "{door}");
+    assert!(!door.contains("ExitTimeOut"), "{door}");
+    let teamd = fs::read_to_string(root.0.join("Library/LaunchAgents/agent-team-teamd.plist"))
+        .expect("teamd's plist");
+    assert!(
+        teamd.contains("\t<key>ExitTimeOut</key>\n\t<integer>330</integer>\n"),
+        "{teamd}"
+    );
     let status = root.teamd(&["service", "status", "--json"]);
     assert!(status.status.success(), "{status:?}");
     let report: Value = serde_json::from_slice(&status.stdout).expect("a JSON report");

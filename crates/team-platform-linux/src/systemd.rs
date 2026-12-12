@@ -129,6 +129,9 @@ pub fn unit_file(spec: &ServiceSpec) -> Result<String, Error> {
             whole_seconds(watchdog)
         );
     }
+    if let Some(limit) = spec.stop_limit {
+        let _ = writeln!(text, "TimeoutStopSec={}", whole_seconds(limit));
+    }
     text.push_str(
         "Restart=always\nRestartSec=2\nKillMode=process\n\n[Install]\nWantedBy=default.target\n",
     );
@@ -217,6 +220,13 @@ pub fn parse_status(text: &str) -> ServiceStatus {
                 ..stopped
             };
         }
+        "deactivating" => {
+            return ServiceStatus {
+                stopping: true,
+                main_pid,
+                ..stopped
+            };
+        }
         _ => return stopped,
     }
     ServiceStatus {
@@ -287,6 +297,23 @@ pub fn status(platform: &dyn Platform, unit: &str) -> Result<ServiceStatus, Erro
         ],
     )?;
     Ok(parse_status(&shown))
+}
+
+#[must_use]
+pub fn parse_reloaded_and_enabled(text: &str) -> bool {
+    let fields: BTreeMap<&str, &str> = text
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .collect();
+    fields.get("NeedDaemonReload") == Some(&"no") && fields.get("UnitFileState") == Some(&"enabled")
+}
+
+pub fn reloaded_and_enabled(platform: &dyn Platform, unit: &str) -> Result<bool, Error> {
+    let shown = systemctl(
+        platform,
+        &["show", unit, "-p", "NeedDaemonReload,UnitFileState"],
+    )?;
+    Ok(parse_reloaded_and_enabled(&shown))
 }
 
 fn notify_address(socket: &OsStr) -> io::Result<SocketAddr> {

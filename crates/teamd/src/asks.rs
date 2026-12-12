@@ -25,8 +25,8 @@ use crate::api::Shared;
 use crate::inbox;
 use crate::owes;
 use crate::posts::{
-    self, Failure, WRITER, append_all, append_one, door_failed, lease_refusal, now, random_hex,
-    run, run_within, scan_files, went,
+    self, Failure, WRITER, append_all, door_failed, lease_refusal, now, random_hex, run,
+    run_within, scan_files, went,
 };
 use crate::staged::{self, HardLinks, Staged, StagedAttachment};
 
@@ -174,9 +174,9 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         target: conversation.id().to_owned(),
         key: format!("ask-{}", random_hex()?),
     };
-    let mut effects = shared.snapshot.borrow().effects.clone();
+    let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
     let claimed = effects::claim(&mut effects, task.as_str(), &key, &now())?;
-    append_one(&shared, claimed).await?;
+    let _acting = posts::claim(&shared, claimed).await?;
 
     let thread = format!("the post to {task}'s thread");
     let posted = post(
@@ -366,9 +366,9 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
         key: format!("ask-{}", random_hex()?),
     };
     let team = TaskId::team();
-    let mut effects = shared.snapshot.borrow().effects.clone();
+    let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
     let claimed = effects::claim(&mut effects, TEAM_TASK, &effect, &now())?;
-    append_one(&shared, claimed).await?;
+    let _acting = posts::claim(&shared, claimed).await?;
     let coordinator = "the post to #coordinator";
     let posted = post(
         &shared,

@@ -283,7 +283,10 @@ impl Platform for LinuxPlatform {
     fn service_matches(&self, spec: &ServiceSpec) -> Result<bool, Error> {
         let path = self.unit(&spec.name)?;
         let wanted = systemd::unit_file(spec)?;
-        definition_is_current(&path, wanted.as_bytes(), || self.service_status(&spec.name))
+        if !definition_is_current(&path, wanted.as_bytes(), || self.service_status(&spec.name))? {
+            return Ok(false);
+        }
+        systemd::reloaded_and_enabled(self, &format!("{}.service", spec.name))
     }
 
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {

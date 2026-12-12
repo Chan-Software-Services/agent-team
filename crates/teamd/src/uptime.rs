@@ -996,28 +996,32 @@ async fn act(
             key: effect_key(&notice.id, due.act, &now),
         })
         .collect();
-    let mut machine = shared.snapshot.borrow().effects.clone();
+    let mut machine = shared.snapshot.borrow().effects.as_ref().clone();
     let claims: Result<Vec<String>, Error> = keys
         .iter()
         .map(|key| effects::claim(&mut machine, task.as_str(), key, &now))
         .collect();
     let claimed = match claims {
-        Ok(lines) => append_all(
-            shared,
-            lines,
-            &format!(
-                "notice-{SOURCE}-claim-{}",
-                posts::random_hex().unwrap_or_default()
-            ),
-        )
-        .await
-        .map(|_| ()),
+        Ok(lines) => {
+            posts::claim_all(
+                shared,
+                lines,
+                &format!(
+                    "notice-{SOURCE}-claim-{}",
+                    posts::random_hex().unwrap_or_default()
+                ),
+            )
+            .await
+        }
         Err(error) => Err(error),
     };
-    if let Err(error) = claimed {
-        posted.reason = Some(error.to_string());
-        return (posted, None);
-    }
+    let _acting = match claimed {
+        Ok(acting) => acting,
+        Err(error) => {
+            posted.reason = Some(error.to_string());
+            return (posted, None);
+        }
+    };
     let outcome = teamd_notices::post_flagged(shared, &text, NO_PREVIEW).await;
     let at = posts::now();
     let ok = outcome.failure.is_none();
