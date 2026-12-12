@@ -6,9 +6,12 @@
 // of its own; it fails when the skill names a command it does not run, or when its budget table's
 // token figures do not match its image sizes. A bridge that never becomes ready fails the suite
 // once, in the test of its start, and skips every step after it.
+// And the same client in a planner's session on a stand-in for a Mac (tests/helpers/confine-seams.py,
+// with a sandbox-exec and a Chrome script of this file's own): its Chrome opens a page inside the
+// Seatbelt confinement, and keeps its own sandbox where the switch is off.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -290,11 +293,33 @@ async function bridgePort() {
 // chrome-devtools-axi's refusal when its bridge exits at once because something holds its port.
 const portInUse = /^help\[\d+\]: "Port \d+ is already in use\./m;
 
+// What `start`, which runs `chrome-devtools-axi start` under `env`, printed, with the port it took
+// in env. A port another socket took after bridgePort's check refuses the bridge's bind: it tries
+// another, 3 tries in all.
+async function startBridge(env, start) {
+  const tried = [];
+  for (;;) {
+    const port = await bridgePort();
+    tried.push(port);
+    env.CHROME_DEVTOOLS_AXI_PORT = String(port);
+    try {
+      return await start();
+    } catch (error) {
+      if (!portInUse.test(error.message)) throw error;
+      if (tried.length === 3) {
+        throw new Error(`the axi bridge's ports ${tried.join(", ")} were each already in use:\n${error.message}`);
+      }
+    }
+  }
+}
+
+const axiBin = join(repoRoot, "servers", "node_modules", ".bin", "chrome-devtools-axi");
+const axiServer = join(repoRoot, "servers", "node_modules", "chrome-devtools-mcp", "build", "src", "bin", "chrome-devtools-mcp.js");
+
 describe("every chrome-devtools-axi command ui-check names, run headless on a fixture site", () => {
   const ran = new Set();
   const home = tempDir("axi-home");
   const out = tempDir("axi-out");
-  const axiBin = join(repoRoot, "servers", "node_modules", ".bin", "chrome-devtools-axi");
   let site, env, started, notReady;
 
   // A step that needs the bridge: skipped once its start has failed, so a bridge that never
@@ -323,7 +348,7 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
       HOME: home,
       PATH: testPath({ withOp: false }),
       CHROME_DEVTOOLS_AXI_SESSION: `toolkit-test-${process.pid}`,
-      CHROME_DEVTOOLS_AXI_MCP_PATH: join(repoRoot, "servers", "node_modules", "chrome-devtools-mcp", "build", "src", "bin", "chrome-devtools-mcp.js"),
+      CHROME_DEVTOOLS_AXI_MCP_PATH: axiServer,
       CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH: chromePath(),
       CHROME_DEVTOOLS_AXI_CHROME_ARGS: "--use-mock-keychain --password-store=basic",
       CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: "1",
@@ -336,23 +361,7 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
       CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS: "110000",
     };
     try {
-      // A port another socket took after bridgePort's check refuses the bridge's bind: try
-      // another, 3 tries in all.
-      const tried = [];
-      for (;;) {
-        const port = await bridgePort();
-        tried.push(port);
-        env.CHROME_DEVTOOLS_AXI_PORT = String(port);
-        try {
-          started = await axi("start");
-          break;
-        } catch (error) {
-          if (!portInUse.test(error.message)) throw error;
-          if (tried.length === 3) {
-            throw new Error(`the axi bridge's ports ${tried.join(", ")} were each already in use:\n${error.message}`);
-          }
-        }
-      }
+      started = await startBridge(env, () => axi("start"));
     } catch (error) {
       notReady = `the axi bridge never became ready:\n${error.message}`;
     }
@@ -463,5 +472,96 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
   step("the skill names no command or flag the test has not run", () => {
     const missing = [...new Set(invocations.map(signature))].filter((s) => !ran.has(s));
     assert.deepEqual(missing, []);
+  });
+});
+
+// A planner's session on a Mac, as tests/confine-seatbelt.bats makes one: the real confine-session's
+// directory, with confine-seams.py and a stand-in sandbox-exec that confines nothing. Chrome is this
+// machine's behind a script that does what a Mac's kernel makes Chrome do there: inside the stand-in
+// (which leaves `held`) it exits 1 unless it was told to start no sandbox of its own.
+describe("chrome-devtools-axi in a planner's session on a Mac", () => {
+  const callerArgs = ["--no-sandbox-lookalike", "--caller-arg"]; // Chrome ignores a switch it does not know
+  let site;
+  before(async () => {
+    site = await serveFixture(pages);
+  });
+  after(() => site?.close());
+
+  async function planner(t, { confined }) {
+    const box = realpathSync(tempDir("mac"));
+    const path = (name) => join(box, name);
+    const home = path("home");
+    const confine = join(home, ".config", "agent-team", "confine");
+    const dir = join(confine, "T7", "session.test");
+    const session = `toolkit-mac-${process.pid}-${confined ? "on" : "off"}`;
+    for (const name of ["home/.config/agent-team/confine", "home/.claude/jobs/0badc0de/tmp", "records/tasks/T7/ui", "wt", "git", "lib"]) {
+      mkdirSync(path(name), { recursive: true });
+    }
+    if (confined) writeFileSync(join(confine, "seatbelt-on"), "");
+    for (const name of ["confine-session", "confine-shell", "confine-writes", "temp-files.sh"]) {
+      symlinkSync(join(repoRoot, "bin", "lib", name), path(`lib/${name}`));
+    }
+    copyFileSync(join(repoRoot, "tests", "helpers", "confine-seams.py"), path("lib/confine.py"));
+    writeFileSync(path("sandbox-exec"), `#!/bin/sh
+shift 2
+: >'${path("held")}'
+export CONFINE_TEST_SANDBOXED=1
+exec "$@"
+`, { mode: 0o755 });
+    writeFileSync(path("chrome"), `#!/bin/sh
+printf '%s\\n' "$@" >'${path("chrome-args")}'
+if [ -e '${path("held")}' ]; then
+  case " $* " in
+    *' --no-sandbox '*) ;;
+    *) echo 'sandbox initialization failed: Operation not permitted' >&2; exit 1 ;;
+  esac
+fi
+exec '${chromePath()}' "$@"
+`, { mode: 0o755 });
+    const env = {
+      HOME: home,
+      PATH: `${tools}:${testPath({ withOp: false })}`,
+      CONFINE_REAL: join(repoRoot, "bin", "lib", "confine.py"),
+      CONFINE_TEST_SEATBELT: path("sandbox-exec"),
+      CHROME_DEVTOOLS_AXI_SESSION: session,
+      CHROME_DEVTOOLS_AXI_MCP_PATH: join(dir, "chrome-devtools-mcp.mjs"),
+      CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH: path("chrome"),
+      CHROME_DEVTOOLS_AXI_CHROME_ARGS: ["--use-mock-keychain", "--password-store=basic", ...callerArgs].join(" "),
+      CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: "1",
+      CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+      CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS: "110000",
+    };
+    const write = ["write", "--dir", dir, "--task", "T7", "--worktree", path("wt"), "--git-dir", path("git"), "--team-home", path("records"),
+      "--home", home, "--session-tmp", path("stmp"), "--role", "planner", "--axi-session", session, "--ui", path("records/tasks/T7/ui"), "--chrome-mcp", axiServer];
+    execFileSync(path("lib/confine-session"), write, { env, encoding: "utf8" });
+    execFileSync(path("lib/confine-session"), ["job", "--dir", dir, "--session-id", "0badc0de"], { env, encoding: "utf8" });
+    // A Bash call of the session's, which Claude Code runs as <shell> -c "<command>".
+    const call = async (...args) => {
+      const line = [axiBin, ...args].map((word) => `'${word}'`).join(" ");
+      try {
+        return (await promisify(execFile)(join(dir, "bash"), ["-c", line], { cwd: path("wt"), env, timeout: 120_000 })).stdout;
+      } catch (error) {
+        throw new Error(`chrome-devtools-axi ${args.join(" ")} failed (${error.code ?? error.signal}):\n${error.stdout}${error.stderr}`);
+      }
+    };
+    t.after(() => call("stop").catch(() => {}));
+    await startBridge(env, () => call("start"));
+    const opened = await call("open", `${site.url}two.html`);
+    return { opened, held: existsSync(path("held")), args: readFileSync(path("chrome-args"), "utf8").split("\n") };
+  }
+
+  test("opens a page inside the Seatbelt confinement, its Chrome started with no sandbox of its own", async (t) => {
+    const { opened, held, args } = await planner(t, { confined: true });
+    assert.ok(held, "no command of the session reached sandbox-exec");
+    assert.match(opened, /heading "Second page"/);
+    const expected = [...callerArgs, "--no-sandbox"];
+    assert.deepEqual(args.filter((arg) => expected.includes(arg)), expected);
+  });
+
+  test("opens a page with the switch off, its Chrome in its own sandbox", async (t) => {
+    const { opened, held, args } = await planner(t, { confined: false });
+    assert.ok(!held, "a command of the session reached sandbox-exec");
+    assert.match(opened, /heading "Second page"/);
+    assert.deepEqual(args.filter((arg) => [...callerArgs, "--no-sandbox"].includes(arg)), callerArgs);
   });
 });

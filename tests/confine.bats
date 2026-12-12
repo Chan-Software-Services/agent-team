@@ -951,6 +951,20 @@ $SFILE"
   assert_equal "${lines[0]}" "Writes a confined session's directory: the file its roots are read from and the program its"
 }
 
+@test "confine-session write refuses a directory no root may be that it cannot resolve, as with macOS's own realpath, which has no -m, writing nothing" {
+  local real said
+  real=$(command -v realpath)
+  mkdir -p "$BOX/bin"
+  for said in 'echo "realpath: illegal option -- m" >&2; exit 1' 'exit 0'; do
+    printf '#!/bin/sh\n[ "$1" != -m ] || { %s; }\nexec %s "$@"\n' "$said" "$real" >"$BOX/bin/realpath"
+    chmod +x "$BOX/bin/realpath"
+    PATH="$BOX/bin:$PATH" write_with
+    assert_equal "$status: ${stderr##*$'\n'}" "1: confine-session: cannot resolve $TEAM_HOME with $BOX/bin/realpath -m"
+    assert_equal "$output" ""
+    [[ ! -e $HOME/.config/agent-team/confine ]]
+  done
+}
+
 @test "confine-session write refuses a path the session's shell path may not be, a directory that is a link, and a worktree or git directory that is none" {
   local base=$HOME/.config/agent-team/confine named
   write_with --dir "$base/T7/it's"
