@@ -460,8 +460,30 @@ launched T7-builder c0000001"
   assert_contains "$stderr" "the checks wait of T7 moved to $url at f00ba47a while it waited on ${sha:0:8}: arm team-next T7 --ci again"
 }
 
-@test "the merge line of --ci names each queued review-notes item from the task, and each note's number and first line, a design note's too, cut at 100 characters" {
-  local ninety long item=$TEAM_HOME/tasks/queued/proj-t7-review-notes
+# A proposal by hand: <proposal> <project> <task> <ts of its one review> <entries>..., its body a
+# section of that review holding the "- Note" entries given, kept in the proposals store, with a
+# finding-recorded of each entry's number; the test's teamd is stopped, so the next call reads them.
+proposed_by_hand() {
+  local proposal=$1 project=$2 task=$3 at=$4 body hash entry
+  body=$(printf '# notes\n\n## The review of 0badc0de, pass\n\nReview: %s, head 0badc0de, -\n\n' "$at"; printf '%s\n' "${@:5}")
+  hash=$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)
+  mkdir -p "$TEAM_HOME/proposals"
+  printf '%s' "$body" >"$TEAM_HOME/proposals/$hash.md"
+  jq -cn --arg p "$proposal" --arg project "$project" --arg hash "$hash" '{ts: "2026-11-01T10:00:00Z",
+    task: "team", event: "proposal-proposed", proposal: $p, kind: "review-notes", project: $project,
+    summary: "notes", priority: 3, size: "S", body: $hash}' >>"$TEAM_HOME/ledger.jsonl"
+  for entry in "${@:5}"; do
+    [[ $entry =~ ^-\ Note\ ([0-9]+)\ \((change|before)(,\ design)?\) ]] || continue
+    jq -cn --arg task "$task" --arg f "$task/$at/${BASH_REMATCH[1]}" --arg p "$proposal" --arg note "${BASH_REMATCH[2]}" \
+      --argjson design "$([[ -n ${BASH_REMATCH[3]} ]] && echo true || echo false)" \
+      '{ts: "2026-11-01T10:00:00Z", task: $task, event: "finding-recorded", finding: $f, proposal: $p,
+        note: $note, design: $design}' >>"$TEAM_HOME/ledger.jsonl"
+  done
+  teamd_test_stop
+}
+
+@test "the merge line of --ci names each pending or kept finding of the task in a review-notes proposal of its project still open, each note's number and first line, a design note's too, cut at 100 characters" {
+  local ninety long
   ninety=$(printf 'é%.0s' {1..90})
   reviewing "$sha"
   pr_on_github "$sha"
@@ -470,15 +492,24 @@ launched T7-builder c0000001"
   printf '%s\n' "3. $long" "Its second line." "5. **note**: five." >"$wt/.scratch/task/review.md"
   sends_verdict reviewer pass "$url" 'findings={"note-change":1,"note-before":1}' 'change=[5]' 'before=[3]'
   run_bin -0 --separate-stderr team-next T7 --report "$id"
-  # Later items of the task's, one that other tasks' reviews fed too, and one not from T7.
-  # One saved with no final newline, whose last line is its own.
-  printf '%s\n%s\n%s\n%s\n%s' --- "from: T7" --- "# notes" "- Note 9 (before): nine." >"$item-10.md"
-  printf '%s\n' --- "summary: more" "from: T3, T7" --- "# notes" "" "## A review" "" "- Note 8 (change): eight." \
-    "    - Note 99 (change): a note's own text." "- Note 11 (before, design): eleven." >"$item-2.md"
-  printf '%s\n' --- "from: T70" --- "# notes" "- Note 6 (before): another's." >"$item-3.md"
+  assert_contains "$output" "recorded notes 5 and 3 of T7's review of ${sha:0:8} in proposal proj-t7-review-notes"
+  # Later proposals of the task's, named in the order of their numbers, a finding let go, one of
+  # another task and one of another project, none of which the line names.
+  proposed_by_hand proj-t7-review-notes-10 proj T7 2026-11-02T10:00:00Z "- Note 9 (before): nine."
+  proposed_by_hand proj-t7-review-notes-2 proj T7 2026-11-03T10:00:00Z "- Note 8 (change): eight." \
+    "    - Note 99 (change): a note's own text." "- Note 11 (before, design): eleven." "- Note 12 (change): let go."
+  event finding-triaged '{finding: "T7/2026-11-03T10:00:00Z/12", fate: "drop"}'
+  proposed_by_hand proj-t70-review-notes proj T70 2026-11-04T10:00:00Z "- Note 6 (before): another's."
+  proposed_by_hand other-t7-review-notes other T7 2026-11-05T10:00:00Z "- Note 4 (before): another project's."
   ci_wait_ends passed "$sha"
   run_bin -0 --separate-stderr team-next T7 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; plain notes queued in tasks/queued/proj-t7-review-notes.md, proj-t7-review-notes-2.md, proj-t7-review-notes-10.md: n5 **note**: five.; n3 **note**: ${ninety}…; n8 eight.; n11 eleven.; n9 nine.; say so in the ask"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; plain notes queued in proposals proj-t7-review-notes, proj-t7-review-notes-2, proj-t7-review-notes-10: n5 **note**: five.; n3 **note**: ${ninety}…; n8 eight.; n11 eleven.; n9 nine.; say so in the ask"
+  # Once the first proposal is dropped, its findings are no longer said.
+  event proposal-dropped '{task: "team", proposal: "proj-t7-review-notes", reason: "gone"}'
+  teamd_test_stop
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_contains "$(tail -n 1 <<<"$output")" "checks green; plain notes queued in proposals proj-t7-review-notes-2, proj-t7-review-notes-10: n8 eight.; n11 eleven.; n9 nine.; say so in the ask"
 }
 
 @test "a second --ci while one waits on the task's checks says so and ends, waiting on nothing" {

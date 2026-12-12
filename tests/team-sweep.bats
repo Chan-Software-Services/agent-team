@@ -3,7 +3,7 @@
 # worker waiting for input or idle without reporting, a busy worker whose transcripts have gone
 # unwritten past its limit, a team session outliving its task, the team's stow plan, a retro due,
 # the queue's next item and problems, a closed task's current items), from the ledger, the live
-# session list, the stored capacity readings, the transcripts' times, team-queue list (its
+# session list, the stored capacity readings, the transcripts' times, team queue list (its
 # team-capacity a stub) and team-current check.
 
 load helpers/common
@@ -3125,9 +3125,9 @@ T44 stray: T44-builder-03 44444444 is live but T44 is not in the ledger; next: r
 GIB=1073741824
 
 # queue_room [<jq update>]: run_bin runs from a copy of bin/ whose team-capacity is the logging
-# stub, so the sweep's plan and team-queue's costs are fixed: a plan at full (90%) with 11.7 GiB of
+# stub, so the sweep's plan and team queue's costs are fixed: a plan at full (90%) with 11.7 GiB of
 # 16.9 GiB free, changed by the jq update given, and a builder needing 1.7 GiB; and the team home
-# gets a tasks/queued/.
+# gets a tasks/.
 queue_room() {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   if [[ ! -e $CODE_CHECKOUT/bin ]]; then
@@ -3150,33 +3150,36 @@ SH
   jq -cn --argjson gib "$GIB" '{schema: "team-capacity-plan/1", mode: "manual", level: "full", share: 0.9,
       budget: (16.9 * $gib | round), reserved: (5.2 * $gib | round), over: false, confirmed: false,
       stop_sessions: [], stop_stacks: [], stow: [], resume: [], launch: []} | '"${1:-.}" >"$STUB_FIXTURES/plan.json"
-  mkdir -p "$TEAM_HOME/tasks/queued"
+  mkdir -p "$TEAM_HOME/tasks"
 }
 
-# queued <name> [<key>: <value>]...: tasks/queued/<name>, its front matter the lines given, then
-# its title.
-queued() {
-  { echo ---; printf '%s\n' "${@:2}"; echo ---; echo "# ${1%.md}"; } >"$TEAM_HOME/tasks/queued/$1"
+# proposed <id> <project> <priority> <summary> [<team queue propose option>]...: <id> proposed,
+# size S, and approved by the coordinator, its body "# <id>".
+proposed() {
+  printf '# %s\n' "$1" >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose "$1" --project "$2" --priority "$3" --summary "$4" --size S \
+    --body "$BATS_TEST_TMPDIR/body.md" "${@:5}"
+  run_bin -0 team queue approve "$1" --by coordinator --reason "a test's"
 }
 
-# queued_ready <name> <priority> <summary> [<key>: <value>]...: a ready item of proj, size S.
+# queued_ready <id> <priority> <summary> [<team queue propose option>]...: a proposal of proj.
 queued_ready() {
-  queued "$1" "summary: $3" "project: proj" "priority: $2" "size: S" "${@:4}"
+  proposed "$1" proj "$2" "$3" "${@:4}"
 }
 
 ROOM="room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
 
-@test "queue-ready: with room, the top ready item is named after every other finding, never one waiting, and none with no room" {
+@test "queue-ready: with room, the top ready proposal is named after every other finding, never one waiting, and none with no room" {
   queue_room
   opened T3
   launch T3 builder 4f2a9c1e
-  queued_ready low.md 3 "the polish"
-  queued_ready top.md 1 "the fix that matters most"
-  queued_ready mid.md 2 "the approved work"
+  queued_ready low 3 "the polish"
+  queued_ready top 1 "the fix that matters most"
+  queued_ready mid 2 "the approved work"
   # Priority 1 and first by name, but it waits for T3's merge.
-  queued_ready a-waits.md 1 "the work after T3" "after: T3 merged"
+  queued_ready a-waits 1 "the work after T3" --after "T3 merged"
   local no_worker="T3 no-worker: no live session among its 1 launch (latest T3-builder 4f2a9c1e); next: read claude logs 4f2a9c1e for how it ended, then launch the next worker with team-worker or log what is known with team-log"
-  local ready="queue: $ROOM: open top.md (proj, priority 1, S): the fix that matters most; next: team-open --queued top.md"
+  local ready="queue: $ROOM: open top (proj, priority 1, S): the fix that matters most; next: team-open --queued top"
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$output" "$no_worker
@@ -3186,7 +3189,7 @@ $ready"
 plan 1"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c '.[1]' <<<"$output")" "$(jq -cn --arg text "$ready" \
-    '{task: null, kind: "queue-ready", session: null, name: null, next: "team-open --queued top.md", text: $text}')"
+    '{task: null, kind: "queue-ready", session: null, name: null, next: "team-open --queued top", text: $text}')"
   # The watch prints it with the rest once they have stood for its baseline's time.
   looks '[]'
   TEAM_SWEEP_BASELINE_SECONDS=60 run_bin -0 team-sweep --wait
@@ -3199,7 +3202,7 @@ $ready"
   no_github
 }
 
-@test "queue-ready: an item whose project's treehouse pool has no free tree is passed over, and none is named when every ready item's pool is full" {
+@test "queue-ready: a proposal whose project's treehouse pool has no free tree is passed over, and none is named when every ready proposal's pool is full" {
   queue_room
   # th, beside proj, on a treehouse pool whose treehouse.toml caps it at one tree, held.
   printf '%s\n' '[th]' 'repo = "owner/th"' 'path = "projects/th"' 'base = "main"' 'delivery = "direct-pr"' \
@@ -3211,26 +3214,28 @@ $ready"
   stub_command treehouse
   jq -cn --arg path "$HOME/pools/th/1/th" '[{name: "1", path: $path, status: "leased", branch: "", lease_holder: "T9"}]' \
     >"$STUB_FIXTURES/treehouse.out"
-  queued top.md "summary: the work on th" "project: th" "priority: 1" "size: S"
-  queued_ready next.md 2 "the work on proj"
+  proposed top th 1 "the work on th"
+  queued_ready next 2 "the work on proj"
   local full="th's pool is full (1 of 1 tree, none free)"
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
-  assert_equal "$output" "queue: $ROOM; $full: open next.md (proj, priority 2, S): the work on proj; next: team-open --queued next.md"
+  assert_equal "$output" "queue: $ROOM; $full: open next (proj, priority 2, S): the work on proj; next: team-open --queued next"
   assert_equal "$(stub_calls treehouse)" '["status","--json"]'
-  # With proj's item gone, every ready item's pool is full: no finding.
-  rm "$TEAM_HOME/tasks/queued/next.md"
+  # With proj's proposal dropped, every ready proposal's pool is full: no finding.
+  run_bin -0 team queue drop next --reason "a test's"
   run_bin -0 team-sweep --json
   assert_equal "$output" "[]"
   no_github
 }
 
-@test "queue and current-stale: a malformed queued file and a closed task's current items, after queue-ready, each with task null" {
+@test "queue and current-stale: an unranked proposal and a closed task's current items, after queue-ready, each with task null" {
   queue_room
-  queued_ready top.md 2 "the approved work"
-  queued bad.md "summary: no priority here" "project: proj" "size: S"
-  queued worse.md "summary: a priority past the scale" "project: proj" "priority: 5" "size: S"
-  queued worst.md "summary: no size" "project: proj" "priority: 2"
+  queued_ready top 2 "the approved work"
+  queued_ready gone 3 "dropped later"
+  queued_ready bad 2 "after one never proposed" --after never-was
+  queued_ready worse 2 "after another never proposed" --after nor-this
+  queued_ready worst 2 "after a dropped one" --after gone
+  run_bin -0 team queue drop gone --reason "a test's"
   opened T7
   ledger_line '{ts: "2026-11-02T01:31:49Z", task: "T7", event: "closed", archive: [], returned: [], kept: []}'
   opened T8
@@ -3244,45 +3249,55 @@ $ready"
   local seven eight problems
   seven=$(printf '%s' 'next T7 open the follow-up once T7 merges | ledger 2026-11-01T07:08:11Z' | sha256sum | cut -c1-6)
   eight=$(printf '%s' 'owe T8 the report on T8 | ledger 2026-11-01T07:08:11Z' | sha256sum | cut -c1-6)
-  run_bin -1 team-queue index --check
-  problems=$(grep -v 'index.md' <<<"$output" | head -n 2 | paste -sd ';' | sed 's/;/; /')
+  run_bin -1 team queue check
+  problems=$(head -n 2 <<<"$output" | paste -sd ';' | sed 's/;/; /')
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
-  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: $ROOM: open top.md (proj, priority 2, S): the approved work; next: team-open --queued top.md
-queue: 3 problems in tasks/queued/: $problems; next: fix each file team-queue index --check names
+  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: $ROOM: open top (proj, priority 2, S): the approved work; next: team-open --queued top
+queue: 3 problems in the queue: $problems; next: fix each proposal team queue check names
 current: 2 items name a closed task: $seven (T7, closed 2026-11-02), $eight (T8, closed 2026-11-03); next: team-current done <id> for each that is done, or add it again under an open task"
-  assert_contains "$problems" "tasks/queued/bad.md: it has no priority"
+  assert_contains "$problems" "bad: after names never-was, which was never proposed"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c '.[1:][] | del(.text)' <<<"$output")" \
-    '{"task":null,"kind":"queue-ready","session":null,"name":null,"next":"team-open --queued top.md"}
-{"task":null,"kind":"queue","session":null,"name":null,"next":"fix each file team-queue index --check names"}
+    '{"task":null,"kind":"queue-ready","session":null,"name":null,"next":"team-open --queued top"}
+{"task":null,"kind":"queue","session":null,"name":null,"next":"fix each proposal team queue check names"}
 {"task":null,"kind":"current-stale","session":null,"name":null,"next":"team-current done <id> for each that is done, or add it again under an open task"}'
   # One of each is said in the singular.
-  rm "$TEAM_HOME/tasks/queued/worse.md" "$TEAM_HOME/tasks/queued/worst.md"
+  run_bin -0 team queue drop worse --reason "a test's"
+  run_bin -0 team queue drop worst --reason "a test's"
   printf '%s\n' '# Current items' '- next T7 open the follow-up once T7 merges | ledger 2026-11-01T07:08:11Z' \
     >"$TEAM_HOME/tasks/current.md"
   run_bin -1 team-sweep
-  assert_contains "$output" "queue: 1 problem in tasks/queued/: tasks/queued/bad.md: it has no priority"
+  assert_contains "$output" "queue: 1 problem in the queue: bad: after names never-was, which was never proposed; next: "
   assert_contains "$output" "current: 1 item names a closed task: $seven (T7, closed 2026-11-02); next: "
   # With nothing queued wrong and no item of a closed task, neither.
-  rm "$TEAM_HOME/tasks/queued/bad.md"
+  run_bin -0 team queue drop bad --reason "a test's"
   printf '%s\n' '# Current items' '- watch T9 its checks | ledger 2026-11-01T07:08:11Z' >"$TEAM_HOME/tasks/current.md"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map(.kind)' <<<"$output")" '["no-worker","queue-ready"]'
 }
 
-@test "a team-queue or team-current that fails is its one-line finding, and the sweep still finds the rest" {
+@test "a team queue or team-current that fails is its one-line finding, and the sweep still finds the rest" {
   queue_room
-  queued_ready top.md 1 "the fix"
-  printf '%s\n' '# Current items' >"$TEAM_HOME/tasks/current.md"
   opened T3
   launch T3 builder 4f2a9c1e
-  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-current"
-  stub_script team-queue <<SH
-echo "team-queue: something went first" >&2
-echo "team-queue: cannot read $HOME/queue" >&2
-exit 1
+  # Neither runs when there is nothing for it to read: no proposal in the ledger, no current.md.
+  run_bin -1 team-sweep
+  assert_equal "$(sed -n '2,$p' <<<"$output")" ""
+  assert_equal "$(stub_calls team-current)" ""
+  queued_ready top 1 "the fix"
+  printf '%s\n' '# Current items' >"$TEAM_HOME/tasks/current.md"
+  # The code checkout's team queue list runs as queue.sh says, every other call as this checkout's
+  # team does.
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/bin/sh\nif [ "$1 $2" = "queue list" ]; then . %q; fi\nexec %q "$@"\n' \
+    "$BATS_TEST_TMPDIR/queue.sh" "$REPO_ROOT/bin/team" >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<SH
+echo "team queue: something went first" >&2
+echo "team queue: cannot read $HOME/queue" >&2
+exit 2
 SH
   stub_script team-current <<'SH'
 echo "team-current: the ledger is not JSON" >&2
@@ -3290,29 +3305,22 @@ exit 2
 SH
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
-  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: team-queue: cannot read ~/queue: fix what team-queue names
+  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: team queue: cannot read ~/queue: fix what team queue names
 current: team-current: the ledger is not JSON: fix what team-current names"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c '.[1:][] | del(.text)' <<<"$output")" \
-    '{"task":null,"kind":"queue","session":null,"name":null,"next":"fix what team-queue names"}
+    '{"task":null,"kind":"queue","session":null,"name":null,"next":"fix what team queue names"}
 {"task":null,"kind":"current","session":null,"name":null,"next":"fix what team-current names"}'
   # Exit 0 with no view, or a view of another shape, is a failure too; and a check that names
   # problems (exit 1) but no closed task is no finding, beside a due with none.
-  stub_script team-queue <<<'echo "[]"'
+  printf 'echo "[]"\nexit 0\n' >"$BATS_TEST_TMPDIR/queue.sh"
   stub_script team-current <<'SH'
 if [[ $1 == due ]]; then echo '{"schema":"team-current-due/1","items":[]}'; exit 0; fi
 echo '{"schema":"team-current-check/1","problems":[{"line":2,"id":null,"item":"x","reasons":["bad"]}],"closed":[]}'
 exit 1
 SH
   run_bin -1 team-sweep
-  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: team-queue list printed no team-queue/1 view: fix what team-queue names"
-  # Neither runs when there is nothing for it to read.
-  rm -r "${TEAM_HOME:?}/tasks/queued" "${TEAM_HOME:?}/tasks/current.md"
-  : >"$STUB_CALLS/team-queue.log"
-  : >"$STUB_CALLS/team-current.log"
-  run_bin -1 team-sweep
-  assert_equal "$(sed -n '2,$p' <<<"$output")" ""
-  assert_equal "$(stub_calls team-queue)$(stub_calls team-current)" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: team queue list printed no team-queue/2 view: fix what team queue names"
 }
 
 @test "assistant-twin: each session named assistant but the one started first, after the coordinator-twin findings" {

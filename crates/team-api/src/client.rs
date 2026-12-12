@@ -18,13 +18,18 @@ use crate::verbs::{Method, Target};
 use crate::wire::{
     AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
     AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, Hello, InboxAnswer,
-    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
-    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, FindingsListAnswer,
+    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
+    Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
+    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
+    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
+    MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
+    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -36,11 +41,17 @@ const CONVERSATION_WAIT: Duration = Duration::from_secs(30 + 30 + DOOR_JOB + 30)
 const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + DOOR_JOB + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + DOOR_JOB + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + DOOR_JOB + 30);
+const QUEUE_WAIT: Duration = Duration::from_secs(30 + 30);
+const FINDINGS_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
+const QUEUE_CHANGE_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
+const QUEUE_APPROVE_WAIT: Duration = Duration::from_secs(120 + 30 + 30);
+const QUEUE_IMPORT_WAIT: Duration = Duration::from_secs(300);
 const INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30);
 const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + DOOR_JOB * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + DOOR_JOB * 8 + 30);
 const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + DOOR_JOB + 30));
 const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
+const MEMORY_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
@@ -208,6 +219,92 @@ impl Client {
         self.call(&Target::ListInbox, None, INBOX_WAIT)
     }
 
+    pub fn queue(&self) -> Result<QueueAnswer, Error> {
+        self.call(&Target::Queue, None, QUEUE_WAIT)
+    }
+
+    pub fn queue_propose(&self, request: &QueueProposeRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueuePropose,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_amend(&self, request: &QueueAmendRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueAmend,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_approve(&self, request: &QueueApproveRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueApprove,
+            Some(body(request, &self.socket)?),
+            QUEUE_APPROVE_WAIT,
+        )
+    }
+
+    pub fn queue_drop(&self, request: &QueueDropRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueDrop,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_take(&self, request: &QueueTakeRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueTake,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_set(&self, request: &QueueSetRequest) -> Result<QueueChangeAnswer, Error> {
+        self.call(
+            &Target::QueueSet,
+            Some(body(request, &self.socket)?),
+            QUEUE_CHANGE_WAIT,
+        )
+    }
+
+    pub fn queue_tidy(&self) -> Result<QueueChangeAnswer, Error> {
+        self.call(&Target::QueueTidy, None, QUEUE_CHANGE_WAIT)
+    }
+
+    pub fn queue_import(&self) -> Result<QueueChangeAnswer, Error> {
+        self.call(&Target::QueueImport, None, QUEUE_IMPORT_WAIT)
+    }
+
+    pub fn findings_record(
+        &self,
+        request: &FindingsRecordRequest,
+    ) -> Result<FindingsRecordAnswer, Error> {
+        self.call(
+            &Target::FindingsRecord,
+            Some(body(request, &self.socket)?),
+            FINDINGS_WAIT,
+        )
+    }
+
+    pub fn findings_triage(
+        &self,
+        request: &FindingsTriageRequest,
+    ) -> Result<FindingsTriageAnswer, Error> {
+        self.call(
+            &Target::FindingsTriage,
+            Some(body(request, &self.socket)?),
+            FINDINGS_WAIT,
+        )
+    }
+
+    pub fn findings_list(&self) -> Result<FindingsListAnswer, Error> {
+        self.call(&Target::FindingsList, None, QUEUE_WAIT)
+    }
+
     pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, Error> {
         self.call(
             &Target::PostInbox,
@@ -242,6 +339,51 @@ impl Client {
 
     pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {
         self.call(&Target::Ask, Some(body(request, &self.socket)?), ASK_WAIT)
+    }
+
+    pub fn memory_collect(
+        &self,
+        request: &MemoryCollectRequest,
+    ) -> Result<MemoryCollectAnswer, Error> {
+        self.call(
+            &Target::MemoryCollect,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
+    }
+
+    pub fn memory_list(&self) -> Result<MemoryListAnswer, Error> {
+        self.call(&Target::MemoryList, None, MEMORY_WAIT)
+    }
+
+    pub fn memory_approve(
+        &self,
+        request: &MemoryApproveRequest,
+    ) -> Result<MemoryApproveAnswer, Error> {
+        self.call(
+            &Target::MemoryApprove,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
+    }
+
+    pub fn memory_drop(&self, request: &MemoryDropRequest) -> Result<MemoryDropAnswer, Error> {
+        self.call(
+            &Target::MemoryDrop,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
+    }
+
+    pub fn memory_ticket(
+        &self,
+        request: &MemoryTicketRequest,
+    ) -> Result<MemoryTicketAnswer, Error> {
+        self.call(
+            &Target::MemoryTicket,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
     }
 
     pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, Error> {

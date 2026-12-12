@@ -1,11 +1,11 @@
 #![cfg(test)]
-#![cfg(target_os = "linux")]
+
+mod common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,8 +20,6 @@ const START_WAIT: Duration = Duration::from_secs(20);
 const PR_URL: &str = "https://github.com/owner/proj/pull/12";
 const ASK: &str = "- ask T3 which way | https://discord.com/channels/1/2/3 | review 2026-12-11 | added 2026-12-08T10:00:00Z";
 
-static HOMES: AtomicUsize = AtomicUsize::new(0);
-
 fn discord_place(number: u64) -> String {
     format!("Discord 1{number:016}")
 }
@@ -35,29 +33,21 @@ fn owe_line() -> String {
 
 struct Home {
     root: PathBuf,
-    runtime: PathBuf,
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.root);
-        let _ignored = fs::remove_dir_all(&self.runtime);
-    }
+    _removed_on_drop: tempfile::TempDir,
 }
 
 impl Home {
     fn new() -> Home {
-        let number = HOMES.fetch_add(1, Ordering::SeqCst);
-        let name = format!("teamd-owes-{}-{number}", std::process::id());
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(&name);
-        let runtime = std::env::temp_dir().join(&name);
-        let _ignored = fs::remove_dir_all(&root);
-        let _ignored = fs::remove_dir_all(&runtime);
+        let directory = common::home();
+        let root = directory.path().to_path_buf();
         fs::create_dir_all(root.join("records")).expect("the team home");
         fs::create_dir_all(root.join("code/bin/lib")).expect("the code checkout");
         fs::create_dir_all(root.join("bin")).expect("the stub directory");
-        fs::create_dir_all(&runtime).expect("the runtime directory");
-        let home = Home { root, runtime };
+        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
+        let home = Home {
+            root,
+            _removed_on_drop: directory,
+        };
         home.stub("bin/claude", "#!/bin/sh\nprintf '%s\\n' '[]'\n");
         home.stub(
             "code/bin/lib/inbox-rules",
@@ -145,7 +135,7 @@ impl Home {
             .env_clear()
             .env("HOME", &self.root)
             .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
             .env(
                 "PATH",
                 format!(
@@ -163,7 +153,7 @@ impl Home {
     fn connect(&self, service: &mut Child) -> Client {
         let started = Instant::now();
         loop {
-            match Client::connect(&self.runtime.join("agent-team"), &self.records()) {
+            match Client::connect(&common::runtime_dir(&self.root), &self.records()) {
                 Ok(client) => return client,
                 Err(error) => {
                     assert!(

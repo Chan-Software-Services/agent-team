@@ -61,7 +61,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29727
+manual_bytes=29670
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -447,7 +447,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   # The two rows: a hand-off from the assistant is read, acted on by kind and answered; its answer is read.
   rows=$(grep -E '^\| `ASSISTANT ' "$manual")
   assert_equal "$(wc -l <<<"$rows")" 2
-  grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a `tasks/queued/` file (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team-models --check`),' <<<"$rows"
+  grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a proposal (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team-models --check`),' <<<"$rows"
   grep -qF 'and a `now` or `fable` that message does not say is asked of Daniel first;' <<<"$rows"
   grep -qF 'a `decision` an ask'"'"'s answer with `team answer T<n> <id> <message id> --channel <channel id>`, a hold or a relay to a worker' <<<"$rows"
   grep -qF 'then `team-assistant answer H<n> --file <answer>` (`--task T<n>` for a task opened from it) and send `assistant` `COORDINATOR ANSWER H<n>`.' <<<"$rows"
@@ -840,7 +840,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 @test "the manual, the roles, the review briefs and the contract say one rule for the notes that go back" {
   local reviewer brief before
   reviewer=$(section reviewer 'What you do')
-  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with its plain `change` notes but a `note: design`, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` queues every review'"'"'s plain notes not sent back as a review-notes follow-up' "$manual"
+  grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with its plain `change` notes but a `note: design`, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` records every review'"'"'s plain notes not sent back as findings (`team findings`);' "$manual"
   grep -qF '`verify` when the round only edited the PR body, else with `rereview`' "$manual"
   grep -qF 'ask Daniel in the thread to merge, with the full PR URL, naming the notes the merge line names' "$manual"
   grep -qF '`change` is on a line the PR adds or changes, `before` on code it did not change' <<<"$reviewer"
@@ -1018,7 +1018,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -Fq 'the heartbeat runs it every 5 minutes' "$manual"
   grep -Fq "the heartbeat's checkpoint commits every record within five minutes, so never commit one by hand" "$plugin/skills/stow/SKILL.md"
   grep -Fq "never committing them by hand: the heartbeat's checkpoint commits them on \`dev\`" "$plugin/skills/retro/SKILL.md"
-  grep -Fq "never committing them by hand: the heartbeat's checkpoint commits them on \`dev\`" "$plugin/skills/architecture-review/SKILL.md"
+  grep -Fq "editing no file: each logs its own events, which the heartbeat's checkpoint commits, or \`team-checkpoint --force\` at once." "$plugin/skills/architecture-review/SKILL.md"
 }
 
 @test "the manual has teamd restarted unasked on a stale heartbeat alone, then the timers checked and a checkpoint forced" {
@@ -1064,7 +1064,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   if grep -En 'team-log T<n> (asked|answered)' "$skill"; then return 1; fi
 }
 
-@test "the architecture-review skill hands each pick to the assistant, records a lasting rejection and a new cadence, and acts on the notes triage" {
+@test "the architecture-review skill hands each pick to the assistant, records a lasting rejection and a new cadence, and acts on the triage through team findings, team queue and team memory" {
   local skill=$plugin/skills/architecture-review/SKILL.md answer act
   answer=$(awk '/^4\. \*\*Answer\.\*\*/ { on = 1 } /^5\. / { on = 0 } on' "$skill")
   # A topic is the assistant's, on Daniel's word in #assistant: the coordinator opens none.
@@ -1076,16 +1076,26 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" "a last line asking the assistant to answer \`H<n>\` only once the topic's report is filed, naming the path it is filed at"
   assert_contains "$answer" "On its \`ASSISTANT ANSWER H<n>\`, whose answer names the topic's filed report, open the candidate's work"
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
-  assert_contains "$answer" '`tasks/queued/agent-team-adr-<slug>.md`'
+  assert_contains "$answer" 'propose `agent-team-adr-<slug>` with `team queue propose`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> message=<id>`'
   # The form the skill gives is the one team-log takes, which teamd appends once it read the message back.
   grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
   act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
-  assert_contains "$act" '`tasks/queued/agent-team-review-notes-<YYYY-MM-DD>.md`'
-  assert_contains "$act" 'size S for up to 10 notes to patch and M above'
-  assert_contains "$act" '`takes:` every item it triages that has a note to patch'
-  assert_contains "$act" 'Delete each item whose notes are all design notes or dropped'
-  assert_contains "$act" '`team-queue take T<new> <file>`'
+  assert_contains "$act" 'propose the batch `agent-team-review-notes-<YYYY-MM-DD>`'
+  assert_contains "$act" 'size S for up to 10 findings to patch and M above'
+  assert_contains "$act" '`--takes` every review-notes proposal it triages that has a finding to patch'
+  assert_contains "$act" 'Drop each review-notes proposal whose findings are all design findings or dropped'
+  assert_contains "$act" '`team queue take T<new> <id>`'
+  # The triage goes through teamd's commands, so the review edits no file.
+  assert_contains "$act" "through \`teamd\`'s commands alone, editing no file"
+  assert_contains "$act" '`team findings triage <finding> patch <the batch>`'
+  assert_contains "$act" '`team findings triage <finding> drop`'
+  assert_contains "$act" '`team memory approve <id> --rule`'
+  assert_contains "$act" '`team memory ticket <id> --summary <text>`'
+  # Each form it gives is one the commands take.
+  "$REPO_ROOT/bin/team" findings --help | grep -qF 'team findings triage'
+  "$REPO_ROOT/bin/team" memory approve --help | grep -qF -- '--rule'
+  "$REPO_ROOT/bin/team" memory ticket --help | grep -qF -- '--summary'
 }
 
 @test "the manual and the stow skill edit the current items only with team-current, and keep task progress in the ledger" {
@@ -1199,11 +1209,16 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "the snapshot's denials line" "$plugin/skills/status-report/SKILL.md"
 }
 
-@test "the manual writes a date or a merge as after:, keeps waits: for what no script sees, and looks at the old waits each Monday" {
-  grep -qF '(a date or a merge is its `after:`, `waits:` only what no script sees, as Daniel'"'"'s word; end it with the wait)' "$manual"
-  grep -qF 'each Monday after the week'"'"'s reset, look only at the waits `team-queue waits` flags.' "$manual"
-  # The command it names is a form team-queue has.
-  "$REPO_ROOT/bin/team-queue" --help | grep -qxF '       team-queue waits [--older <days>] [--json]'
+@test "the manual writes a date or a merge as --after, keeps --waits for what no script sees, and looks at the old waits each Monday" {
+  grep -qF '(a date or a merge is its `--after`, `--waits` only what no script sees, as Daniel'"'"'s word, ended by `team queue amend <id> --waits=`), read with `team queue list`, `check` and `tasks/queue.md`,' "$manual"
+  # The options it names are team queue propose's and amend's, and the reads are team queue's.
+  "$REPO_ROOT/bin/team" queue propose --help | grep -qF '[--after <CONDITIONS>] [--waits <TEXT>]'
+  "$REPO_ROOT/bin/team" queue amend --help | grep -qF '[--waits <TEXT>]'
+  "$REPO_ROOT/bin/team" queue list --help | grep -qF '  team queue list'
+  "$REPO_ROOT/bin/team" queue check --help | grep -qF '  team queue check'
+  grep -qF 'each Monday after the week'"'"'s reset, look only at the waits `team queue waits` flags.' "$manual"
+  # The command it names is a form team queue has.
+  "$REPO_ROOT/bin/team" queue waits --help | grep -qxF '  team queue waits [--older <DAYS>] [--json]'
 }
 
 @test "the manual and the status-report skill keep the waiting list in waiting.md, post it fresh, and route a reply by number" {
@@ -1237,14 +1252,17 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_equal "$found" ""
 }
 
-@test "reviewers and planners add the memories the hook keeps them from writing to their task directory, and the coordinator files them at close" {
+@test "reviewers and planners add the memories the hook keeps them from writing to their task directory, which the close proposes and the coordinator approves through team memory" {
   local line='- The hook refuses your memory directory: add each memory to `.scratch/task/memory.md` instead, in the memory format.'
   # The reviewer names the file in its verdict report's memory field, as the Talking line below
   # says; the planner's done names none, since the coordinator reads the task directory's file at close.
   grep -qxF -- "$line" <<<"$(section reviewer 'What you do')"
   grep -qxF -- "$line" <<<"$(section planner 'What you do')"
   grep -qF 'the `verdict` your brief gives, with `memory` `.scratch/task/memory.md` when you added a memory' "$REPO_ROOT/roles/reviewer.md"
-  grep -qF "7. **Close.** File each memory of a worker's \`.scratch/task/memory.md\` that holds in the project's memory, then run \`team-close T<n>\` once the PRs are merged:" "$manual"
+  grep -qF "7. **Close.** Run \`team-close T<n>\` once the PRs are merged: it proposes each memory of a worker's \`.scratch/task/memory.md\`," "$manual"
+  # A fact is the coordinator's to approve at the close, a rule the architecture review's.
+  grep -qF "then \`team memory approve\` each fact \`team memory list T<n>\` names that holds, \`drop\` the rest; a rule is the architecture review's." "$manual"
+  "$REPO_ROOT/bin/team" memory --help | grep -qxF '  team memory list [--json] [TASK]'
   grep -qF "You write directly only \`tasks/\`, the projects' \`memory/<project>/\`," "$manual"
 }
 

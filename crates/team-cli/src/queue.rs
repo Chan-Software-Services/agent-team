@@ -1,0 +1,400 @@
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use clap::{ArgGroup, Args, Subcommand};
+use team_api::client::Client;
+use team_api::wire::{
+    QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueFields,
+    QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+};
+use team_model::error::{Error, Reason};
+use team_model::event::ProposalSize;
+use team_model::ids::{ProposalId, TaskId};
+use team_platform::Platform;
+
+use crate::queue_list;
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    #[command(
+        about = "Propose work for the queue, under an id no other proposal has",
+        after_long_help = "Sends the queue_propose verb to teamd, which writes the body to the team home's proposals/ and logs proposal-proposed, and prints \"proposed <id>\".\nThe defaults are kind work, priority 2 and size M, and an empty --waits is none. A proposal stays Proposed until it is approved, and one nobody approved expires 30 days after it was proposed, at a heartbeat mark.\nRefuses an id another proposal has, a project projects.toml does not name, a summary of more than one line and a proposal that takes itself; an after condition it does not read is logged, and team queue check names it.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Propose {
+        #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id, a slug")]
+        id: ProposalId,
+        #[arg(long, value_name = "NAME", help = "The project it is for")]
+        project: String,
+        #[arg(long, value_name = "TEXT", help = "One line saying what the work is")]
+        summary: String,
+        #[arg(long, value_name = "FILE", help = "The file of its body, in Markdown")]
+        body: PathBuf,
+        #[command(flatten)]
+        fields: Fields,
+    },
+    #[command(
+        about = "Change a proposed or approved proposal's fields or its body",
+        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
+        group(
+            ArgGroup::new("change")
+                .required(true)
+                .multiple(true)
+                .args(["project", "summary", "body", "kind", "priority", "size", "after", "waits", "from", "guarded", "alone", "takes"])
+        )
+    )]
+    Amend {
+        #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id")]
+        id: ProposalId,
+        #[arg(long, value_name = "NAME", help = "The project it is for")]
+        project: Option<String>,
+        #[arg(long, value_name = "TEXT", help = "One line saying what the work is")]
+        summary: Option<String>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "The file of its new body, in Markdown"
+        )]
+        body: Option<PathBuf>,
+        #[command(flatten)]
+        fields: Fields,
+    },
+    #[command(
+        about = "Approve a proposal, on a message of Daniel's or by the coordinator",
+        after_long_help = "Sends the queue_approve verb to teamd and prints \"approved <id> on message <message id>\" or \"approved <id> by the coordinator\".\nWith --message, teamd reads Daniel's message back from #coordinator and verifies it as their approval of the proposal, sent after its body was last set, and logs proposal-approved by daniel with the message; it refuses the approval when the body changed in the meantime, since the word was given for another body.\nWith --by coordinator, it logs proposal-approved by coordinator, the reason its note.\nRefuses a fact or a rule, which team memory approve files.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd or the door does not answer.",
+        group(ArgGroup::new("word").required(true).args(["message", "by"]))
+    )]
+    Approve {
+        #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id")]
+        id: ProposalId,
+        #[arg(
+            long,
+            value_name = "MESSAGE",
+            value_parser = crate::ask::message,
+            help = "The id of Daniel's message approving it"
+        )]
+        message: Option<String>,
+        #[arg(
+            long,
+            value_name = "WHO",
+            value_parser = ["coordinator"],
+            requires = "reason",
+            help = "Who approves it with no message: coordinator"
+        )]
+        by: Option<String>,
+        #[arg(
+            long,
+            value_name = "TEXT",
+            requires = "by",
+            conflicts_with = "message",
+            help = "Why the coordinator approves it"
+        )]
+        reason: Option<String>,
+    },
+    #[command(
+        about = "Drop a proposal from the queue, unbuilt",
+        after_long_help = "Sends the queue_drop verb to teamd, which logs proposal-dropped with the reason, and prints \"dropped <id>: <reason>\".\nRefuses a fact or a rule, which team memory drop drops, a dropped or expired proposal, and an opened one unless the task that opened it closed with no whole merge; propose that work again under a new id with team queue propose.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Drop {
+        #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id")]
+        id: ProposalId,
+        #[arg(long, value_name = "TEXT", help = "Why it is dropped")]
+        reason: String,
+    },
+    #[command(
+        about = "Take approved proposals for the task that builds them",
+        after_long_help = "Sends the queue_take verb to teamd, which logs proposal-opened for T<n> for each proposal, and prints \"took <id> for T<n>\" for each; a proposal the task already opened changes nothing.\nWith --part, for a task that builds only part of each, it prints \"T<n> builds part of <id>\" for each, and adds T<n> once to the from of each proposed or approved one; an opened one, another task's included, only gets the line.\nIt judges every proposal first and logs nothing on any refusal, printing each: a task with no opened in the ledger or with a closed, a proposal not queued (never proposed, dropped or expired), one whose project is none of the task's (its opened's and worktree-added's), and, but with --part, one not approved, one another task opened or one another proposal takes.\nteam-open --queued runs it once the task is open.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Take {
+        #[arg(value_name = "TASK", value_parser = task, help = "The task, as T<n>")]
+        task: TaskId,
+        #[arg(value_name = "ID", value_parser = proposal, required = true, help = "Each proposal's id")]
+        ids: Vec<ProposalId>,
+        #[arg(
+            long,
+            help = "The task builds a part of each, which stays in the queue"
+        )]
+        part: bool,
+    },
+    #[command(
+        about = "Set the fields of many proposals from a table",
+        after_long_help = "Sends the queue_set verb to teamd: the table is tab-separated, its header's first column proposal and its others fields (kind, project, summary, priority, size, after, waits, from, guarded, alone, takes), each once; each line after it but a blank one names a proposal and sets each column's field to its cell, trimmed, an empty cell clearing it.\nIt judges the whole table first and logs nothing on any refusal, printing each as \"<line>: <reason>\": a header not as above, a row of more or fewer cells, a proposal not queued or on two rows, and a value amend refuses. Else it logs one proposal-amended for each row that changes something and prints \"set <n> proposals\".\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Set {
+        #[arg(value_name = "TABLE", help = "The file of the table")]
+        table: PathBuf,
+    },
+    #[command(
+        about = "List the queue, ranked",
+        after_long_help = "Reads teamd's queue answer and says whether the level has room for one more task, from team-capacity plan --json (the file --plan names when the caller holds one already) and team-capacity costs --json: it fits when the level is not none, the plan has a budget and is not over it, no task waits to resume or to launch but for one something holds, the budget less what is reserved is at least the builder's estimate, and no open task has an opened with no launch after it and no standing park on Daniel or outside the team.\nIts line, the first that holds: \"no room: the plan cannot be read: <why>\", \"no room: the level is none\", \"no room: no reading of the machine's load, so no budget\", \"no room: over budget\", \"no room: T<n> waits to resume\", \"no room: T<n> waits to launch\", \"no room: the costs cannot be read: <why>\", \"no room: the costs give no builder's estimate\", \"no room: <free> free at <level> (<share>%), a builder needs <need>\", \"no room: T<n>, opened at <HH:MM>, has no worker yet\", else \"room for one more task at <level> (<share>%): <free> of <budget> free, a builder needs <need>\".\nWhile it fits, it reads the worktree pools of the ready proposals' projects in rank order until one has a free tree (a git pool always has one; a treehouse pool when treehouse status --json reports a slot available or fewer slots than its max_trees), the line naming each full pool, \"; <project>'s pool is full (<n> of <max> trees, none free)\", and one that does not answer, \"; <project>'s pool cannot be read (treehouse status --json did not answer)\".\nThe text is that line, then tasks/queue.md's sections, each wait's age after it in parentheses.\n--json prints one line, {schema: \"team-queue/2\", room: {fits, says}, ready, waiting, opened and unranked (each [item] as teamd's answer gives it), problems: [{proposal, problem}], findings}, findings being team-sweep's: queue-ready while the room fits and a proposal of a project with a free tree is ready, \"queue: <the room's line>: open <id> (<project>, priority <p>, <size>): <summary, cut to 80 characters>[; it runs alone: hold <project>'s other open tasks (T<a>, T<b>) first]; next: team-open --queued <id>\", and queue while there are problems, \"queue: <n> problems in the queue: <the first two>; next: fix each proposal team queue check names\".\nWarns on stderr of each proposal no task opened whose branch a worker deny rule matches.\nA plan or costs that cannot be read is no room, never a failure. A task's plan, a body file or the view that cannot be read fails the whole answer, naming its path. An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays, a problem until it is dropped; a fact or rule leaves once it is filed, and an after condition naming one is a problem.\nExits 0 listed, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    List {
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "The capacity plan to use, team-capacity plan --json's answer in a file"
+        )]
+        plan: Option<PathBuf>,
+    },
+    #[command(
+        about = "List what waits outside the ledger and the calendar, the longest first",
+        after_long_help = "Reads teamd's queue answer and counts the waits older than --older days (7 by default) of each proposal with a waits line no task opened, its age from the event that set the line; prints \"<n> waits older than <d> days\", then \"- <id>: <age>: <waits>\" for each, oldest first, then by id.\n--json prints one line, {schema: \"team-queue-waits/2\", days, count, says, waits: [{proposal, waits, since, days}]}.\nExits 0 whatever it counts, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Waits {
+        #[arg(
+            long,
+            value_name = "DAYS",
+            value_parser = clap::value_parser!(u32),
+            help = "Only the waits at least this many days old"
+        )]
+        older: Option<u32>,
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
+    },
+    #[command(
+        about = "Name each proposal's problems",
+        after_long_help = "Reads teamd's queue answer and prints each problem as \"<id>: <problem>\", or alone for one of no proposal (the registry's, or a body file changed by hand). A task's plan, a body file or the view that cannot be read fails the whole answer, naming its path. An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays, a problem until it is dropped; a fact or rule leaves once it is filed, and an after condition naming one is a problem.\nExits 0 with none, 1 when it prints any or refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Check,
+    #[command(
+        about = "Open the proposals the open tasks' plans cite",
+        after_long_help = "Sends the queue_tidy verb to teamd, which logs proposal-opened for each approved proposal that is ready, not opened and cited by exactly one open task's plan on a \"From the queue:\" line, as team-open --queued writes it, and prints \"linked <id> to T<n>: its plan cites it\" for each; the heartbeat runs it every 5 minutes.\nExits 0 done, 1 refused, 75 when teamd does not answer."
+    )]
+    Tidy,
+    #[command(
+        about = "Import the queue files of tasks/queued/ as proposals, once",
+        after_long_help = "Sends the queue_import verb to teamd, which reads each file of tasks/queued/ but index.md, writes its body to proposals/ and logs, under the key import/<file>, so a rerun logs nothing twice: proposal-proposed with its front matter's fields; proposal-approved by import, but for a review-notes file whose waits line names the triage; proposal-opened for one with opened: T<n>; and finding-recorded for each \"- Note <n>\" line under a \"Review: <ts>\" line of a review-notes file, with finding-triaged, fate patch, for each note of one it approves.\nThen it removes each imported file, and index.md once every file is imported; a file it cannot import (no front matter, a key it does not read, a required key missing or malformed) stays, named, and it exits 1.\nThe code checkout's follow, which team-merge, team-open and team-resume share, runs it while tasks/queued/ holds a .md file.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nExits 0 done, 1 refused or a file not imported, 75 when teamd does not answer."
+    )]
+    Import,
+}
+
+#[derive(Debug, Args)]
+pub struct Fields {
+    #[arg(
+        long,
+        value_name = "KIND",
+        value_parser = ["work", "review-notes", "redesign", "fact", "rule"],
+        help = "Its kind: work (the default), review-notes, redesign, fact or rule"
+    )]
+    pub kind: Option<String>,
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u8).range(1..=4),
+        help = "Its priority, from 1, the first, to 4"
+    )]
+    pub priority: Option<u8>,
+    #[arg(
+        long,
+        value_name = "SIZE",
+        value_parser = size,
+        help = "Its size: S, one small PR, M, a ticketed task, or L, several phases"
+    )]
+    pub size: Option<ProposalSize>,
+    #[arg(
+        long,
+        value_name = "CONDITIONS",
+        help = "What must hold first, joined by commas"
+    )]
+    pub after: Option<String>,
+    #[arg(
+        long,
+        value_name = "TEXT",
+        help = "What it waits for outside the ledger and the calendar"
+    )]
+    pub waits: Option<String>,
+    #[arg(
+        long,
+        value_name = "TASKS",
+        help = "The tasks it came from, joined by commas"
+    )]
+    pub from: Option<String>,
+    #[arg(long, value_name = "TEXT", help = "The guarded areas it touches")]
+    pub guarded: Option<String>,
+    #[arg(
+        long,
+        value_name = "YES|NO",
+        value_parser = ["yes", "no"],
+        help = "yes for work that runs with the project's other tasks held"
+    )]
+    pub alone: Option<String>,
+    #[arg(
+        long,
+        value_name = "IDS",
+        help = "Other proposals it carries, joined by commas, which leave with it"
+    )]
+    pub takes: Option<String>,
+}
+
+pub fn proposal(word: &str) -> Result<ProposalId, String> {
+    ProposalId::new(word).map_err(|error| error.to_string())
+}
+
+pub fn task(word: &str) -> Result<TaskId, String> {
+    TaskId::new(word)
+        .ok()
+        .filter(|task| !task.is_team())
+        .ok_or_else(|| format!("{word} is not a task, which is T<n>"))
+}
+
+fn size(word: &str) -> Result<ProposalSize, String> {
+    ProposalSize::from_name(word).ok_or_else(|| {
+        format!(
+            "{word} is not a size, which is {}",
+            ProposalSize::CHOICES.join(", ")
+        )
+    })
+}
+
+fn parts(text: Option<String>) -> Option<Vec<String>> {
+    text.map(|text| {
+        text.split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
+fn queue_fields(fields: Fields, project: Option<String>, summary: Option<String>) -> QueueFields {
+    QueueFields {
+        kind: fields.kind,
+        project,
+        summary,
+        priority: fields.priority.map(u64::from),
+        size: fields.size.map(|size| size.as_str().to_owned()),
+        after: parts(fields.after),
+        waits: fields.waits,
+        from: parts(fields.from),
+        guarded: fields.guarded,
+        alone: fields.alone.map(|alone| alone == "yes"),
+        takes: parts(fields.takes),
+    }
+}
+
+fn read_file(path: &Path) -> Result<String, Error> {
+    std::fs::read(path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .map_err(|error| {
+            Error::refused(Reason::QueueRefused(format!(
+                "cannot read {}: {error}",
+                path.display()
+            )))
+        })
+}
+
+fn client(platform: &dyn Platform) -> Result<Client, Error> {
+    Client::connect(&platform.runtime_dir(), &platform.team_home()?)
+}
+
+fn said(answer: &QueueChangeAnswer) -> (String, u8) {
+    let text = answer
+        .lines
+        .iter()
+        .chain(&answer.problems)
+        .map(|line| format!("{line}\n"))
+        .collect();
+    (text, u8::from(!answer.problems.is_empty()))
+}
+
+fn bin() -> PathBuf {
+    let lib = crate::ask::lib();
+    lib.parent().map_or_else(|| lib.clone(), Path::to_path_buf)
+}
+
+pub fn run(
+    platform: &dyn Platform,
+    command: Command,
+    stderr: &mut dyn Write,
+) -> Result<(String, u8), Error> {
+    let answer = match command {
+        Command::Propose {
+            id,
+            project,
+            summary,
+            body,
+            fields,
+        } => client(platform)?.queue_propose(&QueueProposeRequest {
+            proposal: id.to_string(),
+            fields: queue_fields(fields, Some(project), Some(summary)),
+            body: read_file(&body)?,
+        })?,
+        Command::Amend {
+            id,
+            project,
+            summary,
+            body,
+            fields,
+        } => client(platform)?.queue_amend(&QueueAmendRequest {
+            proposal: id.to_string(),
+            fields: queue_fields(fields, project, summary),
+            body: body.as_deref().map(read_file).transpose()?,
+        })?,
+        Command::Approve {
+            id,
+            message,
+            by: _,
+            reason,
+        } => client(platform)?.queue_approve(&QueueApproveRequest {
+            proposal: id.to_string(),
+            message,
+            reason,
+        })?,
+        Command::Drop { id, reason } => client(platform)?.queue_drop(&QueueDropRequest {
+            proposal: id.to_string(),
+            reason,
+        })?,
+        Command::Take { task, ids, part } => client(platform)?.queue_take(&QueueTakeRequest {
+            task: task.to_string(),
+            proposals: ids.iter().map(ToString::to_string).collect(),
+            part,
+        })?,
+        Command::Set { table } => client(platform)?.queue_set(&QueueSetRequest {
+            table: read_file(&table)?,
+        })?,
+        Command::Tidy => client(platform)?.queue_tidy()?,
+        Command::Import => client(platform)?.queue_import()?,
+        Command::List { json, plan } => {
+            let answer = client(platform)?.queue()?;
+            let bin = bin();
+            let capacity = queue_list::capacity(platform, &bin, plan.as_deref())?;
+            let today = jiff::Timestamp::now().to_string();
+            let room = queue_list::room(&capacity, &answer.tasks, today.get(..10).unwrap_or(""));
+            let pools = if room.fits {
+                queue_list::pools(platform, &bin, &queue_list::pool_order(&answer))?
+            } else {
+                Vec::new()
+            };
+            for warning in queue_list::warnings(platform, &crate::ask::lib(), &answer)? {
+                let _ignored = writeln!(stderr, "{warning}");
+            }
+            let listed = queue_list::listed(&answer, room, &pools);
+            let text = if json {
+                queue_list::json(&listed)?
+            } else {
+                queue_list::text(&listed, &answer)
+            };
+            return Ok((text, 0));
+        }
+        Command::Waits { older, json } => {
+            let answer = client(platform)?.queue()?;
+            let waits = queue_list::waits(&answer, older.unwrap_or(7), jiff::Timestamp::now());
+            let text = if json {
+                queue_list::json(&waits)?
+            } else {
+                queue_list::waits_text(&waits)
+            };
+            return Ok((text, 0));
+        }
+        Command::Check => {
+            let answer = client(platform)?.queue()?;
+            return Ok((
+                queue_list::check_text(&answer),
+                u8::from(!answer.problems.is_empty()),
+            ));
+        }
+    };
+    crate::ask::after("team queue", answer.push.as_ref(), stderr);
+    Ok(said(&answer))
+}

@@ -41,11 +41,11 @@
 # tasks/current.md that start with "- " (what the coordinator holds that the ledger has no event
 # for), none when the file is missing; the text leaves out the queued ones, which are the queued
 # index's. Then the
-# queue's line, from team-queue list --json (which reads team-capacity plan and costs itself):
-# "Queue: <r> ready, <w> waiting, <o> opened; <the room's line>; next: <file> (<project>, priority
+# queue's line, from team queue list --json (which reads team-capacity plan and costs itself):
+# "Queue: <r> ready, <w> waiting, <o> opened; <the room's line>; next: <id> (<project>, priority
 # <p>, <size>): <summary>", "Queue: nothing ready; <w> waiting, <o> opened; <the room's line>", or
-# "Queue unreadable: <why>" (team-queue's last line on stderr, its "team-queue: " cut), and no
-# line with no tasks/queued/. Text lines are cut at 120 columns, an open task's, the resources
+# "Queue unreadable: <why>" (team queue's last line on stderr, its "team queue: " cut), and no
+# line while the ledger holds no proposal. Text lines are cut at 120 columns, an open task's, the resources
 # line, the Production line, the denials line, a waiting line, an item and the queue's line at
 # 200, and the text form shows the first 40 items, then how many more.
 # With --json, the versioned snapshot (schema team-snapshot/1): tasks (each team-state's JSON, a
@@ -64,9 +64,8 @@
 # title, url, branch, base, draft, task}]}, or {project, repo, error}), pending_asks ({task, id,
 # text, ts}), waiting ({lines, total, owed}: the inbox's first five items' lines, how many it
 # holds, and the owed replies as text; {error} when it cannot be read), items
-# (every current item, its "- " left off, as a string), queued (the files of tasks/queued/ but the
-# index) and queue (team-queue list --json's object less its findings, {error} when it cannot be
-# read, null with no tasks/queued/).
+# (every current item, its "- " left off, as a string) and queue (team queue list --json's object
+# less its findings, {error} when it cannot be read, null while the ledger holds no proposal).
 # GitHub failures never fail it: the affected part carries an error and the text says "GitHub
 # unavailable". Exit 1 when the session list or the list of projects cannot be read.
 set -euo pipefail
@@ -108,19 +107,19 @@ production_status() {
   team_tmp_rm "$out" "$err"
 }
 
-# The queue, team-queue list --json's object (it reads team-capacity plan and costs itself), or
-# {error} with the last line it said on stderr, its "team-queue: " cut and $HOME as ~; null with no
-# tasks/queued/: queue_status
+# The queue, team queue list --json's object (it reads team-capacity plan and costs itself), or
+# {error} with the last line it said on stderr, its "team queue: " cut and $HOME as ~; null while
+# the ledger holds no proposal: queue_status
 queue_status() {
   local out err
-  if [[ ! -d $TEAM_HOME/tasks/queued ]]; then echo null; return; fi
+  if ! grep -qaE '"event" *: *"proposal-' "$ledger"; then echo null; return; fi
   out=$(team_mktemp)
   err=$(team_mktemp)
-  if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-queue" list --json >"$out" 2>"$err" </dev/null &&
-    jq -ce 'select(type == "object" and .schema == "team-queue/1")' "$out" 2>/dev/null; then
+  if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" queue list --json >"$out" 2>"$err" </dev/null &&
+    jq -ce 'select(type == "object" and .schema == "team-queue/2")' "$out" 2>/dev/null; then
     :
   else
-    error_view "$err" "team-queue list printed no team-queue/1 object" "team-queue: "
+    error_view "$err" "team queue list printed no team-queue/2 object" "team queue: "
   fi
   team_tmp_rm "$out" "$err"
 }
@@ -191,7 +190,7 @@ current=$TEAM_HOME/tasks/current.md
 ledger_jq 'current_items' -nRc "$current" >"$tmp/items"
 # What waits on Daniel, ranked, from teamd's inbox (team inbox --json): {lines (its first five
 # items' lines), total, owed (the replies owed to Daniel, as text with no link)}, {error} when it
-# cannot be read; and how many files of queued work tasks/queued/ holds, its index aside.
+# cannot be read.
 if inbox=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>"$tmp/waiting" </dev/null) &&
   waiting=$(jq -ce 'select((.items | type) == "array")
     | {lines: [.items[:5][].line], total: (.items | length), owed: [(.owes // [])[].line | sub("^-# Owed you: "; "") | sub(" <https?://[^ >]+>$"; "")]}' <<<"$inbox" 2>/dev/null); then
@@ -199,14 +198,11 @@ if inbox=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>"$t
 else
   waiting=$(jq -cn --arg error "$(grep -v '^team inbox: the derived items are as of ' "$tmp/waiting" | grep -m 1 . | sed 's/^team inbox: //' || echo "team inbox --json printed no inbox")" '{error: $error}')
 fi
-queued=0
-[[ ! -d $TEAM_HOME/tasks/queued ]] ||
-  queued=$(find "$TEAM_HOME/tasks/queued" -mindepth 1 -maxdepth 1 -type f -name '*.md' ! -name index.md | wc -l)
 # The withdrawals of the default merge word that stand.
 ledger_jq 'ledger_events | task_projects as $projects | default_events | default_withdrawals($projects)' -nRc \
   "$ledger" >"$tmp/withdrawn"
 snapshot=$(ledger_jq 'snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $sessions; $prs[0]; $items[0]; $production[0];
-    $waiting; $queued; $queue[0])' -nc --argjson waiting "$waiting" --argjson queued "$queued" \
+    $waiting; $queue[0])' -nc --argjson waiting "$waiting" \
   --slurpfile tasks "$tmp/tasks" --slurpfile states "$tmp/states" --slurpfile production "$tmp/production" \
   --slurpfile queue "$tmp/queue" \
   --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --argjson sessions "$LIVE_SESSIONS" \

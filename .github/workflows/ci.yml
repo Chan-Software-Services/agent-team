@@ -401,9 +401,9 @@ jobs:
           AGENT_TEAM_REAL_CARGO: "1"
         run: tests/vendor/bats-core/bin/bats tests/code-follow-cargo.bats
 
-  # The Cargo workspace, by tests/run rust's nine steps (fmt, clippy, nextest, doc tests, cargo-deny,
+  # The Cargo workspace, by tests/run rust's ten steps (fmt, clippy, nextest, doc tests, cargo-deny,
   # the policy's refusal of tests/fixtures/rust-deny, the crate rules, the comment checker, the
-  # crates' lints), with the comment checker the release tools.lock pins, installed by the lock's
+  # crates' lints, the files the crates read), with the comment checker the release tools.lock pins, installed by the lock's
   # own command. On a pull request and on a merge queue's trial commit it checks only a change that
   # reaches a Rust path since the base, the one the data job reads its range from, and otherwise
   # passes at once, so the required check reports on every PR and a new advisory fails only a PR

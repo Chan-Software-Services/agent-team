@@ -6,6 +6,7 @@ use serde::de;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::chain::sha256_hex;
 use crate::error::{Error, Reason};
 
 pub(crate) fn digits(text: &str) -> bool {
@@ -337,6 +338,49 @@ impl WordId {
     #[must_use]
     pub fn kind(&self) -> &str {
         self.0.split('/').next().unwrap_or_default()
+    }
+}
+
+string_id!(ProposalId, proposal_id, Reason::InvalidProposalId);
+
+fn proposal_id(text: &str) -> bool {
+    text.starts_with(|first: char| first.is_ascii_alphanumeric())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !text.ends_with(".md")
+}
+
+string_id!(FindingId, finding_id, Reason::InvalidFindingId);
+
+fn finding_id(text: &str) -> bool {
+    match text.split('/').collect::<Vec<_>>()[..] {
+        [task, review, number] => {
+            prefixed_ordinal(task, 'T') && utc_second(review) && ordinal(number)
+        }
+        _ => false,
+    }
+}
+
+impl FindingId {
+    pub fn of(task: &TaskId, review: &Ts, number: u64) -> Result<FindingId, Error> {
+        FindingId::new(format!("{task}/{review}/{number}"))
+    }
+}
+
+string_id!(BodyHash, body_hash, Reason::InvalidBodyHash);
+
+fn body_hash(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+impl BodyHash {
+    #[must_use]
+    pub fn of(body: &[u8]) -> BodyHash {
+        BodyHash(sha256_hex(body))
     }
 }
 

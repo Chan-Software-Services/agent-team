@@ -772,32 +772,37 @@ EOF
   assert_equal "$(jq -r .task <<<"$output")" T1
 }
 
-# Write tasks/queued/<name>, a ready item of proj with the front matter lines given after its
-# summary, then a title line when <title> is not empty, and make the team home a git checkout
-# that ignores the ledger's lock, so team-queue take commits: queued_item <name> <title> [<key>: <value>]...
+# Propose <id> for proj and approve it by the coordinator, its body "# <id>", then save the ledger
+# as nothing_taken reads it: queued_item <id> <summary> <priority> <size> [<team queue propose option>]...
 queued_item() {
-  local name=$1 title=$2
-  shift 2
-  mkdir -p "$TEAM_HOME/tasks/queued"
-  { echo ---; echo "summary: the summary of $name"; printf '%s\n' "$@"; echo ---; [[ -z $title ]] || echo "# $title"; } \
-    >"$TEAM_HOME/tasks/queued/$name"
-  if [[ ! -d $TEAM_HOME/.git ]]; then
-    printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
-    make_team_home >/dev/null
-  fi
+  printf '# %s\n' "$1" >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose "$1" --project proj --summary "$2" --body "$BATS_TEST_TMPDIR/body.md" \
+    --priority "$3" --size "$4" "${@:5}"
+  run_bin -0 team queue approve "$1" --by coordinator --reason "a test's"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
 }
 
-# Nothing taken since the test began: no task number, slot, thread or event.
+# Nothing taken since the test began, or since its last queued_item: no task number, slot, thread
+# or event.
 nothing_taken() {
   [[ -z $(find "$TEAM_HOME/tasks" -mindepth 1 -maxdepth 1 -name 'T*') ]]
   assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "1"
   assert_equal "$(thread_opens | wc -l)" "0"
-  assert_equal "$(wc -c <"$TEAM_HOME/ledger.jsonl")" "0"
+  if [[ -f $BATS_TEST_TMPDIR/ledger.before ]]; then
+    cmp "$BATS_TEST_TMPDIR/ledger.before" "$TEAM_HOME/ledger.jsonl"
+  else
+    assert_equal "$(wc -c <"$TEAM_HOME/ledger.jsonl")" "0"
+  fi
 }
 
-@test "--queued <file> opens the item's task with the arguments it derives, says so in the plan and links the item" {
-  queued_item fix-the-sign-in-limit.md "Fix the sign-in limit" "project: proj" "priority: 1" "size: S"
-  run_bin -0 --separate-stderr team-open --queued fix-the-sign-in-limit.md
+# The proposals each task opened, one "<task> <proposal>" line each, in the ledger's order.
+taken() {
+  jq -r 'select(.event == "proposal-opened") | "\(.task) \(.proposal)"' "$TEAM_HOME/ledger.jsonl"
+}
+
+@test "--queued <id> opens the proposal's task with the arguments it derives, says so in the plan and takes the proposal" {
+  queued_item fix-the-sign-in-limit "Fix the sign-in limit" 1 S
+  run_bin -0 --separate-stderr team-open --queued fix-the-sign-in-limit
   assert_equal "$(jq -r '[.task, .project, .path, .branch, .title] | join(" ")' <<<"$output")" \
     "T1 proj small fix/T1-fix-the-sign-in-limit Fix the sign-in limit"
   assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "small fix Fix the sign-in limit"
@@ -806,42 +811,41 @@ nothing_taken() {
 
 $(sed -n '/^## Why$/{n;n;p}' "$REPO_ROOT/templates/plan.md")
 
-From the queue: \`tasks/queued/fix-the-sign-in-limit.md\`: the summary of fix-the-sign-in-limit.md
+From the queue: \`fix-the-sign-in-limit\`: Fix the sign-in limit
 
 ## Scope"
-  assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/fix-the-sign-in-limit.md")" "opened: T1"
-  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: queued take T1"
-  assert_contains "$stderr" "team-open: took fix-the-sign-in-limit.md for T1"
+  assert_equal "$(taken)" "T1 fix-the-sign-in-limit"
+  assert_contains "$stderr" "team-open: took fix-the-sign-in-limit for T1"
   run_bin -0 team-log --check
 }
 
-@test "--queued <file> takes path feature and type feat for sizes M and L, a long name's slug cut at its last dash, and the summary for a missing title" {
+@test "--queued <id> takes path feature and type feat for sizes M and L, a long id's slug cut at its last dash" {
   # 41 characters, the 41st no "-": cut to 40 at its last "-" within them, so "-setup" goes.
-  queued_item queue-priority-and-diagnosis-of-the-setup.md "" "project: proj" "priority: 2" "size: M"
-  run_bin -0 --separate-stderr team-open --queued queue-priority-and-diagnosis-of-the-setup.md
+  queued_item queue-priority-and-diagnosis-of-the-setup "Medium" 2 M
+  run_bin -0 --separate-stderr team-open --queued queue-priority-and-diagnosis-of-the-setup
   assert_equal "$(jq -r '[.path, .branch, .title] | join(" ")' <<<"$output")" \
-    "feature feat/T1-queue-priority-and-diagnosis-of-the the summary of queue-priority-and-diagnosis-of-the-setup.md"
+    "feature feat/T1-queue-priority-and-diagnosis-of-the Medium"
   # A "-" as the 41st character cuts at 40, keeping the whole word before it.
-  queued_item queue-priority-and-diagnosis-of-the-abcd-ef.md "Large" "project: proj" "priority: 2" "size: L"
-  run_bin -0 --separate-stderr team-open --queued queue-priority-and-diagnosis-of-the-abcd-ef.md
+  queued_item queue-priority-and-diagnosis-of-the-abcd-ef "Large" 2 L
+  run_bin -0 --separate-stderr team-open --queued queue-priority-and-diagnosis-of-the-abcd-ef
   assert_equal "$(jq -r '[.path, .branch, .title] | join(" ")' <<<"$output")" \
     "feature feat/T2-queue-priority-and-diagnosis-of-the-abcd Large"
 }
 
 @test "--queued with every argument takes them as given, and --task and --story combine with both forms" {
   backlog_story proj E40-history/F01-the-markets/S02-every-write.md E40/F01/S02
-  queued_item given.md "Given" "project: proj" "priority: 2" "size: S"
-  run_bin -0 --separate-stderr team-open --task T13 --story E40/F01/S02 --queued given.md proj bug fix own-slug "Its own title"
+  queued_item given "Given" 2 S
+  run_bin -0 --separate-stderr team-open --task T13 --story E40/F01/S02 --queued given proj bug fix own-slug "Its own title"
   assert_equal "$(jq -r '[.task, .path, .branch, .title, .story] | join(" ")' <<<"$output")" \
     "T13 bug fix/T13-own-slug Its own title E40/F01/S02"
-  assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/given.md")" "opened: T13"
-  queued_item short.md "Short" "project: proj" "priority: 2" "size: M"
-  run_bin -0 --separate-stderr team-open --queued short.md --task T14 --story E40/F01/S02
+  queued_item short "Short" 2 M
+  run_bin -0 --separate-stderr team-open --queued short --task T14 --story E40/F01/S02
   assert_equal "$(jq -r '[.task, .path, .branch, .story] | join(" ")' <<<"$output")" "T14 feature feat/T14-short E40/F01/S02"
-  assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/short.md")" "opened: T14"
+  assert_equal "$(taken)" "T13 given
+T14 short"
 }
 
-@test "--queued on a review-notes item takes every other ready review-notes item of its project with it, and nothing more on another item" {
+@test "--queued on a review-notes proposal takes every other ready review-notes proposal of its project with it, and nothing more on another proposal" {
   cat >>"$TEAM_HOME/projects.toml" <<'TOML'
 
 [other]
@@ -860,70 +864,73 @@ provider = "git"
 slots = ["slots/other/1"]
 TOML
   scan_values_empty
-  queued_item proj-t1-review-notes.md "First notes" "project: proj" "priority: 3" "size: S"
-  queued_item proj-t2-review-notes-2.md "Second notes" "project: proj" "priority: 4" "size: S"
-  queued_item proj-t3-review-notes.md "Waiting notes" "project: proj" "priority: 3" "size: S" "after: 2999-01-01"
-  queued_item proj-t5-review-notes.md "Held notes" "project: proj" "priority: 3" "size: S" "waits: Daniel's word"
-  queued_item other-t4-review-notes.md "Another project's notes" "project: other" "priority: 3" "size: S"
-  queued_item review-notes-tool.md "No notes item" "project: proj" "priority: 1" "size: S"
+  queued_item proj-t1-review-notes "First notes" 3 S --kind review-notes
+  queued_item proj-t2-review-notes-2 "Second notes" 4 S --kind review-notes
+  queued_item proj-t3-review-notes "Waiting notes" 3 S --kind review-notes --after 2999-01-01
+  queued_item proj-t5-review-notes "Held notes" 3 S --kind review-notes --waits "Daniel's word"
+  printf '# other-t4-review-notes\n' >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose other-t4-review-notes --project other --summary "Another project's notes" \
+    --body "$BATS_TEST_TMPDIR/body.md" --priority 3 --size S --kind review-notes
+  run_bin -0 team queue approve other-t4-review-notes --by coordinator --reason "a test's"
+  queued_item review-notes-tool "No notes proposal" 1 S
 
-  # An item that is no review-notes item takes nothing with it.
-  run_bin -0 --separate-stderr team-open --queued review-notes-tool.md
-  assert_equal "$(grep -l '^opened:' "$TEAM_HOME"/tasks/queued/*.md)" "$TEAM_HOME/tasks/queued/review-notes-tool.md"
+  # A proposal that is no review-notes one takes nothing with it.
+  run_bin -0 --separate-stderr team-open --queued review-notes-tool
+  assert_equal "$(taken)" "T1 review-notes-tool"
 
-  run_bin -0 --separate-stderr team-open --queued proj-t1-review-notes.md
+  run_bin -0 --separate-stderr team-open --queued proj-t1-review-notes
   assert_equal "$(jq -r .task <<<"$output")" "T2"
-  assert_contains "$stderr" "team-open: took proj-t1-review-notes.md for T2
-team-open: took proj-t2-review-notes-2.md for T2"
+  assert_contains "$stderr" "team-open: took proj-t1-review-notes for T2
+team-open: took proj-t2-review-notes-2 for T2"
   assert_equal "$(grep '^From the queue:' "$TEAM_HOME/tasks/T2/plan.md")" \
-    "From the queue: \`tasks/queued/proj-t1-review-notes.md\`: the summary of proj-t1-review-notes.md
-From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-t2-review-notes-2.md"
-  assert_equal "$(cd "${TEAM_HOME:?}/tasks/queued" && grep '^opened: T2' ./*.md)" \
-    "./proj-t1-review-notes.md:opened: T2
-./proj-t2-review-notes-2.md:opened: T2"
-  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: queued take T2"
+    "From the queue: \`proj-t1-review-notes\`: First notes
+From the queue: \`proj-t2-review-notes-2\`: Second notes"
+  assert_equal "$(taken)" "T1 review-notes-tool
+T2 proj-t1-review-notes
+T2 proj-t2-review-notes-2"
 }
 
-@test "--queued refuses an item that is not ready, and a project that is not the item's, before anything is taken" {
-  printf '%s\n' '{"ts":"2026-01-01T00:00:00Z","task":"T4","event":"opened","project":"proj","path":"feature","type":"feat","title":"X","branch":"feat/T4-x","base":"main","base_sha":"0000000000000000000000000000000000000000","worktree":"/w/T4"}' \
-    >"$BATS_TEST_TMPDIR/t4.jsonl"
-  queued_item ready.md "Ready" "project: proj" "priority: 2" "size: S"
-  queued_item unranked.md "Unranked" "project: proj" "priority: 5" "size: S"
-  queued_item waiting.md "Waiting" "project: proj" "priority: 2" "size: S" "after: T4 merged, 2999-01-01" "waits: Daniel's word"
-  queued_item opened.md "Opened" "project: proj" "priority: 2" "size: S" "opened: T4"
-  queued_item bundle.md "Bundle" "project: proj" "priority: 2" "size: M" "takes: taken.md"
-  queued_item taken.md "Taken" "project: proj" "priority: 2" "size: S"
-  # T4 is only in a copy of the ledger until the refusals that read it, so nothing_taken holds.
-  run_bin -1 --separate-stderr team-open --queued gone.md
-  assert_equal "$stderr" "team-open: gone.md is not queued (team-queue list)"
-  run_bin -1 --separate-stderr team-open --queued index.md
-  assert_equal "$stderr" "team-open: index.md is not queued (team-queue list)"
-  run_bin -1 --separate-stderr team-open --queued unranked.md
-  assert_equal "$stderr" "team-open: unranked.md is unranked: priority \"5\" is not 1, 2, 3 or 4; fix it first (team-queue index --check names it)"
-  run_bin -1 --separate-stderr team-open --queued taken.md
-  assert_equal "$stderr" "team-open: taken.md is taken by bundle.md: open its taker instead"
-  run_bin -1 --separate-stderr team-open --queued ready.md other feature feat ready "Ready"
-  assert_equal "$stderr" "team-open: ready.md is proj's, not other's"
+@test "--queued refuses a proposal that is not ready, and a project that is not the proposal's, before anything is taken" {
+  opened_task T4
+  teamd_test_stop
+  queued_item ready "Ready" 2 S
+  queued_item unranked "Unranked" 2 S --after never-was
+  queued_item waiting "Waiting" 2 S --after "T4 merged, 2999-01-01" --waits "Daniel's word"
+  queued_item opened "Opened" 2 S
+  queued_item bundle "Bundle" 2 M --takes taken
+  queued_item taken "Taken" 2 S
+  queued_item dropped "Dropped" 2 S
+  printf '# unapproved\n' >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose unapproved --project proj --summary "Unapproved" --body "$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue drop dropped --reason "a test's"
+  run_bin -0 team queue take T4 opened
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+  run_bin -1 --separate-stderr team-open --queued gone
+  assert_equal "$stderr" "team-open: gone is not queued (team queue list)"
+  run_bin -1 --separate-stderr team-open --queued dropped
+  assert_equal "$stderr" "team-open: dropped is not queued (team queue list)"
+  run_bin -1 --separate-stderr team-open --queued unranked
+  assert_equal "$stderr" "team-open: unranked is unranked: after names never-was, which was never proposed; fix it first (team queue check names it)"
+  run_bin -1 --separate-stderr team-open --queued taken
+  assert_equal "$stderr" "team-open: taken is taken by bundle: open its taker instead"
+  run_bin -1 --separate-stderr team-open --queued ready other feature feat ready "Ready"
+  assert_equal "$stderr" "team-open: ready is proj's, not other's"
+  run_bin -1 --separate-stderr team-open --queued waiting
+  assert_equal "$stderr" "team-open: waiting waits for Daniel's word, T4 merged, 2999-01-01; open it without --queued and link it with team queue take when that is meant"
+  run_bin -1 --separate-stderr team-open --queued unapproved
+  assert_equal "$stderr" "team-open: unapproved waits for its approval; open it without --queued and link it with team queue take when that is meant"
+  run_bin -1 --separate-stderr team-open --queued opened
+  assert_equal "$stderr" "team-open: opened is opened by T4, which builds it"
   nothing_taken
-  cp "$BATS_TEST_TMPDIR/t4.jsonl" "$TEAM_HOME/ledger.jsonl"
-  run_bin -1 --separate-stderr team-open --queued waiting.md
-  assert_equal "$stderr" "team-open: waiting.md waits for Daniel's word, T4 merged, 2999-01-01; open it without --queued and link it with team-queue take when that is meant"
-  run_bin -1 --separate-stderr team-open --queued opened.md
-  assert_equal "$stderr" "team-open: opened.md is opened by T4, which builds it"
-  [[ -z $(find "$TEAM_HOME/tasks" -mindepth 1 -maxdepth 1 -name 'T*') ]]
-  assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "1"
-  assert_equal "$(thread_opens | wc -l)" "0"
-  cmp "$BATS_TEST_TMPDIR/t4.jsonl" "$TEAM_HOME/ledger.jsonl"
-  assert_equal "$(grep -c '^opened:' "$TEAM_HOME/tasks/queued/ready.md")" "0"
 }
 
 @test "--queued refuses a derived slug that is no valid one, naming the form with every argument, before anything is taken" {
-  queued_item Big_Item.md "Big" "project: proj" "priority: 2" "size: S"
-  run_bin -1 --separate-stderr team-open --queued Big_Item.md
-  assert_equal "$stderr" "team-open: the slug \"Big_Item\" from Big_Item.md is not lower-case kebab case of at most 40 characters; give every argument: team-open --queued Big_Item.md <project> <path> <type> <slug> <title...>"
+  queued_item Big_Item "Big" 2 S
+  run_bin -1 --separate-stderr team-open --queued Big_Item
+  assert_equal "$stderr" "team-open: the slug \"Big_Item\" from Big_Item is not lower-case kebab case of at most 40 characters; give every argument: team-open --queued Big_Item <project> <path> <type> <slug> <title...>"
   nothing_taken
-  run_bin -0 team-open --queued Big_Item.md proj small fix big-item "Big"
-  assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/Big_Item.md")" "opened: T1"
+  run_bin -0 team-open --queued Big_Item proj small fix big-item "Big"
+  assert_equal "$(taken)" "T1 Big_Item"
 }
 
 @test "a slug a worker Bash deny rule matches is refused, naming the rule and a slug without the word, before anything is taken; a clean one opens as before" {
@@ -942,14 +949,6 @@ From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-
   run_bin -1 --separate-stderr team-open proj small fix agent-team-proto "Only"
   assert_equal "$stderr" "$refused the branch fix/T<n>-agent-team-proto, $every; give another slug"
   nothing_taken
-  # A queued item's file name is judged too, which its task's workers read, whatever slug is given.
-  queued_item agent-team-proto-flake.md "Flake" "project: proj" "priority: 2" "size: S"
-  local file="$refused tasks/queued/agent-team-proto-flake.md, so its workers would be refused every such call; rename it, such as to flake.md"
-  run_bin -1 --separate-stderr team-open --queued agent-team-proto-flake.md proj small fix flake "Flake"
-  assert_equal "$stderr" "$file"
-  run_bin -1 --separate-stderr team-open --queued agent-team-proto-flake.md
-  assert_equal "$stderr" "$file"
-  nothing_taken
   # Part of the word is no match.
   run_bin -0 --separate-stderr team-open proj small fix proto-switch-agent-team "Clean"
   assert_equal "$(jq -r .branch <<<"$output")" fix/T1-proto-switch-agent-team
@@ -961,7 +960,7 @@ From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-
   copy_bin "$CODE_CHECKOUT/bin"
   cp -R "$REPO_ROOT/settings" "$REPO_ROOT/templates" "$CODE_CHECKOUT/"
   local reviewer=$CODE_CHECKOUT/settings/reviewer.json
-  jq '.permissions.deny += ["Bash(git push *)", "Bash(git push -u origin *-lease)", "Bash(cat tasks/queued/bare.md *)",
+  jq '.permissions.deny += ["Bash(git push *)", "Bash(git push -u origin *-lease)", "Bash(git ls-remote origin refs/heads/fix/T7-bare *)",
     "Bash(*plain\\**)"]' "$reviewer" >"$reviewer.new"
   mv "$reviewer.new" "$reviewer"
   # A rule anchored at both ends: the branch's push ends in -lease.
@@ -969,8 +968,8 @@ From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-
   assert_contains "$stderr" 'the worker deny rule Bash(git push -u origin *-lease) (settings/reviewer.json) matches'
   assert_contains "$stderr" '; give a slug without it, such as "drop"'
   # A rule whose one * ends it after a space matches the command with nothing there.
-  run_bin -1 --separate-stderr team-open proj small fix bare "Bare"
-  assert_contains "$stderr" 'the worker deny rule Bash(cat tasks/queued/bare.md *) (settings/reviewer.json) matches'
+  run_bin -1 --separate-stderr team-open --task T7 --add proj fix bare
+  assert_contains "$stderr" 'the worker deny rule Bash(git ls-remote origin refs/heads/fix/T7-bare *) (settings/reviewer.json) matches'
   nothing_taken
   # A rule that matches the task's own number is not answered with the slug it refused.
   jq '.permissions.deny += ["Bash(*T7-numbered*)"]' "$reviewer" >"$reviewer.new"
@@ -1007,37 +1006,45 @@ From the queue: \`tasks/queued/proj-t2-review-notes-2.md\`: the summary of proj-
 }
 
 @test "a take that fails after the open is one line on stderr naming the command, and the open succeeds" {
-  queued_item hook-refused.md "Hook refused" "project: proj" "priority: 2" "size: S"
-  printf '#!/bin/sh\necho "refused by the test hook" >&2\nexit 1\n' >"$TEAM_HOME/.git/hooks/pre-commit"
-  chmod +x "$TEAM_HOME/.git/hooks/pre-commit"
-  run_bin -0 --separate-stderr team-open --queued hook-refused.md
+  queued_item take-refused "Take refused" 2 S
+  # A code checkout whose team refuses the take and runs every other call as this checkout's does.
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  cp -R "$REPO_ROOT/settings" "$REPO_ROOT/templates" "$CODE_CHECKOUT/"
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/bin/sh\nif [ "$1 $2" = "queue take" ]; then echo "refused by the test" >&2; exit 1; fi\nexec %q "$@"\n' \
+    "$REPO_ROOT/bin/team" >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  run_bin -0 --separate-stderr team-open --queued take-refused
   assert_equal "$(jq -r .task <<<"$output")" "T1"
-  assert_equal "$(grep -c 'team-queue take' <<<"$stderr")" "1"
-  assert_contains "$stderr" "team-open: team-queue take T1 hook-refused.md failed (team-queue: team home: cannot commit the records: refused by the test hook); run it to link the item: team-queue take T1 hook-refused.md"
-  assert_contains "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "From the queue: \`tasks/queued/hook-refused.md\`: the summary of hook-refused.md"
+  assert_equal "$(grep -c 'team queue take' <<<"$stderr")" "1"
+  assert_contains "$stderr" "team-open: team queue take T1 take-refused failed (refused by the test); run it to link the proposal: team queue take T1 take-refused"
+  assert_contains "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "From the queue: \`take-refused\`: Take refused"
+  assert_equal "$(taken)" ""
 }
 
-@test "a --queued open that fails after the slot is taken names the command that finishes it, --queued kept, and that command links the item" {
-  queued_item half-open.md "Half open" "project: proj" "priority: 2" "size: S"
+@test "a --queued open that fails after the slot is taken names the command that finishes it, --queued kept, and that command takes the proposal" {
+  queued_item half-open "Half open" 2 S
   thread_refused
-  run_bin -1 --separate-stderr team-open --queued half-open.md
-  assert_contains "$stderr" "T1 is half open in $slots/1; finish it with: team-open --task T1 --queued half-open.md proj small fix half-open Half\\ open"
-  assert_equal "$(grep -c '^opened:' "$TEAM_HOME/tasks/queued/half-open.md" || true)" 0
+  run_bin -1 --separate-stderr team-open --queued half-open
+  assert_contains "$stderr" "T1 is half open in $slots/1; finish it with: team-open --task T1 --queued half-open proj small fix half-open Half\\ open"
+  assert_equal "$(taken)" ""
 
   local finish
   finish=$(sed -n 's/^team-open: T1 is half open in .*; finish it with: //p' <<<"$stderr")
   eval "run_bin -0 --separate-stderr $finish"
   assert_equal "$(jq -r '[.task, .worktree] | join(" ")' <<<"$output")" "T1 $slots/1"
-  assert_equal "$(grep '^opened:' "$TEAM_HOME/tasks/queued/half-open.md")" "opened: T1"
-  assert_contains "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "From the queue: \`tasks/queued/half-open.md\`: the summary of half-open.md"
-  run_bin -0 team-queue list --json
-  assert_equal "$(jq -c '[.ready[].file]' <<<"$output")" "[]"
+  assert_equal "$(taken)" "T1 half-open"
+  assert_contains "$(cat "$TEAM_HOME/tasks/T1/plan.md")" "From the queue: \`half-open\`: Half open"
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -c '[.ready[].proposal]' <<<"$output")" "[]"
 }
 
-@test "--queued goes only with a new task, and takes the file alone or every argument" {
+@test "--queued goes only with a new task, and takes the id alone or every argument" {
   run_bin -2 team-open --queued
   run_bin -2 team-open --queued a.md proj feature feat slug
-  assert_contains "$output" "usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <file> [<project> <path> <type> <slug> <title...>]"
+  assert_contains "$output" "usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <id> [<project> <path> <type> <slug> <title...>]"
   run_bin -2 team-open --queued a.md --queued b.md
   run_bin -2 team-open --task T1 --queued a.md --add proj feat more
   assert_contains "$output" "--queued goes only with a new task, not with --add, --resume or --ticket"
@@ -1165,9 +1172,9 @@ topic_open_logged() {
   assert_equal "$stderr" "team-open: a topic's type is research, got 'feat'"
   run_bin -2 --separate-stderr team-open --daniel abc --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
   assert_equal "$stderr" "team-open: --daniel needs a Discord id, got 'abc'"
-  queued_item ingest.md "Ingest" "project: proj" "priority: 2" "size: M"
+  queued_item ingest "Ingest" 2 M
   before=$(taken_state)
-  run_bin -2 --separate-stderr team-open --queued ingest.md --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+  run_bin -2 --separate-stderr team-open --queued ingest --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
   assert_equal "$stderr" "team-open: a topic opens on Daniel's word alone, with team-topic open"
   assert_equal "$(taken_state)" "$before"
   assert_equal "$(stub_calls curl)" ""

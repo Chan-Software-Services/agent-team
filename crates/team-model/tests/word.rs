@@ -293,6 +293,16 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
             &json!({"every_hours": 168, "message": message("17")}),
         )?,
         event(
+            "team",
+            "proposal-approved",
+            &json!({"proposal": "a-slug", "by": "daniel", "message": message("20")}),
+        )?,
+        event(
+            "team",
+            "proposal-approved",
+            &json!({"proposal": "a-slug", "by": "coordinator"}),
+        )?,
+        event(
             "T12",
             "held",
             &json!({"reason": "wait", "message": message("18")}),
@@ -344,6 +354,7 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
             "resumed/T12/15 deferred",
             "retro-schedule/team/16 logged",
             "architecture-schedule/team/17 logged",
+            "proposal-approved/team/20 logged",
         ]
     );
     let mut stepped = Words::new();
@@ -365,6 +376,8 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
             None,
             Some(true),
             Some(true),
+            Some(true),
+            None,
             None,
             None,
             Some(true),

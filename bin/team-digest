@@ -39,9 +39,9 @@
 #     none; then, when anything waits, "-# Answer by number in #coordinator, or in the linked
 #     thread; the four words count only there."
 #   **Merged**: each merged event of the period, "- <task> <title>: <PR link>".
-#   **Opened and queued**: each opened event of the period, "- <task> <title> (<path>)", then, with
-#     a tasks/queued/, team-queue list --json's "- Queue: <n> ready; next: <file> (<project>,
-#     priority <p>, <size>): <summary>" or "- Queue: nothing ready".
+#   **Opened and queued**: each opened event of the period, "- <task> <title> (<path>)", then,
+#     while the ledger holds a proposal, team queue list --json's "- Queue: <n> ready; next: <id>
+#     (<project>, priority <p>, <size>): <summary>" or "- Queue: nothing ready".
 #   **Stuck**: team-sweep --json's findings standing now, "- <its text>", then each open task
 #     stowed, waiting to resume, "- <task> <title>: stowed, waiting to resume".
 #   team uptime --json's Production line, as it words it.
@@ -401,12 +401,12 @@ compose() {
   pids+=("$!")
   view quota team-quota status --json &
   pids+=("$!")
-  if [[ -d $TEAM_HOME/tasks/queued ]]; then
-    view queue team-queue list --json &
-    pids+=("$!")
-  fi
   local ledger=$TEAM_HOME/ledger.jsonl
   [[ -e $ledger ]] || ledger=/dev/null
+  if grep -qaE '"event" *: *"proposal-' "$ledger"; then
+    view queue team queue list --json &
+    pids+=("$!")
+  fi
   ledger_jq 'ledger_events | by_task' -nRc "$ledger" >"$scratch/tasks"
   topics "$scratch/tasks" >"$scratch/topics"
   for pid in "${pids[@]}"; do wait "$pid"; done
@@ -423,7 +423,7 @@ compose() {
   uptime=$(view_json uptime "team uptime" 0 'select(.schema == "team-uptime/1")' "team uptime --json printed no team-uptime/1 object")
   quota=$(view_json quota team-quota 0 'select(.schema == "team-quota/1")' "team-quota status printed no team-quota/1 object")
   [[ ! -e $scratch/queue.rc ]] ||
-    queue=$(view_json queue team-queue 0 'select(type == "object" and .schema == "team-queue/1")' "team-queue list printed no team-queue/1 object")
+    queue=$(view_json queue "team queue" 0 'select(type == "object" and .schema == "team-queue/2")' "team queue list printed no team-queue/2 object")
   since=$((NOW - PERIOD_SECONDS))
   if [[ -f $DIGESTS ]]; then
     since=$(jq -Rn --argjson since "$since" --argjson now "$NOW" '[inputs | fromjson? | objects
@@ -455,7 +455,7 @@ compose() {
           elif $queue.error != null then [$queue | unread("Opened and queued")]
           elif ($queue.ready | length) == 0 then ["- Queue: nothing ready"]
           else [$queue.ready[0] as $top
-            | "- Queue: \($queue.ready | length) ready; next: \($top.file) (\($top.project), priority \($top.priority), \($top.size)): \(($top.summary // $top.title // "") | clip(80))"]
+            | "- Queue: \($queue.ready | length) ready; next: \($top.proposal) (\($top.project), priority \($top.priority), \($top.size)): \($top.summary | clip(80))"]
           end
         | if . == [] then [] else ["**Opened and queued**"] + . end),
        ((if $sweep | type == "object" then [$sweep | unread("Stuck")]

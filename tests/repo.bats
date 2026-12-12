@@ -655,7 +655,7 @@ probe_denies() {
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved ran retro-schedule"
+    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved ran retro-schedule"
   for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done
@@ -4782,7 +4782,6 @@ unpinned_seams() {
   local seams
   seams=$(clock_seams "$REPO_ROOT/bin")
   [[ $seams == *TEAM_CURRENT_NOW* && $seams == *TEAM_SWEEP_NOW* && $seams == *TEAM_COMPACT_HOLD_NOW* ]]
-  [[ $seams == *TEAM_QUEUE_TODAY* ]]
   assert_equal "$(unpinned_seams "$REPO_ROOT/bin")" ""
   # A new seam that sandbox does not export, and one it no longer exports, are each named.
   mkdir -p "$BATS_TEST_TMPDIR/bin"

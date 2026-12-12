@@ -347,3 +347,41 @@ fn gaps_names_a_missing_summary_flag_help_or_reads_writes_refuses_paragraph() {
         ]
     );
 }
+
+#[test]
+fn a_groups_own_positional_comes_before_its_commands_in_every_usage_line() {
+    let tool = without_clap_help(
+        Command::new("tool").about("Run the tool").subcommand(
+            Command::new("case")
+                .about("Settle a case")
+                .subcommand_required(true)
+                .arg(
+                    Arg::new("case")
+                        .required(true)
+                        .value_name("CASE")
+                        .help("The case"),
+                )
+                .subcommand(
+                    Command::new("close").about("Close it").arg(
+                        Arg::new("reason")
+                            .required(true)
+                            .value_name("REASON")
+                            .help("Why"),
+                    ),
+                )
+                .subcommand(Command::new("drop").about("Drop it")),
+        ),
+    );
+    let usage = |path: &[&str]| {
+        let text = render(&tool, &request(path, Detail::Brief, false));
+        text.lines()
+            .filter_map(|line| line.strip_prefix("  "))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(usage(&["tool"]), ["tool case <CASE> <command>"]);
+    assert_eq!(
+        usage(&["tool", "case"]),
+        ["tool case <CASE> close <REASON>", "tool case <CASE> drop"]
+    );
+}

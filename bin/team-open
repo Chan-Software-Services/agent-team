@@ -3,7 +3,7 @@
 #
 # Usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] <project> <path> <type> <slug> <title...>
 #        team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic research <slug> <title...>
-#        team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <file> [<project> <path> <type> <slug> <title...>]
+#        team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <id> [<project> <path> <type> <slug> <title...>]
 #        team-open --task T<n> --add <project> <type> <slug>
 #        team-open --task T<n> --resume <project> [--ticket <NN>]
 #        team-open --task T<n> --ticket <NN>
@@ -55,21 +55,20 @@
 # templates/plan.md, with templates/plan-rust-core.md as its ## Rust core section only on the team's
 # own project (own_project), opens the thread (team-thread) and appends opened; a topic, neither
 # plan nor thread (below).
-# --queued opens the task that builds the queued item tasks/queued/<file>. Before anything is taken
-# it reads the item through team-queue list --json and refuses one that is not ready: not queued,
-# unranked, opened, taken, or waiting ("<file> waits for <reasons>; open it without --queued and
-# link it with team-queue take when that is meant"), and refuses a <project> given that is not the
-# item's. With the file alone, the project is the item's, the path small for size S and feature for
-# M and L, the type fix for small and feat for feature, the slug the file name less .md, cut to 40
-# characters at its last "-" within them, or at 40 when a "-" follows them (a slug that is still no
-# valid one is refused, naming the form with every argument), and the title the item's, else its
-# summary; given, every argument is taken as given. Once the task is open, the plan gets the line
-# "From the queue: `tasks/queued/<file>`: <summary>" below its "## Why" comment, and team-queue take
-# T<n> <file> links the item; a review-notes item (a name ending -review-notes.md or
-# -review-notes-<k>.md) brings every other ready review-notes item of its project with it, each with
-# its own such line and all in that one take, so one task builds a project's notes. A take that
-# fails is one line on stderr naming the command to run, and the open still succeeds, since the
-# heartbeat's queue step links each item from its line.
+# --queued opens the task that builds the proposal <id>. Before anything is taken it reads the
+# proposal through team queue list --json and refuses one that is not ready: not queued, unranked,
+# opened, taken, or waiting ("<id> waits for <reasons>; open it without --queued and link it with
+# team queue take when that is meant"), and refuses a <project> given that is not the proposal's.
+# With the id alone, the project is the proposal's, the path small for size S and feature for M
+# and L, the type fix for small and feat for feature, the slug the id, cut to 40 characters at its
+# last "-" within them, or at 40 when a "-" follows them (a slug that is still no valid one is
+# refused, naming the form with every argument), and the title its summary; given, every argument
+# is taken as given. Once the task is open, the plan gets the line "From the queue: `<id>`:
+# <summary>" below its "## Why" comment, and team queue take T<n> <id> links the proposal; a
+# review-notes proposal brings every other ready review-notes proposal of its project with it, in
+# rank order, each with its own such line and all in that one take, so one task builds a project's
+# notes. A take that fails is one line on stderr naming the command to run, and the open still
+# succeeds, since the heartbeat's queue step links each proposal from its line.
 # The path topic opens a topic task, on Daniel's word alone, and only with --daniel and --channel,
 # which go with no other path (a usage error), nor --queued ("a topic opens on Daniel's word alone,
 # with team-topic open"). Before anything is taken, each refused, exit 1, naming the message and
@@ -100,9 +99,8 @@
 # --resume or --ticket).
 # A new task and --add also refuse, before anything is taken, a name that a Bash deny rule of the
 # workers' settings matches as Claude Code does, since every worker call naming it would be refused:
-# first the --queued file's name (a read of tasks/queued/<file>), then the slug and the branch it
-# makes (a push of the branch, a read of its ref, and a read of a queued file called by the slug, a
-# number not yet claimed standing as T<n>). The rules are those of settings/worker.json and of each
+# the slug and the branch it makes (a push of the branch and a read of its ref, a number not yet
+# claimed standing as T<n>). The rules are those of settings/worker.json and of each
 # other role's file in settings/ but topic.json, which stands in their place for a new topic. The
 # refusal names the rule, with a name without its word when there is one (bin/lib/branch-names.jq);
 # a rule that would refuse those commands whatever they named counts for none. --resume and --ticket
@@ -207,7 +205,7 @@ usage="usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-mod
 add_usage="usage: team-open --task T<n> --add <project> <type> <slug>"
 resume_usage="usage: team-open --task T<n> --resume <project> [--ticket <NN>]"
 ticket_usage="usage: team-open --task T<n> --ticket <NN>"
-queued_usage="usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <file> [<project> <path> <type> <slug> <title...>]"
+queued_usage="usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <id> [<project> <path> <type> <slug> <title...>]"
 
 topic_usage="usage: team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic research <slug> <title...>"
 
@@ -304,57 +302,53 @@ if [[ $path == topic ]]; then
 elif [[ -n $daniel || -n $channel ]]; then
   usage_error "--daniel and --channel go only with the path topic: $topic_usage"
 fi
-# A queued item: read through team-queue list before anything is taken, and refused unless it is
-# ready; the short form's arguments are derived from it. The same read picks the items that come
-# with it.
+# A proposal: read through team queue list before anything is taken, and refused unless it is
+# ready; the short form's arguments are derived from it. The same read picks the proposals that
+# come with it.
 if [[ -n $queued_given ]]; then
   queue_err=$(team_mktemp)
-  queue=$(TEAM_HOME=$TEAM_HOME "$bin/team-queue" list --json </dev/null 2>"$queue_err") || {
-    why=$(grep . "$queue_err" | tail -n 1) || why="team-queue list failed with no reason given"
+  queue=$(TEAM_HOME=$TEAM_HOME "$bin/team" queue list --json </dev/null 2>"$queue_err") || {
+    why=$(grep . "$queue_err" | tail -n 1) || why="team queue list failed with no reason given"
     team_tmp_rm "$queue_err"
-    die "cannot read the queue: ${why#team-queue: }"
+    die "cannot read the queue: ${why#team queue: }"
   }
   team_tmp_rm "$queue_err"
-  is_queued=false
-  [[ ! $queued_file =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.md$ || $queued_file == index.md ||
-    ! -f $TEAM_HOME/tasks/queued/$queued_file ]] || is_queued=true
-  # ready, the project, size, title and summary, then the file and summary of each item that comes
-  # with it; or refuse and why; each ending in a NUL.
-  mapfile -d '' -t item < <(jq -j -L "$TEAM_LIB" --arg f "$queued_file" --argjson queued "$is_queued" '
-    include "queue"; include "ledger"; include "upcast";
-    (first(.ready[] | select(.file == $f)) // null) as $ready
-    | (first(.waiting[] | select(.file == $f)) // null) as $waiting
-    | (first(.opened[] | select(.file == $f)) // null) as $opened
-    | (first(.unranked[] | select(.file == $f)) // null) as $unranked
+  # ready, the project, size and summary, then the id and summary of each proposal that comes with
+  # it; or refuse and why; each ending in a NUL.
+  mapfile -d '' -t item < <(jq -j --arg id "$queued_file" '
+    (first(.ready[] | select(.proposal == $id)) // null) as $ready
+    | (first(.waiting[] | select(.proposal == $id)) // null) as $waiting
+    | (first(.opened[] | select(.proposal == $id)) // null) as $opened
+    | (first(.unranked[] | select(.proposal == $id)) // null) as $unranked
+    | ([.ready[], .waiting[], .opened[], .unranked[] | select(IN(.takes[]; $id)) | .proposal] | unique) as $takers
     | if $ready != null then
-        ["ready", $ready.project, $ready.size, $ready.title, ($ready.summary // "")]
-        + [queue_notes_with($f) | .file, (.summary // "")]
+        ["ready", $ready.project, $ready.size, $ready.summary]
+        + if $ready.kind != "review-notes" then []
+          else [.ready[] | select(.proposal != $id and .kind == "review-notes" and .project == $ready.project)
+            | .proposal, .summary] end
       elif $waiting != null then
-        ["refuse", "\($f) waits for \([$waiting.waits // empty] + [$waiting.after[] | select(.met | not) | .condition] | join(", ")); open it without --queued and link it with team-queue take when that is meant"]
-      elif $opened != null then ["refuse", "\($f) is opened by \($opened.opened), which builds it"]
+        ["refuse", "\($id) waits for \($waiting.reasons | join(", ")); open it without --queued and link it with team queue take when that is meant"]
+      elif $opened != null then ["refuse", "\($id) is opened by \($opened.opened), which builds it"]
       elif $unranked != null then
-        ["refuse", "\($f) is unranked: \($unranked.problems | join("; ")); fix it first (team-queue index --check names it)"]
-      elif $queued then
-        ([.ready[], .waiting[], .opened[] | select(IN(.takes[]; $f)) | .file] | unique) as $takers
-        | ["refuse", "\($f) is taken by \(if $takers == [] then "another queued item" else $takers | join(", ") end): open its taker instead"]
-      else ["refuse", "\($f) is not queued (team-queue list)"] end
+        ["refuse", "\($id) is unranked: \($unranked.problems | join("; ")); fix it first (team queue check names it)"]
+      elif $takers != [] then ["refuse", "\($id) is taken by \($takers | join(", ")): open its taker instead"]
+      else ["refuse", "\($id) is not queued (team queue list)"] end
     | .[] | "\(.)\u0000"' <<<"$queue")
-  [[ ${item[0]:-} == ready || ${item[0]:-} == refuse ]] || die "cannot read $queued_file from team-queue list"
+  [[ ${item[0]:-} == ready || ${item[0]:-} == refuse ]] || die "cannot read $queued_file from team queue list"
   [[ ${item[0]} == ready ]] || die "${item[1]}"
-  item_project=${item[1]} item_size=${item[2]} item_title=${item[3]} item_summary=${item[4]}
-  # The items the task is built from, the opened one first, and their summaries.
+  item_project=${item[1]} item_size=${item[2]} item_summary=${item[3]}
+  # The proposals the task is built from, the opened one first, and their summaries.
   queued_files=("$queued_file") queued_summaries=("$item_summary")
-  for ((i = 5; i < ${#item[@]}; i += 2)); do
+  for ((i = 4; i < ${#item[@]}; i += 2)); do
     queued_files+=("${item[i]}") queued_summaries+=("${item[i + 1]}")
   done
   if [[ -z $project ]]; then
     project=$item_project
     if [[ $item_size == S ]]; then path=small type=fix; else path=feature type=feat; fi
-    slug=$(jq -rn -L "$TEAM_LIB" --arg file "$queued_file" 'include "branch-names"; queued_slug($file)')
+    slug=$(jq -rn -L "$TEAM_LIB" --arg id "$queued_file" 'include "branch-names"; proposal_slug($id)')
     [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#slug} -le 40 ]] ||
       die "the slug \"$slug\" from $queued_file is not lower-case kebab case of at most 40 characters; give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"
-    title=${item_title:-$item_summary}
-    [[ $title =~ [^[:space:]] ]] || title=$item_summary
+    title=$item_summary
   elif [[ $project != "$item_project" ]]; then
     die "$queued_file is $item_project's, not $project's"
   fi
@@ -370,20 +364,13 @@ if [[ -z $resume && -z $ticket ]]; then
   topic_rules=false
   [[ $path != topic ]] || topic_rules=true
   denied=$(jq -rn -L "$TEAM_LIB" --argjson topic "$topic_rules" --arg type "$type" --arg task "${task:-T<n>}" \
-    --arg slug "$slug" --arg file "${queued_given:+$queued_file}" '
+    --arg slug "$slug" '
     include "branch-names";
     deny_rules($topic) as $rules
-    | ($file | rtrimstr(".md")) as $name
-    | (if $file == "" then null else refusing_file($rules; $name) end) as $by_file
-    | if $by_file != null then
-        $by_file
-        | "\(rule_label) matches a command naming tasks/queued/\($file), so its workers would be refused every such call; \(rename_advice($rules; $type; $task; $name))"
-      else
-        refusing_slug($rules; $type; $task; $slug) // empty
-        | "\(rule_label) matches a command naming the branch \(branch_name($type; $task; $slug)), so its workers would be refused every such call, the push included; "
-          + (suggested_slug($rules; $type; $task; $slug)
-            | if . == null then "give another slug" else "give a slug without it, such as \"\(.)\"" end)
-      end' \
+    | refusing_slug($rules; $type; $task; $slug) // empty
+    | "\(rule_label) matches a command naming the branch \(branch_name($type; $task; $slug)), so its workers would be refused every such call, the push included; "
+      + (suggested_slug($rules; $type; $task; $slug)
+        | if . == null then "give another slug" else "give a slug without it, such as \"\(.)\"" end)' \
     "$code"/settings/*.json) || die "cannot read the workers' deny rules in $code/settings"
   [[ -z $denied ]] || die "$denied"
 fi
@@ -564,7 +551,7 @@ lease_holder=$task${ticket:+--$ticket}
 # On failure, a slot this run took and has not yet put on the branch is returned (forced when
 # force_return is set: see the header), and a number this run claimed is given back while nothing
 # holds it yet; once a slot holds the task's branch, the task is half open and re-running with
-# --task (and --queued <file>, so the item is linked) finishes it.
+# --task (and --queued <id>, so the proposal is linked) finishes it.
 worktree='' leased='' force_return='' new_branch=''
 on_exit() {
   local status=$?
@@ -609,16 +596,16 @@ on_exit() {
 }
 team_exit_trap on_exit
 
-# Once the task is open, say in its plan that it is built from each queued item, a line each below
-# the "## Why" comment (after the comment's end, else before the next heading, else at the end, and
-# never one twice), and link them with one team-queue take; a take that fails is one line on stderr
-# naming the command, never a failure of the open, since the heartbeat's queue step links each item
-# from its line: link_queued
+# Once the task is open, say in its plan that it is built from each proposal, a line each below the
+# "## Why" comment (after the comment's end, else before the next heading, else at the end, and
+# never one twice), and link them with one team queue take; a take that fails is one line on stderr
+# naming the command, never a failure of the open, since the heartbeat's queue step links each
+# proposal from its line: link_queued
 link_queued() {
-  local lines='' line i out rc=0 take items='the item'
-  ((${#queued_files[@]} == 1)) || items='the items'
+  local lines='' line i out rc=0 take items='the proposal'
+  ((${#queued_files[@]} == 1)) || items='the proposals'
   for i in "${!queued_files[@]}"; do
-    line="From the queue: \`tasks/queued/${queued_files[i]}\`: ${queued_summaries[i]}"
+    line="From the queue: \`${queued_files[i]}\`: ${queued_summaries[i]}"
     grep -qxF -- "$line" "$plan" || lines+=${lines:+$'\n\n'}$line
   done
   if [[ -n $lines ]]; then
@@ -635,8 +622,8 @@ link_queued() {
       echo "team-open: cannot write the queue's lines into $plan" >&2
     fi
   fi
-  take="team-queue take $task ${queued_files[*]}"
-  out=$(TEAM_HOME=$TEAM_HOME "$bin/team-queue" take "$task" "${queued_files[@]}" </dev/null 2>&1) || rc=$?
+  take="team queue take $task ${queued_files[*]}"
+  out=$(TEAM_HOME=$TEAM_HOME "$bin/team" queue take "$task" "${queued_files[@]}" </dev/null 2>&1) || rc=$?
   if ((rc == 0)); then
     [[ -z $out ]] || printf 'team-open: %s\n' "${out//$'\n'/$'\n'team-open: }" >&2
   else

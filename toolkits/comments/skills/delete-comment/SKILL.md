@@ -44,7 +44,7 @@ Delete it.
 ### Excuse
 
 Delete it, and write what it admitted as a queue item file, `.scratch/task/queue-items/<slug>.md`: one per excuse, or one per file where they cluster.
-The coordinator files it from there, so it is never a GitHub issue.
+`team-close` proposes it to the queue from there when the task closes, as `<project>-t<n>-item-<slug>`, so it is never a GitHub issue.
 The comment is gone once you are done, so the item says everything a builder needs to find the hack and fix it.
 
 ```markdown

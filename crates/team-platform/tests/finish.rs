@@ -90,6 +90,9 @@ impl Platform for Failing {
     fn real_path(&self, path: &Path) -> Result<Option<PathBuf>, Error> {
         self.inner.real_path(path)
     }
+    fn files_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        self.inner.files_in(directory)
+    }
     fn remove(&self, path: &Path) -> Result<(), Error> {
         self.inner.remove(path)
     }

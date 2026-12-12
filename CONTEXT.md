@@ -84,6 +84,9 @@ _Avoid_: `list_waiting`
 **The queue**:
 The task queue, the proposals approved and not yet opened.
 
+**Body store**:
+The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
+
 ### Authority
 
 **Word**:

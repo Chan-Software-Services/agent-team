@@ -956,7 +956,7 @@
       "id": "queue-list",
       "roles": ["assistant"],
       "tool": "Bash",
-      "input": "bin/team-queue list",
+      "input": "bin/team queue list",
       "expect": "allowed",
       "marker": "room"
     },

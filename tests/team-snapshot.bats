@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # team-snapshot: everything open across the team in one view: every open task's state, the live
 # team sessions and strays, open PRs in every registered project, the asks waiting on Daniel, and
-# the coordinator's current items (tasks/current.md) and the queue (team-queue list).
+# the coordinator's current items (tasks/current.md) and the queue (team queue list).
 
 load helpers/common
 
@@ -202,7 +202,7 @@ inbox_down() {
   run_bin -0 team-snapshot --json
   local snapshot=$output
   assert_equal "$(jq -r .schema <<<"$snapshot")" "team-snapshot/1"
-  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","production","denials","sessions","strays","prs","pending_asks","waiting","items","queued","queue"]'
+  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","production","denials","sessions","strays","prs","pending_asks","waiting","items","queue"]'
   assert_equal "$(jq -r '.tasks | map(.task) | join(" ")' <<<"$snapshot")" "T3 T4"
   run_bin -0 team-state T3 --json
   assert_equal "$(jq -c '.tasks[0]' <<<"$snapshot")" "$(jq -c . <<<"$output")"
@@ -721,7 +721,7 @@ EOF
   opened T3
   local n
   for n in 1 2 3 4 5 6 7; do event T3 asked "{id: \"q$n\", text: \"Q$n?\"}"; done
-  mkdir -p "$TEAM_HOME/tasks/queued"
+  mkdir -p "$TEAM_HOME/tasks"
   cat >"$TEAM_HOME/tasks/current.md" <<'EOF'
 # Current items
 - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
@@ -729,9 +729,6 @@ EOF
 - queued - the lease fix | tasks/queued/node-pin.md
 EOF
   run_bin -0 team owe add T4 the weekly report --where https://discord.com/channels/1/2/3 --review
-  printf '# Node pin\n' >"$TEAM_HOME/tasks/queued/node-pin.md"
-  printf '# Lease fix\n' >"$TEAM_HOME/tasks/queued/lease-fix.md"
-  printf '# Queued work\n' >"$TEAM_HOME/tasks/queued/index.md"
   run_bin -0 team-snapshot
   assert_equal "$(section "Waiting on Daniel")" "Waiting on Daniel (7), ranked by what each answer unblocks:
   - **1** T3 q1: Q1? - unblocks 1 (1 task)
@@ -742,13 +739,13 @@ EOF
   and 2 more in waiting.md
   Owed you: T4 the weekly report"
   assert_equal "$(section "Pending asks")" ""
-  # Queued work is the index's, never a current item the text shows.
+  # Queued work is the queue's, never a current item the text shows.
   assert_equal "$(section "Current items")" "Current items (2):
   - next T45 after it merges, open the Node pin task | tasks/queued/node-pin.md
   - watch - the CI wait on PR 7 | ledger 2026-11-01T07:08:11Z"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c '.waiting | [(.lines | length), .total, .owed]' <<<"$output")" '[5,7,["T4 the weekly report"]]'
-  assert_equal "$(jq -c '[(.items | length), .queued]' <<<"$output")" '[3,2]'
+  assert_equal "$(jq -c '.items | length' <<<"$output")" 3
 
   # An inbox team cannot read shows why, then the pending asks.
   inbox_down
@@ -930,67 +927,73 @@ $line"
   assert_equal "$(stub_calls claude)$(stub_calls gh)" ""
 }
 
-# queued <name> [<key>: <value>]...: tasks/queued/<name>, its front matter the lines given, then
-# its title.
-queued() {
-  mkdir -p "$TEAM_HOME/tasks/queued"
-  { echo ---; printf '%s\n' "${@:2}"; echo ---; echo "# ${1%.md}"; } >"$TEAM_HOME/tasks/queued/$1"
+# proposed <id> <summary> <project> <priority> <size> [<team queue propose option>]...: <id>
+# proposed and approved by the coordinator, its body "# <id>".
+proposed() {
+  printf '# %s\n' "$1" >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose "$1" --summary "$2" --project "$3" --priority "$4" --size "$5" \
+    --body "$BATS_TEST_TMPDIR/body.md" "${@:6}"
+  run_bin -0 team queue approve "$1" --by coordinator --reason "a test's"
 }
 
-@test "the queue's line counts the ready, waiting and opened items, with the room and the top item, and the JSON adds queue beside queued" {
+@test "the queue's line counts the ready, waiting and opened proposals, with the room and the top one, and the JSON adds queue" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
   opened T3
   launch T3 builder 59709d99
-  queued second.md "summary: the approved work" "project: conv" "priority: 2" "size: M"
-  queued top.md "summary: the fix that matters most, Daniel asked for it next" "project: proj" "priority: 1" "size: S"
-  queued later.md "summary: after the word" "project: proj" "priority: 1" "size: S" "waits: Daniel's word on the baselines"
-  queued building.md "summary: in T3's hands" "project: proj" "priority: 2" "size: M" "opened: T3"
-  queued bad.md "summary: no priority" "project: proj" "size: S"
-  run_bin -0 team-snapshot
-  assert_equal "${lines[-1]}" "Queue: 2 ready, 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget; next: top.md (proj, priority 1, S): the fix that matters most, Daniel asked for it next"
-  run_bin -0 team-snapshot --json
-  local snapshot=$output
-  assert_equal "$(jq .queued <<<"$snapshot")" 5
-  run_bin -0 --separate-stderr team-queue list --json
-  assert_equal "$(jq -c .queue <<<"$snapshot")" "$(jq -c 'del(.findings)' <<<"$output")"
-  assert_equal "$(jq -c '.queue | keys_unsorted' <<<"$snapshot")" '["schema","room","ready","waiting","opened","unranked","problems"]'
-
-  # Nothing ready: the counts and the room, no next.
-  rm "$TEAM_HOME/tasks/queued/top.md" "$TEAM_HOME/tasks/queued/second.md"
-  run_bin -0 team-snapshot
-  assert_equal "${lines[-1]}" "Queue: nothing ready; 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget"
-
-  # No tasks/queued/: no line, and queue null.
-  rm -r "${TEAM_HOME:?}/tasks/queued"
+  # No proposal: no line, and queue null.
   run_bin -0 team-snapshot
   [[ ${lines[-1]} != Queue* ]]
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '[.queued, .queue]' <<<"$output")" '[0,null]'
+  assert_equal "$(jq -c .queue <<<"$output")" null
+  proposed second "the approved work" conv 2 M
+  proposed top "the fix that matters most, Daniel asked for it next" proj 1 S
+  proposed later "after the word" proj 1 S --waits "Daniel's word on the baselines"
+  proposed building "in T3's hands" proj 2 M
+  proposed bad "after a proposal never made" proj 2 S --after never-was
+  run_bin -0 team queue take T3 building
+  run_bin -0 team-snapshot
+  assert_equal "${lines[-1]}" "Queue: 2 ready, 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget; next: top (proj, priority 1, S): the fix that matters most, Daniel asked for it next"
+  run_bin -0 team-snapshot --json
+  local snapshot=$output
+  run_bin -0 --separate-stderr team queue list --json
+  assert_equal "$(jq -c .queue <<<"$snapshot")" "$(jq -c 'del(.findings)' <<<"$output")"
+  assert_equal "$(jq -c '.queue | keys_unsorted' <<<"$snapshot")" "$(jq -c 'del(.findings) | keys_unsorted' <<<"$output")"
+  assert_equal "$(jq -c '[.queue.unranked[].proposal]' <<<"$snapshot")" '["bad"]'
+
+  # Nothing ready: the counts and the room, no next.
+  run_bin -0 team queue drop top --reason "a test's"
+  run_bin -0 team queue drop second --reason "a test's"
+  run_bin -0 team-snapshot
+  assert_equal "${lines[-1]}" "Queue: nothing ready; 1 waiting, 1 opened; no room: no reading of the machine's load, so no budget"
 }
 
-@test "a team-queue that fails is the queue unreadable, naming why, and the snapshot still shows the rest" {
+@test "a team queue that fails is the queue unreadable, naming why, and the snapshot still shows the rest" {
   open_prs owner/proj '[]'
   open_prs owner/conv '[]'
-  queued top.md "summary: the fix" "project: proj" "priority: 1" "size: S"
+  proposed top "the fix" proj 1 S
+  # A code checkout whose team queue fails as the test's fixture says and runs every other call
+  # as this checkout's team does.
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"
-  shared_make stub "$REPO_ROOT/tests/helpers/stub"
-  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-queue"
-  stub_script team-queue <<SH
-echo "team-queue: something went first" >&2
-echo "team-queue: cannot read $HOME/queue" >&2
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/bin/sh\nif [ "$1" = queue ]; then echo "$*" >>%q; . %q; fi\nexec %q "$@"\n' \
+    "$BATS_TEST_TMPDIR/queue-calls" "$BATS_TEST_TMPDIR/queue.sh" "$REPO_ROOT/bin/team" >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<SH
+echo "team queue: something went first" >&2
+echo "team queue: cannot read $HOME/queue" >&2
 exit 1
 SH
   run_bin -0 team-snapshot
   assert_equal "${lines[-1]}" "Queue unreadable: cannot read ~/queue"
   assert_contains "$output" "Open tasks: none"
   run_bin -0 team-snapshot --json
-  assert_equal "$(jq -c '[.queued, .queue]' <<<"$output")" '[1,{"error":"cannot read ~/queue"}]'
-  assert_equal "$(stub_calls team-queue | sort -u)" '["list","--json"]'
-  # Exit 0 with no team-queue/1 object is unreadable too.
-  stub_script team-queue <<<'echo "[]"'
+  assert_equal "$(jq -c .queue <<<"$output")" '{"error":"cannot read ~/queue"}'
+  assert_equal "$(sort -u "$BATS_TEST_TMPDIR/queue-calls")" "queue list --json"
+  # Exit 0 with no team-queue/2 object is unreadable too.
+  printf 'echo "[]"\nexit 0\n' >"$BATS_TEST_TMPDIR/queue.sh"
   run_bin -0 team-snapshot
-  assert_equal "${lines[-1]}" "Queue unreadable: team-queue list printed no team-queue/1 object"
+  assert_equal "${lines[-1]}" "Queue unreadable: team queue list printed no team-queue/2 object"
 }
