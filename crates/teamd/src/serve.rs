@@ -107,8 +107,10 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
 }
 
 struct Process {
+    platform: SharedPlatform,
+    heartbeat: bool,
     scheduler: Option<Scheduler>,
-    watchdog: Watchdog,
+    watchdog: Option<Watchdog>,
     idle_exit: Option<Duration>,
     terminate: Signal,
     interrupt: Signal,
@@ -120,24 +122,14 @@ impl Process {
         let terminate = signal(SignalKind::terminate()).map_err(|error| signal_failed(&error))?;
         let interrupt = signal(SignalKind::interrupt()).map_err(|error| signal_failed(&error))?;
         let hangup = signal(SignalKind::hangup()).map_err(|error| signal_failed(&error))?;
-        let mut scheduler = serving
+        let scheduler = serving
             .heartbeat
             .then(|| Scheduler::new(&serving.code, SystemClock.now()));
-        if let Some(scheduler) = &mut scheduler {
-            log_schedule(scheduler.start(platform.as_ref(), SystemClock.now()));
-        }
-        let watchdog = if serving.heartbeat {
-            Watchdog::start(
-                Arc::clone(&platform),
-                watchdog::LIMIT,
-                Box::new(watchdog::stop_stalled_teamd),
-            )
-        } else {
-            Watchdog::unguarded(platform)
-        };
         Ok(Process {
+            platform,
+            heartbeat: serving.heartbeat,
             scheduler,
-            watchdog,
+            watchdog: None,
             idle_exit: serving.idle_exit,
             terminate,
             interrupt,
@@ -147,6 +139,21 @@ impl Process {
 }
 
 impl Outside for Process {
+    fn listening(&mut self) {
+        if let Some(scheduler) = &mut self.scheduler {
+            log_schedule(scheduler.start(self.platform.as_ref(), SystemClock.now()));
+        }
+        self.watchdog = Some(if self.heartbeat {
+            Watchdog::start(
+                Arc::clone(&self.platform),
+                watchdog::LIMIT,
+                Box::new(watchdog::stop_stalled_teamd),
+            )
+        } else {
+            Watchdog::unguarded(Arc::clone(&self.platform))
+        });
+    }
+
     fn standing(&self) -> (ScheduleStatus, Option<u32>) {
         (
             schedule_status(self.scheduler.as_ref()),
@@ -155,11 +162,15 @@ impl Outside for Process {
     }
 
     fn ready(&mut self, _shared: &Arc<teamd::api::Shared>) {
-        self.watchdog.ready();
+        if let Some(watchdog) = &self.watchdog {
+            watchdog.ready();
+        }
     }
 
     fn stopping(&mut self) {
-        self.watchdog.stopping();
+        if let Some(watchdog) = &self.watchdog {
+            watchdog.stopping();
+        }
     }
 
     async fn next(&mut self, running: &Running<'_>) -> Flow {
@@ -183,7 +194,9 @@ impl Outside for Process {
                     let ticked = scheduler.tick(shared.platform.as_ref(), SystemClock.now());
                     log_schedule(ticked.lines);
                     if ticked.beat {
-                        self.watchdog.alive();
+                        if let Some(watchdog) = &self.watchdog {
+                            watchdog.alive();
+                        }
                         running.beat();
                     }
                 }

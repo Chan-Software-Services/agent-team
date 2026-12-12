@@ -143,6 +143,8 @@ impl Running<'_> {
 }
 
 pub trait Outside {
+    fn listening(&mut self) {}
+
     fn standing(&self) -> (ScheduleStatus, Option<u32>);
 
     fn ready(&mut self, _shared: &Arc<Shared>) {}
@@ -189,6 +191,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     log_tokens(&doors, &platform, "at its start");
     let socket = socket_path(&platform.runtime_dir(), &home)?;
     let listener = platform.listen(&socket)?.into_tokio()?;
+    outside.listening();
     let staging = staging::directory(&platform.runtime_dir(), &home)?;
     staged::prepare(&staging)?;
     let (jobs, queued) = mpsc::channel(QUEUED_APPENDS);
