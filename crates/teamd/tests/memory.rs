@@ -391,6 +391,27 @@ fn collect_opens_one_proposal_per_memory_of_the_files_and_the_archive_and_a_reru
 }
 
 #[test]
+fn collect_reads_no_archived_memory_md_that_is_a_link_naming_it_and_nothing_it_points_at() {
+    let home = Home::new(&[opened("T7"), ticket_added("T7", "03")]);
+    let outside = home.root.join("outside.md");
+    fs::write(&outside, format!("fixture-secret-line\n{TICKET}")).expect("the target");
+    fs::create_dir_all(home.records().join("tasks/T7/scratch--03")).expect("the archive");
+    std::os::unix::fs::symlink(
+        &outside,
+        home.records().join("tasks/T7/scratch--03/memory.md"),
+    )
+    .expect("the link");
+    let served = home.serve();
+    let answer = served.collect(&[]).expect("collected");
+    assert_eq!(answer.opened, Vec::<String>::new());
+    assert_eq!(
+        answer.unread,
+        ["tasks/T7/scratch--03/memory.md: it is a link, so no memory of it is proposed"]
+    );
+    assert!(home.events("proposal-proposed").is_empty());
+}
+
+#[test]
 fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_filed_already() {
     let (home, served) = collected();
     let refused = served.approve(RULE_ID, false).expect_err("a rule");

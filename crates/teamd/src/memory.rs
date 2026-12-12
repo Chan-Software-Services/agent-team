@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use serde_json::{Value, json};
+use team_api::staging::{Unread, read_once};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
     MemoryDropAnswer, MemoryDropRequest, MemoryFile, MemoryItem, MemoryListAnswer,
@@ -284,20 +285,25 @@ fn collected(
             text: file.text.clone(),
         })
         .collect();
+    let mut linked = Vec::new();
     for (folder, project) in replay.queue.archives(task.as_str()) {
         let place = format!("tasks/{task}/{folder}/memory.md");
-        if let Some(bytes) = platform.read(&home.join(&place))? {
-            sources.push(Source {
+        match read_once(&home.join(&place), u64::MAX) {
+            Ok(opened) => sources.push(Source {
                 project,
                 place,
-                text: String::from_utf8_lossy(&bytes).into_owned(),
-            });
+                text: String::from_utf8_lossy(&opened.bytes).into_owned(),
+            }),
+            Err(Unread::Link) => linked.push(format!(
+                "{place}: it is a link, so no memory of it is proposed"
+            )),
+            Err(Unread::Missing | Unread::TooLong(_)) => {}
         }
     }
     let mut answer = MemoryCollectAnswer {
         opened: Vec::new(),
         kept: Vec::new(),
-        unread: Vec::new(),
+        unread: linked,
     };
     let mut proposing: Vec<(Memory, Value)> = Vec::new();
     let mut seen = HashSet::new();

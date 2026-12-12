@@ -218,6 +218,23 @@ closed"
   assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
 }
 
+@test "a close archives no memory.md that is a link, so a later collect reads nothing of what it pointed at" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  mkdir -p "$slot/.scratch/task"
+  printf -- 'fixture-secret-line\n---\nname: outside\ndescription: not the task'"'"'s\n---\n\nx\n' \
+    >"$BATS_TEST_TMPDIR/outside.md"
+  ln -s "$BATS_TEST_TMPDIR/outside.md" "$slot/.scratch/task/memory.md"
+  work_and_push "$slot" feature.txt
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-close: left out of tasks/T1/scratch: memory.md (link)"
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch/memory.md && ! -L $TEAM_HOME/tasks/T1/scratch/memory.md ]]
+
+  run_bin -0 --separate-stderr team memory collect T1
+  [[ $stderr$output != *fixture-secret-line* ]]
+  assert_equal "$(jq -c 'select(.event == "proposal-proposed")' "$TEAM_HOME/ledger.jsonl")" ""
+}
+
 @test "a close proposes each queue item the task's worktree wrote, naming and passing over a malformed one and a link" {
   run_bin -0 team-open home feature feat work "Do the work"
   local slot=${home_slots[0]}
