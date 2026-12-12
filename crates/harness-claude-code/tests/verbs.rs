@@ -505,7 +505,8 @@ fn full_socket(stub: &Stub, pid: u32) -> Full {
     let listener =
         rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None).expect("a socket");
     rustix::net::bind(&listener, &address).expect("the session's socket");
-    rustix::net::listen(&listener, 0).expect("a listen that takes one waiting connection");
+    rustix::net::listen(&listener, 1)
+        .expect("a listen with the smallest backlog both systems keep");
     let mut waiting = Vec::new();
     loop {
         let sender =
