@@ -18,8 +18,8 @@
 # directories apart: a directory the Rust paths name in part is one they name, and which of its files a
 # crate reads is review's.
 # It is blind to a path built at run time (a join of two literals, a format!), to a block comment that
-# holds a quote (it does not know /* */, so the open string it takes that quote for lasts to the file's
-# end and the pairing of every later string in the file is off), to a file that a script or module a
+# holds a quote (it does not know /* */, so it takes that quote to open a string that closes at the
+# next quote, and the pairing of every later string in the file is off), to a file that a script or module a
 # crate runs or loads reads in turn (a source, an import, a jq include: bin/lib/team.sh and the
 # libraries it sources, command_text.py, which fence_rules.py imports), to a file a directory read hides
 # (bin/lib/ledger.jq and stall-limits.json behind a jq -L bin/lib), and to a file a crate reads from a
@@ -101,7 +101,7 @@ broken=$(RUST_PATHS=$paths LC_ALL=C awk '
     before = ""
     prev = ""
   }
-  # One string literal: its text, what stood before its opening quote on that line, and where it began.
+  # One string literal: its text, what stood before its opening quote on that line and the two lines before it, and where it began.
   function emit(literal, ctx, lineno,    b, first, last, found, rel) {
     first = 1
     last = nbases

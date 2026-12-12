@@ -111,7 +111,8 @@
 # --base <base> under --changed, so a baseline raised since <base> fails; and "every crate takes
 # the workspace's lints", tests/rust-tree-rules; and "every file a crate reads is a Rust path",
 # tests/rust-reads, which fails naming each file or directory outside crates/ that a crate
-# embeds or reads and the Rust paths below do not match. It first names each of cargo, cargo-nextest,
+# embeds or reads by a literal path it can see (its header lists what it cannot) and the Rust paths
+# below do not match. It first names each of cargo, cargo-nextest,
 # cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
 # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home is
 # found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
