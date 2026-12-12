@@ -42,7 +42,7 @@ pub fn worker_refusal(sender: &Principal, does: &str) -> Result<(), Error> {
     else {
         return Ok(());
     };
-    let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+    let article = if role.word().starts_with(['a', 'e', 'i', 'o', 'u']) {
         "an"
     } else {
         "a"

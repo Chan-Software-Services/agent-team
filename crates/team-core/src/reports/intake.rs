@@ -1,5 +1,6 @@
 use serde_json::{Map, Value};
 use team_harness::listing::SessionListing;
+use team_model::authority::reporters;
 use team_model::contract;
 use team_model::error::Error;
 use team_model::ids::TaskId;
@@ -141,6 +142,9 @@ pub fn handle(
             launch.task
         ));
     }
+    if let Some(problem) = wrong_sender(report.body.kind(), launch) {
+        return refuse(problem);
+    }
     if let Body::Verdict(verdict) = &report.body {
         return Ok(Handling::Review(Box::new(Review {
             task: launch.task.clone(),
@@ -150,7 +154,7 @@ pub fn handle(
         })));
     }
     let from = Sender {
-        role: launch.role.clone(),
+        role: launch.role,
         session: launch.session.clone(),
     };
     match events(context, &launch.task, &from, &report.body) {
@@ -162,6 +166,31 @@ pub fn handle(
         ))),
         Err(Unlogged::Later(error)) => Err(error),
     }
+}
+
+fn wrong_sender(kind: &str, launch: &TaskSession) -> Option<String> {
+    let roles = reporters(kind);
+    if roles.contains(&launch.role) {
+        return None;
+    }
+    let owners = roles
+        .iter()
+        .map(|role| role.word())
+        .collect::<Vec<_>>()
+        .join(" or ");
+    Some(if kind == "verdict" {
+        format!(
+            "the verdict report is a {owners}'s, and {} ({}) is the task's {}",
+            launch.name(),
+            launch.session,
+            launch.role
+        )
+    } else {
+        format!(
+            "the {kind} report is a {owners}'s, but its sender is a {} ({})",
+            launch.role, launch.session
+        )
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

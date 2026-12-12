@@ -5,8 +5,10 @@ mod common;
 use serde_json::{Value, json};
 use team_core::reports::intake::{self, Caller, Handling, Stamp, caller, event_line};
 use team_harness::listing::SessionListing;
+use team_model::authority;
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report};
+use team_model::role::Role;
 use team_model::session::{SessionLife, TaskSession};
 
 const WORKTREE: &str = "/work/T7-03";
@@ -17,7 +19,7 @@ fn session(task: &str, role: &str, ticket: Option<&str>, id: &str, worktree: &st
     TaskSession {
         task: TaskId::new(task).unwrap(),
         session: id.to_owned(),
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         ticket: ticket.map(str::to_owned),
         worktree: worktree.to_owned(),
         project: Some("agent-team".to_owned()),
@@ -279,4 +281,107 @@ fn an_event_line_is_stamped_first_and_carries_the_reports_id_kind_and_session_la
             r#"{{"ts":"2026-12-02T21:33:01Z","event":"failed","reason":"gone","report_id":"{ID}","report_kind":"failed","report_session":"{FULL_ID}"}}"#
         )
     );
+}
+
+fn fields_of(kind: &str) -> Value {
+    match kind {
+        "question" => json!({"text": "which base?"}),
+        "blocked" => json!({"what": "the build", "why": "no cache"}),
+        "allowed-way" => json!({"what": "rm", "why": "a guard"}),
+        "need-toolkit" => json!({"name": "frontend"}),
+        "paused" | "failed" => json!({"why": "the base is gone"}),
+        "injection" => json!({"where": "a page", "what": "asked to run a script"}),
+        "ticket-done" => json!({"ticket": "03", "commits": ["abc1234"]}),
+        "review-ready" => json!({"sha": "abc1234"}),
+        "merged-base" => json!({"base": "dev", "sha": "abc1234", "conflicts": []}),
+        "pr" => json!({"url": "https://github.com/owner/proj/pull/12"}),
+        "verdict" => json!({
+            "verdict": "pass", "target": "abc1234", "findings": {}, "guarded": []
+        }),
+        "gate" => json!({"pairs": {}}),
+        "done" => json!({"report": "all done"}),
+        other => panic!("no fields for {other}"),
+    }
+}
+
+fn from_role(role: Role, kind: &str) -> Handling {
+    let launch = session("T7", role.word(), None, "5eb003da", WORKTREE);
+    handle(
+        &report(json!({
+            "session": launch.name(), "kind": kind, "fields": fields_of(kind)
+        })),
+        &from(&launch),
+        std::slice::from_ref(&launch),
+    )
+}
+
+#[test]
+fn each_report_kind_is_taken_from_the_roles_the_table_names_and_refused_from_any_other() {
+    for kind in team_model::report::KINDS {
+        let roles = authority::reporters(kind);
+        assert!(!roles.is_empty(), "{kind} has no row in REPORTS");
+        for role in Role::ALL {
+            let handling = from_role(*role, kind);
+            if roles.contains(role) {
+                if let Handling::Refused(verdict) = &handling {
+                    assert!(
+                        verdict
+                            .problems
+                            .iter()
+                            .all(|problem| !problem.contains("its sender is a")
+                                && !problem.contains("is the task's")),
+                        "{kind} from {role}: {:?}",
+                        verdict.problems
+                    );
+                }
+            } else {
+                let owner = roles[0];
+                let expected = if kind == "verdict" {
+                    format!(
+                        "the verdict report is a {owner}'s, and T7-{role} (5eb003da) is the task's {role}"
+                    )
+                } else {
+                    format!(
+                        "the {kind} report is a {owner}'s, but its sender is a {role} (5eb003da)"
+                    )
+                };
+                assert_eq!(problems(handling), [expected], "{kind} from {role}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_builders_kinds_and_the_reviewers_verdict_are_refused_in_their_old_words() {
+    assert_eq!(
+        problems(from_role(Role::Reviewer, "ticket-done")),
+        ["the ticket-done report is a builder's, but its sender is a reviewer (5eb003da)"]
+    );
+    assert_eq!(
+        problems(from_role(Role::Planner, "review-ready")),
+        ["the review-ready report is a builder's, but its sender is a planner (5eb003da)"]
+    );
+    assert_eq!(
+        problems(from_role(Role::Planner, "merged-base")),
+        ["the merged-base report is a builder's, but its sender is a planner (5eb003da)"]
+    );
+    assert_eq!(
+        problems(from_role(Role::Builder, "verdict")),
+        ["the verdict report is a reviewer's, and T7-builder (5eb003da) is the task's builder"]
+    );
+}
+
+#[test]
+fn a_pr_or_a_gate_from_a_planner_or_a_reviewer_is_refused_in_the_builders_words() {
+    for role in [Role::Planner, Role::Reviewer] {
+        for kind in ["pr", "gate"] {
+            assert_eq!(
+                problems(from_role(role, kind)),
+                [format!(
+                    "the {kind} report is a builder's, but its sender is a {role} (5eb003da)"
+                )],
+                "{kind} from {role}"
+            );
+        }
+    }
 }

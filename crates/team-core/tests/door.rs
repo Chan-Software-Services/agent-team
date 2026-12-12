@@ -7,6 +7,7 @@ use team_core::door::{DEADLINE, Delivery, Job, JobKind, Jobs, post_deadline, wor
 use team_model::authority::{Principal, SessionKind};
 use team_model::error::{Class, DoorReason, Reason};
 use team_model::ids::{DoorKind, TaskId};
+use team_model::role::Role;
 
 fn job(id: &str, kind: JobKind, what: &str) -> Job {
     let mut fields = Map::new();
@@ -176,7 +177,7 @@ fn a_newer_connection_replaces_the_older_and_the_older_ending_leaves_it_connecte
 fn work(role: &str, task: &str) -> Principal {
     Principal::Session {
         kind: SessionKind::Work,
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         task: TaskId::new(task).ok(),
     }
 }
@@ -220,7 +221,7 @@ fn any_other_post_of_a_work_session_is_refused_with_the_specs_words() {
 fn a_session_with_no_task_is_refused_and_every_other_principal_meets_no_worker_rule() {
     let taskless = Principal::Session {
         kind: SessionKind::Work,
-        role: "planner".to_owned(),
+        role: Role::Planner,
         task: None,
     };
     assert!(worker_post(&taskless, Some("T7")).is_err());

@@ -17,6 +17,7 @@ pub mod plan;
 pub mod proposal;
 pub mod rename;
 pub mod report;
+pub mod role;
 pub mod session;
 pub mod upcast;
 pub mod verify;

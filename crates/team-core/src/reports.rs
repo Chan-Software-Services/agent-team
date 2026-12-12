@@ -10,12 +10,13 @@ use serde_json::{Map, Value};
 use team_model::error::Error;
 use team_model::ids::TaskId;
 use team_model::report::Body;
+use team_model::role::Role;
 use team_platform::Platform;
 use team_vcs::vcs::Vcs;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sender {
-    pub role: String,
+    pub role: Role,
     pub session: String,
 }
 

@@ -8,6 +8,7 @@ use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::rename::wire_upcast;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
+use team_model::role::Role;
 use team_platform::{Finished, ProcessSpec, Stdio};
 
 use super::simple::{Check, Events, text_value};
@@ -62,7 +63,6 @@ impl ChildFailure {
 
 pub fn ticket_done(sender: &Sender, done: &TicketDone) -> Events {
     let mut check = Check::new("ticket-done");
-    builders_only(&mut check, sender);
     let ticket = check.filled("ticket", &done.ticket);
     if !ticket.is_empty() && !(ticket.len() == 2 && ticket.bytes().all(|b| b.is_ascii_digit())) {
         check.refuse(format!(
@@ -98,7 +98,6 @@ pub fn ticket_done(sender: &Sender, done: &TicketDone) -> Events {
 
 pub fn review_ready(sender: &Sender, ready: &ReviewReady) -> Events {
     let mut check = Check::new("review-ready");
-    builders_only(&mut check, sender);
     let sha = sha_field(&mut check, "sha", &ready.sha);
     check.done()?;
     Ok(vec![builders_done(
@@ -109,7 +108,6 @@ pub fn review_ready(sender: &Sender, ready: &ReviewReady) -> Events {
 
 pub fn merged_base(sender: &Sender, merged: &MergedBase) -> Events {
     let mut check = Check::new("merged-base");
-    builders_only(&mut check, sender);
     let base = check.word("base", &merged.base, "the base branch it merged");
     let sha = sha_field(&mut check, "sha", &merged.sha);
     let conflicts: Vec<&str> = merged
@@ -204,20 +202,9 @@ pub fn pr(
     Ok(logged)
 }
 
-fn builders_only(check: &mut Check, sender: &Sender) {
-    if sender.role != "builder" {
-        check.refuse(format!(
-            "the {} report is a builder's, but its sender is a {} ({})",
-            check.kind(),
-            sender.role,
-            sender.session
-        ));
-    }
-}
-
 fn builders_done(sender: &Sender, report: Option<String>) -> (&'static str, Fields) {
     let mut done = fields([
-        ("role", text_value("builder")),
+        ("role", text_value(Role::Builder.word())),
         ("session", text_value(&sender.session)),
     ]);
     done.extend(report.map(|report| ("report".to_owned(), Value::from(report))));

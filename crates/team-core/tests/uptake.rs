@@ -9,6 +9,7 @@ use team_harness::fake::FakeHarness;
 use team_harness::harness::{SessionCalls, ToolCall};
 use team_model::error::{Class, ClockReason, Reason};
 use team_model::ids::{TaskId, Ts};
+use team_model::role::Role;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -50,7 +51,7 @@ fn launch(at: &str, role: &str, session: &str) -> Launch {
     Launch {
         ts: ts(at),
         task: TaskId::new("T7").expect("a task"),
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         session: session.to_owned(),
         project: Some("agent-team".to_owned()),
         toolkits: Vec::new(),

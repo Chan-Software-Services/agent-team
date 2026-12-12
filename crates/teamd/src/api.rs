@@ -887,6 +887,7 @@ mod tests {
     use team_harness::listing::{RunningCall, StallLimit};
     use team_model::authority::{Principal, SessionKind, Verb};
     use team_model::error::{Class, Error, GuardReason, HarnessReason, Reason};
+    use team_model::role::Role;
     use team_model::session::{SessionActivity, SessionLife};
 
     use super::{Observe, polled, refreshed, resolve, sessions_answer, target};
@@ -910,7 +911,7 @@ mod tests {
     fn a_verb_the_principal_lacks_is_refused_by_the_table() {
         let work = Principal::Session {
             kind: SessionKind::Work,
-            role: "builder".to_owned(),
+            role: Role::Builder,
             task: None,
         };
         let error = target(&work, "POST", "/v1/ledger/append").expect_err("a work session");

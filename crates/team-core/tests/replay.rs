@@ -11,6 +11,7 @@ use team_model::chain;
 use team_model::error::{Class, LedgerReason, Reason};
 use team_model::lifecycle::TABLE;
 use team_model::rename::wire_upcast;
+use team_model::role::Role;
 use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
@@ -265,6 +266,31 @@ fn a_line_upcasting_fails_on_is_left_to_the_log_and_breaks_no_table() {
         "{skipped:?}"
     );
     assert_eq!(skipped[2], (4, "missing task"));
+}
+
+#[test]
+fn a_launch_line_with_a_role_that_is_none_of_the_eight_is_unreadable_and_names_it() {
+    let launch = |ts: &str, role: &str| {
+        json!({"ts": ts, "task": "T1", "event": "launch", "role": role, "session": "aaaa1111",
+               "worktree": "/w", "toolkits": []})
+    };
+    let ledger = format!(
+        "{OPENED}\n{}\n{}\n",
+        launch("2026-12-01T00:00:01Z", "worker"),
+        launch("2026-12-01T00:00:02Z", "builder")
+    );
+    let replay = replayed(&ledger);
+    let skipped: Vec<(u64, &str)> = replay
+        .report
+        .unreadable
+        .iter()
+        .map(|skipped| (skipped.line, skipped.problem.as_str()))
+        .collect();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0].0, 2);
+    assert!(skipped[0].1.contains("worker"), "{skipped:?}");
+    assert_eq!(replay.sessions.all().len(), 1);
+    assert_eq!(replay.sessions.all()[0].role, Role::Builder);
 }
 
 #[test]

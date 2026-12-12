@@ -3,6 +3,7 @@ use serde::Serialize;
 use crate::event::{Event, EventKind, Launch};
 use crate::ids::TaskId;
 use crate::lifecycle::named;
+use crate::role::Role;
 
 named! {
     SessionLife {
@@ -107,7 +108,7 @@ impl SessionInput {
 pub struct TaskSession {
     pub task: TaskId,
     pub session: String,
-    pub role: String,
+    pub role: Role,
     pub ticket: Option<String>,
     pub worktree: String,
     pub project: Option<String>,
@@ -180,7 +181,7 @@ impl Sessions {
         let session = TaskSession {
             task: task.clone(),
             session: launch.session.clone(),
-            role: launch.role.clone(),
+            role: launch.role,
             ticket: launch.ticket.clone(),
             worktree: launch.worktree.clone(),
             project: launch.project.clone(),

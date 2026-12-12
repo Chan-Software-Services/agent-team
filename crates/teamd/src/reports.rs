@@ -14,6 +14,7 @@ use team_model::error::{
 };
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
+use team_model::role::Role;
 use team_model::session::TaskSession;
 use team_platform::{ProcessSpec, Stdio};
 use team_vcs::types::{Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
@@ -201,7 +202,7 @@ async fn review(
     let facts = Facts {
         reviewers: all
             .iter()
-            .filter(|session| session.task == *task && session.role == "reviewer")
+            .filter(|session| session.task == *task && session.role == Role::Reviewer)
             .cloned()
             .collect(),
         heads,

@@ -260,7 +260,7 @@ pub fn view<'session>(
                 task: session.task.to_string(),
                 name: session.name(),
                 session: session.session.clone(),
-                role: session.role.clone(),
+                role: session.role.word().to_owned(),
                 ticket: session.ticket.clone(),
                 worktree: session.worktree.clone(),
                 life: session.life,

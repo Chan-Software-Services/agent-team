@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use team_model::authority::Principal;
 use team_model::error::{DoorReason, Error};
 use team_model::ids::{DoorKind, TaskId};
+use team_model::role::Role;
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 
@@ -19,7 +20,7 @@ pub fn post_deadline(attached: u64) -> Duration {
     DEADLINE + Duration::from_secs(steps)
 }
 
-pub const INTERVIEW_POSTERS: &[&str] = &["planner", "topic"];
+pub const INTERVIEW_POSTERS: &[Role] = &[Role::Planner, Role::Topic];
 
 pub fn worker_post(
     sender: &Principal,
@@ -29,12 +30,10 @@ pub fn worker_post(
         return Ok(None);
     };
     task.as_ref()
-        .filter(|own| {
-            INTERVIEW_POSTERS.contains(&role.as_str()) && interview_of == Some(own.as_str())
-        })
+        .filter(|own| INTERVIEW_POSTERS.contains(role) && interview_of == Some(own.as_str()))
         .map(|own| Some(own.clone()))
         .ok_or_else(|| {
-            let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            let article = if role.word().starts_with(['a', 'e', 'i', 'o', 'u']) {
                 "an"
             } else {
                 "a"

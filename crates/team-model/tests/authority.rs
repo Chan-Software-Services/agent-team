@@ -1,13 +1,14 @@
 #![cfg(test)]
 
-use team_model::authority::{Principal, SessionKind, Verb, authorize, verbs};
+use team_model::authority::{Principal, REPORTS, SessionKind, Verb, authorize, reporters, verbs};
 use team_model::error::{Class, Error, GuardReason};
 use team_model::ids::{DoorKind, TaskId};
+use team_model::role::Role;
 
 fn session(kind: SessionKind, role: &str) -> Principal {
     Principal::Session {
         kind,
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         task: TaskId::new("T1").ok(),
     }
 }
@@ -307,4 +308,20 @@ fn the_refusal_carries_the_principal_and_the_verb() {
             verb: Verb::Append,
         }))
     );
+}
+
+#[test]
+fn the_reports_table_has_one_row_for_each_report_kind_and_the_roles_the_spec_names() {
+    let rows: Vec<&str> = REPORTS.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(rows, team_model::report::KINDS);
+    for (kind, roles) in REPORTS {
+        let expected: &[Role] = match *kind {
+            "ticket-done" | "review-ready" | "merged-base" | "pr" | "gate" => &[Role::Builder],
+            "verdict" => &[Role::Reviewer],
+            _ => Role::ALL,
+        };
+        assert_eq!(*roles, expected, "{kind}");
+        assert_eq!(reporters(kind), expected, "{kind}");
+    }
+    assert_eq!(reporters("not-a-kind"), &[] as &[Role]);
 }

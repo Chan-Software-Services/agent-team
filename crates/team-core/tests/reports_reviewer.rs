@@ -12,6 +12,7 @@ use team_core::reports::{Sender, Unlogged, events};
 use team_model::contract::{REPORT_ID_FIELD, REPORT_KIND_FIELD, REPORT_SESSION_FIELD};
 use team_model::ids::TaskId;
 use team_model::report::{Body, ReviewVerdict};
+use team_model::role::Role;
 use team_model::session::{SessionLife, TaskSession};
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -24,7 +25,7 @@ fn launch(role: &str, session: &str, project: Option<&str>, brief: Option<&str>)
     TaskSession {
         task: task(),
         session: session.to_owned(),
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         ticket: None,
         worktree: format!("/w/{session}"),
         project: project.map(str::to_owned),
@@ -71,7 +72,7 @@ fn refusal(sender: &TaskSession, facts: &Facts, fields: Value) -> Vec<String> {
 
 fn sender(role: &str, session: &str) -> Sender {
     Sender {
-        role: role.to_owned(),
+        role: Role::from_word(role).expect("a role"),
         session: session.to_owned(),
     }
 }
@@ -252,15 +253,6 @@ fn a_pass_names_a_pr_url_or_a_head() {
     assert_eq!(
         refusal(&reviewer(), &facts(), clean("pass", "main")),
         ["the verdict report's pass takes a PR url or a head of 7 to 40 hex digits, got 'main'"]
-    );
-}
-
-#[test]
-fn only_a_reviewer_sends_a_verdict() {
-    let builder = launch("builder", "b0000001", Some("proj"), None);
-    assert_eq!(
-        refusal(&builder, &facts(), clean("pass", "abc1234")),
-        ["the verdict report is a reviewer's, and T7-builder (b0000001) is the task's builder"]
     );
 }
 
