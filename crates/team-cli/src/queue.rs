@@ -60,7 +60,7 @@ pub enum Command {
     },
     #[command(
         about = "Approve a proposal, on a message of Daniel's or by the coordinator",
-        after_long_help = "Sends the queue_approve verb to teamd and prints \"approved <id> on message <message id>\" or \"approved <id> by the coordinator\".\nWith --message, teamd reads Daniel's message back from #coordinator and verifies it as their approval of the proposal, sent after its body was last set, and logs proposal-approved by daniel with the message; it refuses the approval when the body changed in the meantime, since the word was given for another body.\nWith --by coordinator, it logs proposal-approved by coordinator, the reason its note.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd or the door does not answer.",
+        after_long_help = "Sends the queue_approve verb to teamd and prints \"approved <id> on message <message id>\" or \"approved <id> by the coordinator\".\nWith --message, teamd reads Daniel's message back from #coordinator and verifies it as their approval of the proposal, sent after its body was last set, and logs proposal-approved by daniel with the message; it refuses the approval when the body changed in the meantime, since the word was given for another body.\nWith --by coordinator, it logs proposal-approved by coordinator, the reason its note.\nRefuses a fact or a rule, which team memory approve files.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd or the door does not answer.",
         group(ArgGroup::new("word").required(true).args(["message", "by"]))
     )]
     Approve {
@@ -92,7 +92,7 @@ pub enum Command {
     },
     #[command(
         about = "Drop a proposal from the queue, unbuilt",
-        after_long_help = "Sends the queue_drop verb to teamd, which logs proposal-dropped with the reason, and prints \"dropped <id>: <reason>\".\nRefuses a dropped or expired proposal, and an opened one unless the task that opened it closed with no whole merge, whose work is then proposed again under a new id.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Sends the queue_drop verb to teamd, which logs proposal-dropped with the reason, and prints \"dropped <id>: <reason>\".\nRefuses a fact or a rule, which team memory drop drops, a dropped or expired proposal, and an opened one unless the task that opened it closed with no whole merge, whose work is then proposed again under a new id.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     Drop {
         #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id")]

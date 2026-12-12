@@ -272,6 +272,11 @@ pub fn approve(
     approver: &Approver,
     at: &Ts,
 ) -> Result<Value, Error> {
+    not_memory(
+        replay,
+        proposal,
+        &format!("team memory approve {proposal} files it"),
+    )?;
     let proposals = replay.queue.proposals();
     proposals.next(proposal, ProposalInput::Approve)?;
     let mut event = line(at, TEAM_TASK, "proposal-approved", proposal);
@@ -316,7 +321,28 @@ pub fn droppable(replay: &Replay, proposal: &ProposalId) -> Result<(), Error> {
     )))
 }
 
+fn not_memory(replay: &Replay, proposal: &ProposalId, command: &str) -> Result<(), Error> {
+    let Some(kind) = replay
+        .queue
+        .proposals()
+        .get(proposal)
+        .map(|known| known.kind)
+        .filter(|kind| matches!(kind, ProposalKind::Fact | ProposalKind::Rule))
+    else {
+        return Ok(());
+    };
+    Err(refused(format!(
+        "{proposal} is a {} proposal, a memory: {command}",
+        kind.as_str()
+    )))
+}
+
 pub fn drop(replay: &Replay, proposal: &ProposalId, reason: &str, at: &Ts) -> Result<Value, Error> {
+    not_memory(
+        replay,
+        proposal,
+        &format!("team memory drop {proposal} --reason <text> drops it"),
+    )?;
     droppable(replay, proposal)?;
     if reason.trim().is_empty() {
         return Err(refused(format!("{proposal}: a drop names its reason")));

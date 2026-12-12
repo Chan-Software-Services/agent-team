@@ -20,7 +20,7 @@ use team_core::bodies::STORE;
 use team_core::ledger::ledger_path;
 use team_core::proposing::{Approver, Fields};
 use team_core::writer::Writer;
-use team_model::event::ProposalSize;
+use team_model::event::{ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, DoorRef, ProposalId, TaskId};
 use team_model::lifecycle::TABLE;
 use team_platform::Environment;
@@ -440,6 +440,63 @@ fn drop_takes_an_opened_proposal_only_once_its_task_closed_with_no_whole_merge()
     let ledger = local.ledger();
     assert_eq!(kinds(&ledger[start + 1..]), ["proposal-dropped"]);
     assert_eq!(ledger[start + 1]["proposal"], "b-slug");
+}
+
+#[test]
+fn approve_and_drop_leave_a_fact_and_a_rule_to_team_memory() {
+    let local = Local::new(&[]);
+    let mut writer = local.writer();
+    let clock = clock();
+    for (proposal, kind) in [
+        ("a-fact", ProposalKind::Fact),
+        ("a-rule", ProposalKind::Rule),
+    ] {
+        local.change(
+            &mut writer,
+            Change::Propose {
+                proposal: id(proposal),
+                fields: Fields {
+                    kind: Some(kind),
+                    ..fields("proj", "a memory")
+                },
+                body: format!("# {proposal}\n").into_bytes(),
+                projects: projects(),
+            },
+            &clock,
+        );
+        let start = local.ledger().len();
+        let approved = local.refusal(
+            &mut writer,
+            Change::Approve {
+                proposal: id(proposal),
+                approver: Approver::Coordinator("r".to_owned()),
+            },
+            &clock,
+        );
+        assert_eq!(
+            approved,
+            format!(
+                "{proposal} is a {} proposal, a memory: team memory approve {proposal} files it",
+                kind.as_str()
+            )
+        );
+        let dropped = local.refusal(
+            &mut writer,
+            Change::Drop {
+                proposal: id(proposal),
+                reason: "r".to_owned(),
+            },
+            &clock,
+        );
+        assert_eq!(
+            dropped,
+            format!(
+                "{proposal} is a {} proposal, a memory: team memory drop {proposal} --reason <text> drops it",
+                kind.as_str()
+            )
+        );
+        assert_eq!(local.ledger().len(), start);
+    }
 }
 
 #[test]
