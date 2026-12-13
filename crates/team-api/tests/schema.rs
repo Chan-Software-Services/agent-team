@@ -395,6 +395,21 @@ fn a_type_both_directions_reach_or_neither_does_is_held_to_both() {
         breaking_changes(&spare, &gained),
         [r#"Spare gained the value "b" in an answer"#]
     );
+    let spare = changed(|schema| {
+        schema["$defs"]["Spare2"] =
+            json!({"type": "object", "properties": {"size": {"type": "integer"}}});
+    });
+    let required = changed(|schema| {
+        schema["$defs"]["Spare2"] = json!({
+            "type": "object",
+            "properties": {"size": {"type": "integer"}},
+            "required": ["size"]
+        });
+    });
+    assert_eq!(
+        breaking_changes(&spare, &required),
+        ["Spare2.size became required in a request"]
+    );
 }
 
 #[test]
@@ -406,6 +421,20 @@ fn a_type_is_held_by_where_it_is_reached_in_the_old_schema_or_the_new() {
     assert_eq!(
         breaking_changes(&small(), &moved),
         [r#"Tone gained the value "soft" in an answer"#]
+    );
+    let moved_out = changed(|schema| {
+        if let Some(hello) = schema["$defs"]["Hello"]["properties"].as_object_mut() {
+            hello.remove("mood");
+        }
+        schema["$defs"]["Say"]["properties"]["mood"] = json!({"$ref": "#/$defs/Mood"});
+        schema["$defs"]["Mood"]["enum"] = json!(["calm", "busy", "sleepy"]);
+    });
+    assert_eq!(
+        breaking_changes(&small(), &moved_out),
+        [
+            "Hello.mood was removed",
+            r#"Mood gained the value "sleepy" in an answer"#,
+        ]
     );
 }
 
@@ -453,6 +482,11 @@ fn a_removed_type_value_or_verb_and_a_moved_route_are_breaking_and_named() {
             "Kind lost the value \"bug\"",
             r##"the error was retyped from {"$ref":"#/$defs/Kind"} to {"$ref":"#/$defs/Other"}"##,
         ]
+    );
+    let lost_in_a_request = changed(|schema| schema["$defs"]["Tone"]["enum"] = json!(["plain"]));
+    assert_eq!(
+        breaking_changes(&small(), &lost_in_a_request),
+        [r#"Tone lost the value "loud""#]
     );
     let moved = changed(|schema| {
         schema["verbs"]["hello"]["path"] = json!("/v1/hi");
