@@ -39,6 +39,11 @@ impl Subject for Mac {
 team_platform::contract_suite!(Mac);
 
 #[test]
+fn a_processs_bound_sockets_are_the_paths_it_listens_on() {
+    team_platform::contract::a_processs_bound_sockets_are_the_paths_it_listens_on::<Mac>();
+}
+
+#[test]
 fn the_live_service_case_is_skipped_unless_it_is_asked_for() {
     if std::env::var_os("AGENT_TEAM_LIVE_LAUNCHD").is_some_and(|value| value == "1") {
         return;

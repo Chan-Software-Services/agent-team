@@ -4900,3 +4900,56 @@ fn a_heartbeat_beat_on_the_lease_expires_a_pending_finding_15_days_old_and_off_i
         [json!("finding-expired"), json!("proposal-dropped")]
     );
 }
+
+#[test]
+fn a_report_notice_reaches_a_coordinator_whose_socket_is_bound_outside_teamd_s_own_directories() {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
+    let coordinator = std::process::id();
+    let sockets = home.root.join("elsewhere").join("cc-socks");
+    assert!(!sockets.starts_with(common::xdg_runtime_dir(&home.root)));
+    fs::create_dir_all(&sockets).expect("the socket directory");
+    let listener =
+        std::os::unix::net::UnixListener::bind(sockets.join(format!("{coordinator}.sock")))
+            .expect("the coordinator's socket");
+    let heard = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("a send");
+        let mut line = String::new();
+        stream.read_to_string(&mut line).expect("the sent line");
+        line
+    });
+    let builder = std::os::unix::process::parent_id();
+    let bin = home.stub_claude(&json!([
+        {"id": "aaaa1111", "name": "T1-builder-01", "state": "working", "sessionId": MINE, "pid": builder},
+        {"id": "eeee5555", "name": "coordinator", "state": "idle", "sessionId": "eeee5555-0000", "pid": coordinator},
+    ]));
+    let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+
+    client
+        .report(
+            &sent(REPORT_ID, "T1-builder-01", MINE, "the base is gone"),
+            REPORT_WAIT,
+        )
+        .expect("the verdict");
+    wait_for_settled_notice(&home, REPORT_ID);
+    let settled = home
+        .text()
+        .lines()
+        .rfind(|line| line.contains("\"effect-settled\""))
+        .map(str::to_owned)
+        .expect("a settled notice");
+    assert!(!settled.contains("\"outcome\":\"failed\""), "{settled}");
+    let line: Value =
+        serde_json::from_str(&heard.join().expect("the listener")).expect("a JSON line");
+    assert_eq!(
+        line["message"]["content"],
+        format!(
+            "T1 report {REPORT_ID} from T1-builder-01: failed; next: team-next T1 --report {REPORT_ID}"
+        )
+    );
+
+    let output = terminate(&mut service);
+    assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
