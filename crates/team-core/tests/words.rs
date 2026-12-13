@@ -1,11 +1,13 @@
 #![cfg(test)]
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use team_core::replay::replay;
 use team_core::words::{Found, InForce, Skipped, Words, in_force};
 use team_model::ids::DoorRef;
 use team_model::verify::ReadKind;
-use team_model::word::WordState;
+use team_model::word::{WordInput, WordState};
 
 const URL: &str = "https://github.com/o/r/pull/12";
 
@@ -398,4 +400,43 @@ fn a_word_the_replay_does_not_hold_is_read_again_as_logged_whatever_its_lines_sa
         unheld,
         [("merge-approved/T7/401".to_owned(), WordState::Logged)]
     );
+}
+
+#[test]
+fn words_caught_up_fold_the_lines_past_the_snapshot_or_all_lines_when_the_ledger_is_shorter() {
+    let logged = vec![
+        opened("T3"),
+        line(
+            "T3",
+            "merge-approved",
+            json!({"url": URL, "head": "abcdef1", "message": "201"}),
+        ),
+    ];
+    let mut voided = logged.clone();
+    voided.push(line(
+        "T3",
+        "word-voided",
+        json!({"word": "merge-approved/T3/201", "reason": "edited"}),
+    ));
+    let bytes = |events: &[Value]| -> Vec<u8> {
+        events
+            .iter()
+            .map(|event| format!("{event}\n"))
+            .collect::<String>()
+            .into_bytes()
+    };
+    let word = held(&[("T3".to_owned(), logged.clone())])[0].word.clone();
+    let state = |words: &Words| words.get(&word).map(|held| held.state);
+    let before = Arc::new(replayed(&[("T3".to_owned(), logged.clone())]));
+    let after = Arc::new(replayed(&[("T3".to_owned(), voided.clone())]));
+
+    let unchanged = Words::caught_up(&before, 2, &bytes(&logged));
+    assert!(Arc::ptr_eq(&unchanged, &before), "nothing new is folded");
+    let caught = Words::caught_up(&before, 2, &bytes(&voided));
+    assert_eq!(state(&caught), Some(WordState::Voided));
+    assert!(caught.next(&word, WordInput::Void).is_err());
+    assert_eq!(state(&before), Some(WordState::Logged));
+    assert!(before.next(&word, WordInput::Void).is_ok());
+    let shorter = Words::caught_up(&after, 3, &bytes(&logged));
+    assert_eq!(state(&shorter), Some(WordState::Logged));
 }

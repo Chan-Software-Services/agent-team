@@ -1,10 +1,15 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::Value;
+use team_model::canonical::RepoMoves;
+use team_model::chain;
 use team_model::error::Error;
 use team_model::event::Event;
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, WordId};
 use team_model::lifecycle::{Status, TABLE};
+use team_model::rename::wire_upcast;
+use team_model::upcast::upcast;
 use team_model::verify::ReadKind;
 use team_model::word::{self, WordInput, WordState};
 
@@ -58,6 +63,38 @@ impl Words {
             }
         }
         Some(stepped)
+    }
+
+    pub fn next(&self, id: &WordId, input: WordInput) -> Result<WordState, Error> {
+        self.machine.next(id, input)
+    }
+
+    #[must_use]
+    pub fn caught_up(replayed: &Arc<Words>, folded: u64, ledger: &[u8]) -> Arc<Words> {
+        let total = chain::lines(ledger).count() as u64;
+        if total == folded {
+            return Arc::clone(replayed);
+        }
+        let (mut words, from) = if total > folded {
+            (replayed.as_ref().clone(), folded)
+        } else {
+            (Words::new(), 0)
+        };
+        for (number, line) in (1..)
+            .zip(chain::lines(ledger))
+            .skip(usize::try_from(from).unwrap_or(usize::MAX))
+        {
+            let Ok(value) = serde_json::from_slice::<Value>(line) else {
+                continue;
+            };
+            let value = RepoMoves::embedded().canonical_event(&wire_upcast(&value));
+            if let Ok(event) = upcast(usize::try_from(number).unwrap_or(usize::MAX), &value)
+                && WordInput::of(&event).is_some()
+            {
+                let _refused = words.apply(number, &event);
+            }
+        }
+        Arc::new(words)
     }
 
     #[must_use]

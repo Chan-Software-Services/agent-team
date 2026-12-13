@@ -4649,6 +4649,102 @@ fn a_word_the_re_check_passes_over_is_named_at_each_whole_re_check_and_at_no_bea
     });
 }
 
+async fn recheck_answering_each_read(
+    shared: &Arc<Shared>,
+    door: &mut teamd::doors::Connected,
+    appends: &mut mpsc::Receiver<Job>,
+) -> (usize, Vec<String>) {
+    let rechecking = words::recheck(shared, Recheck::All);
+    tokio::pin!(rechecking);
+    let mut reads = 0;
+    let mut appended = Vec::new();
+    loop {
+        tokio::select! {
+            told = &mut rechecking => {
+                assert!(told, "the re-check read the ledger");
+                return (reads, appended);
+            }
+            Some(read) = door.jobs.recv() => {
+                reads += 1;
+                shared
+                    .doors
+                    .answer(
+                        DoorKind::Discord,
+                        &read.id,
+                        door_answer(&found(true, true, "2026-12-07T10:05:00Z", "500")),
+                    )
+                    .expect("the read's result is taken");
+            }
+            Some(asked) = appends.recv() => {
+                let Job::AppendAll(batch, _unanswered) = asked else {
+                    panic!("the re-check asked for another job: {asked:?}");
+                };
+                appended.extend(batch.events);
+            }
+        }
+    }
+}
+
+fn merge_word_line(head: &str) -> String {
+    format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/7","head":{head},"message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    )
+}
+
+fn voided_merge_word() -> String {
+    format!(
+        r#"{{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"word-voided","word":"merge-approved/T1/{MERGE_WORD}","reason":"edited"}}"#
+    )
+}
+
+#[test]
+fn a_whole_re_check_logs_no_second_void_of_a_word_voided_in_a_line_its_snapshot_has_not_folded() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&merge_word_line(r#""abcdef1234567""#));
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    current_thread().block_on(async {
+        let (rechecks, _wanted) = Rechecks::channel();
+        let (shared, mut appends) = in_process(&home, platform, rechecks);
+        home.append_outside(&voided_merge_word());
+        let mut door = shared.doors.connect(DoorKind::Discord);
+        let (reads, appended) = recheck_answering_each_read(&shared, &mut door, &mut appends).await;
+        assert_eq!(appended, Vec::<String>::new());
+        assert_eq!(reads, 0, "a voided word is not read again");
+    });
+}
+
+#[test]
+fn a_whole_re_check_logs_no_void_of_a_word_whose_logging_line_the_replay_cannot_read_and_says_so() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&merge_word_line("7"));
+    home.append_outside(&voided_merge_word());
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(log.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        current_thread().block_on(async {
+            let (rechecks, _wanted) = Rechecks::channel();
+            let (shared, mut appends) = in_process(&home, platform, rechecks);
+            let mut door = shared.doors.connect(DoorKind::Discord);
+            let (reads, appended) =
+                recheck_answering_each_read(&shared, &mut door, &mut appends).await;
+            assert_eq!(appended, Vec::<String>::new());
+            assert_eq!(reads, 1, "{}", log.text());
+            assert_warned_once(
+                &log.text(),
+                &format!("the re-check of word merge-approved/T1/{MERGE_WORD} logs nothing:"),
+            );
+        });
+    });
+}
+
 #[test]
 fn a_words_read_names_a_conversation_or_interview_line_whose_reference_does_not_read_and_reads_without_it()
  {
@@ -4758,10 +4854,10 @@ fn in_process(
         },
         jobs,
         snapshot: watch::channel(Arc::new(Snapshot {
-            lines: 0,
+            lines: replayed.report.total,
             chain_head: None,
             replay: ReplayStatus {
-                total: 0,
+                total: replayed.report.total,
                 bad: 0,
                 versions: BTreeMap::new(),
                 breaks: 0,

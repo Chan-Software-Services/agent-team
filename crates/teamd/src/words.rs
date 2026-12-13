@@ -15,7 +15,7 @@ use team_model::lifecycle::same_head;
 use team_model::verify::{
     self, Bound, Place, PlaceRule, ReadKind, Role, Since, SourceRead, Stage, Verified, WordContext,
 };
-use team_model::word::WordState;
+use team_model::word::{WordInput, WordState};
 use tokio::sync::{mpsc, watch};
 
 use crate::api::Shared;
@@ -350,22 +350,25 @@ pub async fn rechecking(
 
 pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
     let platform = Arc::clone(&shared.platform);
-    let replayed = Arc::clone(&shared.snapshot.borrow().words);
+    let (replayed, folded) = {
+        let snapshot = shared.snapshot.borrow();
+        (Arc::clone(&snapshot.words), snapshot.lines)
+    };
     let found = tokio::task::spawn_blocking(move || {
         match fence::holds_here(platform.as_ref()) {
             Holds::Here => {}
-            Holds::Elsewhere => return Ok(Some(words::Found::default())),
+            Holds::Elsewhere => return Ok(Some((words::Found::default(), replayed))),
             Holds::Unread => return Ok(None),
         }
         let path = ledger::ledger_path(&platform.team_home()?);
-        Ok(Some(words::in_force(
-            &ledger::by_task(platform.as_ref(), &path)?,
-            &replayed,
-        )))
+        let bytes = ledger::read_ledger(platform.as_ref(), &path)?;
+        let current = words::Words::caught_up(&replayed, folded, &bytes);
+        let found = words::in_force(&ledger::tasks_of(&bytes)?, &current);
+        Ok(Some((found, current)))
     })
     .await
     .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
-    let found = match found {
+    let (found, current) = match found {
         Ok(Some(found)) => found,
         Ok(None) => return false,
         Err(error) => {
@@ -395,13 +398,17 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
         wait_for_door(shared).await;
     }
     for word in held {
-        if let Some(line) = reread(shared, &word).await
-            && let Err(error) = append_all(
-                shared,
-                vec![line.to_string()],
-                &format!("recheck-{}", random_hex().unwrap_or_default()),
-            )
-            .await
+        let Some((input, line)) = reread(shared, &word).await else {
+            continue;
+        };
+        if let Err(error) = current.next(&word.word, input) {
+            tracing::warn!("the re-check of word {} logs nothing: {error}", word.word);
+        } else if let Err(error) = append_all(
+            shared,
+            vec![line.to_string()],
+            &format!("recheck-{}", random_hex().unwrap_or_default()),
+        )
+        .await
         {
             tracing::warn!("the re-check of word {} wrote nothing: {error}", word.word);
         }
@@ -424,7 +431,7 @@ pub(crate) async fn wait_for_door(shared: &Shared) {
     }
 }
 
-async fn reread(shared: &Shared, word: &words::InForce) -> Option<Value> {
+async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, Value)> {
     let rules = word.kind.own_rules(None);
     let doors = doors_of(&rules, &word.conversations, None);
     let what = format!("the re-check of message {}", word.message.id());
@@ -454,21 +461,22 @@ async fn reread(shared: &Shared, word: &words::InForce) -> Option<Value> {
         places: rules,
     };
     let stamp = json!({"ts": now(), "task": word.task.as_str(), "word": word.word.as_str()});
-    let with = |event: &str, reason: Option<&str>| {
+    let with = |input: WordInput, event: &str, reason: Option<&str>| {
         let mut line = stamp.clone();
         line["event"] = json!(event);
         if let Some(reason) = reason {
             line["reason"] = json!(reason);
         }
-        Some(line)
+        Some((input, line))
     };
     match verify::verify_read(word.kind, &read, &context) {
-        Ok(_) => (word.state == WordState::Deferred).then(|| with("word-confirmed", None))?,
+        Ok(_) => (word.state == WordState::Deferred)
+            .then(|| with(WordInput::Confirm, "word-confirmed", None))?,
         Err(refusal) => match refusal.void() {
-            Some(reason) => with("word-voided", Some(reason.as_str())),
+            Some(reason) => with(WordInput::Void, "word-voided", Some(reason.as_str())),
             None => match &read {
                 SourceRead::Unreachable { reason } if word.state == WordState::Logged => {
-                    with("word-deferred", Some(reason))
+                    with(WordInput::Defer, "word-deferred", Some(reason))
                 }
                 SourceRead::Unreachable { .. }
                 | SourceRead::Found { .. }

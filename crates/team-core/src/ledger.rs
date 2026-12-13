@@ -492,7 +492,7 @@ pub fn check(writer: &str, inputs: &str) -> Result<Vec<String>, Error> {
     Ok(checked)
 }
 
-pub(crate) fn read_ledger(platform: &dyn Platform, path: &Path) -> Result<Vec<u8>, Error> {
+pub fn read_ledger(platform: &dyn Platform, path: &Path) -> Result<Vec<u8>, Error> {
     platform.read(path)?.ok_or_else(|| {
         Error::unavailable(Reason::PathUnavailable {
             action: FileAction::Read,
@@ -562,10 +562,13 @@ pub fn task_events(platform: &dyn Platform, path: &Path, task: &str) -> Result<V
 }
 
 pub fn by_task(platform: &dyn Platform, path: &Path) -> Result<Vec<(String, Vec<Value>)>, Error> {
-    let ledger = read_ledger(platform, path)?;
+    tasks_of(&read_ledger(platform, path)?)
+}
+
+pub fn tasks_of(ledger: &[u8]) -> Result<Vec<(String, Vec<Value>)>, Error> {
     let mut order: Vec<String> = Vec::new();
     let mut tasks: HashMap<String, Vec<Value>> = HashMap::new();
-    for (index, line) in lines(&ledger).enumerate() {
+    for (index, line) in lines(ledger).enumerate() {
         let Ok(value) = serde_json::from_slice::<Value>(line) else {
             continue;
         };

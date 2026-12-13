@@ -172,11 +172,14 @@ impl Words {
             .map(|(_, state)| *state)
     }
 
-    pub fn step(&mut self, word: &WordId, input: WordInput) -> Result<WordState, Error> {
-        let from = self.state(word);
-        let to = transition(from, input)
+    pub fn next(&self, word: &WordId, input: WordInput) -> Result<WordState, Error> {
+        transition(self.state(word), input)
             .unwrap_or(Err(WordRefusal::NeverLogged))
-            .map_err(|refusal| refusal.error(word))?;
+            .map_err(|refusal| refusal.error(word))
+    }
+
+    pub fn step(&mut self, word: &WordId, input: WordInput) -> Result<WordState, Error> {
+        let to = self.next(word, input)?;
         match self.words.iter_mut().find(|(known, _)| known == word) {
             Some(entry) => entry.1 = to,
             None => self.words.push((word.clone(), to)),
