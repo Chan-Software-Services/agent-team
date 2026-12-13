@@ -425,13 +425,7 @@ pub(crate) async fn wait_for_door(shared: &Shared) {
 }
 
 async fn reread(shared: &Shared, word: &words::InForce) -> Option<Value> {
-    let rules = match word.kind.rules(&[], None) {
-        Ok(rules) => rules,
-        Err(error) => {
-            tracing::warn!("the re-check of word {} reads nothing: {error}", word.word);
-            return None;
-        }
-    };
+    let rules = word.kind.own_rules(None);
     let doors = doors_of(&rules, &word.conversations, None);
     let what = format!("the re-check of message {}", word.message.id());
     let read: Result<SourceAnswer, Error> = run_within(

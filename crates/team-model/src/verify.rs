@@ -127,27 +127,32 @@ impl ReadKind {
         }
     }
 
-    pub fn rules(
-        self,
-        named: &[DoorRef],
-        interview: Option<&DoorRef>,
-    ) -> Result<Vec<PlaceRule>, Error> {
-        let (places, taken) = self.table();
+    pub fn own_rules(self, interview: Option<&DoorRef>) -> Vec<PlaceRule> {
+        let (places, _) = self.table();
         let mut rules: Vec<PlaceRule> = match (self, interview) {
             (ReadKind::Reseed, Some(interview)) => vec![PlaceRule::Conversation(interview.clone())],
             _ => Vec::new(),
         };
         rules.extend(places.iter().cloned());
+        rules
+    }
+
+    pub fn rules(
+        self,
+        named: &[DoorRef],
+        interview: Option<&DoorRef>,
+    ) -> Result<Vec<PlaceRule>, Error> {
         if named.is_empty() {
-            return Ok(rules);
+            return Ok(self.own_rules(interview));
         }
+        let (places, taken) = self.table();
         match taken {
             Named::Refused => Err(Error::refused(Reason::WordRefused(format!(
                 "{} counts only in {}, so no --place names another place for it",
                 self.words(),
                 places_text(places)
             )))),
-            Named::Reads => Ok(rules),
+            Named::Reads => Ok(self.own_rules(interview)),
             Named::Replaces(replaced) => Ok(replaced.to_vec()),
             Named::Counts => Ok(named.iter().cloned().map(PlaceRule::Conversation).collect()),
         }
