@@ -4377,7 +4377,7 @@ fn the_holders_start_reads_each_word_in_force_again_voiding_an_edited_or_deleted
         [json!({"task": "T1", "event": "word-confirmed", "word": plan})]
     );
     let post = door_job(&door, &mut jobs);
-    assert_eq!(post.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(post.kind(), team_api::wire::DoorJobKind::Post);
     door.door_result(
         &post.id,
         &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
