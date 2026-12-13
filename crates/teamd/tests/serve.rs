@@ -177,6 +177,7 @@ impl Home {
             .env("TEAM_HOME", self.records())
             .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
             .env("TMPDIR", common::xdg_runtime_dir(&self.root))
+            .envs(common::team_cli_env())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -4375,6 +4376,13 @@ fn the_holders_start_reads_each_word_in_force_again_voiding_an_edited_or_deleted
         wait_for_word_lines(&home, 4)[3..],
         [json!({"task": "T1", "event": "word-confirmed", "word": plan})]
     );
+    let post = door_job(&door, &mut jobs);
+    assert_eq!(post.kind(), team_api::wire::DoorJobKind::Post);
+    door.door_result(
+        &post.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
+    )
+    .expect("the deferred word's notice is posted");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

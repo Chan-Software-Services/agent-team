@@ -35,7 +35,7 @@ Two repositories hold the team, each checked out on every machine:
 | Claude user config (instructions, settings, skills, plugins) | `machine/claude/` | `team-config capture` (in a handoff), `team-config apply` (in a resume) |
 | Auto memory | `memory/<project>/`, which every worktree of the project uses through `autoMemoryDirectory`, and `memory/coordinator/`, the team home's own once it is no project's primary checkout | `team-checkpoint`, `team-handoff` |
 | Each machine's Claude usage (token counts, never content), and where each launched worker session's time went (durations and tool or command names only) | `usage/<machine>/`, the time rows in `usage/<machine>/time/` | `team-tokens export`, in `team-checkpoint` and `team-handoff` |
-| Each session category's model and effort, and the coordinator's and the assistant's launches | `models.toml` (`sops/models.md`), `sessions.jsonl` | edited by hand and checked by `team-models --check`; `claude-coordinator` and `claude-assistant` append to `sessions.jsonl`; `team-checkpoint`, `team-handoff` |
+| Each session category's model and effort, and the coordinator's and the assistant's launches | `models.toml` (`sops/models.md`), `sessions.jsonl` | edited by hand and checked by `team models --check`; `claude-coordinator` and `claude-assistant` append to `sessions.jsonl`; `team-checkpoint`, `team-handoff` |
 | Each drill's runs (what ran, the machine, the code commit, the Claude Code version and the verdict) | `drills.jsonl` | `team-drill` and the drills that record themselves; `team-checkpoint`, `team-handoff` |
 | Tool versions | `bin/lib/tools.lock` | read by `team-doctor` and `team-bootstrap` |
 | Which secrets a machine needs (never a value) | `machine/secrets.json`, described in `machine/secrets.md` | read by `team-secrets` |
@@ -236,7 +236,7 @@ Its move of 2026-11-16 took the no-mistakes fork, which `bin/lib/tools.lock` bui
 
 The coordinator's steps, in order, once the code that adds a move has merged:
 
-1. The registry edit: `team-project --check` names each project whose `repo` is a move's old one, with the `repo` to set; set each in `projects.toml`, in one commit of the team home, and `--check` passes.
+1. The registry edit: `team project --check` names each project whose `repo` is a move's old one, with the `repo` to set; set each in `projects.toml`, in one commit of the team home, and `--check` passes.
 2. On each machine, `team-doctor`'s `moved origins` line names the code checkout and the team home when its origin names a moved repository, and each other registered project's `moved origin <project>` line its primary checkout, each with its fix; run `git -C <path> remote set-url origin https://github.com/<new>.git` for each but a treehouse project's, and each line passes once its checkout is fixed.
    `team-load-check` goes on past a `moved origin <project>` failure of a project none of its sessions needs, as it goes past that project's other lines, and stops on `moved origins`, so a treehouse project's move can wait for a time when no session runs in one of its slots.
 3. For a treehouse project, whose pool treehouse names `<checkout's folder>-<the first 3 bytes of the SHA-256 of the origin URL, in hex>`, so that a bare `set-url` would send the next lease to a new, empty pool and the registry's `slots` would stop matching, move the pool with the origin, keeping its pre-warmed slots, their work and their leases:

@@ -8,13 +8,14 @@ use team_model::error::{Error, VcsReason};
 use team_platform::ProcessSpec;
 use team_vcs::lineage;
 use team_vcs::types::{
-    Login, LoginKind, Pr, PrState, PrUrl, RateLimit, Record, RecordRead, RecordWrite,
+    Capabilities, Login, LoginKind, Pr, PrState, PrUrl, RateLimit, Record, RecordRead, RecordWrite,
 };
 use team_vcs::vcs::Vcs;
 
 use crate::git::{BoundedGit, SharedPlatform, bounded};
 use crate::login::Identity;
 use crate::record;
+use crate::reviewer;
 
 pub const LIMIT: Duration = Duration::from_secs(20);
 pub const RECORD_LIMIT: Duration = Duration::from_secs(60);
@@ -26,18 +27,23 @@ pub struct Settings {
     pub git: PathBuf,
     pub home: PathBuf,
     pub worker_login_file: PathBuf,
+    pub reviewer_app_file: PathBuf,
+    pub reviewer_app_repos_file: PathBuf,
     pub limit: Duration,
     pub record_limit: Duration,
 }
 
 impl Settings {
     #[must_use]
-    pub fn new(home: &Path, worker_login_file: &Path) -> Self {
+    pub fn new(home: &Path, code: &Path) -> Self {
+        let lib = code.join("bin/lib");
         Self {
             gh: PathBuf::from("gh"),
             git: PathBuf::from("git"),
             home: home.to_path_buf(),
-            worker_login_file: worker_login_file.to_path_buf(),
+            worker_login_file: lib.join("worker-login"),
+            reviewer_app_file: lib.join("review-app"),
+            reviewer_app_repos_file: lib.join("review-app-repos"),
             limit: LIMIT,
             record_limit: RECORD_LIMIT,
         }
@@ -49,6 +55,8 @@ pub struct GitHub {
     gh: PathBuf,
     git: BoundedGit,
     record_limit: Duration,
+    reviewer_app_file: PathBuf,
+    reviewer_app_repos_file: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +127,8 @@ impl GitHub {
                 platform,
             },
             record_limit: settings.record_limit,
+            reviewer_app_file: settings.reviewer_app_file.clone(),
+            reviewer_app_repos_file: settings.reviewer_app_repos_file.clone(),
         })
     }
 
@@ -230,6 +240,22 @@ impl Vcs for GitHub {
 
     fn file_at(&self, repo: &Path, commit: &str, path: &str) -> Result<Vec<u8>, Error> {
         record::file_at(&self.git, self.record_limit, repo, commit, path)
+    }
+
+    fn capabilities(&self) -> Result<Capabilities, Error> {
+        reviewer::capabilities(
+            self.git.platform.as_ref(),
+            &self.reviewer_app_file,
+            &self.reviewer_app_repos_file,
+        )
+    }
+
+    fn origin(&self, dir: &Path) -> Result<Option<String>, Error> {
+        lineage::origin(&self.git, dir, RepoMoves::embedded())
+    }
+
+    fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error> {
+        lineage::main_worktree(&self.git, dir)
     }
 }
 

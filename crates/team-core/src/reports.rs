@@ -1,4 +1,5 @@
 pub mod builder;
+pub mod facts;
 pub mod intake;
 pub mod recorded;
 pub mod reviewer;

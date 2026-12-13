@@ -107,7 +107,7 @@ PASS changes site: the primary checkout is clean"
   only_checks 200-projects.sh
   tools_at arch
   sed -i 's#^repo = "Chan-Software-Services/Conventioner"$#repo = "chanjdaniel/Conventioner"#' "$TEAM_HOME/projects.toml"
-  local url fix="set conventioner's repo = \"Chan-Software-Services/Conventioner\" in projects.toml, as team-project --check names it, and leave the origin as it is"
+  local url fix="set conventioner's repo = \"Chan-Software-Services/Conventioner\" in projects.toml, as team project --check names it, and leave the origin as it is"
   for url in https://github.com/Chan-Software-Services/Conventioner.git git@github.com:chan-software-services/Conventioner; do
     git -C "${CONVENTIONER:?}" remote set-url origin "$url"
     run_bin -1 team-doctor
@@ -560,17 +560,17 @@ WARN changes site: changes to tracked files: README.md; untracked files: notes.t
   assert_equal "$(line_of 'branches site')" "WARN branches site: feat/T7-x--02 (1 commit), feat/T8-y--02 (1 commit) on no origin branch; fix: push each (git -C ~/projects/site push -u origin <branch>) or delete it"
 }
 
-@test "without a registry, or with a broken one, the projects line fails with team-project's reason" {
+@test "without a registry, or with a broken one, the projects line fails with team project's reason" {
   only_checks 200-projects.sh
   tools_at arch
   rm "$TEAM_HOME/projects.toml"
   # The whole doctor, since the assertions read every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
   # reply-scan reads the registry for the real-data markers, so with none it refuses every reply.
-  assert_contains "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"team-project: no registry at $TEAM_HOME/projects.toml\")"
+  assert_contains "$(line_of 'guard hooks')" "FAIL guard hooks: on a harmless call (ls, a read of #assistant, a harmless reply, or a Read outside the session records), reply-scan exited 2 (\"team project: no registry at $TEAM_HOME/projects.toml\")"
   # The content scan line cannot read the projects' markers either.
   assert_equal "$(line_of 'content scan markers')" "FAIL content scan markers: no registry at $TEAM_HOME/projects.toml, so no project's real-data markers can be read and every post is refused; fix: the projects line's fix"
-  assert_equal "$(unpassed | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' -e '^FAIL content scan markers' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team-project names (team-project --check), then run team-doctor again"
+  assert_equal "$(unpassed | grep -v -e '^WARN memory' -e '^FAIL records' -e '^FAIL guard hooks' -e '^FAIL content scan markers' || true)" "FAIL projects: no registry at $TEAM_HOME/projects.toml; fix: fix what team project names (team project --check), then run team-doctor again"
   assert_contains "$(line_of records)" "FAIL records: no registry at $TEAM_HOME/projects.toml;"
   echo '[broken]' >"$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor

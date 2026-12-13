@@ -29,10 +29,6 @@ use teamd::queue_verbs::{self, Change, Changed};
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
-const PROJECT: &str = r#"case $1 in
-  --list) printf '%s\n' 'proj other' ;;
-  *) printf '%s\n' "team-project: unknown project '$1'" >&2; exit 1 ;;
-esac"#;
 
 fn opened(task: &str, project: &str) -> Value {
     json!({
@@ -978,7 +974,7 @@ impl Home {
             _removed_on_drop: directory,
         };
         stub(&home.root.join("bin/claude"), "printf '%s\\n' '[]'");
-        stub(&home.root.join("code/bin/team-project"), PROJECT);
+        common::write_registry(&home.records(), &[("proj", ""), ("other", "")]);
         let at = format!("{:.0}", Timestamp::now());
         home.state(
             "probe.json",

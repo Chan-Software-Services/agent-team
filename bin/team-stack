@@ -28,7 +28,7 @@
 # with them; a path no registered repository records as a linked worktree is refused, and a
 # primary checkout's stack is Daniel's primary stack, which team-stack never starts, uses or
 # removes. Its project is the registered one whose primary checkout the worktree belongs to
-# (team-project --find path), and must have a stack block. Its stack is the one the stack
+# (team project --find path), and must have a stack block. Its stack is the one the stack
 # block's compose wrapper resolves for the worktree, named by <wrapper> config --format json,
 # made of the containers, volumes and networks Docker labels with that Compose project. Each
 # refuses a stack that is not the team's (any of its objects not of class team), and first
@@ -253,7 +253,7 @@
 # under records.lock, which the sweep removes from.
 #
 # The owner classes, from each object's own labels and its Compose project, and the registry's
-# stack blocks (team-project --help):
+# stack blocks (team project --help=full):
 #   gate       kind=gate, whatever its owner (a gate run from a task's shell is owner=agent-team
 #              too), or no team label set and a Compose project any of whose containers Compose
 #              started inside the gate's worktrees root (its working_dir label there or below),

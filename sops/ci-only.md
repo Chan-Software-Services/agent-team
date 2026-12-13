@@ -67,7 +67,7 @@ One records edit by the coordinator, after the proof:
   Why: builders then run CI on their branch with `team-ci-run` instead of any suite on the machine.
 - The entry's comment says CI is required since this move.
   Why: the next reader of the registry learns where the suite runs without reading the history.
-- Then `team-project --check`.
+- Then `team project --check`.
   Why: it refuses a key the registry does not know or a `branch_ci` without `changed_tests` and `direct-pr`.
 
 ## After

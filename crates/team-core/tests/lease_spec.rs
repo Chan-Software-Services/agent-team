@@ -143,6 +143,7 @@ impl Machine {
 impl Lease2Spec {
     fn new() -> Result<Lease2Spec, Failed> {
         let vcs = FakeVcs::new(ScriptedGithub {
+            capabilities: Default::default(),
             prs: Vec::new(),
             reachable: true,
             rate_limit: RateLimit {

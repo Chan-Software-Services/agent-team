@@ -14,7 +14,10 @@ use team_model::error::{Class, Error};
 use tempfile::TempDir;
 
 use crate::fake::ScriptedGithub;
-use crate::types::{Login, LoginKind, Pr, PrState, RateLimit, Record, RecordRead, RecordWrite};
+use crate::types::{
+    Capabilities, Login, LoginKind, Pr, PrState, RateLimit, Record, RecordRead, RecordWrite,
+    ReviewerApp,
+};
 use crate::vcs::Vcs;
 
 pub const WORKER: &str = "some-worker";
@@ -114,6 +117,27 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn the_capabilities_read_as_set_with_the_reviewer_app_on_or_off() {
+            $crate::contract::the_capabilities_read_as_set_with_the_reviewer_app_on_or_off::<
+                $subject,
+            >();
+        }
+
+        #[test]
+        fn a_checkouts_origin_is_its_owner_and_name_at_the_end_of_the_moves_or_none() {
+            $crate::contract::a_checkouts_origin_is_its_owner_and_name_at_the_end_of_the_moves_or_none::<
+                $subject,
+            >();
+        }
+
+        #[test]
+        fn a_checkouts_main_worktree_is_where_its_git_directory_lives_or_none() {
+            $crate::contract::a_checkouts_main_worktree_is_where_its_git_directory_lives_or_none::<
+                $subject,
+            >();
+        }
+
+        #[test]
         fn a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused() {
             $crate::contract::a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused::<
                 $subject,
@@ -154,6 +178,7 @@ pub fn scripted(prs: Vec<Pr>, kind: LoginKind) -> ScriptedGithub {
             .to_owned(),
             kind,
         },
+        capabilities: Capabilities::default(),
     }
 }
 
@@ -571,4 +596,96 @@ pub fn a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused<S: Subject>(
         .file_at(home, &first, "missing.json")
         .expect_err("no such file");
     assert_eq!(error.class, Class::Refused, "{error}");
+}
+
+#[must_use]
+pub fn app() -> ReviewerApp {
+    ReviewerApp {
+        id: 4_242_424,
+        name: "a-reviewer".to_owned(),
+    }
+}
+
+pub fn the_capabilities_read_as_set_with_the_reviewer_app_on_or_off<S: Subject>() {
+    let mut github = scripted(Vec::new(), LoginKind::Worker);
+    let (_root, vcs) = subject::<S>(&github);
+    assert_eq!(vcs.capabilities().ok(), Some(Capabilities::default()));
+    github.capabilities = Capabilities {
+        reviewer_app: Some(app()),
+        reviewer_app_repos: vec![
+            "other-owner/b-repo".to_owned(),
+            "some-owner/c.repo".to_owned(),
+        ],
+    };
+    let (_root, vcs) = subject::<S>(&github);
+    assert_eq!(vcs.capabilities().ok(), Some(github.capabilities));
+    github.capabilities = Capabilities {
+        reviewer_app: Some(app()),
+        reviewer_app_repos: Vec::new(),
+    };
+    let (_root, vcs) = subject::<S>(&github);
+    assert_eq!(vcs.capabilities().ok(), Some(github.capabilities));
+}
+
+pub fn a_checkouts_origin_is_its_owner_and_name_at_the_end_of_the_moves_or_none<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let home = repos.home();
+    let origin = |url: &str| {
+        let _ = repos.git(&["remote", "set-url", "origin", url]);
+        vcs.origin(home).expect("the origin is read")
+    };
+    let moves = RepoMoves::embedded();
+    let moved = moves.moves.first().expect("the embedded moves name one");
+    for (url, repo) in [
+        (
+            "https://github.com/Some-Owner/A-Repo.git",
+            "Some-Owner/A-Repo",
+        ),
+        ("https://github.com/some-owner/a.repo/", "some-owner/a.repo"),
+        ("git@github.com:some-owner/a-repo.git", "some-owner/a-repo"),
+        (
+            "ssh://git@github.com/some-owner/a-repo",
+            "some-owner/a-repo",
+        ),
+    ] {
+        assert_eq!(origin(url).as_deref(), Some(repo), "{url}");
+    }
+    assert_eq!(
+        origin(&format!("https://github.com/{}.git", moved.from)),
+        Some(moves.canonical_repo(&moved.from))
+    );
+    assert_eq!(origin("not-a-remote"), None);
+    let _ = repos.git(&["remote", "remove", "origin"]);
+    assert_eq!(vcs.origin(home).expect("no origin"), None);
+    assert_eq!(vcs.origin(&repos.nowhere()).expect("no repository"), None);
+}
+
+pub fn a_checkouts_main_worktree_is_where_its_git_directory_lives_or_none<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let home = repos.home();
+    let main = fs::canonicalize(home).expect("the checkout exists");
+    assert_eq!(
+        vcs.main_worktree(home).expect("a checkout"),
+        Some(main.clone())
+    );
+    let linked = home.with_file_name("linked");
+    let _ = repos.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "linked",
+        &linked.to_string_lossy(),
+    ]);
+    assert_eq!(vcs.main_worktree(&linked).expect("a worktree"), Some(main));
+    assert_eq!(
+        vcs.main_worktree(&repos.bare).expect("a bare repository"),
+        None
+    );
+    assert_eq!(
+        vcs.main_worktree(&repos.nowhere()).expect("no repository"),
+        None
+    );
 }

@@ -133,9 +133,8 @@ crates/a/src/z.rs:3: reads dir/two.txt, $miss"
 @shapes/.+||tests/fixtures/ledger-shapes/v0-v1.jsonl
 @reports/builder||tests/fixtures/reports/builder/
 servers@||servers/
--(level@project@tickets@timers)|-(level@project@tickets)|bin/team-timers
--(level@project@tickets@timers)|-(level@project@timers)|bin/team-tickets
--(level@project@tickets@timers)|-(level@tickets@timers)|bin/team-project
+-(level@tickets@timers)|-(level@tickets)|bin/team-timers
+-(level@tickets@timers)|-(level@timers)|bin/team-tickets
 @discord-channels||bin/lib/discord-channels
 @inbox-rules||bin/lib/inbox-rules
 @worker-login||bin/lib/worker-login

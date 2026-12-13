@@ -1,4 +1,4 @@
-# per project   For each project of projects.toml (`projects` fails when team-project refuses
+# per project   For each project of projects.toml (`projects` fails when team project refuses
 #               the registry), the lines below with the project's name after the check's;
 #               a missing checkout is its one line:
 #   checkout    The primary checkout at its registry path: a git checkout of its own, not a
@@ -9,7 +9,7 @@
 #               (sops/portability.md, A repository that moves owner), never a bare set-url,
 #               which would send the next lease to a new, empty pool; an origin already on
 #               the new owner of a repository the registry still names by its old one is right,
-#               and the fix is the registry edit (team-project --check).
+#               and the fix is the registry edit (team project --check).
 #   task dir    git ignores the task directory, as team-open requires.
 #   gate        no-mistakes projects only: `no-mistakes status` in the checkout shows a gate.
 #   slots       treehouse pools only: every slot is in the pool treehouse names from origin,
@@ -46,7 +46,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err, the doctor's
 
-# team-project refuses a missing or broken registry itself, the first problem first.
+# team project refuses a missing or broken registry itself, the first problem first.
 
 # The slots line of <project>, whose registered slots <slot>... are all in the treehouse pool
 # <pool> of the checkout <path>: each slot of the pool (pool_slots) and each other numbered
@@ -224,7 +224,7 @@ check_project() {
     # The origin already followed the move, and the registry has yet to: a set-url would put it
     # back on the old owner.
     report "origin $project" FAIL "origin is $origin, on $moved, where the registry's $repo moved (bin/lib/repo-moves.json)" \
-      "set $project's repo = \"$moved\" in projects.toml, as team-project --check names it, and leave the origin as it is"
+      "set $project's repo = \"$moved\" in projects.toml, as team project --check names it, and leave the origin as it is"
   elif [[ $provider == treehouse && -n $(moved_origin "$origin") ]]; then
     report "origin $project" FAIL "origin is $origin, not $url" "$(pool_move_fix "$project" "$repo")"
   else
@@ -327,5 +327,5 @@ if project_registry --list 2>"$err"; then
   projects=$registry_reply
   while IFS= read -r project; do check_project "$project"; done <<<"$projects"
 else
-  report projects FAIL "$(first_error)" "fix what team-project names (team-project --check), then run team-doctor again"
+  report projects FAIL "$(first_error)" "fix what team project names (team project --check), then run team-doctor again"
 fi

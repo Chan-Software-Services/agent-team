@@ -251,8 +251,10 @@ fn sha(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+pub(super) const PULL_HOST: &str = "https://github.com/";
+
 fn pr_url(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix("https://github.com/") else {
+    let Some(rest) = text.strip_prefix(PULL_HOST) else {
         return false;
     };
     let rest = rest.strip_suffix('/').unwrap_or(rest);

@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask};
 use team_model::error::{Error, TeamdReason};
+use team_model::registry::Provider;
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 pub const SCHEMA: &str = "team-queue/2";
@@ -584,25 +585,25 @@ fn slots(text: &str) -> Option<(u64, u64)> {
     Some((slots.len() as u64, free as u64))
 }
 
-pub fn pools(platform: &dyn Platform, bin: &Path, projects: &[String]) -> Result<Vec<Pool>, Error> {
+pub fn pools(platform: &dyn Platform, projects: &[String]) -> Result<Vec<Pool>, Error> {
     let mut full = Vec::new();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let Ok(registry) = platform
+        .team_home()
+        .and_then(|team_home| team_platform::config::registry(platform, &team_home))
+    else {
+        return Ok(full);
+    };
     for project in projects {
-        let Ok(facts) = ran(
-            platform,
-            script(bin, "team-project", &[project]),
-            "team-project",
-            PROGRAM_LIMIT,
-        )?
-        else {
+        let Some(facts) = registry.get(project) else {
             break;
         };
-        let Ok(facts) = serde_json::from_str::<Value>(&facts) else {
-            break;
-        };
-        if facts.pointer("/pool/provider").and_then(Value::as_str) != Some("treehouse") {
+        if facts.pool.provider != Provider::Treehouse {
             break;
         }
-        let primary = PathBuf::from(facts.get("path").and_then(Value::as_str).unwrap_or("."));
+        let primary = PathBuf::from(facts.primary(&home));
         let mut spec = ProcessSpec::new("treehouse").args(["status", "--json"]);
         spec.directory = Some(primary.clone());
         spec.stdout = Stdio::Capture;

@@ -1380,6 +1380,7 @@ def rereviews(ledger):
 # The kinds a worker's message names after its task, as the roles send them; any other is "other".
 KINDS = ("QUESTION", "NEED", "BLOCKED", "PAUSED", "PR", "DONE", "FAILED", "INJECTION")
 # The team's scripts that only read: running any other of bin/ is acting on the team.
+# team-project, which team project replaced, stays in the set, since older transcripts ran it.
 READERS = {
     "team-checks", "team-ci-wait", "team-doctor", "team-heavy", "team-load-check", "team-project",
     "team-retro", "team-snapshot", "team-state", "team-sweep", "team-time", "team-tokens",

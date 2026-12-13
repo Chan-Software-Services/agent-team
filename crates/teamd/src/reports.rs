@@ -1,33 +1,29 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
 use team_core::reports::Context;
+use team_core::reports::facts;
 use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
 use team_core::writer::{Batch, Request};
-use team_model::error::{
-    Class, Error, LedgerReason, PlatformReason, Reason, ReportReason, TeamdReason,
-};
+use team_model::error::{Class, Error, LedgerReason, Reason, ReportReason, TeamdReason};
 use team_model::ids::TaskId;
-use team_model::report::{Outcome, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
+use team_model::report::{Outcome, Report, ReviewVerdict, Verdict, is_report_id};
 use team_model::role::Role;
 use team_model::session::TaskSession;
-use team_platform::{ProcessSpec, Stdio};
-use team_vcs::types::{Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
+use team_vcs::types::{Capabilities, Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
 use team_vcs::vcs::Vcs;
 use tokio::sync::{OwnedMutexGuard, mpsc, oneshot, watch};
 
-use crate::api::{self, Found, Job, OwedRead, Shared, SharedPlatform};
+use crate::api::{self, Found, Job, OwedRead, Shared};
 use crate::post_sender;
 use crate::schedule::Notices;
 
 pub const WRITER: &str = "teamd";
 pub const APPEND_WAIT: Duration = Duration::from_secs(30);
-const FACTS_WAIT: Duration = Duration::from_secs(60);
-const VERDICT_FACTS: &str = "bin/lib/verdict-facts";
 
 #[derive(Default)]
 pub struct Intake {
@@ -131,16 +127,7 @@ async fn judged(
                 launch,
                 verdict,
             } = *held;
-            match review(
-                &shared.platform,
-                &shared.code,
-                &task,
-                &launch,
-                &verdict,
-                known,
-            )
-            .await?
-            {
+            match review(shared, &task, &launch, &verdict, known).await? {
                 Err(problems) => return Ok(refused(task.as_str(), &id, problems)),
                 Ok(done) => done.events,
             }
@@ -185,55 +172,46 @@ async fn launch_of(
 }
 
 async fn review(
-    platform: &SharedPlatform,
-    code: &Path,
+    shared: &Shared,
     task: &TaskId,
     launch: &TaskSession,
     verdict: &ReviewVerdict,
     all: &[TaskSession],
 ) -> Result<Result<Reviewed, Vec<String>>, Error> {
+    let platform = &shared.platform;
     let home = platform.team_home()?;
-    let word = match verdict.verdict {
-        ReviewWord::Pass => "pass",
-        ReviewWord::Findings => "findings",
+    let read = {
+        let running = Arc::clone(platform);
+        let github = Arc::clone(&shared.vcs);
+        let (code, home, task, word, target) = (
+            shared.code.clone(),
+            home.clone(),
+            task.clone(),
+            verdict.verdict,
+            verdict.target.trim().to_owned(),
+        );
+        tokio::task::spawn_blocking(move || {
+            let vcs: Box<dyn Vcs> = github().unwrap_or_else(|error| Box::new(Unready(error)));
+            let context = Context {
+                platform: running.as_ref(),
+                home: &home,
+                code: &code,
+                vcs: vcs.as_ref(),
+            };
+            facts::registered(&context, &task, word, &target)
+        })
+        .await
+        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
     };
-    let mut spec = ProcessSpec::new(code.join(VERDICT_FACTS)).args([
-        task.as_str(),
-        word,
-        verdict.target.trim(),
-    ]);
-    spec.environment = vec![("TEAM_HOME".into(), home.clone().into_os_string())];
-    spec.stdin = Stdio::Null;
-    spec.stdout = Stdio::Capture;
-    spec.stderr = Stdio::Capture;
-    let running = Arc::clone(platform);
-    let finished = tokio::task::spawn_blocking(move || {
-        let child = running.spawn(&spec)?;
-        running.finish(child, Some(FACTS_WAIT))
-    })
-    .await
-    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
-    let Some(status) = finished.status else {
-        return Err(Error::from(PlatformReason::CommandTimedOut {
-            command: format!("{VERDICT_FACTS} {} {word}", task.as_str()),
-            limit: FACTS_WAIT,
-        }));
-    };
-    if !status.success() {
-        let said = finished.stderr.trim();
-        return Ok(Err(vec![format!(
-            "the reviewer's facts on {} do not read: {said}",
-            task.as_str()
-        )]));
-    }
-    let read: FactsRead = match serde_json::from_str(&finished.stdout) {
+    let read = match read {
         Ok(read) => read,
-        Err(error) => {
+        Err(error) if error.class == Class::Refused => {
             return Ok(Err(vec![format!(
                 "the reviewer's facts on {} do not read: {error}",
                 task.as_str()
             )]));
         }
+        Err(error) => return Err(error),
     };
     let heads = launch
         .brief
@@ -261,12 +239,6 @@ async fn review(
         pr_project: read.pr_project,
     };
     Ok(reviewer::verdict(launch, &facts, verdict))
-}
-
-#[derive(serde::Deserialize)]
-struct FactsRead {
-    apps: Vec<String>,
-    pr_project: String,
 }
 
 async fn judge(
@@ -508,6 +480,18 @@ impl Vcs for Unready {
     }
 
     fn file_at(&self, _repo: &Path, _commit: &str, _path: &str) -> Result<Vec<u8>, Error> {
+        Err(self.0.clone())
+    }
+
+    fn capabilities(&self) -> Result<Capabilities, Error> {
+        Err(self.0.clone())
+    }
+
+    fn origin(&self, _dir: &Path) -> Result<Option<String>, Error> {
+        Err(self.0.clone())
+    }
+
+    fn main_worktree(&self, _dir: &Path) -> Result<Option<PathBuf>, Error> {
         Err(self.0.clone())
     }
 }

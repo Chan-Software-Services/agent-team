@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# bin/lib/platform.sh, through the library: Bash 5, Python 3.11 for team-project, and on macOS
+# bin/lib/platform.sh, through the library: Bash 5, Python 3.11 for the Python scripts that still need it, and on macOS
 # Homebrew's GNU tools first on PATH; and the library's tool directories from bin/lib/tools.lock,
 # first on PATH after them. A stubbed uname drives the macOS branch on Linux, and
 # $HOMEBREW_PREFIX points it at a fake Homebrew. The old-interpreter tests need a real one: macOS
@@ -217,7 +217,8 @@ $brew/opt/python@3.12/libexec/bin/python3"
   assert_contains "$stderr" 'run `brew install bash` and put Homebrew'"'"'s bin first on PATH'
 }
 
-@test "team-project refuses Python older than 3.11, naming the fix" {
+# The Python scripts of bin/ that check their own version; team project and team models, which were two, are Rust now.
+@test "team-tokens refuses Python older than 3.11, naming the fix" {
   local old='' candidate
   for candidate in /usr/bin/python3 python3.10 python3.9; do
     candidate=$(command -v "$candidate") || continue
@@ -226,8 +227,8 @@ $brew/opt/python@3.12/libexec/bin/python3"
     fi
   done
   [[ -n $old ]] || skip "no Python older than 3.11 here (macOS has 3.9 at /usr/bin/python3)"
-  run -1 --separate-stderr "$old" -I "$REPO_ROOT/bin/team-project" --list
+  run -1 --separate-stderr "$old" -I "$REPO_ROOT/bin/team-tokens" --help
   assert_equal "$output" ""
-  assert_contains "$stderr" "team-project: needs Python 3.11 or later (tomllib), but runs under Python "
+  assert_contains "$stderr" "team-tokens: needs Python 3.11 or later"
   assert_contains "$stderr" 'on macOS run `brew install python@3.12`, whose python3 the team'"'"'s scripts put first on PATH'
 }

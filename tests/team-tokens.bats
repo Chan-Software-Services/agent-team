@@ -1152,7 +1152,8 @@ coordinator_fixture() {
   names=$(sed -n '/^READERS = {/,/^}/p' "$REPO_ROOT/bin/team-tokens" | grep -o 'team-[a-z-]*')
   assert_equal "$(wc -l <<<"$names")" 12
   for name in $names; do
-    [[ -x $REPO_ROOT/bin/$name ]]
+    # team-project is `team project` now; the set keeps its name since older transcripts ran it.
+    [[ $name == team-project ]] || [[ -x $REPO_ROOT/bin/$name ]]
     assert_contains "$(sed -n '/^#   coordinator turns/,/^#   Daniel/p' "$REPO_ROOT/bin/team-tokens")" "$name"
   done
 }

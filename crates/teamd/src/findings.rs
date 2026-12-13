@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::Value;
 use team_api::wire::{
@@ -21,10 +20,6 @@ use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
 use crate::posts::{self, APPEND_WAIT, WRITER, lease_refusal};
-
-const PROJECT: &str = "bin/team-project";
-const REGISTRY_LIMIT: Duration = Duration::from_secs(30);
-const TASK_DIR: &str = ".scratch/task";
 
 #[derive(Debug)]
 pub enum Change {
@@ -60,21 +55,14 @@ pub async fn record(
     let task = TaskId::new(&request.task)?;
     let review = Ts::new(&request.review)?;
     lease_refusal(&shared, FINDINGS).await?;
-    let shown = format!("{PROJECT} {}", request.project);
-    let said = posts::bounded(
-        &shared,
-        PROJECT,
-        vec![request.project.clone().into()],
-        (shown, REGISTRY_LIMIT),
-    )
-    .await?
-    .map_err(refused)?;
-    let project: Value = serde_json::from_str(&said).map_err(|error| {
-        refused(format!(
-            "{PROJECT} {} printed no project: {error}",
-            request.project
-        ))
-    })?;
+    let registry = posts::registry(&shared).await?.map_err(refused)?;
+    let Some(project) = registry.get(&request.project) else {
+        return Err(refused(format!(
+            "team project: unknown project '{}'; known: {}",
+            request.project,
+            registry.names().join(", ")
+        )));
+    };
     let recording = Recording {
         task,
         project: request.project,
@@ -84,12 +72,8 @@ pub async fn record(
             text: request.text,
             home: request.home,
         },
-        task_dir: project["task_dir"]
-            .as_str()
-            .unwrap_or(TASK_DIR)
-            .trim_end_matches('/')
-            .to_owned(),
-        design_watch: project["design_watch"].as_bool() == Some(true),
+        task_dir: project.task_dir.trim_end_matches('/').to_owned(),
+        design_watch: project.design_watch,
     };
     match run(&shared, Change::Record(Box::new(recording))).await? {
         Changed::Recorded { proposal, lines } => Ok(FindingsRecordAnswer {

@@ -2,10 +2,10 @@
 # with their working directories, the team's processes by directory and descent, and the team's
 # stacks (team-capacity --help says what it reads and writes).
 # Sourced after the library: source "$TEAM_LIB/reading.sh". It provides:
-#   read_registry     sets projects (the registered projects, one per line, team-project --list's)
-#                     and registry (each one's facts, team-project <name>'s, as a JSON array of
-#                     {name, facts} in the same order), one team-project call per project; a
-#                     project it cannot read is left out, team-project's reason on stderr, and it
+#   read_registry     sets projects (the registered projects, one per line, team project --list's)
+#                     and registry (each one's facts, team project <name>'s, as a JSON array of
+#                     {name, facts} in the same order), one team project call per project; a
+#                     project it cannot read is left out, team project's reason on stderr, and it
 #                     returns 1
 #   reading_context   sets CODE (the code checkout, or the primary checkout of the one it is a
 #                     linked worktree of), projects and registry (read_registry's, exit 1 when it

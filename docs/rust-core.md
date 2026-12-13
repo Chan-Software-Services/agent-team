@@ -596,12 +596,14 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 
 - **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login, and in the team home on the records login, which its own git config names.
 - **Operations**: worktrees and branches; a head's ancestry and lineage; fetch and push; a PR with its checks, its reviews and the merge queue; the reviewer App's check; the checkpoint of the records; GitHub's rate limit and its cache.
-  Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); the lease built the record operations `read_record`, `write_record` and `file_at`; each other operation is built by the step that first uses it.
+  Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); the lease built the record operations `read_record`, `write_record` and `file_at`; a reviewer's verdict built `capabilities` and the two reads of a checkout, `origin` and `main_worktree`; each other operation is built by the step that first uses it.
 - **Adapters**: `vcs-github` now; none other planned.
-  `teamd` builds it from a checkout its caller names, whose `bin/lib/worker-login` gives the worker login: `serve` names the checkout it serves (`--code`) for its reports, its reconciler and its lease, and `teamd vcs pr` the checkout it was built in.
+  `teamd` builds it from a checkout its caller names, whose `bin/lib/worker-login` gives the worker login and whose `bin/lib/review-app` and `bin/lib/review-app-repos` give the capabilities report: `serve` names the checkout it serves (`--code`) for its reports, its reconciler and its lease, and `teamd vcs pr` the checkout it was built in.
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
 - **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; an unreachable host is unavailable, never a pass; and, not yet built, with no operation or test behind them, a check's state on an exact head is read, and a git operation in a linked worktree uses the git directory the repository's worktrees record names, whatever the worktree's `.git` file names, with a worktree whose `.git` file names another refused before a session works there.
 - **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named, and for which repositories beside the team's own it posts.
+  Step 5a built the last two, as `reviewer_app` (the App's id and slug, none while the App is off) and `reviewer_app_repos` (the file's repositories as written, read only while the App is on); a file that is malformed is a refusal naming it.
+  `origin(dir)` is a checkout's origin as an owner and name at the end of the moves, none with no origin, and `main_worktree(dir)` the directory its git directory lives in, none when it is not a checkout's.
 - **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
 
 ### Harness
@@ -657,7 +659,7 @@ A sender that closes its connection before the answer ends its report's judging,
 When `teamd` answers neither a verdict nor a refusal, as when it is stopped or an append outwaits the ledger's lock, `team mcp` sends the report again under the same id for up to two minutes, each send waiting for the answer the time left in the window, at least 1 second and at most the client's 150, and each wait between two sends cut to the time left, then answers the worker that `teamd` has not answered and for how many seconds, and a report of the same kind and fields the worker sends again goes under that id.
 A report whose id the ledger already holds is answered from the ledger's lines, appending nothing, when its task, session and kind are the ones those lines name, and refused otherwise.
 A refused report is told only to its sender, which waits for the answer; nothing is appended to the ledger and the coordinator is told nothing.
-A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, and its `done` appended with its `review`, which the answer and `team report show`, through the API's `report_show`, read from the ledger for the coordinator's sent-back list.
+A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `teamd` reads itself (`team-core`'s `reports::facts`, from the registry and the Vcs's capabilities), and its `done` appended with its `review`, which the answer and `team report show`, through the API's `report_show`, read from the ledger for the coordinator's sent-back list.
 At each poll of the session list, `teamd` tells the live coordinator session "T<n> report <id> from <name>: <kind>; next: <command>" for each report the ledger records and no settled notice has told, as a `session-send` effect claimed and settled in the ledger, at least once and never none.
 The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
 At each start on a machine that holds the lease or has read none yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by `team_core::effects::check` of its kind: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a ledger line naming a kind no `EffectKind` variant names is settled `failed` and logged.
@@ -936,7 +938,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append | T674 |
 | 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message | T703 |
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | T738 |
-| 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no `bin/lib/verdict-facts`, `tests/rust-core-doc.bats` is deleted, and the port map holds no script row of step 5a | - |
+| 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no verdict script, `tests/rust-core-doc.bats` is deleted, and the port map holds no script row of step 5a | - |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
 | 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, and the port map holds no script row of step 5c | - |
 | 5d | Merge and close in the engine: `give_merge_word` and the evaluator of the words' validity rules, the merge queue with a merge judged as the base's host makes it, the checks wait, the catch-up, the reviewer App's check and a review's posts, open, close, the checkpoint and the records' push, the code checkout's follow | 5c | The coordinator runs no command in the background to wait, no session is given a GitHub login, and the port map holds no script row of step 5d | - |
@@ -955,7 +957,7 @@ A row whose Step cell is a range or a list counts as a row of the last step it n
 
 Each sub-step ports against an oracle, and some of it is new:
 
-- 5a: the oracle is `tests/team-project.bats` and `tests/team-models.bats`, run against both readers, and the cases of `tests/rust-core-doc.bats` as `team check`'s tests; new are the unknown-key rule, the two reports only a builder sends, the client's answered error and the toolkits' names.
+- 5a: the oracle is `tests/team-project.bats` and `tests/team-models.bats`, each run against both readers until its callers move and its script goes, and the cases of `tests/rust-core-doc.bats` as `team check`'s tests; new are the unknown-key rule, the two reports only a builder sends, the client's answered error and the toolkits' names.
 - 5b: the oracle is the jq fold on the real ledger (`tests/fold-check`), until each fold is deleted; new are attention items for `team-sweep`'s problems, a health problem for a replay break after the baseline, a ticket file's hash at approval, the refusal of an event kind the enum does not name and the read through a `teamd` one-shot while `teamd` is down.
 - 5c and 5d: the oracle is the bats cases of each script they replace, pinned at a commit and re-pointed at the `team` command before the script is deleted; new are the requirement rows whose notes say "New" or name a ticket of T764, and admission refusing a launch on quota, each a ticket of its own after its sub-step's parity.
 - 5e: the oracle is T662's inventory, each row an engine check with a test; new are judgment sessions.
@@ -1180,13 +1182,11 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
 | `bin/team-log` | `team-core` | `api` | 3 to 5e | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words through `teamd`'s verifier from step 4 (`team word log`), the rest by step 5e; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
 | `bin/team-merge` | `team-core` | `vcs`, `api` | 5d | `give_merge_word`; it reads Daniel's words through `team word read`, step 4's verifier |
-| `bin/team-models` | `team-core` | `none` | 5a | The model and effort config's reader (`sops/models.md`); its types are `team-model`'s |
 | `bin/team-next` | `team-core` | `api`, `vcs` | 5c to 5e | Lifecycle actions |
 | `bin/team-open` | `team-core` | `vcs`, `api` | 5d | |
 | `bin/team-ops-end` | `team-core` | `harness` | 5c | Ends an ops session and purges its records |
 | `bin/team-pool-move` | `team-cli` | `vcs` | 8 | Moves a project's worktree pool with its origin |
 | `bin/team-proc` | `team-platform` | `platform` | 5c | A process's counters, for sessions denied `/proc` |
-| `bin/team-project` | `team-core` | `none` | 5a | The registry's reader; its types are `team-model`'s; until then `team-core`'s builder report runs it as a child |
 | `bin/team-quota` | `team-core` | `provider` | 5c | |
 | `bin/team-records-rewrite` | `team-cli` | `vcs` | 8 | A one-off cutover; may retire instead |
 | `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease, taken through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
@@ -1312,8 +1312,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/records` | `team-guard` | `none` | 8 | Config: the records paths |
 | `bin/lib/records-rewrite/` | `team-cli` | `vcs` | 8 | With `team-records-rewrite` |
 | `bin/lib/repo-moves.json` | `team-model` | `none` | 2 | Config, embedded in team-model at build |
-| `bin/lib/review-app` | `vcs-github` | `vcs` | 5a | Config: the reviewer App |
-| `bin/lib/review-app-repos` | `vcs-github` | `vcs` | 5a | Config: the repositories beside the team's own whose agent-review the reviewer App posts |
+| `bin/lib/review-app` | `vcs-github` | `vcs` | 5a | Config: the reviewer App, which `vcs-github` reads for the capabilities report, the bash reader staying until 5d |
+| `bin/lib/review-app-repos` | `vcs-github` | `vcs` | 5a | Config: the repositories beside the team's own whose agent-review the reviewer App posts, which `vcs-github` reads for the capabilities report, the bash reader staying until 5d |
 | `bin/lib/review_facts.py` | `team-core` | `vcs` | 5c | |
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5c | The launch's settings rendering, which the load check's start-up form takes too |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5c | The records operation |
@@ -1334,7 +1334,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |
 | `bin/lib/upcast.jq` | `team-model` | `none` | 5e | Generated from team-model's rename table (`teamd generate upcast-jq`), held by a drift test; goes when the last jq reader does |
 | `bin/lib/vendor/` | `stays` | `none` | - | Vendored: git filter-repo |
-| `bin/lib/verdict-facts` | `team-core` | `none` | 5a | What a reviewer's verdict needs of the registry, which `teamd` runs until the registry reader and `own_bar` are ported |
 | `bin/lib/worker-login` | `vcs-github` | `vcs` | 3 | Config: the worker login, absent while it is off |
 | `bin/lib/workers.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/working-set.awk` | `team-platform-linux` | `platform` | 5c | |
@@ -1464,7 +1463,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | File | Where | Crate | Seam | Step | Fate and note |
 | - | - | - | - | - | - |
 | `ledger.jsonl` | the team home | `team-model` (events), `team-core` (the append) | `none` | 2 | The ledger, the one truth, chained from step 2 |
-| `projects.toml` | the team home | `team-model` | `none` | 5a | Config: the registry, read through `team-project` today |
+| `projects.toml` | the team home | `team-model` | `none` | 5a | Config: the registry, read through `team project` |
 | `models.toml` | the team home | `team-model` | `none` | 5a | Config: the model and effort of every session category; its format is the contract |
 | `level.jsonl` | the team home | `team-core` | `platform` | 5c | A declared metric |
 | `sessions.jsonl` | the team home | `team-core` | `harness` | 5c, 6 | Becomes ledger events of the session machine, written by the engine with the launch at step 5c, and for `claude-coordinator` at step 5c and `claude-assistant` at step 6 |

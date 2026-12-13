@@ -134,16 +134,12 @@ home_setting() {
 
 # team-heavy takes the machine's lock, which tests/run runs under where no team home is named.
 @test "with neither, every script of bin/ but the doctor, bootstrap and team-heavy refuses before it does anything" {
-  local script name args
+  local script name
   unset TEAM_HOME
   for script in "$REPO_ROOT"/bin/*; do
     name=${script##*/}
     [[ -f $script && -x $script && $name != team-doctor && $name != team-bootstrap && $name != team-heavy ]] || continue
-    # team-project and team-models read their command line first.
-    args=()
-    [[ $name != team-project ]] || args=(--list)
-    [[ $name != team-models ]] || args=(--check)
-    run -1 --separate-stderr "$script" "${args[@]}"
+    run -1 --separate-stderr "$script"
     assert_contains "$stderr" "$name: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"
   done
   # Nothing was written under HOME.

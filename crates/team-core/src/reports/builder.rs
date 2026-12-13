@@ -6,6 +6,7 @@ use serde_json::Value;
 use team_model::canonical::RepoMoves;
 use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
+use team_model::registry::Registry;
 use team_model::rename::wire_upcast;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
 use team_model::role::Role;
@@ -299,13 +300,32 @@ fn project_of(
     }
     let moves = RepoMoves::embedded();
     let mut names = Vec::new();
+    let registry = if projects.is_empty() {
+        None
+    } else {
+        Some(
+            team_platform::config::registry(context.platform, context.home).map_err(|error| {
+                unlogged(error, |error| {
+                    format!(
+                        "cannot read the project registry ({}), so the pr report logged nothing",
+                        error.to_string().lines().next().unwrap_or_default()
+                    )
+                })
+            })?,
+        )
+    };
     for project in projects {
-        let theirs = child(context, "team-project", &[project, "repo"]).map_err(|failure| {
-            failure.unlogged(|why| {
-                format!("cannot read {project}'s repo ({why}), so the pr report logged nothing")
-            })
-        })?;
-        let theirs = theirs.trim_end_matches('\n');
+        let Some(theirs) = registry
+            .as_ref()
+            .and_then(|registry| registry.get(project))
+            .map(|found| found.repo.as_str())
+        else {
+            let known = registry.as_ref().map(Registry::names).unwrap_or_default();
+            return Err(Unlogged::Refused(vec![format!(
+                "cannot read {project}'s repo (unknown project '{project}'; known: {}), so the pr report logged nothing",
+                known.join(", ")
+            )]));
+        };
         names.push(format!("{project} ({theirs})"));
         if moves.canonical_repo(theirs).to_lowercase() == repo.to_lowercase() {
             return Ok(project.to_owned());

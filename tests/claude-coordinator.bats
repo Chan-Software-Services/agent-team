@@ -767,7 +767,7 @@ login_refusal() {
   assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "Its session runs on the worker login when bin/lib/worker-login names one"
 }
 
-# The model config, the team home's models.toml (bin/team-models, sops/models.md): the session
+# The model config, the team home's models.toml (team models, sops/models.md): the session
 # launches on the coordinator line's model and effort, its subagents on the line's subagent
 # fields, and each launch is one line of the team home's sessions.jsonl (launch_log in
 # bin/lib/launch.sh).
@@ -850,7 +850,7 @@ $(argv_with --model fable --effort medium)"
   user_settings '{"model": "opus"}'
   models '"default" = { model = "opus", effort = "high" }' '"coordinatr" = { model = "sonet" }'
   local first
-  first=$("$REPO_ROOT/bin/team-models" --check 2>&1 | head -n 1)
+  first=$("$REPO_ROOT/bin/team" models --check 2>&1 | head -n 1)
   [[ -n $first ]]
   run_bin -0 --separate-stderr claude-coordinator
   assert_equal "$stderr" "claude-coordinator: models.toml does not read: $first; launching on the settings' model"

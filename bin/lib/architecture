@@ -254,7 +254,7 @@ work=$(team_mktemp -d)
 : >"$work/log"
 : >"$work/lines"
 
-# The first line git (or team-project) wrote on stderr, or that it exited with no reason given:
+# The first line git (or team project) wrote on stderr, or that it exited with no reason given:
 # reason <status>
 reason() {
   local line

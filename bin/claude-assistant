@@ -34,7 +34,7 @@
 # settings deny every server `claude mcp list` names in the team home but the Discord plugin's, as
 # claude-coordinator's do (bin/lib/launch.sh). Its session runs on the worker login when
 # bin/lib/worker-login names one, by its settings' env, as the coordinator's does. It runs on the
-# assistant line of the team home's models.toml as the coordinator runs on its own (bin/team-models,
+# assistant line of the team home's models.toml as the coordinator runs on its own (team models,
 # sops/models.md): the line's model and effort as --model and --effort, its subagent fields in its
 # settings' env, an axis no line names on the settings' word, and a file that does not read a
 # warning, launching on the settings' word (launch_models in bin/lib/launch.sh). It runs with the

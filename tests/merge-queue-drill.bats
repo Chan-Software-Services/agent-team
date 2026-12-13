@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # tests/merge-queue-drill, dry-run on stubs: the base commit --setup pushes, the sandbox team home
-# the drill builds (its registry held to team-project --check, its ledger to team-log --check),
+# the drill builds (its registry held to team project --check, its ledger to team-log --check),
 # the calls it makes to team-review-check, team-ci-wait and team-land, both landings started at
 # once, its checks' verdicts on what the stub queue built, what it leaves in the scratch
 # repository, and the merge-queue line it records in the team home's drills.jsonl through
@@ -128,7 +128,7 @@ SH
   check_runs 123456 CodeQL
 
   # team-land plays the queue on the bare repository. It keeps the team home it was given
-  # (registry-<n>.check and registry-<n>.status, team-project --check's output and exit there;
+  # (registry-<n>.check and registry-<n>.status, team project --check's output and exit there;
   # registry-<n>.json, its project; ledger-<n>.jsonl; each landing its own files, since two run
   # at once), marks that it started
   # and waits until both landings have, then ends as $GH_DIR/land-<n> says (default merged):
@@ -146,9 +146,9 @@ git() { command git --git-dir="${ORIGIN:?}" "$@"; }
 printf '%s\n' "$TEAM_HOME" >"$GH_DIR/land-$n.team-home"
 printf '%s\n' "${TEAM_LAND_DEADLINE_SECONDS:-unset}" >"$GH_DIR/land-$n.deadline"
 rc=0
-TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --check >"$GH_DIR/registry-$n.check" 2>&1 || rc=$?
+TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team" project --check >"$GH_DIR/registry-$n.check" 2>&1 || rc=$?
 printf '%s\n' "$rc" >"$GH_DIR/registry-$n.status"
-TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" agent-team >"$GH_DIR/registry-$n.json"
+TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team" project agent-team >"$GH_DIR/registry-$n.json"
 cp "$TEAM_HOME/ledger.jsonl" "$GH_DIR/ledger-$n.jsonl"
 : >"$GH_DIR/started-$n"
 for ((i = 0; i < 100; i++)); do
@@ -550,7 +550,7 @@ team-drill: recorded merge-queue pass on home-pc at $(git -C "${CODE_CHECKOUT:?}
   assert_equal "$(cat "$GH_DIR/land-8.deadline" "$GH_DIR/land-9.deadline")" "1800
 1800"
 
-  # The sandbox's registry passes team-project --check: one project, the team's own by its name,
+  # The sandbox's registry passes team project --check: one project, the team's own by its name,
   # on the scratch repository, with the ruleset's required checks but agent-review.
   assert_equal "$(<"$GH_DIR/registry-8.status") $(<"$GH_DIR/registry-8.check")" "0 $team/projects.toml: 1 projects ok"
   assert_equal "$(jq -c '[.repo, .base, .merge_method, .required_checks, (.path | test("/merge-queue-drill\\.[^/]+/checkout$"))]' \

@@ -38,6 +38,7 @@ fn pr(state: PrState) -> Pr {
 
 fn github(state: PrState) -> FakeVcs {
     FakeVcs::new(ScriptedGithub {
+        capabilities: Default::default(),
         prs: vec![pr(state)],
         reachable: true,
         rate_limit: RateLimit {

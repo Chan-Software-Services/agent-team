@@ -19,7 +19,7 @@
 #               ("conventioner (dev on <repo>: merge, build 2, merge 5, timeout 120 min)"), each
 #               project the App posts for adding the App's pin, or saying none has one; a base
 #               with no queue, an unprotected one included, is not named. Nothing is read while
-#               team-project refuses the registry, which is the projects line's, or
+#               team project refuses the registry, which is the projects line's, or
 #               bin/lib/review-app or, with the App on, bin/lib/review-app-repos is malformed,
 #               which is the review app line's.
 # shellcheck shell=bash

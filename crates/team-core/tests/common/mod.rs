@@ -7,6 +7,7 @@ pub fn with_context<R>(then: impl FnOnce(&Context<'_>) -> R) -> R {
     let root = tempfile::tempdir().expect("a temporary root");
     let platform = FakePlatform::new(root.path()).expect("a fake platform inside the root");
     let vcs = FakeVcs::new(ScriptedGithub {
+        capabilities: Default::default(),
         prs: Vec::new(),
         reachable: true,
         rate_limit: RateLimit {

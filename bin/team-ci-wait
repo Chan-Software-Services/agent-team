@@ -84,7 +84,7 @@
 # A run GitHub does not list yet holds nothing, so a reading of no check, or of every check passed,
 # counts only once it has stood for 2 minutes of looks (SETTLE_SECONDS), with no run open and no new
 # check listed: until then any of these restarts it. The required checks are the project's
-# required_checks, read through team-project, and, but for a PR's head's --look and a --run wait,
+# required_checks, read through team project, and, but for a PR's head's --look and a --run wait,
 # beside them every context the base's rules require: before its first look it reads them
 # (base_rules in bin/lib/team.sh, for the project's base on the PR's repository, on the login it
 # runs on), and a read that fails prints one line on stderr, "team-ci-wait: <base>'s rules on <repo>

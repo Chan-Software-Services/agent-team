@@ -28,7 +28,7 @@ The scripts depend on the team home holding:
 | Path | What it holds |
 | - | - |
 | `ledger.jsonl` | Every task's events, one JSON object per line, each checked against `bin/lib/ledger-contract.json` |
-| `projects.toml` | The project registry: each project the team works on, its repository, checkout, base branch and delivery; `team-project`'s help documents every key |
+| `projects.toml` | The project registry: each project the team works on, its repository, checkout, base branch and delivery; `team project`'s help documents every key |
 | `tasks/` | Each task's plan, briefs and archived scratch |
 | `projects/` | Each project's planning |
 | `memory/` | The Claude Code auto memory each project shares across machines, and the coordinator's and the assistant's |

@@ -68,7 +68,7 @@
 # bin/lib/platform.sh, bin/lib/ledger.jq, bin/lib/ledger-contract.json, tests/helpers/common.bash,
 # tests/run, tests/shards, tests/fixtures/ or tests/vendor/, and each file under bin/ that team.sh
 # or platform.sh reads or runs in its code ($TEAM_LIB/<file>, a bin/ script, a jq include:
-# tools.jq, tools.lock, records, guarded, team-project, team and others), which every test
+# tools.jq, tools.lock, records, guarded, team and others), which every test
 # runs through. The library's and the harness's own files listed above are never followed as a
 # caller or user of a changed file, or most of bin/lib would reach the whole suite; a file the
 # library reads or runs is, like any other. A named base that is no commit is a usage error; a
@@ -101,7 +101,8 @@
 # The rust part checks the Cargo workspace at the root in ten steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
-# --workspace --locked --no-tests=pass; cargo test --doc --workspace --locked (nextest runs no doc
+# --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
+# test runs read the registry through; cargo test --doc --workspace --locked (nextest runs no doc
 # test); cargo-deny --locked --config deny.toml check, which fetches the advisory database; the
 # policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
 # which passes only when it fails naming refused-license and GPL-3.0-only; "the crate rules
@@ -130,7 +131,7 @@
 # bin/lib/time.jq (which team-model's lifecycle test reads), bin/lib/ledger.jq and bin/lib/stall-limits.json
 # (which a jq -L bin/lib of team-core's tests includes), bin/lib/team.sh and the four libraries it always
 # sources, platform.sh, github-login.sh, temp-files.sh and teamd.sh (which bin/team-tickets, run by
-# team-core's report tests, sources), bin/team-project and -tickets (which those tests run), bin/team-timers (which teamd runs),
+# team-core's report tests, sources), bin/team-tickets (which those tests run), bin/team-timers (which teamd runs),
 # bin/team-level, bin/lib/content-scan, bin/lib/discord-channels, bin/lib/inbox-rules, bin/lib/post-checks
 # and bin/lib/worker-login (which teamd and door-discord run or read at run time from their code
 # checkout; bin/team is not listed, since only a bare "bin/team" literal reads it),
@@ -541,7 +542,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|project|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
@@ -570,6 +571,8 @@ run_rust() {
   [[ -z $count ]] || export CARGO_BUILD_JOBS=$count NEXTEST_TEST_THREADS=$count
   if [[ -z ${RUSTC_WRAPPER+set} ]] && command -v sccache >/dev/null; then export RUSTC_WRAPPER=sccache; fi
   cd "$root"
+  # The scripts a Rust test runs read the registry through `team project`, so they run the workspace's own team, which the nextest step builds.
+  export TEAM_CLI=${TEAM_CLI:-$root/target/debug/team}
   for step in 'cargo fmt --all --check' \
     'cargo clippy --workspace --all-targets --locked -- -D warnings' \
     'cargo nextest run --workspace --locked --no-tests=pass' \

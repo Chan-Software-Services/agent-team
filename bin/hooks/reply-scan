@@ -30,7 +30,7 @@
 # owner, each entry of ~/.config/agent-team/owner-details.json, refused at owner:<entry id>, and
 # could not decide at owner when the file is missing, unreadable or invalid; real-data, each
 # registered project's real-data markers, refused at real-data:<project>, and could not decide at
-# real-data with no team home, a failing team-project, or a markers file missing, unreadable or
+# real-data with no team home, a failing team project, or a markers file missing, unreadable or
 # invalid. An assistant session's checks stop after secrets. A refusal's stderr ends with one line
 # naming the checks that ran and where it stopped, "reply-scan checks: arguments, input, tool,
 # secrets; refused at secrets:github-token.", or "...; could not decide at <check>."; a pass

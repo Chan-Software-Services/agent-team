@@ -71,6 +71,7 @@ fn keys(event: &Value) -> Vec<&str> {
 
 fn vcs(prs: Vec<Pr>, reachable: bool) -> FakeVcs {
     FakeVcs::new(ScriptedGithub {
+        capabilities: Default::default(),
         prs,
         reachable,
         rate_limit: RateLimit {
@@ -262,7 +263,6 @@ impl World {
     fn code_listing(&self, tickets: &Value) -> PathBuf {
         let code = self.root.join("code");
         fs::create_dir_all(code.join("bin")).unwrap();
-        stub(&code.join("bin/team-project"), "echo owner/proj\n");
         stub(
             &code.join("bin/team-tickets"),
             &format!("cat <<'LIST'\n{tickets}\nLIST\n"),
@@ -550,6 +550,57 @@ fn a_pr_whose_tickets_team_tickets_cannot_read_is_refused() {
                 "), so it cannot say which tickets the PR carries; fix them, or report blocked with this"
             ),
         "{problems:?}"
+    );
+}
+
+#[test]
+fn a_pr_whose_registry_is_missing_or_not_valid_is_refused_naming_the_registry() {
+    let world = World::new();
+    let file = world.root.join("team/projects.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    let why = only_refusal(world.pr(&world.code_listing(&json!([]))));
+    assert_eq!(
+        why,
+        format!(
+            "cannot read the project registry (no registry at {}), so the pr report logged nothing",
+            file.display()
+        )
+    );
+    fs::write(&file, text.replace("[proj]", "[proj")).unwrap();
+    let why = only_refusal(world.pr(&world.code_listing(&json!([]))));
+    assert!(
+        why.starts_with(&format!(
+            "cannot read the project registry ({}: not valid TOML at line 1, column ",
+            file.display()
+        )) && why.ends_with("), so the pr report logged nothing"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_pr_of_a_task_whose_project_the_registry_lacks_is_refused_naming_the_known_ones() {
+    let world = World::new();
+    let file = world.root.join("team/projects.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replace("[proj]", "[other]")).unwrap();
+    let why = only_refusal(world.pr(&world.code_listing(&json!([]))));
+    assert_eq!(
+        why,
+        "cannot read proj's repo (unknown project 'proj'; known: other), so the pr report logged nothing"
+    );
+}
+
+#[test]
+fn a_pr_in_a_repo_the_registry_gives_another_project_is_refused_naming_each_repo() {
+    let world = World::new();
+    let file = world.root.join("team/projects.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replace("owner/proj", "owner/elsewhere")).unwrap();
+    let why = only_refusal(world.pr(&world.code_listing(&json!([]))));
+    assert!(
+        why.contains("is in no repo of T7's projects: proj (owner/elsewhere)"),
+        "{why}"
     );
 }
 

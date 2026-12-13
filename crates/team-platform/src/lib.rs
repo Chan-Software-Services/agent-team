@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod capabilities;
+pub mod config;
 pub mod contract;
 pub mod fake;
 pub mod files;

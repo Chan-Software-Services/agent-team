@@ -1620,11 +1620,11 @@ logged_choices() {
   : >"$STUB_CALLS/claude.log"
   local role
   for role in planner builder reviewer; do
-    refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team-models --check" \
+    refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team models --check" \
       T7 "$role" "$wt1" -- go
     [[ ! -e $(generated settings "$role") ]]
   done
-  refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team-models --check" \
+  refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team models --check" \
     T0 builder "$wt1" -- go
   assert_equal "$(stub_calls claude)" ""
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
@@ -1833,6 +1833,19 @@ logged_choices() {
   assert_contains "$stderr" "proj.confine: must be one of off, on"
   [[ ! -s $STUB_CALLS/claude.log ]]
   assert_equal "$(launches)" ""
+}
+
+@test "a builder of a project whose entry holds a key --check refuses is refused, so a misspelt confine never launches it unconfined, and another project's key refuses nothing" {
+  open_task T7
+  registry --first 'confnie = "on"' proj other
+  run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_contains "$stderr" "proj: unknown key 'confnie'"
+  [[ ! -s $STUB_CALLS/claude.log ]]
+  assert_equal "$(launches)" ""
+  registry proj other
+  printf 'confnie = "on"\n' >>"$TEAM_HOME/projects.toml"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
 }
 
 @test "an opened task refuses a worktree that is not one of its open worktrees" {
@@ -2413,8 +2426,8 @@ UNLISTED="a new toolkit for a project takes Daniel's yes, then its name in that 
   ops_refused "toolkit 'prod-read' is not one of agent-team's toolkits in projects.toml (it lists none): $UNLISTED" \
     T9 ops "$conv_wt2" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   run_bin -0 team-worker --help
-  assert_contains "$output" "A worker gets only the toolkits its worktree's project lists in the registry (team-project's"
-  run_bin -0 team-project --help
+  assert_contains "$output" "A worker gets only the toolkits its worktree's project lists in the registry (team project's"
+  run_bin -0 team project --help=full
   assert_contains "$output" "an allow list"$'\n'"                   team-worker enforces"
 }
 

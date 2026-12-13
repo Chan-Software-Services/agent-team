@@ -642,6 +642,26 @@ async fn post_checks(
     }
 }
 
+pub(crate) async fn registry(
+    shared: &Arc<Shared>,
+) -> Result<Result<team_model::registry::Registry, String>, Error> {
+    let home = shared.platform.team_home()?;
+    let running = Arc::clone(&shared.platform);
+    let read = tokio::task::spawn_blocking(move || {
+        team_platform::config::registry(running.as_ref(), &home)
+    })
+    .await
+    .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
+    Ok(read.map_err(|error| {
+        error
+            .to_string()
+            .lines()
+            .map(|line| format!("team project: {line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }))
+}
+
 pub(crate) async fn bounded(
     shared: &Arc<Shared>,
     program: &str,

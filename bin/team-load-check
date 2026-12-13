@@ -648,7 +648,7 @@ lease_lines=(checkout 'task dir' slots leases)
 declare -A registered=() needs_all=() needs_lease=()
 mapfile -t fails < <(jq -r '.[] | select(.verdict == "FAIL") | .check' <<<"$doctor")
 if ((${#fails[@]})); then
-  # A registry team-project refuses leaves every project unknown, so each of their lines stops it.
+  # A registry team project refuses leaves every project unknown, so each of their lines stops it.
   while IFS= read -r name; do [[ -z $name ]] || registered[$name]=1; done < <(team_project --list 2>/dev/null || true)
   # find_projects <key> <value>: the registered projects whose <key> is <value>, one per line
   find_projects() {

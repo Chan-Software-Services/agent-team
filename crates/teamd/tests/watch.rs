@@ -198,6 +198,7 @@ impl World {
 
 fn github() -> ScriptedGithub {
     ScriptedGithub {
+        capabilities: Default::default(),
         prs: Vec::new(),
         reachable: true,
         rate_limit: RateLimit {

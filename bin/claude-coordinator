@@ -41,7 +41,7 @@
 # and bin/hooks/compact-hold, which holds each automatic compaction until the coordinator has
 # stowed (team-stowed), for at most 15 minutes after telling it, and below 300k tokens.
 #
-# It runs on the coordinator line of the team home's models.toml (bin/team-models, sops/models.md):
+# It runs on the coordinator line of the team home's models.toml (team models, sops/models.md):
 # the line's model and effort as --model and --effort, its subagent fields as
 # CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT in its settings' env, and an axis no
 # line names on the settings' word; a file that does not read is a warning, and it launches on the

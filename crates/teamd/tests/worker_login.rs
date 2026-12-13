@@ -208,6 +208,7 @@ fn a_pr_report_reaches_gh_with_the_worker_login_of_the_checkout_teamd_serves() {
         .env("TEAM_HOME", &records)
         .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(root))
         .env("TMPDIR", common::xdg_runtime_dir(root))
+        .envs(common::team_cli_env())
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -159,13 +159,13 @@ team_exit_trap on_exit
 
 # The first line of a sibling's stderr, without its "<script>: " prefix.
 first_error() {
-  grep -m1 . "$err" | sed -E 's/^team-[a-z-]+: //' || true
+  grep -m1 . "$err" | sed -E 's/^(team-[a-z-]+|team project): //' || true
 }
 
 # Each line of stdin as "<prefix>: <line>", without a leading "team-<script>: ": prefixed <prefix>
 prefixed() {
   local line
-  while IFS= read -r line; do printf '%s: %s\n' "$1" "${line#team-[a-z]*: }"; done
+  while IFS= read -r line; do line=${line#team project: }; printf '%s: %s\n' "$1" "${line#team-[a-z]*: }"; done
 }
 
 # A sibling command of this checkout, with TEAM_HOME passed and the lock closed for it.

@@ -165,6 +165,7 @@ impl Home {
             .env("HOME", &self.root)
             .env("TEAM_HOME", self.records())
             .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
+            .envs(common::team_cli_env())
             .env(
                 "PATH",
                 format!(

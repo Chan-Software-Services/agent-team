@@ -577,7 +577,7 @@ listed_pin() {
   # The registry without agent-team: conventioner and site, neither the team's own.
   sed -i '/^\[agent-team/,$d' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
-  assert_equal "$(line_of 'review app')" "FAIL review app: the reviewer App team-reviewer (123456) is on, but no registered project is the team's own, so no base's rules are read; fix: register agent-team in projects.toml (team-project --help)"
+  assert_equal "$(line_of 'review app')" "FAIL review app: the reviewer App team-reviewer (123456) is on, but no registered project is the team's own, so no base's rules are read; fix: register agent-team in projects.toml (team project --help=full)"
 }
 
 @test "the review app line reads each listed project's base after the team's own, and fails on its pin missing with step 3 of the listed projects' steps" {

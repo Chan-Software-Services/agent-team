@@ -830,7 +830,7 @@ EOF
 }
 
 # The records line's fix, after the problems it names.
-RECORDS_FIX="fix what it names in the team home (team-log --check and team-project --check list every problem), then run team-doctor again"
+RECORDS_FIX="fix what it names in the team home (team-log --check and team project --check list every problem), then run team-doctor again"
 
 @test "the records line fails on a ledger that breaks its contract, naming its first problem and the count" {
   only_checks 180-records.sh
@@ -861,7 +861,7 @@ RECORDS_FIX="fix what it names in the team home (team-log --check and team-proje
   assert_equal "$(line_of records)" "FAIL records: $TEAM_HOME/ledger.jsonl:2: carries no v after the chain began at line 1, so it was written outside the Rust append (1 of 2 lines break the ledger contract); fix: $RECORDS_FIX"
 }
 
-@test "the records line fails on a registry team-project --check refuses, naming its first problem and the count" {
+@test "the records line fails on a registry team project --check refuses, naming its first problem and the count" {
   tools_at arch
   sed -i 's/^base = "main"$/base = 5/' "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor

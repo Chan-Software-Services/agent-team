@@ -91,11 +91,11 @@ STUB
   needs_writes
   tools_at arch
   local project
-  for project in $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --list); do
+  for project in $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team" project --list); do
     sed -i "s/^\\[$project\\]\$/&\\nconfine = \"on\"/" "$TEAM_HOME/projects.toml"
   done
   run_bin -0 team-doctor
-  assert_equal "$(line_of confine)" "$(pass_line "confine is on for $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team-project" --list | paste -sd, | sed 's/,/, /g'), whose builders run confined")"
+  assert_equal "$(line_of confine)" "$(pass_line "confine is on for $(TEAM_HOME=$TEAM_HOME "$CODE_CHECKOUT/bin/team" project --list | paste -sd, | sed 's/,/, /g'), whose builders run confined")"
 }
 
 @test "the confine line warns, with no fix, that both forms are off, once a planner's shell has run, on macOS and on a kernel with no Landlock or ABI 1" {

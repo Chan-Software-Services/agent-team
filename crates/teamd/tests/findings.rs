@@ -30,12 +30,6 @@ const WAIT: Duration = Duration::from_secs(20);
 const HEAD: &str = "abcdef1234567890abcdef1234567890abcdef12";
 const AT: &str = "2026-11-15T10:00:00Z";
 const REVIEW: &str = "3. note: the first.\nIts line.\n5. note: the second.\n";
-const PROJECT: &str = r#"case $1 in
-  --list) printf '%s\n' 'proj other' ;;
-  proj) printf '%s\n' '{"name": "proj", "task_dir": ".scratch/task", "design_watch": true}' ;;
-  other) printf '%s\n' '{"name": "other", "task_dir": ".scratch/task"}' ;;
-  *) printf '%s\n' "team-project: unknown project '$1'; known: proj, other" >&2; exit 1 ;;
-esac"#;
 
 fn opened(task: &str, project: &str) -> Value {
     json!({
@@ -100,7 +94,10 @@ impl Home {
             _removed_on_drop: directory,
         };
         stub(&home.root.join("bin/claude"), "printf '%s\\n' '[]'");
-        stub(&home.root.join("code/bin/team-project"), PROJECT);
+        common::write_registry(
+            &home.records(),
+            &[("proj", "design_watch = true\n"), ("other", "")],
+        );
         let at = format!("{:.0}", Timestamp::now());
         home.state(
             "probe.json",
@@ -325,7 +322,7 @@ fn another_projects_findings_are_kept_at_once_and_an_unknown_project_is_refused_
         .expect_err("refused");
     assert_eq!(
         refused.to_string(),
-        "team-project: unknown project 'nope'; known: proj, other"
+        "team project: unknown project 'nope'; known: proj, other"
     );
     assert_eq!(home.ledger().len(), before);
 }

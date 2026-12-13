@@ -221,7 +221,7 @@ TOML
   run_bin -0 --separate-stderr team-open proj small fix eight "Eight"
   assert_equal "$(jq -r .builder_model <<<"$output")" default
   assert_contains "$stderr" "team-open: models.toml does not read: models.toml: "
-  assert_contains "$stderr" "; the task opens, but its builders launch only once team-models --check passes"
+  assert_contains "$stderr" "; the task opens, but its builders launch only once team models --check passes"
   assert_equal "$(events opened | jq -c 'select(.task == "T10") | has("builder_model")')" false
   rm "$TEAM_HOME/models.toml"
 

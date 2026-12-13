@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
-# This file: the models line, which reads the team home's models.toml with team-models --check;
+# This file: the models line, which reads the team home's models.toml with team models --check;
 # on the doctor's machine it is the shipped file, tests/fixtures/models.toml;
 # tests/team-models.bats covers the reader itself.
 
@@ -57,18 +57,18 @@ TOML
   assert_equal "$output" "WARN models: no models.toml in the team home, so every session runs on the user settings' model; fix: write it as sops/models.md says"
 }
 
-@test "the models line fails naming team-models --check's first problem" {
+@test "the models line fails naming team models --check's first problem" {
   models <<'TOML'
 "default" = { model = "gpt-5" }
 "reviewr" = { model = "sonnet" }
 TOML
   run_bin -1 team-doctor
-  assert_equal "$output" "FAIL models: models.toml: \"default\": model: 'gpt-5' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix: fix that line of models.toml, then team-models --check"
+  assert_equal "$output" "FAIL models: models.toml: \"default\": model: 'gpt-5' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix: fix that line of models.toml, then team models --check"
   # A file that is no TOML names its line.
   models <<'TOML'
 "default" = { model = "opus"
 TOML
   run_bin -1 team-doctor
   assert_contains "$output" "FAIL models: models.toml: line 1"
-  assert_contains "$output" "; fix: fix that line of models.toml, then team-models --check"
+  assert_contains "$output" "; fix: fix that line of models.toml, then team models --check"
 }

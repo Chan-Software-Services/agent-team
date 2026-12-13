@@ -146,9 +146,10 @@ section() {
 }
 
 # Make team inbox --json fail as one that cannot reach teamd does, for team-snapshot to show the
-# pending asks in place of what waits on Daniel.
+# pending asks in place of what waits on Daniel; every other team command, team project among them,
+# goes to the test's own.
 inbox_down() {
-  printf '#!/usr/bin/env bash\necho "team inbox: could not reach the teamd" >&2\nexit 75\n' >"$BATS_TEST_TMPDIR/team-down"
+  printf '#!/usr/bin/env bash\n[[ $1 == inbox ]] || exec %q "$@"\necho "team inbox: could not reach the teamd" >&2\nexit 75\n' "$TEAM_CLI" >"$BATS_TEST_TMPDIR/team-down"
   chmod +x "$BATS_TEST_TMPDIR/team-down"
   export TEAM_CLI=$BATS_TEST_TMPDIR/team-down
 }
@@ -676,7 +677,7 @@ Live team sessions: none"
   cp "$TEAM_HOME/projects.toml" "$BATS_TEST_TMPDIR/projects.toml"
   printf '[proj\n' >"$TEAM_HOME/projects.toml"
   run_bin -1 team uptime --json
-  [[ $output == "the production checks cannot be read: team-project: "*": not valid TOML: "* ]] || { echo "$output" >&2; return 1; }
+  [[ $output == "the production checks cannot be read: team project: "*": not valid TOML at line "* ]] || { echo "$output" >&2; return 1; }
   cp "$BATS_TEST_TMPDIR/projects.toml" "$TEAM_HOME/projects.toml"
   production_team 'echo "something first" >&2; echo "the production checks cannot be read: $HOME/x is not a registry" >&2; exit 1'
   run_bin -0 --separate-stderr team-snapshot --json
@@ -895,7 +896,7 @@ $line"
   assert_equal "$stderr" "team-snapshot: cannot read the live session list (claude agents --json)"
 }
 
-@test "a broken registry is exit 1 with team-project's reasons" {
+@test "a broken registry is exit 1 with team project's reasons" {
   opened T3
   echo '[proj]' >"$TEAM_HOME/projects.toml"
   run_bin -1 --separate-stderr team-snapshot
@@ -913,12 +914,12 @@ $line"
   run_bin -0 --separate-stderr team-snapshot --json
   assert_equal "$stderr" ""
   assert_equal "$(jq -c '.tasks[1]' <<<"$output")" \
-    '{"task":"T4","error":"team-project: unknown project '"'gone'"'; known: proj, conv"}'
+    '{"task":"T4","error":"team project: unknown project '"'gone'"'; known: proj, conv"}'
   assert_equal "$(jq -c '[.tasks[0].task, .pending_asks]' <<<"$output")" '["T3",[]]'
   run_bin -0 team-snapshot
   assert_equal "$(section "Open tasks")" "Open tasks (2):
   T3 proj feature planning | no live worker
-  T4 state unreadable: team-project: unknown project 'gone'; known: proj, conv"
+  T4 state unreadable: team project: unknown project 'gone'; known: proj, conv"
 }
 
 @test "an unknown option or argument is a usage error" {

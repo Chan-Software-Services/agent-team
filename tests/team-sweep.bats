@@ -1620,7 +1620,7 @@ rules_drop() {
   rm "$TEAM_HOME/projects.toml"
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output" ""
-  assert_equal "$stderr" "team-sweep: finds no task merge-due, since the registry cannot be read: team-project: no registry at $TEAM_HOME/projects.toml"
+  assert_equal "$stderr" "team-sweep: finds no task merge-due, since the registry cannot be read: team project: no registry at $TEAM_HOME/projects.toml"
 }
 
 @test "merge-due: none for a head the word does not cover, as team-state reads it" {

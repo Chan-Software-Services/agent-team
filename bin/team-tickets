@@ -70,7 +70,7 @@
 # "## Standing text" section as well: each role prompt it changes, its bytes at the base against
 # its cap in tests/coordinator-manual.bats, the bytes it adds and cuts, and where it goes over, the
 # cut or the raise asked of Daniel; a spec whose scope.txt names no role prompt needs none.
-# A task directory of a project whose design_watch is true (team-project) and whose worktree (the open worktree it is in) holds a "docs/adr/" directory is
+# A task directory of a project whose design_watch is true (team project) and whose worktree (the open worktree it is in) holds a "docs/adr/" directory is
 # held the same way to one "## Design" section, saying the project keeps ADRs (docs/adr/): answer
 # the design question ("does this add a special case where a design change would remove the
 # class?"), and name the ADRs the plan follows, contradicts or adds, or none; a project without

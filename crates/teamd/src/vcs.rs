@@ -18,8 +18,7 @@ pub fn github(code: &Path, platform: SharedPlatform) -> Result<GitHub, Error> {
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
-    let worker_login = code.join("bin/lib/worker-login");
-    GitHub::new(&Settings::new(&home, &worker_login), platform)
+    GitHub::new(&Settings::new(&home, code), platform)
 }
 
 pub fn boxed(code: &Path, platform: SharedPlatform) -> Result<Box<dyn Vcs>, Error> {
@@ -44,6 +43,7 @@ mod tests {
 
     fn fake() -> FakeVcs {
         FakeVcs::new(ScriptedGithub {
+            capabilities: Default::default(),
             prs: vec![Pr {
                 url: "https://github.com/some-owner/a-repo/pull/7".to_owned(),
                 number: 7,

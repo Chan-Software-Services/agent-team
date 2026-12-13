@@ -17,7 +17,9 @@ use team_model::lease::{Accepted, Anchor, Ask, Lease, LocalLease, Probe, State, 
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform};
 use team_vcs::fake::{FakeVcs, STALE, ScriptedGithub, UNREACHABLE};
-use team_vcs::types::{Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite};
+use team_vcs::types::{
+    Capabilities, Login, LoginKind, Pr, RateLimit, Record, RecordRead, RecordWrite,
+};
 use team_vcs::vcs::Vcs;
 use tempfile::TempDir;
 
@@ -277,6 +279,7 @@ impl World {
 
 fn github() -> ScriptedGithub {
     ScriptedGithub {
+        capabilities: Default::default(),
         prs: Vec::new(),
         reachable: true,
         rate_limit: RateLimit {
@@ -1104,6 +1107,18 @@ impl Vcs for Wrapped<'_> {
 
     fn file_at(&self, repo: &Path, commit: &str, path: &str) -> Result<Vec<u8>, Error> {
         self.inner.file_at(repo, commit, path)
+    }
+
+    fn capabilities(&self) -> Result<Capabilities, Error> {
+        self.inner.capabilities()
+    }
+
+    fn origin(&self, dir: &Path) -> Result<Option<String>, Error> {
+        self.inner.origin(dir)
+    }
+
+    fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error> {
+        self.inner.main_worktree(dir)
     }
 }
 

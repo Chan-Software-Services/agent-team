@@ -2209,7 +2209,7 @@ $(going_on 'moved origin site')"
   assert_equal "${lines[-1]}" "PASS"
 }
 
-@test "a registry team-project refuses stops every per-project FAIL, another project's moved origin too" {
+@test "a registry team project refuses stops every per-project FAIL, another project's moved origin too" {
   echo 'not toml [' >"$TEAM_HOME/projects.toml"
   local check
   for check in 'trust site' 'moved origin site'; do

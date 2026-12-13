@@ -44,6 +44,18 @@ pub struct Login {
     pub kind: LoginKind,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewerApp {
+    pub id: u64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Capabilities {
+    pub reviewer_app: Option<ReviewerApp>,
+    pub reviewer_app_repos: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordRead {
     Unreachable(String),

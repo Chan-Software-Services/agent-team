@@ -222,6 +222,20 @@ error: failed to read Cargo.lock"
   assert_contains "$stderr" "TEAM_JOBS is the count of scripts, bats files or cargo jobs to run at once, a whole number above 0, not '0'"
 }
 
+# The scripts a Rust test runs read the registry through `team project`, so the step that runs them names the workspace's own team.
+@test "tests/run rust runs nextest with TEAM_CLI at the checkout's target/debug/team unless one is named" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  printf '%s\n' 'echo "${0##*/} $1 TEAM_CLI=${TEAM_CLI-unset}" >>"$STUB_CALLS/team-cli"' \
+    "[[ \$1 != metadata ]] || cat '$REPO_ROOT/tests/fixtures/crate-rules/clean.json'" |
+    stub_script cargo
+  run -0 --separate-stderr env -u TEAM_CLI "$copy/tests/run" rust
+  assert_equal "$(grep '^cargo nextest ' "$STUB_CALLS/team-cli")" "cargo nextest TEAM_CLI=$copy/target/debug/team"
+  rm "$STUB_CALLS/team-cli"
+  TEAM_CLI=/opt/other/team run -0 --separate-stderr "$copy/tests/run" rust
+  assert_equal "$(grep '^cargo nextest ' "$STUB_CALLS/team-cli")" "cargo nextest TEAM_CLI=/opt/other/team"
+}
+
 @test "tests/run rust sets RUSTC_WRAPPER to sccache only when it is unset and sccache is on PATH" {
   local copy=$BATS_TEST_TMPDIR/copy links
   rust_checkout "$copy"

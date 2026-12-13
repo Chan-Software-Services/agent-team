@@ -221,7 +221,7 @@ unowned 4"
 @test "without stack blocks in the registry nothing is a legacy gate and every image is unowned" {
   sed -i '/^\[conventioner.stack\]$/,/^$/d' "$TEAM_HOME/projects.toml"
   sed -i '/^\[shop.stack\]$/,$d' "$TEAM_HOME/projects.toml"
-  run_bin -0 team-project --check
+  run_bin -0 team project --check
   # nmtest-12822 ran inside the gate's worktrees, which makes it the gate's by itself: moved
   # elsewhere, only its name matched a legacy_gate.
   docker_state containers 'map(if .Name == "/nmtest-12822-backend-1"
@@ -275,10 +275,10 @@ unowned 4"
 }
 
 @test "a registry that fails its check is refused with its problems" {
-  echo 'colour = "blue"' >>"$TEAM_HOME/projects.toml"
+  printf '%s\n' '[broken]' 'repo = "owner/broken"' >>"$TEAM_HOME/projects.toml"
   run_bin -1 --separate-stderr team-stack ls
   assert_equal "$output" ""
-  assert_contains "$stderr" "unknown key 'colour'"
+  assert_contains "$stderr" "broken: missing required key 'base'"
 }
 
 @test "a machine with no projects prints nothing, and empty lists with --json" {
