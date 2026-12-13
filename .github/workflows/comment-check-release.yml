@@ -92,7 +92,7 @@ jobs:
       - name: Install musl's C compiler
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get -o Acquire::Retries=5 update
+          sudo tests/ci-apt-update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends musl-tools
       - name: Install the pinned Rust toolchain and the target
         run: |

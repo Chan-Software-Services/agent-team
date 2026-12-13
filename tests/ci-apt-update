@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Refresh apt's package lists from Ubuntu's archive alone, as a CI step does before it installs a
+# package from there, run as root on a GitHub runner (`sudo tests/ci-apt-update`).
+#
+# Usage: tests/ci-apt-update
+#
+# A runner's image ships package sources of its own (Microsoft's among them) that a job never
+# installs from. A plain `apt-get update` fetches each, and exits 100 when any answers 403 or is no
+# longer signed, which failed a job that had nothing to do with that source. So apt is told to read
+# a copy of its sources that keeps only those files that name Ubuntu's archive (archive.ubuntu.com,
+# security.ubuntu.com and ports.ubuntu.com, any mirror under them, and the image's apt-mirrors.txt
+# list of mirrors): the whole of each such file, so a file that lists another source beside it is
+# kept as it is. Each fetch retries up to 5 times, as the install that follows does, and the
+# step still fails when the archive itself cannot be read.
+#
+# Exit 0 updated; 1 no source of the archive was found, or apt failed; 2 a malformed command line.
+#
+# Seam for its test: CI_APT_ROOT, the directory apt's etc/apt, var/lib/apt and var/cache/apt are
+# under (default /); with it set apt's lists and cache go under it too, so no root is needed.
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
+  exit 0
+fi
+(($# == 0)) || { echo "usage: tests/ci-apt-update" >&2; exit 2; }
+
+root=${CI_APT_ROOT:-}
+etc=$root/etc/apt
+archive_re='(^|[/.])(archive|security|ports)\.ubuntu\.com/|apt-mirrors\.txt'
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/sources.list.d"
+kept=0
+shopt -s nullglob
+for file in "$etc/sources.list" "$etc"/sources.list.d/*.list "$etc"/sources.list.d/*.sources; do
+  [[ -f $file ]] || continue
+  grep -Eq "$archive_re" "$file" || continue
+  if [[ $file == "$etc/sources.list" ]]; then
+    cp "$file" "$work/sources.list"
+  else
+    cp "$file" "$work/sources.list.d/"
+  fi
+  kept=$((kept + 1))
+  echo "ci-apt-update: keeping ${file#"$root"}"
+done
+((kept > 0)) || { echo "ci-apt-update: no file under $etc names Ubuntu's archive" >&2; exit 1; }
+[[ -f $work/sources.list ]] || : >"$work/sources.list"
+
+options=(-o Acquire::Retries=5 -o "Dir::Etc::SourceList=$work/sources.list" -o "Dir::Etc::SourceParts=$work/sources.list.d")
+if [[ -n $root ]]; then
+  options+=(-o "Dir::State=$root/var/lib/apt" -o "Dir::Cache=$root/var/cache/apt" -o "Dir::State::status=$root/var/lib/dpkg/status")
+fi
+apt-get "${options[@]}" update

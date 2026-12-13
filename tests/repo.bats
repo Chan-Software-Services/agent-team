@@ -3141,7 +3141,7 @@ installs_comment_check() {
             paths=$(tests/run rust --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
           fi
-          sudo apt-get -o Acquire::Retries=5 update
+          sudo tests/ci-apt-update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version'
