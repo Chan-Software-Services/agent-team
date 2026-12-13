@@ -4650,11 +4650,15 @@ fn a_word_the_re_check_passes_over_is_named_at_each_whole_re_check_and_at_no_bea
 }
 
 #[test]
-fn a_words_read_names_a_conversation_line_whose_reference_does_not_read_and_reads_without_it() {
+fn a_words_read_names_a_conversation_or_interview_line_whose_reference_does_not_read_and_reads_without_it()
+ {
     let (home, _token) = asking_home();
     home.append_outside(PR);
     home.append_outside(
         r#"{"ts":"2026-12-07T10:02:30Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"x501"}}"#,
+    );
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:02:31Z","task":"T1","event":"interview-conversation","conversation":{"door":"discord","id":"x502"}}"#,
     );
     let platform = fake_platform(&home);
     let log = Log::default();
@@ -4672,12 +4676,10 @@ fn a_words_read_names_a_conversation_line_whose_reference_does_not_read_and_read
                 .await
                 .expect("the read's job")
                 .expect("a job");
+            let places = read.work.fields().expect("its fields")["places"].to_string();
             assert!(
-                !read.work.fields().expect("its fields")["places"]
-                    .to_string()
-                    .contains("x501"),
-                "{}",
-                read.work.fields().expect("its fields")["places"]
+                !places.contains("x501") && !places.contains("x502"),
+                "{places}"
             );
             shared
                 .doors
@@ -4691,6 +4693,10 @@ fn a_words_read_names_a_conversation_line_whose_reference_does_not_read_and_read
             assert_warned_once(
                 &log.text(),
                 "a word's read passes over the conversation line naming conversation 'x501'",
+            );
+            assert_warned_once(
+                &log.text(),
+                "a word's read passes over the interview-conversation line naming conversation 'x502'",
             );
         });
     });
