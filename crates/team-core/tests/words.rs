@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use team_core::replay::replay;
 use team_core::words::{Found, InForce, Skipped, Words, in_force};
+use team_model::ids::DoorRef;
 use team_model::verify::ReadKind;
 use team_model::word::WordState;
 
@@ -322,6 +323,52 @@ fn a_line_that_should_be_a_word_and_does_not_read_is_skipped_with_its_task_kind_
             .starts_with("its task does not read: "),
         "{:?}",
         found.skipped[5]
+    );
+}
+
+#[test]
+fn a_conversation_line_whose_reference_does_not_read_is_skipped_for_a_task_with_a_word_in_force() {
+    let conversation = |task: &str, id: &str| {
+        line(
+            task,
+            "conversation",
+            json!({"conversation": {"door": "discord", "id": id}}),
+        )
+    };
+    let with_word = vec![
+        opened("T4"),
+        conversation("T4", "x501"),
+        conversation("T4", "502"),
+        line(
+            "T4",
+            "merge-approved",
+            json!({"url": URL, "head": "abcdef1", "message": "305"}),
+        ),
+    ];
+    let without_word = vec![opened("T8"), conversation("T8", "x503")];
+    let found = in_force(
+        &[
+            ("T4".to_owned(), with_word),
+            ("T8".to_owned(), without_word),
+        ],
+        &Words::new(),
+    );
+    assert_eq!(found.words.len(), 1, "{:?}", found.words);
+    assert_eq!(
+        found.words[0].conversations,
+        [DoorRef::discord("502").expect("a Discord id")]
+    );
+    assert_eq!(found.skipped.len(), 1, "{:?}", found.skipped);
+    assert_eq!(
+        (&found.skipped[0].task, found.skipped[0].kind.as_str()),
+        (&"T4".to_owned(), "conversation")
+    );
+    assert!(
+        found.skipped[0]
+            .reason
+            .starts_with("its conversation x501 does not read: "),
+        "{:?}",
+        found.skipped[0]
     );
 }
 

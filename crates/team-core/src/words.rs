@@ -102,10 +102,19 @@ pub fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
             continue;
         }
         let task = TaskId::new(named);
-        let conversations: Vec<DoorRef> = items::conversations(events)
-            .into_iter()
-            .filter_map(|conversation| DoorRef::discord(conversation).ok())
-            .collect();
+        let mut conversations = Vec::new();
+        let mut unread = Vec::new();
+        for conversation in items::conversations(events) {
+            match DoorRef::discord(conversation.as_str()) {
+                Ok(reference) => conversations.push(reference),
+                Err(error) => unread.push(Skipped {
+                    task: named.clone(),
+                    kind: "conversation".to_owned(),
+                    reason: format!("its conversation {conversation} does not read: {error}"),
+                }),
+            }
+        }
+        let words_before = found.words.len();
         for (at, event) in events.iter().enumerate() {
             let (kind, message, word) = match word_of(task.as_ref(), events, at, event) {
                 Ok(Some(word)) => word,
@@ -135,6 +144,9 @@ pub fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
                     conversations: conversations.clone(),
                 });
             }
+        }
+        if found.words.len() > words_before {
+            found.skipped.extend(unread);
         }
     }
     found
