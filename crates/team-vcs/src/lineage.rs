@@ -1,5 +1,6 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use team_model::canonical::RepoMoves;
 use team_model::error::{Error, VcsReason};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,4 +159,74 @@ pub fn adds_only_clean_merges(
         }
     }
     Ok(true)
+}
+
+pub fn origin(git: &impl Git, dir: &Path, moves: &RepoMoves) -> Result<Option<String>, Error> {
+    let output = git.git(dir, &["remote", "get-url", "origin"])?;
+    if output.code != Some(0) {
+        return Ok(None);
+    }
+    let url = output.stdout.trim_end_matches(['\n', '\r']);
+    let url = url.strip_suffix('/').unwrap_or(url);
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    Ok(repo_of(url).map(|repo| moves.canonical_repo(&repo)))
+}
+
+fn repo_of(url: &str) -> Option<String> {
+    let is_separator = |one: char| matches!(one, ':' | '/');
+    let name_at = url.rfind(is_separator)? + 1;
+    let owner_end = name_at - 1;
+    if !url[owner_end..].starts_with('/') {
+        return None;
+    }
+    let owner_at = url[..owner_end].rfind(is_separator)? + 1;
+    let (owner, name) = (&url[owner_at..owner_end], &url[name_at..]);
+    (!owner.is_empty() && !name.is_empty()).then(|| format!("{owner}/{name}"))
+}
+
+pub fn main_worktree(git: &impl Git, dir: &Path) -> Result<Option<PathBuf>, Error> {
+    let output = git.git(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    if output.code != Some(0) {
+        return Ok(None);
+    }
+    let common = PathBuf::from(output.stdout.trim_end_matches(['\n', '\r']));
+    if common.file_name().is_some_and(|name| name == ".git") {
+        Ok(common.parent().map(Path::to_path_buf))
+    } else {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repo_of;
+
+    #[test]
+    fn a_remote_url_names_its_last_owner_and_name() {
+        for (url, repo) in [
+            (
+                "https://github.com/some-owner/a-repo",
+                Some("some-owner/a-repo"),
+            ),
+            (
+                "git@github.com:some-owner/a.repo",
+                Some("some-owner/a.repo"),
+            ),
+            (
+                "ssh://git@github.com/some-owner/a-repo",
+                Some("some-owner/a-repo"),
+            ),
+            ("/srv/git/some-owner/a-repo", Some("some-owner/a-repo")),
+            ("some-owner:a-repo", None),
+            ("some-owner/a-repo", None),
+            ("https://github.com/a-repo", Some("github.com/a-repo")),
+            ("https://github.com//a-repo", None),
+            ("", None),
+        ] {
+            assert_eq!(repo_of(url).as_deref(), repo, "{url}");
+        }
+    }
 }

@@ -205,6 +205,15 @@ pub struct Registry {
     pub projects: Vec<Project>,
 }
 
+pub const OWN: &str = "agent-team";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeCheckout {
+    pub dir: String,
+    pub main_worktree: Option<String>,
+    pub origin: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub text: String,
@@ -255,6 +264,38 @@ impl Registry {
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&Project> {
         self.projects.iter().find(|project| project.name == name)
+    }
+
+    #[must_use]
+    pub fn own(
+        &self,
+        name: &str,
+        home: &Path,
+        code: &CodeCheckout,
+        moves: &RepoMoves,
+        same_path: &dyn Fn(&str, &str) -> bool,
+    ) -> bool {
+        if name == OWN {
+            return true;
+        }
+        let Some(project) = self.get(name) else {
+            return false;
+        };
+        let primary = project.primary(home);
+        if same_path(&primary, &code.dir) {
+            return true;
+        }
+        if code
+            .main_worktree
+            .as_deref()
+            .is_some_and(|main| same_path(&primary, main))
+        {
+            return true;
+        }
+        code.origin.as_deref().is_some_and(|origin| {
+            moves.canonical_repo(origin).to_lowercase()
+                == moves.canonical_repo(&project.repo).to_lowercase()
+        })
     }
 
     pub fn find(

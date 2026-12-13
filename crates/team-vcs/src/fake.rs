@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 
+use team_model::canonical::RepoMoves;
 use team_model::error::{Error, PlatformReason, VcsReason};
 
 use crate::lineage::{self, Git, GitOutput};
-use crate::types::{Login, Pr, PrUrl, RateLimit, Record, RecordRead, RecordWrite};
+use crate::types::{Capabilities, Login, Pr, PrUrl, RateLimit, Record, RecordRead, RecordWrite};
 use crate::vcs::Vcs;
 
 pub const UNREACHABLE: &str = "the scripted GitHub is unreachable";
@@ -18,6 +19,7 @@ pub struct ScriptedGithub {
     pub reachable: bool,
     pub rate_limit: RateLimit,
     pub login: Login,
+    pub capabilities: Capabilities,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -90,6 +92,10 @@ impl FakeVcs {
 
     pub fn set_reachable(&self, reachable: bool) {
         self.scripted(|github| github.reachable = reachable);
+    }
+
+    pub fn set_capabilities(&self, capabilities: Capabilities) {
+        self.scripted(|github| github.capabilities = capabilities);
     }
 
     pub fn set_pr(&self, pr: Pr) {
@@ -222,6 +228,18 @@ impl Vcs for FakeVcs {
                 .cloned()
                 .ok_or_else(|| missing(commit, path))
         })
+    }
+
+    fn capabilities(&self) -> Result<Capabilities, Error> {
+        self.scripted(|github| Ok(github.capabilities.clone()))
+    }
+
+    fn origin(&self, dir: &Path) -> Result<Option<String>, Error> {
+        lineage::origin(&PlainGit, dir, RepoMoves::embedded())
+    }
+
+    fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error> {
+        lineage::main_worktree(&PlainGit, dir)
     }
 }
 

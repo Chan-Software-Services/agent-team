@@ -103,6 +103,9 @@ impl Home {
                 "ts": "2026-12-01T00:01:00Z", "task": task, "event": "launch", "role": role,
                 "session": session, "toolkits": [], "worktree": worktree(task).to_string_lossy(),
             });
+            if role == "reviewer" {
+                line["project"] = Value::from("proj");
+            }
             if let Some(ticket) = ticket {
                 line["ticket"] = Value::from(ticket);
                 line["brief"] = Value::from(format!("brief-build-{ticket}"));
@@ -142,13 +145,21 @@ impl Home {
             .join("bin");
         let served = self.served().join("bin");
         mirror(&built, &served, "lib");
-        mirror(&built.join("lib"), &served.join("lib"), "verdict-facts");
+        mirror(&built.join("lib"), &served.join("lib"), "review-app");
+        fs::write(served.join("lib/review-app"), "id=7\nslug=a-reviewer\n")
+            .expect("the reviewer App on");
+        let real = Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .expect("sh finds git");
+        let real = String::from_utf8(real.stdout).expect("git's path");
         stub(
-            &served.join("lib/verdict-facts"),
+            &self.bin().join("git"),
             &format!(
-                "printf '%s\\n' \"$3\" >> '{started}'\nwhile [ ! -e '{go}' ]; do sleep 0.05; done\nprintf '%s\\n' '{{\"apps\": [], \"pr_project\": \"\"}}'\n",
+                "case \"$*\" in\n*--git-common-dir*)\nprintf '%s\\n' \"$PWD\" >> '{started}'\nwhile [ ! -e '{go}' ]; do sleep 0.05; done;;\nesac\nexec '{real}' \"$@\"\n",
                 started = self.started().display(),
                 go = self.go().display(),
+                real = real.trim(),
             ),
         );
     }
@@ -241,7 +252,7 @@ impl Home {
         {
             assert!(
                 started.elapsed() < START_WAIT,
-                "the reviewer's facts script never started"
+                "the reviewer's facts never reached the git stub"
             );
             thread::sleep(Duration::from_millis(20));
         }
@@ -397,7 +408,7 @@ fn a_report_sender_in_a_process_of_its_own() {
 }
 
 #[test]
-fn a_report_of_one_task_is_answered_while_another_tasks_facts_script_still_runs() {
+fn a_report_of_one_task_is_answered_while_another_tasks_facts_are_still_read() {
     let home = Home::new();
     home.list(&[(T2_BUILDER, std::process::id())]);
     let (mut service, client) = home.serve();
@@ -405,12 +416,12 @@ fn a_report_of_one_task_is_answered_while_another_tasks_facts_script_still_runs(
 
     let answered = client
         .report(&paused("T2", T2_BUILDER), Duration::from_secs(10))
-        .expect("T2's report is answered while T1's facts script runs");
+        .expect("T2's report is answered while T1's facts are read");
     let answered = serde_json::to_value(&answered).expect("the verdict");
     assert_eq!(outcome(&answered), "recorded", "{answered}");
     assert!(!home.go().exists());
 
-    fs::write(home.go(), "").expect("T1's facts script may end");
+    fs::write(home.go(), "").expect("T1's facts may be read");
     let judged = home.answer("verdict-answer", &mut reviewer);
     assert_eq!(outcome(&judged), "recorded", "{judged}");
     assert_eq!(home.reported_lines(), [PAUSED_ID, VERDICT_ID]);
@@ -431,7 +442,7 @@ fn two_reports_of_one_task_sent_at_once_are_logged_one_whole_after_the_other() {
     assert_eq!(waited.class(), Class::Unavailable, "{waited}");
     assert!(home.reported_lines().is_empty());
 
-    fs::write(home.go(), "").expect("T1's facts script may end");
+    fs::write(home.go(), "").expect("T1's facts may be read");
     let judged = home.answer("verdict-answer", &mut reviewer);
     assert_eq!(outcome(&judged), "recorded", "{judged}");
     let answered = client

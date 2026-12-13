@@ -16,7 +16,7 @@ use team_model::error::{Class, Error};
 use team_platform::fake::FakePlatform;
 use team_vcs::contract::{Repos, Subject, sample_pr, scripted};
 use team_vcs::fake::ScriptedGithub;
-use team_vcs::types::{LoginKind, PrState};
+use team_vcs::types::{Capabilities, LoginKind, PrState, ReviewerApp};
 use team_vcs::vcs::Vcs;
 use tempfile::TempDir;
 use vcs_github::gh::{GitHub, LIMIT, RECORD_LIMIT, Settings};
@@ -86,6 +86,8 @@ fn settings(root: &Path) -> Settings {
         git: PathBuf::from("git"),
         home: root.to_path_buf(),
         worker_login_file: root.join("worker-login"),
+        reviewer_app_file: root.join("review-app"),
+        reviewer_app_repos_file: root.join("review-app-repos"),
         limit: LIMIT,
         record_limit: RECORD_LIMIT,
     }
@@ -125,6 +127,24 @@ fn serve(root: &Path, github: &ScriptedGithub) {
         "rate_limit",
         &json!({"resources": {"core": github.rate_limit}, "rate": github.rate_limit}),
     );
+    if let Some(app) = &github.capabilities.reviewer_app {
+        fs::write(
+            root.join("review-app"),
+            format!("id={}\nslug={}\n", app.id, app.name),
+        )
+        .expect("the reviewer App is written");
+        let repos: String = github
+            .capabilities
+            .reviewer_app_repos
+            .iter()
+            .map(|repo| format!("{repo}\n"))
+            .collect();
+        fs::write(
+            root.join("review-app-repos"),
+            format!("# listed\n\n{repos}"),
+        )
+        .expect("the reviewer App's repositories are written");
+    }
     match github.login.kind {
         LoginKind::Worker => fs::write(
             root.join("worker-login"),
@@ -661,4 +681,106 @@ exec git "$@"
         );
         helper_is_gone(root.path());
     }
+}
+
+#[test]
+fn settings_name_the_checkouts_three_config_files() {
+    let settings = Settings::new(Path::new("/home"), Path::new("/code"));
+    assert_eq!(
+        (
+            settings.worker_login_file,
+            settings.reviewer_app_file,
+            settings.reviewer_app_repos_file
+        ),
+        (
+            PathBuf::from("/code/bin/lib/worker-login"),
+            PathBuf::from("/code/bin/lib/review-app"),
+            PathBuf::from("/code/bin/lib/review-app-repos")
+        )
+    );
+}
+
+fn capabilities_of(app: Option<&str>, repos: Option<&str>) -> Result<Capabilities, Error> {
+    let (root, vcs) = served(LoginKind::Worker);
+    for (name, text) in [("review-app", app), ("review-app-repos", repos)] {
+        if let Some(text) = text {
+            fs::write(root.path().join(name), text).expect("the file is written");
+        }
+    }
+    vcs.capabilities()
+}
+
+#[test]
+fn no_reviewer_app_file_is_the_app_off_and_its_repositories_are_not_read() {
+    assert_eq!(
+        capabilities_of(None, None).ok(),
+        Some(Capabilities::default())
+    );
+    assert_eq!(
+        capabilities_of(None, Some("not a repository\n")).ok(),
+        Some(Capabilities::default())
+    );
+}
+
+#[test]
+fn a_reviewer_app_file_that_is_not_an_id_and_a_slug_is_refused_naming_the_file() {
+    let (root, vcs) = served(LoginKind::Worker);
+    let file = root.path().join("review-app");
+    for bad in [
+        "id=7\n",
+        "id=0\nslug=a\n",
+        "id=7\nslug=A\n",
+        "id=7\nslug=a\n\n",
+    ] {
+        fs::write(&file, bad).expect("the file is written");
+        let error = vcs.capabilities().expect_err(bad);
+        assert_eq!(
+            words(&error),
+            (
+                Class::Refused,
+                format!(
+                    "{} is not one id=<n> line and one slug=<s> line",
+                    file.display()
+                )
+            ),
+            "{bad:?}"
+        );
+    }
+    fs::remove_file(&file).expect("the file goes");
+    fs::create_dir(&file).expect("a directory in its place");
+    assert_eq!(
+        words(&vcs.capabilities().expect_err("a directory")).0,
+        Class::Refused
+    );
+}
+
+#[test]
+fn a_repositories_file_that_names_no_owner_and_name_is_refused_while_the_app_is_on() {
+    let on = "id=7\nslug=a-reviewer\n";
+    let error =
+        capabilities_of(Some(on), Some("some-owner/a-repo\nbroken\n")).expect_err("a broken line");
+    assert_eq!(error.class, Class::Refused);
+    assert!(
+        error
+            .to_string()
+            .ends_with("review-app-repos is not one <owner>/<name> line per repository"),
+        "{error}"
+    );
+    assert_eq!(
+        capabilities_of(Some(on), Some("# only a comment\n")).ok(),
+        Some(Capabilities {
+            reviewer_app: Some(ReviewerApp {
+                id: 7,
+                name: "a-reviewer".to_owned()
+            }),
+            reviewer_app_repos: Vec::new(),
+        })
+    );
+    assert_eq!(
+        capabilities_of(Some(on), None)
+            .ok()
+            .map(|held| held.reviewer_app_repos),
+        Some(Vec::new()),
+        "no repositories file lists none"
+    );
 }

@@ -708,6 +708,18 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "/code/bin/lib/worker-login is not one login=<a GitHub login> line",
         ),
         (
+            Reason::from(VcsReason::ReviewerAppMalformed(PathBuf::from("/code/bin/lib/review-app"))),
+            "reviewer_app_malformed",
+            Class::Refused,
+            "/code/bin/lib/review-app is not one id=<n> line and one slug=<s> line",
+        ),
+        (
+            Reason::from(VcsReason::ReviewerAppReposMalformed(PathBuf::from("/code/bin/lib/review-app-repos"))),
+            "reviewer_app_repos_malformed",
+            Class::Refused,
+            "/code/bin/lib/review-app-repos is not one <owner>/<name> line per repository",
+        ),
+        (
             Reason::from(LeaseReason::LeaseMalformed {
                     tip: "0123456789abcdef".to_owned(),
                 }),

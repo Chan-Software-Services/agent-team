@@ -28,8 +28,8 @@
 # service reads no origin and writes no probe.json the test did not ask for), --no-inbox unless
 # TEAMD_TEST_INBOX is set (so the inbox's rules run only when the test asks for the inbox, and
 # append nothing to a ledger the test did not ask for), and --code
-# CODE_CHECKOUT when the test made its own code checkout (so a report's scripts,
-# bin/lib/verdict-facts and the reviewer App files it reads, are the test's, as they were when the
+# CODE_CHECKOUT when the test made its own code checkout (so a report's scripts
+# and the reviewer App files it reads are the test's, as they were when the
 # service started) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log
 # and every other descriptor
 # closed (fd 3 included, so bats never waits on it), then at most 30 seconds for its socket, where it

@@ -1103,6 +1103,7 @@ fn a_damaged_lease_record_refuses_an_append_and_a_take_lets_it_pass() {
     );
     assert_eq!(home.text(), "");
     let vcs = FakeVcs::new(ScriptedGithub {
+        capabilities: Default::default(),
         prs: Vec::new(),
         reachable: true,
         rate_limit: RateLimit {

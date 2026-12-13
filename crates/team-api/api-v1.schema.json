@@ -2147,6 +2147,8 @@
             "report_id_unsafe",
             "request_not_serialized",
             "request_unreadable",
+            "reviewer_app_malformed",
+            "reviewer_app_repos_malformed",
             "runtime_failed",
             "runtime_not_built",
             "send_failed",

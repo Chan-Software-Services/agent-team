@@ -71,6 +71,7 @@ fn keys(event: &Value) -> Vec<&str> {
 
 fn vcs(prs: Vec<Pr>, reachable: bool) -> FakeVcs {
     FakeVcs::new(ScriptedGithub {
+        capabilities: Default::default(),
         prs,
         reachable,
         rate_limit: RateLimit {

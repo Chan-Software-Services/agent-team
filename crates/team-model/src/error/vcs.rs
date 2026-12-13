@@ -28,6 +28,20 @@ reasons! {
                 path.display()
             )
         };
+        ReviewerAppMalformed(PathBuf) as (path) => "reviewer_app_malformed", Refused, |formatter| {
+            write!(
+                formatter,
+                "{} is not one id=<n> line and one slug=<s> line",
+                path.display()
+            )
+        };
+        ReviewerAppReposMalformed(PathBuf) as (path) => "reviewer_app_repos_malformed", Refused, |formatter| {
+            write!(
+                formatter,
+                "{} is not one <owner>/<name> line per repository",
+                path.display()
+            )
+        };
         GitFailed { command: String, cause: String }
             as { command, cause }
             => "git_failed", Refused, |formatter| {

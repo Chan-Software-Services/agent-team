@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use team_model::canonical::RepoMoves;
 use team_model::error::{ConfigReason, Reason};
 use team_model::registry::{
-    Confine, Delivery, MergeMethod, Provider, Registry, Visibility, normpath, python_json,
+    CodeCheckout, Confine, Delivery, MergeMethod, Provider, Registry, Visibility, normpath,
+    python_json,
 };
 
 const BASE: &str = r#"[alpha]
@@ -893,4 +894,78 @@ fn a_bracketed_host_must_be_an_ipv6_address_as_urlsplit_holds_it() {
             "{bad}: {said:?}"
         );
     }
+}
+
+const HOME: &str = "/team";
+
+fn checkout(dir: &str, main_worktree: Option<&str>, origin: Option<&str>) -> CodeCheckout {
+    CodeCheckout {
+        dir: dir.to_owned(),
+        main_worktree: main_worktree.map(str::to_owned),
+        origin: origin.map(str::to_owned),
+    }
+}
+
+fn is_own(name: &str, code: &CodeCheckout) -> bool {
+    let registry = checked(BASE).expect("valid");
+    let same = |held: &str, wanted: &str| held == wanted;
+    registry.own(name, Path::new(HOME), code, RepoMoves::embedded(), &same)
+}
+
+#[test]
+fn the_project_named_agent_team_is_the_teams_own_registered_or_not() {
+    assert!(is_own("agent-team", &checkout("/elsewhere", None, None)));
+}
+
+#[test]
+fn a_project_whose_primary_checkout_is_the_code_checkout_is_the_teams_own() {
+    assert!(is_own(
+        "alpha",
+        &checkout("/team/projects/alpha", None, None)
+    ));
+    assert!(!is_own(
+        "beta",
+        &checkout("/team/projects/alpha", None, None)
+    ));
+}
+
+#[test]
+fn a_project_whose_primary_checkout_is_the_code_checkouts_main_worktree_is_the_teams_own() {
+    let linked = checkout("/work/linked", Some("/team/beta"), None);
+    assert!(is_own("beta", &linked));
+    assert!(!is_own("alpha", &linked));
+}
+
+#[test]
+fn a_project_whose_repo_is_the_code_checkouts_origin_is_the_teams_own_in_any_case() {
+    let origin = checkout("/work/code", None, Some("Owner/Beta"));
+    assert!(is_own("beta", &origin));
+    assert!(!is_own("alpha", &origin));
+}
+
+#[test]
+fn an_origin_and_a_repo_naming_a_moved_repository_under_either_owner_agree() {
+    let moves = RepoMoves::embedded();
+    let moved = moves.moves.first().expect("the embedded moves name one");
+    let registry = checked(&changed("owner/beta", &moved.to)).expect("valid");
+    let same = |held: &str, wanted: &str| held == wanted;
+    for origin in [&moved.from, &moved.to] {
+        let code = checkout("/work/code", None, Some(origin));
+        assert!(
+            registry.own("beta", Path::new(HOME), &code, moves, &same),
+            "{origin}"
+        );
+    }
+    let registry = parsed(&changed("owner/beta", &moved.from)).expect("valid");
+    let code = checkout("/work/code", None, Some(&moved.to));
+    assert!(registry.own("beta", Path::new(HOME), &code, moves, &same));
+}
+
+#[test]
+fn a_project_with_no_such_link_and_an_unregistered_one_are_not_the_teams_own() {
+    let code = checkout("/work/code", Some("/work/main"), Some("owner/other"));
+    assert!(!is_own("alpha", &code));
+    assert!(!is_own("beta", &code));
+    assert!(!is_own("nowhere", &code));
+    assert!(!is_own("alpha", &checkout("/work/code", None, None)));
 }
