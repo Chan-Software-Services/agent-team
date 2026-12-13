@@ -259,21 +259,21 @@ fn two_openings_of_one_tasks_conversation_at_once_make_one_door_job_and_the_seco
     let mut service = home.serve();
     let (door, mut jobs) = home.door();
     let first = open(&home, opening(ConversationKind::Interview, Some("T1")));
-    let second = open(&home, opening(ConversationKind::Interview, Some("T1")));
     let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    let second = open(&home, opening(ConversationKind::Interview, Some("T1")));
+    no_job_within(&door, &mut jobs, QUIET);
     door.door_result(&job.id, &opened_as("700"))
         .expect("the opening's answer is taken");
-    let mut answers: Vec<(String, bool)> = [first, second]
+    let answers: Vec<(String, bool)> = [first, second]
         .into_iter()
         .map(|caller| {
             let answer = caller.join().expect("the caller ends").expect("opened");
             (answer.conversation, answer.opened)
         })
         .collect();
-    answers.sort();
     assert_eq!(
         answers,
-        [("700".to_owned(), false), ("700".to_owned(), true)]
+        [("700".to_owned(), true), ("700".to_owned(), false)]
     );
     no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(home.events("interview-conversation").len(), 1);
@@ -370,6 +370,62 @@ fn a_conversation_archived_opened_again_in_discord_and_archived_again_is_claimed
         );
     }
     assert_eq!(service.stop().code(), Some(0));
+}
+
+#[test]
+fn an_archiving_is_claimed_before_its_door_job_so_one_cut_off_after_it_is_settled_as_interrupted_with_no_notice()
+ {
+    let home = held(&[OPENED, CONVERSATION]);
+    let mut service = home.serve();
+    let (door, mut jobs) = home.door();
+    let caller = archive(&home, "500");
+    job_of(&door, &mut jobs, DoorJobKind::ConversationArchive);
+    killed_with(&home, &mut service);
+    let _cut = caller.join().expect("the caller ends");
+    let claimed = home.effects().remove(0);
+    assert_eq!(
+        (
+            &claimed["event"],
+            &claimed["task"],
+            &claimed["effect"],
+            &claimed["target"]
+        ),
+        (
+            &json!("effect-claimed"),
+            &json!("team"),
+            &json!("conversation-archive"),
+            &json!("500")
+        )
+    );
+    assert!(
+        claimed["key"]
+            .as_str()
+            .is_some_and(|key| key.starts_with("archive-")),
+        "{claimed}"
+    );
+
+    let mut again = home.serve();
+    assert!(
+        until(SETTLED_WAIT, || !settled(&home, "conversation-archive")
+            .is_empty()),
+        "{}",
+        home.text()
+    );
+    let settles = settled(&home, "conversation-archive");
+    assert_eq!(
+        (
+            &settles[0]["key"],
+            &settles[0]["outcome"],
+            &settles[0]["detail"]
+        ),
+        (
+            &claimed["key"],
+            &json!("failed"),
+            &json!(ARCHIVE_INTERRUPTED)
+        )
+    );
+    assert_eq!(notices(&home), Vec::<Value>::new());
+    assert_eq!(again.stop().code(), Some(0));
 }
 
 #[test]
