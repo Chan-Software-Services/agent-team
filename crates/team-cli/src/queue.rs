@@ -362,7 +362,7 @@ pub fn run(
             let today = jiff::Timestamp::now().to_string();
             let room = queue_list::room(&capacity, &answer.tasks, today.get(..10).unwrap_or(""));
             let pools = if room.fits {
-                queue_list::pools(platform, &bin, &queue_list::pool_order(&answer))?
+                queue_list::pools(platform, &queue_list::pool_order(&answer))?
             } else {
                 Vec::new()
             };

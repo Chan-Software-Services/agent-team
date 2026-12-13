@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use team_model::authority::{Principal, Verb};
 use team_model::error::{
-    Class, ClockReason, DoorReason, EffectReason, Error, FileAction, GuardReason, HarnessReason,
-    IdReason, ItemReason, LastLook, LeaseReason, LedgerReason, PlatformReason, Reason,
-    ReportReason, TABLES, TeamdReason, VcsReason, WordReason,
+    Class, ClockReason, ConfigReason, DoorReason, EffectReason, Error, FileAction, GuardReason,
+    HarnessReason, IdReason, ItemReason, LastLook, LeaseReason, LedgerReason, PlatformReason,
+    Reason, ReportReason, TABLES, TeamdReason, VcsReason, WordReason,
 };
 use team_model::ids::{Adapter, BodyHash, DoorKind};
 use team_model::lease::{Anchor, NotHolding};
@@ -1171,10 +1171,91 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "laptop does not hold the lease: a machine that does not hold it checks no production; the holder's teamd checks it.",
         ),
         (
-            Reason::from(TeamdReason::UptimeUnread("bin/team-project exited 1".to_owned())),
+            Reason::from(TeamdReason::UptimeUnread("team project: no registry".to_owned())),
             "uptime_unread",
             Class::Refused,
-            "the production checks cannot be read: bin/team-project exited 1",
+            "the production checks cannot be read: team project: no registry",
+        ),
+        (
+            Reason::from(ConfigReason::RegistryMissing(PathBuf::from("/t/projects.toml"))),
+            "registry_missing",
+            Class::Refused,
+            "no registry at /t/projects.toml",
+        ),
+        (
+            Reason::from(ConfigReason::RegistryUnreadable {
+                path: PathBuf::from("/t/projects.toml"),
+                cause: "Permission denied".to_owned(),
+            }),
+            "registry_unreadable",
+            Class::Refused,
+            "cannot read the registry /t/projects.toml: Permission denied",
+        ),
+        (
+            Reason::from(ConfigReason::RegistryNotToml {
+                path: PathBuf::from("/t/projects.toml"),
+                line: 2,
+                column: 8,
+                why: "string is missing the closing quote".to_owned(),
+            }),
+            "registry_not_toml",
+            Class::Refused,
+            "/t/projects.toml: not valid TOML at line 2, column 8: string is missing the closing quote",
+        ),
+        (
+            Reason::from(ConfigReason::RegistryProblems {
+                path: PathBuf::from("/t/projects.toml"),
+                problems: vec!["a.base: must be a string".to_owned(), "a: unknown key 'x'".to_owned()],
+            }),
+            "registry_problems",
+            Class::Refused,
+            "/t/projects.toml: a.base: must be a string\n/t/projects.toml: a: unknown key 'x'\n/t/projects.toml: 2 problems",
+        ),
+        (
+            Reason::from(ConfigReason::RegistryProblems {
+                path: PathBuf::from("/t/projects.toml"),
+                problems: vec!["defines no projects".to_owned()],
+            }),
+            "registry_problems",
+            Class::Refused,
+            "/t/projects.toml: defines no projects\n/t/projects.toml: 1 problem",
+        ),
+        (
+            Reason::from(ConfigReason::ProjectUnknown {
+                name: "nope".to_owned(),
+                known: vec!["a".to_owned(), "b".to_owned()],
+            }),
+            "project_unknown",
+            Class::Refused,
+            "unknown project 'nope'; known: a, b",
+        ),
+        (
+            Reason::from(ConfigReason::ProjectKeyMissing {
+                name: "a".to_owned(),
+                key: "pool.size".to_owned(),
+                at: "pool".to_owned(),
+                has: Some(vec!["provider".to_owned(), "slots".to_owned()]),
+            }),
+            "project_key_missing",
+            Class::Refused,
+            "a has no key 'pool.size'; pool has: provider, slots",
+        ),
+        (
+            Reason::from(ConfigReason::ProjectKeyMissing {
+                name: "a".to_owned(),
+                key: "base.x".to_owned(),
+                at: "base".to_owned(),
+                has: None,
+            }),
+            "project_key_missing",
+            Class::Refused,
+            "a has no key 'base.x'; base is not a table",
+        ),
+        (
+            Reason::from(ConfigReason::NoProjectHasKey("zzz".to_owned())),
+            "no_project_has_key",
+            Class::Refused,
+            "no project has a key 'zzz'",
         ),
         (
             Reason::from(ItemReason::NoticeSourceUnknown("disk".to_owned())),

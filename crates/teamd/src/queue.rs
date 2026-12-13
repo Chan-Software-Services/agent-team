@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use team_api::wire::{
     QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueTask, QueueWait,
@@ -28,9 +28,6 @@ const KINDS: [&str; 6] = [
     ProposalDropped::KIND,
     ProposalExpired::KIND,
 ];
-const PROJECT: &str = "bin/team-project";
-const LIST: &str = "--list";
-const REGISTRY_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
@@ -175,11 +172,10 @@ async fn seen(shared: &Arc<Shared>, pass: Pass) -> Result<Seen, Error> {
 }
 
 pub(crate) async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String> {
-    let shown = format!("{PROJECT} {LIST}");
-    let listed = posts::bounded(shared, PROJECT, vec![LIST.into()], (shown, REGISTRY_LIMIT))
+    let registry = posts::registry(shared)
         .await
         .unwrap_or_else(|error| Err(error.to_string()))?;
-    Ok(listed.split_whitespace().map(str::to_owned).collect())
+    Ok(registry.names().into_iter().map(str::to_owned).collect())
 }
 
 pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {

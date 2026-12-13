@@ -15,6 +15,7 @@ pub mod lease;
 pub mod lifecycle;
 pub mod plan;
 pub mod proposal;
+pub mod registry;
 pub mod rename;
 pub mod report;
 pub mod role;

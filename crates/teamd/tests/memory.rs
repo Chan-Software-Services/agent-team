@@ -119,10 +119,7 @@ impl Home {
             _removed_on_drop: directory,
         };
         stub(&home.root.join("bin/claude"), "printf '%s\\n' '[]'");
-        stub(
-            &home.root.join("code/bin/team-project"),
-            "printf '%s\\n' proj other",
-        );
+        common::write_registry(&home.records(), &[("proj", ""), ("other", "")]);
         stub(
             &home.root.join("code/bin/lib/content-scan"),
             "printf '%s\\n' \"$*\" >>\"$HOME/scanned\"\nfor word; do last=$word; done\nif grep -q REFUSE \"$last\"; then echo 'content-scan checks: secrets; refused at secrets:x.' >&2; exit 2; fi",

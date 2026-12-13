@@ -41,8 +41,6 @@ pub const USER_AGENT: &str = "agent-team-uptime/1";
 const CONNECT_SECONDS: u64 = 5;
 const MAX_FILESIZE: u64 = 1_048_576;
 const NO_PREVIEW: u64 = 4;
-const PROJECT: &str = "bin/team-project";
-const REGISTRY_LIMIT: Duration = Duration::from_secs(30);
 const KIND: &str = "Production";
 
 static COUNTS: Mutex<Counts> = Mutex::new(Counts {
@@ -722,37 +720,21 @@ async fn fetch(shared: &Arc<Shared>, url: &str, expect: &str) -> (Fetched, bool)
 }
 
 async fn registry(shared: &Arc<Shared>) -> Result<Vec<Check>, Error> {
-    let unread = |why: String| Error::from(TeamdReason::UptimeUnread(why));
-    let said = |said: Result<String, String>| said.map_err(unread);
-    let listed = said(
-        posts::bounded(
-            shared,
-            PROJECT,
-            vec!["--list".into()],
-            (format!("{PROJECT} --list"), REGISTRY_LIMIT),
-        )
-        .await?,
-    )?;
-    let mut checks = Vec::new();
-    for project in listed.split_whitespace() {
-        let shown = format!("{PROJECT} {project} uptime");
-        let text = said(
-            posts::bounded(
-                shared,
-                PROJECT,
-                vec![project.into(), "uptime".into()],
-                (shown.clone(), REGISTRY_LIMIT),
-            )
-            .await?,
-        )?;
-        let read: Vec<Check> = serde_json::from_str(&text)
-            .map_err(|error| unread(format!("{shown} printed no list of checks: {error}")))?;
-        checks.extend(read.into_iter().map(|check| Check {
-            project: project.to_owned(),
-            ..check
-        }));
-    }
-    Ok(checks)
+    let registry = posts::registry(shared)
+        .await?
+        .map_err(|why| Error::from(TeamdReason::UptimeUnread(why)))?;
+    Ok(registry
+        .projects
+        .iter()
+        .flat_map(|project| {
+            project.uptime.iter().map(|check| Check {
+                project: project.name.clone(),
+                name: check.name.clone(),
+                url: check.url.clone(),
+                expect: check.expect.clone(),
+            })
+        })
+        .collect())
 }
 
 fn counts() -> Counts {

@@ -115,10 +115,7 @@ impl Home {
             _removed_on_drop: directory,
         };
         stub(&home.root.join("bin/claude"), "printf '%s\\n' '[]'");
-        stub(
-            &home.root.join("code/bin/team-project"),
-            "printf '%s\\n' proj other",
-        );
+        common::write_registry(&home.records(), &[("proj", ""), ("other", "")]);
         let at = format!("{:.0}", team_clock::Timestamp::now());
         home.state(
             "probe.json",
@@ -322,17 +319,43 @@ fn a_registry_that_cannot_be_read_is_a_problem_of_no_proposal() {
     let home = Home::new();
     home.ledger(&[proposed("a-one", &json!({"project": "nope"}))]);
     home.body("a-one", &body_of("a-one"));
-    stub(
-        &home.root.join("code/bin/team-project"),
-        "echo 'team-project: projects.toml is not there' >&2; exit 1",
-    );
+    fs::remove_file(home.records().join("projects.toml")).expect("the registry goes");
     let served = home.serve();
     let problems = served.queue().problems;
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].proposal, None);
     assert_eq!(
         problems[0].problem,
-        "projects not checked: team-project: projects.toml is not there"
+        format!(
+            "projects not checked: team project: no registry at {}",
+            home.records().join("projects.toml").display()
+        )
+    );
+}
+
+#[test]
+fn a_registry_with_a_problem_is_read_as_the_check_names_it() {
+    let home = Home::new();
+    home.ledger(&[proposed("a-one", &json!({"project": "nope"}))]);
+    home.body("a-one", &body_of("a-one"));
+    fs::write(
+        home.records().join("projects.toml"),
+        "[proj]\nrepo = \"nope\"\n",
+    )
+    .expect("the registry");
+    let served = home.serve();
+    let problems = served.queue().problems;
+    assert_eq!(problems.len(), 1);
+    assert!(
+        problems[0]
+            .problem
+            .starts_with("projects not checked: team project: "),
+        "{problems:?}"
+    );
+    assert!(
+        problems[0]
+            .problem
+            .contains("proj.repo: 'nope' is not owner/name")
     );
 }
 
@@ -666,7 +689,6 @@ fn runtime() -> Runtime {
 #[test]
 fn the_view_is_written_again_after_each_proposal_event() {
     let local = Local::new(&[opened("T5")]).held();
-    stub(&local.home.join("bin/team-project"), "echo proj");
     for proposal in ["a-one", "b-two", "c-three"] {
         fs::write(
             local
