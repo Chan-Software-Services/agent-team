@@ -58,7 +58,7 @@ review_app_check() {
   fi
   if jq -e '.projects == []' <<<"$own" >/dev/null; then
     report "review app" FAIL "the reviewer App $app_slug ($app_id) is on, but no registered project is the team's own, so no base's rules are read" \
-      "register agent-team in projects.toml (team project --help)"
+      "register agent-team in projects.toml (team project --help=full)"
     return
   fi
   local where=()

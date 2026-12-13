@@ -2,7 +2,7 @@
 
 Every session the team launches takes its model and its effort from one file, the team home's `models.toml`.
 This SOP says what the file holds, how a launch reads it, what each launch logs, what is left out of it, how a line is changed, and how the Rust core keeps the same config.
-`team models` is the file's one reader, and its `--help` is the exact reference for the line form, the categories and the precedence.
+`team models` is the file's one reader, and its `--help=full` is the exact reference for the line form, the categories and the precedence.
 
 ## The file
 
@@ -125,10 +125,11 @@ Two live checks prove what no worker can, since no worker starts a real session:
 
 ## In the Rust core
 
-The Rust port is not in this repository yet; this is the design it keeps for the model choice.
+The model config's reader is ported (`team models`, `crates/team-model/src/models.rs`); the rest of the port is not in this repository yet, and the bullets below say which parts are design.
 
 - The core keeps `models.toml` as it is: its format is the contract, as `ledger-contract.json` is for the ledger's events, so the same file reads the same before and after the port.
-- `team-model` holds the categories as a closed enum, each brief template mapped to its category by an exhaustive match, so a new template does not compile without a category, and the precedence as a pure function over the parsed lines.
+- Design a later step builds: `team-model` holds the categories as a closed enum, each brief template mapped to its category by an exhaustive match, so a new template does not compile without a category; today the reader holds them as string tables, and `tests/team-models.bats` is what fails on a template with no category.
+  The precedence is a pure function over the parsed lines.
 - `team-core` resolves a launch's choice and logs it on the launch event with the same fields: `category`, `model`, `model_from`, `effort`, `effort_from`, `subagent_model` and `subagent_effort`.
 - The `Platform` trait's session spawn takes the resolved model, effort and subagent fields and turns them into Claude Code's flags and environment, so no platform crate decides a model.
 - `team models` is the reader, in Rust, and `tests/team-models.bats` holds its cases.

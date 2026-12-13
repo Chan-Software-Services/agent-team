@@ -253,7 +253,7 @@
 # under records.lock, which the sweep removes from.
 #
 # The owner classes, from each object's own labels and its Compose project, and the registry's
-# stack blocks (team project --help):
+# stack blocks (team project --help=full):
 #   gate       kind=gate, whatever its owner (a gate run from a task's shell is owner=agent-team
 #              too), or no team label set and a Compose project any of whose containers Compose
 #              started inside the gate's worktrees root (its working_dir label there or below),

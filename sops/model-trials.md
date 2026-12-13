@@ -7,7 +7,7 @@ It covers setup trials too, since T247: a toolkit, hook or instruction that clai
 
 ## How a role gets a model
 
-- Every session's model and effort come from the team home's `models.toml`, one line per choice, the most specific line naming each wins (`sops/models.md`, `team models --help`).
+- Every session's model and effort come from the team home's `models.toml`, one line per choice, the most specific line naming each wins (`sops/models.md`, `team models --help=full`).
   It ships with one line, `"default" = { model = "opus", effort = "high" }`, so every role runs on Opus 5.5 at `high` until a line says otherwise.
 - A trial arm is a line: `"reviewer.rereview" = { model = "sonnet" }` puts every re-review on Sonnet, `"builder path=small" = { model = "sonnet", effort = "high" }` every small task's builders, and `"reviewer project=conventioner"` one project's reviewers.
   `team models resolve` and `team models list` say which line decides each category before the next launch, and the next launch of the category takes it, an open task's included.
@@ -80,7 +80,7 @@ So a change's own numbers never keep it: only the team's own tasks with and with
 ### Before the setup trial
 
 1. Daniel says yes to the change, its project, the roles it is for and the size.
-2. The coordinator lists a toolkit in the project's `toolkits` in the team home's `projects.toml`, a records-only commit after `team project --check` passes, since those are the toolkits a worker of the project may be given (`team project --help`).
+2. The coordinator lists a toolkit in the project's `toolkits` in the team home's `projects.toml`, a records-only commit after `team project --check` passes, since those are the toolkits a worker of the project may be given (`team project --help=full`).
 3. The coordinator notes the trial's start time, `<start>`.
 
 ### The arm

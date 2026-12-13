@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 use team_model::error::{Error, VcsReason};
@@ -59,8 +60,12 @@ fn parse_app(text: &str) -> Option<ReviewerApp> {
 
 fn repos(platform: &dyn Platform, file: &Path) -> Result<Vec<String>, Error> {
     let malformed = || Error::from(VcsReason::ReviewerAppReposMalformed(file.to_path_buf()));
-    let Some(bytes) = platform.read(file).unwrap_or(Some(Vec::new())) else {
-        return Ok(Vec::new());
+    let Some(bytes) = platform.read(file).map_err(|_| malformed())? else {
+        return if fs::symlink_metadata(file).is_ok() {
+            Err(malformed())
+        } else {
+            Ok(Vec::new())
+        };
     };
     let text = String::from_utf8(bytes).map_err(|_| malformed())?;
     parse_repos(&text).ok_or_else(malformed)

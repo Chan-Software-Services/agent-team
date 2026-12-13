@@ -1064,6 +1064,10 @@ elif [[ $role == builder ]]; then
   if [[ $task == T0 ]]; then
     confine=on
   elif [[ -n $launch_project ]]; then
+    # An unknown or retired key is only --check's to refuse, so a misspelt confine would read as
+    # off: a builder's launch refuses when --check names a problem of its project's entry.
+    entry_problems=$(team_project --check 2>&1 | grep -F -e ": $launch_project: " -e ": $launch_project." | grep -v -F 'bin/lib/repo-moves.json' || true)
+    [[ -z $entry_problems ]] || die "the registry's entry for $launch_project does not check, so its confine cannot be read: $entry_problems"
     confine=$(team_project "$launch_project" confine) || exit 1
   fi
 fi

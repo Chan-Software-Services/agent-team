@@ -755,6 +755,38 @@ fn a_reviewer_app_file_that_is_not_an_id_and_a_slug_is_refused_naming_the_file()
 }
 
 #[test]
+fn a_repositories_file_that_cannot_be_read_or_is_a_link_to_nothing_is_refused_naming_the_file() {
+    let (root, vcs) = served(LoginKind::Worker);
+    fs::write(root.path().join("review-app"), "id=7\nslug=a-reviewer\n").expect("the app is on");
+    let file = root.path().join("review-app-repos");
+    fs::create_dir(&file).expect("a directory in its place");
+    let refused = |what: &str| {
+        let error = vcs.capabilities().expect_err(what);
+        assert_eq!(
+            words(&error),
+            (
+                Class::Refused,
+                format!(
+                    "{} is not one <owner>/<name> line per repository",
+                    file.display()
+                )
+            ),
+            "{what}"
+        );
+    };
+    refused("a directory");
+    fs::remove_dir(&file).expect("the directory goes");
+    std::os::unix::fs::symlink(root.path().join("gone"), &file).expect("a link to nothing");
+    refused("a link to nothing");
+    fs::remove_file(&file).expect("the link goes");
+    assert_eq!(
+        vcs.capabilities().ok().map(|held| held.reviewer_app_repos),
+        Some(Vec::new()),
+        "no file lists none"
+    );
+}
+
+#[test]
 fn a_repositories_file_that_names_no_owner_and_name_is_refused_while_the_app_is_on() {
     let on = "id=7\nslug=a-reviewer\n";
     let error =

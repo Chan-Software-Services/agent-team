@@ -1835,6 +1835,19 @@ logged_choices() {
   assert_equal "$(launches)" ""
 }
 
+@test "a builder of a project whose entry holds a key --check refuses is refused, so a misspelt confine never launches it unconfined, and another project's key refuses nothing" {
+  open_task T7
+  registry --first 'confnie = "on"' proj other
+  run_bin -1 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_contains "$stderr" "proj: unknown key 'confnie'"
+  [[ ! -s $STUB_CALLS/claude.log ]]
+  assert_equal "$(launches)" ""
+  registry proj other
+  printf 'confnie = "on"\n' >>"$TEAM_HOME/projects.toml"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+}
+
 @test "an opened task refuses a worktree that is not one of its open worktrees" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
