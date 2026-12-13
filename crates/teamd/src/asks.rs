@@ -16,7 +16,7 @@ use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
 use team_model::effect::{EffectKey, Effects};
 use team_model::error::{Error, Reason};
-use team_model::ids::{DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
+use team_model::ids::{AskId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
@@ -902,16 +902,11 @@ pub(crate) fn task_of(task: &str, refused: fn(&str) -> Error) -> Result<TaskId, 
 }
 
 fn ask_id(id: &str, refused: fn(&str) -> Error) -> Result<String, Error> {
-    let mut bytes = id.bytes();
-    let first = bytes
-        .next()
-        .is_some_and(|byte| byte.is_ascii_alphanumeric());
-    if first && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) {
-        Ok(id.to_owned())
-    } else {
-        Err(refused(&format!(
+    match AskId::new(id) {
+        Ok(ask) if !ask.is_legacy() => Ok(ask.into()),
+        Ok(_) | Err(_) => Err(refused(&format!(
             "{id} is not an ask's id, which is letters, digits, dot, dash and underscore"
-        )))
+        ))),
     }
 }
 

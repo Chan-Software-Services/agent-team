@@ -677,7 +677,10 @@ impl fmt::Display for Reason {
                 formatter,
                 "'{text}' is not a ticket number, which is two digits"
             ),
-            Reason::InvalidAskId(_) => formatter.write_str("an ask's id must not be empty"),
+            Reason::InvalidAskId(id) => write!(
+                formatter,
+                "'{id}' is not an ask's id, which is a letter or digit, then letters, digits, dots, dashes and underscores, or the lone - some old lines carry"
+            ),
             Reason::InvalidParkId(text) => write!(
                 formatter,
                 "'{text}' is not a park id, which looks like <kind>-<n>, kind held, blocked, waiting, paused or asked"
@@ -1569,8 +1572,8 @@ mod tests {
                 "'1' is not a ticket number, which is two digits",
             ),
             (
-                Reason::InvalidAskId(String::new()),
-                "an ask's id must not be empty",
+                Reason::InvalidAskId("q 1".to_owned()),
+                "'q 1' is not an ask's id, which is a letter or digit, then letters, digits, dots, dashes and underscores, or the lone - some old lines carry",
             ),
             (
                 Reason::InvalidParkId("x".to_owned()),
