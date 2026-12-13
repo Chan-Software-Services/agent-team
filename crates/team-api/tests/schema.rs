@@ -483,6 +483,68 @@ fn a_removed_type_value_or_verb_and_a_moved_route_are_breaking_and_named() {
     );
 }
 
+fn read_found(schema: &mut Value) -> &mut Value {
+    let branches = schema["$defs"]["SourceAnswer"]["oneOf"]
+        .as_array_mut()
+        .unwrap_or_else(|| panic!("the schema holds no read answer"));
+    branches
+        .iter_mut()
+        .find(|branch| branch["properties"]["read"]["const"] == json!("found"))
+        .unwrap_or_else(|| panic!("the read answer has no found branch"))
+}
+
+#[test]
+fn a_door_answers_property_retyped_is_a_named_break() {
+    let schema = api_schema();
+    let mut retyped = schema.clone();
+    read_found(&mut retyped)["properties"]["from_owner"] = json!({"type": "string"});
+    assert_eq!(
+        breaking_changes(&schema, &retyped),
+        [
+            r#"SourceAnswer[read="found"].from_owner was retyped from {"type":"boolean"} to {"type":"string"}"#
+        ]
+    );
+}
+
+#[test]
+fn door_results_request_is_any_of_the_answers_and_each_job_kind_has_its_fields() {
+    let schema = api_schema();
+    assert_eq!(
+        schema["verbs"]["door_result"]["request"],
+        json!({"$ref": "#/$defs/DoorJobResult"})
+    );
+    let answers: Vec<&str> = schema["$defs"]["DoorJobResult"]["anyOf"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|branch| branch["$ref"].as_str())
+        .collect();
+    assert_eq!(
+        answers,
+        [
+            "#/$defs/SourceAnswer",
+            "#/$defs/DoorPostAnswer",
+            "#/$defs/DoneAnswer",
+            "#/$defs/DoorConversationOpenAnswer",
+            "#/$defs/DoorConversationArchiveAnswer"
+        ]
+    );
+    let text = api_schema_json();
+    for kind in [
+        "read-source",
+        "post",
+        "edit",
+        "retract",
+        "conversation-open",
+        "conversation-archive",
+    ] {
+        assert!(
+            text.contains(&format!("\"const\": \"{kind}\"")),
+            "no job of kind {kind}"
+        );
+    }
+}
+
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let output = Command::new("git")
         .arg("-C")
@@ -540,7 +602,48 @@ struct IntendedBreak {
     why_it_is_safe: &'static str,
 }
 
-const INTENDED_BREAKS: &[IntendedBreak] = &[];
+const TYPED_JOBS: &str = "the door's jobs became typed, one branch per kind with kind as its tag, and the JSON on the wire is the same; teamd and the door are built and restarted together";
+
+const TYPED_ANSWERS: &str = "door_result's request became any of the door's answers, each of which the door already sent, and the JSON on the wire is the same; teamd and the door are built and restarted together";
+
+const INTENDED_BREAKS: &[IntendedBreak] = &[
+    IntendedBreak {
+        line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/ReadSourceJob","type":"object","properties":{"kind":{"type":"string","const":"read-source"}},"required":["kind"]} in an answer"##,
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/PostJob","type":"object","properties":{"kind":{"type":"string","const":"post"}},"required":["kind"]} in an answer"##,
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/EditJob","type":"object","properties":{"kind":{"type":"string","const":"edit"}},"required":["kind"]} in an answer"##,
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/RetractJob","type":"object","properties":{"kind":{"type":"string","const":"retract"}},"required":["kind"]} in an answer"##,
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/ConversationOpenJob","type":"object","properties":{"kind":{"type":"string","const":"conversation-open"}},"required":["kind"]} in an answer"##,
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: r##"DoorJob gained the oneOf branch {"$ref":"#/$defs/ConversationArchiveJob","type":"object","properties":{"kind":{"type":"string","const":"conversation-archive"}},"required":["kind"]} in an answer"##,
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: "DoorJob.kind was removed",
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: "the type DoorJobKind was removed",
+        why_it_is_safe: TYPED_JOBS,
+    },
+    IntendedBreak {
+        line: r##"the verb door_result's request was changed from {"type":"object","additionalProperties":true} to {"$ref":"#/$defs/DoorJobResult"}"##,
+        why_it_is_safe: TYPED_ANSWERS,
+    },
+];
 
 fn unintended(problems: Vec<String>, intended: &[IntendedBreak]) -> Vec<String> {
     problems

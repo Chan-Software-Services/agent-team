@@ -2711,11 +2711,11 @@ fn a_post_runs_the_doors_post_job_and_appends_its_settle_and_each_attachment_und
     );
 
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::Post);
-    let staged = job.fields["attachments"][0]["path"].clone();
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
+    let staged = job.work.fields().expect("its fields")["attachments"][0]["path"].clone();
     assert_ne!(staged, json!(image));
     assert_eq!(
-        Value::Object(job.fields.clone()),
+        Value::Object(job.work.fields().expect("its fields")),
         json!({
             "place": {"door": "discord", "id": "500"},
             "text": "the text",
@@ -2846,7 +2846,10 @@ fn a_machine_that_slept_posts_nothing_until_its_probe_is_fresh_and_posts_while_o
     home.watched(FRESH, false);
     let caller = post_in_thread(&home, post_to_t1(&home, "sent offline", Vec::new()));
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.fields["text"], json!("sent offline"));
+    assert_eq!(
+        job.work.fields().expect("its fields")["text"],
+        json!("sent offline")
+    );
     door.door_result(
         &job.id,
         &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
@@ -3009,7 +3012,7 @@ fn a_posts_image_reaches_the_door_as_it_was_read_and_its_copy_ends_with_the_post
     let caller = post_in_thread(&home, post_to_t1(&home, "the text", vec![image.clone()]));
     let job = door_job(&door, &mut jobs);
     fs::write(&image, b"\x89PNG\r\n\x1a\nanother image").expect("the image changes");
-    let attached = &job.fields["attachments"][0];
+    let attached = &job.work.fields().expect("its fields")["attachments"][0];
     assert_eq!(attached["name"], json!("shot.png"));
     let staged = PathBuf::from(attached["path"].as_str().expect("a path"));
     assert_eq!(fs::read(&staged).expect("the staged image"), IMAGE);
@@ -3224,7 +3227,7 @@ fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
     service.kill().expect("teamd is killed");
     let _status = service.wait();
     let error = caller
@@ -3364,7 +3367,7 @@ fn a_post_cut_off_before_a_start_without_the_lease_opens_its_notice_once_the_lea
         .lease_take(&LeaseTakeRequest::default())
         .expect("the take");
     let post = door_job(&door, &mut jobs);
-    assert_eq!(post.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(post.kind(), team_api::wire::DoorJobKind::Post);
     let opened: Vec<Value> = ledger_lines(&home)
         .into_iter()
         .filter(|line| line["event"] == "item-opened")
@@ -3476,9 +3479,9 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
     let caller =
         thread::spawn(move || Client::connect(&runtime, &records)?.conversation_open(&asked));
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::ConversationOpen);
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::ConversationOpen);
     assert_eq!(
-        Value::Object(job.fields.clone()),
+        Value::Object(job.work.fields().expect("its fields")),
         json!({"parent": "interview", "name": "T1 · proj · a title"})
     );
     door.door_result(
@@ -3515,9 +3518,9 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
         })
     });
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::ConversationArchive);
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::ConversationArchive);
     assert_eq!(
-        Value::Object(job.fields.clone()),
+        Value::Object(job.work.fields().expect("its fields")),
         json!({"conversation": {"door": "discord", "id": "700"}})
     );
     door.door_result(
@@ -3650,9 +3653,9 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
 
     let question = door_job(&door, &mut jobs);
-    assert_eq!(question.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(question.kind(), team_api::wire::DoorJobKind::Post);
     assert_eq!(
-        Value::Object(question.fields.clone()),
+        Value::Object(question.work.fields().expect("its fields")),
         json!({
             "place": {"door": "discord", "id": "500"},
             "text": "Which name?\n\nThe old one or the new one.",
@@ -3667,9 +3670,9 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     )
     .expect("the question's result is taken");
     let ping = door_job(&door, &mut jobs);
-    assert_eq!(ping.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(ping.kind(), team_api::wire::DoorJobKind::Post);
     assert_eq!(
-        Value::Object(ping.fields.clone()),
+        Value::Object(ping.work.fields().expect("its fields")),
         json!({
             "place": "coordinator",
             "text": "T1 has a question for you in <#500>: Which name?",
@@ -3921,7 +3924,7 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
     let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
     let post = door_job(&door, &mut jobs);
     assert_eq!(
-        Value::Object(post.fields.clone()),
+        Value::Object(post.work.fields().expect("its fields")),
         json!({
             "place": "coordinator",
             "text": "Which name?\n\nThe old one or the new one.",
@@ -4012,9 +4015,9 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = answer_q1(&home);
     let read = door_job(&door, &mut jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     assert_eq!(
-        Value::Object(read.fields.clone()),
+        Value::Object(read.work.fields().expect("its fields")),
         json!({
             "message": {"door": "discord", "id": REPLY.to_string()},
             "places": [{"door": "discord", "id": "500"}, "coordinator"],
@@ -4069,7 +4072,7 @@ fn a_doors_bug_answer_to_a_read_reaches_the_caller_in_the_doors_words() {
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = answer_q1(&home);
     let read = door_job(&door, &mut jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     let reason = "the read-source job's deadline, soon, is no time, so nothing was done";
     door.door_result(
         &read.id,
@@ -4126,7 +4129,7 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
     ] {
         let caller = answer_q1(&home);
         let job = door_job(&door, &mut jobs);
-        assert_eq!(job.kind, team_api::wire::DoorJobKind::ReadSource);
+        assert_eq!(job.kind(), team_api::wire::DoorJobKind::ReadSource);
         door.door_result(&job.id, &door_answer(&bounded(read, QUESTION_TIME)))
             .expect("the read's result is taken");
         let error = caller
@@ -4209,9 +4212,9 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = read_word_in_thread(&home, merge_word_request());
     let read = door_job(&door, &mut jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     assert_eq!(
-        Value::Object(read.fields.clone()),
+        Value::Object(read.work.fields().expect("its fields")),
         json!({
             "message": {"door": "discord", "id": MERGE_WORD.to_string()},
             "places": [{"door": "discord", "id": "500"}, "coordinator"],
@@ -4302,7 +4305,7 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
         );
         let read = door_job(&door, &mut jobs);
         assert_eq!(
-            read.fields.get("since"),
+            read.work.fields().expect("its fields").get("since"),
             sent.map(|sent| json!({"door": "discord", "id": sent.to_string()}))
                 .as_ref()
         );
@@ -4468,9 +4471,9 @@ fn serve_holding_beside(home: &Home, sessions: &Value) -> Child {
 
 fn reread(door: &Client, jobs: &mut Events, message: u64, answer: &Value) {
     let read = door_job(door, jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     assert_eq!(
-        read.fields["message"],
+        read.work.fields().expect("its fields")["message"],
         json!({"door": "discord", "id": message.to_string()})
     );
     door.door_result(&read.id, &door_answer(answer))
@@ -4572,7 +4575,7 @@ fn a_machine_that_holds_no_lease_reads_no_word_again_at_its_start() {
     let caller = read_word_in_thread(&home, merge_word_request());
     let read = door_job(&door, &mut jobs);
     assert_eq!(
-        read.fields["places"],
+        read.work.fields().expect("its fields")["places"],
         json!([{"door": "discord", "id": "500"}, "coordinator"]),
         "the first job is the read asked for, not a re-check"
     );
@@ -4670,9 +4673,11 @@ fn a_words_read_names_a_conversation_line_whose_reference_does_not_read_and_read
                 .expect("the read's job")
                 .expect("a job");
             assert!(
-                !read.fields["places"].to_string().contains("x501"),
+                !read.work.fields().expect("its fields")["places"]
+                    .to_string()
+                    .contains("x501"),
                 "{}",
-                read.fields["places"]
+                read.work.fields().expect("its fields")["places"]
             );
             shared
                 .doors
@@ -4912,7 +4917,7 @@ fn a_re_check_asked_at_a_start_with_a_stale_probe_runs_whole_at_the_first_beat_a
             .expect("the owed re-check reads the word")
             .expect("a job");
         assert_eq!(
-            read.fields["message"],
+            read.work.fields().expect("its fields")["message"],
             json!({"door": "discord", "id": MERGE_WORD.to_string()})
         );
         shared

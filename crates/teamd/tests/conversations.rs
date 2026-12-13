@@ -97,7 +97,7 @@ fn failed(class: &str, reason: &str) -> team_api::wire::DoorJobResult {
 
 fn job_of(door: &Client, events: &mut Events, kind: DoorJobKind) -> DoorJob {
     let job = door_job(door, events);
-    assert_eq!(job.kind, kind, "{job:?}");
+    assert_eq!(job.kind(), kind, "{job:?}");
     job
 }
 
@@ -108,6 +108,7 @@ fn no_job_within(door: &Client, events: &mut Events, wait: Duration) {
             Next::Frame(team_api::wire::StreamFrame::Job { data }) => {
                 panic!("a door job came: {data:?}")
             }
+            Next::UnreadJob(unread) => panic!("an unread door job came: {unread:?}"),
             Next::Frame(_) => {}
         }
     }
@@ -196,7 +197,7 @@ fn an_opening_cut_off_after_the_doors_act_is_settled_as_interrupted_with_a_notic
         assert!(text.contains(said), "{text}");
     }
     assert!(
-        notice.fields["text"]
+        notice.work.fields().expect("its fields")["text"]
             .as_str()
             .is_some_and(|posted| posted.contains("may have opened a thread no line names")),
         "{notice:?}"

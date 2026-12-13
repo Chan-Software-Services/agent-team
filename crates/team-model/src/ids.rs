@@ -1,7 +1,9 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -553,7 +555,7 @@ impl From<ExternalRef> for ExternalRefWire {
 #[serde(into = "DoorRefWire")]
 pub struct DoorRef(ExternalRef);
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct DoorRefWire {
     door: &'static str,
     id: String,
@@ -620,6 +622,16 @@ impl DoorRef {
     #[must_use]
     pub fn id(&self) -> &str {
         &self.0.id
+    }
+}
+
+impl JsonSchema for DoorRef {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("DoorRef")
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        DoorRefWire::json_schema(generator)
     }
 }
 

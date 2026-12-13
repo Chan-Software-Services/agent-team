@@ -126,8 +126,7 @@
       "method": "POST",
       "path": "/v1/door/jobs/{id}",
       "request": {
-        "type": "object",
-        "additionalProperties": true
+        "$ref": "#/$defs/DoorJobResult"
       },
       "answer": {
         "$ref": "#/$defs/DoorResultAnswer"
@@ -2212,29 +2211,535 @@
         "id": {
           "type": "string"
         },
-        "kind": {
-          "$ref": "#/$defs/DoorJobKind"
-        },
         "deadline": {
           "type": "string"
         }
       },
       "required": [
         "id",
-        "kind",
         "deadline"
       ],
-      "additionalProperties": true
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ReadSourceJob",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "read-source"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "$ref": "#/$defs/PostJob",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "post"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "$ref": "#/$defs/EditJob",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "edit"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "$ref": "#/$defs/RetractJob",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "retract"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "$ref": "#/$defs/ConversationOpenJob",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "conversation-open"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "$ref": "#/$defs/ConversationArchiveJob",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "conversation-archive"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
     },
-    "DoorJobKind": {
+    "DoorRef": {
+      "type": "object",
+      "properties": {
+        "door": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "door",
+        "id"
+      ]
+    },
+    "DoorPlace": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DoorChannel"
+        },
+        {
+          "$ref": "#/$defs/DoorRef"
+        }
+      ]
+    },
+    "DoorChannel": {
       "type": "string",
       "enum": [
-        "read-source",
-        "post",
-        "edit",
-        "retract",
-        "conversation-open",
-        "conversation-archive"
+        "coordinator",
+        "interview",
+        "topic",
+        "assistant"
+      ]
+    },
+    "ReadSourceJob": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/DoorRef"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DoorPlace"
+          }
+        },
+        "since": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DoorRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "message",
+        "places"
+      ]
+    },
+    "DoorAttachment": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "name"
+      ]
+    },
+    "DoorMentions": {
+      "type": "string",
+      "enum": [
+        "users",
+        "none"
+      ]
+    },
+    "PostJob": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "$ref": "#/$defs/DoorPlace"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DoorAttachment"
+          },
+          "default": []
+        },
+        "mentions": {
+          "$ref": "#/$defs/DoorMentions",
+          "default": "users"
+        },
+        "mention_owner": {
+          "type": "boolean"
+        },
+        "flags": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "required": [
+        "place",
+        "text"
+      ]
+    },
+    "EditJob": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/DoorRef"
+        },
+        "place": {
+          "$ref": "#/$defs/DoorPlace"
+        },
+        "text": {
+          "type": "string"
+        },
+        "mentions": {
+          "$ref": "#/$defs/DoorMentions",
+          "default": "users"
+        }
+      },
+      "required": [
+        "message",
+        "place",
+        "text"
+      ]
+    },
+    "RetractJob": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/DoorRef"
+        },
+        "place": {
+          "$ref": "#/$defs/DoorPlace"
+        }
+      },
+      "required": [
+        "message",
+        "place"
+      ]
+    },
+    "ConversationOpenJob": {
+      "type": "object",
+      "properties": {
+        "parent": {
+          "$ref": "#/$defs/DoorChannel"
+        },
+        "name": {
+          "type": "string"
+        },
+        "from_message": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DoorRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "parent",
+        "name"
+      ]
+    },
+    "ConversationArchiveJob": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/DoorRef"
+        }
+      },
+      "required": [
+        "conversation"
+      ]
+    },
+    "DoorJobResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SourceAnswer"
+        },
+        {
+          "$ref": "#/$defs/DoorPostAnswer"
+        },
+        {
+          "$ref": "#/$defs/DoneAnswer"
+        },
+        {
+          "$ref": "#/$defs/DoorConversationOpenAnswer"
+        },
+        {
+          "$ref": "#/$defs/DoorConversationArchiveAnswer"
+        }
+      ]
+    },
+    "SourceAnswer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "string",
+              "const": "found"
+            },
+            "from_owner": {
+              "type": "boolean"
+            },
+            "author": {
+              "type": "string"
+            },
+            "place": {
+              "$ref": "#/$defs/FoundPlace"
+            },
+            "created": {
+              "type": "string"
+            },
+            "since": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "edited": {
+              "type": "boolean"
+            },
+            "content": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "read",
+            "from_owner",
+            "author",
+            "place",
+            "created",
+            "edited",
+            "content"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "string",
+              "const": "not-found"
+            }
+          },
+          "required": [
+            "read"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "read": {
+              "type": "string",
+              "const": "unreachable"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "read",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "FoundPlace": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/DoorRef"
+        },
+        "role": {
+          "$ref": "#/$defs/PlaceRole"
+        }
+      },
+      "required": [
+        "conversation",
+        "role"
+      ]
+    },
+    "PlaceRole": {
+      "type": "string",
+      "enum": [
+        "coordinator",
+        "assistant",
+        "interview",
+        "topic",
+        "other"
+      ]
+    },
+    "DoorPostAnswer": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DoorRef"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PostedAttachment"
+          },
+          "default": []
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DoorFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "messages"
+      ]
+    },
+    "PostedAttachment": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/DoorRef"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "name"
+      ]
+    },
+    "DoorFailure": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/DoorFailureClass"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "class",
+        "reason"
+      ]
+    },
+    "DoorFailureClass": {
+      "type": "string",
+      "enum": [
+        "unavailable",
+        "refused",
+        "not-found",
+        "bug"
+      ]
+    },
+    "DoneAnswer": {
+      "type": "object",
+      "properties": {
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DoorFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DoorConversationOpenAnswer": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DoorRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DoorFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DoorConversationArchiveAnswer": {
+      "type": "object",
+      "properties": {
+        "already": {
+          "type": "boolean"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DoorFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "already"
       ]
     },
     "DoorResultAnswer": {

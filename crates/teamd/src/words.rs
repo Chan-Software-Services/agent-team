@@ -4,7 +4,6 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use team_api::door::{DoorChannel, DoorPlace, ReadSourceJob, SourceAnswer};
 use team_api::wire::{LogWordAnswer, LogWordRequest, ReadWordAnswer, ReadWordRequest, WordMessage};
-use team_core::door::JobKind;
 use team_core::fence::{self, Holds};
 use team_core::{items, ledger, words};
 use team_model::authority::WordKind;
@@ -440,9 +439,8 @@ async fn reread(shared: &Shared, word: &words::InForce) -> Option<Value> {
     let what = format!("the re-check of message {}", word.message.id());
     let read: Result<SourceAnswer, Error> = run_within(
         shared,
-        JobKind::ReadSource,
         &what,
-        &ReadSourceJob {
+        ReadSourceJob {
             message: word.message.clone(),
             places: places_of(&doors),
             since: None,

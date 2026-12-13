@@ -26,11 +26,11 @@ use hyper::body::{Body, Bytes, Frame, Incoming};
 use hyper::{Request as HttpRequest, Response};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
+use team_api::door::DoorWork;
 use team_api::wire::{
-    API_VERSION, DoorJob, DoorJobKind, DoorJobResult, DoorResultAnswer, Hello, ReplayStatus,
-    ScheduleStatus, StreamFrame, canonical_home, socket_path,
+    API_VERSION, DoorJobKind, DoorJobResult, DoorResultAnswer, Hello, ReplayStatus, ScheduleStatus,
+    canonical_home, socket_path,
 };
-use team_core::door::JobKind;
 use team_core::ledger::ledger_path;
 use team_core::sessions::Poll;
 use team_model::error::{Error, Reason};
@@ -121,15 +121,19 @@ impl Teamd {
         }
     }
 
-    fn run(&self, kind: JobKind, fields: Value, wait: Duration) -> Result<DoorJobResult, Error> {
+    fn run(
+        &self,
+        kind: DoorJobKind,
+        fields: Value,
+        wait: Duration,
+    ) -> Result<DoorJobResult, Error> {
         let Value::Object(fields) = fields else {
             panic!("the fields are an object");
         };
         let request = Request {
             door: DoorKind::Discord,
-            kind,
             what: "the test's job".to_owned(),
-            fields,
+            work: DoorWork::read(kind, fields).expect("the job's fields"),
             wait,
         };
         tokio::runtime::Builder::new_current_thread()
@@ -307,7 +311,7 @@ fn a_post_job_teamd_queues_goes_to_discord_through_the_door_and_its_answer_comes
     let door = start_door(&teamd, &discord, Duration::from_secs(3));
     let DoorJobResult(answer) = teamd
         .run(
-            JobKind::Post,
+            DoorJobKind::Post,
             json!({"place": "coordinator", "text": "hello from teamd"}),
             Duration::from_secs(15),
         )
@@ -346,7 +350,7 @@ fn the_door_keeps_trying_until_its_token_is_there_and_then_takes_its_job() {
     teamd.write_token();
     let DoorJobResult(answer) = teamd
         .run(
-            JobKind::Post,
+            DoorJobKind::Post,
             json!({"place": "coordinator", "text": "after the retry"}),
             Duration::from_secs(15),
         )
@@ -376,15 +380,15 @@ impl Body for Frames {
 
 type Answers = Arc<Mutex<Vec<(String, Value)>>>;
 
-struct Twice {
+struct Scripted {
     root: TempDir,
     home: PathBuf,
     token: PathBuf,
     answers: Answers,
 }
 
-impl Twice {
-    fn start(job: &DoorJob) -> Twice {
+impl Scripted {
+    fn start(frames: Vec<String>) -> Scripted {
         let root = TempDir::new().expect("a temporary directory");
         let home = root.path().join("records");
         let runtime_dir = root.path().join("run");
@@ -404,12 +408,11 @@ impl Twice {
             started_at: "2026-12-08T10:00:00Z".to_owned(),
             version: "0.1.0".to_owned(),
         };
-        let frame = StreamFrame::Job { data: job.clone() }.to_sse();
         let kept = Arc::clone(&answers);
         thread::spawn(move || {
-            serve_twice(listener, &hello, &frame, &kept);
+            serve_scripted(listener, &hello, &frames, &kept);
         });
-        Twice {
+        Scripted {
             root,
             home,
             token,
@@ -426,10 +429,10 @@ impl Twice {
     }
 }
 
-fn serve_twice(
+fn serve_scripted(
     listener: std::os::unix::net::UnixListener,
     hello: &Hello,
-    frame: &str,
+    frames: &[String],
     answers: &Answers,
 ) {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -444,13 +447,13 @@ fn serve_twice(
                 return;
             };
             let hello = serde_json::to_string(hello).expect("the hello");
-            let frame = frame.to_owned();
+            let frames = frames.to_vec();
             let answers = Arc::clone(answers);
             let streams = Arc::clone(&streams);
             tokio::spawn(async move {
                 let service = hyper::service::service_fn(move |request: HttpRequest<Incoming>| {
                     let hello = hello.clone();
-                    let frame = frame.clone();
+                    let frames = frames.clone();
                     let answers = Arc::clone(&answers);
                     let streams = Arc::clone(&streams);
                     async move {
@@ -474,8 +477,8 @@ fn serve_twice(
                             let (sender, receiver) = mpsc::unbounded_channel();
                             let mut opened = streams.lock().expect("the streams");
                             if opened.is_empty() {
-                                for _ in 0..2 {
-                                    let _sent = sender.send(Bytes::from(frame.clone()));
+                                for frame in frames {
+                                    let _sent = sender.send(Bytes::from(frame));
                                 }
                             }
                             opened.push(sender);
@@ -506,19 +509,11 @@ fn serve_twice(
 
 #[test]
 fn a_job_sent_twice_on_one_connection_is_done_once_and_its_answer_sent_twice() {
-    let Value::Object(fields) = json!({"place": "coordinator", "text": "only once"}) else {
-        panic!("the fields are an object");
-    };
-    let deadline = jiff::Timestamp::now()
-        .checked_add(Duration::from_secs(60))
-        .expect("a deadline");
-    let job = DoorJob {
-        id: "job-0000000b-1".to_owned(),
-        kind: DoorJobKind::Post,
-        deadline: format!("{deadline:.0}"),
-        fields,
-    };
-    let teamd = Twice::start(&job);
+    let job = job_frame(json!({
+        "id": "job-0000000b-1", "kind": "post", "place": "coordinator", "text": "only once",
+        "deadline": in_a_minute(),
+    }));
+    let teamd = Scripted::start(vec![job.clone(), job]);
     let discord = FakeDiscord::start();
     discord.on(
         &format!("POST channels/{COORDINATOR}/messages"),
@@ -537,5 +532,59 @@ fn a_job_sent_twice_on_one_connection_is_done_once_and_its_answer_sent_twice() {
             ("job-0000000b-1".to_owned(), posted.clone()),
             ("job-0000000b-1".to_owned(), posted)
         ]
+    );
+}
+
+fn in_a_minute() -> String {
+    let deadline = jiff::Timestamp::now()
+        .checked_add(Duration::from_secs(60))
+        .expect("a deadline");
+    format!("{deadline:.0}")
+}
+
+fn job_frame(data: Value) -> String {
+    format!("event: job\ndata: {data}\n\n")
+}
+
+#[test]
+fn a_job_frame_that_does_not_read_is_answered_as_a_bug_and_the_next_job_on_the_stream_is_done() {
+    let teamd = Scripted::start(vec![
+        job_frame(json!({
+            "id": "job-0000000c-1", "kind": "post", "text": "no place", "deadline": in_a_minute(),
+        })),
+        job_frame(json!({"id": "job-0000000c-2", "kind": "wave", "deadline": in_a_minute()})),
+        job_frame(json!({
+            "id": "job-0000000c-3", "kind": "post", "place": "coordinator", "text": "after",
+            "deadline": in_a_minute(),
+        })),
+    ]);
+    let discord = FakeDiscord::start();
+    discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![ok(json!({"id": "904"}))],
+    );
+    let door = door_at(teamd.root.path(), &discord);
+    serve::serve(&door, &teamd.stream(), Some(Duration::from_secs(2)));
+    let bug = |reason: &str| json!({"failure": {"class": "bug", "reason": reason}});
+    assert_eq!(
+        *teamd.answers.lock().expect("the answers"),
+        vec![
+            (
+                "job-0000000c-1".to_owned(),
+                bug("door job job-0000000c-1's fields are not a post job's: missing field `place`")
+            ),
+            (
+                "job-0000000c-2".to_owned(),
+                bug(r#"door job job-0000000c-2's kind "wave" is not one this door knows"#)
+            ),
+            (
+                "job-0000000c-3".to_owned(),
+                json!({"messages": [{"door": "discord", "id": "904"}], "attachments": []})
+            ),
+        ]
+    );
+    assert_eq!(
+        discord.lines(),
+        [format!("POST channels/{COORDINATOR}/messages")]
     );
 }

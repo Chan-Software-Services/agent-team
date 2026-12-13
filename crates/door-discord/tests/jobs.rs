@@ -14,7 +14,8 @@ use door_discord::jobs::{DISCORD_EPOCH_MS, Door};
 use fake::{Answer, FakeDiscord, limited, lost, ok, slow, status};
 use serde_json::{Map, Value, json};
 use team_api::door::DoorChannel;
-use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult};
+use team_api::door::DoorWork;
+use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, FrameFault};
 use tempfile::TempDir;
 
 const TOKEN: &str = "fake-bot-token-0123456789";
@@ -92,19 +93,20 @@ impl Fixture {
         fields: Value,
         wait: Duration,
     ) -> Map<String, Value> {
-        let Value::Object(fields) = fields else {
+        let Value::Object(mut data) = fields else {
             panic!("the fields are an object");
         };
         let deadline = jiff::Timestamp::now()
             .checked_add(wait)
             .expect("a deadline");
-        let job = DoorJob {
-            id: id.to_owned(),
-            kind,
-            deadline: format!("{deadline:.3}"),
-            fields,
+        data.insert("id".to_owned(), Value::from(id));
+        data.insert("kind".to_owned(), Value::from(kind.name()));
+        data.insert("deadline".to_owned(), Value::from(format!("{deadline:.3}")));
+        let DoorJobResult(answer) = match DoorJob::read(Value::Object(data)) {
+            Ok(job) => door.answer(&job),
+            Err(FrameFault::UnreadJob(unread)) => door.answer_unread(&unread),
+            Err(FrameFault::Unreadable(problem)) => panic!("the job has no id: {problem}"),
         };
-        let DoorJobResult(answer) = door.answer(&job);
         assert!(
             !Value::Object(answer.clone()).to_string().contains(TOKEN),
             "{answer:?}"
@@ -687,9 +689,8 @@ fn a_job_whose_deadline_passed_before_the_door_reached_it_is_unavailable_and_cal
     };
     let DoorJobResult(answer) = fixture.door.answer(&DoorJob {
         id: "job-0000000a-2".to_owned(),
-        kind: DoorJobKind::Post,
+        work: DoorWork::read(DoorJobKind::Post, fields).expect("the job's fields"),
         deadline: format!("{deadline:.0}"),
-        fields,
     });
     let (class, reason) = failure(&answer);
     assert_eq!(class, "unavailable");
@@ -1294,9 +1295,8 @@ fn a_deadline_that_is_no_time_is_answered_as_a_bug_for_every_kind_and_calls_noth
         };
         let DoorJobResult(answer) = fixture.door.answer(&DoorJob {
             id: "job-0000000b-1".to_owned(),
-            kind,
+            work: DoorWork::read(kind, fields).expect("the job's fields"),
             deadline: "tomorrow".to_owned(),
-            fields,
         });
         let reason = only_a_bug(&answer);
         assert_eq!(

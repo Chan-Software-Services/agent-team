@@ -6,10 +6,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use team_api::door::{
-    self as wire_door, DoorChannel, DoorFailure, DoorFailureClass, DoorMentions, DoorPlace, PostJob,
+    DoorChannel, DoorFailure, DoorFailureClass, DoorMentions, DoorPlace, PostJob,
 };
 use team_api::wire::{InboxAnswer, PostInboxAnswer, PostInboxRequest};
-use team_core::door::JobKind;
 use team_core::{door_post, effects, ledger};
 use team_model::effect::EffectKey;
 use team_model::error::{Error, Reason};
@@ -122,8 +121,7 @@ pub async fn post(
             mention_owner: false,
             flags: SUPPRESS_EMBEDS,
         };
-        let answered =
-            posts::run::<_, wire_door::PostAnswer>(&shared, JobKind::Post, &named, &job).await;
+        let answered = posts::run(&shared, &named, job).await;
         let went_now = match answered {
             Ok(answer) => {
                 let went_now: Vec<String> = answer

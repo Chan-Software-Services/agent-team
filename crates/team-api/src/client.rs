@@ -20,16 +20,17 @@ use crate::wire::{
     AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
     ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, FindingsListAnswer,
     FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
-    Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
-    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
-    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
-    MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
+    FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
+    LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
+    MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
+    MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
     NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
     OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
     PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
     QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
     ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
-    UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
+    UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home,
+    socket_path,
 };
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
@@ -482,6 +483,10 @@ impl Client {
         match self.next_within(events, wait)? {
             Next::Frame(frame) => Ok(Some(frame)),
             Next::Ended => Ok(None),
+            Next::UnreadJob(unread) => {
+                Err(Failure::Unreadable(unread.reason)
+                    .into_error(&self.socket, &self.hello.team_home))
+            }
             Next::Quiet => Err(unreachable(
                 &self.socket,
                 &format!(
@@ -498,7 +503,8 @@ impl Client {
             .block_on(async { tokio::time::timeout(wait, events.next()).await })
         {
             Err(_elapsed) => Ok(Next::Quiet),
-            Ok(Ok(Some(frame))) => Ok(Next::Frame(frame)),
+            Ok(Ok(Some(Ok(frame)))) => Ok(Next::Frame(frame)),
+            Ok(Ok(Some(Err(unread)))) => Ok(Next::UnreadJob(unread)),
             Ok(Ok(None)) => Ok(Next::Ended),
             Ok(Err(failure)) => Err(failure.into_error(&self.socket, &self.hello.team_home)),
         }
@@ -525,6 +531,7 @@ impl Client {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Next {
     Frame(StreamFrame),
+    UnreadJob(UnreadJob),
     Ended,
     Quiet,
 }
@@ -560,15 +567,20 @@ impl Events {
         })
     }
 
-    async fn next(&mut self) -> Result<Option<StreamFrame>, Failure> {
+    async fn next(&mut self) -> Result<Option<Result<StreamFrame, UnreadJob>>, Failure> {
         loop {
             while let Some(end) = self.buffer.windows(2).position(|pair| pair == b"\n\n") {
                 let block: Vec<u8> = self.buffer.drain(..end + 2).collect();
                 let block = std::str::from_utf8(&block).map_err(|cause| {
                     Failure::Unreadable(format!("a frame of the stream is not UTF-8: {cause}"))
                 })?;
-                if let Some(frame) = StreamFrame::from_sse(block) {
-                    return frame.map(Some).map_err(Failure::Unreadable);
+                match StreamFrame::from_sse(block) {
+                    None => {}
+                    Some(Ok(frame)) => return Ok(Some(Ok(frame))),
+                    Some(Err(FrameFault::UnreadJob(unread))) => return Ok(Some(Err(unread))),
+                    Some(Err(FrameFault::Unreadable(problem))) => {
+                        return Err(Failure::Unreadable(problem));
+                    }
                 }
             }
             match self.body.frame().await {

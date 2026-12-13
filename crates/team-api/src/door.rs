@@ -1,11 +1,12 @@
 use std::path::PathBuf;
 
+use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use team_model::ids::DoorRef;
 
-use crate::wire::{DoorJob, DoorJobResult};
+use crate::wire::{DoorJobKind, DoorJobResult};
 
 pub const MAX_FILES: usize = 10;
 pub const MAX_FILE: u64 = 20 * 1024 * 1024;
@@ -40,7 +41,7 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DoorChannel {
     Coordinator,
@@ -68,14 +69,14 @@ impl DoorChannel {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum DoorPlace {
     Channel(DoorChannel),
     Conversation(DoorRef),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReadSourceJob {
     pub message: DoorRef,
     pub places: Vec<DoorPlace>,
@@ -83,7 +84,7 @@ pub struct ReadSourceJob {
     pub since: Option<DoorRef>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DoorMentions {
     #[default]
@@ -91,13 +92,13 @@ pub enum DoorMentions {
     None,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DoorAttachment {
     pub path: PathBuf,
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PostJob {
     pub place: DoorPlace,
     pub text: String,
@@ -111,7 +112,7 @@ pub struct PostJob {
     pub flags: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EditJob {
     pub message: DoorRef,
     pub place: DoorPlace,
@@ -120,13 +121,13 @@ pub struct EditJob {
     pub mentions: DoorMentions,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RetractJob {
     pub message: DoorRef,
     pub place: DoorPlace,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationOpenJob {
     pub parent: DoorChannel,
     pub name: String,
@@ -134,12 +135,12 @@ pub struct ConversationOpenJob {
     pub from_message: Option<DoorRef>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationArchiveJob {
     pub conversation: DoorRef,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DoorFailureClass {
     Unavailable,
@@ -148,7 +149,7 @@ pub enum DoorFailureClass {
     Bug,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DoorFailure {
     pub class: DoorFailureClass,
     pub reason: String,
@@ -164,7 +165,7 @@ impl DoorFailure {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlaceRole {
     Coordinator,
@@ -174,13 +175,13 @@ pub enum PlaceRole {
     Other,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FoundPlace {
     pub conversation: DoorRef,
     pub role: PlaceRole,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "read", rename_all = "kebab-case")]
 pub enum SourceAnswer {
     Found {
@@ -199,13 +200,14 @@ pub enum SourceAnswer {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PostedAttachment {
     pub message: DoorRef,
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "DoorPostAnswer")]
 pub struct PostAnswer {
     pub messages: Vec<DoorRef>,
     #[serde(default)]
@@ -214,13 +216,14 @@ pub struct PostAnswer {
     pub failure: Option<DoorFailure>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct DoneAnswer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<DoorFailure>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "DoorConversationOpenAnswer")]
 pub struct ConversationOpenAnswer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<DoorRef>,
@@ -228,21 +231,82 @@ pub struct ConversationOpenAnswer {
     pub failure: Option<DoorFailure>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "DoorConversationArchiveAnswer")]
 pub struct ConversationArchiveAnswer {
     pub already: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<DoorFailure>,
 }
 
-pub fn fields<T: DeserializeOwned>(job: &DoorJob) -> Result<T, String> {
-    serde_json::from_value(Value::Object(job.fields.clone())).map_err(|cause| {
-        format!(
-            "door job {}'s fields are not a {} job's: {cause}",
-            job.id,
-            job.kind.name()
-        )
-    })
+pub trait DoorJobType: Into<DoorWork> {
+    const KIND: DoorJobKind;
+    type Answer: Serialize + DeserializeOwned + JsonSchema;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum DoorWork {
+    ReadSource(ReadSourceJob),
+    Post(PostJob),
+    Edit(EditJob),
+    Retract(RetractJob),
+    ConversationOpen(ConversationOpenJob),
+    ConversationArchive(ConversationArchiveJob),
+}
+
+macro_rules! door_jobs {
+    ($($job:ident => $variant:ident, $answer:ty;)*) => {
+        $(
+            impl DoorJobType for $job {
+                const KIND: DoorJobKind = DoorJobKind::$variant;
+                type Answer = $answer;
+            }
+
+            impl From<$job> for DoorWork {
+                fn from(job: $job) -> DoorWork {
+                    DoorWork::$variant(job)
+                }
+            }
+        )*
+
+        impl DoorWork {
+            #[must_use]
+            pub fn kind(&self) -> DoorJobKind {
+                match self {
+                    $(DoorWork::$variant(_) => DoorJobKind::$variant,)*
+                }
+            }
+
+            pub fn fields(&self) -> Result<Map<String, Value>, String> {
+                let written = match self {
+                    $(DoorWork::$variant(job) => serde_json::to_value(job),)*
+                };
+                match written {
+                    Ok(Value::Object(fields)) => Ok(fields),
+                    Ok(other) => Err(format!("a {} job's fields are not an object: {other}", self.kind().name())),
+                    Err(cause) => Err(format!("a {} job's fields do not serialize: {cause}", self.kind().name())),
+                }
+            }
+
+            pub fn read(kind: DoorJobKind, fields: Map<String, Value>) -> Result<DoorWork, String> {
+                let fields = Value::Object(fields);
+                match kind {
+                    $(DoorJobKind::$variant => serde_json::from_value::<$job>(fields).map(DoorWork::$variant),)*
+                }
+                .map_err(|cause| cause.to_string())
+            }
+        }
+    };
+}
+
+door_jobs! {
+    ReadSourceJob => ReadSource, SourceAnswer;
+    PostJob => Post, PostAnswer;
+    EditJob => Edit, DoneAnswer;
+    RetractJob => Retract, DoneAnswer;
+    ConversationOpenJob => ConversationOpen, ConversationOpenAnswer;
+    ConversationArchiveJob => ConversationArchive, ConversationArchiveAnswer;
 }
 
 #[must_use]

@@ -11,11 +11,12 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
-use team_api::client::{Client, Events, UPTAKE_WAIT};
+use team_api::client::{Client, Events, Next, UPTAKE_WAIT};
 use team_api::wire::{
     API_VERSION, Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, Hello,
     LedgerStatus, NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer,
-    Status, StreamFrame, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
+    Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool,
+    socket_path,
 };
 use team_model::error::{Class, Error, Reason};
 use team_model::ids::TaskId;
@@ -407,6 +408,34 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
     assert!(error.to_string().contains("not UTF-8"), "{error}");
     assert!(!error.to_string().contains('\u{fffd}'), "{error}");
     assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(Some(after)));
+}
+
+#[test]
+fn a_job_whose_id_reads_and_whose_fields_do_not_is_an_unread_job_and_the_stream_goes_on() {
+    let after = StreamFrame::Ledger {
+        id: 5,
+        data: serde_json::json!({"text": "after"}),
+    };
+    let fixture = fixture();
+    let (client, mut events) = stream_of(
+        &fixture,
+        vec![
+            b"event: job\ndata: {\"id\":\"job-1\",\"kind\":\"wave\",\"deadline\":\"2026-12-07T10:00:30.000Z\"}\n\n".to_vec(),
+            after.to_sse().into_bytes(),
+        ],
+    );
+
+    assert_eq!(
+        client.next_within(&mut events, FRAME_WAIT),
+        Ok(Next::UnreadJob(UnreadJob {
+            id: "job-1".to_owned(),
+            reason: r#"door job job-1's kind "wave" is not one this door knows"#.to_owned(),
+        }))
+    );
+    assert_eq!(
+        client.next_within(&mut events, FRAME_WAIT),
+        Ok(Next::Frame(after))
+    );
 }
 
 #[test]

@@ -1,13 +1,21 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-use serde_json::Number;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::de;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Number, Value};
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, Reason};
 use team_model::lease::{LeaseView, State};
 use team_model::session::{SessionActivity, SessionLife};
+
+use crate::door::{
+    ConversationArchiveJob, ConversationOpenJob, DoorJobType, DoorWork, EditJob, PostJob,
+    ReadSourceJob,
+};
 
 pub const API_VERSION: u32 = 1;
 
@@ -562,18 +570,114 @@ impl DoorJobKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct DoorJob {
     pub id: String,
-    pub kind: DoorJobKind,
-    pub deadline: String,
     #[serde(flatten)]
-    pub fields: serde_json::Map<String, serde_json::Value>,
+    pub work: DoorWork,
+    pub deadline: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+impl DoorJob {
+    #[must_use]
+    pub fn kind(&self) -> DoorJobKind {
+        self.work.kind()
+    }
+
+    pub fn read(data: Value) -> Result<DoorJob, FrameFault> {
+        let Value::Object(mut fields) = data else {
+            return Err(FrameFault::Unreadable(format!(
+                "a job frame's data is not a door job: {data} is not an object"
+            )));
+        };
+        let id = match fields.remove("id") {
+            Some(Value::String(id)) => id,
+            Some(other) => {
+                return Err(FrameFault::Unreadable(format!(
+                    "a job frame's data is not a door job: its id {other} is not a string"
+                )));
+            }
+            None => {
+                return Err(FrameFault::Unreadable(
+                    "a job frame's data is not a door job: it has no id".to_owned(),
+                ));
+            }
+        };
+        let unread = |reason: String| {
+            FrameFault::UnreadJob(UnreadJob {
+                id: id.clone(),
+                reason,
+            })
+        };
+        let Some(Value::String(deadline)) = fields.remove("deadline") else {
+            return Err(unread(format!("door job {id} gives no deadline")));
+        };
+        let kind = match fields.remove("kind") {
+            None => return Err(unread(format!("door job {id} names no kind"))),
+            Some(kind) => serde_json::from_value::<DoorJobKind>(kind.clone()).map_err(|_| {
+                unread(format!(
+                    "door job {id}'s kind {kind} is not one this door knows"
+                ))
+            })?,
+        };
+        let work = DoorWork::read(kind, fields).map_err(|cause| {
+            unread(format!(
+                "door job {id}'s fields are not a {} job's: {cause}",
+                kind.name()
+            ))
+        })?;
+        Ok(DoorJob { id, work, deadline })
+    }
+}
+
+impl<'de> Deserialize<'de> for DoorJob {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let data = Value::deserialize(deserializer)?;
+        DoorJob::read(data).map_err(de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadJob {
+    pub id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FrameFault {
+    Unreadable(String),
+    UnreadJob(UnreadJob),
+}
+
+impl fmt::Display for FrameFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FrameFault::Unreadable(problem) => formatter.write_str(problem),
+            FrameFault::UnreadJob(unread) => formatter.write_str(&unread.reason),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DoorJobResult(pub serde_json::Map<String, serde_json::Value>);
+
+impl JsonSchema for DoorJobResult {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("DoorJobResult")
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let answers = [
+            generator.subschema_for::<<ReadSourceJob as DoorJobType>::Answer>(),
+            generator.subschema_for::<<PostJob as DoorJobType>::Answer>(),
+            generator.subschema_for::<<EditJob as DoorJobType>::Answer>(),
+            generator.subschema_for::<<ConversationOpenJob as DoorJobType>::Answer>(),
+            generator.subschema_for::<<ConversationArchiveJob as DoorJobType>::Answer>(),
+        ];
+        json_schema!({ "anyOf": answers })
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DoorResultAnswer {
@@ -1280,14 +1384,16 @@ impl StreamFrame {
             StreamFrame::Ledger { id, data } => {
                 format!("event: ledger\nid: {id}\ndata: {data}\n\n")
             }
-            StreamFrame::Job { data } => format!(
-                "event: job\ndata: {}\n\n",
-                serde_json::Value::from(data.clone())
-            ),
+            StreamFrame::Job { data } => {
+                let written = serde_json::to_string(data).unwrap_or_else(|_| {
+                    serde_json::json!({"id": data.id, "kind": data.kind().name()}).to_string()
+                });
+                format!("event: job\ndata: {written}\n\n")
+            }
         }
     }
 
-    pub fn from_sse(block: &str) -> Option<Result<StreamFrame, String>> {
+    pub fn from_sse(block: &str) -> Option<Result<StreamFrame, FrameFault>> {
         let mut event = None;
         let mut id = None;
         let mut data: Option<String> = None;
@@ -1314,33 +1420,26 @@ impl StreamFrame {
     }
 }
 
-fn frame(event: &str, id: Option<&str>, data: &str) -> Result<StreamFrame, String> {
+fn frame(event: &str, id: Option<&str>, data: &str) -> Result<StreamFrame, FrameFault> {
     match event {
         "ledger" => {
-            let id = id
-                .and_then(|id| id.parse::<u64>().ok())
-                .ok_or_else(|| format!("a ledger frame's id {id:?} is not a line number"))?;
-            let data = serde_json::from_str(data)
-                .map_err(|cause| format!("ledger frame {id}'s data is not JSON: {cause}"))?;
+            let id = id.and_then(|id| id.parse::<u64>().ok()).ok_or_else(|| {
+                FrameFault::Unreadable(format!("a ledger frame's id {id:?} is not a line number"))
+            })?;
+            let data = serde_json::from_str(data).map_err(|cause| {
+                FrameFault::Unreadable(format!("ledger frame {id}'s data is not JSON: {cause}"))
+            })?;
             Ok(StreamFrame::Ledger { id, data })
         }
-        "job" => serde_json::from_str(data)
-            .map(|data| StreamFrame::Job { data })
-            .map_err(|cause| format!("a job frame's data is not a door job: {cause}")),
-        other => Err(format!("the stream sent an unknown event {other:?}")),
-    }
-}
-
-impl From<DoorJob> for serde_json::Value {
-    fn from(job: DoorJob) -> serde_json::Value {
-        let mut object = serde_json::Map::new();
-        object.insert("id".to_owned(), serde_json::Value::from(job.id));
-        object.insert("kind".to_owned(), serde_json::Value::from(job.kind.name()));
-        for (key, value) in job.fields {
-            object.entry(key).or_insert(value);
+        "job" => {
+            let data = serde_json::from_str(data).map_err(|cause| {
+                FrameFault::Unreadable(format!("a job frame's data is not a door job: {cause}"))
+            })?;
+            DoorJob::read(data).map(|data| StreamFrame::Job { data })
         }
-        object.insert("deadline".to_owned(), serde_json::Value::from(job.deadline));
-        serde_json::Value::Object(object)
+        other => Err(FrameFault::Unreadable(format!(
+            "the stream sent an unknown event {other:?}"
+        ))),
     }
 }
 

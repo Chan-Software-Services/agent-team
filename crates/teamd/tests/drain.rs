@@ -90,7 +90,7 @@ fn a_post_the_door_answers_after_a_term_reaches_its_caller_settled_done_and_team
     let (door, mut jobs) = home.door();
     let caller = home.post();
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, DoorJobKind::Post);
+    assert_eq!(job.kind(), DoorJobKind::Post);
 
     service.signal("TERM");
     assert!(drained_once(&home), "{}", home.log());
@@ -123,7 +123,10 @@ fn an_ask_through_a_term(term_at_the_ping: bool) {
     door.door_result(&question.id, &posted("602"))
         .expect("the question's result is taken");
     let ping = door_job(&door, &mut jobs);
-    assert_eq!(ping.fields["place"], json!("coordinator"));
+    assert_eq!(
+        ping.work.fields().expect("its fields")["place"],
+        json!("coordinator")
+    );
     if term_at_the_ping {
         service.signal("TERM");
         assert!(drained_once(&home), "{}", home.log());

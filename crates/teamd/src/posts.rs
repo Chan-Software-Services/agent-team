@@ -3,12 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use team_api::door::{
     self as wire_door, ConversationArchiveJob, ConversationOpenJob, DoneAnswer, DoorChannel,
-    DoorFailure, DoorFailureClass, DoorMentions, DoorPlace, PostJob, RetractJob,
+    DoorFailure, DoorFailureClass, DoorJobType, DoorMentions, DoorPlace, PostJob, RetractJob,
 };
 use team_api::wire::{
     ConversationArchiveAnswer, ConversationArchiveRequest, ConversationKind,
@@ -16,7 +14,7 @@ use team_api::wire::{
 };
 use team_clock::{Clock, SystemClock};
 use team_core::conversations::TaskConversations;
-use team_core::door::{self, DEADLINE, JobKind};
+use team_core::door::{self, DEADLINE};
 use team_core::fence::{self, Holds};
 use team_core::writer::{Batch, Batched, Request};
 use team_core::{door_act, door_post, effects};
@@ -122,8 +120,7 @@ async fn send(
     };
     let what = format!("the post to {}", place.named);
     let deadline = StagedAttachment::deadline(&attachments);
-    let answered =
-        run_within::<_, wire_door::PostAnswer>(shared, JobKind::Post, &what, &job, deadline).await;
+    let answered = run_within(shared, &what, job, deadline).await;
     let (answer, failure) = match answered {
         Ok(answer) => {
             let failure = answer.failure.clone();
@@ -254,7 +251,7 @@ async fn retract(
         door_act::retracting(conversation.id(), message),
     )
     .await?;
-    let answered = match run::<_, DoneAnswer>(shared, JobKind::Retract, &what, &job).await {
+    let answered = match run(shared, &what, job).await {
         Ok(DoneAnswer { failure: None }) => Ok(()),
         Ok(DoneAnswer {
             failure: Some(failure),
@@ -424,13 +421,7 @@ pub async fn open(
         ),
     };
     let acted = Acted::claim(&shared, task.clone().unwrap_or_else(TaskId::team), key).await?;
-    let answered = run::<_, wire_door::ConversationOpenAnswer>(
-        &shared,
-        JobKind::ConversationOpen,
-        &named,
-        &job,
-    )
-    .await;
+    let answered = run(&shared, &named, job).await;
     let opened = match answered {
         Ok(wire_door::ConversationOpenAnswer {
             failure: Some(failure),
@@ -484,13 +475,7 @@ pub async fn archive(
         door_act::archiving(conversation.id(), &random_hex()?),
     )
     .await?;
-    let answered = run::<_, wire_door::ConversationArchiveAnswer>(
-        &shared,
-        JobKind::ConversationArchive,
-        &what,
-        &ConversationArchiveJob { conversation },
-    )
-    .await;
+    let answered = run(&shared, &what, ConversationArchiveJob { conversation }).await;
     let archived = match answered {
         Ok(wire_door::ConversationArchiveAnswer {
             failure: Some(failure),
@@ -729,37 +714,26 @@ pub(crate) async fn scan_files(
     }
 }
 
-pub(crate) async fn run<J: Serialize, A: DeserializeOwned>(
+pub(crate) async fn run<J: DoorJobType>(
     shared: &Shared,
-    kind: JobKind,
     what: &str,
-    job: &J,
-) -> Result<A, Error> {
-    run_within(shared, kind, what, job, DEADLINE).await
+    job: J,
+) -> Result<J::Answer, Error> {
+    run_within(shared, what, job, DEADLINE).await
 }
 
-pub(crate) async fn run_within<J: Serialize, A: DeserializeOwned>(
+pub(crate) async fn run_within<J: DoorJobType>(
     shared: &Shared,
-    kind: JobKind,
     what: &str,
-    job: &J,
+    job: J,
     wait: Duration,
-) -> Result<A, Error> {
-    let fields = match serde_json::to_value(job) {
-        Ok(Value::Object(fields)) => fields,
-        Ok(_) | Err(_) => {
-            return Err(Error::bug(Reason::RuntimeFailed(format!(
-                "{what}'s door job did not serialize as an object"
-            ))));
-        }
-    };
+) -> Result<J::Answer, Error> {
     let result = shared
         .doors
         .run(doors::Request {
             door: DoorKind::Discord,
-            kind,
             what: what.to_owned(),
-            fields,
+            work: job.into(),
             wait,
         })
         .await?;

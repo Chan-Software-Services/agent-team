@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use team_api::client::{Client, Next};
-use team_api::wire::{DoorJob, DoorJobResult, StreamFrame};
+use team_api::wire::{DoorJob, DoorJobResult, StreamFrame, UnreadJob};
 use tracing::level_filters::LevelFilter;
 use tracing::{Level, info, warn};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
@@ -113,6 +113,10 @@ pub fn serve(door: &Door, stream: &Stream, idle_exit: Option<Duration>) {
                             last_job = Instant::now();
                             take(door, &client, &mut answered, &data);
                         }
+                        Ok(Next::UnreadJob(unread)) => {
+                            last_job = Instant::now();
+                            take_unread(door, &client, &unread);
+                        }
                         Ok(Next::Frame(StreamFrame::Ledger { .. })) => {}
                         Ok(Next::Quiet) => {
                             if idle_left(last_job).is_some_and(|left| left.is_zero()) {
@@ -148,18 +152,32 @@ fn take(door: &Door, client: &Client, answered: &mut Answered, job: &DoorJob) {
         info!(
             "job {} ({}) came again: sending its answer again",
             job.id,
-            job.kind.name()
+            job.kind().name()
         );
         result.clone()
     } else {
         let result = door.answer(job);
-        info!("job {} ({}): {}", job.id, job.kind.name(), summary(&result));
+        info!(
+            "job {} ({}): {}",
+            job.id,
+            job.kind().name(),
+            summary(&result)
+        );
         answered.keep(&job.id, result.clone());
         result
     };
-    match client.door_result(&job.id, &result) {
+    send(client, &job.id, &result);
+}
+
+fn take_unread(door: &Door, client: &Client, unread: &UnreadJob) {
+    warn!("job {} does not read: {}", unread.id, unread.reason);
+    send(client, &unread.id, &door.answer_unread(unread));
+}
+
+fn send(client: &Client, id: &str, result: &DoorJobResult) {
+    match client.door_result(id, result) {
         Ok(_) => {}
-        Err(error) => warn!("teamd refused job {}'s answer: {error}", job.id),
+        Err(error) => warn!("teamd refused job {id}'s answer: {error}"),
     }
 }
 

@@ -8,7 +8,7 @@ use team_api::door::{
     PlaceRole, PostJob, ReadSourceJob, SourceAnswer,
 };
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
-use team_core::door::{self, DEADLINE, JobKind};
+use team_core::door::{self, DEADLINE};
 use team_core::items;
 use team_core::writer::Batched;
 use team_core::{door_post, effects, ledger};
@@ -457,8 +457,7 @@ impl Failure {
 }
 
 async fn post(shared: &Shared, (what, deadline): (&str, Duration), job: PostJob) -> Posted {
-    match run_within::<_, wire_door::PostAnswer>(shared, JobKind::Post, what, &job, deadline).await
-    {
+    match run_within(shared, what, job, deadline).await {
         Ok(answer) => Posted {
             failure: answer.failure.clone().map(Failure::Door),
             answer: Some(answer),
@@ -773,9 +772,8 @@ pub(crate) async fn read_back(
     let what = format!("the read of message {}", message.id());
     let read: SourceAnswer = run(
         shared,
-        JobKind::ReadSource,
         &what,
-        &ReadSourceJob {
+        ReadSourceJob {
             message: message.clone(),
             places,
             since: match &since {
