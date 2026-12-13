@@ -232,6 +232,27 @@ asked"
   assert_equal "$(posted)" '"<@757> <@758> Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."'
 }
 
+@test "a team's ask with no owner on the door's record sends nothing and settles its claim failed, and asks once an owner is on record" {
+  local no_owner="no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel"
+  echo '{"allowFrom": []}' >"$HOME/.claude/channels/discord/access.json"
+  run_bin -1 --separate-stderr team ask team sign-in --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "door-discord could not do the post to #coordinator: $no_owner"
+  assert_equal "$(discord_posts)" ""
+  assert_equal "$(tail -n +7 "$TEAM_HOME/ledger.jsonl" | jq -r '[.task, .event, .effect, .target, .outcome // "-", .detail // "-"] | join(" | ")')" \
+    "team | effect-claimed | door-post | coordinator | - | -
+team | effect-settled | door-post | coordinator | failed | $no_owner"
+  echo '{"allowFrom": ["757"]}' >"$HOME/.claude/channels/discord/access.json"
+  run_bin -0 --separate-stderr team ask team sign-in --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$stderr" ""
+  assert_equal "$(posted)" '"<@757> Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour."'
+  assert_equal "$(tail -n +9 "$TEAM_HOME/ledger.jsonl" | jq -r '[.task, .event, .outcome // .kind // "-"] | join(" ")')" \
+    "team effect-claimed -
+team item-opened request
+team item-surfaced -
+team effect-settled done"
+}
+
 @test "--attach posts each image with the question in the task's thread, none with the ping, and logs the ask as before" {
   local png=$BATS_TEST_TMPDIR/tickets.png
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$png"
