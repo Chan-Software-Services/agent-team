@@ -428,10 +428,7 @@ async fn reread(shared: &Shared, word: &words::InForce) -> Option<Value> {
     let rules = match word.kind.rules(&[], None) {
         Ok(rules) => rules,
         Err(error) => {
-            tracing::warn!(
-                "the re-check of word {} reads nothing, as its kind has no places: {error}",
-                word.word
-            );
+            tracing::warn!("the re-check of word {} reads nothing: {error}", word.word);
             return None;
         }
     };
