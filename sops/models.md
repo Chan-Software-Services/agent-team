@@ -2,7 +2,7 @@
 
 Every session the team launches takes its model and its effort from one file, the team home's `models.toml`.
 This SOP says what the file holds, how a launch reads it, what each launch logs, what is left out of it, how a line is changed, and how the Rust core keeps the same config.
-`bin/team-models` is the file's one reader, and its `--help` is the exact reference for the line form, the categories and the precedence.
+`team models` is the file's one reader, and its `--help` is the exact reference for the line form, the categories and the precedence.
 
 ## The file
 
@@ -19,12 +19,12 @@ This SOP says what the file holds, how a launch reads it, what each launch logs,
 - A key is a category, then optionally ` project=<registry name>` and then ` path=<path>`, in that order, with single spaces between.
   A path is `team-open`'s: `feature`, `bug`, `small`, `research`, `retro`, `architecture` or `topic`.
   A project is a name `team project --list` gives.
-- The key must be quoted: a bare dotted key (`reviewer.rereview = ...`) is TOML's nested table, which `team-models --check` refuses as "quote the key".
+- The key must be quoted: a bare dotted key (`reviewer.rereview = ...`) is TOML's nested table, which `team models --check` refuses as "quote the key".
 - A value's fields are each optional, and a line names at least one:
   - `model` and `subagent_model`: an alias `opus`, `sonnet`, `haiku` or `fable`, or a name `claude-` followed by lowercase letters, digits, dots and dashes, either optionally ending in `[1m]`; or `default`.
   - `effort` and `subagent_effort`: `low`, `medium`, `high`, `xhigh` or `max`, or `default`.
   - `default` means pass nothing, so the settings' word stands, as if no line named that field.
-- `team-models --check` refuses a typo such as `sonet`, an unknown category, qualifier, field, project or path, a qualifier out of order, a value not of its form, a line naming no field, and a `project=` or `path=` on a category whose launches have neither, since it would never match.
+- `team models --check` refuses a typo such as `sonet`, an unknown category, qualifier, field, project or path, a qualifier out of order, a value not of its form, a line naming no field, and a `project=` or `path=` on a category whose launches have neither, since it would never match.
 
 ## The categories
 
@@ -54,7 +54,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `topic` | the template `topic`, a topic session `team-topic` launches, and a topic brief of no template |
 | `topic.load-check` | a topic session of T0 |
 
-- The table lives in `bin/team-models` alone, as data, and `team-models templates` prints its template map; `tests/team-models.bats` fails naming any template in `templates/briefs/` the table does not map, so a new template is not launched without a category.
+- The table lives in `team_model::models` alone, as data, and `team models templates` prints its template map; `tests/team models.bats` fails naming any template in `templates/briefs/` the table does not map, so a new template is not launched without a category.
 - A brief's template is the one its record beside it names (`brief-<name>.json`, which `team-brief` writes); a hand-written brief has no record, so its launch takes its role's category.
 - A `resume` or a `resume-crash` brief takes the category of the brief it resumes: `team-worker` reads the resume record's `values.brief`, that brief's own record and its template.
   A resumed brief with no record naming a template takes the role's category, with a warning on stderr, and so does a template of another role.
@@ -68,7 +68,7 @@ Each category falls back through its parent, the part before its last dot, to `d
   A worker of a real task is resolved with its worktree's project and its task's path (the `opened` event's); the coordinator, the assistant and T0 have neither, and match only lines with no qualifier.
 - Specificity is compared in order: the category's depth (`default` is 0), then having `project=`, then having `path=`.
   So `"reviewer.rereview"` beats `"reviewer project=conventioner"`, which beats `"reviewer"`, which beats `"default"`, and no two lines tie.
-- `team-models resolve --role <r> [--template <t>] [--load-check] [--project <p>] [--path <p>]` (or `--category <c>`) prints the choice for one launch, each axis with the key of the line that chose it; `team-models list` prints every category's, for a project and path when given.
+- `team models resolve --role <r> [--template <t>] [--load-check] [--project <p>] [--path <p>]` (or `--category <c>`) prints the choice for one launch, each axis with the key of the line that chose it; `team models list` prints every category's, for a project and path when given.
 
 ## The overrides
 
@@ -84,7 +84,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 - The settings' word is read as written, each key in the session's generated settings and then in the user settings (`${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`) before the next key: the model from `env.ANTHROPIC_MODEL`, then `model`; the effort from `env.CLAUDE_CODE_EFFORT_LEVEL`, then `modelSettings[<the model>].effortLevel`, then `effortLevel`.
   An `ANTHROPIC_MODEL` in the launching process's environment or in managed settings is not read.
 - A missing `models.toml` names no axis, so a launch nothing else names a model or effort for runs on the settings' word, as before the config (logged `settings`, or `default` with none), and the doctor's `models` line WARNs.
-- A `models.toml` that does not read refuses a worker launch, exit 1, before the lease or anything is started or logged: "models.toml does not read: <its first problem>; fix it, then team-models --check".
+- A `models.toml` that does not read refuses a worker launch, exit 1, before the lease or anything is started or logged: "models.toml does not read: <its first problem>; fix it, then team models --check".
   The coordinator and the assistant launch anyway, warning "models.toml does not read: ...; launching on the settings' model", since the coordinator is the session that fixes the file; `team-open` opens the task with a warning and prints `default` as its builder model.
 
 ## What a launch passes and logs
@@ -113,9 +113,9 @@ Each category falls back through its parent, the part before its last dot, to `d
 ## Changing a line
 
 1. Daniel says which category, project or path takes which model or effort; ops's line, like every other, changes only on their word.
-2. The coordinator edits `models.toml` in the team home and runs `~/agent-team/bin/team-models --check`, which must exit 0.
-3. `team-models resolve` or `team-models list` shows which line now decides each category it meant to change.
-4. The coordinator commits it as a records commit; the records `pre-commit` hook runs `team-models --check` on the staged file and refuses a broken one, and no PR is needed.
+2. The coordinator edits `models.toml` in the team home and runs `~/agent-team/bin/team models --check`, which must exit 0.
+3. `team models resolve` or `team models list` shows which line now decides each category it meant to change.
+4. The coordinator commits it as a records commit; the records `pre-commit` hook runs `team models --check` on the staged file and refuses a broken one, and no PR is needed.
 5. The next launch of that category takes the line, an open task's included, and its `launch` event or `sessions.jsonl` line shows it; a running session keeps what it launched on.
 
 Two live checks prove what no worker can, since no worker starts a real session:
@@ -131,4 +131,4 @@ The Rust port is not in this repository yet; this is the design it keeps for the
 - `team-model` holds the categories as a closed enum, each brief template mapped to its category by an exhaustive match, so a new template does not compile without a category, and the precedence as a pure function over the parsed lines.
 - `team-core` resolves a launch's choice and logs it on the launch event with the same fields: `category`, `model`, `model_from`, `effort`, `effort_from`, `subagent_model` and `subagent_effort`.
 - The `Platform` trait's session spawn takes the resolved model, effort and subagent fields and turns them into Claude Code's flags and environment, so no platform crate decides a model.
-- `bin/team-models` stays the reader until the port replaces it, and its bats tests are ported with it.
+- `team models` is the reader, in Rust, and `tests/team models.bats` holds its cases.

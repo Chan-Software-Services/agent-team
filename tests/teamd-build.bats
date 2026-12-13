@@ -328,6 +328,25 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_contains "$line" "cannot build team: "
 }
 
+# bats test_tags=wall-clock
+@test "team_models runs the binary team_cli_path names as team models, with the team home and the library, and fails with its one line when none can be built" {
+  built fresh
+  printf '#!/bin/sh\necho "$# $*|$TEAM_HOME|$TEAM_LIB"\n' >"$cli"
+  chmod +x "$cli"
+  touch -d '1 hour ago' "$cli"
+  run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; shift; team_models "$@"' _ "$code" resolve --category default
+  assert_equal "$status $output" "0 4 models resolve --category default|$TEAM_HOME|$code/bin/lib"
+  assert_equal "$(cargo_calls)" ""
+  rm "$cli"
+  touch "$STUB_FIXTURES/cargo-fails"
+  teamd team_cli_path
+  local line=$stderr
+  run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; shift; team_models "$@"' _ "$code" --check
+  assert_equal "$status $output" "1 "
+  assert_equal "$stderr" "$line"
+  assert_contains "$line" "cannot build team: "
+}
+
 @test "TEAM_TEAMD is taken as it is, checked only for being an executable file" {
   local other=$BATS_TEST_TMPDIR/prebuilt/teamd
   mkdir -p "${other%/*}"

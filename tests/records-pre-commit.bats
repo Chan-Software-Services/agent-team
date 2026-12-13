@@ -87,14 +87,14 @@ out of git; take each out, then commit again:
   tasks/T1/scratch/shot.png: an image"
 }
 
-@test "a staged models.toml that does not read is refused with team-models --check's lines" {
+@test "a staged models.toml that does not read is refused with team models --check's lines" {
   local head
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   record models.toml '"default" = { model = "gpt-5" }
 "reviewr" = { model = "sonnet" }'
   git -C "${TEAM_HOME:?}" add models.toml
   commit -1
-  assert_equal "$stderr" "pre-commit: refused: the staged models.toml does not read, so every worker launch from it would be refused; fix each line team-models --check names, then commit again:
+  assert_equal "$stderr" "pre-commit: refused: the staged models.toml does not read, so every worker launch from it would be refused; fix each line team models --check names, then commit again:
   models.toml: \"default\": model: 'gpt-5' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default
   models.toml: \"reviewr\": unknown category 'reviewr'; known: default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check"
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
@@ -106,9 +106,25 @@ out of git; take each out, then commit again:
   # A commit of named paths only (commit_records' --only, GIT_LITERAL_PATHSPECS) reads its own index.
   record models.toml '"default" = { model = "opus", effort = "huge" }'
   run -1 --separate-stderr env GIT_LITERAL_PATHSPECS=1 git -C "${TEAM_HOME:?}" commit -q -m "chore: records" --only -- models.toml
-  assert_equal "$stderr" "pre-commit: refused: the staged models.toml does not read, so every worker launch from it would be refused; fix each line team-models --check names, then commit again:
+  assert_equal "$stderr" "pre-commit: refused: the staged models.toml does not read, so every worker launch from it would be refused; fix each line team models --check names, then commit again:
   models.toml: \"default\": effort: 'huge' is not one of low, medium, high, xhigh, max, default"
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
+}
+
+@test "a staged models.toml is refused with one line when there is no team binary to read it" {
+  local head
+  head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
+  record models.toml '"default" = { model = "opus", effort = "high" }'
+  git -C "${TEAM_HOME:?}" add models.toml
+  run -1 --separate-stderr env TEAM_CLI="$BATS_TEST_TMPDIR/no-team" git -C "${TEAM_HOME:?}" commit -q -m "chore: records"
+  assert_equal "$stderr" "pre-commit: refused: the staged models.toml cannot be read: TEAM_CLI names $BATS_TEST_TMPDIR/no-team, which is not an executable file, so a broken one would go unseen; build team, then commit again"
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
+  # A commit that stages no models.toml needs no binary.
+  git -C "${TEAM_HOME:?}" reset -q models.toml
+  record tasks/T1/notes.md "nothing private"
+  git -C "${TEAM_HOME:?}" add tasks
+  run -0 --separate-stderr env TEAM_CLI="$BATS_TEST_TMPDIR/no-team" git -C "${TEAM_HOME:?}" commit -q -m "chore: records"
+  assert_equal "$stderr" ""
 }
 
 @test "a staged models.toml that reads passes, its project= checked against the team home's own registry" {

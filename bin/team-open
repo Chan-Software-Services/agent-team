@@ -93,7 +93,7 @@
 # its relaunches among them, until a builder's team-worker --model switches it. With none, opened
 # names no builder model, so the task's builders follow the team home's models.toml at each launch
 # (sops/models.md), and the printed facts' builder_model is the config's builder line for the
-# project and path (team-models resolve --role builder --project <project> --path <path>), or
+# project and path (team models resolve --role builder --project <project> --path <path>), or
 # default, the settings' word, when no line names one; a models.toml that does not read is said on
 # stderr, the open going on with default. It goes only with a new task (a usage error with --add,
 # --resume or --ticket).
@@ -386,11 +386,11 @@ facts=$(team_project "$project")
 # on opened, and the printed facts carry the config's builder line for the project and path, else
 # default, the settings' word. A models.toml that does not read stops no open.
 if [[ -z $builder_model && -z $add && -z $resume && -z $ticket ]]; then
-  if builder_line=$(TEAM_HOME=$TEAM_HOME "$bin/team-models" resolve --role builder --project "$project" \
+  if builder_line=$(team_models resolve --role builder --project "$project" \
     --path "$path" 2>&1); then
     builder_model=$(jq -r '.model // "default"' <<<"$builder_line")
   else
-    echo "team-open: models.toml does not read: $(head -n 1 <<<"$builder_line"); the task opens, but its builders launch only once team-models --check passes" >&2
+    echo "team-open: models.toml does not read: $(head -n 1 <<<"$builder_line"); the task opens, but its builders launch only once team models --check passes" >&2
     builder_model=default
   fi
 fi

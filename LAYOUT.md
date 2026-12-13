@@ -346,7 +346,7 @@ The team home holds:
 | `waiting.md` | What waits on Daniel, every open ask, PR ready to merge, interview and walk, numbered and ranked by what each answer unblocks, then the replies the coordinator and the assistant owe them, the assistant's marked, as `teamd` last wrote it from the ledger (`team inbox`) |
 | `waiting.json` | Written no more: a file left from before `teamd` kept the inbox, which the code checkout's follow adopts once (`team inbox --adopt`), its numbers then held in the ledger's `item-numbered` and `inbox-posted` lines |
 | `projects.toml` | The project registry, read only through `team project`, whose `--help` documents every key |
-| `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `bin/team-models` (the doctor's `models` line also counts its keys), whose `--help` documents the line form, the categories and the precedence |
+| `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `team models` (the doctor's `models` line also counts its keys), whose `--help` documents the line form, the categories and the precedence |
 | `autocompact-trial` | The builders' autocompaction trial's switch, `trial=on` or `trial=off`, no file for on, which `team-worker` reads at each task's builder launch (`sops/model-trials.md`, "The builders' autocompaction trial") |
 | `tasks/` | Each task's plan, briefs and archived scratch; history, kept as written |
 | `tasks/queue.md` | The queue, read-only: the proposals ranked ready, waiting, opened and unranked, which `teamd` writes from the ledger after each proposal event and at each heartbeat mark (`team queue list`) |

@@ -2314,6 +2314,16 @@ team_project() {
   TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" project "$@"
 }
 
+# The model config, through team models (crates/team-cli), run as team_project runs team project:
+# team_models [<arguments>...]
+# team models names the file's own problems itself, each on stderr as "models.toml: ..."; with no
+# team binary and none to build, this fails with team_cli_path's one line.
+team_models() {
+  local cli
+  cli=$(team_cli_path) || return 1
+  TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" models "$@"
+}
+
 # Whether the registered project <name> is the team's own, which never merges on the default
 # word whatever the registry says: named agent-team, its primary checkout the code checkout this
 # library runs from or, when that checkout is a linked worktree, its main worktree, or its repo,

@@ -1620,11 +1620,11 @@ logged_choices() {
   : >"$STUB_CALLS/claude.log"
   local role
   for role in planner builder reviewer; do
-    refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team-models --check" \
+    refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team models --check" \
       T7 "$role" "$wt1" -- go
     [[ ! -e $(generated settings "$role") ]]
   done
-  refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team-models --check" \
+  refused_launch "models.toml does not read: models.toml: \"default\": model: 'sonet' is not opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default; fix it, then team models --check" \
     T0 builder "$wt1" -- go
   assert_equal "$(stub_calls claude)" ""
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]

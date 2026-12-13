@@ -1,40 +1,29 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # lines and stderr are bats' run's
-# The model config reader, models.toml in the team home: bin/team-models (the Python reader,
-# "python") and team models (the Rust one, "rust"). Every case runs once against each reader, as
-# "[python] <name>" and "[rust] <name>", the helper reader running the reader a case is for and
-# $PREFIX its refusals' prefix. The readers differ in two things only, each branched on READER
-# where its case is: a file that is not TOML is named by the Python reader with its parser's words
-# and by the Rust one with the toml crate's, and an unknown field refuses every command of the
-# Python reader and only --check of the Rust one.
+# The model config reader, models.toml in the team home: team models (crates/team-cli), run through
+# the helper reader, with $PREFIX its refusals' prefix. The cases were first run against
+# bin/team-models, the Python reader, as well (ticket 11 of T768): where the two differed, a case
+# here holds the Rust reader's word, as a file that is not TOML, named with the toml crate's words,
+# and an unknown field, which only --check refuses.
 
 load helpers/common
 
 setup() {
   sandbox
-  READER=python PREFIX=team-models
-  if [[ $BATS_TEST_DESCRIPTION == "[rust] "* ]]; then READER=rust PREFIX="team models"; fi
+  PREFIX="team models"
   cp "$REPO_ROOT/tests/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
 }
 
-# reader [-N] [--separate-stderr] <argument>...: run the reader this case is for, as run_bin does.
+# reader [-N] [--separate-stderr] <argument>...: run team models, as run_bin does.
 reader() {
   local opts=()
   while [[ ${1:-} == @(-[0-9]|--separate-stderr) ]]; do opts+=("$1"); shift; done
-  if [[ $READER == python ]]; then
-    run_bin "${opts[@]}" team-models "$@"
-  else
-    run_bin "${opts[@]}" team models "$@"
-  fi
+  run_bin "${opts[@]}" team models "$@"
 }
 
-# The reader's templates command's output, which needs no team home.
+# The templates command's output, which needs no team home.
 templates() {
-  if [[ $READER == python ]]; then
-    "$REPO_ROOT/bin/team-models" templates
-  else
-    "$TEAM_CLI_FOR_TESTS" models templates
-  fi
+  "$TEAM_CLI_FOR_TESTS" models templates
 }
 
 # Replace the team home's models.toml with the TOML on stdin.
@@ -62,7 +51,7 @@ unmapped_templates() {
 case_0() {
   reader -0 --help
   assert_equal "${lines[0]}" "Read the model config, models.toml in the team home: which model and effort each session category launches on."
-  if [[ $READER == rust ]]; then reader -0 --help=full; fi
+  reader -0 --help=full
   assert_contains "$output" '"builder path=small" = { model = "sonnet", effort = "high" }'
   assert_contains "$output" "reviewer.rereview          rereview"
   assert_contains "$output" "planner.retro              retro"
@@ -105,11 +94,7 @@ case_4() {
 TOML
   reader -1 --separate-stderr --check
   assert_equal "$output" ""
-  if [[ $READER == python ]]; then
-    assert_equal "$stderr" "models.toml: line 2, column 24: not valid TOML: Invalid value"
-  else
-    assert_equal "$stderr" "models.toml: line 2, column 24: not valid TOML: invalid literal string, expected \`'\`"
-  fi
+  assert_equal "$stderr" "models.toml: line 2, column 24: not valid TOML: invalid literal string, expected \`'\`"
 }
 
 case_5() {
@@ -421,20 +406,12 @@ case_30() {
 TOML
   reader -1 --separate-stderr --check
   assert_equal "$stderr" "models.toml: \"planner\": unknown field 'modle'; one of model, effort, subagent_model, subagent_effort"
-  if [[ $READER == python ]]; then
-    reader -1 --separate-stderr resolve --role planner
-    assert_equal "$output" ""
-    assert_equal "$stderr" "models.toml: \"planner\": unknown field 'modle'; one of model, effort, subagent_model, subagent_effort"
-    reader -1 --separate-stderr list
-    assert_contains "$stderr" "unknown field 'modle'"
-  else
-    reader -0 --separate-stderr resolve --role planner
-    assert_equal "$stderr" ""
-    assert_equal "$(field model) $(field model_line)" "haiku planner"
-    reader -0 --separate-stderr list --json
-    assert_equal "$stderr" ""
-    assert_equal "$(jq -r '.[] | select(.category == "planner.feature") | .model' <<<"$output")" "haiku"
-  fi
+  reader -0 --separate-stderr resolve --role planner
+  assert_equal "$stderr" ""
+  assert_equal "$(field model) $(field model_line)" "haiku planner"
+  reader -0 --separate-stderr list --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -r '.[] | select(.category == "planner.feature") | .model' <<<"$output")" "haiku"
 }
 
 case_31() {
@@ -470,8 +447,6 @@ TOML
   assert_equal "$(tr -s ' ' <<<"${lines[15]}")" "builder.ticket claude-sonnet-5-5[1m] builder.ticket high default"
 }
 
-# Every case above runs once against each reader.
-READERS=(python rust)
 CASES=(
   'case_0|--help prints the header, which documents the line form, the categories, the templates and the precedence'
   'case_1|--check passes the shipped file with no output'
@@ -503,14 +478,11 @@ CASES=(
   'case_27|list of a missing file says so on stderr and shows every axis unset'
   'case_28|every brief template but the two resumes has a category in the table'
   'case_29|a brief template the table does not map is named'
-  'case_30|--check names an unknown field, which only --check refuses in the Rust reader'
+  'case_30|--check names an unknown field, which only --check refuses'
   'case_31|a file that cannot be read is named'
   'case_32|a project= the registry cannot check refuses every command that reads the file'
   'case_33|list names a line'\''s subagent fields and a long model name'
 )
-for reader in "${READERS[@]}"; do
-  for entry in "${CASES[@]}"; do
-    eval "${reader}_${entry%%|*}() { ${entry%%|*}; }"
-    bats_test_function --description "[$reader] ${entry#*|}" -- "${reader}_${entry%%|*}"
-  done
+for entry in "${CASES[@]}"; do
+  bats_test_function --description "${entry#*|}" -- "${entry%%|*}"
 done

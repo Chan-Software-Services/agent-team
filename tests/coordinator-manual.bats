@@ -447,7 +447,7 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   # The two rows: a hand-off from the assistant is read, acted on by kind and answered; its answer is read.
   rows=$(grep -E '^\| `ASSISTANT ' "$manual")
   assert_equal "$(wc -l <<<"$rows")" 2
-  grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a proposal (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team-models --check`),' <<<"$rows"
+  grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a proposal (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team models --check`),' <<<"$rows"
   grep -qF 'and a `now` or `fable` that message does not say is asked of Daniel first;' <<<"$rows"
   grep -qF 'a `decision` an ask'"'"'s answer with `team answer T<n> <id> <message id> --channel <channel id>`, a hold or a relay to a worker' <<<"$rows"
   grep -qF 'then `team-assistant answer H<n> --file <answer>` (`--task T<n>` for a task opened from it) and send `assistant` `COORDINATOR ANSWER H<n>`.' <<<"$rows"

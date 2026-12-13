@@ -7,10 +7,10 @@ It covers setup trials too, since T247: a toolkit, hook or instruction that clai
 
 ## How a role gets a model
 
-- Every session's model and effort come from the team home's `models.toml`, one line per choice, the most specific line naming each wins (`sops/models.md`, `team-models --help`).
+- Every session's model and effort come from the team home's `models.toml`, one line per choice, the most specific line naming each wins (`sops/models.md`, `team models --help`).
   It ships with one line, `"default" = { model = "opus", effort = "high" }`, so every role runs on Opus 5.5 at `high` until a line says otherwise.
 - A trial arm is a line: `"reviewer.rereview" = { model = "sonnet" }` puts every re-review on Sonnet, `"builder path=small" = { model = "sonnet", effort = "high" }` every small task's builders, and `"reviewer project=conventioner"` one project's reviewers.
-  `team-models resolve` and `team-models list` say which line decides each category before the next launch, and the next launch of the category takes it, an open task's included.
+  `team models resolve` and `team models list` say which line decides each category before the next launch, and the next launch of the category takes it, an open task's included.
 - A per-task arm is still the task's builder model: `team-open --builder-model <alias>` names it on the task's `opened` event as `builder_model`, and `team-worker` launches every builder of the task on it, in each of the task's projects' worktrees, a fix round's, `team-next`'s hand-offs and `--fill`'s ticket builders, and a resume's, a level's or a recovery's relaunch among them, so a task stays in its arm through every relaunch.
   With no `--builder-model`, the task names none, and its builders take the config's builder line at each launch.
   A builder launched with `team-worker --model <alias>` switches its task's builder model: every later builder launch of the task with no `--model` takes that one.
@@ -31,7 +31,7 @@ It covers setup trials too, since T247: a toolkit, hook or instruction that clai
 1. Daniel says yes to the trial, its project, its role and its model, and to the size (20 trial reviews unless they pick another number).
 2. The effort is the baseline's, named in the trial's line beside its model.
    A line naming only a model takes the effort of the most specific line that names one, `default`'s `high` as the file ships, and with no line naming one the settings' word, which for Sonnet 5.5 may be its own default, `medium`; so a trial line reads `{ model = "sonnet", effort = "high" }` unless Daniel picks another effort, and holds whatever the lines above it become.
-3. The coordinator edits `models.toml`, runs `team-models --check`, checks with `team-models resolve` that the trial's category resolves to the trial's model and effort, commits it as a records commit, and notes the trial's start time, `<start>`.
+3. The coordinator edits `models.toml`, runs `team models --check`, checks with `team models resolve` that the trial's category resolves to the trial's model and effort, commits it as a records commit, and notes the trial's start time, `<start>`.
 
 ## While it runs
 

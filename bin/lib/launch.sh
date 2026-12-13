@@ -25,7 +25,7 @@
 #                                skills but one named as a skill of the plugin.
 #   launch_models <category> <settings>
 #                                resolves the category's line of the team home's models.toml
-#                                (bin/team-models resolve), writes its subagent fields into the
+#                                (team models resolve), writes its subagent fields into the
 #                                written settings' env, and sets LAUNCH_MODEL_ARGS, the --model
 #                                and --effort to pass, and LAUNCH_CHOICE, what the launch runs
 #                                on; a file that does not read is a warning, and the settings'
@@ -185,11 +185,14 @@ launch_skills_off() {
   mv -f "$settings.$$" "$settings"
 }
 
-# This library's own bin/, where team-models lives.
-LAUNCH_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# This library's own directory, which the team binary takes as its TEAM_LIB, and teamd.sh, which
+# names the binary: the compaction drill sources this file without team.sh.
+LAUNCH_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=bin/lib/teamd.sh
+source "$LAUNCH_LIB/teamd.sh"
 
 # launch_models <category> <settings>: the model and effort the session of <category> launches
-# on, from the team home's models.toml as `team-models resolve --category <category>` reads it
+# on, from the team home's models.toml as `team models resolve --category <category>` reads it
 # (sops/models.md), for the settings launch_settings wrote at <settings>.
 # Sets LAUNCH_MODEL_ARGS to --model <m> when a line names the model and --effort <e> when a line
 # names the effort (a value of default names none); writes a line's subagent_model and
@@ -202,17 +205,21 @@ LAUNCH_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # (${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json), then their model key in that order; the effort
 # a CLAUDE_CODE_EFFORT_LEVEL in the env of each, then each one's modelSettings.<the model>.effortLevel,
 # then each one's effortLevel; with none, Claude Code's own default, logged default.
-# A missing file names nothing. A file that does not read (team-models exits non-zero, its first
+# A missing file names nothing. A file that does not read (team models exits non-zero, its first
 # line a problem of the file, "models.toml: ...") is a warning on stderr, "<script>: models.toml
 # does not read: <its first line>; launching on the settings' model"; any other failure of
-# team-models (no team home named, say) is "<script>: cannot read the model config: <its first
+# team models (no team home named, say) is "<script>: cannot read the model config: <its first
 # line>; launching on the settings' model". Either names nothing, so the session that fixes the
 # file still starts.
-# TEAM_HOME, when set, names the team home to team-models, else it finds it as every script does.
+# TEAM_HOME, when set, names the team home to team models, else it finds it as every script does.
 launch_models() {
-  local category=$1 settings=$2 out status=0 user config_model='' config_effort='' sub='{}'
+  local category=$1 settings=$2 out status=0 user config_model='' config_effort='' sub='{}' cli
   LAUNCH_MODEL_ARGS=()
-  out=$(TEAM_HOME=${TEAM_HOME:-} launch_unlocked "$LAUNCH_BIN/team-models" resolve --category "$category" 2>&1) || status=$?
+  if cli=$(team_cli_path 2>&1); then
+    out=$(TEAM_HOME=${TEAM_HOME:-} TEAM_LIB=$LAUNCH_LIB launch_unlocked "$cli" models resolve --category "$category" 2>&1) || status=$?
+  else
+    out=$cli status=1
+  fi
   if ((status == 0)) && out=$(tail -n 1 <<<"$out" | jq -ce 'select(type == "object")' 2>/dev/null); then
     config_model=$(jq -r '.model // "" | select(. != "default")' <<<"$out")
     config_effort=$(jq -r '.effort // "" | select(. != "default")' <<<"$out")

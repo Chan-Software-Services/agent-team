@@ -101,7 +101,7 @@ they stay relative).\n\
 A new key goes in this list and in the reader's key lists. A retired key is refused by --check alone: merge_with_plan, retired by T276, since the\n\
 approved plan is every project's merge word; models, which moved to the team home's\n\
 models.toml (sops/models.md), where every session category's model and effort is chosen\n\
-(team-models).\n\
+(team models).\n\
 \n\
 Every command refuses a registry that fails --check, but for an unknown key and a retired key, which only --check refuses.\n\
 Exit 0 done, 1 refused or a check failed, 2 usage error.";

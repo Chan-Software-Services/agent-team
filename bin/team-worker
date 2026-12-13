@@ -137,7 +137,7 @@
 # fails, or a session list that cannot be read, is a warning, and the launch goes on. T0 stops
 # nothing.
 # The session's category, model and effort come from the team home's models.toml (sops/models.md),
-# as team-models resolve reads it: the category is T0's <role>.load-check; else the one its
+# as team models resolve reads it: the category is T0's <role>.load-check; else the one its
 # brief's template maps to (reviewer.rereview for a rereview), a resume's or a resume-crash's the
 # template of the brief it resumes, read from that brief's record beside it (the resume record's
 # values.brief names it); else its role's, planner, builder, reviewer or ops, with a warning on
@@ -145,7 +145,7 @@
 # It is resolved with the worktree's project and the task's path (its opened event's), T0 with
 # neither, and logged on the launch as category. A models.toml that does not read refuses the
 # launch, before the lease or anything else is started (exit 1, nothing logged), "models.toml
-# does not read: <team-models' first line>; fix it, then team-models --check"; with no file, the
+# does not read: <team models' first line>; fix it, then team models --check"; with no file, the
 # model and the effort are each the settings' word below.
 # The session's model, logged on the launch as model with where it came from as model_from: the
 # model --model names (launch), but --model default, the config's word below; else a task's
@@ -738,16 +738,16 @@ else
   [[ -z $task_path ]] || config_args+=(--path "$task_path")
 fi
 config_errors=$(team_mktemp)
-config_resolve() { TEAM_HOME=$TEAM_HOME "$code/bin/team-models" resolve "${config_args[@]}" "$@" 2>"$config_errors"; }
+config_resolve() { team_models resolve "${config_args[@]}" "$@" 2>"$config_errors"; }
 config_rc=0
 config=$(config_resolve ${config_template:+--template "$config_template"}) || config_rc=$?
 if ((config_rc == 2)) && [[ -n $config_template && $task != T0 ]]; then
-  echo "team-worker: warning: $(grep -m1 . "$config_errors" | sed 's/^team-models: //'), so the launch takes the $role category" >&2
+  echo "team-worker: warning: $(grep -m1 . "$config_errors" | sed 's/^team models: //'), so the launch takes the $role category" >&2
   config_rc=0
   config=$(config_resolve) || config_rc=$?
 fi
-((config_rc != 1)) || die "models.toml does not read: $(grep -m1 . "$config_errors" || echo "team-models resolve said nothing"); fix it, then team-models --check"
-((config_rc == 0)) || die "team-models resolve failed for $task-$role (exit $config_rc): $(grep -m1 . "$config_errors" || echo "no reason given")"
+((config_rc != 1)) || die "models.toml does not read: $(grep -m1 . "$config_errors" || echo "team models resolve said nothing"); fix it, then team models --check"
+((config_rc == 0)) || die "team models resolve failed for $task-$role (exit $config_rc): $(grep -m1 . "$config_errors" || echo "no reason given")"
 # Each axis's value, a value of default naming none, so the settings' word stands for it.
 IFS=$'\x1f' read -r category config_model config_effort subagent_model subagent_effort < <(jq -r '[.category]
   + ([.model, .effort, .subagent_model, .subagent_effort] | map(if . == null or . == "default" then "" else . end))

@@ -601,7 +601,7 @@ SH
   assert_equal "$stderr" "claude-assistant: could not read the session id from: Started a background session"
 }
 
-# The model config, the team home's models.toml (bin/team-models, sops/models.md), as
+# The model config, the team home's models.toml (team models, sops/models.md), as
 # tests/claude-coordinator.bats has it: the assistant launches on the assistant line, the load
 # check's on assistant.load-check, and only the assistant's launch is a line of sessions.jsonl.
 
@@ -654,7 +654,7 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
 @test "a models.toml that does not read warns and launches on the settings' word, logged settings" {
   models '"default" = { model = "opus", effort = "hgh" }'
   local first
-  first=$("$REPO_ROOT/bin/team-models" --check 2>&1 | head -n 1)
+  first=$("$REPO_ROOT/bin/team" models --check 2>&1 | head -n 1)
   [[ -n $first ]]
   run_bin -0 --separate-stderr claude-assistant
   assert_equal "$stderr" "claude-assistant: models.toml does not read: $first; launching on the settings' model"

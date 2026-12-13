@@ -30,7 +30,7 @@
 # The sandbox and the session's state (claude purge) are removed either way.
 #
 # The session runs on the coordinator.compaction-drill line of the models.toml of the team home
-# it records into (below), which falls back to the coordinator's (bin/team-models,
+# it records into (below), which falls back to the coordinator's (team models,
 # sops/models.md), as claude-coordinator takes its own (launch_models in bin/lib/launch.sh): the
 # line's model and effort as --model and --effort on each turn, its subagent fields in the
 # session's settings' env, and an axis no line names on the settings' word; a file that does not

@@ -217,9 +217,9 @@ $brew/opt/python@3.12/libexec/bin/python3"
   assert_contains "$stderr" 'run `brew install bash` and put Homebrew'"'"'s bin first on PATH'
 }
 
-# The Python scripts of bin/ that check their own version; team project, which was one, is Rust now.
-@test "team-models and team-tokens refuse Python older than 3.11, naming the fix" {
-  local old='' candidate script
+# The Python scripts of bin/ that check their own version; team project and team models, which were two, are Rust now.
+@test "team-tokens refuses Python older than 3.11, naming the fix" {
+  local old='' candidate
   for candidate in /usr/bin/python3 python3.10 python3.9; do
     candidate=$(command -v "$candidate") || continue
     if "$candidate" -c 'import sys; sys.exit(sys.version_info >= (3, 11))' 2>/dev/null; then
@@ -227,10 +227,8 @@ $brew/opt/python@3.12/libexec/bin/python3"
     fi
   done
   [[ -n $old ]] || skip "no Python older than 3.11 here (macOS has 3.9 at /usr/bin/python3)"
-  for script in team-models team-tokens; do
-    run -1 --separate-stderr "$old" -I "$REPO_ROOT/bin/$script" --help
-    assert_equal "$output" ""
-    assert_contains "$stderr" "$script: needs Python 3.11 or later"
-    assert_contains "$stderr" 'on macOS run `brew install python@3.12`, whose python3 the team'"'"'s scripts put first on PATH'
-  done
+  run -1 --separate-stderr "$old" -I "$REPO_ROOT/bin/team-tokens" --help
+  assert_equal "$output" ""
+  assert_contains "$stderr" "team-tokens: needs Python 3.11 or later"
+  assert_contains "$stderr" 'on macOS run `brew install python@3.12`, whose python3 the team'"'"'s scripts put first on PATH'
 }
