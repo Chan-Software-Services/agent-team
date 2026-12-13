@@ -409,7 +409,7 @@ jobs:
   # passes at once, so the required check reports on every PR and a new advisory fails only a PR
   # that touches Rust; by hand it checks the whole workspace.
   # Before a check that runs, it installs bubblewrap from Ubuntu's archive (tests/ci-apt-update
-  # refreshes only that archive's lists) and lets unprivileged
+  # refreshes apt's lists from only the files that name that archive) and lets unprivileged
   # user namespaces start, which the link fetcher's sandbox needs and its tests require here.
   # Then the lease's Quint spec (tests/lease-spec: quint typecheck, and quint verify with Apalache
   # on each invariant in a run of its own, as many at once as the runner has CPUs): on a pull

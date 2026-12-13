@@ -13,7 +13,8 @@
 # kept as it is. Each fetch retries up to 5 times, as the install that follows does, and the
 # step still fails when the archive itself cannot be read.
 #
-# Exit 0 updated; 1 no source of the archive was found, or apt failed; 2 a malformed command line.
+# Exit 0 updated; 1 no source of the archive was found; 2 a malformed command line; else apt's own
+# status when it fails.
 #
 # Seam for its test: CI_APT_ROOT, the directory apt's etc/apt, var/lib/apt and var/cache/apt are
 # under (default /); with it set apt's lists and cache go under it too, so no root is needed.

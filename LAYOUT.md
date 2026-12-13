@@ -230,7 +230,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/bootstrap-drill`: runs `team-bootstrap` on a fresh runner for the by-hand Bootstrap workflow, and ends with the record line `team-drill import` reads from the job's log.
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
-  - `tests/ci-apt-update`: run as root by CI's `rust` job and the comment checker's release before an install, refreshes apt's lists from the files that name Ubuntu's archive alone, so a source the image ships that answers 403 fails no step.
+  - `tests/ci-apt-update`: run as root by CI's `rust` job and the comment checker's release before an install, refreshes apt's lists from the files that name Ubuntu's archive alone, so a source the image ships that answers 403 fails neither step.
   - `tests/ci-apt-update.bats`: runs `tests/ci-apt-update` on a stub `apt-get`, and where `apt-get` exists on the real one against a source that answers 403.
   - `tests/code-follow-cargo.bats`: a follow with the real `cargo`, in CI's `toolkits` job: the binaries it installs take the checkout, not the copy they were built in, for their code directory.
   - `tests/code-follow.bats`: a script's follow of the code checkout on a stub `cargo` and the real fence hook: commands hooked while the new binaries build and as the checkout moves, a follow that builds nothing, a failed build, the once-only moves, and a lock that is held or cannot be opened.
