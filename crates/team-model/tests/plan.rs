@@ -212,6 +212,43 @@ fn daniels_approval_carries_its_words_state_which_a_deferral_a_confirmation_and_
 }
 
 #[test]
+fn an_approvals_word_steps_by_the_word_table_as_the_replay_and_jq_step_it() {
+    let word = |minute: u32, kind: &str| {
+        event(
+            minute,
+            kind,
+            json!({"word": "plan-approved/T1/77", "reason": "edited"}),
+        )
+    };
+    let daniels = |minute: u32| {
+        approved(
+            minute,
+            json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "ask": "a1", "message": {"door": "discord", "id": "77"}}),
+        )
+    };
+    let state = |events: &[Value]| Plan::fold(events).approval_json()["word"].clone();
+    assert_eq!(
+        state(&[daniels(1), word(2, "word-voided"), daniels(3)]),
+        json!("voided"),
+        "a voided word logged again stays voided"
+    );
+    assert_eq!(
+        state(&[
+            daniels(1),
+            word(2, "word-deferred"),
+            daniels(3),
+            word(4, "word-confirmed")
+        ]),
+        json!("logged"),
+        "a deferred word logged again stays deferred until it is confirmed"
+    );
+    assert_eq!(
+        state(&[daniels(1), word(2, "word-deferred"), daniels(3)]),
+        json!("deferred")
+    );
+}
+
+#[test]
 fn plan_approval_is_jqs_on_every_generated_ledger() {
     let approvals: Vec<Value> = fixture("plan-approvals.jsonl").lines().map(parse).collect();
     let cases: Vec<Value> = fixture("lifecycle-folds.jsonl")

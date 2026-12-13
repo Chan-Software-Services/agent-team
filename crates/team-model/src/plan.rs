@@ -2,8 +2,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::canonical::RepoMoves;
+use crate::ids::WordId;
 use crate::lifecycle::{get, named, or_null, same};
-use crate::word::{self, WordInput, WordState};
+use crate::word::{WordInput, WordState, Words};
 
 named! {
     PlanState {
@@ -124,6 +125,7 @@ pub struct Plan {
     pub state: PlanState,
     pub approval: Option<PlanApproval>,
     pub versions: Vec<PlanVersion>,
+    words: Words,
 }
 
 impl Default for Plan {
@@ -154,6 +156,7 @@ impl Plan {
             state: PlanState::Drafted,
             approval: None,
             versions: Vec::new(),
+            words: Words::new(),
         }
     }
 
@@ -192,6 +195,7 @@ impl Plan {
                                 text_of(door_id(&message))
                             )
                         });
+                let word = word_id.as_deref().map(|id| self.logged(id));
                 let approval = PlanApproval {
                     state: PlanState::Approved,
                     by: if legacy {
@@ -206,7 +210,7 @@ impl Plan {
                     parallel: or_null(get(event, "parallel")),
                     ts: ts.clone(),
                     legacy,
-                    word: word_id.as_ref().map(|_| WordState::Logged),
+                    word,
                     word_id,
                 };
                 let same_plan = self
@@ -264,18 +268,24 @@ impl Plan {
         Some(row)
     }
 
+    fn logged(&mut self, id: &str) -> WordState {
+        let Ok(word) = WordId::new(id) else {
+            return WordState::Logged;
+        };
+        let _refused = self.words.step(&word, WordInput::Log);
+        self.words.state(&word).unwrap_or(WordState::Logged)
+    }
+
     fn word_step(&mut self, event: &Value, input: WordInput) {
-        let Some(approval) = self.approval.as_mut() else {
+        let Some(Ok(word)) = get(event, "word").as_str().map(WordId::new) else {
             return;
         };
-        let (Some(state), Some(id)) = (approval.word, approval.word_id.as_deref()) else {
-            return;
-        };
-        if get(event, "word") != &Value::from(id) {
-            return;
-        }
-        if let Some(Ok(to)) = word::transition(Some(state), input) {
-            approval.word = Some(to);
+        let _refused = self.words.step(&word, input);
+        if let Some(approval) = self.approval.as_mut()
+            && approval.word.is_some()
+            && approval.word_id.as_deref() == Some(word.as_str())
+        {
+            approval.word = self.words.state(&word);
         }
     }
 
