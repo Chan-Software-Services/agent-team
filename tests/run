@@ -101,7 +101,8 @@
 # The rust part checks the Cargo workspace at the root in ten steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
-# --workspace --locked --no-tests=pass; cargo test --doc --workspace --locked (nextest runs no doc
+# --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
+# test runs read the registry through; cargo test --doc --workspace --locked (nextest runs no doc
 # test); cargo-deny --locked --config deny.toml check, which fetches the advisory database; the
 # policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
 # which passes only when it fails naming refused-license and GPL-3.0-only; "the crate rules
@@ -570,6 +571,8 @@ run_rust() {
   [[ -z $count ]] || export CARGO_BUILD_JOBS=$count NEXTEST_TEST_THREADS=$count
   if [[ -z ${RUSTC_WRAPPER+set} ]] && command -v sccache >/dev/null; then export RUSTC_WRAPPER=sccache; fi
   cd "$root"
+  # The scripts a Rust test runs read the registry through `team project`, so they run the workspace's own team, which the nextest step builds.
+  export TEAM_CLI=${TEAM_CLI:-$root/target/debug/team}
   for step in 'cargo fmt --all --check' \
     'cargo clippy --workspace --all-targets --locked -- -D warnings' \
     'cargo nextest run --workspace --locked --no-tests=pass' \

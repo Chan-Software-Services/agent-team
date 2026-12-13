@@ -13,6 +13,12 @@ pub fn home() -> TempDir {
         .expect("a temporary home")
 }
 
+pub fn team_cli_env() -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
+    std::env::var_os("TEAM_CLI")
+        .map(|cli| ("TEAM_CLI", cli))
+        .into_iter()
+}
+
 pub fn xdg_runtime_dir(home: &Path) -> PathBuf {
     home.join("run")
 }

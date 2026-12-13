@@ -202,6 +202,7 @@ impl Home {
             .env("TEAM_HOME", self.records())
             .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
             .env("TMPDIR", common::xdg_runtime_dir(&self.root))
+            .envs(common::team_cli_env())
             .env("TEAM_PATH_FIRST", &bin)
             .env(
                 "PATH",
