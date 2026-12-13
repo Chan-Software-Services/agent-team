@@ -361,7 +361,7 @@ fn a_frame_cut_inside_its_characters_and_its_blank_line_is_read_whole() {
         id: 4,
         data: serde_json::json!({"text": "café 🎉 done"}),
     };
-    let sent = frame.to_sse().into_bytes();
+    let sent = frame.to_sse().expect("the frame is written").into_bytes();
     let inside = |character: &str, bytes: usize| {
         let character = character.as_bytes();
         sent.windows(character.len())
@@ -395,7 +395,7 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
         &fixture,
         vec![
             b"event: ledger\nid: 4\ndata: {\"text\":\"caf\xc3\"}\n\n".to_vec(),
-            after.to_sse().into_bytes(),
+            after.to_sse().expect("the frame is written").into_bytes(),
         ],
     );
 
@@ -421,7 +421,7 @@ fn a_job_whose_id_reads_and_whose_fields_do_not_is_an_unread_job_and_the_stream_
         &fixture,
         vec![
             b"event: job\ndata: {\"id\":\"job-1\",\"kind\":\"wave\",\"deadline\":\"2026-12-07T10:00:30.000Z\"}\n\n".to_vec(),
-            after.to_sse().into_bytes(),
+            after.to_sse().expect("the frame is written").into_bytes(),
         ],
     );
 

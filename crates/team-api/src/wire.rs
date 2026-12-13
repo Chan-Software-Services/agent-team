@@ -1379,16 +1379,16 @@ pub enum StreamFrame {
 
 impl StreamFrame {
     #[must_use]
-    pub fn to_sse(&self) -> String {
+    pub fn ledger_sse(id: u64, data: &serde_json::Value) -> String {
+        format!("event: ledger\nid: {id}\ndata: {data}\n\n")
+    }
+
+    pub fn to_sse(&self) -> Result<String, serde_json::Error> {
         match self {
-            StreamFrame::Ledger { id, data } => {
-                format!("event: ledger\nid: {id}\ndata: {data}\n\n")
-            }
+            StreamFrame::Ledger { id, data } => Ok(StreamFrame::ledger_sse(*id, data)),
             StreamFrame::Job { data } => {
-                let written = serde_json::to_string(data).unwrap_or_else(|_| {
-                    serde_json::json!({"id": data.id, "kind": data.kind().name()}).to_string()
-                });
-                format!("event: job\ndata: {written}\n\n")
+                let written = serde_json::to_string(data)?;
+                Ok(format!("event: job\ndata: {written}\n\n"))
             }
         }
     }

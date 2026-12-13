@@ -529,7 +529,9 @@ const EACH_KIND_OF_JOB: [&str; 6] = [
 #[test]
 fn a_job_frame_of_each_kind_is_the_json_of_the_untyped_jobs_and_reads_back() {
     for (job, wire) in each_kind_of_job().into_iter().zip(EACH_KIND_OF_JOB) {
-        let frame = StreamFrame::Job { data: job.clone() }.to_sse();
+        let frame = StreamFrame::Job { data: job.clone() }
+            .to_sse()
+            .expect("the frame is written");
         assert_eq!(frame, format!("event: job\ndata: {wire}\n\n"));
         assert_eq!(
             StreamFrame::from_sse(&frame),
@@ -781,7 +783,7 @@ fn a_ledger_frame_carries_its_line_number_as_its_id_and_reads_back() {
         id: 7,
         data: line.clone(),
     };
-    let text = frame.to_sse();
+    let text = frame.to_sse().expect("the frame is written");
     assert_eq!(
         text,
         "event: ledger\nid: 7\ndata: {\"v\":2,\"task\":\"T1\",\"event\":\"ran\",\"exit\":0}\n\n"
