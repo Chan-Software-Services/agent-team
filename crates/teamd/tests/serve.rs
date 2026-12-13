@@ -3757,6 +3757,51 @@ fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, 
 }
 
 #[test]
+fn an_ask_and_an_answer_refuse_an_id_out_of_the_grammar_and_the_lone_dash_of_old_lines_in_todays_words()
+ {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    for id in ["-", "", "-x", "q 1", "q/1"] {
+        let words =
+            format!("{id} is not an ask's id, which is letters, digits, dot, dash and underscore");
+        let asked = ask_in_thread(&home, id)
+            .join()
+            .expect("the ask ends")
+            .expect_err("the ask");
+        assert_eq!(
+            asked.reason,
+            Reason::Remote {
+                id: "ask_refused".to_owned(),
+                message: words.clone()
+            },
+            "{asked}"
+        );
+        let answered = Client::connect(&home.agent_runtime(), &home.records())
+            .expect("a client")
+            .answer_ask(&AnswerAskRequest {
+                task: Some("T1".to_owned()),
+                id: Some(id.to_owned()),
+                item: None,
+                message: REPLY.to_string(),
+                channel: None,
+            })
+            .expect_err("the answer");
+        assert_eq!(
+            answered.reason,
+            Reason::Remote {
+                id: "answer_refused".to_owned(),
+                message: words
+            },
+            "{answered}"
+        );
+    }
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn an_ask_with_a_message_posted_and_then_a_failure_is_refused_as_final_whatever_the_doors_class() {
     let (home, token) = asking_home();
     let mut service = serve_on_path(&home);
@@ -4541,6 +4586,145 @@ fn a_machine_that_holds_no_lease_reads_no_word_again_at_its_start() {
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+const UNNUMBERED: &str = "the re-check of Daniel's words passes over T1's merge-approved: its url https://github.com/owner/proj/pull/seven does not end in a pull request's number";
+
+fn unnumbered_merge_word() -> String {
+    format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/seven","head":"abcdef1234567","message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    )
+}
+
+fn wait_for_log(home: &Home, named: &str) -> String {
+    let start = Instant::now();
+    loop {
+        let log = home.log();
+        if log.contains(named) || start.elapsed() > START_WAIT {
+            return log;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_merge_word_whose_url_ends_in_no_number_is_named_in_the_log_at_the_holders_start() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&unnumbered_merge_word());
+    hold_here(&home, FRESH);
+    let mut service = serve_holding(&home);
+    home.connect(&mut service);
+    let log = wait_for_log(&home, UNNUMBERED);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    assert_warned_once(&log, UNNUMBERED);
+    assert_eq!(word_lines(&home), Vec::<Value>::new());
+}
+
+#[test]
+fn a_word_the_re_check_passes_over_is_named_at_each_whole_re_check_and_at_no_beats() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&unnumbered_merge_word());
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(log.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        current_thread().block_on(async {
+            let (rechecks, _wanted) = Rechecks::channel();
+            let (shared, mut appends) = in_process(&home, platform, rechecks);
+            assert!(words::recheck(&shared, Recheck::Deferred).await);
+            assert!(!log.text().contains("passes over"), "{}", log.text());
+            assert!(words::recheck(&shared, Recheck::All).await);
+            assert_warned_once(&log.text(), UNNUMBERED);
+            assert!(words::recheck(&shared, Recheck::Deferred).await);
+            assert_warned_once(&log.text(), UNNUMBERED);
+            assert!(appends.try_recv().is_err(), "nothing is logged");
+        });
+    });
+}
+
+#[test]
+fn a_words_read_names_a_conversation_line_whose_reference_does_not_read_and_reads_without_it() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:02:30Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"x501"}}"#,
+    );
+    let platform = fake_platform(&home);
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(log.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        current_thread().block_on(async {
+            let (rechecks, _wanted) = Rechecks::channel();
+            let (shared, _appends) = in_process(&home, platform, rechecks);
+            let mut door = shared.doors.connect(DoorKind::Discord);
+            let reading = tokio::spawn(words::read(Arc::clone(&shared), merge_word_request()));
+            let read = tokio::time::timeout(START_WAIT, door.jobs.recv())
+                .await
+                .expect("the read's job")
+                .expect("a job");
+            assert!(
+                !read.fields["places"].to_string().contains("x501"),
+                "{}",
+                read.fields["places"]
+            );
+            shared
+                .doors
+                .answer(
+                    DoorKind::Discord,
+                    &read.id,
+                    door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+                )
+                .expect("the read's result is taken");
+            let _answer = reading.await.expect("the read ends");
+            assert_warned_once(
+                &log.text(),
+                "a word's read passes over the conversation line naming conversation 'x501'",
+            );
+        });
+    });
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'log> tracing_subscriber::fmt::MakeWriter<'log> for Log {
+    type Writer = Log;
+
+    fn make_writer(&'log self) -> Log {
+        self.clone()
+    }
+}
+
+impl Log {
+    fn text(&self) -> String {
+        let bytes = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
 fn in_process(
     home: &Home,
     platform: Arc<FakePlatform>,
@@ -4552,6 +4736,7 @@ fn in_process(
         )))
     };
     let (jobs, queue) = mpsc::channel(16);
+    let replayed = team_core::replay::replay(home.text().as_bytes()).expect("the ledger replays");
     let shared = Shared {
         platform,
         identity: Identity {
@@ -4574,12 +4759,10 @@ fn in_process(
             standing: 0,
             unextended: false,
             sessions: Arc::default(),
-            effects: team_core::replay::replay(home.text().as_bytes())
-                .expect("the ledger replays")
-                .effects,
+            effects: replayed.effects,
             kinds: HashMap::new(),
             notices: Arc::default(),
-            words: Arc::default(),
+            words: replayed.words,
             over: HashSet::new(),
         }))
         .1,

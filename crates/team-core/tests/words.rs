@@ -1,5 +1,8 @@
+#![cfg(test)]
+
 use serde_json::{Value, json};
-use team_core::words::in_force;
+use team_core::replay::replay;
+use team_core::words::{Found, InForce, Skipped, Words, in_force};
 use team_model::verify::ReadKind;
 use team_model::word::WordState;
 
@@ -17,8 +20,29 @@ fn line(task: &str, event: &str, fields: Value) -> Value {
     line
 }
 
+fn replayed(tasks: &[(String, Vec<Value>)]) -> Words {
+    let ledger: String = tasks
+        .iter()
+        .flat_map(|(_, events)| events)
+        .map(|event| format!("{event}\n"))
+        .collect();
+    let replayed = replay(ledger.as_bytes()).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(replayed.report.unreadable, Vec::new());
+    replayed.words.as_ref().clone()
+}
+
+fn found(tasks: &[(String, Vec<Value>)]) -> Found {
+    in_force(tasks, &replayed(tasks))
+}
+
+fn held(tasks: &[(String, Vec<Value>)]) -> Vec<InForce> {
+    let found = found(tasks);
+    assert_eq!(found.skipped, Vec::new());
+    found.words
+}
+
 fn listed(tasks: &[(String, Vec<Value>)]) -> Vec<(String, ReadKind, WordState, String)> {
-    in_force(tasks)
+    held(tasks)
         .into_iter()
         .map(|word| {
             (
@@ -42,9 +66,13 @@ fn the_words_in_force_are_an_unmerged_merge_word_a_standing_daniel_plan_approval
     let plan = line(
         "T1",
         "plan-approved",
-        json!({"by": "Daniel", "ask": "plan", "message": "102", "plan": ["a"]}),
+        json!({"by": "Daniel", "ask": "plan", "message": "102", "plan": {"plan.md": "a"}}),
     );
-    let asked = line("T1", "asked", json!({"id": "go", "script": "run.sh"}));
+    let asked = line(
+        "T1",
+        "asked",
+        json!({"id": "go", "text": "Run it?", "script": "run.sh"}),
+    );
     let yes = line(
         "T1",
         "answered",
@@ -81,7 +109,7 @@ fn the_words_in_force_are_an_unmerged_merge_word_a_standing_daniel_plan_approval
             ),
         ]
     );
-    let conversations: Vec<String> = in_force(&[("T1".to_owned(), task.clone())])
+    let conversations: Vec<String> = held(&[("T1".to_owned(), task.clone())])
         .first()
         .map(|word| {
             word.conversations
@@ -111,9 +139,9 @@ fn the_words_in_force_are_an_unmerged_merge_word_a_standing_daniel_plan_approval
         line(
             "T2",
             "plan-approved",
-            json!({"by": "coordinator", "plan": ["a"]}),
+            json!({"by": "coordinator", "plan": {"plan.md": "a"}}),
         ),
-        line("T2", "asked", json!({"id": "q"})),
+        line("T2", "asked", json!({"id": "q", "text": "Fine?"})),
         line(
             "T2",
             "answered",
@@ -175,4 +203,152 @@ fn a_voided_word_is_out_of_force_and_a_deferred_one_stands_deferred_until_it_is_
         json!({"word": "merge-approved/T3/201", "reason": "edited"}),
     ));
     assert_eq!(listed(&[("T3".to_owned(), voided)]), vec![]);
+}
+
+fn skipped(task: &str, kind: &str, reason: &str) -> Skipped {
+    Skipped {
+        task: task.to_owned(),
+        kind: kind.to_owned(),
+        reason: reason.to_owned(),
+    }
+}
+
+#[test]
+fn a_line_that_should_be_a_word_and_does_not_read_is_skipped_with_its_task_kind_and_reason() {
+    let unnumbered = "https://github.com/o/r/pull/twelve";
+    let open = vec![
+        opened("T4"),
+        line(
+            "T4",
+            "merge-approved",
+            json!({"url": unnumbered, "head": "abcdef1", "message": "301"}),
+        ),
+        line(
+            "T4",
+            "merge-approved",
+            json!({"head": "abcdef1", "message": "302"}),
+        ),
+        line(
+            "T4",
+            "merge-approved",
+            json!({"url": URL, "head": "abcdef1", "message": "x303"}),
+        ),
+        line(
+            "T4",
+            "merge-approved",
+            json!({"url": URL, "head": "abcdef1"}),
+        ),
+        line("T4", "answered", json!({"answer": "yes", "message": "304"})),
+        line(
+            "T4",
+            "plan-approved",
+            json!({"by": "Daniel", "ask": "plan", "plan": {"plan.md": "a"}}),
+        ),
+        line("T4", "ran", json!({"id": "go", "exit": 0})),
+        line(
+            "T4",
+            "merge-approved",
+            json!({"url": URL, "head": "abcdef1", "message": "305"}),
+        ),
+    ];
+    let mut closed = vec![
+        opened("T5"),
+        line(
+            "T5",
+            "merge-approved",
+            json!({"url": unnumbered, "head": "abcdef1", "message": "306"}),
+        ),
+    ];
+    closed.push(line("T5", "closed", json!({"outcome": "merged"})));
+    let unnamed = vec![
+        opened("t6"),
+        line(
+            "t6",
+            "merge-approved",
+            json!({"url": URL, "head": "abcdef1", "message": "307"}),
+        ),
+    ];
+    let found = in_force(
+        &[
+            ("T4".to_owned(), open),
+            ("T5".to_owned(), closed),
+            ("t6".to_owned(), unnamed),
+        ],
+        &Words::new(),
+    );
+    let words: Vec<String> = found
+        .words
+        .iter()
+        .map(|word| word.word.to_string())
+        .collect();
+    assert_eq!(words, ["merge-approved/T4/305"]);
+    assert_eq!(found.skipped.len(), 6, "{:?}", found.skipped);
+    assert_eq!(
+        found.skipped[..2],
+        [
+            skipped(
+                "T4",
+                "merge-approved",
+                "its url https://github.com/o/r/pull/twelve does not end in a pull request's number"
+            ),
+            skipped("T4", "merge-approved", "it names no url"),
+        ]
+    );
+    assert_eq!(
+        (&found.skipped[2].task, found.skipped[2].kind.as_str()),
+        (&"T4".to_owned(), "merge-approved")
+    );
+    assert!(
+        found.skipped[2]
+            .reason
+            .starts_with("its message x303 does not read: "),
+        "{:?}",
+        found.skipped[2]
+    );
+    assert_eq!(
+        found.skipped[3..5],
+        [
+            skipped("T4", "merge-approved", "it names no message"),
+            skipped("T4", "answered", "it names no ask id"),
+        ]
+    );
+    assert_eq!(
+        (&found.skipped[5].task, found.skipped[5].kind.as_str()),
+        (&"t6".to_owned(), "merge-approved")
+    );
+    assert!(
+        found.skipped[5]
+            .reason
+            .starts_with("its task does not read: "),
+        "{:?}",
+        found.skipped[5]
+    );
+}
+
+#[test]
+fn a_word_the_replay_does_not_hold_is_read_again_as_logged_whatever_its_lines_say() {
+    let voided = vec![
+        opened("T7"),
+        line(
+            "T7",
+            "merge-approved",
+            json!({"url": URL, "head": "abcdef1", "message": "401"}),
+        ),
+        line(
+            "T7",
+            "word-voided",
+            json!({"word": "merge-approved/T7/401", "reason": "edited"}),
+        ),
+    ];
+    let tasks = [("T7".to_owned(), voided)];
+    assert_eq!(listed(&tasks), vec![]);
+    let unheld: Vec<(String, WordState)> = in_force(&tasks, &Words::new())
+        .words
+        .into_iter()
+        .map(|word| (word.word.to_string(), word.state))
+        .collect();
+    assert_eq!(
+        unheld,
+        [("merge-approved/T7/401".to_owned(), WordState::Logged)]
+    );
 }

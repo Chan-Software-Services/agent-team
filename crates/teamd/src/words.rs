@@ -351,29 +351,41 @@ pub async fn rechecking(
 
 pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
     let platform = Arc::clone(&shared.platform);
+    let replayed = Arc::clone(&shared.snapshot.borrow().words);
     let found = tokio::task::spawn_blocking(move || {
         match fence::holds_here(platform.as_ref()) {
             Holds::Here => {}
-            Holds::Elsewhere => return Ok(Some(Vec::new())),
+            Holds::Elsewhere => return Ok(Some(words::Found::default())),
             Holds::Unread => return Ok(None),
         }
         let path = ledger::ledger_path(&platform.team_home()?);
-        Ok(Some(words::in_force(&ledger::by_task(
-            platform.as_ref(),
-            &path,
-        )?)))
+        Ok(Some(words::in_force(
+            &ledger::by_task(platform.as_ref(), &path)?,
+            &replayed,
+        )))
     })
     .await
     .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
-    let held = match found {
-        Ok(Some(held)) => held,
+    let found = match found {
+        Ok(Some(found)) => found,
         Ok(None) => return false,
         Err(error) => {
             tracing::warn!("the re-check of Daniel's words could not read the ledger: {error}");
             return true;
         }
     };
-    let held: Vec<_> = held
+    if which == Recheck::All {
+        for skipped in &found.skipped {
+            tracing::warn!(
+                "the re-check of Daniel's words passes over {}'s {}: {}",
+                skipped.task,
+                skipped.kind,
+                skipped.reason
+            );
+        }
+    }
+    let held: Vec<_> = found
+        .words
         .into_iter()
         .filter(|word| which == Recheck::All || word.state == WordState::Deferred)
         .collect();
@@ -414,7 +426,16 @@ pub(crate) async fn wait_for_door(shared: &Shared) {
 }
 
 async fn reread(shared: &Shared, word: &words::InForce) -> Option<Value> {
-    let rules = word.kind.rules(&[], None).ok()?;
+    let rules = match word.kind.rules(&[], None) {
+        Ok(rules) => rules,
+        Err(error) => {
+            tracing::warn!(
+                "the re-check of word {} reads nothing, as its kind has no places: {error}",
+                word.word
+            );
+            return None;
+        }
+    };
     let doors = doors_of(&rules, &word.conversations, None);
     let what = format!("the re-check of message {}", word.message.id());
     let read: Result<SourceAnswer, Error> = run_within(
@@ -606,7 +627,7 @@ fn since_of(since: &str) -> Result<SinceAsked, Error> {
 fn conversations(events: &[Value]) -> Vec<DoorRef> {
     items::conversations(events)
         .into_iter()
-        .filter_map(|conversation| DoorRef::discord(conversation).ok())
+        .filter_map(|conversation| read_reference("conversation", conversation))
         .collect()
 }
 
@@ -617,7 +638,17 @@ fn latest_interview(events: &[Value]) -> Option<DoorRef> {
         .find(|event| text_of(event, "event") == Some("interview-conversation"))
         .and_then(|event| event.get("conversation"))
         .map(items::door_id)
-        .and_then(|id| DoorRef::discord(id).ok())
+        .and_then(|id| read_reference("interview-conversation", id))
+}
+
+fn read_reference(kind: &str, id: String) -> Option<DoorRef> {
+    DoorRef::discord(id.as_str())
+        .inspect_err(|error| {
+            tracing::warn!(
+                "a word's read passes over the {kind} line naming conversation '{id}': {error}"
+            );
+        })
+        .ok()
 }
 
 fn text<'line>(line: &'line Map<String, Value>, field: &str) -> Option<&'line str> {

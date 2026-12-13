@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 use team_model::error::Error;
 use team_model::event::Event;
-use team_model::ids::{DoorRef, TaskId, WordId};
+use team_model::ids::{DoorRef, TEAM_TASK, TaskId, WordId};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::ReadKind;
 use team_model::word::{self, WordInput, WordState};
@@ -81,74 +81,108 @@ pub struct InForce {
     pub conversations: Vec<DoorRef>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    pub task: String,
+    pub kind: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+    pub words: Vec<InForce>,
+    pub skipped: Vec<Skipped>,
+}
+
 #[must_use]
-pub fn in_force(tasks: &[(String, Vec<Value>)]) -> Vec<InForce> {
-    let mut held = Vec::new();
-    for (task, events) in tasks {
-        let Ok(task) = TaskId::new(task) else {
-            continue;
-        };
-        if task.is_team() || TABLE.fold(events).status != Status::Open {
+pub fn in_force(tasks: &[(String, Vec<Value>)], replayed: &Words) -> Found {
+    let mut found = Found::default();
+    for (named, events) in tasks {
+        if named == TEAM_TASK || TABLE.fold(events).status != Status::Open {
             continue;
         }
+        let task = TaskId::new(named);
         let conversations: Vec<DoorRef> = items::conversations(events)
             .into_iter()
             .filter_map(|conversation| DoorRef::discord(conversation).ok())
             .collect();
-        let states = states(events);
         for (at, event) in events.iter().enumerate() {
-            let Some(kind) = standing(events, at, event) else {
-                continue;
+            let (kind, message, word) = match word_of(task.as_ref(), events, at, event) {
+                Ok(Some(word)) => word,
+                Ok(None) => continue,
+                Err(reason) => {
+                    found.skipped.push(Skipped {
+                        task: named.clone(),
+                        kind: text(event, "event").unwrap_or_default().to_owned(),
+                        reason,
+                    });
+                    continue;
+                }
             };
-            let Some(message) = event.get("message").map(items::door_id) else {
-                continue;
-            };
-            let Ok(message) = DoorRef::discord(message) else {
-                continue;
-            };
-            let Some(name) = text(event, "event") else {
-                continue;
-            };
-            let Ok(word) = WordId::of(name, &task, &message) else {
-                continue;
-            };
-            let state = states
-                .iter()
-                .find(|(known, _)| *known == word)
-                .map_or(WordState::Logged, |(_, state)| *state);
-            if state == WordState::Voided || held.iter().any(|known: &InForce| known.word == word) {
+            let state = replayed
+                .get(&word)
+                .map_or(WordState::Logged, |held| held.state);
+            if state == WordState::Voided || found.words.iter().any(|known| known.word == word) {
                 continue;
             }
-            held.push(InForce {
-                word,
-                task: task.clone(),
-                kind,
-                message,
-                state,
-                conversations: conversations.clone(),
-            });
+            if let Ok(task) = &task {
+                found.words.push(InForce {
+                    word,
+                    task: task.clone(),
+                    kind,
+                    message,
+                    state,
+                    conversations: conversations.clone(),
+                });
+            }
         }
     }
-    held
+    found
 }
 
-fn standing(events: &[Value], at: usize, event: &Value) -> Option<ReadKind> {
+fn word_of(
+    task: Result<&TaskId, &Error>,
+    events: &[Value],
+    at: usize,
+    event: &Value,
+) -> Result<Option<(ReadKind, DoorRef, WordId)>, String> {
+    let Some(kind) = standing(events, at, event)? else {
+        return Ok(None);
+    };
+    let message = match event.get("message") {
+        None | Some(Value::Null) if kind == ReadKind::Merge => {
+            return Err("it names no message".to_owned());
+        }
+        None | Some(Value::Null) => return Ok(None),
+        Some(message) => items::door_id(message),
+    };
+    let message = DoorRef::discord(message.as_str())
+        .map_err(|error| format!("its message {message} does not read: {error}"))?;
+    let task = task.map_err(|error| format!("its task does not read: {error}"))?;
+    let name = text(event, "event").unwrap_or_default();
+    let word = WordId::of(name, task, &message)
+        .map_err(|error| format!("its word's id does not read: {error}"))?;
+    Ok(Some((kind, message, word)))
+}
+
+fn standing(events: &[Value], at: usize, event: &Value) -> Result<Option<ReadKind>, String> {
     let later = events.get(at + 1..).unwrap_or_default();
-    match text(event, "event")? {
-        "merge-approved" => {
-            let pr = text(event, "url")?
+    Ok(match text(event, "event") {
+        Some("merge-approved") => {
+            let url = text(event, "url").ok_or("it names no url")?;
+            let pr = url
                 .trim_end_matches('/')
                 .rsplit('/')
-                .next()?
-                .parse::<u64>()
-                .ok()?;
+                .next()
+                .and_then(|last| last.parse::<u64>().ok())
+                .ok_or_else(|| format!("its url {url} does not end in a pull request's number"))?;
             let merged = later.iter().any(|after| {
                 text(after, "event") == Some("merged")
                     && after.get("pr").and_then(Value::as_u64) == Some(pr)
             });
             (!merged).then_some(ReadKind::Merge)
         }
-        "plan-approved" => {
+        Some("plan-approved") => {
             let latest = later.iter().any(|after| {
                 matches!(
                     text(after, "event"),
@@ -160,8 +194,8 @@ fn standing(events: &[Value], at: usize, event: &Value) -> Option<ReadKind> {
                 && event.get("plan").is_some_and(|plan| !plan.is_null()))
             .then_some(ReadKind::Plan)
         }
-        "answered" => {
-            let id = text(event, "id")?;
+        Some("answered") => {
+            let id = text(event, "id").ok_or("it names no ask id")?;
             let script = items::latest_asked(&events[..at], id)
                 .is_some_and(|asked| asked.get("script").is_some());
             let ran = later
@@ -170,34 +204,7 @@ fn standing(events: &[Value], at: usize, event: &Value) -> Option<ReadKind> {
             (script && !ran).then_some(ReadKind::ScriptYes)
         }
         _ => None,
-    }
-}
-
-fn states(events: &[Value]) -> Vec<(WordId, WordState)> {
-    let mut states: Vec<(WordId, WordState)> = Vec::new();
-    for event in events {
-        let input = match text(event, "event") {
-            Some("word-voided") => WordInput::Void,
-            Some("word-deferred") => WordInput::Defer,
-            Some("word-confirmed") => WordInput::Confirm,
-            _ => continue,
-        };
-        let Some(word) = text(event, "word").and_then(|word| WordId::new(word).ok()) else {
-            continue;
-        };
-        let from = states
-            .iter()
-            .find(|(known, _)| *known == word)
-            .map_or(WordState::Logged, |(_, state)| *state);
-        let Some(Ok(to)) = word::transition(Some(from), input) else {
-            continue;
-        };
-        match states.iter_mut().find(|(known, _)| *known == word) {
-            Some(entry) => entry.1 = to,
-            None => states.push((word, to)),
-        }
-    }
-    states
+    })
 }
 
 fn text<'event>(event: &'event Value, field: &str) -> Option<&'event str> {
