@@ -1221,6 +1221,43 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "/t/projects.toml: defines no projects\n/t/projects.toml: 1 problem",
         ),
         (
+            Reason::from(ConfigReason::ModelsMissing {
+                path: PathBuf::from("/t/models.toml"),
+                home: Some(PathBuf::from("/t")),
+            }),
+            "models_missing",
+            Class::Refused,
+            "no models.toml in /t",
+        ),
+        (
+            Reason::from(ConfigReason::ModelsMissing {
+                path: PathBuf::from("/s/staged.toml"),
+                home: None,
+            }),
+            "models_missing",
+            Class::Refused,
+            "no file /s/staged.toml",
+        ),
+        (
+            Reason::from(ConfigReason::ModelsNotToml {
+                line: 2,
+                column: 24,
+                why: "invalid literal string".to_owned(),
+            }),
+            "models_not_toml",
+            Class::Refused,
+            "models.toml: line 2, column 24: not valid TOML: invalid literal string",
+        ),
+        (
+            Reason::from(ConfigReason::ModelsProblems(vec![
+                "\"x\": unknown category 'x'".to_owned(),
+                "\"y\": names no field".to_owned(),
+            ])),
+            "models_problems",
+            Class::Refused,
+            "models.toml: \"x\": unknown category 'x'\nmodels.toml: \"y\": names no field",
+        ),
+        (
             Reason::from(ConfigReason::ProjectUnknown {
                 name: "nope".to_owned(),
                 known: vec!["a".to_owned(), "b".to_owned()],

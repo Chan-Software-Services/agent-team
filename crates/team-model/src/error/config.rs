@@ -53,5 +53,30 @@ reasons! {
         NoProjectHasKey(String) as (key) => "no_project_has_key", Refused, |formatter| {
             write!(formatter, "no project has a key '{key}'")
         };
+        ModelsMissing { path: PathBuf, home: Option<PathBuf> }
+            as { path, home }
+            => "models_missing", Refused, |formatter| {
+            match home {
+                Some(home) => write!(formatter, "no models.toml in {}", home.display()),
+                None => write!(formatter, "no file {}", path.display()),
+            }
+        };
+        ModelsNotToml { line: usize, column: usize, why: String }
+            as { line, column, why }
+            => "models_not_toml", Refused, |formatter| {
+            write!(
+                formatter,
+                "models.toml: line {line}, column {column}: not valid TOML: {why}"
+            )
+        };
+        ModelsProblems(Vec<String>) as (problems) => "models_problems", Refused, |formatter| {
+            for (index, problem) in problems.iter().enumerate() {
+                if index > 0 {
+                    writeln!(formatter)?;
+                }
+                write!(formatter, "models.toml: {problem}")?;
+            }
+            Ok(())
+        };
     }
 }

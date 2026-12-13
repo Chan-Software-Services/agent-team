@@ -9,6 +9,7 @@ mod hook;
 mod inbox;
 mod lease;
 mod memory;
+mod models;
 mod notice;
 mod owe;
 mod post;
@@ -336,6 +337,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "<name> [<key>], --list, --find <key> <value> or --check"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Read the model config, models.toml in the team home: which model and effort each session category launches on.",
+        after_long_help = models::HELP
+    )]
+    Models {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "--check, resolve, list or templates, with their options"
         )]
         words: Vec<OsString>,
     },
@@ -855,6 +870,7 @@ struct Env {
     hook: hook::Settings,
     fetch: fetch::Settings,
     project: project::Settings,
+    models: models::Settings,
 }
 
 struct Out<'a> {
@@ -1203,6 +1219,7 @@ fn run(
             write_out(out, &text)
         }
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
+        Group::Models { words } => Ok(models::run(&env.models, || platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
     }
@@ -1268,6 +1285,7 @@ fn main() -> ExitCode {
         hook: hook::Settings::from_process(),
         fetch: fetch::Settings::from_process(),
         project: project::Settings::from_process(),
+        models: models::Settings::from_process(),
     };
     ExitCode::from(invoke(
         &arguments,
@@ -1302,6 +1320,7 @@ mod tests {
             hook: hook::Settings::default(),
             fetch: fetch::Settings::default(),
             project: project::Settings::default(),
+            models: models::Settings::default(),
         };
         let result = run(
             command,
@@ -1403,6 +1422,7 @@ mod tests {
                 &["team", "memory", "ticket"],
                 &["team", "fetch"],
                 &["team", "project"],
+                &["team", "models"],
             ]
             .map(|path| path
                 .iter()
@@ -1608,6 +1628,7 @@ mod tests {
             hook: hook::Settings::default(),
             fetch: fetch::Settings::default(),
             project: project::Settings::default(),
+            models: models::Settings::default(),
         };
         let mut stderr = Vec::new();
         let code = invoke(

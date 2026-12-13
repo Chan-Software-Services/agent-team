@@ -394,15 +394,20 @@ fn refuse(path: &Path, problems: &[String]) -> Result<(), ConfigReason> {
     }
 }
 
+pub(crate) fn locate(text: &str, error: &toml::de::Error) -> (usize, usize) {
+    let start = error.span().map_or(0, |span| span.start).min(text.len());
+    let before = text.get(..start).unwrap_or("");
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(1, |last| last.chars().count() + 1);
+    (line, column)
+}
+
 fn analyse(path: &Path, text: &str) -> Result<(Table, Vec<Problem>), ConfigReason> {
     let table: Table = text.parse().map_err(|error: toml::de::Error| {
-        let start = error.span().map_or(0, |span| span.start).min(text.len());
-        let before = text.get(..start).unwrap_or("");
-        let line = before.matches('\n').count() + 1;
-        let column = before
-            .rsplit('\n')
-            .next()
-            .map_or(1, |last| last.chars().count() + 1);
+        let (line, column) = locate(text, &error);
         ConfigReason::RegistryNotToml {
             path: path.to_path_buf(),
             line,
