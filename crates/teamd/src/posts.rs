@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use team_api::client::OPENINGS_WAIT;
 use team_api::door::{
     self as wire_door, ConversationArchiveJob, ConversationOpenJob, DoneAnswer, DoorChannel,
     DoorFailure, DoorFailureClass, DoorJobType, DoorMentions, DoorPlace, PostJob, RetractJob,
@@ -375,7 +376,13 @@ pub async fn open(
         .as_deref()
         .map(|message| door_reference(message, "message", conversation_refused))
         .transpose()?;
-    let _one_at_a_time = shared.openings.lock().await;
+    let Ok(_one_at_a_time) = tokio::time::timeout(OPENINGS_WAIT, shared.openings.lock()).await
+    else {
+        return Err(Error::unavailable(Reason::ConversationRefused(format!(
+            "another opening held the openings' turn for {} seconds, so this one is not made: open it again",
+            OPENINGS_WAIT.as_secs()
+        ))));
+    };
     if let Some(task) = &task {
         let known = conversations(shared.as_ref(), task).await?;
         let logged = known.and_then(|known| match request.kind {

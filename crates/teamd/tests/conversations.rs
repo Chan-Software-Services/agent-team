@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use team_api::client::{Client, Events, Next};
+use team_api::client::{Client, Events, Next, OPENINGS_WAIT};
 use team_api::wire::{
     ConversationArchiveAnswer, ConversationArchiveRequest, ConversationKind,
     ConversationOpenAnswer, ConversationOpenRequest, DoorJob, DoorJobKind, PostAnswer, PostRequest,
@@ -277,6 +277,42 @@ fn two_openings_of_one_tasks_conversation_at_once_make_one_door_job_and_the_seco
     );
     no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(home.events("interview-conversation").len(), 1);
+    assert_eq!(effect_lines(&home, "conversation-open").len(), 2);
+    assert_eq!(service.stop().code(), Some(0));
+}
+
+#[test]
+fn an_opening_that_waits_out_the_openings_bound_behind_another_is_refused_unavailable_and_never_made_later()
+ {
+    let home = held(&[OPENED]);
+    let mut service = home.serve();
+    let (door, mut jobs) = home.door();
+    let first = open(&home, opening(ConversationKind::Interview, Some("T1")));
+    let job = job_of(&door, &mut jobs, DoorJobKind::ConversationOpen);
+    let asked = std::time::Instant::now();
+    let second = open(&home, opening(ConversationKind::Assistant, None));
+    let refused = second
+        .join()
+        .expect("the caller ends")
+        .expect_err("the second opening is refused");
+    let waited = asked.elapsed();
+    assert_eq!(refused.class, Class::Unavailable, "{refused}");
+    assert!(
+        refused.to_string().contains(&format!(
+            "another opening held the openings' turn for {} seconds",
+            OPENINGS_WAIT.as_secs()
+        )),
+        "{refused}"
+    );
+    assert!(
+        waited >= OPENINGS_WAIT && waited < OPENINGS_WAIT + Duration::from_secs(5),
+        "{waited:?}"
+    );
+    door.door_result(&job.id, &opened_as("700"))
+        .expect("the opening's answer is taken");
+    let answer = first.join().expect("the caller ends").expect("opened");
+    assert_eq!((answer.conversation.as_str(), answer.opened), ("700", true));
+    no_job_within(&door, &mut jobs, QUIET);
     assert_eq!(effect_lines(&home, "conversation-open").len(), 2);
     assert_eq!(service.stop().code(), Some(0));
 }

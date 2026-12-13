@@ -38,7 +38,10 @@ pub const REPORT_WAIT: Duration = Duration::from_secs(150);
 const DOOR_JOB: u64 = 30 + 5;
 const POST_JOB: u64 = 30 + 120 + 5;
 const POST_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + 30);
+pub const OPENINGS_WAIT: Duration = Duration::from_secs(20);
 const CONVERSATION_WAIT: Duration = Duration::from_secs(30 + 30 + DOOR_JOB + 30);
+const OPENING_WAIT: Duration =
+    Duration::from_secs(OPENINGS_WAIT.as_secs() + 30 + 30 + DOOR_JOB + 30);
 const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + DOOR_JOB + 30 + 30);
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + DOOR_JOB + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + DOOR_JOB + 30);
@@ -442,7 +445,7 @@ impl Client {
         self.call(
             &Target::ConversationOpen,
             Some(body(request, &self.socket)?),
-            CONVERSATION_WAIT,
+            OPENING_WAIT,
         )
     }
 
@@ -755,7 +758,7 @@ fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
 mod tests {
     use std::time::Duration;
 
-    use super::{ASK_WAIT, CONVERSATION_WAIT, POST_WAIT, WORD_WAIT, seconds};
+    use super::{ASK_WAIT, CONVERSATION_WAIT, OPENING_WAIT, POST_WAIT, WORD_WAIT, seconds};
 
     #[test]
     fn a_wait_is_named_in_whole_seconds_or_to_the_millisecond() {
@@ -769,6 +772,7 @@ mod tests {
         assert_eq!(POST_WAIT.as_secs(), 245);
         assert_eq!(ASK_WAIT.as_secs(), 310);
         assert_eq!(CONVERSATION_WAIT.as_secs(), 125);
+        assert_eq!(OPENING_WAIT.as_secs(), 145);
         assert_eq!(WORD_WAIT.as_secs(), 125);
     }
 }
