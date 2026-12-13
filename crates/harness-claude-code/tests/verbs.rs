@@ -18,6 +18,7 @@ use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use team_harness::harness::{Harness, LaunchSpec, Launched, Permissions};
 use team_harness::listing::SessionListing;
 use team_model::error::{Class, Error, HarnessReason, PlatformReason, Reason, VcsReason};
+use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
 const ID: &str = "4d5e6f70";
@@ -32,6 +33,10 @@ struct Stub {
 
 impl Stub {
     fn new() -> Self {
+        Self::scripted(|_| {})
+    }
+
+    fn scripted(on_platform: impl FnOnce(&FakePlatform)) -> Self {
         let root = tempfile::tempdir().expect("a temporary directory");
         let record = root.path().join("record");
         fs::create_dir_all(&record).expect("the record directory");
@@ -49,7 +54,7 @@ exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
 "#,
             record = record.display()
         );
-        let claude = common::claude_code(root.path(), &script);
+        let claude = common::claude_code_with(root.path(), &script, on_platform);
         Self { root, claude }
     }
 
@@ -582,4 +587,59 @@ fn a_send_whose_list_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
     send_failed(&failure);
     assert!(took >= Duration::from_millis(1500), "{took:?}");
     assert!(took < Duration::from_millis(2800), "{took:?}");
+}
+
+const SESSION_PID: u32 = 7103;
+
+fn listen_at(path: &Path) -> std::os::unix::net::UnixListener {
+    fs::create_dir_all(path.parent().expect("a directory")).expect("the socket directory");
+    std::os::unix::net::UnixListener::bind(path).expect("the session's socket")
+}
+
+#[test]
+fn a_send_goes_to_the_socket_the_session_bound_wherever_that_is() {
+    let elsewhere = tempfile::tempdir().expect("another temporary directory");
+    let bound = elsewhere
+        .path()
+        .join("cc-socks")
+        .join(format!("{SESSION_PID}.sock"));
+    let stub = Stub::scripted(|platform| {
+        platform.set_bound_sockets(
+            SESSION_PID,
+            vec![PathBuf::from("/x/other.sock"), bound.clone()],
+        );
+    });
+    assert!(!bound.starts_with(&stub.claude.places().sockets));
+    stub.answer(&listed(SESSION_PID), 0);
+    let listener = listen_at(&bound);
+    let heard = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("a send");
+        let mut line = String::new();
+        std::io::Read::read_to_string(&mut stream, &mut line).expect("the sent line");
+        line
+    });
+    stub.claude.send(ID, "hello", LIMIT).expect("the send");
+    assert!(heard.join().expect("the listener").contains("hello"));
+}
+
+#[test]
+fn a_send_with_no_socket_found_names_where_it_looked() {
+    let stub = Stub::scripted(|platform| {
+        platform.set_bound_sockets(SESSION_PID, vec![PathBuf::from("/x/other.sock")]);
+    });
+    stub.answer(&listed(SESSION_PID), 0);
+    let failure = stub
+        .claude
+        .send(ID, "hello", LIMIT)
+        .expect_err("no socket anywhere");
+    send_failed(&failure);
+    let derived = send::socket(stub.claude.places(), SESSION_PID);
+    let text = failure.to_string();
+    assert!(text.contains(&derived.display().to_string()), "{text}");
+    assert!(
+        text.contains(
+            "process 7103 has bound no socket named 7103.sock (it has bound: /x/other.sock)"
+        ),
+        "{text}"
+    );
 }

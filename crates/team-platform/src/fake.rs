@@ -112,6 +112,9 @@ pub enum Operation {
     Ancestry {
         pid: u32,
     },
+    BoundSockets {
+        pid: u32,
+    },
     Spawn {
         spec: ProcessSpec,
     },
@@ -162,6 +165,7 @@ struct Tables {
     scripted: BTreeMap<PathBuf, i32>,
     peer: Option<Peer>,
     parents: BTreeMap<u32, u32>,
+    bound: BTreeMap<u32, Vec<PathBuf>>,
     next_pid: u32,
     file_state_fails: bool,
     service_notify_fails: bool,
@@ -256,6 +260,10 @@ impl FakePlatform {
 
     pub fn set_parent(&self, pid: u32, parent: u32) {
         self.tables().parents.insert(pid, parent);
+    }
+
+    pub fn set_bound_sockets(&self, pid: u32, sockets: Vec<PathBuf>) {
+        self.tables().bound.insert(pid, sockets);
     }
 
     pub fn fail_next_file_state(&self) {
@@ -714,6 +722,11 @@ impl Platform for FakePlatform {
             Some(parent) => Ok(Some(*parent)),
             None => process::parent_listed_by(Path::new(PS), at),
         })
+    }
+
+    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error> {
+        self.record(Operation::BoundSockets { pid });
+        Ok(self.tables().bound.get(&pid).cloned().unwrap_or_default())
     }
 
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
