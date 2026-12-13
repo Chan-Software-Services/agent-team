@@ -140,6 +140,15 @@ fn form(words: &[String]) -> Option<Form<'_>> {
     }
 }
 
+/// The moves table of the checkout the caller runs from (`TEAM_LIB`'s `repo-moves.json`, as the
+/// scripts' own readers have it), else the one built in.
+fn moves() -> RepoMoves {
+    std::fs::read_to_string(crate::ask::lib().join("repo-moves.json"))
+        .ok()
+        .and_then(|text| RepoMoves::parse(&text).ok())
+        .unwrap_or_else(|| RepoMoves::embedded().clone())
+}
+
 fn refuse(error: &Error, out: &mut Out<'_>) -> u8 {
     for line in error.to_string().lines() {
         let _ignored = writeln!(out.stderr, "team project: {line}");
@@ -180,7 +189,7 @@ fn read(
     let platform = platform()?;
     let team_home = platform.team_home()?;
     let (path, text) = registry_text(platform.as_ref(), &team_home)?;
-    let moves = RepoMoves::embedded();
+    let moves = &moves();
     let registry = match form {
         Form::Check => Registry::check(&path, &text, moves),
         Form::List | Form::Find(..) | Form::Project(..) => Registry::parse(&path, &text),

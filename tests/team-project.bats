@@ -1095,6 +1095,21 @@ TOML
   assert_contains "$stderr" "4 problems"
 }
 
+# The moves table is the one of the checkout the caller runs from, TEAM_LIB's repo-moves.json, so a
+# test's own copy of bin/ may move a repo that the built-in table does not.
+case_43() {
+  local lib=$BATS_TEST_TMPDIR/lib
+  mkdir -p "$lib"
+  echo '{"moves": [{"from": "old-owner/alpha", "to": "owner/alpha", "on": "2026-11-14"}]}' >"$lib/repo-moves.json"
+  sed -i 's#^repo = "owner/alpha"#repo = "old-owner/alpha"#' "$TEAM_HOME/projects.toml"
+  project_bare -0 --find repo owner/alpha
+  assert_equal "$output" ""
+  TEAM_LIB=$lib project_bare -0 --find repo owner/alpha
+  assert_equal "$output" alpha
+  TEAM_LIB=$lib project_bare -1 --separate-stderr --check
+  assert_contains "$stderr" "alpha: repo old-owner/alpha moved to owner/alpha"
+}
+
 CASES=(
   'case_0|a project prints as JSON with every rooted path absolute'
   'case_1|one dotted key prints strings bare and lists and tables as JSON'
@@ -1139,6 +1154,7 @@ CASES=(
   'case_40|the fixture registry'\''s conventioner stack block passes --check and reads back'
   'case_41|--check refuses a stack block'\''s missing and unknown keys, wrong types and rooted paths'
   'case_42|--check refuses a stack pattern that does not compile, uses a backslash class or a lookaround'
+  'case_43|the moves table is the running checkout'\''s (TEAM_LIB), else the built-in one'
 )
 for entry in "${CASES[@]}"; do
   bats_test_function --description "${entry#*|}" -- "${entry%%|*}"
