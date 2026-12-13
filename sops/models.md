@@ -54,7 +54,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `topic` | the template `topic`, a topic session `team-topic` launches, and a topic brief of no template |
 | `topic.load-check` | a topic session of T0 |
 
-- The table lives in `team_model::models` alone, as data, and `team models templates` prints its template map; `tests/team models.bats` fails naming any template in `templates/briefs/` the table does not map, so a new template is not launched without a category.
+- The table lives in `team_model::models` alone, as data, and `team models templates` prints its template map; `tests/team-models.bats` fails naming any template in `templates/briefs/` the table does not map, so a new template is not launched without a category.
 - A brief's template is the one its record beside it names (`brief-<name>.json`, which `team-brief` writes); a hand-written brief has no record, so its launch takes its role's category.
 - A `resume` or a `resume-crash` brief takes the category of the brief it resumes: `team-worker` reads the resume record's `values.brief`, that brief's own record and its template.
   A resumed brief with no record naming a template takes the role's category, with a warning on stderr, and so does a template of another role.
@@ -131,4 +131,4 @@ The Rust port is not in this repository yet; this is the design it keeps for the
 - `team-model` holds the categories as a closed enum, each brief template mapped to its category by an exhaustive match, so a new template does not compile without a category, and the precedence as a pure function over the parsed lines.
 - `team-core` resolves a launch's choice and logs it on the launch event with the same fields: `category`, `model`, `model_from`, `effort`, `effort_from`, `subagent_model` and `subagent_effort`.
 - The `Platform` trait's session spawn takes the resolved model, effort and subagent fields and turns them into Claude Code's flags and environment, so no platform crate decides a model.
-- `team models` is the reader, in Rust, and `tests/team models.bats` holds its cases.
+- `team models` is the reader, in Rust, and `tests/team-models.bats` holds its cases.

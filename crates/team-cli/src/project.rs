@@ -103,7 +103,7 @@ approved plan is every project's merge word; models, which moved to the team hom
 models.toml (sops/models.md), where every session category's model and effort is chosen\n\
 (team models).\n\
 \n\
-Every command refuses a registry that fails --check, but for an unknown key and a retired key, which only --check refuses.\n\
+Every command refuses a registry that fails --check, but for an unknown key, a retired key and a repo that moved owner, which only --check refuses.\n\
 Exit 0 done, 1 refused or a check failed, 2 usage error.";
 
 #[derive(Debug, Default)]
