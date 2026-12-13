@@ -107,33 +107,14 @@ pub fn ops_line(question: &str, task: &TaskId) -> String {
 }
 
 #[must_use]
-pub fn mentions(access: &Value) -> Vec<String> {
-    let Some(Value::Array(ids)) = access.get("allowFrom") else {
-        return Vec::new();
-    };
-    ids.iter()
-        .filter_map(|id| match id {
-            Value::String(id) => Some(id.clone()),
-            Value::Number(id) => Some(id.to_string()),
-            Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => None,
-        })
-        .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
-        .map(|id| format!("<@{id}>"))
-        .collect()
-}
-
-#[must_use]
-pub fn ping(mentions: &[String], task: &TaskId, conversation: &str, line: &str) -> String {
+pub fn ping(task: &TaskId, conversation: &str, line: &str) -> String {
     let shown = if line.chars().count() > PING_LINE {
         let kept: String = line.chars().take(PING_LINE - 3).collect();
         format!("{kept}...")
     } else {
         line.to_owned()
     };
-    format!(
-        "{} {task} has a question for you in <#{conversation}>: {shown}",
-        mentions.join(" ")
-    )
+    format!("{task} has a question for you in <#{conversation}>: {shown}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

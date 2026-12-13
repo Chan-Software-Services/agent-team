@@ -275,9 +275,18 @@ fn a_later_effect_counts_only_once_done_and_claimed_after_the_first_was_settled(
 }
 
 #[test]
-fn an_effect_kind_is_one_of_the_two_the_team_makes_and_any_other_word_is_unnamed() {
+fn an_effect_kind_is_one_of_the_five_the_team_makes_and_any_other_word_is_unnamed() {
     let words: Vec<&str> = EffectKind::ALL.iter().map(|kind| kind.word()).collect();
-    assert_eq!(words, ["session-send", "door-post"]);
+    assert_eq!(
+        words,
+        [
+            "session-send",
+            "door-post",
+            "conversation-open",
+            "conversation-archive",
+            "attachment-retract"
+        ]
+    );
     for kind in EffectKind::ALL {
         assert_eq!(EffectKind::from_word(kind.word()), Some(*kind));
         assert_eq!(EffectName::from_word(kind.word()), EffectName::Kind(*kind));

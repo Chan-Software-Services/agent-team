@@ -5,12 +5,11 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use team_api::door::{self as wire_door, DoorChannel, DoorMentions, DoorPlace, EditJob, PostJob};
+use team_api::door::{DoorChannel, DoorMentions, DoorPlace, EditJob, PostJob};
 use team_api::wire::{
     NoticeActed, NoticeClosed, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer,
     NoticeProblem, NoticeShown,
 };
-use team_core::door::JobKind;
 use team_core::effects::{self, Claim, Settle};
 use team_core::fence::{self, Holds};
 use team_core::items::notices::{
@@ -391,11 +390,10 @@ pub(crate) async fn post_flagged(shared: &Arc<Shared>, text: &str, flags: u64) -
         text: text.to_owned(),
         attachments: Vec::new(),
         mentions: DoorMentions::None,
+        mention_owner: false,
         flags,
     };
-    let answered =
-        posts::run::<_, wire_door::PostAnswer>(shared, JobKind::Post, "a notice's post", &job)
-            .await;
+    let answered = posts::run(shared, "a notice's post", job).await;
     match answered {
         Ok(answer) => Outcome {
             failure: answer.failure.map(|failure| failure.reason),
@@ -415,13 +413,7 @@ async fn edited(shared: &Arc<Shared>, message: &DoorRef, text: &str) -> Outcome 
         text: text.to_owned(),
         mentions: DoorMentions::None,
     };
-    let answered = posts::run::<_, wire_door::DoneAnswer>(
-        shared,
-        JobKind::Edit,
-        "a notice's resolved edit",
-        &job,
-    )
-    .await;
+    let answered = posts::run(shared, "a notice's resolved edit", job).await;
     match answered {
         Ok(answer) => Outcome {
             messages: vec![message.clone()],
@@ -638,10 +630,33 @@ fn door_text(Claim { task, key }: &Claim) -> String {
     } else {
         ", or once its task closes"
     };
+    if key.effect == EffectKind::ConversationOpen {
+        let of = if task == TaskId::team().as_str() {
+            String::new()
+        } else {
+            format!(" for {task}")
+        };
+        return format!(
+            "teamd stopped during the opening of a thread{of} under #{} ({}), so it may have opened a thread no line names: look under #{} for it, and archive it if it is there. This notice closes once a later opening of its kind is made there, claimed after the interruption was recorded{ends}.",
+            key.target, key.key, key.target
+        );
+    }
     format!(
         "teamd stopped during a post to {} ({}), so it may not have gone out: check there, and make it again if it did not. This notice closes once a later one of its kind goes out there, claimed after the interruption was recorded{ends}.",
         key.target, key.key
     )
+}
+
+fn wants_a_notice(effect: &EffectName) -> bool {
+    match effect.kind() {
+        Some(EffectKind::DoorPost | EffectKind::ConversationOpen) => true,
+        Some(
+            EffectKind::SessionSend
+            | EffectKind::ConversationArchive
+            | EffectKind::AttachmentRetract,
+        )
+        | None => false,
+    }
 }
 
 #[must_use]
@@ -674,7 +689,7 @@ pub fn door_wanted(
         }
     }
     for claim in interrupted {
-        if claim.key.effect != EffectKind::DoorPost || !still(claim) {
+        if !wants_a_notice(&claim.key.effect) || !still(claim) {
             continue;
         }
         let key = door_key(&claim.key);

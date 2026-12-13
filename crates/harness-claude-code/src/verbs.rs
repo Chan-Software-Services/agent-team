@@ -274,7 +274,8 @@ impl Harness for ClaudeCode {
         let pid = session
             .pid
             .ok_or_else(|| Error::from(HarnessReason::NoLiveProcess(session.named().to_owned())))?;
-        send::deliver(&send::socket(&self.places, pid), text, started, limit)
+        let located = send::locate(self.platform.as_ref(), &self.places, pid);
+        send::deliver(&located, text, started, limit)
     }
 
     fn read_transcript(

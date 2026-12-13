@@ -20,10 +20,10 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "'1' is not a ticket number, which is two digits",
         ),
         (
-            Reason::from(IdReason::InvalidAskId(String::new())),
+            Reason::from(IdReason::InvalidAskId("q 1".to_owned())),
             "invalid_ask_id",
             Class::Refused,
-            "an ask's id must not be empty",
+            "'q 1' is not an ask's id, which is a letter or digit, then letters, digits, dots, dashes and underscores, or the lone - some old lines carry",
         ),
         (
             Reason::from(IdReason::InvalidParkId("x".to_owned())),

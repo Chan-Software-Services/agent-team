@@ -224,18 +224,19 @@ discord_has() {
   assert_equal "$(reads)" ""
 }
 
-@test "an approval of Daniel's sent before the ask it answers, or answering no ask of the task, is refused without asking Discord" {
+@test "an approval of Daniel's sent before the ask it answers is refused once read back, and one answering no ask of the task without asking Discord" {
   default_word Daniel
   # 1562631575961600000 is 01:00, an hour before the ask at 02:00.
   plan_approved Daniel 1562631575961600000
+  daniel_said 1562631575961600000 1563 "approved"
   refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the asked plan-T14, so it is not Daniel's word on this PR" \
     "$(ask_per_head)"
-  assert_equal "$(reads)" ""
+  assert_equal "$(reads)" "1563 1562631575961600000"
 
   jq -c 'select(.event != "asked")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   plan_approved Daniel
   refused "plan-approved answers the ask plan-T14, which T14 did not log before it" "$(ask_per_head)"
-  assert_equal "$(reads)" ""
+  assert_equal "$(reads)" "1563 1562631575961600000"
 }
 
 @test "an approval of Daniel's that Discord cannot show, or by an author who is not Daniel, is refused" {

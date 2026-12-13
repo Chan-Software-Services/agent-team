@@ -1,7 +1,9 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -101,7 +103,25 @@ string_id!(
     IdReason::InvalidTicketNumber
 );
 
-string_id!(AskId, |text| !text.is_empty(), IdReason::InvalidAskId);
+string_id!(AskId, ask_id, IdReason::InvalidAskId);
+
+const LEGACY_ASK_ID: &str = "-";
+
+fn ask_id(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    text == LEGACY_ASK_ID
+        || bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_alphanumeric())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+impl AskId {
+    #[must_use]
+    pub fn is_legacy(&self) -> bool {
+        self.0 == LEGACY_ASK_ID
+    }
+}
 
 string_id!(
     ParkId,
@@ -535,7 +555,7 @@ impl From<ExternalRef> for ExternalRefWire {
 #[serde(into = "DoorRefWire")]
 pub struct DoorRef(ExternalRef);
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 struct DoorRefWire {
     door: &'static str,
     id: String,
@@ -602,6 +622,16 @@ impl DoorRef {
     #[must_use]
     pub fn id(&self) -> &str {
         &self.0.id
+    }
+}
+
+impl JsonSchema for DoorRef {
+    fn schema_name() -> Cow<'static, str> {
+        Cow::Borrowed("DoorRef")
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        DoorRefWire::json_schema(generator)
     }
 }
 
@@ -681,12 +711,19 @@ mod tests {
     }
 
     #[test]
-    fn ask_id_takes_any_text_but_none() {
-        assert_eq!(AskId::new("q-1 plan").unwrap().as_str(), "q-1 plan");
-        assert_eq!(
-            refused(AskId::new("")),
-            Reason::from(IdReason::InvalidAskId(String::new()))
-        );
+    fn ask_id_takes_a_letter_or_digit_then_letters_digits_dots_dashes_and_underscores_or_a_lone_dash()
+     {
+        for good in ["q1", "T7.plan-2", "a_b", "7", "-"] {
+            assert_eq!(AskId::new(good).unwrap().as_str(), good);
+        }
+        assert!(AskId::new("-").unwrap().is_legacy());
+        assert!(!AskId::new("q1").unwrap().is_legacy());
+        for bad in ["", "-x", "q 1", "q/1", ".q", "_q", "--", "q\n"] {
+            assert_eq!(
+                refused(AskId::new(bad)),
+                Reason::from(IdReason::InvalidAskId(bad.to_owned()))
+            );
+        }
     }
 
     #[test]

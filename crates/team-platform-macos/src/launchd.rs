@@ -283,6 +283,19 @@ pub fn parse_lsof_program(text: &str) -> Option<FileIdentity> {
     })
 }
 
+#[must_use]
+pub fn parse_lsof_sockets(text: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix('n'))
+        .filter(|name| name.starts_with('/') && !name.contains("->"))
+        .map(PathBuf::from)
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
 pub struct Ran {
     pub command: String,
     pub status: ExitStatus,

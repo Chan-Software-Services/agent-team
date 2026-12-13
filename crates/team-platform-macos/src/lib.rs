@@ -473,6 +473,30 @@ impl Platform for MacPlatform {
         })
     }
 
+    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error> {
+        let ran = self
+            .run(
+                &self.lsof,
+                &[
+                    "-n",
+                    "-P",
+                    "-w",
+                    "-a",
+                    "-p",
+                    &pid.to_string(),
+                    "-U",
+                    "-F",
+                    "n",
+                ],
+                &[("LC_ALL", "C")],
+            )
+            .map_err(|error| process::sockets_unreadable(pid, &error.to_string()))?;
+        if ran.status.success() || (ran.stdout.is_empty() && ran.stderr.is_empty()) {
+            return Ok(launchd::parse_lsof_sockets(&ran.stdout));
+        }
+        Err(process::sockets_unreadable(pid, &ran.failed().to_string()))
+    }
+
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
         process::spawn(spec)
     }

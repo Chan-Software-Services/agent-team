@@ -703,6 +703,127 @@ fn an_interrupted_door_post_wants_a_door_notice_until_a_later_one_of_its_kind_go
     }
 }
 
+fn opening(at: &str, task: &str, (target, key): (&str, &str), outcome: Option<&str>) -> Value {
+    let mut line = door_post(at, (target, key), outcome);
+    line["task"] = json!(task);
+    line["effect"] = json!("conversation-open");
+    line
+}
+
+#[test]
+fn an_interrupted_opening_wants_a_door_notice_of_its_own_until_an_opening_of_its_kind_is_made_there()
+ {
+    use team_core::effects::Claim;
+    use team_model::effect::{EffectKey, EffectKind};
+    for (task, interrupted, others, again, text) in [
+        (
+            "T5",
+            ("coordinator", "open-T5-task"),
+            vec![
+                ("interview", "open-T5-interview"),
+                ("coordinator", "open-T6-task"),
+            ],
+            ("coordinator", "open-T5-task"),
+            "teamd stopped during the opening of a thread for T5 under #coordinator (open-T5-task), so it may have opened a thread no line names: look under #coordinator for it, and archive it if it is there. This notice closes once a later opening of its kind is made there, claimed after the interruption was recorded, or once its task closes.",
+        ),
+        (
+            "team",
+            ("assistant", "open-assistant-0a1b2c3d"),
+            vec![("coordinator", "open-T5-task")],
+            ("assistant", "open-assistant-3e4f5a6b"),
+            "teamd stopped during the opening of a thread under #assistant (open-assistant-0a1b2c3d), so it may have opened a thread no line names: look under #assistant for it, and archive it if it is there. This notice closes once a later opening of its kind is made there, claimed after the interruption was recorded.",
+        ),
+    ] {
+        let claim = Claim {
+            task: task.to_owned(),
+            key: EffectKey {
+                effect: EffectKind::ConversationOpen.into(),
+                target: interrupted.0.to_owned(),
+                key: interrupted.1.to_owned(),
+            },
+        };
+        let at = "2026-12-09T10:00:00Z";
+        let mut lines = vec![
+            opened_t5(),
+            opening(at, task, interrupted, None),
+            opening(at, task, interrupted, Some("failed")),
+        ];
+        let replay = replayed(&lines);
+        let wanted = teamd::notices::door_wanted(
+            &replay.notices,
+            &replay.effects,
+            &replay.over(),
+            std::slice::from_ref(&claim),
+        );
+        assert_eq!(wanted.len(), 1, "{interrupted:?}");
+        assert_eq!(
+            wanted[0].key,
+            format!("{}/{}", interrupted.0, interrupted.1)
+        );
+        assert_eq!(wanted[0].text, text);
+
+        lines.push(door_notice(&wanted[0]));
+        for other in others {
+            let later = "2026-12-09T10:10:00Z";
+            lines.extend([
+                opening(later, "T5", other, None),
+                opening(later, "T5", other, Some("done")),
+            ]);
+        }
+        let stands = |lines: &[Value]| {
+            let replay = replayed(lines);
+            teamd::notices::door_wanted(&replay.notices, &replay.effects, &replay.over(), &[]).len()
+        };
+        assert_eq!(stands(&lines), 1, "{interrupted:?} is not opened yet");
+        let mut refused = lines.clone();
+        refused.extend([
+            opening(at, task, again, None),
+            opening(at, task, again, Some("failed")),
+        ]);
+        assert_eq!(stands(&refused), 1, "{interrupted:?} was refused again");
+        lines.extend([
+            opening(at, task, again, None),
+            opening(at, task, again, Some("done")),
+        ]);
+        assert_eq!(stands(&lines), 0, "{interrupted:?} ends with {again:?}");
+    }
+}
+
+#[test]
+fn an_interrupted_archiving_or_retract_wants_no_notice() {
+    use team_core::effects::Claim;
+    use team_model::effect::{EffectKey, EffectName};
+    for (effect, key) in [
+        ("conversation-archive", "archive-0a1b2c3d"),
+        ("attachment-retract", "retract-901"),
+    ] {
+        let at = "2026-12-09T10:00:00Z";
+        let mut claimed = door_post(at, ("800", key), None);
+        let mut failed = door_post(at, ("800", key), Some("failed"));
+        claimed["effect"] = json!(effect);
+        failed["effect"] = json!(effect);
+        let replay = replayed(&[opened_t5(), claimed, failed]);
+        let claim = Claim {
+            task: "T5".to_owned(),
+            key: EffectKey {
+                effect: EffectName::from_word(effect),
+                target: "800".to_owned(),
+                key: key.to_owned(),
+            },
+        };
+        assert!(
+            teamd::notices::door_wanted(
+                &replay.notices,
+                &replay.effects,
+                &replay.over(),
+                std::slice::from_ref(&claim),
+            )
+            .is_empty(),
+            "{effect}"
+        );
+    }
+}
+
 #[test]
 fn a_deferred_word_wants_a_word_notice_until_it_is_confirmed() {
     let opened = json!({"ts": "2026-12-07T09:00:00Z", "task": "T3", "event": "opened", "path": "small",

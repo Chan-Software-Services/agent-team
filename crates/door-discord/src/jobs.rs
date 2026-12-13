@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use hyper::Method;
@@ -8,11 +7,11 @@ use serde_json::{Map, Value, json};
 use team_api::door::{
     self, ConversationArchiveAnswer, ConversationArchiveJob, ConversationOpenAnswer,
     ConversationOpenJob, DoneAnswer, DoorChannel, DoorFailure, DoorFailureClass, DoorMentions,
-    DoorPlace, DoorRef, EditJob, FRAMING, FoundPlace, MAX_FILE, MAX_FILES, MAX_REQUEST, PlaceRole,
-    PostAnswer, PostJob, PostedAttachment, ReadSourceJob, RetractJob, SourceAnswer,
+    DoorPlace, DoorRef, DoorWork, EditJob, FRAMING, FoundPlace, MAX_FILE, MAX_FILES, MAX_REQUEST,
+    PlaceRole, PostAnswer, PostJob, PostedAttachment, ReadSourceJob, RetractJob, SourceAnswer,
 };
 use team_api::staging::{Opened, Unread, read_once};
-use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult};
+use team_api::wire::{DoorJob, DoorJobResult, UnreadJob};
 
 use crate::config::{Channels, Discord, Secret};
 use crate::cut::{self, LIMIT};
@@ -24,10 +23,12 @@ pub const PUBLIC_THREAD: u64 = 11;
 pub const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
 const NONCE_ID_CHARACTERS: usize = 20;
 const THREAD_TYPES: [u64; 3] = [10, 11, 12];
+const NO_OWNER: &str = "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel";
 
 struct Reading<'a> {
     token: &'a Secret,
-    owners: &'a BTreeSet<String>,
+    owners: &'a [String],
+    since: Option<&'a str>,
     deadline: Timestamp,
 }
 
@@ -51,66 +52,81 @@ impl Door {
 
     #[must_use]
     pub fn answer(&self, job: &DoorJob) -> DoorJobResult {
+        let kind = job.kind().name();
         let Ok(deadline) = job.deadline.parse::<Timestamp>() else {
             return door::failed(&DoorFailure::new(
                 DoorFailureClass::Bug,
                 format!(
-                    "the {} job's deadline, {}, is no time, so nothing was done",
-                    job.kind.name(),
+                    "the {kind} job's deadline, {}, is no time, so nothing was done",
                     job.deadline
                 ),
             ));
         };
         if deadline <= self.api.now() {
             let reason = format!(
-                "the {} job's deadline, {}, passed before door-discord reached it, so nothing was done",
-                job.kind.name(),
+                "the {kind} job's deadline, {}, passed before door-discord reached it, so nothing was done",
                 job.deadline
             );
-            return match job.kind {
-                DoorJobKind::ReadSource => door::result(&SourceAnswer::Unreachable { reason }),
-                DoorJobKind::Post
-                | DoorJobKind::Edit
-                | DoorJobKind::Retract
-                | DoorJobKind::ConversationOpen
-                | DoorJobKind::ConversationArchive => {
+            return match job.work {
+                DoorWork::ReadSource(_) => door::result(&SourceAnswer::Unreachable { reason }),
+                DoorWork::Post(_)
+                | DoorWork::Edit(_)
+                | DoorWork::Retract(_)
+                | DoorWork::ConversationOpen(_)
+                | DoorWork::ConversationArchive(_) => {
                     door::failed(&DoorFailure::new(DoorFailureClass::Unavailable, reason))
                 }
             };
         }
-        match job.kind {
-            DoorJobKind::ReadSource => answered(door::fields::<ReadSourceJob>(job), |fields| {
-                match self.read_source(&fields, deadline) {
+        match &job.work {
+            DoorWork::ReadSource(fields) => {
+                answered(fields, |fields| match self.read_source(fields, deadline) {
                     Ok(answer) => door::result(&answer),
                     Err(failure) => door::failed(&failure),
-                }
-            }),
-            DoorJobKind::Post => answered(door::fields::<PostJob>(job), |fields| {
-                door::result(&self.post(&job.id, &fields, deadline))
-            }),
-            DoorJobKind::Edit => answered(door::fields::<EditJob>(job), |fields| {
-                door::result(&self.edit(&fields, deadline))
-            }),
-            DoorJobKind::Retract => answered(door::fields::<RetractJob>(job), |fields| {
-                door::result(&self.retract(&fields, deadline))
-            }),
-            DoorJobKind::ConversationOpen => {
-                answered(door::fields::<ConversationOpenJob>(job), |fields| {
-                    door::result(&self.open(&fields, deadline))
                 })
             }
-            DoorJobKind::ConversationArchive => {
-                answered(door::fields::<ConversationArchiveJob>(job), |fields| {
-                    door::result(&self.archive(&fields, deadline))
-                })
+            DoorWork::Post(fields) => answered(fields, |fields| {
+                door::result(&self.post(&job.id, fields, deadline))
+            }),
+            DoorWork::Edit(fields) => {
+                answered(fields, |fields| door::result(&self.edit(fields, deadline)))
             }
+            DoorWork::Retract(fields) => answered(fields, |fields| {
+                door::result(&self.retract(fields, deadline))
+            }),
+            DoorWork::ConversationOpen(fields) => {
+                answered(fields, |fields| door::result(&self.open(fields, deadline)))
+            }
+            DoorWork::ConversationArchive(fields) => answered(fields, |fields| {
+                door::result(&self.archive(fields, deadline))
+            }),
         }
+    }
+
+    #[must_use]
+    pub fn answer_unread(&self, unread: &UnreadJob) -> DoorJobResult {
+        door::failed(&DoorFailure::new(
+            DoorFailureClass::Bug,
+            unread.reason.clone(),
+        ))
     }
 
     fn token(&self) -> Result<Secret, DoorFailure> {
         self.discord
             .bot_token()
             .map_err(|reason| DoorFailure::new(DoorFailureClass::Refused, reason))
+    }
+
+    fn owner_mentions(&self) -> Result<String, DoorFailure> {
+        let owners = self.discord.owners().unwrap_or_default();
+        if owners.is_empty() {
+            return Err(DoorFailure::new(DoorFailureClass::Refused, NO_OWNER));
+        }
+        Ok(owners
+            .iter()
+            .map(|id| format!("<@{id}>"))
+            .collect::<Vec<_>>()
+            .join(" "))
     }
 
     fn place_id(&self, place: &DoorPlace) -> Result<String, DoorFailure> {
@@ -147,6 +163,19 @@ impl Door {
             })
         };
         let message = discord_id(&job.message, "message")?;
+        let since = job
+            .since
+            .as_ref()
+            .map(|since| {
+                let since = discord_id(since, "message")?;
+                created(&since).ok_or_else(|| {
+                    DoorFailure::new(
+                        DoorFailureClass::Bug,
+                        format!("message {since} has no time"),
+                    )
+                })
+            })
+            .transpose()?;
         let token = match self.discord.bot_token() {
             Ok(token) => token,
             Err(reason) => return unreachable(reason),
@@ -173,6 +202,7 @@ impl Door {
                     let reading = Reading {
                         token: &token,
                         owners: &owners,
+                        since: since.as_deref(),
                         deadline,
                     };
                     return Ok(self
@@ -223,13 +253,14 @@ impl Door {
         let bot = author.get("bot").and_then(Value::as_bool) == Some(true);
         let role = self.role(place, channel, reading.token, reading.deadline)?;
         Ok(SourceAnswer::Found {
-            from_owner: reading.owners.contains(author_id) && !bot,
+            from_owner: reading.owners.iter().any(|owner| owner == author_id) && !bot,
             author: format!("{username} ({author_id})"),
             place: FoundPlace {
                 conversation: discord_ref(channel)?,
                 role,
             },
             created: created(message).ok_or_else(unlike)?,
+            since: reading.since.map(str::to_owned),
             edited: !found.get("edited_timestamp").is_none_or(Value::is_null),
             content: found
                 .get("content")
@@ -291,7 +322,12 @@ impl Door {
         let planned = (|| {
             let token = self.token()?;
             let channel = self.place_id(&job.place)?;
-            let parts = cut::parts(&job.text, LIMIT);
+            let text = if job.mention_owner {
+                format!("{} {}", self.owner_mentions()?, job.text)
+            } else {
+                job.text.clone()
+            };
+            let parts = cut::parts(&text, LIMIT);
             if parts.is_empty() {
                 return Err(DoorFailure::new(
                     DoorFailureClass::Refused,
@@ -534,22 +570,13 @@ impl Door {
     }
 }
 
-fn answered<T: Refers>(
-    fields: Result<T, String>,
-    run: impl FnOnce(T) -> DoorJobResult,
-) -> DoorJobResult {
-    let checked = fields
-        .map_err(|reason| DoorFailure::new(DoorFailureClass::Bug, reason))
-        .and_then(|fields| {
-            for (reference, what) in fields.references() {
-                discord_id(reference, what)?;
-            }
-            Ok(fields)
-        });
-    match checked {
-        Ok(fields) => run(fields),
-        Err(failure) => door::failed(&failure),
+fn answered<T: Refers>(fields: &T, run: impl FnOnce(&T) -> DoorJobResult) -> DoorJobResult {
+    for (reference, what) in fields.references() {
+        if let Err(failure) = discord_id(reference, what) {
+            return door::failed(&failure);
+        }
     }
+    run(fields)
 }
 
 trait Refers {
@@ -567,6 +594,7 @@ impl Refers for ReadSourceJob {
     fn references(&self) -> Vec<(&DoorRef, &'static str)> {
         std::iter::once((&self.message, "message"))
             .chain(self.places.iter().filter_map(place_reference))
+            .chain(self.since.iter().map(|since| (since, "message")))
             .collect()
     }
 }

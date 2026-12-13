@@ -112,3 +112,16 @@ read_word() {
   read_word 1 1579500000000000603 assistant --place "#coordinator $COORDINATOR"
   assert_contains "$output" "and Daniel's word to the assistant counts only in #assistant or a conversation under it, or a topic's conversation"
 }
+
+@test "--since a message bounds by its time, two of one second told apart by their ids, and --since a time as before, each judged after the read" {
+  local word=1579500000000000702
+  daniel_said "$word" "$COORDINATOR"
+  # 1579500000000000701 and ...703 were sent in the word's own second, the one before it and the one after.
+  read_word 0 "$word" merge --task T14 --since 1579500000000000701
+  read_word 1 "$word" merge --task T14 --since 1579500000000000703
+  assert_equal "$output" "message $word was sent before message 1579500000000000703"
+  read_word 0 "$word" merge --task T14 --since 2026-12-07T14:09:05Z
+  read_word 1 "$word" merge --task T14 --since 2026-12-07T14:09:06Z
+  assert_equal "$output" "message $word was sent before 2026-12-07T14:09:06Z"
+  assert_equal "$(message_reads | grep -c "^$COORDINATOR $word\$")" 4
+}

@@ -15,8 +15,11 @@ reasons! {
                 "'{text}' is not a ticket number, which is two digits"
             )
         };
-        InvalidAskId(String) as (_) => "invalid_ask_id", Refused, |formatter| {
-            formatter.write_str("an ask's id must not be empty")
+        InvalidAskId(String) as (id) => "invalid_ask_id", Refused, |formatter| {
+            write!(
+                formatter,
+                "'{id}' is not an ask's id, which is a letter or digit, then letters, digits, dots, dashes and underscores, or the lone - some old lines carry"
+            )
         };
         InvalidParkId(String) as (text) => "invalid_park_id", Refused, |formatter| {
             write!(

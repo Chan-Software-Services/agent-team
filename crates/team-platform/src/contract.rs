@@ -1648,3 +1648,19 @@ pub fn an_installed_service_reads_back<S: Subject>() {
         None
     );
 }
+
+pub fn a_processs_bound_sockets_are_the_paths_it_listens_on<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let path = root.path().join("elsewhere").join("held.sock");
+    fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
+    let _listener = std::os::unix::net::UnixListener::bind(&path).expect("the socket binds");
+    let bound = subject
+        .bound_sockets(process::id())
+        .expect("the test's own bound sockets");
+    let real = fs::canonicalize(&path).expect("the socket's real path");
+    assert!(
+        bound.iter().any(|found| found == &path || found == &real),
+        "{path:?} not among {bound:?}"
+    );
+}

@@ -2,9 +2,15 @@
 
 use std::path::PathBuf;
 
+use team_api::door::{
+    self, ConversationArchiveAnswer, ConversationArchiveJob, ConversationOpenAnswer,
+    ConversationOpenJob, DoneAnswer, DoorAttachment, DoorChannel, DoorFailure, DoorFailureClass,
+    DoorJobType, DoorMentions, DoorPlace, DoorRef, DoorWork, EditJob, FoundPlace, PlaceRole,
+    PostAnswer, PostJob, PostedAttachment, ReadSourceJob, RetractJob, SourceAnswer,
+};
 use team_api::wire::{
-    API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, InboxAnswer,
-    LeaseStatus, StreamFrame, exit_code, http_status, socket_path,
+    API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, FrameFault,
+    InboxAnswer, LeaseStatus, StreamFrame, UnreadJob, exit_code, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
@@ -465,37 +471,260 @@ fn an_uptake_query_names_its_tool_and_takes_optional_bounds() {
     );
 }
 
-fn door_job() -> DoorJob {
-    let mut fields = serde_json::Map::new();
-    fields.insert(
-        "message".to_owned(),
-        serde_json::json!({"door": "discord", "id": "1001"}),
-    );
-    fields.insert(
-        "places".to_owned(),
-        serde_json::json!(["coordinator", u64::MAX]),
-    );
-    DoorJob {
-        id: "job-0a1b2c3d-1".to_owned(),
-        kind: DoorJobKind::ReadSource,
-        deadline: "2026-12-07T10:00:30Z".to_owned(),
-        fields,
+fn reference(id: &str) -> DoorRef {
+    DoorRef::discord(id).expect("a Discord id")
+}
+
+fn each_kind_of_job() -> Vec<DoorJob> {
+    let job = |work: DoorWork| DoorJob {
+        id: "job-1".to_owned(),
+        work,
+        deadline: "2026-12-07T10:00:30.000Z".to_owned(),
+    };
+    vec![
+        job(DoorWork::ReadSource(ReadSourceJob {
+            message: reference("1001"),
+            places: vec![
+                DoorPlace::Channel(DoorChannel::Coordinator),
+                DoorPlace::Conversation(reference("1002")),
+            ],
+            since: Some(reference("1000")),
+        })),
+        job(DoorWork::Post(PostJob {
+            place: DoorPlace::Conversation(reference("1002")),
+            text: "hello".to_owned(),
+            attachments: vec![DoorAttachment {
+                path: PathBuf::from("/staged/a.png"),
+                name: "a.png".to_owned(),
+            }],
+            mentions: DoorMentions::None,
+            mention_owner: true,
+            flags: 4096,
+        })),
+        job(DoorWork::Edit(EditJob {
+            message: reference("1001"),
+            place: DoorPlace::Channel(DoorChannel::Topic),
+            text: "edited".to_owned(),
+            mentions: DoorMentions::Users,
+        })),
+        job(DoorWork::Retract(RetractJob {
+            message: reference("1001"),
+            place: DoorPlace::Channel(DoorChannel::Assistant),
+        })),
+        job(DoorWork::ConversationOpen(ConversationOpenJob {
+            parent: DoorChannel::Interview,
+            name: "T1 interview".to_owned(),
+            from_message: Some(reference("1001")),
+        })),
+        job(DoorWork::ConversationArchive(ConversationArchiveJob {
+            conversation: reference("1003"),
+        })),
+    ]
+}
+
+const EACH_KIND_OF_JOB: [&str; 6] = [
+    r###"{"id":"job-1","kind":"read-source","message":{"door":"discord","id":"1001"},"places":["coordinator",{"door":"discord","id":"1002"}],"since":{"door":"discord","id":"1000"},"deadline":"2026-12-07T10:00:30.000Z"}"###,
+    r###"{"id":"job-1","kind":"post","place":{"door":"discord","id":"1002"},"text":"hello","attachments":[{"path":"/staged/a.png","name":"a.png"}],"mentions":"none","mention_owner":true,"flags":4096,"deadline":"2026-12-07T10:00:30.000Z"}"###,
+    r###"{"id":"job-1","kind":"edit","message":{"door":"discord","id":"1001"},"place":"topic","text":"edited","mentions":"users","deadline":"2026-12-07T10:00:30.000Z"}"###,
+    r###"{"id":"job-1","kind":"retract","message":{"door":"discord","id":"1001"},"place":"assistant","deadline":"2026-12-07T10:00:30.000Z"}"###,
+    r###"{"id":"job-1","kind":"conversation-open","parent":"interview","name":"T1 interview","from_message":{"door":"discord","id":"1001"},"deadline":"2026-12-07T10:00:30.000Z"}"###,
+    r###"{"id":"job-1","kind":"conversation-archive","conversation":{"door":"discord","id":"1003"},"deadline":"2026-12-07T10:00:30.000Z"}"###,
+];
+
+#[test]
+fn a_job_frame_of_each_kind_is_the_json_of_the_untyped_jobs_and_reads_back() {
+    for (job, wire) in each_kind_of_job().into_iter().zip(EACH_KIND_OF_JOB) {
+        let frame = StreamFrame::Job { data: job.clone() }
+            .to_sse()
+            .expect("the frame is written");
+        assert_eq!(frame, format!("event: job\ndata: {wire}\n\n"));
+        assert_eq!(
+            StreamFrame::from_sse(&frame),
+            Some(Ok(StreamFrame::Job { data: job }))
+        );
     }
 }
 
 #[test]
-fn a_job_frame_is_the_specs_object_with_its_fields_between_kind_and_deadline() {
-    let frame = StreamFrame::Job { data: door_job() }.to_sse();
+fn a_post_jobs_flags_read_back_as_a_number_through_the_tagged_job() {
+    let Some(Ok(StreamFrame::Job { data })) =
+        StreamFrame::from_sse(&format!("event: job\ndata: {}\n\n", EACH_KIND_OF_JOB[1]))
+    else {
+        panic!("the post job does not read");
+    };
+    let DoorWork::Post(post) = data.work else {
+        panic!("the post job reads as another kind");
+    };
+    assert_eq!(post.flags, 4096);
+}
+
+fn answer(answer: &impl serde::Serialize) -> String {
+    serde_json::to_string(&door::result(answer)).expect("its JSON")
+}
+
+#[test]
+fn each_type_of_answer_is_the_json_the_door_gave_before_the_answers_were_typed() {
+    let found = SourceAnswer::Found {
+        from_owner: true,
+        author: "757".to_owned(),
+        place: FoundPlace {
+            conversation: reference("1002"),
+            role: PlaceRole::Coordinator,
+        },
+        created: "2026-12-07T10:00:00Z".to_owned(),
+        since: Some("2026-12-07T09:59:00Z".to_owned()),
+        edited: false,
+        content: "yes".to_owned(),
+    };
+    let posted = PostAnswer {
+        messages: vec![reference("2001")],
+        attachments: vec![PostedAttachment {
+            message: reference("2001"),
+            name: "a.png".to_owned(),
+        }],
+        failure: Some(DoorFailure::new(DoorFailureClass::Unavailable, "cut")),
+    };
+    let given = [
+        answer(&found),
+        answer(&SourceAnswer::NotFound),
+        answer(&SourceAnswer::Unreachable {
+            reason: "gone".to_owned(),
+        }),
+        answer(&posted),
+        answer(&DoneAnswer {
+            failure: Some(DoorFailure::new(
+                DoorFailureClass::NotFound,
+                "no such message",
+            )),
+        }),
+        answer(&DoneAnswer::default()),
+        answer(&ConversationOpenAnswer {
+            conversation: Some(reference("1003")),
+            failure: None,
+        }),
+        answer(&ConversationArchiveAnswer {
+            already: true,
+            failure: None,
+        }),
+        serde_json::to_string(&door::failed(&DoorFailure::new(DoorFailureClass::Bug, "x")))
+            .expect("its JSON"),
+    ];
     assert_eq!(
-        frame,
-        format!(
-            "event: job\ndata: {{\"id\":\"job-0a1b2c3d-1\",\"kind\":\"read-source\",\"message\":{{\"door\":\"discord\",\"id\":\"1001\"}},\"places\":[\"coordinator\",{}],\"deadline\":\"2026-12-07T10:00:30Z\"}}\n\n",
-            u64::MAX
-        )
+        given,
+        [
+            r###"{"read":"found","from_owner":true,"author":"757","place":{"conversation":{"door":"discord","id":"1002"},"role":"coordinator"},"created":"2026-12-07T10:00:00Z","since":"2026-12-07T09:59:00Z","edited":false,"content":"yes"}"###,
+            r###"{"read":"not-found"}"###,
+            r###"{"read":"unreachable","reason":"gone"}"###,
+            r###"{"messages":[{"door":"discord","id":"2001"}],"attachments":[{"message":{"door":"discord","id":"2001"},"name":"a.png"}],"failure":{"class":"unavailable","reason":"cut"}}"###,
+            r###"{"failure":{"class":"not-found","reason":"no such message"}}"###,
+            r###"{}"###,
+            r###"{"conversation":{"door":"discord","id":"1003"}}"###,
+            r###"{"already":true}"###,
+            r###"{"failure":{"class":"bug","reason":"x"}}"###,
+        ]
+    );
+}
+
+fn unread(data: &str) -> Option<Result<StreamFrame, FrameFault>> {
+    StreamFrame::from_sse(&format!("event: job\ndata: {data}\n\n"))
+}
+
+fn unread_job(reason: &str) -> Option<Result<StreamFrame, FrameFault>> {
+    Some(Err(FrameFault::UnreadJob(UnreadJob {
+        id: "j".to_owned(),
+        reason: reason.to_owned(),
+    })))
+}
+
+#[test]
+fn a_job_frame_whose_id_reads_and_whose_fields_do_not_fit_is_an_unread_job_with_its_reason() {
+    let deadline = r#""deadline":"2026-12-07T10:00:30.000Z""#;
+    assert_eq!(
+        unread(&format!(r#"{{"id":"j",{deadline}}}"#)),
+        unread_job("door job j names no kind")
     );
     assert_eq!(
-        StreamFrame::from_sse(&frame),
-        Some(Ok(StreamFrame::Job { data: door_job() }))
+        unread(&format!(r#"{{"id":"j","kind":"wave",{deadline}}}"#)),
+        unread_job(r#"door job j's kind "wave" is not one this door knows"#)
+    );
+    assert_eq!(
+        unread(r#"{"id":"j","kind":"retract","message":"1001","place":"topic"}"#),
+        unread_job("door job j gives no deadline")
+    );
+    assert_eq!(
+        unread(&format!(
+            r#"{{"id":"j","kind":"post","text":"hello",{deadline}}}"#
+        )),
+        unread_job("door job j's fields are not a post job's: missing field `place`")
+    );
+    assert_eq!(
+        unread(&format!(
+            r#"{{"id":"j","kind":"retract","message":"1001","place":true,{deadline}}}"#
+        )),
+        unread_job(
+            "door job j's fields are not a retract job's: data did not match any variant of untagged enum DoorPlace"
+        )
+    );
+}
+
+#[test]
+fn a_job_frame_with_no_id_or_no_object_breaks_the_stream_as_before() {
+    for (data, problem) in [
+        (
+            r#"{"kind":"post"}"#,
+            "a job frame's data is not a door job: it has no id",
+        ),
+        (
+            r#"{"id":7,"kind":"post"}"#,
+            "a job frame's data is not a door job: its id 7 is not a string",
+        ),
+        (
+            "[1]",
+            "a job frame's data is not a door job: [1] is not an object",
+        ),
+    ] {
+        assert_eq!(
+            unread(data),
+            Some(Err(FrameFault::Unreadable(problem.to_owned()))),
+            "{data}"
+        );
+    }
+    let Some(Err(FrameFault::Unreadable(problem))) = unread("{") else {
+        panic!("a job frame that is not JSON reads");
+    };
+    assert!(
+        problem.starts_with("a job frame's data is not a door job: EOF"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn a_door_jobs_kind_and_answer_are_named_by_its_type_alone() {
+    fn kind_of<J: DoorJobType>(_: &J, _: Option<J::Answer>) -> DoorJobKind {
+        J::KIND
+    }
+    let read: Option<SourceAnswer> = None;
+    let posted: Option<PostAnswer> = None;
+    let done: Option<DoneAnswer> = None;
+    let opened: Option<ConversationOpenAnswer> = None;
+    let archived: Option<ConversationArchiveAnswer> = None;
+    let kinds: Vec<DoorJobKind> = each_kind_of_job()
+        .into_iter()
+        .map(|job| match job.work {
+            DoorWork::ReadSource(job) => kind_of(&job, read.clone()),
+            DoorWork::Post(job) => kind_of(&job, posted.clone()),
+            DoorWork::Edit(job) => kind_of(&job, done.clone()),
+            DoorWork::Retract(job) => kind_of(&job, done.clone()),
+            DoorWork::ConversationOpen(job) => kind_of(&job, opened.clone()),
+            DoorWork::ConversationArchive(job) => kind_of(&job, archived.clone()),
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        each_kind_of_job()
+            .iter()
+            .map(DoorJob::kind)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -559,7 +788,7 @@ fn a_ledger_frame_carries_its_line_number_as_its_id_and_reads_back() {
         id: 7,
         data: line.clone(),
     };
-    let text = frame.to_sse();
+    let text = frame.to_sse().expect("the frame is written");
     assert_eq!(
         text,
         "event: ledger\nid: 7\ndata: {\"v\":2,\"task\":\"T1\",\"event\":\"ran\",\"exit\":0}\n\n"
@@ -572,20 +801,15 @@ fn a_comment_alone_is_no_frame_and_a_broken_frame_says_what_is_wrong() {
     assert_eq!(StreamFrame::from_sse(": keep-alive\n\n"), None);
     assert_eq!(
         StreamFrame::from_sse("event: ledger\nid: seven\ndata: {}\n\n"),
-        Some(Err(
+        Some(Err(FrameFault::Unreadable(
             "a ledger frame's id Some(\"seven\") is not a line number".to_owned()
-        ))
+        )))
     );
     assert_eq!(
         StreamFrame::from_sse("event: tick\ndata: {}\n\n"),
-        Some(Err("the stream sent an unknown event \"tick\"".to_owned()))
-    );
-    let Some(Err(problem)) = StreamFrame::from_sse("event: job\ndata: {\"id\":\"j\"}\n\n") else {
-        panic!("a job without its kind is refused");
-    };
-    assert!(
-        problem.starts_with("a job frame's data is not a door job: missing field `kind`"),
-        "{problem}"
+        Some(Err(FrameFault::Unreadable(
+            "the stream sent an unknown event \"tick\"".to_owned()
+        )))
     );
 }
 

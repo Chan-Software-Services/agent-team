@@ -22,6 +22,16 @@ scan_markers() {
     >"$TEAM_HOME/projects/conventioner/real-data-markers.json"
 }
 
+# The ledger's lines with no stamps, one JSON line each, an effect's settle with no detail.
+logged_lines() {
+  jq -c 'del(.ts, .v, .prev) | if .event == "effect-settled" then del(.detail) else . end' "$TEAM_HOME/ledger.jsonl"
+}
+
+# The details of the ledger's effect settles, one a line.
+settle_details() {
+  jq -r 'select(.event == "effect-settled") | .detail' "$TEAM_HOME/ledger.jsonl"
+}
+
 @test "a wrong number of arguments is a usage error" {
   run_bin -2 team-thread T7 conventioner
   assert_contains "$output" "usage: team-thread <task> <project> <title>"
@@ -54,16 +64,17 @@ LEDGER
   assert_equal "$(discord_calls)" \
     '{"method":"POST","path":"channels/1562486564871995482/threads","authorized":true,"body":{"name":"T7 · conventioner · Sign-in limits","type":11,"auto_archive_duration":1440}}'
 
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "1"
-  assert_equal "$(jq -c 'del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl")" \
-    '{"task":"T7","event":"conversation","conversation":{"door":"discord","id":"1561000000000001001"}}'
+  assert_equal "$(logged_lines)" \
+    '{"task":"T7","event":"effect-claimed","effect":"conversation-open","target":"coordinator","key":"open-T7-task"}
+{"task":"T7","event":"effect-settled","effect":"conversation-open","target":"coordinator","key":"open-T7-task","outcome":"done"}
+{"task":"T7","event":"conversation","conversation":{"door":"discord","id":"1561000000000001001"}}'
   jq -e '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")' "$TEAM_HOME/ledger.jsonl"
   [[ $(<"$BATS_TEST_TMPDIR/door-discord.out") != *"$FAKE_DISCORD_TOKEN"* ]]
 
   run_bin -0 team-thread T7 conventioner "Sign-in limits"
   assert_equal "$output" "1561000000000001001"
   assert_equal "$(discord_calls | wc -l)" "1"
-  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "1"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "3"
 }
 
 @test "the thread name is cut to 100 characters" {
@@ -71,7 +82,7 @@ LEDGER
   assert_equal "$(discord_calls | jq -r .body.name)" "T7 · conventioner · $(printf '%080d' 0)"
 }
 
-@test "an open the door cannot do is refused with its reason and nothing appended" {
+@test "an open the door cannot do is refused with its reason, settled failed with it, and logs no thread" {
   echo '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}' \
     >"$DISCORD_STUB_DIR/answer-POST-channels_1562486564871995482_threads.json"
   run_bin -1 --separate-stderr team-thread T7 conventioner "Sign-in limits"
@@ -80,7 +91,14 @@ LEDGER
   echo '{"status": 200, "body": {"id": "abc"}}' >"$DISCORD_STUB_DIR/answer-POST-channels_1562486564871995482_threads.json"
   run_bin -75 --separate-stderr team-thread T7 conventioner "Sign-in limits"
   assert_equal "$stderr" "door-discord could not do the opening of T7's thread: Discord's answer to opening a thread held no thread id"
-  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+  assert_equal "$(jq -r '"\(.event) \(.outcome // "-")"' "$TEAM_HOME/ledger.jsonl")" \
+    "effect-claimed -
+effect-settled failed
+effect-claimed -
+effect-settled failed"
+  assert_equal "$(settle_details)" \
+    "Discord refused POST channels/1562486564871995482/threads (403 Forbidden): Missing Access
+Discord's answer to opening a thread held no thread id"
 }
 
 @test "a name the content scanner refuses opens no thread, its checks line last, and only the scan's denial is logged" {

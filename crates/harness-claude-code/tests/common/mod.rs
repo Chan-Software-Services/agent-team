@@ -9,7 +9,15 @@ use team_harness::harness::{SessionCalls, ToolCall};
 use team_platform::Environment;
 use team_platform::fake::FakePlatform;
 
+#[allow(
+    dead_code,
+    reason = "the verbs tests build theirs with a scripted platform"
+)]
 pub fn claude_code(root: &Path, stub: &str) -> ClaudeCode {
+    claude_code_with(root, stub, |_| {})
+}
+
+pub fn claude_code_with(root: &Path, stub: &str, script: impl FnOnce(&FakePlatform)) -> ClaudeCode {
     let bin = root.join("bin");
     fs::create_dir_all(&bin).expect("the stub's directory");
     let program = bin.join("claude");
@@ -20,6 +28,7 @@ pub fn claude_code(root: &Path, stub: &str) -> ClaudeCode {
     path.push(":/usr/bin:/bin");
     places.environment = vec![(OsString::from("PATH"), path)];
     let platform = FakePlatform::new(root).expect("a fake platform inside the root");
+    script(&platform);
     ClaudeCode::new(Box::new(platform), places)
 }
 

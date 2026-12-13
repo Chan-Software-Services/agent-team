@@ -113,6 +113,7 @@ fn assemble(parts: Parts, channels: Channels) -> Shared {
         rechecks: channels.rechecks,
         interrupted: Interrupted::default(),
         acting,
+        openings: tokio::sync::Mutex::default(),
     }
 }
 

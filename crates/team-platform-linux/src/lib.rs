@@ -321,6 +321,20 @@ impl Platform for LinuxPlatform {
         process::walk(pid, parent_of)
     }
 
+    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error> {
+        let unreadable = |cause: String| process::sockets_unreadable(pid, &cause);
+        let table = fs::read_to_string(UNIX_TABLE)
+            .map_err(|error| unreadable(format!("{UNIX_TABLE}: {error}")))?;
+        let descriptors = format!("/proc/{pid}/fd");
+        let held = fs::read_dir(&descriptors)
+            .map_err(|error| unreadable(format!("{descriptors}: {error}")))?
+            .filter_map(Result::ok)
+            .filter_map(|entry| fs::read_link(entry.path()).ok())
+            .filter_map(|target| socket_inode(&target.to_string_lossy()))
+            .collect::<Vec<_>>();
+        Ok(sockets_held(&table, &held))
+    }
+
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
         process::spawn(spec)
     }
@@ -353,6 +367,38 @@ impl Platform for LinuxPlatform {
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         process::reap(child)
     }
+}
+
+const UNIX_TABLE: &str = "/proc/net/unix";
+
+#[must_use]
+pub fn socket_inode(link: &str) -> Option<u64> {
+    link.strip_prefix("socket:[")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()
+}
+
+#[must_use]
+pub fn sockets_held(table: &str, inodes: &[u64]) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut rest = line.trim_start();
+            let mut fields = Vec::new();
+            for _ in 0..7 {
+                let end = rest.find(char::is_whitespace)?;
+                fields.push(&rest[..end]);
+                rest = rest[end..].trim_start();
+            }
+            let inode: u64 = fields[6].parse().ok()?;
+            (inodes.contains(&inode) && rest.starts_with('/')).then(|| PathBuf::from(rest))
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 #[must_use]

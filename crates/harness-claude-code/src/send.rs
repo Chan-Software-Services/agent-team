@@ -2,17 +2,60 @@ use std::io::{self, Write};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use rustix::net::sockopt::{Timeout, set_socket_timeout};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use serde_json::json;
 use team_model::error::{Error, HarnessReason};
+use team_platform::Platform;
 
 use crate::verbs::Places;
 
 const LONGEST_SOCKET: usize = 103;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    pub path: PathBuf,
+    pub fallback: Option<String>,
+}
+
+#[must_use]
+pub fn locate(platform: &dyn Platform, places: &Places, pid: u32) -> Located {
+    let name = format!("{pid}.sock");
+    let fallback = match platform.bound_sockets(pid) {
+        Ok(bound) => {
+            if let Some(path) = bound
+                .iter()
+                .find(|path| path.file_name().is_some_and(|file| *file == *name))
+            {
+                return Located {
+                    path: path.clone(),
+                    fallback: None,
+                };
+            }
+            let named = if bound.is_empty() {
+                "none".to_owned()
+            } else {
+                bound
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            format!("process {pid} has bound no socket named {name} (it has bound: {named})")
+        }
+        Err(error) => format!("the sockets process {pid} has bound could not be read: {error}"),
+    };
+    let path = socket(places, pid);
+    Located {
+        fallback: Some(format!(
+            "{fallback}, so this is where teamd's own directories put it"
+        )),
+        path,
+    }
+}
 
 #[must_use]
 pub fn socket(places: &Places, pid: u32) -> PathBuf {
@@ -48,8 +91,18 @@ fn unconnected() -> rustix::io::Result<OwnedFd> {
     Ok(socket)
 }
 
-pub fn deliver(socket: &Path, text: &str, started: Instant, limit: Duration) -> Result<(), Error> {
+pub fn deliver(
+    located: &Located,
+    text: &str,
+    started: Instant,
+    limit: Duration,
+) -> Result<(), Error> {
+    let socket = located.path.as_path();
     let failed = |cause: String| {
+        let cause = match &located.fallback {
+            Some(looked) => format!("{cause} ({looked})"),
+            None => cause,
+        };
         Error::from(HarnessReason::SendFailed {
             socket: socket.to_path_buf(),
             cause,

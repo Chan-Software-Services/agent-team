@@ -14,7 +14,8 @@ use door_discord::jobs::{DISCORD_EPOCH_MS, Door};
 use fake::{Answer, FakeDiscord, limited, lost, ok, slow, status};
 use serde_json::{Map, Value, json};
 use team_api::door::DoorChannel;
-use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult};
+use team_api::door::DoorWork;
+use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, FrameFault};
 use tempfile::TempDir;
 
 const TOKEN: &str = "fake-bot-token-0123456789";
@@ -92,19 +93,20 @@ impl Fixture {
         fields: Value,
         wait: Duration,
     ) -> Map<String, Value> {
-        let Value::Object(fields) = fields else {
+        let Value::Object(mut data) = fields else {
             panic!("the fields are an object");
         };
         let deadline = jiff::Timestamp::now()
             .checked_add(wait)
             .expect("a deadline");
-        let job = DoorJob {
-            id: id.to_owned(),
-            kind,
-            deadline: format!("{deadline:.3}"),
-            fields,
+        data.insert("id".to_owned(), Value::from(id));
+        data.insert("kind".to_owned(), Value::from(kind.name()));
+        data.insert("deadline".to_owned(), Value::from(format!("{deadline:.3}")));
+        let DoorJobResult(answer) = match DoorJob::read(Value::Object(data)) {
+            Ok(job) => door.answer(&job),
+            Err(FrameFault::UnreadJob(unread)) => door.answer_unread(&unread),
+            Err(FrameFault::Unreadable(problem)) => panic!("the job has no id: {problem}"),
         };
-        let DoorJobResult(answer) = door.answer(&job);
         assert!(
             !Value::Object(answer.clone()).to_string().contains(TOKEN),
             "{answer:?}"
@@ -222,6 +224,37 @@ fn read_source_reads_each_place_in_turn_and_answers_what_daniel_said_there() {
             format!("GET channels/{INTERVIEW}/messages/{MESSAGE}"),
             format!("GET channels/{COORDINATOR}/messages/{MESSAGE}"),
         ]
+    );
+}
+
+#[test]
+fn read_source_gives_the_time_of_the_message_its_job_is_bound_by_as_it_gives_the_read_ones() {
+    let fixture = Fixture::new();
+    fixture.discord.on(
+        &format!("GET channels/{COORDINATOR}/messages/{MESSAGE}"),
+        vec![ok(message(MESSAGE, DANIEL, json!({})))],
+    );
+    let earlier = message_id(1_462_015_045_000, 3);
+    let same_second = MESSAGE + 1;
+    let mut answers = Vec::new();
+    for bound in [earlier, same_second] {
+        let answer = fixture.run(
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["coordinator"], "since": discord(bound)}),
+            Duration::from_secs(20),
+        );
+        answers.push((answer["created"].clone(), answer["since"].clone()));
+    }
+    assert_eq!(
+        answers,
+        vec![
+            (json!("2016-04-30T11:18:25Z"), json!("2016-04-30T11:17:25Z")),
+            (json!("2016-04-30T11:18:25Z"), json!("2016-04-30T11:18:25Z")),
+        ]
+    );
+    assert_eq!(
+        fixture.discord.lines(),
+        vec![format!("GET channels/{COORDINATOR}/messages/{MESSAGE}"); 2]
     );
 }
 
@@ -656,9 +689,8 @@ fn a_job_whose_deadline_passed_before_the_door_reached_it_is_unavailable_and_cal
     };
     let DoorJobResult(answer) = fixture.door.answer(&DoorJob {
         id: "job-0000000a-2".to_owned(),
-        kind: DoorJobKind::Post,
+        work: DoorWork::read(DoorJobKind::Post, fields).expect("the job's fields"),
         deadline: format!("{deadline:.0}"),
-        fields,
     });
     let (class, reason) = failure(&answer);
     assert_eq!(class, "unavailable");
@@ -959,6 +991,104 @@ fn a_discord_call_with_no_answer_within_its_bound_is_unavailable() {
     assert!(took >= SHORT, "{took:?}");
 }
 
+fn owners_on_record(fixture: &Fixture, access: &str) {
+    fs::write(
+        fixture.root.path().join("discord").join("access.json"),
+        access,
+    )
+    .expect("the access file");
+}
+
+#[test]
+fn a_post_that_mentions_the_owner_puts_their_mentions_and_a_space_before_the_text_and_then_cuts_it()
+{
+    let fixture = Fixture::new();
+    owners_on_record(
+        &fixture,
+        r#"{"allowFrom": ["758", "@everyone", 757, "", null], "groups": {}}"#,
+    );
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![ok(json!({"id": "901"})), ok(json!({"id": "902"}))],
+    );
+    let first = "a".repeat(1000);
+    let second = "b".repeat(990);
+    let answer = fixture.post(json!({
+        "place": "coordinator", "text": format!("{first}\n\n{second}"), "mention_owner": true,
+    }));
+    assert_eq!(answer["messages"], json!([discord("901"), discord("902")]));
+    let contents: Vec<Value> = fixture
+        .discord
+        .calls()
+        .iter()
+        .map(|call| call.json()["content"].clone())
+        .collect();
+    assert_eq!(
+        contents,
+        vec![json!(format!("<@758> <@757> {first}")), json!(second)]
+    );
+    assert_eq!(
+        fixture.discord.calls()[0].json()["allowed_mentions"],
+        json!({"parse": ["users"]})
+    );
+}
+
+#[test]
+fn a_post_that_mentions_the_owner_with_no_owner_on_record_is_refused_and_sends_nothing() {
+    let fixture = Fixture::new();
+    for access in [
+        "",
+        r#"{"allowFrom": []}"#,
+        r#"{"allowFrom": "757"}"#,
+        r#"{"allowFrom": ["@everyone"]}"#,
+    ] {
+        owners_on_record(&fixture, access);
+        let answer = fixture.post(json!({
+            "place": "coordinator", "text": "T1 has a question", "mention_owner": true,
+        }));
+        assert_eq!(answer["messages"], json!([]), "{access}");
+        assert_eq!(
+            failure(&answer),
+            (
+                "refused".to_owned(),
+                "no Discord user id in allowFrom of ~/.claude/channels/discord/access.json, so the ping cannot name Daniel".to_owned()
+            ),
+            "{access}"
+        );
+    }
+    fs::remove_file(fixture.root.path().join("discord").join("access.json"))
+        .expect("the access file goes");
+    let answer = fixture.post(json!({
+        "place": "coordinator", "text": "T1 has a question", "mention_owner": true,
+    }));
+    assert_eq!(failure(&answer).0, "refused");
+    assert!(fixture.discord.calls().is_empty());
+}
+
+#[test]
+fn a_post_that_does_not_mention_the_owner_needs_no_owner_and_names_none() {
+    let fixture = Fixture::new();
+    owners_on_record(&fixture, r#"{"allowFrom": []}"#);
+    fixture.discord.on(
+        &format!("POST channels/{COORDINATOR}/messages"),
+        vec![ok(json!({"id": "901"})), ok(json!({"id": "902"}))],
+    );
+    for fields in [
+        json!({"place": "coordinator", "text": "hello"}),
+        json!({"place": "coordinator", "text": "hello", "mention_owner": false}),
+    ] {
+        let answer = fixture.post(fields);
+        assert!(answer.get("failure").is_none(), "{answer:?}");
+    }
+    let contents: Vec<Value> = fixture
+        .discord
+        .calls()
+        .iter()
+        .map(|call| call.json()["content"].clone())
+        .collect();
+    assert_eq!(contents, vec![json!("hello"), json!("hello")]);
+}
+
 #[test]
 fn edit_patches_the_message_text() {
     let fixture = Fixture::new();
@@ -1165,9 +1295,8 @@ fn a_deadline_that_is_no_time_is_answered_as_a_bug_for_every_kind_and_calls_noth
         };
         let DoorJobResult(answer) = fixture.door.answer(&DoorJob {
             id: "job-0000000b-1".to_owned(),
-            kind,
+            work: DoorWork::read(kind, fields).expect("the job's fields"),
             deadline: "tomorrow".to_owned(),
-            fields,
         });
         let reason = only_a_bug(&answer);
         assert_eq!(
@@ -1190,6 +1319,10 @@ fn naming(wrong: &Value) -> Vec<(DoorJobKind, Value)> {
         (
             DoorJobKind::ReadSource,
             json!({"message": discord(MESSAGE), "places": ["coordinator", wrong]}),
+        ),
+        (
+            DoorJobKind::ReadSource,
+            json!({"message": discord(MESSAGE), "places": ["coordinator"], "since": wrong}),
         ),
         (DoorJobKind::Post, json!({"place": wrong, "text": "hello"})),
         (

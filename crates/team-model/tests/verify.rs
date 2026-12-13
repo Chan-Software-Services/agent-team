@@ -525,6 +525,24 @@ fn a_recheck_voids_a_word_for_each_check_but_an_outage_a_bound_and_no_text() -> 
 }
 
 #[test]
+fn a_kinds_own_rules_are_its_rules_when_no_place_is_named_with_or_without_an_interview()
+-> Result<(), String> {
+    let interview = door("1102")?;
+    for kind in ReadKind::ALL {
+        for interview in [None, Some(&interview)] {
+            assert_eq!(
+                kind.rules(&[], interview)
+                    .map_err(|error| error.to_string())?,
+                kind.own_rules(interview),
+                "{}",
+                kind.name()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_a_word_elsewhere()
 -> Result<(), String> {
     const INTERVIEW: &str = "1102";

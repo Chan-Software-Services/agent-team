@@ -13,12 +13,13 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use support::{Layout, Served};
 use team_api::client::{Client, Events};
+use team_api::door::{DoorWork, ReadSourceJob};
 use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, StreamFrame, socket_path};
-use team_core::door::{ANSWER_GRACE, JobKind};
+use team_core::door::ANSWER_GRACE;
 use team_core::ledger::ledger_path;
 use team_core::writer::{self, Writer};
 use team_model::error::{Class, Error};
-use team_model::ids::DoorKind;
+use team_model::ids::{DoorKind, DoorRef};
 use team_model::lifecycle::TABLE;
 use team_platform::Platform;
 use team_platform::fake::FakePlatform;
@@ -102,13 +103,14 @@ impl Teamd {
 
     fn run(&self, what: &str, wait: Duration) -> JoinHandle<Result<DoorJobResult, Error>> {
         let shared = Arc::clone(&self.served.shared);
-        let mut fields = Map::new();
-        fields.insert("message".to_owned(), json!({"door": "discord", "id": "7"}));
         let request = Request {
             door: DoorKind::Discord,
-            kind: JobKind::ReadSource,
             what: what.to_owned(),
-            fields,
+            work: DoorWork::ReadSource(ReadSourceJob {
+                message: DoorRef::discord("7").expect("a Discord id"),
+                places: Vec::new(),
+                since: None,
+            }),
             wait,
         };
         thread::spawn(move || {
@@ -273,9 +275,9 @@ fn a_job_goes_to_its_doors_stream_alone_and_its_answer_reaches_the_caller() {
     let mut ledger = daniel.events(None).expect("Daniel's stream");
     let caller = teamd.run("the read of message 7", Duration::from_secs(20));
     let taken = job(&door, &mut jobs);
-    assert_eq!(taken.kind, DoorJobKind::ReadSource);
+    assert_eq!(taken.kind(), DoorJobKind::ReadSource);
     assert_eq!(
-        taken.fields.get("message"),
+        taken.work.fields().expect("its fields").get("message"),
         Some(&json!({"door": "discord", "id": "7"}))
     );
     assert!(taken.id.starts_with("job-"), "{}", taken.id);

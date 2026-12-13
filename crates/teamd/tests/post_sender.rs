@@ -331,9 +331,15 @@ fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_
         ),
     );
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, DoorJobKind::Post);
-    assert_eq!(job.fields["place"], json!({"door": "discord", "id": "501"}));
-    assert_eq!(job.fields["text"], json!("Which of the two stays?"));
+    assert_eq!(job.kind(), DoorJobKind::Post);
+    assert_eq!(
+        job.work.fields().expect("its fields")["place"],
+        json!({"door": "discord", "id": "501"})
+    );
+    assert_eq!(
+        job.work.fields().expect("its fields")["text"],
+        json!("Which of the two stays?")
+    );
     answer(
         &door,
         &job,
@@ -357,7 +363,7 @@ fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_
         },
     );
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, DoorJobKind::Retract);
+    assert_eq!(job.kind(), DoorJobKind::Retract);
     answer(&door, &job, &json!({}));
     let retracted = retracting
         .join()

@@ -411,6 +411,12 @@ pub fn ancestry_unreadable(pid: u32, cause: &str) -> Error {
     )))
 }
 
+pub fn sockets_unreadable(pid: u32, cause: &str) -> Error {
+    Error::from(PlatformReason::PeerUnreadable(format!(
+        "the sockets process {pid} has bound do not read: {cause}"
+    )))
+}
+
 pub fn parent_listed_by(ps: &Path, pid: u32) -> Result<Option<u32>, Error> {
     let output = Command::new(ps)
         .args(["-o", "ppid=", "-p", &pid.to_string()])

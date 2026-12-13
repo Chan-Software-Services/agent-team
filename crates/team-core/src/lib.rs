@@ -3,6 +3,7 @@
 pub mod bodies;
 pub mod conversations;
 pub mod door;
+pub mod door_act;
 pub mod door_post;
 pub mod effects;
 pub mod fence;

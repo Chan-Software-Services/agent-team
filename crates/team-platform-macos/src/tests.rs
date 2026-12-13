@@ -724,3 +724,38 @@ fn the_real_lsof_names_the_file_a_process_runs() {
     assert_eq!(found, FileIdentity::of(&copy));
     assert!(found.is_some());
 }
+
+#[test]
+fn lsof_gives_the_paths_a_process_has_bound_and_no_connection() {
+    let text = "p4242\nf5\nn/tmp/agent-team-T1/cc-socks/4242.sock\nf6\nn/tmp/agent-team-T1/cc-socks/4242.sock\nf7\nn->0xabc123\nf8\nn/var/run/other.sock->0xdef456\nf9\nn*:8080\n";
+    assert_eq!(
+        crate::launchd::parse_lsof_sockets(text),
+        [PathBuf::from("/tmp/agent-team-T1/cc-socks/4242.sock")]
+    );
+    assert!(crate::launchd::parse_lsof_sockets("").is_empty());
+}
+
+#[test]
+fn a_process_with_no_unix_sockets_has_bound_none() {
+    let mut launchd = Launchd::new();
+    stub(&launchd.path("lsof"), "exit 1\n");
+    launchd.platform.lsof = launchd.path("lsof");
+    assert_eq!(
+        launchd.platform.bound_sockets(4242).expect("no sockets"),
+        Vec::<PathBuf>::new()
+    );
+}
+
+#[test]
+fn an_lsof_that_fails_loudly_or_is_missing_leaves_the_sockets_unread() {
+    let mut launchd = Launchd::new();
+    stub(
+        &launchd.path("lsof"),
+        "echo 'lsof: permission denied' >&2\nexit 1\n",
+    );
+    launchd.platform.lsof = launchd.path("lsof");
+    let failure = launchd.platform.bound_sockets(4242).expect_err("unread");
+    assert_eq!(failure.class, Class::Unavailable);
+    launchd.platform.lsof = launchd.path("missing-lsof");
+    assert!(launchd.platform.bound_sockets(4242).is_err());
+}

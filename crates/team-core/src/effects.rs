@@ -5,8 +5,8 @@ use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
 use team_vcs::vcs::Vcs;
 
-use crate::door_post;
 use crate::replay::Replay;
+use crate::{door_act, door_post};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settle {
@@ -26,6 +26,9 @@ pub fn check(kind: EffectKind) -> Check {
     match kind {
         EffectKind::SessionSend => Check::Resend,
         EffectKind::DoorPost => Check::Fail(door_post::INTERRUPTED),
+        EffectKind::ConversationOpen => Check::Fail(door_act::OPEN_INTERRUPTED),
+        EffectKind::ConversationArchive => Check::Fail(door_act::ARCHIVE_INTERRUPTED),
+        EffectKind::AttachmentRetract => Check::Fail(door_act::RETRACT_INTERRUPTED),
     }
 }
 

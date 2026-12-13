@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
-use serde_json::{Map, Value};
+use team_api::door::DoorWork;
 use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, DoorResultAnswer};
 use team_clock::{Clock, SystemClock};
 use team_core::door::{ANSWER_GRACE, Delivery, Job, JobKind, Jobs};
 use team_model::authority::Principal;
-use team_model::error::{DoorReason, Error, PlatformReason};
+use team_model::error::{DoorReason, Error, PlatformReason, TeamdReason};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
 use tokio::sync::{mpsc, oneshot};
@@ -30,7 +30,12 @@ pub struct Doors {
 struct State {
     jobs: Jobs,
     streams: BTreeMap<DoorKind, (u64, JobSender)>,
-    waiters: HashMap<String, oneshot::Sender<DoorJobResult>>,
+    waiters: HashMap<String, Waiter>,
+}
+
+struct Waiter {
+    job: DoorJob,
+    answered: oneshot::Sender<DoorJobResult>,
 }
 
 pub struct Connected {
@@ -41,9 +46,8 @@ pub struct Connected {
 
 pub struct Request {
     pub door: DoorKind,
-    pub kind: JobKind,
     pub what: String,
-    pub fields: Map<String, Value>,
+    pub work: DoorWork,
     pub wait: Duration,
 }
 
@@ -111,7 +115,9 @@ impl Doors {
         let mut state = self.state();
         let (connection, pending) = state.jobs.connect(door);
         for job in pending {
-            let _closed = sender.send(wire(job));
+            if let Some(waiter) = state.waiters.get(&job.id) {
+                let _closed = sender.send(waiter.job.clone());
+            }
         }
         state.streams.insert(door, (connection, sender));
         Connected {
@@ -137,23 +143,39 @@ impl Doors {
         if let Some(cap) = self.cap {
             request.wait = request.wait.min(cap);
         }
+        let fields = request.work.fields().map_err(|problem| {
+            Error::from(TeamdReason::RuntimeFailed(format!(
+                "{}'s door job does not serialize: {problem}",
+                request.what
+            )))
+        })?;
         let id = job_id()?;
         let now = SystemClock.now();
-        let deadline = now.saturating_add(request.wait).unwrap_or(now);
+        let deadline = format!("{:.3}", now.saturating_add(request.wait).unwrap_or(now));
+        let sent = DoorJob {
+            id: id.clone(),
+            work: request.work,
+            deadline: deadline.clone(),
+        };
         let job = Job {
             id: id.clone(),
             door: request.door,
-            kind: request.kind,
+            kind: job_kind(sent.kind()),
             what: request.what,
-            fields: request.fields,
-            deadline: format!("{deadline:.3}"),
+            fields,
+            deadline,
             wait: request.wait,
         };
         let (answered, answer) = oneshot::channel();
         {
             let mut state = self.state();
-            state.waiters.insert(id.clone(), answered);
-            let sent = wire(job.clone());
+            state.waiters.insert(
+                id.clone(),
+                Waiter {
+                    job: sent.clone(),
+                    answered,
+                },
+            );
             if let Some(connection) = state.jobs.queue(job)
                 && let Some((current, sender)) = state.streams.get(&request.door)
                 && *current == connection
@@ -187,7 +209,7 @@ impl Doors {
         let mut state = self.state();
         state.jobs.answer(door, id)?;
         if let Some(waiter) = state.waiters.remove(id) {
-            let _gone = waiter.send(result);
+            let _gone = waiter.answered.send(result);
         }
         Ok(DoorResultAnswer { id: id.to_owned() })
     }
@@ -223,23 +245,14 @@ impl Drop for Waiting<'_> {
     }
 }
 
-fn wire(job: Job) -> DoorJob {
-    DoorJob {
-        id: job.id,
-        kind: wire_kind(job.kind),
-        deadline: job.deadline,
-        fields: job.fields,
-    }
-}
-
-fn wire_kind(kind: JobKind) -> DoorJobKind {
+fn job_kind(kind: DoorJobKind) -> JobKind {
     match kind {
-        JobKind::ReadSource => DoorJobKind::ReadSource,
-        JobKind::Post => DoorJobKind::Post,
-        JobKind::Edit => DoorJobKind::Edit,
-        JobKind::Retract => DoorJobKind::Retract,
-        JobKind::ConversationOpen => DoorJobKind::ConversationOpen,
-        JobKind::ConversationArchive => DoorJobKind::ConversationArchive,
+        DoorJobKind::ReadSource => JobKind::ReadSource,
+        DoorJobKind::Post => JobKind::Post,
+        DoorJobKind::Edit => JobKind::Edit,
+        DoorJobKind::Retract => JobKind::Retract,
+        DoorJobKind::ConversationOpen => JobKind::ConversationOpen,
+        DoorJobKind::ConversationArchive => JobKind::ConversationArchive,
     }
 }
 
