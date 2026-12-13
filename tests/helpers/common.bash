@@ -547,9 +547,14 @@ as_launch() {
 refuses_workers() {
   local ledger=$TEAM_HOME/ledger.jsonl role session before launches
   launches='["planner", "a0000007"], ["builder", "c0000007"], ["reviewer", "d0000007"], ["ops", "e0000007"]'
-  grep -qs '"session":"a0000007"' "$ledger" || jq -cn "($launches) as [\$role, \$session]
-    | {ts: \"2026-10-01T10:00:06Z\", task: \"T7\", event: \"launch\", role: \$role, session: \$session, worktree: \"/w/7\", toolkits: []}" \
-    >>"$ledger"
+  if ! grep -qs '"session":"a0000007"' "$ledger"; then
+    jq -cn "($launches) as [\$role, \$session]
+      | {ts: \"2026-10-01T10:00:06Z\", task: \"T7\", event: \"launch\", role: \$role, session: \$session, worktree: \"/w/7\", toolkits: []}" \
+      >>"$ledger"
+    # Lines written outside teamd are known to its sessions only once a job of its writer replays them,
+    # which a read of the queue sends, so no refusal below waits on a pass of teamd's own.
+    "$REPO_ROOT/bin/team" queue list >/dev/null 2>&1 || true
+  fi
   before=$(cat "$ledger")
   while read -r role session; do
     AGENT_TEAM_ROLE=$role AGENT_TEAM_TASK=T7 run -1 --separate-stderr as_launch "$session" "${@:2}"

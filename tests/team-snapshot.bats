@@ -676,7 +676,7 @@ Live team sessions: none"
   cp "$TEAM_HOME/projects.toml" "$BATS_TEST_TMPDIR/projects.toml"
   printf '[proj\n' >"$TEAM_HOME/projects.toml"
   run_bin -1 team uptime --json
-  [[ $output == "the production checks cannot be read: team-project: "*": not valid TOML: "* ]] || { echo "$output" >&2; return 1; }
+  [[ $output == "the production checks cannot be read: team project: "*": not valid TOML at line "* ]] || { echo "$output" >&2; return 1; }
   cp "$BATS_TEST_TMPDIR/projects.toml" "$TEAM_HOME/projects.toml"
   production_team 'echo "something first" >&2; echo "the production checks cannot be read: $HOME/x is not a registry" >&2; exit 1'
   run_bin -0 --separate-stderr team-snapshot --json

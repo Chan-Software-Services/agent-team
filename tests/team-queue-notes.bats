@@ -279,7 +279,7 @@ T7/$at/7 pending (before) in proj-t7-review-notes: \`path:1\` - **note**, scope 
   run_bin -1 --separate-stderr team findings record T7 proj 2026-11-15T09:00:00Z "$review"
   assert_equal "$stderr" "T7 has no review logged at 2026-11-15T09:00:00Z"
   run_bin -1 --separate-stderr team findings record T7 nope "$at" "$review"
-  assert_equal "$stderr" "team-project: unknown project 'nope'; known: proj, other"
+  assert_equal "$stderr" "team project: unknown project 'nope'; known: proj, other"
   run_bin -1 --separate-stderr team findings record T8 proj "$at" "$review"
   assert_equal "$stderr" "T8 has no opened in the ledger"
   assert_equal "$output" ""
