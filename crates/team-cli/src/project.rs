@@ -140,8 +140,6 @@ fn form(words: &[String]) -> Option<Form<'_>> {
     }
 }
 
-/// The moves table of the checkout the caller runs from (`TEAM_LIB`'s `repo-moves.json`, as the
-/// scripts' own readers have it), else the one built in.
 fn moves() -> RepoMoves {
     std::fs::read_to_string(crate::ask::lib().join("repo-moves.json"))
         .ok()
