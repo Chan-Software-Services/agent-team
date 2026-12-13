@@ -3,12 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use team_api::client::{Client, ClientError, Events, UPTAKE_WAIT};
+use team_api::client::{Client, ClientError, Events, Next, UPTAKE_WAIT};
 use team_api::fake::{Call, Fake, Reply, hello_of};
 use team_api::wire::{
     Activity, AppendAnswer, AppendRequest, EffectsStatus, ErrorEnvelope, LedgerStatus,
     NamedSession, ReplayStatus, ReportShowAnswer, ScheduleStatus, SessionsAnswer, Status,
-    StreamFrame, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
+    StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptakeStopRule, UptakeTool, socket_path,
 };
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
 use team_model::ids::TaskId;
@@ -269,7 +269,7 @@ fn a_frame_cut_inside_its_characters_and_its_blank_line_is_read_whole() {
         id: 4,
         data: serde_json::json!({"text": "café 🎉 done"}),
     };
-    let sent = frame.to_sse().into_bytes();
+    let sent = frame.to_sse().expect("the frame is written").into_bytes();
     let inside = |character: &str, bytes: usize| {
         let character = character.as_bytes();
         sent.windows(character.len())
@@ -303,7 +303,7 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
         &mut fixture,
         vec![
             b"event: ledger\nid: 4\ndata: {\"text\":\"caf\xc3\"}\n\n".to_vec(),
-            after.to_sse().into_bytes(),
+            after.to_sse().expect("the frame is written").into_bytes(),
         ],
     );
 
@@ -316,6 +316,34 @@ fn a_whole_frame_that_is_not_utf_8_is_unreadable_and_the_next_is_read() {
     assert!(error.to_string().contains("not UTF-8"), "{error}");
     assert!(!error.to_string().contains('\u{fffd}'), "{error}");
     assert_eq!(client.next_frame(&mut events, FRAME_WAIT), Ok(Some(after)));
+}
+
+#[test]
+fn a_job_whose_id_reads_and_whose_fields_do_not_is_an_unread_job_and_the_stream_goes_on() {
+    let after = StreamFrame::Ledger {
+        id: 5,
+        data: serde_json::json!({"text": "after"}),
+    };
+    let mut fixture = fixture();
+    let (client, mut events) = stream_of(
+        &mut fixture,
+        vec![
+            b"event: job\ndata: {\"id\":\"job-1\",\"kind\":\"wave\",\"deadline\":\"2026-12-07T10:00:30.000Z\"}\n\n".to_vec(),
+            after.to_sse().expect("the frame is written").into_bytes(),
+        ],
+    );
+
+    assert_eq!(
+        client.next_within(&mut events, FRAME_WAIT),
+        Ok(Next::UnreadJob(UnreadJob {
+            id: "job-1".to_owned(),
+            reason: r#"door job job-1's kind "wave" is not one this door knows"#.to_owned(),
+        }))
+    );
+    assert_eq!(
+        client.next_within(&mut events, FRAME_WAIT),
+        Ok(Next::Frame(after))
+    );
 }
 
 #[test]

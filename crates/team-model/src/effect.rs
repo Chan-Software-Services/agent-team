@@ -25,16 +25,28 @@ named! {
 pub enum EffectKind {
     SessionSend,
     DoorPost,
+    ConversationOpen,
+    ConversationArchive,
+    AttachmentRetract,
 }
 
 impl EffectKind {
-    pub const ALL: &[EffectKind] = &[EffectKind::SessionSend, EffectKind::DoorPost];
+    pub const ALL: &[EffectKind] = &[
+        EffectKind::SessionSend,
+        EffectKind::DoorPost,
+        EffectKind::ConversationOpen,
+        EffectKind::ConversationArchive,
+        EffectKind::AttachmentRetract,
+    ];
 
     #[must_use]
     pub fn word(self) -> &'static str {
         match self {
             EffectKind::SessionSend => "session-send",
             EffectKind::DoorPost => "door-post",
+            EffectKind::ConversationOpen => "conversation-open",
+            EffectKind::ConversationArchive => "conversation-archive",
+            EffectKind::AttachmentRetract => "attachment-retract",
         }
     }
 

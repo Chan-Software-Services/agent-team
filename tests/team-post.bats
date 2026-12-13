@@ -451,21 +451,35 @@ TOML
   assert_equal "$(logged attachment-retracted)" ""
 }
 
-@test "a retract the door cannot do logs nothing and can be run again" {
+@test "a retract the door refuses is settled failed, logs no retract and can be run again" {
   interview_task
   echo '{"ts":"2026-10-01T10:00:05Z","task":"T7","event":"attachment-posted","conversation_kind":"interview","conversation":"5555","message":"900","file":"one.png"}' \
     >>"$TEAM_HOME/ledger.jsonl"
-  # Discord shows no message 900, so the door deletes nothing.
+  # Discord shows message 900 as someone else's, so the door deletes nothing.
+  jq -n '{id: "900", channel_id: "5555", author: {id: "42"}, attachments: [{id: "1", filename: "one.png"}]}' \
+    >"$DISCORD_STUB_DIR/message-5555-900.json"
   run_bin -1 --separate-stderr team post --interview T7 --retract 900
   assert_contains "$stderr" "door-discord could not do the retract of message 900 in T7's interview thread"
   assert_equal "$(discord_calls DELETE .)" ""
   assert_equal "$(logged attachment-retracted)" ""
+  assert_equal "$(logged effect-settled | jq -r '"\(.effect) \(.key) \(.outcome)"')" "attachment-retract retract-900 failed"
 
   jq -n '{id: "900", channel_id: "5555", author: {id: "1561000000000000002"}, attachments: [{id: "1", filename: "one.png"}]}' \
     >"$DISCORD_STUB_DIR/message-5555-900.json"
   run_bin -0 team post --interview T7 --retract 900
   assert_equal "$output" "retracted 900"
   assert_equal "$(logged attachment-retracted | wc -l)" 1
+}
+
+@test "a retract of a recorded image Discord no longer shows is logged as retracted, with nothing deleted" {
+  interview_task
+  echo '{"ts":"2026-10-01T10:00:05Z","task":"T7","event":"attachment-posted","conversation_kind":"interview","conversation":"5555","message":"900","file":"one.png"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team post --interview T7 --retract 900
+  assert_equal "$output" "retracted 900"
+  assert_equal "$(discord_calls DELETE .)" ""
+  assert_equal "$(logged attachment-retracted | wc -l)" 1
+  assert_equal "$(logged effect-settled | jq -r '"\(.effect) \(.key) \(.outcome)"')" "attachment-retract retract-900 done"
 }
 
 @test "with no door running, a post waits its deadline and exits 75, nothing logged but its claim and failed settle" {

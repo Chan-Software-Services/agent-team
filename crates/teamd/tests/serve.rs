@@ -2684,11 +2684,11 @@ fn a_post_runs_the_doors_post_job_and_appends_its_settle_and_each_attachment_und
     );
 
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::Post);
-    let staged = job.fields["attachments"][0]["path"].clone();
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
+    let staged = job.work.fields().expect("its fields")["attachments"][0]["path"].clone();
     assert_ne!(staged, json!(image));
     assert_eq!(
-        Value::Object(job.fields.clone()),
+        Value::Object(job.work.fields().expect("its fields")),
         json!({
             "place": {"door": "discord", "id": "500"},
             "text": "the text",
@@ -2819,7 +2819,10 @@ fn a_machine_that_slept_posts_nothing_until_its_probe_is_fresh_and_posts_while_o
     home.watched(FRESH, false);
     let caller = post_in_thread(&home, post_to_t1(&home, "sent offline", Vec::new()));
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.fields["text"], json!("sent offline"));
+    assert_eq!(
+        job.work.fields().expect("its fields")["text"],
+        json!("sent offline")
+    );
     door.door_result(
         &job.id,
         &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
@@ -2982,7 +2985,7 @@ fn a_posts_image_reaches_the_door_as_it_was_read_and_its_copy_ends_with_the_post
     let caller = post_in_thread(&home, post_to_t1(&home, "the text", vec![image.clone()]));
     let job = door_job(&door, &mut jobs);
     fs::write(&image, b"\x89PNG\r\n\x1a\nanother image").expect("the image changes");
-    let attached = &job.fields["attachments"][0];
+    let attached = &job.work.fields().expect("its fields")["attachments"][0];
     assert_eq!(attached["name"], json!("shot.png"));
     let staged = PathBuf::from(attached["path"].as_str().expect("a path"));
     assert_eq!(fs::read(&staged).expect("the staged image"), IMAGE);
@@ -3114,7 +3117,7 @@ fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
     service.kill().expect("teamd is killed");
     let _status = service.wait();
     let error = caller
@@ -3188,7 +3191,7 @@ fn a_post_cut_off_before_a_start_without_the_lease_opens_its_notice_once_the_lea
         .expect("the take");
     wake_the_writer(&client);
     let post = door_job(&door, &mut jobs);
-    assert_eq!(post.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(post.kind(), team_api::wire::DoorJobKind::Post);
     let opened: Vec<Value> = ledger_lines(&home)
         .into_iter()
         .filter(|line| line["event"] == "item-opened")
@@ -3300,9 +3303,9 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
     let caller =
         thread::spawn(move || Client::connect(&runtime, &records)?.conversation_open(&asked));
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::ConversationOpen);
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::ConversationOpen);
     assert_eq!(
-        Value::Object(job.fields.clone()),
+        Value::Object(job.work.fields().expect("its fields")),
         json!({"parent": "interview", "name": "T1 · proj · a title"})
     );
     door.door_result(
@@ -3339,9 +3342,9 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
         })
     });
     let job = door_job(&door, &mut jobs);
-    assert_eq!(job.kind, team_api::wire::DoorJobKind::ConversationArchive);
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::ConversationArchive);
     assert_eq!(
-        Value::Object(job.fields.clone()),
+        Value::Object(job.work.fields().expect("its fields")),
         json!({"conversation": {"door": "discord", "id": "700"}})
     );
     door.door_result(
@@ -3359,7 +3362,36 @@ fn a_conversation_opens_through_the_door_once_and_logs_as_team_thread_did_and_ar
         .expect("the caller ends")
         .expect("the archive");
     assert!(archived.already);
-    assert_eq!(home.text(), before);
+    let archive_lines: Vec<(Value, Value, Value, Value)> = ledger_lines(&home)
+        .split_off(before.lines().count())
+        .into_iter()
+        .map(|line| {
+            (
+                line["event"].clone(),
+                line["task"].clone(),
+                line["effect"].clone(),
+                line["target"].clone(),
+            )
+        })
+        .collect();
+    let archiving = (json!("team"), json!("conversation-archive"), json!("700"));
+    assert_eq!(
+        archive_lines,
+        [
+            (
+                json!("effect-claimed"),
+                archiving.0.clone(),
+                archiving.1.clone(),
+                archiving.2.clone()
+            ),
+            (
+                json!("effect-settled"),
+                archiving.0,
+                archiving.1,
+                archiving.2
+            ),
+        ]
+    );
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -3373,6 +3405,7 @@ const fn message_id(milliseconds: u64, sequence: u64) -> u64 {
 const QUESTION: u64 = message_id(1_793_195_476_293, 5);
 const PING: u64 = message_id(1_793_195_476_293, 6);
 const REPLY: u64 = message_id(1_793_195_476_293, 99);
+const QUESTION_TIME: &str = "2026-10-28T13:51:16Z";
 
 fn asked_line() -> String {
     format!(
@@ -3383,13 +3416,6 @@ fn asked_line() -> String {
 fn asking_home() -> (Home, String) {
     let (home, token) = door_home();
     home.append_outside(OPENED);
-    let access = home.root.join(".claude/channels/discord");
-    fs::create_dir_all(&access).expect("the Discord access directory");
-    fs::write(
-        access.join("access.json"),
-        r#"{"dmPolicy": "allowlist", "allowFrom": ["111", "222"]}"#,
-    )
-    .expect("the Discord access file");
     (home, token)
 }
 
@@ -3407,6 +3433,11 @@ fn found(from_owner: bool, edited: bool, created: &str, conversation: &str) -> V
         "edited": edited,
         "content": "The new one.",
     })
+}
+
+fn bounded(mut found: Value, since: &str) -> Value {
+    found["since"] = json!(since);
+    found
 }
 
 fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
@@ -3446,9 +3477,9 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
 
     let question = door_job(&door, &mut jobs);
-    assert_eq!(question.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(question.kind(), team_api::wire::DoorJobKind::Post);
     assert_eq!(
-        Value::Object(question.fields.clone()),
+        Value::Object(question.work.fields().expect("its fields")),
         json!({
             "place": {"door": "discord", "id": "500"},
             "text": "Which name?\n\nThe old one or the new one.",
@@ -3463,14 +3494,15 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
     )
     .expect("the question's result is taken");
     let ping = door_job(&door, &mut jobs);
-    assert_eq!(ping.kind, team_api::wire::DoorJobKind::Post);
+    assert_eq!(ping.kind(), team_api::wire::DoorJobKind::Post);
     assert_eq!(
-        Value::Object(ping.fields.clone()),
+        Value::Object(ping.work.fields().expect("its fields")),
         json!({
             "place": "coordinator",
-            "text": "<@111> <@222> T1 has a question for you in <#500>: Which name?",
+            "text": "T1 has a question for you in <#500>: Which name?",
             "attachments": [],
             "mentions": "users",
+            "mention_owner": true,
             "flags": 0,
         })
     );
@@ -3549,6 +3581,45 @@ fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, 
     let runtime = home.agent_runtime();
     let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+}
+
+#[test]
+fn an_ask_and_an_answer_refuse_an_id_out_of_the_grammar_and_the_lone_dash_of_old_lines_in_todays_words()
+ {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    for id in ["-", "", "-x", "q 1", "q/1"] {
+        let words =
+            format!("{id} is not an ask's id, which is letters, digits, dot, dash and underscore");
+        let asked = ask_in_thread(&home, id)
+            .join()
+            .expect("the ask ends")
+            .expect_err("the ask");
+        assert_eq!(
+            (asked.reason_id(), asked.to_string()),
+            ("ask_refused", words.clone()),
+            "{asked}"
+        );
+        let answered = Client::connect(&home.agent_runtime(), &home.records())
+            .expect("a client")
+            .answer_ask(&AnswerAskRequest {
+                task: Some("T1".to_owned()),
+                id: Some(id.to_owned()),
+                item: None,
+                message: REPLY.to_string(),
+                channel: None,
+            })
+            .expect_err("the answer");
+        assert_eq!(
+            (answered.reason_id(), answered.to_string()),
+            ("answer_refused", words),
+            "{answered}"
+        );
+    }
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
 #[test]
@@ -3671,12 +3742,13 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
     let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
     let post = door_job(&door, &mut jobs);
     assert_eq!(
-        Value::Object(post.fields.clone()),
+        Value::Object(post.work.fields().expect("its fields")),
         json!({
             "place": "coordinator",
-            "text": "<@111> <@222> Which name?\n\nThe old one or the new one.",
+            "text": "Which name?\n\nThe old one or the new one.",
             "attachments": [],
             "mentions": "users",
+            "mention_owner": true,
             "flags": 0,
         })
     );
@@ -3761,17 +3833,21 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = answer_q1(&home);
     let read = door_job(&door, &mut jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     assert_eq!(
-        Value::Object(read.fields.clone()),
+        Value::Object(read.work.fields().expect("its fields")),
         json!({
             "message": {"door": "discord", "id": REPLY.to_string()},
             "places": [{"door": "discord", "id": "500"}, "coordinator"],
+            "since": {"door": "discord", "id": QUESTION.to_string()},
         })
     );
     door.door_result(
         &read.id,
-        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+        &door_answer(&bounded(
+            found(true, false, QUESTION_TIME, "500"),
+            QUESTION_TIME,
+        )),
     )
     .expect("the read's result is taken");
     let answer = caller.join().expect("the caller ends").expect("the answer");
@@ -3814,7 +3890,7 @@ fn a_doors_bug_answer_to_a_read_reaches_the_caller_in_the_doors_words() {
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = answer_q1(&home);
     let read = door_job(&door, &mut jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     let reason = "the read-source job's deadline, soon, is no time, so nothing was done";
     door.door_result(
         &read.id,
@@ -3871,8 +3947,8 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
     ] {
         let caller = answer_q1(&home);
         let job = door_job(&door, &mut jobs);
-        assert_eq!(job.kind, team_api::wire::DoorJobKind::ReadSource);
-        door.door_result(&job.id, &door_answer(&read))
+        assert_eq!(job.kind(), team_api::wire::DoorJobKind::ReadSource);
+        door.door_result(&job.id, &door_answer(&bounded(read, QUESTION_TIME)))
             .expect("the read's result is taken");
         let error = caller
             .join()
@@ -3880,6 +3956,41 @@ fn a_forged_edited_early_or_misplaced_answer_is_refused_in_the_verifiers_words_l
             .expect_err("the answer is refused");
         assert_eq!((error.class(), error.to_string()), (Class::Refused, words));
     }
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_found_answer_that_gives_no_time_for_the_question_is_a_bug_and_logs_nothing() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let before = home.text();
+    let caller = answer_q1(&home);
+    let job = door_job(&door, &mut jobs);
+    door.door_result(
+        &job.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    let error = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("no time for the bound is a bug");
+    assert_eq!(
+        (error.class(), error.exit_code(), error.to_string()),
+        (
+            Class::Bug,
+            70,
+            format!(
+                "door-discord could not do the read of message {REPLY}: the door gave no time for message {QUESTION}"
+            )
+        )
+    );
     assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
@@ -3919,9 +4030,9 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
     let mut jobs = door.events(None).expect("the door's stream");
     let caller = read_word_in_thread(&home, merge_word_request());
     let read = door_job(&door, &mut jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     assert_eq!(
-        Value::Object(read.fields.clone()),
+        Value::Object(read.work.fields().expect("its fields")),
         json!({
             "message": {"door": "discord", "id": MERGE_WORD.to_string()},
             "places": [{"door": "discord", "id": "500"}, "coordinator"],
@@ -3986,18 +4097,60 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
         );
     }
 
-    let early = Client::connect(&home.agent_runtime(), &home.records())
-        .expect("a client")
-        .read_word(&ReadWordRequest {
-            since: Some("2026-12-07T11:00:00Z".to_owned()),
-            ..merge_word_request()
-        })
-        .expect_err("a message its id says was sent before the bound");
-    assert_eq!(early.class(), Class::Refused, "{early}");
-    assert_eq!(
-        early.to_string(),
-        format!("message {MERGE_WORD} was sent before 2026-12-07T11:00:00Z")
-    );
+    let at = "2026-12-07T10:05:00Z";
+    for (message, since, sent, words) in [
+        (
+            MERGE_WORD,
+            "2026-12-07T11:00:00Z".to_owned(),
+            None,
+            Some("2026-12-07T11:00:00Z".to_owned()),
+        ),
+        (
+            MERGE_WORD,
+            DELETED_WORD.to_string(),
+            Some(DELETED_WORD),
+            Some(format!("message {DELETED_WORD}")),
+        ),
+        (DELETED_WORD, MERGE_WORD.to_string(), Some(MERGE_WORD), None),
+    ] {
+        let caller = read_word_in_thread(
+            &home,
+            ReadWordRequest {
+                message: message.to_string(),
+                since: Some(since),
+                ..merge_word_request()
+            },
+        );
+        let read = door_job(&door, &mut jobs);
+        assert_eq!(
+            read.work.fields().expect("its fields").get("since"),
+            sent.map(|sent| json!({"door": "discord", "id": sent.to_string()}))
+                .as_ref()
+        );
+        let mut answer = found(true, false, at, "500");
+        if sent.is_some() {
+            answer["since"] = json!(at);
+        }
+        door.door_result(&read.id, &door_answer(&answer))
+            .expect("the read's result is taken");
+        let read = caller.join().expect("the caller ends");
+        match words {
+            Some(what) => {
+                let early = read.expect_err("a message sent before the bound");
+                assert_eq!(early.class(), Class::Refused, "{early}");
+                assert_eq!(
+                    early.to_string(),
+                    format!("message {message} was sent before {what}")
+                );
+            }
+            None => assert_eq!(
+                read.expect("a word sent in the bound's second after it")
+                    .message
+                    .id,
+                message.to_string()
+            ),
+        }
+    }
 
     let unknown = Client::connect(&home.agent_runtime(), &home.records())
         .expect("a client")
@@ -4136,9 +4289,9 @@ fn serve_holding_beside(home: &Home, sessions: &Value) -> Child {
 
 fn reread(door: &Client, jobs: &mut Events, message: u64, answer: &Value) {
     let read = door_job(door, jobs);
-    assert_eq!(read.kind, team_api::wire::DoorJobKind::ReadSource);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
     assert_eq!(
-        read.fields["message"],
+        read.work.fields().expect("its fields")["message"],
         json!({"door": "discord", "id": message.to_string()})
     );
     door.door_result(&read.id, &door_answer(answer))
@@ -4240,7 +4393,7 @@ fn a_machine_that_holds_no_lease_reads_no_word_again_at_its_start() {
     let caller = read_word_in_thread(&home, merge_word_request());
     let read = door_job(&door, &mut jobs);
     assert_eq!(
-        read.fields["places"],
+        read.work.fields().expect("its fields")["places"],
         json!([{"door": "discord", "id": "500"}, "coordinator"]),
         "the first job is the read asked for, not a re-check"
     );
@@ -4254,17 +4407,261 @@ fn a_machine_that_holds_no_lease_reads_no_word_again_at_its_start() {
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+const UNNUMBERED: &str = "the re-check of Daniel's words passes over T1's merge-approved: its url https://github.com/owner/proj/pull/seven does not end in a pull request's number";
+
+fn unnumbered_merge_word() -> String {
+    format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/seven","head":"abcdef1234567","message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    )
+}
+
+fn wait_for_log(home: &Home, named: &str) -> String {
+    let start = Instant::now();
+    loop {
+        let log = home.log();
+        if log.contains(named) || start.elapsed() > START_WAIT {
+            return log;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_merge_word_whose_url_ends_in_no_number_is_named_in_the_log_at_the_holders_start() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&unnumbered_merge_word());
+    hold_here(&home, FRESH);
+    let mut service = serve_holding(&home);
+    home.connect(&mut service);
+    let log = wait_for_log(&home, UNNUMBERED);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    assert_warned_once(&log, UNNUMBERED);
+    assert_eq!(word_lines(&home), Vec::<Value>::new());
+}
+
+#[test]
+fn a_word_the_re_check_passes_over_is_named_at_each_whole_re_check_and_at_no_beats() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&unnumbered_merge_word());
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(log.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        current_thread().block_on(async {
+            let (rechecks, _wanted) = Rechecks::channel();
+            let (shared, mut appends) = in_process(&home, platform, rechecks);
+            assert!(words::recheck(&shared, Recheck::Deferred).await);
+            assert!(!log.text().contains("passes over"), "{}", log.text());
+            assert!(words::recheck(&shared, Recheck::All).await);
+            assert_warned_once(&log.text(), UNNUMBERED);
+            assert!(words::recheck(&shared, Recheck::Deferred).await);
+            assert_warned_once(&log.text(), UNNUMBERED);
+            assert!(appends.try_recv().is_err(), "nothing is logged");
+        });
+    });
+}
+
+async fn recheck_answering_each_read(
+    shared: &Arc<Shared>,
+    door: &mut teamd::doors::Connected,
+    appends: &mut mpsc::Receiver<Job>,
+) -> (usize, Vec<String>) {
+    let rechecking = words::recheck(shared, Recheck::All);
+    tokio::pin!(rechecking);
+    let mut reads = 0;
+    let mut appended = Vec::new();
+    loop {
+        tokio::select! {
+            told = &mut rechecking => {
+                assert!(told, "the re-check read the ledger");
+                return (reads, appended);
+            }
+            Some(read) = door.jobs.recv() => {
+                reads += 1;
+                shared
+                    .doors
+                    .answer(
+                        DoorKind::Discord,
+                        &read.id,
+                        door_answer(&found(true, true, "2026-12-07T10:05:00Z", "500")),
+                    )
+                    .expect("the read's result is taken");
+            }
+            Some(asked) = appends.recv() => {
+                let Job::AppendAll(batch, _unanswered) = asked else {
+                    panic!("the re-check asked for another job: {asked:?}");
+                };
+                appended.extend(batch.events);
+            }
+        }
+    }
+}
+
+fn merge_word_line(head: &str) -> String {
+    format!(
+        r#"{{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"merge-approved","url":"https://github.com/owner/proj/pull/7","head":{head},"message":{{"door":"discord","id":"{MERGE_WORD}"}}}}"#
+    )
+}
+
+fn voided_merge_word() -> String {
+    format!(
+        r#"{{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"word-voided","word":"merge-approved/T1/{MERGE_WORD}","reason":"edited"}}"#
+    )
+}
+
+#[test]
+fn a_whole_re_check_logs_no_second_void_of_a_word_voided_in_a_line_its_snapshot_has_not_folded() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&merge_word_line(r#""abcdef1234567""#));
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    current_thread().block_on(async {
+        let (rechecks, _wanted) = Rechecks::channel();
+        let (shared, mut appends) = in_process(&home, platform, rechecks);
+        home.append_outside(&voided_merge_word());
+        let mut door = shared.doors.connect(DoorKind::Discord);
+        let (reads, appended) = recheck_answering_each_read(&shared, &mut door, &mut appends).await;
+        assert_eq!(appended, Vec::<String>::new());
+        assert_eq!(reads, 0, "a voided word is not read again");
+    });
+}
+
+#[test]
+fn a_whole_re_check_logs_no_void_of_a_word_whose_logging_line_the_replay_cannot_read_and_says_so() {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&merge_word_line("7"));
+    home.append_outside(&voided_merge_word());
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(log.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        current_thread().block_on(async {
+            let (rechecks, _wanted) = Rechecks::channel();
+            let (shared, mut appends) = in_process(&home, platform, rechecks);
+            let mut door = shared.doors.connect(DoorKind::Discord);
+            let (reads, appended) =
+                recheck_answering_each_read(&shared, &mut door, &mut appends).await;
+            assert_eq!(appended, Vec::<String>::new());
+            assert_eq!(reads, 1, "{}", log.text());
+            assert_warned_once(
+                &log.text(),
+                &format!("the re-check of word merge-approved/T1/{MERGE_WORD} logs nothing:"),
+            );
+        });
+    });
+}
+
+#[test]
+fn a_words_read_names_a_conversation_or_interview_line_whose_reference_does_not_read_and_reads_without_it()
+ {
+    let (home, _token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:02:30Z","task":"T1","event":"conversation","conversation":{"door":"discord","id":"x501"}}"#,
+    );
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:02:31Z","task":"T1","event":"interview-conversation","conversation":{"door":"discord","id":"x502"}}"#,
+    );
+    let platform = fake_platform(&home);
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(log.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        current_thread().block_on(async {
+            let (rechecks, _wanted) = Rechecks::channel();
+            let (shared, _appends) = in_process(&home, platform, rechecks);
+            let mut door = shared.doors.connect(DoorKind::Discord);
+            let reading = tokio::spawn(words::read(Arc::clone(&shared), merge_word_request()));
+            let read = tokio::time::timeout(START_WAIT, door.jobs.recv())
+                .await
+                .expect("the read's job")
+                .expect("a job");
+            let places = read.work.fields().expect("its fields")["places"].to_string();
+            assert!(
+                !places.contains("x501") && !places.contains("x502"),
+                "{places}"
+            );
+            shared
+                .doors
+                .answer(
+                    DoorKind::Discord,
+                    &read.id,
+                    door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+                )
+                .expect("the read's result is taken");
+            let _answer = reading.await.expect("the read ends");
+            assert_warned_once(
+                &log.text(),
+                "a word's read passes over the conversation line naming conversation 'x501'",
+            );
+            assert_warned_once(
+                &log.text(),
+                "a word's read passes over the interview-conversation line naming conversation 'x502'",
+            );
+        });
+    });
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'log> tracing_subscriber::fmt::MakeWriter<'log> for Log {
+    type Writer = Log;
+
+    fn make_writer(&'log self) -> Log {
+        self.clone()
+    }
+}
+
+impl Log {
+    fn text(&self) -> String {
+        let bytes = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
 fn in_process(
     home: &Home,
     platform: Arc<FakePlatform>,
     rechecks: Rechecks,
 ) -> (Arc<Shared>, mpsc::Receiver<Job>) {
     let (jobs, queue) = mpsc::channel(16);
+    let replayed = team_core::replay::replay(home.text().as_bytes()).expect("the ledger replays");
     let snapshot = Snapshot {
-        lines: 0,
+        lines: replayed.report.total,
         chain_head: None,
         replay: ReplayStatus {
-            total: 0,
+            total: replayed.report.total,
             bad: 0,
             versions: BTreeMap::new(),
             breaks: 0,
@@ -4273,12 +4670,10 @@ fn in_process(
         standing: 0,
         unextended: false,
         sessions: Arc::default(),
-        effects: team_core::replay::replay(home.text().as_bytes())
-            .expect("the ledger replays")
-            .effects,
+        effects: replayed.effects,
         kinds: HashMap::new(),
         notices: Arc::default(),
-        words: Arc::default(),
+        words: replayed.words,
         over: HashSet::new(),
     };
     let mut parts = support::parts(&platform, home.records(), home.root.clone());
@@ -4403,7 +4798,7 @@ fn a_re_check_asked_at_a_start_with_a_stale_probe_runs_whole_at_the_first_beat_a
             .expect("the owed re-check reads the word")
             .expect("a job");
         assert_eq!(
-            read.fields["message"],
+            read.work.fields().expect("its fields")["message"],
             json!({"door": "discord", "id": MERGE_WORD.to_string()})
         );
         shared

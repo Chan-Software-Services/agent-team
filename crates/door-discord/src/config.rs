@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -143,7 +142,7 @@ impl Discord {
             .ok_or_else(missing)
     }
 
-    pub fn owners(&self) -> Result<BTreeSet<String>, String> {
+    pub fn owners(&self) -> Result<Vec<String>, String> {
         let unreadable =
             || "cannot read allowFrom from ~/.claude/channels/discord/access.json".to_owned();
         let text = fs::read_to_string(self.dir.join(ACCESS_FILE)).map_err(|_| unreadable())?;
@@ -158,6 +157,7 @@ impl Discord {
                 Value::Number(id) => Some(id.to_string()),
                 Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => None,
             })
+            .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
             .collect())
     }
 }

@@ -462,24 +462,17 @@ fn a_question_is_its_files_text_trimmed_and_its_ping_line_is_its_first_or_the_op
 }
 
 #[test]
-fn the_ping_mentions_each_of_daniels_ids_and_cuts_the_line_at_200_characters() {
-    let access = json!({"allowFrom": ["757", 758, "not-an-id", null]});
-    let mentions = items::mentions(&access);
-    assert_eq!(mentions, ["<@757>", "<@758>"]);
-    assert_eq!(
-        items::mentions(&json!({"allowFrom": "757"})),
-        Vec::<String>::new()
-    );
+fn the_ping_names_its_task_and_thread_and_cuts_the_line_at_200_characters() {
     let task = TaskId::new("T7").expect("a task");
     assert_eq!(
-        items::ping(&mentions, &task, "500", "Which port?"),
-        "<@757> <@758> T7 has a question for you in <#500>: Which port?"
+        items::ping(&task, "500", "Which port?"),
+        "T7 has a question for you in <#500>: Which port?"
     );
     let long = "é".repeat(201);
-    let cut = items::ping(&mentions, &task, "500", &long);
+    let cut = items::ping(&task, "500", &long);
     assert!(cut.ends_with(&format!("{}...", "é".repeat(197))), "{cut}");
     let exact = "a".repeat(200);
-    assert!(items::ping(&mentions, &task, "500", &exact).ends_with(&format!(": {exact}")));
+    assert!(items::ping(&task, "500", &exact).ends_with(&format!(": {exact}")));
 }
 
 #[test]

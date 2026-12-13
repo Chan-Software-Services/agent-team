@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use schemars::consts::meta_schemas::DRAFT2020_12;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
@@ -285,23 +285,20 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
 
 #[must_use]
 pub fn breaking_changes(old: &Value, new: &Value) -> Vec<String> {
+    let requests = reached(old, new, |schema| verb_parts(schema, "request").collect());
+    let answers = reached(old, new, |schema| {
+        verb_parts(schema, "answer")
+            .chain(schema.get("error"))
+            .collect()
+    });
     let mut problems = Vec::new();
-    let sent = sent_types(old);
-    let mut answered = answered_types(old);
-    answered.extend(answered_types(new));
     for (name, was) in entries(&old["$defs"]) {
         match new["$defs"].get(name) {
             None => problems.push(format!("the type {name} was removed")),
-            Some(now) => type_changes(
-                name,
-                was,
-                now,
-                Reach {
-                    sent: sent.contains(name),
-                    answered: answered.contains(name),
-                },
-                &mut problems,
-            ),
+            Some(now) => {
+                let held = Held::by(requests.contains(name), answers.contains(name));
+                type_changes(name, was, now, held, &mut problems);
+            }
         }
     }
     if old.get("error").is_some() && old["error"] != new["error"] {
@@ -323,6 +320,9 @@ pub fn breaking_changes(old: &Value, new: &Value) -> Vec<String> {
                 ));
             }
         }
+        if let (None, Some(request)) = (was.get("request"), now.get("request")) {
+            problems.push(format!("the verb {verb} gained a request {request}"));
+        }
     }
     problems
 }
@@ -332,96 +332,116 @@ fn entries(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
 }
 
 #[derive(Clone, Copy)]
-struct Reach {
-    sent: bool,
-    answered: bool,
+struct Held {
+    request: bool,
+    answer: bool,
 }
 
-fn sent_types(schema: &Value) -> BTreeSet<String> {
-    let mut queue: Vec<String> = Vec::new();
-    for (_verb, entry) in entries(&schema["verbs"]) {
-        refs_in(&entry["request"], &mut queue);
-    }
-    reached(schema, queue)
-}
-
-fn answered_types(schema: &Value) -> BTreeSet<String> {
-    let mut queue: Vec<String> = Vec::new();
-    for (_verb, entry) in entries(&schema["verbs"]) {
-        refs_in(&entry["answer"], &mut queue);
-    }
-    refs_in(&schema["error"], &mut queue);
-    reached(schema, queue)
-}
-
-fn reached(schema: &Value, mut queue: Vec<String>) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    while let Some(name) = queue.pop() {
-        if found.insert(name.clone()) {
-            refs_in(&schema["$defs"][name.as_str()], &mut queue);
+impl Held {
+    fn by(request: bool, answer: bool) -> Self {
+        if request == answer {
+            Self {
+                request: true,
+                answer: true,
+            }
+        } else {
+            Self { request, answer }
         }
     }
-    found
 }
 
-fn refs_in(value: &Value, found: &mut Vec<String>) {
+fn verb_parts<'a>(schema: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    entries(&schema["verbs"]).filter_map(move |(_, verb)| verb.get(key))
+}
+
+fn reached(old: &Value, new: &Value, roots: impl Fn(&Value) -> Vec<&Value>) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for schema in [old, new] {
+        let mut seen = HashSet::new();
+        let mut todo = Vec::new();
+        for root in roots(schema) {
+            references(root, &mut todo);
+        }
+        while let Some(name) = todo.pop() {
+            if let Some(def) = schema["$defs"].get(&name)
+                && seen.insert(name)
+            {
+                references(def, &mut todo);
+            }
+        }
+        names.extend(seen);
+    }
+    names
+}
+
+fn references(value: &Value, names: &mut Vec<String>) {
     match value {
         Value::Object(object) => {
             for (key, inner) in object {
-                match (key.as_str(), inner.as_str()) {
-                    ("$ref", Some(target)) => {
-                        found.extend(target.strip_prefix("#/$defs/").map(str::to_owned));
+                match (key.as_str(), inner) {
+                    ("$ref", Value::String(target)) => {
+                        if let Some(name) = target.strip_prefix("#/$defs/") {
+                            names.push(name.to_owned());
+                        }
                     }
-                    _ => refs_in(inner, found),
+                    _ => references(inner, names),
                 }
             }
         }
-        Value::Array(items) => items.iter().for_each(|item| refs_in(item, found)),
+        Value::Array(items) => {
+            for item in items {
+                references(item, names);
+            }
+        }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
 }
 
-fn type_changes(name: &str, was: &Value, now: &Value, reach: Reach, problems: &mut Vec<String>) {
+const BRANCHES: [&str; 2] = ["oneOf", "anyOf"];
+
+fn type_changes(name: &str, was: &Value, now: &Value, held: Held, problems: &mut Vec<String>) {
     if let (Some(properties), Some(current)) =
         (was["properties"].as_object(), now["properties"].as_object())
     {
         for (property, schema) in properties {
             match current.get(property) {
                 None => problems.push(format!("{name}.{property} was removed")),
-                Some(retyped) if retyped != schema => {
-                    property_changes(
-                        &format!("{name}.{property}"),
-                        schema,
-                        retyped,
-                        reach.sent,
-                        problems,
-                    );
-                }
+                Some(retyped) if retyped != schema => property_changes(
+                    &format!("{name}.{property}"),
+                    schema,
+                    retyped,
+                    held,
+                    problems,
+                ),
                 Some(_) => {}
             }
         }
-        return;
-    }
-    if let (Some(values), Some(current)) = (was["enum"].as_array(), now["enum"].as_array())
-        && without_enum(was) == without_enum(now)
-    {
-        for value in values.iter().filter(|value| !current.contains(value)) {
-            problems.push(format!("{name} lost the value {value}"));
+        required_changes(name, was, now, current, held, problems);
+    } else {
+        if without(was, &["enum", "oneOf", "anyOf"]) != without(now, &["enum", "oneOf", "anyOf"])
+            || was["enum"].is_array() != now["enum"].is_array()
+        {
+            problems.push(format!("the type {name} was retyped from {was} to {now}"));
+            return;
         }
-        if reach.answered {
-            for value in current.iter().filter(|value| !values.contains(value)) {
-                problems.push(format!("{name} gained the value {value}"));
+        if let (Some(values), Some(current)) = (was["enum"].as_array(), now["enum"].as_array()) {
+            for value in values.iter().filter(|value| !current.contains(value)) {
+                problems.push(format!("{name} lost the value {value}"));
+            }
+            if held.answer {
+                for value in current.iter().filter(|value| !values.contains(value)) {
+                    problems.push(format!("{name} gained the value {value} in an answer"));
+                }
             }
         }
-        return;
     }
-    if was != now {
-        problems.push(format!("the type {name} was retyped from {was} to {now}"));
+    for keyword in BRANCHES {
+        branch_changes(name, keyword, was, now, held, problems);
     }
 }
 
-fn property_changes(label: &str, was: &Value, now: &Value, sent: bool, problems: &mut Vec<String>) {
-    if without_enum(was) != without_enum(now) {
+fn property_changes(label: &str, was: &Value, now: &Value, held: Held, problems: &mut Vec<String>) {
+    if without(was, &["enum"]) != without(now, &["enum"]) {
         problems.push(format!("{label} was retyped from {was} to {now}"));
         return;
     }
@@ -431,17 +451,102 @@ fn property_changes(label: &str, was: &Value, now: &Value, sent: bool, problems:
                 problems.push(format!("{label} lost the value {value}"));
             }
         }
-        (None, Some(_)) if sent => {
+        (None, Some(_)) if held.request => {
             problems.push(format!("{label} was narrowed from {was} to {now}"));
         }
-        _ => {}
+        (Some(_), None) | (None, Some(_) | None) => {}
     }
 }
 
-fn without_enum(schema: &Value) -> Value {
+fn required_changes(
+    name: &str,
+    was: &Value,
+    now: &Value,
+    current: &Map<String, Value>,
+    held: Held,
+    problems: &mut Vec<String>,
+) {
+    let required = |schema: &Value| {
+        schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let (before, after) = (required(was), required(now));
+    if held.answer {
+        for property in before
+            .iter()
+            .filter(|property| !after.contains(property) && current.contains_key(*property))
+        {
+            problems.push(format!(
+                "{name}.{property} is no longer required in an answer"
+            ));
+        }
+    }
+    if held.request {
+        for property in after.iter().filter(|property| !before.contains(property)) {
+            problems.push(format!("{name}.{property} became required in a request"));
+        }
+    }
+}
+
+fn branch_changes(
+    name: &str,
+    keyword: &str,
+    was: &Value,
+    now: &Value,
+    held: Held,
+    problems: &mut Vec<String>,
+) {
+    let branches = |schema: &Value| {
+        schema[keyword]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|branch| (branch_key(branch), branch.clone()))
+            .collect::<Vec<_>>()
+    };
+    let (before, mut after) = (branches(was), branches(now));
+    for (key, branch) in before {
+        match after.iter().position(|(other, _)| *other == key) {
+            Some(index) => {
+                let (_, kept) = after.remove(index);
+                type_changes(&format!("{name}[{key}]"), &branch, &kept, held, problems);
+            }
+            None => problems.push(format!("{name} lost the {keyword} branch {branch}")),
+        }
+    }
+    if held.answer {
+        for (_, branch) in after {
+            problems.push(format!(
+                "{name} gained the {keyword} branch {branch} in an answer"
+            ));
+        }
+    }
+}
+
+fn branch_key(branch: &Value) -> String {
+    let tags = entries(&branch["properties"])
+        .filter_map(|(property, schema)| Some(format!("{property}={}", schema.get("const")?)))
+        .collect::<Vec<_>>();
+    if !tags.is_empty() {
+        return tags.join(",");
+    }
+    match branch.get("$ref") {
+        Some(Value::String(target)) => target.clone(),
+        _ => branch.to_string(),
+    }
+}
+
+fn without(schema: &Value, keys: &[&str]) -> Value {
     let mut rest = schema.clone();
     if let Some(object) = rest.as_object_mut() {
-        object.remove("enum");
+        for key in keys {
+            object.remove(*key);
+        }
     }
     rest
 }

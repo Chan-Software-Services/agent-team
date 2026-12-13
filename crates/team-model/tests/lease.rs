@@ -1435,19 +1435,19 @@ fn a_worker_s_push_is_refused_only_when_fenced_or_offline() {
 #[test]
 fn a_post_from_a_machine_that_lost_the_lease_is_refused_for_every_role() {
     for role in [Role::Worker, Role::Coordinator] {
-        let judged = judge(&lost(), role, Call::Discord);
+        let judged = judge(&lost(), role, Call::DoorPost);
         assert_eq!(refused(&judged), ("lease:post", lost_words(POSTS)));
         assert_eq!(judged.checks, vec![Check::Lease]);
         let judged = judge(&lost(), role, Call::Bash(&[Act::Post]));
         assert_eq!(refused(&judged), ("lease:post", lost_words(POSTS)));
     }
-    let judged = judge(&lost(), Role::Assistant, Call::Discord);
+    let judged = judge(&lost(), Role::Assistant, Call::DoorPost);
     assert_eq!(
         refused(&judged),
         ("lease:post", lost_words(ASSISTANT_POSTS))
     );
     assert_eq!(
-        judge(&holding(), Role::Worker, Call::Discord).verdict,
+        judge(&holding(), Role::Worker, Call::DoorPost).verdict,
         Verdict::Pass
     );
 }
@@ -1521,10 +1521,10 @@ fn blocked_words(cause: &str) -> String {
 #[test]
 fn a_probe_older_than_180_seconds_cannot_decide() {
     assert_eq!(
-        judge(&probe_checked(180), Role::Coordinator, Call::Discord).verdict,
+        judge(&probe_checked(180), Role::Coordinator, Call::DoorPost).verdict,
         Verdict::Pass
     );
-    let judged = judge(&probe_checked(181), Role::Coordinator, Call::Discord);
+    let judged = judge(&probe_checked(181), Role::Coordinator, Call::DoorPost);
     let checked = Time::from_seconds(now().seconds() - 181).iso();
     let (cause, words) = undecided(&judged);
     assert_eq!(
@@ -1546,19 +1546,19 @@ fn a_probe_older_than_180_seconds_cannot_decide() {
 #[test]
 fn a_probe_more_than_a_minute_ahead_of_the_clock_cannot_decide() {
     assert_eq!(
-        judge(&probe_checked(-60), Role::Coordinator, Call::Discord).verdict,
+        judge(&probe_checked(-60), Role::Coordinator, Call::DoorPost).verdict,
         Verdict::Pass
     );
     assert!(matches!(
         undecided(&judge(
             &probe_checked(-61),
             Role::Coordinator,
-            Call::Discord
+            Call::DoorPost
         ))
         .0,
         Unread::ProbeAhead { .. }
     ));
-    let judged = judge(&probe_checked(-28_800), Role::Coordinator, Call::Discord);
+    let judged = judge(&probe_checked(-28_800), Role::Coordinator, Call::DoorPost);
     let (cause, words) = undecided(&judged);
     assert_eq!(
         cause,
@@ -1586,7 +1586,7 @@ fn an_unreachable_probe_cannot_decide_and_waits() {
         lease: None,
         unchanged_seconds: 0,
     });
-    let judged = judge(&fixture, Role::Worker, Call::Discord);
+    let judged = judge(&fixture, Role::Worker, Call::DoorPost);
     let (cause, words) = undecided(&judged);
     assert!(!cause.blocked());
     assert_eq!(
@@ -1618,7 +1618,7 @@ fn an_unreadable_or_missing_probe_cannot_decide() {
         ..holding()
     };
     assert_eq!(
-        undecided(&judge(&fixture, Role::Worker, Call::Discord)).0,
+        undecided(&judge(&fixture, Role::Worker, Call::DoorPost)).0,
         &Unread::ProbeUnreadable(PathBuf::from("/state/probe.json"))
     );
     let fixture = Fixture {
@@ -1626,7 +1626,7 @@ fn an_unreadable_or_missing_probe_cannot_decide() {
         ..holding()
     };
     assert_eq!(
-        undecided(&judge(&fixture, Role::Worker, Call::Discord)),
+        undecided(&judge(&fixture, Role::Worker, Call::DoorPost)),
         (
             &Unread::ProbeAbsent(PathBuf::from("/state/probe.json")),
             blocked_words("this machine's lease probe /state/probe.json is missing")
@@ -1640,7 +1640,7 @@ fn a_homeless_or_unnamed_machine_cannot_decide_unless_fenced() {
         homeless: Some("the team home is not set"),
         ..lost()
     };
-    let judged = judge(&fixture, Role::Coordinator, Call::Discord);
+    let judged = judge(&fixture, Role::Coordinator, Call::DoorPost);
     assert_eq!(
         undecided(&judged),
         (
@@ -1652,7 +1652,7 @@ fn a_homeless_or_unnamed_machine_cannot_decide_unless_fenced() {
         machine: None,
         ..lost()
     };
-    let judged = judge(&fixture, Role::Coordinator, Call::Discord);
+    let judged = judge(&fixture, Role::Coordinator, Call::DoorPost);
     assert_eq!(
         undecided(&judged),
         (
@@ -1664,7 +1664,7 @@ fn a_homeless_or_unnamed_machine_cannot_decide_unless_fenced() {
         machine: None,
         ..fenced()
     };
-    let judged = judge(&fixture, Role::Coordinator, Call::Discord);
+    let judged = judge(&fixture, Role::Coordinator, Call::DoorPost);
     assert_eq!(
         refused(&judged).1,
         format!(
@@ -1681,18 +1681,18 @@ fn the_tip_decides_whether_the_probe_s_lease_is_read() {
         probe.tip = None;
     }
     assert_eq!(
-        judge(&fixture, Role::Coordinator, Call::Discord).verdict,
+        judge(&fixture, Role::Coordinator, Call::DoorPost).verdict,
         Verdict::Pass,
         "no lease branch reads as released"
     );
     let mut fixture = fixture_with_tip(COMMIT, None);
     assert_eq!(
-        judge(&fixture, Role::Coordinator, Call::Discord).verdict,
+        judge(&fixture, Role::Coordinator, Call::DoorPost).verdict,
         Verdict::Pass,
         "this machine's last write is the tip"
     );
     fixture = fixture_with_tip("fedcba9876543210fedcba9876543210fedcba98", None);
-    let judged = judge(&fixture, Role::Coordinator, Call::Discord);
+    let judged = judge(&fixture, Role::Coordinator, Call::DoorPost);
     let (cause, words) = undecided(&judged);
     assert!(!cause.blocked());
     assert_eq!(
@@ -1716,7 +1716,7 @@ fn the_record_decides_a_lease_that_names_this_machine() {
         ..holding()
     };
     assert_eq!(
-        undecided(&judge(&fixture, Role::Coordinator, Call::Discord)),
+        undecided(&judge(&fixture, Role::Coordinator, Call::DoorPost)),
         (
             &Unread::RecordUnreadable(PathBuf::from("/state/lease.json")),
             blocked_words("this machine's lease record /state/lease.json could not be read")
@@ -1727,13 +1727,13 @@ fn the_record_decides_a_lease_that_names_this_machine() {
         ..lost()
     };
     assert_eq!(
-        refused(&judge(&fixture, Role::Coordinator, Call::Discord)),
+        refused(&judge(&fixture, Role::Coordinator, Call::DoorPost)),
         ("lease:post", lost_words(POSTS)),
         "another holder is lost whatever the record"
     );
     let fixture = probed(Some(held(ME, 4, 5)));
     assert_eq!(
-        refused(&judge(&fixture, Role::Coordinator, Call::Discord)).1,
+        refused(&judge(&fixture, Role::Coordinator, Call::DoorPost)).1,
         "box no longer holds the lease: origin names box (held, epoch 4): a machine that lost the lease posts nothing to Discord; the coordinator on the holder answers there."
     );
     let fixture = Fixture {
@@ -1741,7 +1741,7 @@ fn the_record_decides_a_lease_that_names_this_machine() {
         ..holding()
     };
     assert_eq!(
-        judge(&fixture, Role::Coordinator, Call::Discord).verdict,
+        judge(&fixture, Role::Coordinator, Call::DoorPost).verdict,
         Verdict::Pass
     );
     let fixture = probed(Some(Lease {
@@ -1749,7 +1749,7 @@ fn the_record_decides_a_lease_that_names_this_machine() {
         ..Lease::released()
     }));
     assert_eq!(
-        refused(&judge(&fixture, Role::Coordinator, Call::Discord)).1,
+        refused(&judge(&fixture, Role::Coordinator, Call::DoorPost)).1,
         "box no longer holds the lease: origin names null (released, epoch 0): a machine that lost the lease posts nothing to Discord; the coordinator on the holder answers there."
     );
 }
@@ -1760,7 +1760,7 @@ fn a_cannot_decide_reason_is_a_refusal_with_its_class() {
         probe: Reading::Absent,
         ..holding()
     };
-    match judge(&fixture, Role::Worker, Call::Discord).verdict {
+    match judge(&fixture, Role::Worker, Call::DoorPost).verdict {
         Verdict::CannotDecide { reason, .. } => {
             assert_eq!(reason.class, Class::Refused);
             assert!(matches!(

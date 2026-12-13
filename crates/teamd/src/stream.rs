@@ -149,7 +149,10 @@ impl Producer {
                     Ok(()) => continue,
                     Err(_) => return,
                 },
-                Some(job) = next_job(self.door.as_mut()) => job_frame(job),
+                Some(job) = next_job(self.door.as_mut()) => match job_frame(job) {
+                    Some(frame) => frame,
+                    None => continue,
+                },
                 _ = ticks.tick() => Bytes::from_static(KEEP_ALIVE_FRAME.as_bytes()),
                 _ = self.stopping.wait_for(|stop| *stop) => return,
             };
@@ -200,8 +203,17 @@ async fn next_job(door: Option<&mut Leaving>) -> Option<DoorJob> {
     }
 }
 
-fn job_frame(job: DoorJob) -> Bytes {
-    Bytes::from(StreamFrame::Job { data: job }.to_sse())
+fn job_frame(job: DoorJob) -> Option<Bytes> {
+    let id = job.id.clone();
+    match (StreamFrame::Job { data: job }).to_sse() {
+        Ok(frame) => Some(Bytes::from(frame)),
+        Err(error) => {
+            tracing::error!(
+                "door job {id} could not be written to its stream, so none is sent: {error}"
+            );
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -245,11 +257,10 @@ impl Cursor {
                 continue;
             }
             if let Ok(value) = serde_json::from_slice::<Value>(line) {
-                let frame = StreamFrame::Ledger {
-                    id: self.line,
-                    data: wire_upcast(&value),
-                };
-                frames.push(Bytes::from(frame.to_sse()));
+                frames.push(Bytes::from(StreamFrame::ledger_sse(
+                    self.line,
+                    &wire_upcast(&value),
+                )));
             }
         }
         Ok(frames)

@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use team_core::effects::{self, Check, Claim, Settle, check};
 use team_core::replay;
-use team_core::{door_post, notice};
+use team_core::{door_act, door_post, notice};
 use team_model::effect::{EffectKey, EffectKind, EffectName};
 use team_model::error::{Error, PlatformReason};
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
@@ -64,6 +64,9 @@ fn fake_check(kind: EffectKind) -> Check {
     match kind {
         EffectKind::SessionSend => Check::Resend,
         EffectKind::DoorPost => Check::Vcs(merged),
+        EffectKind::ConversationOpen
+        | EffectKind::ConversationArchive
+        | EffectKind::AttachmentRetract => check(kind),
     }
 }
 
@@ -107,6 +110,65 @@ fn a_door_post_claim_is_settled_failed_with_the_spec_s_words_and_logged() {
         reconciled.logs[0].contains("post-0a1b2c3d"),
         "{:?}",
         reconciled.logs
+    );
+}
+
+#[test]
+fn each_door_act_claim_is_settled_failed_as_interrupted_in_its_own_words_and_logged() {
+    for (kind, words) in [
+        (
+            EffectKind::ConversationOpen,
+            "interrupted at teamd's start: a thread may have been opened that no line names",
+        ),
+        (
+            EffectKind::ConversationArchive,
+            "interrupted at teamd's start: the conversation may have been archived",
+        ),
+        (
+            EffectKind::AttachmentRetract,
+            "interrupted at teamd's start: the message may have been retracted",
+        ),
+    ] {
+        assert!(
+            matches!(check(kind), Check::Fail(said) if said == words),
+            "{kind}"
+        );
+        let standing = [claim(kind.word(), "a-key")];
+        let reconciled = effects::reconcile(&standing, check, &no_vcs);
+        assert_eq!(
+            reconciled.settles,
+            [(standing[0].clone(), Settle::Failed(words.to_owned()))]
+        );
+        assert!(reconciled.resend.is_empty());
+        assert!(
+            reconciled.logs.len() == 1 && reconciled.logs[0].contains(words),
+            "{:?}",
+            reconciled.logs
+        );
+    }
+}
+
+#[test]
+fn a_door_acts_key_names_its_task_and_kind_its_conversation_or_its_message() {
+    let shown = |key: EffectKey| (key.effect.word().to_owned(), key.target, key.key);
+    let owned = |effect: &str, target: &str, key: &str| {
+        (effect.to_owned(), target.to_owned(), key.to_owned())
+    };
+    assert_eq!(
+        shown(door_act::task_opening("coordinator", "T7", "task")),
+        owned("conversation-open", "coordinator", "open-T7-task")
+    );
+    assert_eq!(
+        shown(door_act::assistant_opening("assistant", "0a1b2c3d")),
+        owned("conversation-open", "assistant", "open-assistant-0a1b2c3d")
+    );
+    assert_eq!(
+        shown(door_act::archiving("500", "0a1b2c3d")),
+        owned("conversation-archive", "500", "archive-0a1b2c3d")
+    );
+    assert_eq!(
+        shown(door_act::retracting("800", "901")),
+        owned("attachment-retract", "800", "retract-901")
     );
 }
 

@@ -16,7 +16,7 @@ crates/team-core/src/ledger.rs env 1
 crates/team-core/src/reports/builder.rs names 6
 crates/team-core/src/reports/reviewer.rs names 2
 crates/team-core/src/words.rs names 2
-crates/teamd/src/asks.rs files 11
+crates/teamd/src/asks.rs files 10
 crates/teamd/src/inbox.rs files 5
 crates/teamd/src/inbox_post.rs files 4
 crates/teamd/src/notices.rs files 6

@@ -209,6 +209,7 @@ pub struct Shared {
     pub inbox: inbox::Keeper,
     pub interrupted: notices::Interrupted,
     pub acting: Acting,
+    pub openings: tokio::sync::Mutex<()>,
 }
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
