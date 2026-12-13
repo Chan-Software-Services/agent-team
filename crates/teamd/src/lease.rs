@@ -7,7 +7,7 @@ use team_api::wire::{
     LeaseReleaseRequest, LeaseStatus, LeaseStatusAnswer, LeaseTakeRequest,
 };
 use team_core::lease::{Done, Leases, Place, Ports, Shown};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::ids::TaskId;
 use team_model::lease::{Accepted, Anchor, Ask, Typed};
 
@@ -129,7 +129,7 @@ impl LeaseService {
             work(&Leases::new(ports, place), ports)
         })
         .await
-        .map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?
+        .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?
     }
 }
 

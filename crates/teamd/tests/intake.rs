@@ -428,7 +428,7 @@ fn two_reports_of_one_task_sent_at_once_are_logged_one_whole_after_the_other() {
     let waited = client
         .report(&report, SHORT)
         .expect_err("a report of T1 waits while T1's verdict is judged");
-    assert_eq!(waited.class, Class::Unavailable, "{waited}");
+    assert_eq!(waited.class(), Class::Unavailable, "{waited}");
     assert!(home.reported_lines().is_empty());
 
     fs::write(home.go(), "").expect("T1's facts script may end");

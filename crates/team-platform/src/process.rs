@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, kill_process_group};
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{Class, Error, FileAction, PlatformReason};
 
 use crate::Platform;
 use crate::files::unavailable;
@@ -229,7 +229,7 @@ fn stdio(stdio: &Stdio, action: FileAction) -> Result<process::Stdio, Error> {
 
 pub fn spawn(spec: &ProcessSpec) -> Result<Child, Error> {
     if spec.stdin == Stdio::Capture {
-        return Err(Error::unavailable(Reason::SpawnFailed {
+        return Err(Error::from(PlatformReason::SpawnFailed {
             program: spec.program.clone(),
             cause: "its stdin cannot be captured".to_owned(),
         }));
@@ -249,7 +249,7 @@ pub fn spawn(spec: &ProcessSpec) -> Result<Child, Error> {
         command.current_dir(directory);
     }
     let mut child = command.spawn().map_err(|error| {
-        Error::unavailable(Reason::SpawnFailed {
+        Error::from(PlatformReason::SpawnFailed {
             program: spec.program.clone(),
             cause: error.to_string(),
         })
@@ -267,7 +267,7 @@ pub fn spawn(spec: &ProcessSpec) -> Result<Child, Error> {
 }
 
 fn wait_failed(id: u32, error: &io::Error) -> Error {
-    Error::unavailable(Reason::WaitFailed {
+    Error::from(PlatformReason::WaitFailed {
         pid: id,
         cause: error.to_string(),
     })
@@ -323,13 +323,14 @@ fn left(first: Option<&Error>, pid: u32) -> Error {
         "it did not end within {} s of KILL, so it is left",
         AFTER_TERMINATE.as_secs()
     );
-    Error::new(
-        first.map_or(Class::Unavailable, |first| first.class),
-        Reason::WaitFailed {
+    Error {
+        class: first.map_or(Class::Unavailable, |first| first.class),
+        reason: PlatformReason::WaitFailed {
             pid,
             cause: first.map_or(unended.clone(), |first| format!("{first}; {unended}")),
-        },
-    )
+        }
+        .into(),
+    }
 }
 
 fn stopped<P: Platform + ?Sized>(platform: &P, mut child: Child, first: Error) -> Error {
@@ -405,7 +406,7 @@ pub fn walk(
 }
 
 pub fn ancestry_unreadable(pid: u32, cause: &str) -> Error {
-    Error::unavailable(Reason::PeerUnreadable(format!(
+    Error::from(PlatformReason::PeerUnreadable(format!(
         "the parent of process {pid} does not read: {cause}"
     )))
 }

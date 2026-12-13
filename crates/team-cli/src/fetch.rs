@@ -25,7 +25,7 @@ use team_fetch::fetcher::{Capability, Extent, Fetcher};
 use team_fetch::link::{Kind, Link};
 use team_fetch::record::{Fetched, Record, RecordId, Run};
 use team_fetch::text::Text;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, DoorReason, Error};
 use team_model::ids::Ts;
 use team_platform::Platform;
 
@@ -96,7 +96,7 @@ impl Settings {
     fn refusal(&self) -> Option<Error> {
         let role = self.role.as_deref()?.to_string_lossy();
         (!ROLES.contains(&role.as_ref())).then(|| {
-            Error::refused(Reason::LinkRefused(format!(
+            Error::from(DoorReason::LinkRefused(format!(
                 "a {role} session fetches no link: send it to the coordinator"
             )))
         })
@@ -105,7 +105,7 @@ impl Settings {
 
 pub(crate) fn inside(args: Vec<OsString>) -> Result<u8, Error> {
     if !std::env::current_exe().is_ok_and(|program| program == Path::new(sandbox::INSIDE)) {
-        return Err(Error::refused(Reason::LinkRefused(
+        return Err(Error::from(DoorReason::LinkRefused(
             "fetch-inside runs only inside the sandbox that team fetch starts".to_owned(),
         )));
     }
@@ -168,7 +168,7 @@ pub(crate) fn run(
 
 fn this_program() -> Result<Inside, Error> {
     let program = std::env::current_exe().map_err(|error| {
-        Error::unavailable(Reason::FetchUnavailable(format!(
+        Error::from(DoorReason::FetchUnavailable(format!(
             "team cannot find its own program: {error}"
         )))
     })?;
@@ -251,13 +251,13 @@ fn fetch(
 fn at(now: Timestamp) -> Result<Ts, Error> {
     SystemTime::try_from(now)
         .map(Ts::at)
-        .map_err(|error| Error::bug(Reason::FetchUnavailable(error.to_string())))
+        .map_err(|error| Error::from(DoorReason::FetchFailedHere(error.to_string())))
 }
 
 fn random() -> Result<[u8; 3], Error> {
     let mut bytes = [0; 3];
     getrandom::fill(&mut bytes).map_err(|error| {
-        Error::unavailable(Reason::FetchUnavailable(format!(
+        Error::from(DoorReason::FetchUnavailable(format!(
             "no random bytes for the fetch: {error}"
         )))
     })?;
@@ -267,7 +267,7 @@ fn random() -> Result<[u8; 3], Error> {
 fn json_line(value: &impl Serialize) -> Result<String, Error> {
     serde_json::to_string(value)
         .map(|line| line + "\n")
-        .map_err(|error| Error::bug(Reason::FetchUnavailable(error.to_string())))
+        .map_err(|error| Error::from(DoorReason::FetchFailedHere(error.to_string())))
 }
 
 fn printed(record: &Record, text: &Text, [a, b, c]: [u8; 3]) -> String {

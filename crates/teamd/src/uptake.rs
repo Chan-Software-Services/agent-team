@@ -6,7 +6,7 @@ use team_api::wire::{
     UptakeTool,
 };
 use team_core::uptake::{self, Arm, Group, Period, Query, Spread, Uptake};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use team_model::ids::Ts;
 
 use crate::api::Shared;
@@ -28,7 +28,7 @@ pub async fn answer(shared: &Shared, asked: UptakeQuery) -> Result<UptakeAnswer,
         uptake::view(platform.as_ref(), &home, &query, &now, harness.as_ref())
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
     .map(wire)
 }
 

@@ -11,14 +11,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use team_api::client::{Client, Events};
+use team_api::client::{Client, ClientError, Events};
 use team_api::wire::{
     AppendRequest, AskAnswer, AskRequest, DoorJob, DoorJobKind, DoorJobResult, PostAnswer,
     PostRequest, PostTo, StreamFrame,
 };
 use team_clock::{Clock, SystemClock};
 use team_model::chain;
-use team_model::error::{Class, Error};
+use team_model::error::Class;
 use team_model::lease::{PROBE, Probe};
 use team_model::upcast::CURRENT_VERSION;
 use tempfile::TempDir;
@@ -268,13 +268,13 @@ impl Home {
         }
     }
 
-    fn post(&self) -> thread::JoinHandle<Result<PostAnswer, Error>> {
+    fn post(&self) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
         let (runtime, records, request) =
             (self.agent_runtime(), self.records(), self.post_request());
         thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
     }
 
-    fn ask(&self) -> thread::JoinHandle<Result<AskAnswer, Error>> {
+    fn ask(&self) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
         let file = self.root.join("question.md");
         fs::write(&file, "Which name?\n").expect("the question");
         let request = AskRequest {
@@ -498,7 +498,7 @@ fn during_a_drain_a_new_post_is_refused_as_teamd_not_running_while_appends_and_s
     let error = client
         .post(&home.post_request())
         .expect_err("a post during a drain is refused");
-    assert_eq!((error.class, error.exit_code()), (Class::Unavailable, 75));
+    assert_eq!((error.class(), error.exit_code()), (Class::Unavailable, 75));
     assert!(
         error.to_string().starts_with("teamd is not running"),
         "{error}"
@@ -544,7 +544,7 @@ fn a_second_term_ends_the_drain_at_once_and_the_next_start_settles_the_claim_as_
         .join()
         .expect("the caller ends")
         .expect_err("the caller's post was cut");
-    assert_eq!((error.class, error.exit_code()), (Class::Unavailable, 75));
+    assert_eq!((error.class(), error.exit_code()), (Class::Unavailable, 75));
     let _late = door.door_result(&job.id, &posted("601"));
     let effects = home.effects();
     assert_eq!(effects.len(), 1, "{effects:?}");

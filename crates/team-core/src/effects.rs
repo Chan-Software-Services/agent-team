@@ -1,12 +1,12 @@
 use std::cell::OnceCell;
 
 use serde_json::{Map, Value};
-use team_model::effect::{EffectInput, EffectKey, Effects};
+use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
 use team_vcs::vcs::Vcs;
 
+use crate::door_post;
 use crate::replay::Replay;
-use crate::{door_post, notice};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settle {
@@ -21,22 +21,13 @@ pub enum Check {
     Vcs(fn(&dyn Vcs, &EffectKey) -> Result<Settle, Error>),
 }
 
-#[derive(Clone, Copy)]
-pub struct Row {
-    pub effect: &'static str,
-    pub check: Check,
+#[must_use]
+pub fn check(kind: EffectKind) -> Check {
+    match kind {
+        EffectKind::SessionSend => Check::Resend,
+        EffectKind::DoorPost => Check::Fail(door_post::INTERRUPTED),
+    }
 }
-
-pub static CHECKS: &[Row] = &[
-    Row {
-        effect: notice::EFFECT,
-        check: Check::Resend,
-    },
-    Row {
-        effect: door_post::EFFECT,
-        check: Check::Fail(door_post::INTERRUPTED),
-    },
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claim {
@@ -86,7 +77,7 @@ fn line(task: &str, event: &str, key: &EffectKey, ts: &str, extra: Map<String, V
     line.insert("ts".to_owned(), Value::from(ts));
     line.insert("task".to_owned(), Value::from(task));
     line.insert("event".to_owned(), Value::from(event));
-    line.insert("effect".to_owned(), Value::from(key.effect.as_str()));
+    line.insert("effect".to_owned(), Value::from(key.effect.word()));
     line.insert("target".to_owned(), Value::from(key.target.as_str()));
     line.insert("key".to_owned(), Value::from(key.key.as_str()));
     line.extend(extra);
@@ -109,13 +100,13 @@ pub fn standing(replay: &Replay) -> Vec<Claim> {
 #[must_use]
 pub fn reconcile(
     claims: &[Claim],
-    rows: &[Row],
+    check: fn(EffectKind) -> Check,
     vcs: &dyn Fn() -> Result<Box<dyn Vcs>, Error>,
 ) -> Reconciled {
     let built: OnceCell<Result<Box<dyn Vcs>, Error>> = OnceCell::new();
     let mut reconciled = Reconciled::default();
     for claim in claims {
-        let Some(row) = rows.iter().find(|row| row.effect == claim.key.effect) else {
+        let Some(kind) = claim.key.effect.kind() else {
             let detail = format!(
                 "interrupted at teamd's start, and teamd has no check for {}",
                 claim.key.effect
@@ -128,7 +119,7 @@ pub fn reconcile(
                 .push((claim.clone(), Settle::Failed(detail)));
             continue;
         };
-        match row.check {
+        match check(kind) {
             Check::Resend => reconciled.resend.push(claim.clone()),
             Check::Fail(detail) => {
                 reconciled

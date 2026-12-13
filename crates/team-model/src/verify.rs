@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::authority::{Attestation, WordKind};
-use crate::error::{Error, Reason};
+use crate::error::{Error, WordReason};
 use crate::event::WordVoidedReason;
 use crate::ids::{DoorRef, Ts};
 use crate::lifecycle::named;
@@ -142,7 +142,7 @@ impl ReadKind {
             return Ok(rules);
         }
         match taken {
-            Named::Refused => Err(Error::refused(Reason::WordRefused(format!(
+            Named::Refused => Err(Error::from(WordReason::WordRefused(format!(
                 "{} counts only in {}, so no --place names another place for it",
                 self.words(),
                 places_text(places)
@@ -388,7 +388,7 @@ fn message(context: &WordContext) -> String {
 fn not_found(context: &WordContext) -> Refusal {
     Refusal::new(
         Check::NotFound,
-        Error::refused(Reason::WordNotFound {
+        Error::from(WordReason::WordNotFound {
             message: message(context),
             places: places_text(&context.places),
         }),
@@ -399,7 +399,7 @@ fn not_daniels(context: &WordContext, from_owner: bool, author: &str) -> Option<
     (!from_owner).then(|| {
         Refusal::new(
             Check::NotDaniels,
-            Error::refused(Reason::WordNotDaniels {
+            Error::from(WordReason::WordNotDaniels {
                 message: message(context),
                 author: author.to_owned(),
             }),
@@ -410,7 +410,7 @@ fn not_daniels(context: &WordContext, from_owner: bool, author: &str) -> Option<
 fn deleted(context: &WordContext) -> Refusal {
     Refusal::new(
         Check::Deleted,
-        Error::refused(Reason::WordDeleted(message(context))),
+        Error::from(WordReason::WordDeleted(message(context))),
     )
 }
 
@@ -418,7 +418,7 @@ fn edited_word(context: &WordContext, edited: bool) -> Option<Refusal> {
     edited.then(|| {
         Refusal::new(
             Check::Edited,
-            Error::refused(Reason::WordEdited(message(context))),
+            Error::from(WordReason::WordEdited(message(context))),
         )
     })
 }
@@ -428,7 +428,7 @@ fn before_bound(context: &WordContext, created: &Ts) -> Option<Refusal> {
     since.bound.excludes(&context.message, created).then(|| {
         Refusal::new(
             Check::BeforeBound,
-            Error::refused(Reason::WordBeforeBound {
+            Error::from(WordReason::WordBeforeBound {
                 message: message(context),
                 what: since.what.clone(),
             }),
@@ -444,7 +444,7 @@ fn out_of_place(words: &str, context: &WordContext, place: &Place) -> Option<Ref
     (!allowed).then(|| {
         Refusal::new(
             Check::OutOfPlace,
-            Error::refused(Reason::WordOutOfPlace {
+            Error::from(WordReason::WordOutOfPlace {
                 message: message(context),
                 place: place.to_string(),
                 kind: words.to_owned(),
@@ -458,7 +458,7 @@ fn no_text(kind: WordKind, context: &WordContext, content: &str) -> Option<Refus
     (kind.needs_text() && content.trim().is_empty()).then(|| {
         Refusal::new(
             Check::NoText,
-            Error::refused(Reason::WordHasNoText(message(context))),
+            Error::from(WordReason::WordHasNoText(message(context))),
         )
     })
 }
@@ -466,7 +466,7 @@ fn no_text(kind: WordKind, context: &WordContext, content: &str) -> Option<Refus
 fn unreachable(context: &WordContext, reason: &str) -> Refusal {
     Refusal::new(
         Check::Unreachable,
-        Error::unavailable(Reason::WordUnreadable {
+        Error::from(WordReason::WordUnreadable {
             door: format!("door-{}", context.message.door()),
             message: message(context),
             reason: reason.to_owned(),

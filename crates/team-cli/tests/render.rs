@@ -212,6 +212,13 @@ fn an_unknown_role_a_relative_path_or_a_worktree_not_a_directory_is_refused_with
         "'coordinator' is not a launch's role: planner, builder, reviewer, ops or topic",
         "an unknown role",
     );
+    for word in ["assistant", "assistant-read", "Builder", "worker"] {
+        refused(
+            &render(word, &tree.root(), &launcher, &home, &path),
+            &format!("'{word}' is not a launch's role: planner, builder, reviewer, ops or topic"),
+            "a word that is no task launch's role",
+        );
+    }
     refused(
         &render("", &tree.root(), &launcher, &home, &path),
         "'' is not a launch's role: planner, builder, reviewer, ops or topic",

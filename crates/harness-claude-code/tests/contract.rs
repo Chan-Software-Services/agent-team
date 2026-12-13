@@ -19,7 +19,7 @@ use team_harness::contract::Subject;
 use team_harness::fake::{ScriptedCall, ScriptedTranscript};
 use team_harness::harness::{Harness, SessionCalls, ToolCall};
 use team_harness::listing::{RunningCall, SessionListing, StallLimit};
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_model::error::{Class, Error, FileAction, PlatformReason, Reason};
 
 const LIMIT: Duration = Duration::from_secs(30);
 const STUB: &str = r#"#!/bin/bash
@@ -467,11 +467,11 @@ fn only_a_stop_s_own_result_that_succeeded_ends_a_background_call() {
 
 fn unread(path: &Path, failure: &Error) {
     assert_eq!(failure.class, Class::Unavailable, "{failure}");
-    let Reason::PathUnavailable {
+    let Reason::Platform(PlatformReason::PathUnavailable {
         action,
         path: named,
         ..
-    } = &failure.reason
+    }) = &failure.reason
     else {
         panic!("not a path's failure: {failure}");
     };

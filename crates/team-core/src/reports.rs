@@ -7,15 +7,18 @@ pub mod simple;
 use std::path::Path;
 
 use serde_json::{Map, Value};
+use team_model::authority::reporters;
 use team_model::error::Error;
 use team_model::ids::TaskId;
 use team_model::report::Body;
+use team_model::role::Role;
+use team_model::session::TaskSession;
 use team_platform::Platform;
 use team_vcs::vcs::Vcs;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sender {
-    pub role: String,
+    pub role: Role,
     pub session: String,
 }
 
@@ -81,3 +84,28 @@ pub(crate) fn event_value(task: &TaskId, event: &str, fields: Fields) -> Value {
 }
 
 pub type Fields = Vec<(String, Value)>;
+
+pub fn wrong_sender(kind: &str, launch: &TaskSession) -> Option<String> {
+    let roles = reporters(kind);
+    if roles.contains(&launch.role) {
+        return None;
+    }
+    let owners = roles
+        .iter()
+        .map(|role| role.word())
+        .collect::<Vec<_>>()
+        .join(" or ");
+    Some(if kind == "verdict" {
+        format!(
+            "the verdict report is a {owners}'s, and {} ({}) is the task's {}",
+            launch.name(),
+            launch.session,
+            launch.role
+        )
+    } else {
+        format!(
+            "the {kind} report is a {owners}'s, but its sender is a {} ({})",
+            launch.role, launch.session
+        )
+    })
+}

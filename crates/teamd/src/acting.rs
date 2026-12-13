@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, TeamdReason};
 use tokio::sync::watch;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,9 +77,7 @@ impl Acting {
                 count: Arc::clone(&self.count),
             })
         } else {
-            Err(Error::unavailable(Reason::TeamdNotRunning(
-                self.home.clone(),
-            )))
+            Err(Error::from(TeamdReason::TeamdNotRunning(self.home.clone())))
         }
     }
 

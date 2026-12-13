@@ -4,10 +4,10 @@ use team_model::contract;
 use team_model::error::Error;
 use team_model::ids::TaskId;
 use team_model::report::{Body, Outcome, Report, ReviewVerdict, Verdict};
-use team_model::session::{SessionLife, TaskSession};
+use team_model::session::{SessionLife, SessionRef, TaskSession};
 
 use super::reviewer;
-use super::{Context, Sender, Unlogged, events};
+use super::{Context, Sender, Unlogged, events, wrong_sender};
 use crate::sessions::listing_is;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -124,7 +124,7 @@ pub fn handle(
     if let Some(claimed) = report.session_id.as_deref() {
         let agrees = match caller.session_id.as_deref() {
             Some(known) => claimed == known,
-            None => !launch.session.is_empty() && claimed.starts_with(&launch.session),
+            None => SessionRef::new(&launch.session).names(claimed),
         };
         if !agrees {
             return refuse(format!(
@@ -141,6 +141,11 @@ pub fn handle(
             launch.task
         ));
     }
+    if report.body.kind() != "verdict"
+        && let Some(problem) = wrong_sender(report.body.kind(), launch)
+    {
+        return refuse(problem);
+    }
     if let Body::Verdict(verdict) = &report.body {
         return Ok(Handling::Review(Box::new(Review {
             task: launch.task.clone(),
@@ -150,7 +155,7 @@ pub fn handle(
         })));
     }
     let from = Sender {
-        role: launch.role.clone(),
+        role: launch.role,
         session: launch.session.clone(),
     };
     match events(context, &launch.task, &from, &report.body) {

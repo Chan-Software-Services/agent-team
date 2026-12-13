@@ -1,6 +1,5 @@
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{ConversationArchiveRequest, ConversationKind, ConversationOpenRequest};
-use team_model::error::Error;
 use team_platform::Platform;
 
 pub struct Asked {
@@ -12,7 +11,7 @@ pub struct Asked {
     pub from: Option<String>,
 }
 
-pub fn open(platform: &dyn Platform, asked: Asked) -> Result<String, Error> {
+pub fn open(platform: &dyn Platform, asked: Asked) -> Result<String, ClientError> {
     let kind = if asked.assistant {
         ConversationKind::Assistant
     } else if asked.interview {
@@ -32,7 +31,7 @@ pub fn open(platform: &dyn Platform, asked: Asked) -> Result<String, Error> {
     Ok(format!("{}\n", answer.conversation))
 }
 
-pub fn archive(platform: &dyn Platform, conversation: String) -> Result<String, Error> {
+pub fn archive(platform: &dyn Platform, conversation: String) -> Result<String, ClientError> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.conversation_archive(&ConversationArchiveRequest {
         conversation: conversation.clone(),

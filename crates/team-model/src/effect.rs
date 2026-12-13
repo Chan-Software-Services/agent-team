@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::error::{Error, Reason};
+use crate::error::{EffectReason, Error};
 use crate::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
 use crate::lifecycle::named;
 
@@ -21,9 +21,89 @@ named! {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EffectKind {
+    SessionSend,
+    DoorPost,
+}
+
+impl EffectKind {
+    pub const ALL: &[EffectKind] = &[EffectKind::SessionSend, EffectKind::DoorPost];
+
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            EffectKind::SessionSend => "session-send",
+            EffectKind::DoorPost => "door-post",
+        }
+    }
+
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<EffectKind> {
+        EffectKind::ALL
+            .iter()
+            .copied()
+            .find(|kind| kind.word() == word)
+    }
+}
+
+impl fmt::Display for EffectKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.word())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EffectName {
+    Kind(EffectKind),
+    Unnamed(String),
+}
+
+impl EffectName {
+    #[must_use]
+    pub fn from_word(word: &str) -> EffectName {
+        EffectKind::from_word(word)
+            .map_or_else(|| EffectName::Unnamed(word.to_owned()), EffectName::Kind)
+    }
+
+    #[must_use]
+    pub fn word(&self) -> &str {
+        match self {
+            EffectName::Kind(kind) => kind.word(),
+            EffectName::Unnamed(word) => word,
+        }
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> Option<EffectKind> {
+        match self {
+            EffectName::Kind(kind) => Some(*kind),
+            EffectName::Unnamed(_) => None,
+        }
+    }
+}
+
+impl From<EffectKind> for EffectName {
+    fn from(kind: EffectKind) -> EffectName {
+        EffectName::Kind(kind)
+    }
+}
+
+impl PartialEq<EffectKind> for EffectName {
+    fn eq(&self, kind: &EffectKind) -> bool {
+        self.kind() == Some(*kind)
+    }
+}
+
+impl fmt::Display for EffectName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.word())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EffectKey {
-    pub effect: String,
+    pub effect: EffectName,
     pub target: String,
     pub key: String,
 }
@@ -123,9 +203,9 @@ impl EffectRefusal {
     #[must_use]
     pub fn error(self, key: &EffectKey) -> Error {
         let key = key.to_string();
-        Error::refused(match self {
-            EffectRefusal::DoneAlready => Reason::EffectDoneAlready(key),
-            EffectRefusal::NoClaimStanding => Reason::EffectNoClaimStanding(key),
+        Error::from(match self {
+            EffectRefusal::DoneAlready => EffectReason::EffectDoneAlready(key),
+            EffectRefusal::NoClaimStanding => EffectReason::EffectNoClaimStanding(key),
         })
     }
 }
@@ -142,7 +222,7 @@ impl EffectInput {
             } = claimed.as_ref();
             return Some((
                 EffectKey {
-                    effect: effect.clone(),
+                    effect: EffectName::from_word(effect),
                     target: target.clone(),
                     key: key.clone(),
                 },
@@ -159,7 +239,7 @@ impl EffectInput {
             } = settled.as_ref();
             return Some((
                 EffectKey {
-                    effect: effect.clone(),
+                    effect: EffectName::from_word(effect),
                     target: target.clone(),
                     key: key.clone(),
                 },

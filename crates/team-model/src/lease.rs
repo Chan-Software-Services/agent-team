@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::chain::sha256_hex;
-use crate::error::{Age, Class, Error, Reason};
+use crate::error::{Age, Class, Error, GuardReason, LeaseReason, Reason};
 
 pub const TTL_MINUTES: u64 = 60;
 pub const PROBE_FRESH_SECONDS: i64 = 180;
@@ -215,7 +215,7 @@ impl Lease {
 
     pub fn parse(tip: &str, bytes: &[u8]) -> Result<Self, Error> {
         let malformed = || {
-            Error::refused(Reason::LeaseMalformed {
+            Error::from(LeaseReason::LeaseMalformed {
                 tip: tip.to_owned(),
             })
         };
@@ -805,17 +805,17 @@ fn not_held(seen: &Seen) -> Result<(), Error> {
     let lease = &seen.lease;
     let machine = seen.machine.clone();
     let reason = if let Some(fenced) = &seen.fenced {
-        Reason::LeaseFenced {
+        LeaseReason::LeaseFenced {
             machine,
             why: fence_reason(fenced),
         }
     } else if lease.state == State::Released {
-        Reason::LeaseReleased {
+        LeaseReason::LeaseReleased {
             holder: lease.holder.clone(),
             epoch: lease.epoch,
         }
     } else if !seen.holder_is_me() {
-        Reason::LeaseHeldElsewhere {
+        LeaseReason::LeaseHeldElsewhere {
             machine,
             holder: lease.holder_name(),
             epoch: lease.epoch,
@@ -824,11 +824,11 @@ fn not_held(seen: &Seen) -> Result<(), Error> {
         }
     } else {
         match seen.written_epoch() {
-            None => Reason::LeaseUnrecorded {
+            None => LeaseReason::LeaseUnrecorded {
                 machine,
                 epoch: lease.epoch,
             },
-            Some(written) if written != lease.epoch => Reason::LeaseEpochUnwritten {
+            Some(written) if written != lease.epoch => LeaseReason::LeaseEpochUnwritten {
                 machine,
                 epoch: lease.epoch,
                 written,
@@ -836,7 +836,7 @@ fn not_held(seen: &Seen) -> Result<(), Error> {
             Some(..) => return Ok(()),
         }
     };
-    Err(Error::refused(reason))
+    Err(Error::from(reason))
 }
 
 fn fencing(seen: &Seen, result: Result<Outcome, Error>) -> Result<Outcome, Error> {
@@ -863,18 +863,26 @@ fn holder_check(seen: &Seen, accepting: bool) -> Result<(), Error> {
     if !seen.held_by_other() {
         return Ok(());
     }
-    let reason = Reason::LeaseHeld {
-        holder: seen.lease.holder_name(),
-        epoch: seen.lease.epoch,
-        stale: seen.stale(),
-        age_minutes: seen.age_minutes(),
-        unchanged_minutes: seen.unchanged_minutes(),
-        accepting,
-    };
+    let holder = seen.lease.holder_name();
+    let epoch = seen.lease.epoch;
+    let age_minutes = seen.age_minutes();
+    let unchanged_minutes = seen.unchanged_minutes();
     Err(if seen.stale() {
-        Error::refused(reason)
+        Error::from(LeaseReason::LeaseHeldStale {
+            holder,
+            epoch,
+            age_minutes,
+            unchanged_minutes,
+            accepting,
+        })
     } else {
-        Error::conflict(reason)
+        Error::from(LeaseReason::LeaseHeld {
+            holder,
+            epoch,
+            age_minutes,
+            unchanged_minutes,
+            accepting,
+        })
     })
 }
 
@@ -883,7 +891,7 @@ fn extends_check(seen: &Seen, ledger: &[u8], stealing: bool) -> Result<(), Error
     if anchor.extends(ledger) {
         return Ok(());
     }
-    Err(Error::refused(Reason::LedgerNotExtending {
+    Err(Error::from(LeaseReason::LedgerNotExtending {
         anchor,
         ledger: Anchor::of(ledger),
         stealing,
@@ -895,7 +903,7 @@ fn typed_holder(seen: &Seen, typed: Option<&Typed>) -> Result<Option<String>, Er
     match typed.filter(|typed| typed.shown == holder) {
         None => Ok(None),
         Some(typed) if typed.typed == holder => Ok(Some(holder)),
-        Some(typed) => Err(Error::refused(Reason::StealMistyped {
+        Some(typed) => Err(Error::from(LeaseReason::StealMistyped {
             typed: typed.typed.clone(),
             holder,
         })),
@@ -907,7 +915,7 @@ fn typed_count(ledger: &[u8], typed: &str) -> Result<Anchor, Error> {
     if typed == next.lines.to_string() {
         return Ok(next);
     }
-    Err(Error::refused(Reason::AcceptLedgerMiscount {
+    Err(Error::from(LeaseReason::AcceptLedgerMiscount {
         typed: typed.to_owned(),
         lines: next.lines,
     }))
@@ -1066,7 +1074,7 @@ fn release_read(seen: &Seen, anchored: Option<(&str, &[u8])>) -> Result<Outcome,
 fn moved_anchor(seen: &Seen, commit: &str, ledger: &[u8]) -> Result<Anchor, Error> {
     let current = seen.lease.anchor_or_unanchored();
     if !current.extends(ledger) {
-        return Err(Error::refused(Reason::AnchorNotExtended {
+        return Err(Error::from(LeaseReason::AnchorNotExtended {
             commit: commit.to_owned(),
             line: current.lines,
         }));
@@ -1839,10 +1847,10 @@ impl Unread {
 
     fn reason(&self, machine: &str) -> Reason {
         match self {
-            Unread::Homeless(homeless) => Reason::GuardHomeless {
+            Unread::Homeless(homeless) => Reason::from(GuardReason::GuardHomeless {
                 machine: machine.to_owned(),
                 homeless: homeless.clone(),
-            },
+            }),
             Unread::NoName
             | Unread::ProbeAbsent(..)
             | Unread::ProbeUnreadable(..)
@@ -1850,11 +1858,11 @@ impl Unread {
             | Unread::ProbeAhead { .. }
             | Unread::Unreachable { .. }
             | Unread::LeaseUnreadable { .. }
-            | Unread::RecordUnreadable(..) => Reason::GuardLeaseUnread {
+            | Unread::RecordUnreadable(..) => Reason::from(GuardReason::GuardLeaseUnread {
                 machine: machine.to_owned(),
                 cause: self.to_string(),
                 blocked: self.blocked(),
-            },
+            }),
         }
     }
 }
@@ -1923,22 +1931,22 @@ impl FenceInput<'_> {
     #[must_use]
     pub fn lease_refusal(&self, does: &str) -> Option<Reason> {
         if let Some(fenced) = self.fenced {
-            return Some(Reason::LeaseRefusalFenced {
+            return Some(Reason::from(LeaseReason::LeaseRefusalFenced {
                 machine: self.name().to_owned(),
                 why: fence_reason(fenced),
                 does: does.to_owned(),
-            });
+            }));
         }
         match self.lease_block(does) {
             Err(Block::Refuse(reason)) => Some(reason),
-            Err(Block::Unread(unread)) => {
-                unread.remedy().map(|remedy| Reason::LeaseRefusalUnread {
+            Err(Block::Unread(unread)) => unread.remedy().map(|remedy| {
+                Reason::from(LeaseReason::LeaseRefusalUnread {
                     machine: self.name().to_owned(),
                     cause: unread.to_string(),
                     does: does.to_owned(),
                     remedy: remedy.to_owned(),
                 })
-            }
+            }),
             Ok(()) => None,
         }
     }
@@ -1949,11 +1957,13 @@ impl FenceInput<'_> {
             return Err(Block::Unread(Unread::Homeless(homeless.to_owned())));
         }
         if let Some(fenced) = self.fenced {
-            return Err(Block::Refuse(Reason::LeaseRefusalFenced {
-                machine: machine.to_owned(),
-                why: fence_reason(fenced),
-                does: does.to_owned(),
-            }));
+            return Err(Block::Refuse(Reason::from(
+                LeaseReason::LeaseRefusalFenced {
+                    machine: machine.to_owned(),
+                    why: fence_reason(fenced),
+                    does: does.to_owned(),
+                },
+            )));
         }
         let Some(machine) = self.machine else {
             return Err(Block::Unread(Unread::NoName));
@@ -1967,13 +1977,13 @@ impl FenceInput<'_> {
         let lost = lease.holder.as_deref() != Some(machine)
             || (record_mine && record.is_some_and(|record| lease.epoch > record.epoch));
         if lost {
-            return Err(Block::Refuse(Reason::LeaseRefusalLost {
+            return Err(Block::Refuse(Reason::from(LeaseReason::LeaseRefusalLost {
                 machine: machine.to_owned(),
                 holder: lease.holder.clone().unwrap_or_else(|| "null".to_owned()),
                 state: lease.state.word().to_owned(),
                 epoch: lease.epoch,
                 does: does.to_owned(),
-            }));
+            })));
         }
         if *self.record == Reading::Unreadable {
             return Err(Block::Unread(Unread::RecordUnreadable(
@@ -2033,7 +2043,7 @@ impl FenceInput<'_> {
         let since = &self.offline?.since;
         let clock =
             Time::parse(since).map_or_else(|| since.clone(), |since| since.clock(self.utc_offset));
-        Some(Reason::OfflineHold { clock, assistant })
+        Some(Reason::from(GuardReason::OfflineHold { clock, assistant }))
     }
 }
 
@@ -2099,11 +2109,11 @@ impl Judging<'_, '_> {
             Box::new(match block {
                 Block::Refuse(reason) => Verdict::Refuse {
                     at: format!("lease:{row}"),
-                    reason: Error::refused(reason),
+                    reason: Error::from(reason),
                 },
                 Block::Unread(cause) => Verdict::CannotDecide {
                     at: Check::Lease,
-                    reason: Error::refused(cause.reason(&machine)),
+                    reason: Error::from(cause.reason(&machine)),
                     cause,
                 },
             })
@@ -2126,7 +2136,7 @@ impl Judging<'_, '_> {
             .map_or("", |act| act.row());
         Err(Box::new(Verdict::Refuse {
             at: format!("offline:{row}"),
-            reason: Error::refused(reason),
+            reason: Error::from(reason),
         }))
     }
 
@@ -2177,7 +2187,7 @@ impl Judging<'_, '_> {
         if acts.contains(&Act::Push) {
             return Err(Box::new(Verdict::Refuse {
                 at: "fence:push".to_owned(),
-                reason: Error::refused(Reason::LeaseRefusalFenced {
+                reason: Error::from(LeaseReason::LeaseRefusalFenced {
                     machine: self.input.name().to_owned(),
                     why: fence_reason(fenced),
                     does: FENCED_PUSHES.to_owned(),

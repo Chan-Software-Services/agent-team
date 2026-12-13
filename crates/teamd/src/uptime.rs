@@ -7,15 +7,14 @@ use serde::Deserialize;
 use team_api::wire::{
     PushDue, UptimeAlert, UptimeCheckShown, UptimePosted, UptimeRunAnswer, UptimeStatusAnswer,
 };
-use team_core::door_post;
 use team_core::effects::{self, Settle};
 use team_core::fence::{self, Holds};
 use team_core::items::notices::{
     self, Closed, Do, Judging, Notice, Plan, State, Wanted, Why, closed_line, effect_key,
     ended_line, opened_line, reminded_line, surfaced_line,
 };
-use team_model::effect::EffectKey;
-use team_model::error::{Error, Reason};
+use team_model::effect::{EffectKey, EffectKind};
+use team_model::error::{Error, LeaseReason, TeamdReason};
 use team_model::ids::{DoorRef, TaskId};
 use team_model::item::NoticeSource;
 use team_model::lease::Time;
@@ -698,7 +697,7 @@ async fn fetch(shared: &Arc<Shared>, url: &str, expect: &str) -> (Fetched, bool)
         running.finish(child, Some(FETCH_LIMIT))
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))));
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))));
     let read = std::fs::read(&body).unwrap_or_default();
     let _gone = std::fs::remove_file(&body);
     match finished {
@@ -723,7 +722,7 @@ async fn fetch(shared: &Arc<Shared>, url: &str, expect: &str) -> (Fetched, bool)
 }
 
 async fn registry(shared: &Arc<Shared>) -> Result<Vec<Check>, Error> {
-    let unread = |why: String| Error::refused(Reason::UptimeUnread(why));
+    let unread = |why: String| Error::from(TeamdReason::UptimeUnread(why));
     let said = |said: Result<String, String>| said.map_err(unread);
     let listed = said(
         posts::bounded(
@@ -792,15 +791,15 @@ pub async fn run(shared: Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
         .machine()
         .unwrap_or_else(|_| "this machine".to_owned());
     let does = DOES.to_owned();
-    Err(Error::refused(if holds == Holds::Unread {
-        Reason::LeaseRefusalUnread {
+    Err(Error::from(if holds == Holds::Unread {
+        LeaseReason::LeaseRefusalUnread {
             machine,
             cause: "its lease changed while it was read".to_owned(),
             does,
             remedy: "Try again.".to_owned(),
         }
     } else {
-        Reason::NotLeaseHolder { machine, does }
+        LeaseReason::NotLeaseHolder { machine, does }
     }))
 }
 
@@ -859,7 +858,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
     let mut results = BTreeMap::new();
     while let Some(joined) = fetches.join_next().await {
         let (key, result) =
-            joined.map_err(|error| Error::bug(Reason::RuntimeFailed(error.to_string())))?;
+            joined.map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
         results.insert(key, result);
     }
     let failing = results.values().filter(|result| !result.ok).count();
@@ -991,7 +990,7 @@ async fn act(
         .notices
         .iter()
         .map(|notice| EffectKey {
-            effect: door_post::EFFECT.to_owned(),
+            effect: EffectKind::DoorPost.into(),
             target: "coordinator".to_owned(),
             key: effect_key(&notice.id, due.act, &now),
         })

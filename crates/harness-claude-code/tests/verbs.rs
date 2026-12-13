@@ -17,7 +17,7 @@ use rustix::io::Errno;
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use team_harness::harness::{Harness, LaunchSpec, Launched, Permissions};
 use team_harness::listing::SessionListing;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, HarnessReason, PlatformReason, Reason, VcsReason};
 use tempfile::TempDir;
 
 const ID: &str = "4d5e6f70";
@@ -121,10 +121,10 @@ fn words(words: &[&str]) -> Vec<String> {
 }
 
 fn failed(command: &str, cause: &str) -> Reason {
-    Reason::CommandFailed {
+    Reason::from(VcsReason::CommandFailed {
         command: command.to_owned(),
         cause: cause.to_owned(),
-    }
+    })
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn a_list_that_is_not_a_json_array_is_unavailable() {
     let failure = stub.claude.list(false, LIMIT).expect_err("not JSON");
     assert_eq!(failure.class, Class::Unavailable);
     assert!(
-        matches!(&failure.reason, Reason::SessionListNotJson { from, .. } if from == "from claude agents --json"),
+        matches!(&failure.reason, Reason::Harness(HarnessReason::SessionListNotJson { from, .. }) if from == "from claude agents --json"),
         "{failure:?}"
     );
     stub.answer("{\"sessions\":[]}", 0);
@@ -236,7 +236,9 @@ fn a_list_that_is_not_a_json_array_is_unavailable() {
     assert_eq!(failure.class, Class::Unavailable);
     assert_eq!(
         failure.reason,
-        Reason::SessionListNotArray("from claude agents --json --all".to_owned())
+        Reason::from(HarnessReason::SessionListNotArray(
+            "from claude agents --json --all".to_owned()
+        ))
     );
 }
 
@@ -244,7 +246,7 @@ fn a_list_that_is_not_a_json_array_is_unavailable() {
 fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
     let stub = Stub::new();
     stub.hang();
-    let limit = Duration::from_secs(1);
+    let limit = Duration::from_millis(200);
     let started = Instant::now();
     let failures = [
         (
@@ -271,7 +273,7 @@ fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
         ),
     ];
     assert!(
-        started.elapsed() < Duration::from_secs(9),
+        started.elapsed() < Duration::from_secs(2),
         "{:?}",
         started.elapsed()
     );
@@ -279,10 +281,10 @@ fn a_verb_past_its_time_limit_is_ended_and_unavailable() {
         assert_eq!(failure.class, Class::Unavailable);
         assert_eq!(
             failure.reason,
-            Reason::CommandTimedOut {
+            Reason::from(PlatformReason::CommandTimedOut {
                 command: command.to_owned(),
-                limit: Duration::from_secs(1),
-            }
+                limit: Duration::from_millis(200),
+            })
         );
     }
 }
@@ -426,7 +428,10 @@ fn a_prompt_right_after_a_many_valued_option_is_refused_before_claude_runs() {
     ] {
         let refused = stub.launch(spec).expect_err("refused");
         assert_eq!(refused.class, Class::Refused);
-        assert_eq!(refused.reason, Reason::PromptAfterManyValuedOption);
+        assert_eq!(
+            refused.reason,
+            Reason::from(HarnessReason::PromptAfterManyValuedOption)
+        );
     }
     assert_eq!(stub.calls(), 0);
 }
@@ -446,7 +451,10 @@ fn a_launch_into_a_missing_directory_never_runs_claude() {
         )
         .expect_err("refused");
     assert_eq!(refused.class, Class::Refused);
-    assert_eq!(refused.reason, Reason::LaunchDirectoryMissing(missing));
+    assert_eq!(
+        refused.reason,
+        Reason::from(HarnessReason::LaunchDirectoryMissing(missing))
+    );
     assert_eq!(stub.calls(), 0);
 }
 
@@ -535,7 +543,10 @@ fn listed(pid: u32) -> String {
 fn send_failed(failure: &Error) {
     assert_eq!(failure.class, Class::Unavailable, "{failure}");
     assert!(
-        matches!(failure.reason, Reason::SendFailed { .. }),
+        matches!(
+            failure.reason,
+            Reason::Harness(HarnessReason::SendFailed { .. })
+        ),
         "{failure}"
     );
 }

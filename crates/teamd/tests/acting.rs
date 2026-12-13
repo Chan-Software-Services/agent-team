@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, Reason, TeamdReason};
 use teamd::acting::{Acting, STOP};
 
 const SOON: Duration = Duration::from_millis(50);
@@ -34,7 +34,7 @@ fn no_token_is_given_once_the_drain_has_begun_and_the_refusal_is_teamd_not_runni
         assert_eq!(refused.class, Class::Unavailable);
         assert_eq!(
             refused.reason,
-            Reason::TeamdNotRunning(PathBuf::from("/h/records"))
+            Reason::Teamd(TeamdReason::TeamdNotRunning(PathBuf::from("/h/records")))
         );
         assert_eq!(acting.held(), 1);
         drop(held);

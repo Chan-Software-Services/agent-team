@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use serde_json::{Map, Number, Value};
 
 use crate::contract::{CONTRACT, FieldType, whole_number_string};
-use crate::error::{Error, Reason};
+use crate::error::{Error, LedgerReason};
 use crate::event::{Event, EventKind};
 use crate::ids::{TaskId, Ts};
 use crate::rename;
@@ -28,7 +28,7 @@ pub fn upcast(number: usize, line: &Value) -> Result<Event, Error> {
     }
     let version = version(number, line)?;
     if version > CURRENT_VERSION {
-        return Err(Error::unavailable(Reason::NewerSchema {
+        return Err(Error::from(LedgerReason::NewerSchema {
             line: number,
             version,
         }));
@@ -106,7 +106,7 @@ fn text<'line>(number: usize, line: &'line Value, key: &str) -> Result<&'line st
 }
 
 fn unreadable(number: usize, problem: String) -> Error {
-    Error::bug(Reason::UnreadableLine {
+    Error::from(LedgerReason::UnreadableLine {
         line: number,
         problem,
     })

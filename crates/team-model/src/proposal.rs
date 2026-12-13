@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use crate::error::{Error, Reason};
+use crate::error::{Error, ItemReason};
 use crate::event::{Event, EventKind, ProposalApprovedBy, ProposalKind, ProposalSize};
 use crate::ids::{BodyHash, ProposalId, WordId};
 use crate::lifecycle::named;
@@ -221,14 +221,14 @@ impl ProposalRefusal {
     #[must_use]
     pub fn error(self, proposal: &ProposalId) -> Error {
         let proposal = proposal.to_string();
-        Error::refused(match self {
-            ProposalRefusal::NeverProposed => Reason::ProposalNeverProposed(proposal),
-            ProposalRefusal::ProposedAlready => Reason::ProposalProposedAlready(proposal),
-            ProposalRefusal::NotApproved => Reason::ProposalNotApproved(proposal),
-            ProposalRefusal::ApprovedAlready => Reason::ProposalApprovedAlready(proposal),
-            ProposalRefusal::OpenedAlready => Reason::ProposalOpenedAlready(proposal),
-            ProposalRefusal::DroppedAlready => Reason::ProposalDroppedAlready(proposal),
-            ProposalRefusal::ExpiredAlready => Reason::ProposalExpiredAlready(proposal),
+        Error::from(match self {
+            ProposalRefusal::NeverProposed => ItemReason::ProposalNeverProposed(proposal),
+            ProposalRefusal::ProposedAlready => ItemReason::ProposalProposedAlready(proposal),
+            ProposalRefusal::NotApproved => ItemReason::ProposalNotApproved(proposal),
+            ProposalRefusal::ApprovedAlready => ItemReason::ProposalApprovedAlready(proposal),
+            ProposalRefusal::OpenedAlready => ItemReason::ProposalOpenedAlready(proposal),
+            ProposalRefusal::DroppedAlready => ItemReason::ProposalDroppedAlready(proposal),
+            ProposalRefusal::ExpiredAlready => ItemReason::ProposalExpiredAlready(proposal),
         })
     }
 }

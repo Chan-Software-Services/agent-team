@@ -1,7 +1,8 @@
 use std::fmt;
 
-use crate::error::{Error, Reason};
+use crate::error::{Error, GuardReason};
 use crate::ids::{DoorKind, DoorRef, TaskId};
+use crate::role::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValidityRule {
@@ -117,7 +118,7 @@ pub enum Principal {
     DanielAtCommandLine,
     Session {
         kind: SessionKind,
-        role: String,
+        role: Role,
         task: Option<TaskId>,
     },
     Door {
@@ -142,7 +143,7 @@ impl fmt::Display for Principal {
             Principal::DanielThroughDoor => formatter.write_str("a door acting for Daniel"),
             Principal::DanielAtCommandLine => formatter.write_str("Daniel at the command line"),
             Principal::Session { kind, role, .. } => {
-                let article = if role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                let article = if role.word().starts_with(['a', 'e', 'i', 'o', 'u']) {
                     "an"
                 } else {
                     "a"
@@ -463,7 +464,7 @@ pub fn authorize(principal: &Principal, verb: Verb) -> Result<(), Error> {
     if verbs(principal).contains(&verb) {
         Ok(())
     } else {
-        Err(Error::refused(Reason::VerbNotGranted {
+        Err(Error::from(GuardReason::VerbNotGranted {
             principal: principal.clone(),
             verb,
         }))
@@ -475,6 +476,35 @@ pub enum Tier {
     Free,
     ApproveEachTime,
     Banned,
+}
+
+const ANY: &[Role] = Role::ALL;
+const BUILDER: &[Role] = &[Role::Builder];
+const REVIEWER: &[Role] = &[Role::Reviewer];
+
+pub const REPORTS: &[(&str, &[Role])] = &[
+    ("question", ANY),
+    ("blocked", ANY),
+    ("allowed-way", ANY),
+    ("need-toolkit", ANY),
+    ("paused", ANY),
+    ("failed", ANY),
+    ("injection", ANY),
+    ("ticket-done", BUILDER),
+    ("review-ready", BUILDER),
+    ("merged-base", BUILDER),
+    ("pr", BUILDER),
+    ("verdict", REVIEWER),
+    ("gate", BUILDER),
+    ("done", ANY),
+];
+
+#[must_use]
+pub fn reporters(kind: &str) -> &'static [Role] {
+    REPORTS
+        .iter()
+        .find(|(name, _)| *name == kind)
+        .map_or(&[], |(_, roles)| roles)
 }
 
 #[cfg(test)]
@@ -525,7 +555,7 @@ mod tests {
     fn a_session_principal_names_its_kind_role_and_task() {
         let builder = Principal::Session {
             kind: SessionKind::Work,
-            role: "builder".to_owned(),
+            role: Role::Builder,
             task: Some(TaskId::new("T674").unwrap()),
         };
         assert_ne!(builder, Principal::Engine);

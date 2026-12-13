@@ -5,6 +5,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
+use crate::role::Role;
 
 pub trait WireField {
     const FIELD_TYPE: FieldType;
@@ -531,7 +532,7 @@ events! {
         note: Option<String> = "note",
     },
     Launch = "launch" {
-        role: String = "role",
+        role: Role = "role",
         session: String = "session",
         worktree: String = "worktree",
         toolkits: Vec<Value> = "toolkits",

@@ -1,7 +1,7 @@
 use std::fmt;
 
 use serde::Serialize;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{DoorReason, Error};
 
 use crate::link::{Host, Kind};
 use crate::text::Line;
@@ -59,14 +59,15 @@ pub enum Failure {
 
 impl Failure {
     #[must_use]
-    pub fn class(&self) -> Class {
+    pub fn reason(&self) -> DoorReason {
+        let words = self.to_string();
         match self {
             Failure::NotALink
             | Failure::PrivateAddress { .. }
             | Failure::LoginWall { .. }
             | Failure::NothingThere { .. }
             | Failure::UnreadableFile { .. }
-            | Failure::KindNotRead(_) => Class::Refused,
+            | Failure::KindNotRead(_) => DoorReason::LinkRefused(words),
             Failure::RateLimit { .. }
             | Failure::MissingTool { .. }
             | Failure::SandboxNotStarted { .. }
@@ -74,7 +75,7 @@ impl Failure {
             | Failure::NoSandboxHere { .. }
             | Failure::TookTooLong { .. }
             | Failure::NoUsableAnswer { .. }
-            | Failure::NothingReadable => Class::Unavailable,
+            | Failure::NothingReadable => DoorReason::FetchUnavailable(words),
         }
     }
 
@@ -182,12 +183,6 @@ impl std::error::Error for Failure {}
 
 impl From<Failure> for Error {
     fn from(failure: Failure) -> Self {
-        let words = failure.to_string();
-        let class = failure.class();
-        let reason = match class {
-            Class::Refused => Reason::LinkRefused(words),
-            Class::Unavailable | Class::Conflict | Class::Bug => Reason::FetchUnavailable(words),
-        };
-        Error::new(class, reason)
+        Error::from(failure.reason())
     }
 }

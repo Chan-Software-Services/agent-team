@@ -1,8 +1,7 @@
 use std::fmt::Write;
 
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{UptakeAnswer, UptakeArm, UptakeGroup, UptakePeriod, UptakeQuery};
-use team_model::error::Error;
 use team_platform::Platform;
 
 use crate::status::json_line;
@@ -41,7 +40,11 @@ pub fn time(text: &str) -> Result<String, String> {
     Ok(stamp.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
-pub fn run(platform: &dyn Platform, query: &UptakeQuery, json: bool) -> Result<String, Error> {
+pub fn run(
+    platform: &dyn Platform,
+    query: &UptakeQuery,
+    json: bool,
+) -> Result<String, ClientError> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let answer = client.uptake(query)?;
     if json {

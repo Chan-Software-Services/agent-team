@@ -4,7 +4,10 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::event::{Event, EventKind};
 use team_model::ids::{TaskId, Ts};
-use team_model::session::{SessionInput, SessionLife, Sessions, TABLE, TaskSession, transition};
+use team_model::role::Role;
+use team_model::session::{
+    SessionInput, SessionLife, SessionRef, Sessions, TABLE, TaskSession, transition,
+};
 
 fn event(task: &str, kind: &str, fields: &Value) -> Event {
     Event {
@@ -191,7 +194,7 @@ fn a_launch_holds_its_fields_and_a_later_launch_of_the_same_role_ticket_and_proj
         Some(&TaskSession {
             task: TaskId::new("T7").expect("a task id"),
             session: "eeee5555".to_owned(),
-            role: "builder".to_owned(),
+            role: Role::Builder,
             ticket: Some("01".to_owned()),
             worktree: "/w/eeee5555".to_owned(),
             project: Some("agent-team".to_owned()),
@@ -399,4 +402,26 @@ proptest! {
             prop_assert_eq!(standing.contains(&seat.session), holds);
         }
     }
+}
+
+#[test]
+fn a_session_ref_names_an_id_equal_to_it_or_one_it_begins_when_it_is_eight_characters_or_more() {
+    let long = "0b5e7a1d-2c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    assert!(SessionRef::new(long).names(long));
+    assert!(SessionRef::new("0b5e7a1d").names(long));
+    assert!(SessionRef::new("0b5e7a1d-2c").names(long));
+    assert!(SessionRef::new("0b5e7a1d").names("0b5e7a1d"));
+    assert!(!SessionRef::new("0b5e7a1e").names(long));
+    assert!(!SessionRef::new("").names(long));
+    assert!(!SessionRef::new("").names(""));
+}
+
+#[test]
+fn a_session_ref_under_eight_characters_names_only_an_equal_id() {
+    let long = "b1234567-2c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    for launch in ["b", "b1", "b123", "b123456"] {
+        assert!(!SessionRef::new(launch).names(long), "{launch}");
+        assert!(SessionRef::new(launch).names(launch), "{launch}");
+    }
+    assert!(SessionRef::new("b1234567").names(long));
 }

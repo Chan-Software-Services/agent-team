@@ -8,7 +8,7 @@ use hyper::{Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use team_model::error::{Error, Reason};
+use team_model::error::{Class, Error, Reason, TeamdReason};
 use team_model::ids::TaskId;
 use team_model::report::{Report, Verdict};
 use tokio::runtime::Runtime;
@@ -18,12 +18,12 @@ use crate::verbs::{Method, Target};
 use crate::wire::{
     AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
     AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope, FindingsListAnswer,
-    FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest,
-    Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
-    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
-    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
-    MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
+    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorBody, ErrorEnvelope,
+    FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer,
+    FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer,
+    LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest,
+    MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
+    MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
     NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
     OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
     PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
@@ -31,6 +31,69 @@ use crate::wire::{
     ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
     UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home, socket_path,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientError {
+    Local(Error),
+    Answered {
+        class: Class,
+        reason: String,
+        message: String,
+    },
+}
+
+impl ClientError {
+    #[must_use]
+    pub fn local(reason: impl Into<Reason>) -> ClientError {
+        ClientError::Local(Error::from(reason.into()))
+    }
+
+    #[must_use]
+    pub fn class(&self) -> Class {
+        match self {
+            ClientError::Local(error) => error.class,
+            ClientError::Answered { class, .. } => *class,
+        }
+    }
+
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        self.class().exit_code()
+    }
+
+    #[must_use]
+    pub fn reason_id(&self) -> &str {
+        match self {
+            ClientError::Local(error) => error.reason.id(),
+            ClientError::Answered { reason, .. } => reason,
+        }
+    }
+
+    #[must_use]
+    pub fn as_local(&self) -> Option<&Error> {
+        match self {
+            ClientError::Local(error) => Some(error),
+            ClientError::Answered { .. } => None,
+        }
+    }
+}
+
+impl From<Error> for ClientError {
+    fn from(error: Error) -> Self {
+        ClientError::Local(error)
+    }
+}
+
+impl std::fmt::Display for ClientError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ClientError::Local(error) => error.fmt(formatter),
+            ClientError::Answered { message, .. } => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for ClientError {}
 
 pub const ANSWER_WAIT: Duration = Duration::from_secs(30);
 pub const REPORT_WAIT: Duration = Duration::from_secs(150);
@@ -80,7 +143,7 @@ impl std::fmt::Debug for Client {
 }
 
 impl Client {
-    pub fn connect(runtime_dir: &Path, home: &Path) -> Result<Client, Error> {
+    pub fn connect(runtime_dir: &Path, home: &Path) -> Result<Client, ClientError> {
         Client::connect_within(runtime_dir, home, ANSWER_WAIT)
     }
 
@@ -88,11 +151,15 @@ impl Client {
         runtime_dir: &Path,
         home: &Path,
         wait: Duration,
-    ) -> Result<Client, Error> {
+    ) -> Result<Client, ClientError> {
         Client::connect_with(runtime_dir, home, None, wait)
     }
 
-    pub fn connect_as_door(runtime_dir: &Path, home: &Path, token: &str) -> Result<Client, Error> {
+    pub fn connect_as_door(
+        runtime_dir: &Path,
+        home: &Path,
+        token: &str,
+    ) -> Result<Client, ClientError> {
         Client::connect_with(runtime_dir, home, Some(token.to_owned()), ANSWER_WAIT)
     }
 
@@ -101,7 +168,7 @@ impl Client {
         home: &Path,
         token: Option<String>,
         wait: Duration,
-    ) -> Result<Client, Error> {
+    ) -> Result<Client, ClientError> {
         let canonical = canonical_home(home)?;
         let socket = socket_path(runtime_dir, home)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -118,11 +185,13 @@ impl Client {
             ))
             .map_err(|failure| failure.into_error(&socket, home))?;
         if hello.team_home != canonical {
-            return Err(Error::unavailable(Reason::TeamdServesOtherHome {
-                socket,
-                serves: hello.team_home,
-                home: canonical,
-            }));
+            return Err(ClientError::from(Error::from(
+                TeamdReason::TeamdServesOtherHome {
+                    socket,
+                    serves: hello.team_home,
+                    home: canonical,
+                },
+            )));
         }
         Ok(Client {
             runtime,
@@ -142,15 +211,15 @@ impl Client {
         &self.socket
     }
 
-    pub fn status(&self) -> Result<Status, Error> {
+    pub fn status(&self) -> Result<Status, ClientError> {
         self.call(&Target::Status, None, ANSWER_WAIT)
     }
 
-    pub fn sessions(&self) -> Result<SessionsAnswer, Error> {
+    pub fn sessions(&self) -> Result<SessionsAnswer, ClientError> {
         self.call(&Target::Sessions, None, ANSWER_WAIT)
     }
 
-    pub fn report_show(&self, task: &TaskId, id: &str) -> Result<ReportShowAnswer, Error> {
+    pub fn report_show(&self, task: &TaskId, id: &str) -> Result<ReportShowAnswer, ClientError> {
         let target = Target::ReportShow {
             task: task.clone(),
             id: id.to_owned(),
@@ -158,12 +227,12 @@ impl Client {
         self.call(&target, None, ANSWER_WAIT)
     }
 
-    pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, Error> {
+    pub fn append(&self, request: &AppendRequest) -> Result<AppendAnswer, ClientError> {
         let wait = ANSWER_WAIT + Duration::from_secs(request.wait_seconds.unwrap_or(0));
         self.call(&Target::Append, Some(body(request, &self.socket)?), wait)
     }
 
-    pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, Error> {
+    pub fn uptake(&self, query: &UptakeQuery) -> Result<UptakeAnswer, ClientError> {
         self.call(
             &Target::Uptake,
             Some(body(query, &self.socket)?),
@@ -171,19 +240,19 @@ impl Client {
         )
     }
 
-    pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, Error> {
+    pub fn report(&self, report: &Report, wait: Duration) -> Result<Verdict, ClientError> {
         self.call(&Target::Report, Some(body(report, &self.socket)?), wait)
     }
 
-    pub fn lease_status(&self) -> Result<LeaseStatusAnswer, Error> {
+    pub fn lease_status(&self) -> Result<LeaseStatusAnswer, ClientError> {
         self.call(&Target::LeaseStatus, None, LEASE_WAIT)
     }
 
-    pub fn lease_check(&self) -> Result<LeaseCheckAnswer, Error> {
+    pub fn lease_check(&self) -> Result<LeaseCheckAnswer, ClientError> {
         self.call(&Target::LeaseCheck, None, LEASE_WAIT)
     }
 
-    pub fn lease_take(&self, request: &LeaseTakeRequest) -> Result<LeaseAnswer, Error> {
+    pub fn lease_take(&self, request: &LeaseTakeRequest) -> Result<LeaseAnswer, ClientError> {
         self.call(
             &Target::LeaseTake,
             Some(body(request, &self.socket)?),
@@ -191,11 +260,11 @@ impl Client {
         )
     }
 
-    pub fn lease_renew(&self) -> Result<LeaseAnswer, Error> {
+    pub fn lease_renew(&self) -> Result<LeaseAnswer, ClientError> {
         self.call(&Target::LeaseRenew, None, LEASE_WAIT)
     }
 
-    pub fn lease_release(&self, request: &LeaseReleaseRequest) -> Result<LeaseAnswer, Error> {
+    pub fn lease_release(&self, request: &LeaseReleaseRequest) -> Result<LeaseAnswer, ClientError> {
         self.call(
             &Target::LeaseRelease,
             Some(body(request, &self.socket)?),
@@ -203,7 +272,7 @@ impl Client {
         )
     }
 
-    pub fn lease_anchor(&self, request: &LeaseAnchorRequest) -> Result<LeaseAnswer, Error> {
+    pub fn lease_anchor(&self, request: &LeaseAnchorRequest) -> Result<LeaseAnswer, ClientError> {
         self.call(
             &Target::LeaseAnchor,
             Some(body(request, &self.socket)?),
@@ -211,19 +280,22 @@ impl Client {
         )
     }
 
-    pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, Error> {
+    pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, ClientError> {
         self.call(&Target::Post, Some(body(request, &self.socket)?), POST_WAIT)
     }
 
-    pub fn list_inbox(&self) -> Result<InboxAnswer, Error> {
+    pub fn list_inbox(&self) -> Result<InboxAnswer, ClientError> {
         self.call(&Target::ListInbox, None, INBOX_WAIT)
     }
 
-    pub fn queue(&self) -> Result<QueueAnswer, Error> {
+    pub fn queue(&self) -> Result<QueueAnswer, ClientError> {
         self.call(&Target::Queue, None, QUEUE_WAIT)
     }
 
-    pub fn queue_propose(&self, request: &QueueProposeRequest) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_propose(
+        &self,
+        request: &QueueProposeRequest,
+    ) -> Result<QueueChangeAnswer, ClientError> {
         self.call(
             &Target::QueuePropose,
             Some(body(request, &self.socket)?),
@@ -231,7 +303,10 @@ impl Client {
         )
     }
 
-    pub fn queue_amend(&self, request: &QueueAmendRequest) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_amend(
+        &self,
+        request: &QueueAmendRequest,
+    ) -> Result<QueueChangeAnswer, ClientError> {
         self.call(
             &Target::QueueAmend,
             Some(body(request, &self.socket)?),
@@ -239,7 +314,10 @@ impl Client {
         )
     }
 
-    pub fn queue_approve(&self, request: &QueueApproveRequest) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_approve(
+        &self,
+        request: &QueueApproveRequest,
+    ) -> Result<QueueChangeAnswer, ClientError> {
         self.call(
             &Target::QueueApprove,
             Some(body(request, &self.socket)?),
@@ -247,7 +325,7 @@ impl Client {
         )
     }
 
-    pub fn queue_drop(&self, request: &QueueDropRequest) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_drop(&self, request: &QueueDropRequest) -> Result<QueueChangeAnswer, ClientError> {
         self.call(
             &Target::QueueDrop,
             Some(body(request, &self.socket)?),
@@ -255,7 +333,7 @@ impl Client {
         )
     }
 
-    pub fn queue_take(&self, request: &QueueTakeRequest) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_take(&self, request: &QueueTakeRequest) -> Result<QueueChangeAnswer, ClientError> {
         self.call(
             &Target::QueueTake,
             Some(body(request, &self.socket)?),
@@ -263,7 +341,7 @@ impl Client {
         )
     }
 
-    pub fn queue_set(&self, request: &QueueSetRequest) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_set(&self, request: &QueueSetRequest) -> Result<QueueChangeAnswer, ClientError> {
         self.call(
             &Target::QueueSet,
             Some(body(request, &self.socket)?),
@@ -271,18 +349,18 @@ impl Client {
         )
     }
 
-    pub fn queue_tidy(&self) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_tidy(&self) -> Result<QueueChangeAnswer, ClientError> {
         self.call(&Target::QueueTidy, None, QUEUE_CHANGE_WAIT)
     }
 
-    pub fn queue_import(&self) -> Result<QueueChangeAnswer, Error> {
+    pub fn queue_import(&self) -> Result<QueueChangeAnswer, ClientError> {
         self.call(&Target::QueueImport, None, QUEUE_IMPORT_WAIT)
     }
 
     pub fn findings_record(
         &self,
         request: &FindingsRecordRequest,
-    ) -> Result<FindingsRecordAnswer, Error> {
+    ) -> Result<FindingsRecordAnswer, ClientError> {
         self.call(
             &Target::FindingsRecord,
             Some(body(request, &self.socket)?),
@@ -293,7 +371,7 @@ impl Client {
     pub fn findings_triage(
         &self,
         request: &FindingsTriageRequest,
-    ) -> Result<FindingsTriageAnswer, Error> {
+    ) -> Result<FindingsTriageAnswer, ClientError> {
         self.call(
             &Target::FindingsTriage,
             Some(body(request, &self.socket)?),
@@ -301,11 +379,11 @@ impl Client {
         )
     }
 
-    pub fn findings_list(&self) -> Result<FindingsListAnswer, Error> {
+    pub fn findings_list(&self) -> Result<FindingsListAnswer, ClientError> {
         self.call(&Target::FindingsList, None, QUEUE_WAIT)
     }
 
-    pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, Error> {
+    pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, ClientError> {
         self.call(
             &Target::PostInbox,
             Some(body(request, &self.socket)?),
@@ -313,7 +391,10 @@ impl Client {
         )
     }
 
-    pub fn notice_judge(&self, request: &NoticeJudgeRequest) -> Result<NoticeJudgeAnswer, Error> {
+    pub fn notice_judge(
+        &self,
+        request: &NoticeJudgeRequest,
+    ) -> Result<NoticeJudgeAnswer, ClientError> {
         self.call(
             &Target::NoticeJudge,
             Some(body(request, &self.socket)?),
@@ -321,30 +402,30 @@ impl Client {
         )
     }
 
-    pub fn notice_list(&self) -> Result<NoticeListAnswer, Error> {
+    pub fn notice_list(&self) -> Result<NoticeListAnswer, ClientError> {
         self.call(&Target::NoticeList, None, INBOX_WAIT)
     }
 
-    pub fn uptime_status(&self) -> Result<UptimeStatusAnswer, Error> {
+    pub fn uptime_status(&self) -> Result<UptimeStatusAnswer, ClientError> {
         self.call(&Target::UptimeStatus, None, INBOX_WAIT)
     }
 
-    pub fn uptime_run(&self) -> Result<UptimeRunAnswer, Error> {
+    pub fn uptime_run(&self) -> Result<UptimeRunAnswer, ClientError> {
         self.call(&Target::UptimeRun, Some(Vec::new()), UPTIME_RUN_WAIT)
     }
 
-    pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, Error> {
+    pub fn adopt_inbox(&self) -> Result<AdoptInboxAnswer, ClientError> {
         self.call(&Target::AdoptInbox, Some(Vec::new()), INBOX_WAIT)
     }
 
-    pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, Error> {
+    pub fn ask(&self, request: &AskRequest) -> Result<AskAnswer, ClientError> {
         self.call(&Target::Ask, Some(body(request, &self.socket)?), ASK_WAIT)
     }
 
     pub fn memory_collect(
         &self,
         request: &MemoryCollectRequest,
-    ) -> Result<MemoryCollectAnswer, Error> {
+    ) -> Result<MemoryCollectAnswer, ClientError> {
         self.call(
             &Target::MemoryCollect,
             Some(body(request, &self.socket)?),
@@ -352,14 +433,14 @@ impl Client {
         )
     }
 
-    pub fn memory_list(&self) -> Result<MemoryListAnswer, Error> {
+    pub fn memory_list(&self) -> Result<MemoryListAnswer, ClientError> {
         self.call(&Target::MemoryList, None, MEMORY_WAIT)
     }
 
     pub fn memory_approve(
         &self,
         request: &MemoryApproveRequest,
-    ) -> Result<MemoryApproveAnswer, Error> {
+    ) -> Result<MemoryApproveAnswer, ClientError> {
         self.call(
             &Target::MemoryApprove,
             Some(body(request, &self.socket)?),
@@ -367,7 +448,10 @@ impl Client {
         )
     }
 
-    pub fn memory_drop(&self, request: &MemoryDropRequest) -> Result<MemoryDropAnswer, Error> {
+    pub fn memory_drop(
+        &self,
+        request: &MemoryDropRequest,
+    ) -> Result<MemoryDropAnswer, ClientError> {
         self.call(
             &Target::MemoryDrop,
             Some(body(request, &self.socket)?),
@@ -378,7 +462,7 @@ impl Client {
     pub fn memory_ticket(
         &self,
         request: &MemoryTicketRequest,
-    ) -> Result<MemoryTicketAnswer, Error> {
+    ) -> Result<MemoryTicketAnswer, ClientError> {
         self.call(
             &Target::MemoryTicket,
             Some(body(request, &self.socket)?),
@@ -386,7 +470,7 @@ impl Client {
         )
     }
 
-    pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, Error> {
+    pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, ClientError> {
         self.call(
             &Target::OweAdd,
             Some(body(request, &self.socket)?),
@@ -394,7 +478,7 @@ impl Client {
         )
     }
 
-    pub fn owe_done(&self, request: &OweDoneRequest) -> Result<OweDoneAnswer, Error> {
+    pub fn owe_done(&self, request: &OweDoneRequest) -> Result<OweDoneAnswer, ClientError> {
         self.call(
             &Target::OweDone,
             Some(body(request, &self.socket)?),
@@ -402,7 +486,7 @@ impl Client {
         )
     }
 
-    pub fn owe_renew(&self, request: &OweRenewRequest) -> Result<OweRenewAnswer, Error> {
+    pub fn owe_renew(&self, request: &OweRenewRequest) -> Result<OweRenewAnswer, ClientError> {
         self.call(
             &Target::OweRenew,
             Some(body(request, &self.socket)?),
@@ -410,7 +494,7 @@ impl Client {
         )
     }
 
-    pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, Error> {
+    pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, ClientError> {
         self.call(
             &Target::AnswerAsk,
             Some(body(request, &self.socket)?),
@@ -418,7 +502,7 @@ impl Client {
         )
     }
 
-    pub fn read_word(&self, request: &ReadWordRequest) -> Result<ReadWordAnswer, Error> {
+    pub fn read_word(&self, request: &ReadWordRequest) -> Result<ReadWordAnswer, ClientError> {
         self.call(
             &Target::ReadWord,
             Some(body(request, &self.socket)?),
@@ -426,7 +510,7 @@ impl Client {
         )
     }
 
-    pub fn log_word(&self, request: &LogWordRequest) -> Result<LogWordAnswer, Error> {
+    pub fn log_word(&self, request: &LogWordRequest) -> Result<LogWordAnswer, ClientError> {
         self.call(
             &Target::LogWord,
             Some(body(request, &self.socket)?),
@@ -437,7 +521,7 @@ impl Client {
     pub fn conversation_open(
         &self,
         request: &ConversationOpenRequest,
-    ) -> Result<ConversationOpenAnswer, Error> {
+    ) -> Result<ConversationOpenAnswer, ClientError> {
         self.call(
             &Target::ConversationOpen,
             Some(body(request, &self.socket)?),
@@ -448,7 +532,7 @@ impl Client {
     pub fn conversation_archive(
         &self,
         request: &ConversationArchiveRequest,
-    ) -> Result<ConversationArchiveAnswer, Error> {
+    ) -> Result<ConversationArchiveAnswer, ClientError> {
         self.call(
             &Target::ConversationArchive,
             Some(body(request, &self.socket)?),
@@ -456,12 +540,16 @@ impl Client {
         )
     }
 
-    pub fn door_result(&self, id: &str, result: &DoorJobResult) -> Result<DoorResultAnswer, Error> {
+    pub fn door_result(
+        &self,
+        id: &str,
+        result: &DoorJobResult,
+    ) -> Result<DoorResultAnswer, ClientError> {
         let target = Target::DoorResult { id: id.to_owned() };
         self.call(&target, Some(body(result, &self.socket)?), ANSWER_WAIT)
     }
 
-    pub fn events(&self, after: Option<u64>) -> Result<Events, Error> {
+    pub fn events(&self, after: Option<u64>) -> Result<Events, ClientError> {
         self.runtime
             .block_on(async {
                 tokio::time::timeout(
@@ -478,7 +566,7 @@ impl Client {
         &self,
         events: &mut Events,
         wait: Duration,
-    ) -> Result<Option<StreamFrame>, Error> {
+    ) -> Result<Option<StreamFrame>, ClientError> {
         match self.next_within(events, wait)? {
             Next::Frame(frame) => Ok(Some(frame)),
             Next::Ended => Ok(None),
@@ -492,7 +580,7 @@ impl Client {
         }
     }
 
-    pub fn next_within(&self, events: &mut Events, wait: Duration) -> Result<Next, Error> {
+    pub fn next_within(&self, events: &mut Events, wait: Duration) -> Result<Next, ClientError> {
         match self
             .runtime
             .block_on(async { tokio::time::timeout(wait, events.next()).await })
@@ -509,7 +597,7 @@ impl Client {
         target: &Target,
         body: Option<Vec<u8>>,
         wait: Duration,
-    ) -> Result<T, Error> {
+    ) -> Result<T, ClientError> {
         self.runtime
             .block_on(exchange(
                 &self.socket,
@@ -594,36 +682,52 @@ enum Failure {
     NotRunning,
     Unreachable(String),
     Unreadable(String),
-    Answered(Error),
+    Answered {
+        class: Class,
+        reason: String,
+        message: String,
+    },
 }
 
 impl Failure {
-    fn into_error(self, socket: &Path, home: &Path) -> Error {
+    fn into_error(self, socket: &Path, home: &Path) -> ClientError {
         match self {
-            Failure::NotRunning => Error::unavailable(Reason::TeamdNotRunning(home.to_path_buf())),
+            Failure::NotRunning => ClientError::from(Error::from(TeamdReason::TeamdNotRunning(
+                home.to_path_buf(),
+            ))),
             Failure::Unreachable(cause) => unreachable(socket, &cause),
-            Failure::Unreadable(problem) => Error::bug(Reason::TeamdAnswerUnreadable {
-                socket: socket.to_path_buf(),
-                problem,
-            }),
-            Failure::Answered(error) => error,
+            Failure::Unreadable(problem) => {
+                ClientError::from(Error::from(TeamdReason::TeamdAnswerUnreadable {
+                    socket: socket.to_path_buf(),
+                    problem,
+                }))
+            }
+            Failure::Answered {
+                class,
+                reason,
+                message,
+            } => ClientError::Answered {
+                class,
+                reason,
+                message,
+            },
         }
     }
 }
 
-fn unreachable(socket: &Path, cause: &str) -> Error {
-    Error::unavailable(Reason::TeamdUnreachable {
+fn unreachable(socket: &Path, cause: &str) -> ClientError {
+    ClientError::from(Error::from(TeamdReason::TeamdUnreachable {
         socket: socket.to_path_buf(),
         cause: cause.to_owned(),
-    })
+    }))
 }
 
-fn body(request: &impl Serialize, socket: &Path) -> Result<Vec<u8>, Error> {
+fn body(request: &impl Serialize, socket: &Path) -> Result<Vec<u8>, ClientError> {
     serde_json::to_vec(request).map_err(|cause| {
-        Error::bug(Reason::TeamdUnreachable {
+        ClientError::from(Error::from(TeamdReason::RequestNotSerialized {
             socket: socket.to_path_buf(),
-            cause: format!("the request did not serialize: {cause}"),
-        })
+            cause: cause.to_string(),
+        }))
     })
 }
 
@@ -731,7 +835,18 @@ fn read<T: DeserializeOwned>((status, bytes): (StatusCode, Bytes)) -> Result<T, 
 
 fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
     match serde_json::from_slice::<ErrorEnvelope>(bytes) {
-        Ok(envelope) => Failure::Answered(envelope.into()),
+        Ok(ErrorEnvelope {
+            error:
+                ErrorBody {
+                    class,
+                    reason,
+                    message,
+                },
+        }) => Failure::Answered {
+            class: class.into(),
+            reason,
+            message,
+        },
         Err(cause) => Failure::Unreadable(format!(
             "HTTP {} without an error envelope ({cause})",
             status.as_u16()

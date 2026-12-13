@@ -3,7 +3,7 @@
 use team_fetch::failure::{Failure, Tool};
 use team_fetch::link::{Host, Kind};
 use team_fetch::text::Line;
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, DoorReason, Error, Reason};
 
 fn host() -> Host {
     Host::parse("example.org").unwrap()
@@ -121,13 +121,19 @@ fn each_failure_says_its_sentence_in_its_class() {
         assert_eq!(failure.to_string(), sentence);
         let error = Error::from(failure);
         assert_eq!((error.class, error.exit_code()), (Class::Refused, 1));
-        assert_eq!(error.reason, Reason::LinkRefused(sentence.to_owned()));
+        assert_eq!(
+            error.reason,
+            Reason::from(DoorReason::LinkRefused(sentence.to_owned()))
+        );
     }
     for (failure, sentence) in unavailable {
         assert_eq!(failure.to_string(), sentence);
         let error = Error::from(failure);
         assert_eq!((error.class, error.exit_code()), (Class::Unavailable, 75));
-        assert_eq!(error.reason, Reason::FetchUnavailable(sentence.to_owned()));
+        assert_eq!(
+            error.reason,
+            Reason::from(DoorReason::FetchUnavailable(sentence.to_owned()))
+        );
     }
 }
 

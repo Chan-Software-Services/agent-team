@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, GuardReason, Reason};
 use team_model::lease::{
     ANSWERS, ARCHIVES, ASSISTANT_POSTS, ASSISTANT_PUSHES, Act, Anchor, Ask, COORDINATOR_PUSHES,
     Call, Check, Event, FENCED_PUSHES, FenceInput, Fenced, Holding, Judged, Kind, Lease, LeaseView,
@@ -1765,7 +1765,7 @@ fn a_cannot_decide_reason_is_a_refusal_with_its_class() {
             assert_eq!(reason.class, Class::Refused);
             assert!(matches!(
                 reason.reason,
-                Reason::GuardLeaseUnread { blocked: true, .. }
+                Reason::Guard(GuardReason::GuardLeaseUnread { blocked: true, .. })
             ));
         }
         other @ (Verdict::Pass | Verdict::Refuse { .. }) => {
@@ -1793,7 +1793,7 @@ const READ_AGAIN: &str = "Run `team lease status`, which reads origin's lease ag
 fn gate(fixture: &Fixture) -> Option<String> {
     input(fixture)
         .lease_refusal(POSTS)
-        .map(|reason| Error::refused(reason).to_string())
+        .map(|reason| Error::from(reason).to_string())
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileIdentity {
@@ -52,7 +52,7 @@ static TEMPORARY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[must_use]
 pub fn unavailable(action: FileAction, path: &Path, error: &io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
+    Error::from(PlatformReason::PathUnavailable {
         action,
         path: path.to_path_buf(),
         cause: error.to_string(),
@@ -61,7 +61,9 @@ pub fn unavailable(action: FileAction, path: &Path, error: &io::Error) -> Error 
 
 pub fn line(path: &Path, bytes: &[u8]) -> Result<Vec<u8>, Error> {
     if bytes.contains(&b'\n') {
-        return Err(Error::bug(Reason::LineHoldsNewline(path.to_path_buf())));
+        return Err(Error::from(PlatformReason::LineHoldsNewline(
+            path.to_path_buf(),
+        )));
     }
     let mut line = Vec::with_capacity(bytes.len() + 1);
     line.extend_from_slice(bytes);

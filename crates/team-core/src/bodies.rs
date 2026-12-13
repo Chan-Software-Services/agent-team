@@ -3,7 +3,7 @@ use std::fmt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, Reason};
 use team_model::ids::BodyHash;
 use team_platform::Platform;
 
@@ -20,10 +20,10 @@ pub struct Changed {
 
 impl Changed {
     fn reason(&self) -> Reason {
-        Reason::BodyChanged {
+        Reason::from(ItemReason::BodyChanged {
             named: self.named.clone(),
             holds: self.holds.clone(),
-        }
+        })
     }
 }
 
@@ -102,7 +102,7 @@ pub fn write(platform: &dyn Platform, home: &Path, body: &[u8]) -> Result<BodyHa
     let hash = BodyHash::of(body);
     match find(platform, home, &hash)? {
         Found::Whole(_) => {}
-        Found::Changed(changed) => return Err(Error::refused(changed.reason())),
+        Found::Changed(changed) => return Err(Error::from(changed.reason())),
         Found::Nothing => {
             platform.create_dir_all(&home.join(STORE))?;
             platform.replace_atomically(&home.join(name(&hash)), body)?;

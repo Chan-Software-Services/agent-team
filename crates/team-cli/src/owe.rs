@@ -1,6 +1,5 @@
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{OweAddRequest, OweAdding, OweDoneRequest, OweEnd, OweRenewRequest};
-use team_model::error::Error;
 use team_platform::Platform;
 
 pub struct Adding {
@@ -30,11 +29,11 @@ fn end(until: Option<String>, review_by: Option<String>) -> OweEnd {
     }
 }
 
-fn client(platform: &dyn Platform) -> Result<Client, Error> {
+fn client(platform: &dyn Platform) -> Result<Client, ClientError> {
     Client::connect(&platform.runtime_dir(), &platform.team_home()?)
 }
 
-pub fn add(platform: &dyn Platform, by: String, adding: Adding) -> Result<String, Error> {
+pub fn add(platform: &dyn Platform, by: String, adding: Adding) -> Result<String, ClientError> {
     let review_by = adding.review_by.filter(|_| !adding.review);
     let request = OweAddRequest {
         by,
@@ -55,7 +54,7 @@ pub fn import(
     by: String,
     list: String,
     line: String,
-) -> Result<String, Error> {
+) -> Result<String, ClientError> {
     let request = OweAddRequest {
         by,
         list: Some(list),
@@ -69,7 +68,7 @@ pub fn import(
     })
 }
 
-pub fn done(platform: &dyn Platform, by: String, id: String) -> Result<String, Error> {
+pub fn done(platform: &dyn Platform, by: String, id: String) -> Result<String, ClientError> {
     let answer = client(platform)?.owe_done(&OweDoneRequest { by, id })?;
     Ok(format!("removed {} {}\n", answer.id, answer.line))
 }
@@ -80,7 +79,7 @@ pub fn renew(
     id: String,
     review_by: Option<String>,
     reason: String,
-) -> Result<String, Error> {
+) -> Result<String, ClientError> {
     let answer = client(platform)?.owe_renew(&OweRenewRequest {
         by,
         id,

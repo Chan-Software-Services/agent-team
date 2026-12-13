@@ -3,17 +3,15 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::{Arc, Mutex};
 
+use team_api::fake::{Fake, Reply, Seen};
 use team_api::wire::{
-    API_VERSION, ErrorEnvelope, Hello, UptakeAnswer, UptakeArm, UptakeGroup, UptakePeriod,
-    UptakeQuery, UptakeSpread, UptakeStopRule, UptakeTool, http_status, socket_path,
+    ErrorEnvelope, UptakeAnswer, UptakeArm, UptakeGroup, UptakePeriod, UptakeQuery, UptakeSpread,
+    UptakeStopRule, UptakeTool, http_status,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::{ClockReason, Error};
 
 struct Fixture {
     _root: common::Home,
@@ -57,72 +55,29 @@ fn json(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("serializes")
 }
 
-#[derive(Clone, Default)]
-struct Asked(Arc<Mutex<Vec<String>>>);
+struct Asked(Seen);
 
 impl Asked {
     fn queries(&self) -> Vec<UptakeQuery> {
         self.0
-            .lock()
-            .expect("asked")
+            .all()
             .iter()
-            .map(|body| serde_json::from_str(body).expect("an UptakeQuery"))
+            .filter(|call| call.path == "/v1/uptake")
+            .map(|call| serde_json::from_str(&call.body).expect("an UptakeQuery"))
             .collect()
     }
 }
 
 fn serve(fixture: &Fixture, answer: (u16, String)) -> Asked {
-    let socket = socket_path(&fixture.runtime, &fixture.home).expect("socket");
-    let hello = json(&Hello {
-        api: API_VERSION,
-        team_home: fixture.home.canonicalize().expect("canonical"),
-        machine: "box".to_owned(),
-        pid: 7,
-        started_at: "2026-12-02T10:00:00Z".to_owned(),
-        version: "0.1.0".to_owned(),
-    });
-    let listener = UnixListener::bind(&socket).expect("bind");
-    let asked = Asked::default();
-    let seen = asked.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-            let mut request = String::new();
-            reader.read_line(&mut request).expect("request line");
-            let mut length = 0_usize;
-            loop {
-                let mut header = String::new();
-                if reader.read_line(&mut header).expect("header") <= 2 {
-                    break;
-                }
-                if let Some((name, value)) = header.split_once(':')
-                    && name.eq_ignore_ascii_case("content-length")
-                {
-                    length = value.trim().parse().expect("a length");
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).expect("body");
-            let (code, text) = match request.split(' ').nth(1) {
-                Some("/v1/hello") => (200, hello.clone()),
-                Some("/v1/uptake") => {
-                    seen.0
-                        .lock()
-                        .expect("asked")
-                        .push(String::from_utf8(body).expect("utf-8"));
-                    answer.clone()
-                }
-                _ => (404, String::new()),
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
-                text.len()
-            );
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |call| {
+        if call.path == "/v1/uptake" {
+            Reply::json(answer.0, answer.1.clone())
+        } else {
+            Reply::status(404)
         }
-    });
-    asked
+    })
+    .expect("the fake serves");
+    Asked(fake.detach())
 }
 
 fn rate(text: &str) -> Option<String> {
@@ -425,7 +380,7 @@ fn uptake_without_a_service_exits_75() {
 #[test]
 fn a_split_teamd_refuses_exits_1_naming_it() {
     let fixture = fixture();
-    let error = Error::refused(Reason::SplitOutsideWindow {
+    let error = Error::from(ClockReason::SplitOutsideWindow {
         split: "2026-12-08T00:00:00Z".to_owned(),
         since: None,
         until: "2026-12-07T00:00:00Z".to_owned(),

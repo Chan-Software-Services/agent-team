@@ -12,7 +12,7 @@ use team_core::lease::{Done, LOCK, LOCK_WAIT, Leases, Place, Ports};
 use team_harness::fake::FakeHarness;
 use team_harness::harness::{Harness, HarnessCapabilities, LaunchSpec, Launched, SessionCalls};
 use team_harness::listing::{Activity, SessionListing};
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, LeaseReason, Reason, VcsReason};
 use team_model::lease::{Accepted, Anchor, Ask, Lease, LocalLease, Probe, State, Time, Typed};
 use team_platform::fake::{FakePlatform, Operation};
 use team_platform::{Environment, Platform};
@@ -413,14 +413,13 @@ fn a_take_of_a_fresh_lease_held_elsewhere_is_a_conflict_and_writes_nothing() {
         (error.class, &error.reason),
         (
             Class::Conflict,
-            &Reason::LeaseHeld {
+            &Reason::from(LeaseReason::LeaseHeld {
                 holder: "laptop".to_owned(),
                 epoch: 3,
-                stale: false,
                 age_minutes: Some(10),
                 unchanged_minutes: 0,
                 accepting: false,
-            }
+            })
         )
     );
     assert_eq!(world.tip("lease"), Some(tip));
@@ -436,7 +435,7 @@ fn a_take_of_a_stale_lease_held_elsewhere_is_refused_naming_the_steal() {
     assert_eq!(error.class, Class::Refused);
     assert!(matches!(
         error.reason,
-        Reason::LeaseHeld { stale: true, .. }
+        Reason::Lease(LeaseReason::LeaseHeldStale { .. })
     ));
     assert!(
         error
@@ -489,10 +488,10 @@ fn a_mistyped_steal_is_refused_and_writes_nothing() {
         refused_with(world.leases().steal(Some(&typed))),
         (
             Class::Refused,
-            Reason::StealMistyped {
+            Reason::from(LeaseReason::StealMistyped {
                 typed: "lapto".to_owned(),
                 holder: "laptop".to_owned(),
-            }
+            })
         )
     );
     assert_eq!(world.tip("lease"), Some(tip));
@@ -538,11 +537,11 @@ fn a_renew_of_a_lost_lease_fences_this_machine_and_says_what_it_did() {
         refused_with(world.leases().renew()),
         (
             Class::Refused,
-            Reason::LeaseLostFenced {
+            Reason::from(LeaseReason::LeaseLostFenced {
                 machine: MACHINE.to_owned(),
                 seen: "laptop holds it (epoch 3)".to_owned(),
                 outcome: "no team session was live; heartbeat disabled".to_owned(),
-            }
+            })
         )
     );
     assert!(world.fenced());
@@ -617,10 +616,10 @@ fn an_anchor_backwards_is_refused_naming_the_commit_and_the_line() {
         refused_with(world.leases().anchor(&commit)),
         (
             Class::Refused,
-            Reason::AnchorNotExtended {
+            Reason::from(LeaseReason::AnchorNotExtended {
                 commit: commit.clone(),
                 line: 3,
-            }
+            })
         )
     );
     assert_eq!(world.tip("lease"), Some(tip));
@@ -637,11 +636,11 @@ fn a_take_on_a_ledger_that_does_not_extend_the_anchor_is_refused_with_both_ends(
         (error.class, &error.reason),
         (
             Class::Refused,
-            &Reason::LedgerNotExtending {
+            &Reason::from(LeaseReason::LedgerNotExtending {
                 anchor: Anchor::of(LEDGER_THREE.as_bytes()),
                 ledger: Anchor::of(other.as_bytes()),
                 stealing: false,
-            }
+            })
         )
     );
     let said = error.to_string();
@@ -700,10 +699,10 @@ fn accept_ledger_with_a_wrong_count_is_refused_and_writes_nothing() {
         refused_with(world.leases().accept_ledger(Some("3"))),
         (
             Class::Refused,
-            Reason::AcceptLedgerMiscount {
+            Reason::from(LeaseReason::AcceptLedgerMiscount {
                 typed: "3".to_owned(),
                 lines: 1,
-            }
+            })
         )
     );
     assert_eq!(world.tip("lease"), Some(tip));
@@ -743,10 +742,10 @@ fn an_accepting_steal_asks_for_the_holder_then_the_count_and_takes_the_lease_on_
         refused_with(world.leases().steal_accepting(Some(&typed), Some("3"))),
         (
             Class::Refused,
-            Reason::AcceptLedgerMiscount {
+            Reason::from(LeaseReason::AcceptLedgerMiscount {
                 typed: "3".to_owned(),
                 lines: 1,
-            }
+            })
         )
     );
     assert_eq!(world.tip("lease"), Some(tip));
@@ -845,11 +844,11 @@ fn fences(world: &World, result: Result<Done, Error>, seen: &str) {
         refused_with(result),
         (
             Class::Refused,
-            Reason::LeaseLostFenced {
+            Reason::from(LeaseReason::LeaseLostFenced {
                 machine: MACHINE.to_owned(),
                 seen: seen.to_owned(),
                 outcome: "no team session was live; heartbeat disabled".to_owned(),
-            }
+            })
         )
     );
     assert!(world.fenced());
@@ -868,7 +867,7 @@ fn fences_and_asks(world: &World, result: Result<Done, Error>) -> String {
     let Done::Ask { prompt: text, .. } = result.expect("asked") else {
         panic!("the read did not ask");
     };
-    let fence = Error::refused(Reason::LeaseLostFenced {
+    let fence = Error::from(LeaseReason::LeaseLostFenced {
         machine: MACHINE.to_owned(),
         seen: "laptop holds it (epoch 3)".to_owned(),
         outcome: "no team session was live; heartbeat disabled".to_owned(),
@@ -1095,7 +1094,7 @@ impl Vcs for Wrapped<'_> {
             Mode::Unanswered => Ok(RecordWrite::Unreachable("the push timed out".to_owned())),
             Mode::Crash => {
                 self.inner.write_record(repo, remote, ref_name, record)?;
-                Err(Error::unavailable(Reason::CommandFailed {
+                Err(Error::from(VcsReason::CommandFailed {
                     command: "git push origin lease".to_owned(),
                     cause: "killed after the push".to_owned(),
                 }))
@@ -1137,10 +1136,10 @@ fn ten_rejected_writes_end_unavailable_naming_the_last_rejection() {
         (error.class, &error.reason),
         (
             Class::Unavailable,
-            &Reason::LeaseMoved {
+            &Reason::from(LeaseReason::LeaseMoved {
                 attempts: 10,
                 last: "[rejected] (attempt 10)".to_owned(),
-            }
+            })
         )
     );
     assert_eq!(rejecting.writes.get(), 10);
@@ -1165,10 +1164,10 @@ fn an_unreachable_origin_is_unavailable_and_never_a_fence() {
         (error.class, &error.reason),
         (
             Class::Unavailable,
-            &Reason::GithubUnreachable {
+            &Reason::from(LeaseReason::GithubUnreachable {
                 reason: UNREACHABLE.to_owned(),
                 what: "nothing changed".to_owned(),
-            }
+            })
         )
     );
     assert!(!world.fenced());
@@ -1193,10 +1192,10 @@ fn a_push_whose_answer_never_came_says_the_lease_may_or_may_not_have_changed() {
         (error.class, &error.reason),
         (
             Class::Unavailable,
-            &Reason::GithubUnreachable {
+            &Reason::from(LeaseReason::GithubUnreachable {
                 reason: "the push timed out".to_owned(),
                 what: UNANSWERED.to_owned(),
-            }
+            })
         )
     );
     assert_eq!(unanswered.writes.get(), 1);
@@ -1221,10 +1220,10 @@ fn a_lease_command_waits_on_the_lease_lock_and_is_unavailable_past_the_wait() {
         (error.class, &error.reason),
         (
             Class::Unavailable,
-            &Reason::LeaseLockHeld {
+            &Reason::from(LeaseReason::LeaseLockHeld {
                 path: path.clone(),
                 wait,
-            }
+            })
         )
     );
     assert_eq!(world.tip("lease"), None);
@@ -1270,7 +1269,7 @@ impl<'a> Logging<'a> {
 }
 
 fn failed(command: &str) -> Error {
-    Error::unavailable(Reason::CommandFailed {
+    Error::from(VcsReason::CommandFailed {
         command: command.to_owned(),
         cause: "exit 1".to_owned(),
     })
@@ -1331,7 +1330,7 @@ fn lost(world: &World) {
 
 fn outcome(result: Result<Done, Error>) -> String {
     let reason = result.expect_err("fenced").reason;
-    let Reason::LeaseLostFenced { outcome, .. } = reason else {
+    let Reason::Lease(LeaseReason::LeaseLostFenced { outcome, .. }) = reason else {
         panic!("not a fence: {reason:?}");
     };
     outcome
@@ -1536,10 +1535,10 @@ fn a_crash_after_the_push_leaves_a_state_the_next_read_corrects() {
         (unrecorded.class, unrecorded.reason),
         (
             Class::Refused,
-            Reason::LeaseUnrecorded {
+            Reason::from(LeaseReason::LeaseUnrecorded {
                 machine: MACHINE.to_owned(),
                 epoch: 1,
-            }
+            })
         )
     );
     assert!(!world.fenced());
@@ -1626,10 +1625,10 @@ fn status_with_origin_unreachable_shows_the_last_known_lease_unconfirmed() {
     let shown = world.leases().status().expect("shown");
     assert_eq!(
         shown.unconfirmed.map(|error| error.reason),
-        Some(Reason::GithubUnreachable {
+        Some(Reason::from(LeaseReason::GithubUnreachable {
             reason: UNREACHABLE.to_owned(),
             what: "showing the last known lease, unconfirmed".to_owned(),
-        })
+        }))
     );
     assert_eq!((shown.view.confirmed, shown.view.lease.epoch), (false, 2));
 }

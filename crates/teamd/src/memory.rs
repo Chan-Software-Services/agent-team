@@ -17,7 +17,7 @@ use team_core::proposing;
 use team_core::queue::filed;
 use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::event::{
     ProposalAmended, ProposalApproved, ProposalDropped, ProposalKind, ProposalProposed,
 };
@@ -79,7 +79,7 @@ pub enum Changed {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::MemoryRefused(why))
+    Error::from(ItemReason::MemoryRefused(why))
 }
 
 pub async fn collect(
@@ -196,7 +196,11 @@ fn one_line(what: &str, text: &str) -> Result<String, Error> {
 
 async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
     let (reply, answered) = oneshot::channel();
-    let stopped = || Error::unavailable(Reason::TeamdNotRunning(shared.identity.team_home.clone()));
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
     shared
         .jobs
         .send(Job::Memory(change, reply))
@@ -595,7 +599,7 @@ fn append(platform: &dyn Platform, writer: &mut Writer, events: &[Value]) -> Res
 }
 
 fn unexpected(changed: &Changed) -> Error {
-    Error::bug(Reason::RuntimeFailed(format!(
+    Error::from(TeamdReason::WriterAnswerUnexpected(format!(
         "the memories' writer job answered {changed:?}"
     )))
 }

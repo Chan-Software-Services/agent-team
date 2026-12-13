@@ -2,8 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use harness_claude_code::config::mcp_servers;
-use team_model::codegraph::{INDEX, LaunchFacts, LaunchRole, builtin_servers};
-use team_model::error::{Error, Reason};
+use team_model::codegraph::{INDEX, LaunchFacts, builtin_servers};
+use team_model::error::{Error, HarnessReason};
+use team_model::role::Role;
 use team_platform::Platform;
 
 pub struct McpRequest {
@@ -15,11 +16,13 @@ pub struct McpRequest {
 }
 
 pub fn mcp(platform: &dyn Platform, request: McpRequest) -> Result<String, Error> {
-    let role: LaunchRole = request.role.parse()?;
+    let role = Role::from_word(&request.role)
+        .filter(|role| role.is_launched_in_a_task())
+        .ok_or_else(|| Error::from(HarnessReason::UnknownLaunchRole(request.role.clone())))?;
     absolute("--worktree", &request.worktree)?;
     absolute("--launcher", &request.launcher)?;
     if !fs::metadata(&request.worktree).is_ok_and(|metadata| metadata.is_dir()) {
-        return Err(Error::refused(Reason::WorktreeNotADirectory(
+        return Err(Error::from(HarnessReason::WorktreeNotADirectory(
             request.worktree,
         )));
     }
@@ -39,7 +42,7 @@ fn absolute(option: &str, path: &Path) -> Result<(), Error> {
     if path.is_absolute() {
         Ok(())
     } else {
-        Err(Error::refused(Reason::PathNotAbsolute {
+        Err(Error::from(HarnessReason::PathNotAbsolute {
             option: option.to_owned(),
             path: path.to_path_buf(),
         }))

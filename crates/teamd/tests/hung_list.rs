@@ -10,9 +10,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{AppendRequest, SessionsAnswer};
-use team_model::error::{Class, Error};
+use team_model::error::Class;
 use tempfile::TempDir;
 
 const START_WAIT: Duration = Duration::from_secs(20);
@@ -115,7 +115,7 @@ impl Home {
     }
 }
 
-fn connect(root: &Path) -> Result<Client, Error> {
+fn connect(root: &Path) -> Result<Client, ClientError> {
     Client::connect(&common::runtime_dir(root), &root.join("records"))
 }
 
@@ -141,7 +141,7 @@ fn runs(pid: u32) -> bool {
 }
 
 struct Asked {
-    answer: Result<SessionsAnswer, Error>,
+    answer: Result<SessionsAnswer, ClientError>,
     waited: Duration,
 }
 
@@ -207,7 +207,7 @@ fn a_hung_session_list_ends_at_its_limit_for_every_caller_and_stops_nobody_else(
         let Asked { answer, waited } = caller.join().expect("the caller's thread");
         ended = Instant::now();
         let error = answer.expect_err("claude hangs");
-        assert_eq!(error.class, Class::Unavailable, "{after:?}: {error}");
+        assert_eq!(error.class(), Class::Unavailable, "{after:?}: {error}");
         assert_eq!(
             error.to_string(),
             "claude agents --json did not end within 20s",

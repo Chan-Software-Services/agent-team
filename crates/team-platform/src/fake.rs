@@ -8,7 +8,7 @@ use std::process::{Command, ExitStatus};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 
 use crate::files::{self, FileIdentity, unavailable};
 use crate::service::check_name;
@@ -303,7 +303,7 @@ impl FakePlatform {
         }
         service.drain();
         draining.insert(name.to_owned(), restarts);
-        Err(Error::unavailable(Reason::CommandTimedOut {
+        Err(Error::from(PlatformReason::CommandTimedOut {
             command: command.to_owned(),
             limit: Duration::from_secs(10),
         }))
@@ -319,7 +319,7 @@ impl FakePlatform {
 
     fn start_answer(&self, command: &str) -> Result<(), Error> {
         if self.tables().time_out_starts {
-            return Err(Error::unavailable(Reason::CommandTimedOut {
+            return Err(Error::from(PlatformReason::CommandTimedOut {
                 command: command.to_owned(),
                 limit: Duration::from_secs(10),
             }));
@@ -352,7 +352,7 @@ impl FakePlatform {
         } = &mut *tables;
         let service = services
             .get_mut(name)
-            .ok_or_else(|| Error::refused(Reason::ServiceNotInstalled(name.to_owned())))?;
+            .ok_or_else(|| Error::from(PlatformReason::ServiceNotInstalled(name.to_owned())))?;
         Ok(change(service, next_pid))
     }
 
@@ -372,7 +372,7 @@ impl FakePlatform {
         if path.is_absolute() && plain && held {
             Ok(())
         } else {
-            Err(Error::refused(Reason::OutsideFakeRoot {
+            Err(Error::from(PlatformReason::OutsideFakeRoot {
                 path: path.to_path_buf(),
                 root: self.root.clone(),
             }))
@@ -680,7 +680,7 @@ impl Platform for FakePlatform {
     fn service_notify(&self, notice: Notice) -> Result<(), Error> {
         self.record(Operation::ServiceNotify { notice });
         if self.tables().service_notify_fails {
-            return Err(Error::unavailable(Reason::ServiceNotifyFailed {
+            return Err(Error::from(PlatformReason::ServiceNotifyFailed {
                 cause: "the fake platform fails this notice".to_owned(),
             }));
         }
@@ -744,7 +744,7 @@ impl Platform for FakePlatform {
             return Ok(());
         };
         let failed = |cause: String| {
-            Error::unavailable(Reason::SignalFailed {
+            Error::from(PlatformReason::SignalFailed {
                 group,
                 signal: signal.name().to_owned(),
                 cause,

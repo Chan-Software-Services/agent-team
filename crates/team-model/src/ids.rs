@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::chain::sha256_hex;
-use crate::error::{Error, Reason};
+use crate::error::{Error, IdReason};
 
 pub(crate) fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
@@ -34,8 +34,8 @@ macro_rules! string_id {
                 if valid(&text) {
                     Ok(Self(text))
                 } else {
-                    let reason: fn(String) -> Reason = $reason;
-                    Err(Error::refused(reason(text)))
+                    let reason: fn(String) -> IdReason = $reason;
+                    Err(Error::from(reason(text)))
                 }
             }
 
@@ -80,7 +80,7 @@ pub const TEAM_TASK: &str = "team";
 string_id!(
     TaskId,
     |text| text == TEAM_TASK || prefixed_ordinal(text, 'T'),
-    Reason::InvalidTaskId
+    IdReason::InvalidTaskId
 );
 
 impl TaskId {
@@ -98,10 +98,10 @@ impl TaskId {
 string_id!(
     TicketNumber,
     |text| text.len() == 2 && digits(text),
-    Reason::InvalidTicketNumber
+    IdReason::InvalidTicketNumber
 );
 
-string_id!(AskId, |text| !text.is_empty(), Reason::InvalidAskId);
+string_id!(AskId, |text| !text.is_empty(), IdReason::InvalidAskId);
 
 string_id!(
     ParkId,
@@ -112,13 +112,13 @@ string_id!(
                 .is_some_and(ordinal)
         })
     },
-    Reason::InvalidParkId
+    IdReason::InvalidParkId
 );
 
 string_id!(
     HandoffId,
     |text| prefixed_ordinal(text, 'H'),
-    Reason::InvalidHandoffId
+    IdReason::InvalidHandoffId
 );
 
 string_id!(
@@ -133,7 +133,7 @@ string_id!(
                 }
             })
     },
-    Reason::InvalidTs
+    IdReason::InvalidTs
 );
 
 const TS_SHAPE: &str = "0000-00-00T00:00:00Z";
@@ -169,7 +169,7 @@ impl Ts {
     }
 }
 
-string_id!(ItemId, item_id, Reason::InvalidItemId);
+string_id!(ItemId, item_id, IdReason::InvalidItemId);
 
 const GITHUB_PR: &str = "https://github.com/";
 
@@ -289,7 +289,7 @@ impl ItemId {
         if derived_id(&self.0) {
             ItemId::new(text)
         } else {
-            Err(Error::refused(Reason::InvalidItemId(text)))
+            Err(Error::from(IdReason::InvalidItemId(text)))
         }
     }
 
@@ -308,7 +308,7 @@ impl ItemId {
     }
 }
 
-string_id!(WordId, word_id, Reason::InvalidWordId);
+string_id!(WordId, word_id, IdReason::InvalidWordId);
 
 pub const WORD_KINDS: &[&str] = &[
     "answered",
@@ -341,7 +341,7 @@ impl WordId {
     }
 }
 
-string_id!(ProposalId, proposal_id, Reason::InvalidProposalId);
+string_id!(ProposalId, proposal_id, IdReason::InvalidProposalId);
 
 fn proposal_id(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphanumeric())
@@ -351,7 +351,7 @@ fn proposal_id(text: &str) -> bool {
         && !text.ends_with(".md")
 }
 
-string_id!(FindingId, finding_id, Reason::InvalidFindingId);
+string_id!(FindingId, finding_id, IdReason::InvalidFindingId);
 
 fn finding_id(text: &str) -> bool {
     match text.split('/').collect::<Vec<_>>()[..] {
@@ -368,7 +368,7 @@ impl FindingId {
     }
 }
 
-string_id!(BodyHash, body_hash, Reason::InvalidBodyHash);
+string_id!(BodyHash, body_hash, IdReason::InvalidBodyHash);
 
 fn body_hash(text: &str) -> bool {
     text.len() == 64
@@ -440,7 +440,7 @@ impl FromStr for Adapter {
             .iter()
             .copied()
             .find(|adapter| adapter.name() == text)
-            .ok_or_else(|| Error::refused(Reason::UnknownAdapter(text.to_owned())))
+            .ok_or_else(|| Error::from(IdReason::UnknownAdapter(text.to_owned())))
     }
 }
 
@@ -493,7 +493,7 @@ impl ExternalRef {
         if adapter.takes(&id) {
             Ok(Self { adapter, id })
         } else {
-            Err(Error::refused(Reason::InvalidExternalId { adapter, id }))
+            Err(Error::from(IdReason::InvalidExternalId { adapter, id }))
         }
     }
 
@@ -548,7 +548,7 @@ impl DoorRef {
         if reference.adapter.is_door() {
             Ok(Self(reference))
         } else {
-            Err(Error::refused(Reason::NotADoor(reference.adapter)))
+            Err(Error::from(IdReason::NotADoor(reference.adapter)))
         }
     }
 
@@ -630,7 +630,7 @@ impl From<DoorRef> for DoorRefWire {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Class;
+    use crate::error::{Class, Reason};
     use std::time::Duration;
 
     fn refused<T: fmt::Debug>(result: Result<T, Error>) -> Reason {
@@ -646,7 +646,7 @@ mod tests {
         for bad in ["T0", "T07", "674", "t674", "T", "T6a", ""] {
             assert_eq!(
                 refused(TaskId::new(bad)),
-                Reason::InvalidTaskId(bad.to_owned())
+                Reason::from(IdReason::InvalidTaskId(bad.to_owned()))
             );
         }
         assert!(!TaskId::new("T674").unwrap().is_team());
@@ -664,7 +664,7 @@ mod tests {
         for bad in ["Team", "teams", "team ", "Tteam"] {
             assert_eq!(
                 refused(TaskId::new(bad)),
-                Reason::InvalidTaskId(bad.to_owned())
+                Reason::from(IdReason::InvalidTaskId(bad.to_owned()))
             );
         }
     }
@@ -675,7 +675,7 @@ mod tests {
         for bad in ["1", "001", "0a", ""] {
             assert_eq!(
                 refused(TicketNumber::new(bad)),
-                Reason::InvalidTicketNumber(bad.to_owned())
+                Reason::from(IdReason::InvalidTicketNumber(bad.to_owned()))
             );
         }
     }
@@ -683,7 +683,10 @@ mod tests {
     #[test]
     fn ask_id_takes_any_text_but_none() {
         assert_eq!(AskId::new("q-1 plan").unwrap().as_str(), "q-1 plan");
-        assert_eq!(refused(AskId::new("")), Reason::InvalidAskId(String::new()));
+        assert_eq!(
+            refused(AskId::new("")),
+            Reason::from(IdReason::InvalidAskId(String::new()))
+        );
     }
 
     #[test]
@@ -694,7 +697,7 @@ mod tests {
         for bad in ["held-0", "stowed-1", "asked-", "asked1", "held-01", ""] {
             assert_eq!(
                 refused(ParkId::new(bad)),
-                Reason::InvalidParkId(bad.to_owned())
+                Reason::from(IdReason::InvalidParkId(bad.to_owned()))
             );
         }
     }
@@ -705,7 +708,7 @@ mod tests {
         for bad in ["H0", "h289", "T289", "H"] {
             assert_eq!(
                 refused(HandoffId::new(bad)),
-                Reason::InvalidHandoffId(bad.to_owned())
+                Reason::from(IdReason::InvalidHandoffId(bad.to_owned()))
             );
         }
     }
@@ -722,7 +725,10 @@ mod tests {
             "2026-10-22T01:00:00+00:00",
             "26-10-22T01:00:00Z",
         ] {
-            assert_eq!(refused(Ts::new(bad)), Reason::InvalidTs(bad.to_owned()));
+            assert_eq!(
+                refused(Ts::new(bad)),
+                Reason::from(IdReason::InvalidTs(bad.to_owned()))
+            );
         }
     }
 
@@ -750,7 +756,7 @@ mod tests {
         }
         assert_eq!(
             refused("door-slack".parse::<Adapter>()),
-            Reason::UnknownAdapter("door-slack".to_owned())
+            Reason::from(IdReason::UnknownAdapter("door-slack".to_owned()))
         );
     }
 
@@ -768,17 +774,17 @@ mod tests {
         assert_eq!(serde_json::from_str::<ExternalRef>(&wire).unwrap(), pr);
         assert_eq!(
             refused(ExternalRef::new(Adapter::DoorDiscord, "12a")),
-            Reason::InvalidExternalId {
+            Reason::from(IdReason::InvalidExternalId {
                 adapter: Adapter::DoorDiscord,
                 id: "12a".to_owned()
-            }
+            })
         );
         assert_eq!(
             refused(ExternalRef::new(Adapter::HarnessClaudeCode, "")),
-            Reason::InvalidExternalId {
+            Reason::from(IdReason::InvalidExternalId {
                 adapter: Adapter::HarnessClaudeCode,
                 id: String::new()
-            }
+            })
         );
         assert!(
             serde_json::from_str::<ExternalRef>(r#"{"adapter":"door-discord","id":"x"}"#).is_err()
@@ -818,12 +824,12 @@ mod tests {
         }
         assert_eq!(
             refused(DoorRef::of("slack", "12")),
-            Reason::UnknownAdapter("door-slack".to_owned())
+            Reason::from(IdReason::UnknownAdapter("door-slack".to_owned()))
         );
         let session = ExternalRef::new(Adapter::HarnessClaudeCode, "4a0f503f").unwrap();
         assert_eq!(
             refused(DoorRef::new(session)),
-            Reason::NotADoor(Adapter::HarnessClaudeCode)
+            Reason::from(IdReason::NotADoor(Adapter::HarnessClaudeCode))
         );
     }
 

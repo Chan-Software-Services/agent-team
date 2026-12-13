@@ -6,7 +6,7 @@ use serde::Serialize;
 use team_clock::Clock;
 use team_harness::harness::Harness;
 use team_harness::listing::SessionListing;
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, LeaseReason, PlatformReason, Reason};
 use team_model::lease::{
     self as model, Accepted, Ask, Fenced, Lease, LeaseView, LocalLease, LocalRecords, Offline,
     Outcome, Probe, Reading, Seen, Time, Typed,
@@ -125,7 +125,7 @@ impl<'a> Leases<'a> {
             && seen.lost()
             && let Outcome::Fence { fenced, seen: held } = model::fence_of(&seen)
         {
-            let fence = Error::refused(Reason::LeaseLostFenced {
+            let fence = Error::from(LeaseReason::LeaseLostFenced {
                 machine: self.place.machine.clone(),
                 seen: held,
                 outcome: self.fence(&fenced)?,
@@ -244,7 +244,7 @@ impl<'a> Leases<'a> {
                     seen: held,
                     ask,
                 } => {
-                    let fence = Error::refused(Reason::LeaseLostFenced {
+                    let fence = Error::from(LeaseReason::LeaseLostFenced {
                         machine: self.place.machine.clone(),
                         seen: held,
                         outcome: self.fence(&fenced)?,
@@ -257,7 +257,7 @@ impl<'a> Leases<'a> {
                     });
                 }
                 Outcome::Fence { fenced, seen: held } => {
-                    return Err(Error::refused(Reason::LeaseLostFenced {
+                    return Err(Error::from(LeaseReason::LeaseLostFenced {
                         machine: self.place.machine.clone(),
                         seen: held,
                         outcome: self.fence(&fenced)?,
@@ -268,7 +268,7 @@ impl<'a> Leases<'a> {
                 self.pause();
             }
         }
-        Err(Error::unavailable(Reason::LeaseMoved {
+        Err(Error::from(LeaseReason::LeaseMoved {
             attempts: self.attempts,
             last,
         }))
@@ -287,9 +287,9 @@ impl<'a> Leases<'a> {
             .lock_exclusive(&path, Some(self.lock_wait))
             .map_err(|error| match error {
                 Error {
-                    reason: Reason::LockWaitExpired { path, wait },
+                    reason: Reason::Platform(PlatformReason::LockWaitExpired { path, wait }),
                     ..
-                } => Error::unavailable(Reason::LeaseLockHeld { path, wait }),
+                } => Error::from(LeaseReason::LeaseLockHeld { path, wait }),
                 other => other,
             })
     }
@@ -330,7 +330,7 @@ impl<'a> Leases<'a> {
                 return Ok(Read::Unreachable(reason));
             }
             RecordRead::NoRemote => {
-                return Err(Error::refused(Reason::LeaseNoRemote(
+                return Err(Error::from(LeaseReason::LeaseNoRemote(
                     self.place.home.clone(),
                 )));
             }
@@ -558,7 +558,7 @@ fn first_line(text: &str) -> Option<&str> {
 }
 
 fn unreachable(reason: String, what: &str) -> Error {
-    Error::unavailable(Reason::GithubUnreachable {
+    Error::from(LeaseReason::GithubUnreachable {
         reason,
         what: what.to_owned(),
     })
