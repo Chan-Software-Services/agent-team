@@ -10,9 +10,8 @@ use team_platform::config::{registry, same_path};
 use team_vcs::types::Capabilities;
 
 use super::Context;
+use super::reviewer::PULL_HOST;
 use crate::ledger::{ledger_path, task_events};
-
-const GITHUB: &str = "https://github.com/";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Registered {
@@ -91,7 +90,7 @@ fn reviewed_in(events: &[Value], pr_project: &str) -> Vec<Reviewed> {
 }
 
 fn pull_repo(url: &str, whole: bool) -> Option<String> {
-    let rest = url.strip_prefix(GITHUB)?;
+    let rest = url.strip_prefix(PULL_HOST)?;
     let mut parts = rest.splitn(4, '/');
     let (owner, name, pull, tail) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     let tail_ok = if whole {

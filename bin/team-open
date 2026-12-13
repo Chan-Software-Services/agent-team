@@ -446,7 +446,7 @@ if [[ $path == topic ]]; then
   sent=$(((10#$daniel >> 22) / 1000 + 1420070400))
   (($(date +%s) - sent <= TOPIC_REQUEST_MAX_AGE)) ||
     die "$where was sent at $(date -ud "@$sent" +%FT%TZ), more than $((TOPIC_REQUEST_MAX_AGE / 60)) minutes before this open, the limit for a topic's request: ask Daniel for a new message"
-  word=$(daniel_message "$daniel" topic "" "$place" 2>"$word_err") ||
+  daniel_message "$daniel" topic "" "$place" >/dev/null 2>"$word_err" ||
     die "$where cannot open a topic: $(grep -m 1 . "$word_err")"
   team_tmp_rm "$word_err"
   topic_wait=${TEAM_TOPIC_OPEN_WAIT_SECONDS:-60}

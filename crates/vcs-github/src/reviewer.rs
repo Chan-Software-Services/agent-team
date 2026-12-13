@@ -105,6 +105,7 @@ mod tests {
             (5_727_451, "agent-team-reviewer-dc")
         );
         assert!(parse_app("id=1\nslug=a").is_some(), "no final newline");
+        let overflow = format!("id={}\nslug=a\n", "9".repeat(23));
         for bad in [
             "",
             "id=1\n",
@@ -119,7 +120,7 @@ mod tests {
             "id=1\nslug=A\n",
             "id=1\nslug=a_b\n",
             "id=1\nslug=\n",
-            "id=99999999999999999999999\nslug=a\n",
+            overflow.as_str(),
             "id=1 \nslug=a\n",
             "id=1\nslug=a\nextra=1\n",
         ] {
