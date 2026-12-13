@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
-use team_api::client::{Client, REPORT_WAIT};
-use team_model::error::{Class, Error, FileAction, Reason};
+use team_api::client::{Client, ClientError, REPORT_WAIT};
+use team_model::error::{Class, Error, FileAction, PlatformReason};
 use team_model::ids::{TaskId, Ts};
 use team_model::report::{Body, Outcome, Report, Verdict, report_id, tool_schema};
 use team_platform::Platform;
@@ -167,7 +167,7 @@ impl Server<'_> {
                     self.answered(&report);
                     return said(&verdict);
                 }
-                Err(error) if error.class == Class::Refused => {
+                Err(error) if error.class() == Class::Refused => {
                     self.answered(&report);
                     return text(&format!("refused: {error}"), true);
                 }
@@ -219,7 +219,7 @@ impl Server<'_> {
         }
     }
 
-    fn send(&self, report: &Report, wait: Duration) -> Result<Verdict, Error> {
+    fn send(&self, report: &Report, wait: Duration) -> Result<Verdict, ClientError> {
         let began = self.clock.now();
         let client = Client::connect_within(
             &self.platform.runtime_dir(),
@@ -261,7 +261,7 @@ fn random(now: SystemTime) -> u32 {
 }
 
 fn stream_failed(action: FileAction, path: impl Into<PathBuf>, error: &std::io::Error) -> Error {
-    Error::unavailable(Reason::PathUnavailable {
+    Error::from(PlatformReason::PathUnavailable {
         action,
         path: path.into(),
         cause: error.to_string(),

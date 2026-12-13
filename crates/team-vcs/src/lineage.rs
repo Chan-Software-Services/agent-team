@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, VcsReason};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitOutput {
@@ -36,7 +36,7 @@ pub fn cause_of(output: &GitOutput) -> String {
 }
 
 fn failed(repo_dir: &Path, arguments: &[&str], output: &GitOutput) -> Error {
-    Error::refused(Reason::CommandFailed {
+    Error::from(VcsReason::GitFailed {
         command: command_text(repo_dir, arguments),
         cause: cause_of(output),
     })

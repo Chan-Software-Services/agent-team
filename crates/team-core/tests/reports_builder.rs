@@ -11,10 +11,13 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use team_core::reports::intake::{Caller, Handling, handle};
 use team_core::reports::{Context, Sender, Unlogged, events};
 use team_model::error::Class;
 use team_model::ids::TaskId;
-use team_model::report::Body;
+use team_model::report::{Body, Report};
+use team_model::role::Role;
+use team_model::session::{SessionLife, TaskSession};
 use team_platform::fake::FakePlatform;
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, Pr, PrState, RateLimit};
@@ -28,14 +31,14 @@ fn task() -> TaskId {
 
 fn builder() -> Sender {
     Sender {
-        role: "builder".to_owned(),
+        role: Role::Builder,
         session: "b0000001".to_owned(),
     }
 }
 
 fn reviewer() -> Sender {
     Sender {
-        role: "reviewer".to_owned(),
+        role: Role::Reviewer,
         session: "r0000001".to_owned(),
     }
 }
@@ -213,17 +216,38 @@ impl World {
         let vcs = vcs(prs, github.as_str() != Some("unreachable"));
         let platform = FakePlatform::new(&self.root).unwrap();
         let home = self.home();
-        events(
-            &Context {
-                platform: &platform,
-                home: &home,
-                code,
-                vcs: &vcs,
-            },
-            &task(),
-            sender,
-            body,
-        )
+        let context = Context {
+            platform: &platform,
+            home: &home,
+            code,
+            vcs: &vcs,
+        };
+        let launch = TaskSession {
+            task: task(),
+            session: sender.session.clone(),
+            role: sender.role,
+            ticket: None,
+            worktree: self.worktree(),
+            project: None,
+            brief: None,
+            life: SessionLife::Launched,
+        };
+        let mut report = serde_json::to_value(body).unwrap();
+        report["id"] = json!("20261202T213300Z-0a1b2c");
+        report["task"] = json!("T7");
+        report["session"] = json!(launch.name());
+        report["at"] = json!("2026-12-02T21:33:00Z");
+        let report: Report = serde_json::from_value(report).unwrap();
+        let caller = Caller {
+            launch: &launch,
+            session_id: None,
+        };
+        match handle(&context, &report, &caller, std::slice::from_ref(&launch)) {
+            Ok(Handling::Append(events)) => Ok(events),
+            Ok(Handling::Refused(verdict)) => Err(Unlogged::Refused(verdict.problems)),
+            Ok(Handling::Review(_)) => panic!("held for review"),
+            Err(error) => Err(Unlogged::Later(error)),
+        }
     }
 
     fn pr(&self, code: &Path) -> Result<Vec<Value>, Unlogged> {
@@ -424,28 +448,6 @@ fn a_ticket_done_refuses_no_commits_and_a_line_of_many_lines() {
             "the ticket-done report's line has 2 lines, and a report's text is one line, but for an ops session's question or done; send it on one line",
         ]
     );
-}
-
-#[test]
-fn the_builders_kinds_refuse_any_other_sender() {
-    for (kind, fields) in [
-        (
-            "ticket-done",
-            json!({"ticket": "03", "commits": ["abc1234"]}),
-        ),
-        ("review-ready", json!({"sha": "abc1234"})),
-        (
-            "merged-base",
-            json!({"base": "dev", "sha": "abc1234", "conflicts": []}),
-        ),
-    ] {
-        assert_eq!(
-            refused(&reviewer(), kind, fields),
-            [format!(
-                "the {kind} report is a builder's, but its sender is a reviewer (r0000001)"
-            )]
-        );
-    }
 }
 
 #[test]

@@ -342,7 +342,7 @@ Every door job that leaves something in Discord is claimed before it is sent and
 An opening is `conversation-open`, under `open-<task>-<kind>`, or `open-assistant-<hex>` with no task, its parent channel the target; an archiving is `conversation-archive` under `archive-<hex>`, since a conversation may be archived again; a retract is `attachment-retract` under `retract-<message>`; the last two have the conversation as the target, and an opening or an archiving with no task is claimed under `team`.
 Reading a word's source leaves nothing in Discord, and a notice's edit is made inside its notice's own claim, so neither is claimed.
 Openings are made one at a time, and an opening of a task's conversation reads the ledger's conversations after the one before has logged its line, so two openings of one task's conversation at once open one thread and the second answers the first's id.
-An opening that has waited 20 seconds (`OPENINGS_WAIT`) for the one before it is refused as unavailable and never made, so the client waits that much longer for an opening than for an archiving, and no opening is made after its caller was told "no answer".
+An opening that has waited 20 seconds (`OPENINGS_WAIT`) for the one before it is refused, to be opened again, and never made, so the client waits that much longer for an opening than for an archiving, and no opening is made after its caller was told "no answer".
 A retract the door answers as not found, of an image the ledger records, is logged as retracted, so a retract cut off after its act ends on its retry.
 Today a post or an opening in a door that was interrupted, which no port can check, opens a notice saying it may have happened (step 4); an opening's says a thread no line names may stand under its channel.
 That notice closes once a later one of its kind is made there, claimed after the interruption was recorded, or once its task closes.
@@ -361,7 +361,7 @@ One error type in `team-model` has four classes, each with its exit code (T648 g
 A malformed command line stays exit 2, the command line's alone.
 Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line.
 Only `teamd ledger replay-check`, or an append to a running `teamd` whose ledger tore under it, meets that 70, since the next start of `teamd` cuts the line.
-A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
+A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, and `ledger_lock_outwaited` for a report's append, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
 An effect that is no step of an action is retried only through its claim, under its idempotency key, so a retry is the same effect; an action's step is retried as [The engine's handlers](#the-engines-handlers) says.
@@ -419,7 +419,7 @@ The action it makes due runs in the engine's runtime, never in the connection, s
 A caller that wants to follow an action reads its lines.
 
 **Effect kinds and the reconciler.**
-An effect kind is a variant of `team-model`'s closed `EffectKind`, which step 5a builds, and `team-core`'s `CHECKS` is an exhaustive `match` from each kind to its check, so a kind with no check does not compile.
+An effect kind is a variant of `team-model`'s closed `EffectKind`, and `team-core`'s `effects::check` is an exhaustive `match` from each kind to its check, so a kind with no check does not compile.
 A check is one of three:
 
 - `Verify`, a read through a port that says whether the effect happened, as for a push, a merge, a launch or a stack.
@@ -659,7 +659,7 @@ A refused report is told only to its sender, which waits for the answer; nothing
 A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `bin/lib/verdict-facts` gives, and its `done` appended with its `review`, which the answer and `team report show`, through the API's `report_show`, read from the ledger for the coordinator's sent-back list.
 At each poll of the session list, `teamd` tells the live coordinator session "T<n> report <id> from <name>: <kind>; next: <command>" for each report the ledger records and no settled notice has told, as a `session-send` effect claimed and settled in the ledger, at least once and never none.
 The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
-At each start on a machine that holds the lease or has read none yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by its kind's row in `team_core::effects::CHECKS`: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a kind with no row is settled `failed`.
+At each start on a machine that holds the lease or has read none yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by `team_core::effects::check` of its kind: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a ledger line naming a kind no `EffectKind` variant names is settled `failed` and logged.
 
 - **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5c moves the launch into the engine, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
@@ -751,8 +751,11 @@ A door attests only what its own kind can read back, and never grants ([Authorit
 
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
 The API is versioned from its first release (`/v1`), and its generated schema, `crates/team-api/api-v1.schema.json`, is what a check holds against a breaking change: every version `dev` published that the checkout is built on is compared with the generator's output.
+A client reads an error `teamd` answered as `team_api::client::ClientError::Answered`, with the class, the reason id as text and the message, so an id a newer `teamd` made reads on an older client, and a failure on the client's own side is `ClientError::Local`.
+The schema's error `reason` is a string with an `enum` of every reason id, held equal to `team_model::error`'s tables by a test.
 The check follows each verb's request and answer, and the top-level error, through every `$ref`, and holds a type a request reaches alone to a request's rules, one an answer or the error reaches alone to an answer's, and one reached by both or by neither to both.
-A removed or retyped property, type or verb, a lost enum value or a lost branch of a `oneOf` or `anyOf` is a break in both; a property that became required is one in a request, and a property no longer required, a gained enum value or a gained branch is one in an answer; a verb that gained a request is a break, and one that gained an answer is not.
+A removed or retyped property, type or verb, a lost enum value or a lost branch of a `oneOf` or `anyOf` is a break in both; a property that became required is one in a request, and a property no longer required, a value gained by a named enum type or a gained branch is one in an answer, since a client reads those as closed; a verb that gained a request is a break, and one that gained an answer is not.
+A property's string that gains an `enum`, or a value in its `enum`, is compatible in an answer, and an `enum` added to one a request reaches is a break, since it narrows what a request may send.
 An intended break goes on `INTENDED_BREAKS` in `crates/team-api/tests/schema.rs`, the check's exact line with why it is safe, usually that `teamd`, `team` and the door are built and restarted together; the door's typed jobs and answers are its first lines.
 
 From Daniel's interface requirements, the API is to carry a list of sessions and a session's stream, Daniel's verified message as its own kind, file transfer to and from a session, the event push, and signed actions for the words; the interfaces themselves are built after the core (H178 req).

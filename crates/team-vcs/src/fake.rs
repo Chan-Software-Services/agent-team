@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason, VcsReason};
 
 use crate::lineage::{self, Git, GitOutput};
 use crate::types::{Login, Pr, PrUrl, RateLimit, Record, RecordRead, RecordWrite};
@@ -32,7 +32,7 @@ impl Git for PlainGit {
             .stdin(Stdio::null())
             .output()
             .map_err(|cause| {
-                Error::unavailable(Reason::SpawnFailed {
+                Error::from(PlatformReason::SpawnFailed {
                     program: PathBuf::from("git"),
                     cause: cause.to_string(),
                 })
@@ -112,7 +112,7 @@ impl FakeVcs {
             if github.reachable {
                 answer(github)
             } else {
-                Err(Error::unavailable(Reason::CommandFailed {
+                Err(Error::from(VcsReason::CommandFailed {
                     command: format!("gh api {endpoint}"),
                     cause: UNREACHABLE.to_owned(),
                 }))
@@ -131,7 +131,7 @@ impl Vcs for FakeVcs {
                 .iter()
                 .find(|pr| pr.url == wanted.url())
                 .cloned()
-                .ok_or_else(|| Error::refused(Reason::NoPr(wanted.url())))
+                .ok_or_else(|| Error::from(VcsReason::NoPr(wanted.url())))
         })
     }
 
@@ -226,7 +226,7 @@ impl Vcs for FakeVcs {
 }
 
 fn missing(commit: &str, path: &str) -> Error {
-    Error::refused(Reason::CommandFailed {
+    Error::from(VcsReason::GitFailed {
         command: format!("git cat-file blob {commit}:{path}"),
         cause: format!("the fake holds no '{path}' at {commit}"),
     })

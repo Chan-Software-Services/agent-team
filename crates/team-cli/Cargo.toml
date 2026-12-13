@@ -34,6 +34,7 @@ team-platform-linux = { path = "../team-platform-linux", version = "0.1.0" }
 team-platform-macos = { path = "../team-platform-macos", version = "0.1.0" }
 
 [dev-dependencies]
+team-api = { path = "../team-api", version = "0.1.0", features = ["fake"] }
 tempfile.workspace = true
 
 [lints]

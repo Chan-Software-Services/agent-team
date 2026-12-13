@@ -6,7 +6,7 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, PlatformReason, Reason};
 use team_platform::{
     Capabilities, Environment, FileIdentity, Notice, Platform, ServiceSpec, ServiceStatus,
 };
@@ -192,10 +192,10 @@ printf 'p4242\nfcwd\nD0x1000004\ni2\nftxt\nD0x100000a\ni67890\n'
     }
 
     fn refused_bootstrap(&self) -> Reason {
-        Reason::ServiceCommandFailed {
+        Reason::from(PlatformReason::ServiceCommandFailed {
             command: format!("launchctl {}", self.bootstrap_call()),
             cause: "Bootstrap failed: 5: Input/output error".to_owned(),
-        }
+        })
     }
 }
 
@@ -378,10 +378,10 @@ fn a_bootout_whose_job_never_goes_fails_at_the_bound_and_bootstraps_nothing() {
     );
     assert_eq!(
         error.reason,
-        Reason::ServiceCommandFailed {
+        Reason::from(PlatformReason::ServiceCommandFailed {
             command: format!("launchctl {}", bootout_call()),
             cause: "the job was still loaded after 2s".to_owned(),
-        }
+        })
     );
     assert_eq!(launchd.calls(), [bootout_call()]);
 }
@@ -544,7 +544,7 @@ fn a_service_with_no_plist_is_not_installed() {
         assert_eq!(error.class, Class::Refused, "{verb}");
         assert_eq!(
             error.reason,
-            Reason::ServiceNotInstalled(NAME.to_owned()),
+            Reason::from(PlatformReason::ServiceNotInstalled(NAME.to_owned())),
             "{verb}"
         );
     }
@@ -617,10 +617,10 @@ fn a_print_failure_other_than_not_found_is_unavailable() {
     assert_eq!(error.class, Class::Unavailable);
     assert_eq!(
         error.reason,
-        Reason::ServiceCommandFailed {
+        Reason::from(PlatformReason::ServiceCommandFailed {
             command: format!("launchctl print {}", target()),
             cause: "Unrecognized target specifier.".to_owned(),
-        }
+        })
     );
 }
 

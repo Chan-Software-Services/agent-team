@@ -4,10 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use team_model::codegraph::{
-    BuiltinServer, Channel, Filter, INDEX, LaunchFacts, LaunchRole, Search, SimpleCommand,
-    builtin_servers, query_call, reminder, reminder_due, simple_commands, tree_searches,
+    BuiltinServer, Channel, Filter, INDEX, LaunchFacts, Search, SimpleCommand, builtin_servers,
+    query_call, reminder, reminder_due, simple_commands, tree_searches,
 };
-use team_model::error::{Class, Reason};
+use team_model::role::Role;
 
 const ROOT: &str = "/work/tree";
 const HOME: &str = "/home/u";
@@ -480,63 +480,33 @@ fn codegraph() -> BuiltinServer {
 }
 
 #[test]
-fn a_launch_role_is_parsed_from_its_word_and_any_other_word_is_refused() {
-    for (word, role) in [
-        ("planner", LaunchRole::Planner),
-        ("builder", LaunchRole::Builder),
-        ("reviewer", LaunchRole::Reviewer),
-        ("ops", LaunchRole::Ops),
-        ("topic", LaunchRole::Topic),
-    ] {
-        assert_eq!(word.parse::<LaunchRole>(), Ok(role), "{word}");
-        assert_eq!(role.word(), word);
-    }
-    assert_eq!(LaunchRole::ALL.len(), 5);
-    for word in [
-        "coordinator",
-        "assistant",
-        "Builder",
-        "",
-        " builder",
-        "worker",
-    ] {
-        let Err(error) = word.parse::<LaunchRole>() else {
-            panic!("{word:?} was taken as a launch's role");
-        };
-        assert_eq!(error.class, Class::Refused, "{word:?}");
-        assert_eq!(
-            error.reason,
-            Reason::UnknownLaunchRole(word.to_owned()),
-            "{word:?}"
-        );
-    }
-}
-
-#[test]
 fn the_built_in_servers_are_team_for_every_role_but_topic_and_codegraph_for_an_indexed_worker_with_codegraph_found()
  {
     let with = Some("/usr/bin/codegraph");
     let cases = [
-        (LaunchRole::Planner, true, with, vec![team(), codegraph()]),
-        (LaunchRole::Builder, true, with, vec![team(), codegraph()]),
-        (LaunchRole::Reviewer, true, with, vec![team(), codegraph()]),
-        (LaunchRole::Ops, true, with, vec![team()]),
-        (LaunchRole::Topic, true, with, vec![]),
-        (LaunchRole::Planner, false, with, vec![team()]),
-        (LaunchRole::Builder, false, with, vec![team()]),
-        (LaunchRole::Reviewer, false, with, vec![team()]),
-        (LaunchRole::Ops, false, with, vec![team()]),
-        (LaunchRole::Topic, false, with, vec![]),
-        (LaunchRole::Planner, true, None, vec![team()]),
-        (LaunchRole::Builder, true, None, vec![team()]),
-        (LaunchRole::Reviewer, true, None, vec![team()]),
-        (LaunchRole::Ops, true, None, vec![team()]),
-        (LaunchRole::Topic, true, None, vec![]),
-        (LaunchRole::Planner, false, None, vec![team()]),
-        (LaunchRole::Builder, false, None, vec![team()]),
-        (LaunchRole::Reviewer, false, None, vec![team()]),
-        (LaunchRole::Ops, false, None, vec![team()]),
-        (LaunchRole::Topic, false, None, vec![]),
+        (Role::Planner, true, with, vec![team(), codegraph()]),
+        (Role::Builder, true, with, vec![team(), codegraph()]),
+        (Role::Reviewer, true, with, vec![team(), codegraph()]),
+        (Role::Ops, true, with, vec![team()]),
+        (Role::Topic, true, with, vec![]),
+        (Role::Planner, false, with, vec![team()]),
+        (Role::Builder, false, with, vec![team()]),
+        (Role::Reviewer, false, with, vec![team()]),
+        (Role::Ops, false, with, vec![team()]),
+        (Role::Topic, false, with, vec![]),
+        (Role::Planner, true, None, vec![team()]),
+        (Role::Builder, true, None, vec![team()]),
+        (Role::Reviewer, true, None, vec![team()]),
+        (Role::Ops, true, None, vec![team()]),
+        (Role::Topic, true, None, vec![]),
+        (Role::Planner, false, None, vec![team()]),
+        (Role::Builder, false, None, vec![team()]),
+        (Role::Reviewer, false, None, vec![team()]),
+        (Role::Ops, false, None, vec![team()]),
+        (Role::Topic, false, None, vec![]),
+        (Role::Coordinator, true, with, vec![team()]),
+        (Role::Assistant, true, with, vec![team()]),
+        (Role::AssistantRead, true, with, vec![team()]),
     ];
     for (role, indexed, program, expected) in cases {
         assert_eq!(

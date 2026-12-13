@@ -292,7 +292,7 @@ fn an_owe_is_added_owed_in_the_inbox_renewed_and_doned_by_its_lists_session_alon
             id: added.id.clone(),
         })
         .expect_err("the assistant dones no coordinator's owe");
-    assert_eq!(theirs.class, Class::Refused);
+    assert_eq!(theirs.class(), Class::Refused);
     assert!(
         theirs
             .to_string()
@@ -323,7 +323,7 @@ fn an_owe_is_added_owed_in_the_inbox_renewed_and_doned_by_its_lists_session_alon
             OweEnd::Until("merged T5".to_owned()),
         ))
         .expect_err("a condition outside the grammar is refused");
-    assert_eq!(ungrammatical.class, Class::Refused);
+    assert_eq!(ungrammatical.class(), Class::Refused);
 
     thread::sleep(Duration::from_millis(1100));
     let renewed = client
@@ -383,7 +383,7 @@ fn a_renew_in_the_second_its_owe_was_added_is_refused() {
             .map(|refused| (added.id, refused))
     });
     let (id, refused) = same_second.expect("one of 20 renews falls in its add's second");
-    assert_eq!(refused.class, Class::Refused);
+    assert_eq!(refused.class(), Class::Refused);
     assert_eq!(
         refused.to_string(),
         format!("{id} is already open: run it again in a second")

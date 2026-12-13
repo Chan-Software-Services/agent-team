@@ -3,13 +3,13 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{Hello, LeaseAnchor, Status};
-use team_model::error::{Error, Reason};
+use team_model::error::{LeaseReason, TeamdReason};
 use team_model::lease::Anchor;
 use team_platform::Platform;
 
-pub fn run(platform: &dyn Platform, json: bool) -> Result<String, Error> {
+pub fn run(platform: &dyn Platform, json: bool) -> Result<String, ClientError> {
     let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
     let status = client.status()?;
     if json {
@@ -18,11 +18,11 @@ pub fn run(platform: &dyn Platform, json: bool) -> Result<String, Error> {
     Ok(lines(client.hello(), client.socket(), &status))
 }
 
-pub fn json_line(client: &Client, answer: &impl Serialize) -> Result<String, Error> {
+pub fn json_line(client: &Client, answer: &impl Serialize) -> Result<String, ClientError> {
     serde_json::to_string(answer)
         .map(|text| text + "\n")
         .map_err(|error| {
-            Error::bug(Reason::TeamdAnswerUnreadable {
+            ClientError::local(TeamdReason::TeamdAnswerUnreadable {
                 socket: client.socket().to_owned(),
                 problem: error.to_string(),
             })
@@ -63,7 +63,7 @@ pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
     let unextended = status.unextended.as_ref().map(|held| {
         (
             "anchor",
-            Error::refused(Reason::LedgerNotExtending {
+            ClientError::local(LeaseReason::LedgerNotExtending {
                 anchor: anchor(&held.anchor),
                 ledger: anchor(&held.ledger),
                 stealing: false,

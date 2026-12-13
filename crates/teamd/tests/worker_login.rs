@@ -229,7 +229,7 @@ fn a_pr_report_reaches_gh_with_the_worker_login_of_the_checkout_teamd_serves() {
     let later = client
         .report(&report, REPORT_WAIT)
         .expect_err("a pr report GitHub cannot be reached for");
-    assert_eq!(later.class, Class::Unavailable, "{later}");
+    assert_eq!(later.class(), Class::Unavailable, "{later}");
     let worker_config = root.join(".config/agent-team/gh-worker");
     assert_eq!(given(&calls), [worker_config.display().to_string()]);
 

@@ -7,11 +7,13 @@ use team_clock::{Clock, SystemClock};
 use team_core::reports::Context;
 use team_core::reports::intake::{self, Caller, Handling, Review, Stamp, event_line, refused};
 use team_core::reports::reviewer::{self, Facts, Reviewed};
-use team_core::sessions::POLL_EVERY;
 use team_core::writer::{Batch, Request};
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{
+    Class, Error, LedgerReason, PlatformReason, Reason, ReportReason, TeamdReason,
+};
 use team_model::ids::TaskId;
 use team_model::report::{Outcome, Report, ReviewVerdict, ReviewWord, Verdict, is_report_id};
+use team_model::role::Role;
 use team_model::session::TaskSession;
 use team_platform::{ProcessSpec, Stdio};
 use team_vcs::types::{Login, Pr, RateLimit, Record, RecordRead, RecordWrite};
@@ -81,7 +83,7 @@ impl Drop for Judging<'_> {
 
 pub async fn take(shared: &Shared, pid: Option<u32>, report: Report) -> Result<Verdict, Error> {
     if !is_report_id(&report.id) {
-        return Err(Error::refused(Reason::ReportIdUnsafe(report.id)));
+        return Err(Error::from(ReportReason::ReportIdUnsafe(report.id)));
     }
     let (launch, session_id, known) = launch_of(shared, pid).await?;
     let _judging = shared.intake.judging(&launch.task).await;
@@ -92,7 +94,7 @@ pub async fn take(shared: &Shared, pid: Option<u32>, report: Report) -> Result<V
         return if same {
             Ok(recorded.verdict())
         } else {
-            Err(Error::refused(Reason::ReportIdTaken(report.id)))
+            Err(Error::from(ReportReason::ReportIdTaken(report.id)))
         };
     }
     let from = Caller {
@@ -156,7 +158,7 @@ async fn judged(
         }
         Appended::Later(error) => return Err(error),
         Appended::Stopped => {
-            return Err(Error::unavailable(Reason::TeamdNotRunning(
+            return Err(Error::from(TeamdReason::TeamdNotRunning(
                 shared.identity.team_home.clone(),
             )));
         }
@@ -164,19 +166,14 @@ async fn judged(
     api::recorded(shared, &report.id)
         .await?
         .map(|found| found.recorded.verdict())
-        .ok_or_else(|| {
-            Error::bug(Reason::RuntimeFailed(format!(
-                "the report {} was appended, and the ledger holds none of it",
-                report.id
-            )))
-        })
+        .ok_or_else(|| Error::from(ReportReason::AppendedButMissing(report.id.to_string())))
 }
 
 async fn launch_of(
     shared: &Shared,
     pid: Option<u32>,
 ) -> Result<(TaskSession, Option<String>, Vec<TaskSession>), Error> {
-    let refused = || Error::refused(Reason::ReportFromNoLaunch(pid));
+    let refused = || Error::from(ReportReason::ReportFromNoLaunch(pid));
     let Some(pid) = pid else {
         return Err(refused());
     };
@@ -215,9 +212,9 @@ async fn review(
         running.finish(child, Some(FACTS_WAIT))
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))?;
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
     let Some(status) = finished.status else {
-        return Err(Error::unavailable(Reason::CommandTimedOut {
+        return Err(Error::from(PlatformReason::CommandTimedOut {
             command: format!("{VERDICT_FACTS} {} {word}", task.as_str()),
             limit: FACTS_WAIT,
         }));
@@ -256,7 +253,7 @@ async fn review(
     let facts = Facts {
         reviewers: all
             .iter()
-            .filter(|session| session.task == *task && session.role == "reviewer")
+            .filter(|session| session.task == *task && session.role == Role::Reviewer)
             .cloned()
             .collect(),
         heads,
@@ -303,7 +300,14 @@ async fn judge(
         intake::handle(&context, &report, &from, &known)
     })
     .await
-    .unwrap_or_else(|error| Err(Error::bug(Reason::RuntimeFailed(error.to_string()))))
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))
+}
+
+fn outwaited(error: Error) -> Error {
+    if let Reason::Ledger(LedgerReason::LedgerLockHeld(waited)) = &error.reason {
+        return Error::from(LedgerReason::LedgerLockOutwaited(*waited));
+    }
+    error
 }
 
 enum Appended {
@@ -335,9 +339,7 @@ async fn append(
     match answer.await {
         Err(_) => Appended::Stopped,
         Ok(Err(error)) if error.class == Class::Refused => Appended::Refused(error),
-        Ok(Err(error)) if error.class == Class::Conflict => {
-            Appended::Later(Error::unavailable(error.reason))
-        }
+        Ok(Err(error)) if error.class == Class::Conflict => Appended::Later(outwaited(error)),
         Ok(Err(error)) => Appended::Later(error),
         Ok(Ok(batched)) => {
             for warning in batched
@@ -356,8 +358,9 @@ pub async fn send_notices(
     shared: Arc<Shared>,
     mut notices: Notices,
     mut stopping: watch::Receiver<bool>,
+    every: Duration,
 ) {
-    let mut poll = tokio::time::interval(POLL_EVERY);
+    let mut poll = tokio::time::interval(every);
     let mut left_out_logged = HashSet::new();
     loop {
         tokio::select! {
@@ -437,11 +440,7 @@ async fn owed(jobs: &mpsc::Sender<Job>) -> Option<Result<OwedRead, Error>> {
 }
 
 fn append_blocking(jobs: &mpsc::Sender<Job>, event: String) -> Result<(), Error> {
-    let stopped = || {
-        Error::bug(Reason::RuntimeFailed(
-            "the ledger writer stopped".to_owned(),
-        ))
-    };
+    let stopped = || Error::from(LedgerReason::WriterStopped);
     let request = Request {
         writer: WRITER.to_owned(),
         event,

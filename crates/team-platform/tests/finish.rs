@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
-use team_model::error::{Class, Error, Reason};
+use team_model::error::{Class, Error, PlatformReason};
 use team_platform::fake::FakePlatform;
 use team_platform::{
     Capabilities, Child, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec, ServiceSpec,
@@ -27,7 +27,7 @@ struct Failing {
 }
 
 fn signal_failed(group: u32, signal: Signal) -> Error {
-    Error::unavailable(Reason::SignalFailed {
+    Error::from(PlatformReason::SignalFailed {
         group,
         signal: signal.name().to_owned(),
         cause: "Operation not permitted (os error 1)".to_owned(),
@@ -35,7 +35,7 @@ fn signal_failed(group: u32, signal: Signal) -> Error {
 }
 
 fn wait_failed(pid: u32) -> Error {
-    Error::unavailable(Reason::WaitFailed {
+    Error::from(PlatformReason::WaitFailed {
         pid,
         cause: "No child processes (os error 10)".to_owned(),
     })

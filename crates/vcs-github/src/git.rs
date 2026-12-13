@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, PlatformReason};
 use team_platform::{Platform, ProcessSpec, Stdio};
 use team_vcs::lineage::{self, Git, GitOutput};
 
@@ -38,7 +38,7 @@ pub fn bounded(
         ..spec
     };
     within(platform, &spec, limit)?.ok_or_else(|| {
-        Error::unavailable(Reason::CommandTimedOut {
+        Error::from(PlatformReason::CommandTimedOut {
             command: command_text.to_owned(),
             limit,
         })

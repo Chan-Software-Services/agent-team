@@ -9,7 +9,7 @@ use team_api::wire::{DoorJob, DoorJobKind, DoorJobResult, DoorResultAnswer};
 use team_clock::{Clock, SystemClock};
 use team_core::door::{ANSWER_GRACE, Delivery, Job, JobKind, Jobs};
 use team_model::authority::Principal;
-use team_model::error::{Error, Reason};
+use team_model::error::{DoorReason, Error, PlatformReason, TeamdReason};
 use team_model::ids::DoorKind;
 use team_platform::Platform;
 use tokio::sync::{mpsc, oneshot};
@@ -19,10 +19,11 @@ const JOB_ID_BYTES: usize = 16;
 
 pub type JobSender = mpsc::UnboundedSender<DoorJob>;
 
-#[derive(Default)]
 pub struct Doors {
     state: Mutex<State>,
     tokens: RwLock<Vec<(DoorKind, Vec<u8>)>>,
+    grace: Duration,
+    cap: Option<Duration>,
 }
 
 #[derive(Default)]
@@ -50,10 +51,26 @@ pub struct Request {
     pub wait: Duration,
 }
 
+impl Default for Doors {
+    fn default() -> Doors {
+        Doors::new()
+    }
+}
+
 impl Doors {
     #[must_use]
     pub fn new() -> Doors {
-        Doors::default()
+        Doors::with_limits(ANSWER_GRACE, None)
+    }
+
+    #[must_use]
+    pub fn with_limits(grace: Duration, cap: Option<Duration>) -> Doors {
+        Doors {
+            state: Mutex::default(),
+            tokens: RwLock::default(),
+            grace,
+            cap,
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -90,7 +107,7 @@ impl Doors {
         }
         named
             .map(|kind| Principal::Door { kind })
-            .ok_or_else(|| Error::refused(Reason::TokenNamesNoDoor))
+            .ok_or_else(|| Error::from(DoorReason::TokenNamesNoDoor))
     }
 
     pub fn connect(&self, door: DoorKind) -> Connected {
@@ -122,9 +139,12 @@ impl Doors {
         }
     }
 
-    pub async fn run(&self, request: Request) -> Result<DoorJobResult, Error> {
+    pub async fn run(&self, mut request: Request) -> Result<DoorJobResult, Error> {
+        if let Some(cap) = self.cap {
+            request.wait = request.wait.min(cap);
+        }
         let fields = request.work.fields().map_err(|problem| {
-            Error::bug(Reason::RuntimeFailed(format!(
+            Error::from(TeamdReason::RuntimeFailed(format!(
                 "{}'s door job does not serialize: {problem}",
                 request.what
             )))
@@ -174,7 +194,7 @@ impl Doors {
             self.state().jobs.delivery(&waiting.id),
             Some(Delivery::Sent { .. })
         );
-        if taken && let Ok(Ok(result)) = tokio::time::timeout(ANSWER_GRACE, answer).await {
+        if taken && let Ok(Ok(result)) = tokio::time::timeout(self.grace, answer).await {
             return Ok(result);
         }
         Err(waiting.expire())
@@ -209,12 +229,10 @@ impl Waiting<'_> {
     fn expire(self) -> Error {
         let mut state = self.doors.state();
         state.waiters.remove(&self.id);
-        state.jobs.expire(&self.id).unwrap_or_else(|| {
-            Error::bug(Reason::RuntimeFailed(format!(
-                "door job {} was neither answered nor pending",
-                self.id
-            )))
-        })
+        state
+            .jobs
+            .expire(&self.id)
+            .unwrap_or_else(|| Error::from(DoorReason::JobLost(self.id.to_string())))
     }
 }
 
@@ -252,9 +270,10 @@ fn same(known: &[u8], given: &[u8]) -> bool {
 fn job_id() -> Result<String, Error> {
     let mut bytes = [0_u8; JOB_ID_BYTES];
     getrandom::fill(&mut bytes).map_err(|error| {
-        Error::unavailable(Reason::RuntimeFailed(format!(
-            "no random bytes for a door job's id: {error}"
-        )))
+        Error::from(PlatformReason::RandomBytesUnavailable {
+            what: "a door job's id".to_owned(),
+            cause: error.to_string(),
+        })
     })?;
     Ok(format!("job-{}", hex(&bytes)))
 }
@@ -287,9 +306,10 @@ pub fn write_token(platform: &dyn Platform, door: DoorKind, rotate: bool) -> Res
     }
     let mut bytes = [0_u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes).map_err(|error| {
-        Error::unavailable(Reason::RuntimeFailed(format!(
-            "no random bytes for {door}'s token: {error}"
-        )))
+        Error::from(PlatformReason::RandomBytesUnavailable {
+            what: format!("{door}'s token"),
+            cause: error.to_string(),
+        })
     })?;
     platform.replace_private(&path, format!("{}\n", hex(&bytes)).as_bytes())?;
     Ok(true)

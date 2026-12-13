@@ -3,7 +3,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason, VcsReason};
 use team_platform::ProcessSpec;
 
 const LOGIN_MAX: usize = 39;
@@ -38,8 +38,8 @@ fn named_login(path: &Path, text: &str) -> Result<String, Error> {
             .strip_prefix("login=")
             .filter(|name| is_login(name))
             .map(str::to_owned)
-            .ok_or_else(|| Error::refused(Reason::InvalidWorkerLogin(path.to_path_buf()))),
-        _ => Err(Error::refused(Reason::InvalidWorkerLogin(
+            .ok_or_else(|| Error::from(VcsReason::InvalidWorkerLogin(path.to_path_buf()))),
+        _ => Err(Error::from(VcsReason::InvalidWorkerLogin(
             path.to_path_buf(),
         ))),
     }
@@ -48,7 +48,7 @@ fn named_login(path: &Path, text: &str) -> Result<String, Error> {
 impl Identity {
     pub fn read(worker_login_file: &Path, home: &Path) -> Result<Self, Error> {
         let unreadable = |cause: std::io::Error| {
-            Error::unavailable(Reason::PathUnavailable {
+            Error::from(PlatformReason::PathUnavailable {
                 action: FileAction::Read,
                 path: worker_login_file.to_path_buf(),
                 cause: cause.to_string(),
@@ -60,7 +60,7 @@ impl Identity {
             Err(cause) => return Err(unreadable(cause)),
         };
         if !metadata.is_file() {
-            return Err(Error::refused(Reason::InvalidWorkerLogin(
+            return Err(Error::from(VcsReason::InvalidWorkerLogin(
                 worker_login_file.to_path_buf(),
             )));
         }

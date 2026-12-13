@@ -7,13 +7,13 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use team_api::client::{Client, Events, Next, OPENINGS_WAIT};
+use team_api::client::{Client, ClientError, Events, Next, OPENINGS_WAIT};
 use team_api::wire::{
     ConversationArchiveAnswer, ConversationArchiveRequest, ConversationKind,
     ConversationOpenAnswer, ConversationOpenRequest, DoorJob, DoorJobKind, PostAnswer, PostRequest,
     PostTo,
 };
-use team_model::error::{Class, Error};
+use team_model::error::Class;
 
 use served::{END_WAIT, Home, Service, answer, door_job, posted, until};
 
@@ -48,12 +48,15 @@ fn opening(kind: ConversationKind, task: Option<&str>) -> ConversationOpenReques
 fn open(
     home: &Home,
     request: ConversationOpenRequest,
-) -> thread::JoinHandle<Result<ConversationOpenAnswer, Error>> {
+) -> thread::JoinHandle<Result<ConversationOpenAnswer, ClientError>> {
     let (runtime, records) = (home.agent_runtime(), home.records());
     thread::spawn(move || Client::connect(&runtime, &records)?.conversation_open(&request))
 }
 
-fn archive(home: &Home, id: &str) -> thread::JoinHandle<Result<ConversationArchiveAnswer, Error>> {
+fn archive(
+    home: &Home,
+    id: &str,
+) -> thread::JoinHandle<Result<ConversationArchiveAnswer, ClientError>> {
     let (runtime, records) = (home.agent_runtime(), home.records());
     let request = ConversationArchiveRequest {
         conversation: id.to_owned(),
@@ -61,7 +64,7 @@ fn archive(home: &Home, id: &str) -> thread::JoinHandle<Result<ConversationArchi
     thread::spawn(move || Client::connect(&runtime, &records)?.conversation_archive(&request))
 }
 
-fn retract(home: &Home, message: &str) -> thread::JoinHandle<Result<PostAnswer, Error>> {
+fn retract(home: &Home, message: &str) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
     let (runtime, records) = (home.agent_runtime(), home.records());
     let request = PostRequest {
         to: PostTo::Interview,
@@ -73,7 +76,7 @@ fn retract(home: &Home, message: &str) -> thread::JoinHandle<Result<PostAnswer, 
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
 }
 
-fn post(home: &Home) -> thread::JoinHandle<Result<PostAnswer, Error>> {
+fn post(home: &Home) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
     let (runtime, records) = (home.agent_runtime(), home.records());
     let file = home.root.join("post.txt");
     std::fs::write(&file, "the text").expect("the post's text");
@@ -282,8 +285,7 @@ fn two_openings_of_one_tasks_conversation_at_once_make_one_door_job_and_the_seco
 }
 
 #[test]
-fn an_opening_that_waits_out_the_openings_bound_behind_another_is_refused_unavailable_and_never_made_later()
- {
+fn an_opening_that_waits_out_the_openings_bound_behind_another_is_refused_and_never_made_later() {
     let home = held(&[OPENED]);
     let mut service = home.serve();
     let (door, mut jobs) = home.door();
@@ -296,7 +298,11 @@ fn an_opening_that_waits_out_the_openings_bound_behind_another_is_refused_unavai
         .expect("the caller ends")
         .expect_err("the second opening is refused");
     let waited = asked.elapsed();
-    assert_eq!(refused.class, Class::Unavailable, "{refused}");
+    assert_eq!(
+        (refused.class(), refused.exit_code()),
+        (Class::Refused, 1),
+        "{refused}"
+    );
     assert!(
         refused.to_string().contains(&format!(
             "another opening held the openings' turn for {} seconds",
@@ -330,7 +336,7 @@ fn an_opening_the_door_refuses_is_settled_failed_with_its_reason_and_the_next_on
         .join()
         .expect("the caller ends")
         .expect_err("the door refused it");
-    assert_eq!(refused.class, Class::Refused, "{refused}");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
     let settles = settled(&home, "conversation-open");
     assert_eq!(
         (&settles[0]["outcome"], &settles[0]["detail"]),
@@ -584,7 +590,7 @@ fn during_a_drain_an_opening_is_refused_as_teamd_not_running_and_logs_nothing() 
         .conversation_open(&opening(ConversationKind::Assistant, None))
         .expect_err("an opening during a drain is refused");
     assert_eq!(
-        (refused.class, refused.exit_code()),
+        (refused.class(), refused.exit_code()),
         (Class::Unavailable, 75),
         "{refused}"
     );

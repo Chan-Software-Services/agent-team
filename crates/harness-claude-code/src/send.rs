@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use rustix::net::sockopt::{Timeout, set_socket_timeout};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use serde_json::json;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, HarnessReason};
 
 use crate::verbs::Places;
 
@@ -50,7 +50,7 @@ fn unconnected() -> rustix::io::Result<OwnedFd> {
 
 pub fn deliver(socket: &Path, text: &str, started: Instant, limit: Duration) -> Result<(), Error> {
     let failed = |cause: String| {
-        Error::unavailable(Reason::SendFailed {
+        Error::from(HarnessReason::SendFailed {
             socket: socket.to_path_buf(),
             cause,
         })

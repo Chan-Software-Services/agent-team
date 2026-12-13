@@ -16,9 +16,8 @@ use team_core::items::notices::{
     self, Action, Do, Judging, Notice, State, Wanted, closed_line, digest_line, effect_key,
     ended_line, opened_line, reminded_line, surfaced_line,
 };
-use team_core::{door_act, door_post};
-use team_model::effect::{EffectKey, EffectState};
-use team_model::error::{Error, Reason};
+use team_model::effect::{EffectKey, EffectKind, EffectName, EffectState};
+use team_model::error::{Error, ItemReason};
 use team_model::ids::{DoorRef, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
 use team_model::lease::{LocalLease, RECORD, Time};
@@ -79,7 +78,7 @@ pub async fn list(shared: Arc<Shared>) -> Result<NoticeListAnswer, Error> {
 }
 
 fn refused(why: String) -> Error {
-    Error::refused(Reason::NoticeRefused(why))
+    Error::from(ItemReason::NoticeRefused(why))
 }
 
 fn wanted_of(row: &NoticeSource, problems: &[NoticeProblem]) -> Result<Vec<Wanted>, Error> {
@@ -298,7 +297,7 @@ async fn act(
     };
     let (posted, withheld) = scanned(shared, kind, &text).await;
     let key = EffectKey {
-        effect: door_post::EFFECT.to_owned(),
+        effect: EffectKind::DoorPost.into(),
         target: "coordinator".to_owned(),
         key: effect_key(&notice.id, action.act, &now),
     };
@@ -631,7 +630,7 @@ fn door_text(Claim { task, key }: &Claim) -> String {
     } else {
         ", or once its task closes"
     };
-    if key.effect == door_act::OPEN {
+    if key.effect == EffectKind::ConversationOpen {
         let of = if task == TaskId::team().as_str() {
             String::new()
         } else {
@@ -648,8 +647,16 @@ fn door_text(Claim { task, key }: &Claim) -> String {
     )
 }
 
-fn wants_a_notice(effect: &str) -> bool {
-    effect == door_post::EFFECT || effect == door_act::OPEN
+fn wants_a_notice(effect: &EffectName) -> bool {
+    match effect.kind() {
+        Some(EffectKind::DoorPost | EffectKind::ConversationOpen) => true,
+        Some(
+            EffectKind::SessionSend
+            | EffectKind::ConversationArchive
+            | EffectKind::AttachmentRetract,
+        )
+        | None => false,
+    }
 }
 
 #[must_use]
@@ -693,8 +700,10 @@ pub fn door_wanted(
             key,
             since: None,
             text: door_text(claim),
-            detail: Some(json!({"task": claim.task, "effect": claim.key.effect,
-                "target": claim.key.target, "key": claim.key.key})),
+            detail: Some(
+                json!({"task": claim.task, "effect": claim.key.effect.word(),
+                "target": claim.key.target, "key": claim.key.key}),
+            ),
         });
     }
     wanted
@@ -716,7 +725,7 @@ fn claim_of(detail: &Value) -> Option<Claim> {
     Some(Claim {
         task: detail.get("task")?.as_str()?.to_owned(),
         key: EffectKey {
-            effect: detail.get("effect")?.as_str()?.to_owned(),
+            effect: EffectName::from_word(detail.get("effect")?.as_str()?),
             target: detail.get("target")?.as_str()?.to_owned(),
             key: detail.get("key")?.as_str()?.to_owned(),
         },

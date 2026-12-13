@@ -5,7 +5,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, IdReason, PlatformReason};
 
 use crate::files::unavailable;
 
@@ -67,11 +67,11 @@ impl Environment {
         }
         let setting = self.config_dir().join("home");
         if !setting.is_file() {
-            return Err(Error::refused(Reason::TeamHomeUnnamed));
+            return Err(Error::from(PlatformReason::TeamHomeUnnamed));
         }
         let named = first_line(&setting)?;
         if named.is_empty() {
-            return Err(Error::refused(Reason::TeamHomeSettingEmpty));
+            return Err(Error::from(PlatformReason::TeamHomeSettingEmpty));
         }
         let team_home = if named.starts_with('/') {
             PathBuf::from(named)
@@ -81,20 +81,22 @@ impl Environment {
         if team_home.is_dir() {
             Ok(team_home)
         } else {
-            Err(Error::refused(Reason::TeamHomeNotADirectory(team_home)))
+            Err(Error::from(PlatformReason::TeamHomeNotADirectory(
+                team_home,
+            )))
         }
     }
 
     pub fn machine(&self) -> Result<String, Error> {
         let setting = self.config_dir().join("machine");
         if !setting.is_file() {
-            return Err(Error::refused(Reason::MachineUnnamed));
+            return Err(Error::from(PlatformReason::MachineUnnamed));
         }
         let name = first_line(&setting)?;
         if is_kebab_case(&name) {
             Ok(name)
         } else {
-            Err(Error::refused(Reason::InvalidMachineName(name)))
+            Err(Error::from(IdReason::InvalidMachineName(name)))
         }
     }
 

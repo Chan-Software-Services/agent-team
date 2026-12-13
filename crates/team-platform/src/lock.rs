@@ -3,7 +3,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use team_model::error::{Error, FileAction, Reason};
+use team_model::error::{Error, FileAction, PlatformReason};
 
 use crate::files::unavailable;
 
@@ -49,7 +49,7 @@ pub fn exclusive(path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error
                     Err(TryLockError::WouldBlock) => {
                         let now = Instant::now();
                         if now >= deadline {
-                            return Err(Error::conflict(Reason::LockWaitExpired {
+                            return Err(Error::from(PlatformReason::LockWaitExpired {
                                 path: path.to_path_buf(),
                                 wait,
                             }));

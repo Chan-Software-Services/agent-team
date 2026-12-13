@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use team_model::canonical::RepoMoves;
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, VcsReason};
 use team_platform::ProcessSpec;
 use team_vcs::lineage;
 use team_vcs::types::{
@@ -100,7 +100,7 @@ fn pr_state(command: &str, state: &str, merged_at: Option<&str>) -> Result<PrSta
         ("open", _) => Ok(PrState::Open),
         ("closed", Some(_)) => Ok(PrState::Merged),
         ("closed", None) => Ok(PrState::Closed),
-        _ => Err(Error::unavailable(Reason::UnreadableAnswer {
+        _ => Err(Error::from(VcsReason::UnreadableAnswer {
             command: command.to_owned(),
             cause: format!("a PR's state is open or closed, not '{state}'"),
         })),
@@ -134,15 +134,15 @@ impl GitHub {
         )?;
         match (output.code, missing) {
             (Some(0), _) => serde_json::from_str(&output.stdout).map_err(|cause| {
-                Error::unavailable(Reason::UnreadableAnswer {
+                Error::from(VcsReason::UnreadableAnswer {
                     command: command_text,
                     cause: cause.to_string(),
                 })
             }),
             (Some(_), Some(url)) if output.stderr.contains(NOT_FOUND) => {
-                Err(Error::refused(Reason::NoPr(url.to_owned())))
+                Err(Error::from(VcsReason::NoPr(url.to_owned())))
             }
-            _ => Err(Error::unavailable(Reason::CommandFailed {
+            _ => Err(Error::from(VcsReason::CommandFailed {
                 cause: lineage::cause_of(&output),
                 command: command_text,
             })),

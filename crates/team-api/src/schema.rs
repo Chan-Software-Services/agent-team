@@ -406,9 +406,13 @@ fn type_changes(name: &str, was: &Value, now: &Value, held: Held, problems: &mut
         for (property, schema) in properties {
             match current.get(property) {
                 None => problems.push(format!("{name}.{property} was removed")),
-                Some(retyped) if retyped != schema => problems.push(format!(
-                    "{name}.{property} was retyped from {schema} to {retyped}"
-                )),
+                Some(retyped) if retyped != schema => property_changes(
+                    &format!("{name}.{property}"),
+                    schema,
+                    retyped,
+                    held,
+                    problems,
+                ),
                 Some(_) => {}
             }
         }
@@ -433,6 +437,24 @@ fn type_changes(name: &str, was: &Value, now: &Value, held: Held, problems: &mut
     }
     for keyword in BRANCHES {
         branch_changes(name, keyword, was, now, held, problems);
+    }
+}
+
+fn property_changes(label: &str, was: &Value, now: &Value, held: Held, problems: &mut Vec<String>) {
+    if without(was, &["enum"]) != without(now, &["enum"]) {
+        problems.push(format!("{label} was retyped from {was} to {now}"));
+        return;
+    }
+    match (was["enum"].as_array(), now["enum"].as_array()) {
+        (Some(values), Some(current)) => {
+            for value in values.iter().filter(|value| !current.contains(value)) {
+                problems.push(format!("{label} lost the value {value}"));
+            }
+        }
+        (None, Some(_)) if held.request => {
+            problems.push(format!("{label} was narrowed from {was} to {now}"));
+        }
+        (Some(_), None) | (None, Some(_) | None) => {}
     }
 }
 

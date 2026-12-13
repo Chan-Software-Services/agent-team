@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::error::{Class, Reason};
+use team_model::error::{Class, IdReason, Reason};
 use team_model::event::{Event, EventKind};
 use team_model::ids::{ItemId, ItemKind, TaskId, Ts};
 use team_model::item::{ItemInput, ItemRefusal, ItemState, Items, TABLE, transition};
@@ -274,7 +274,10 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
     ] {
         assert_eq!(
             ItemId::new(text).map_err(|error| (error.class, error.reason)),
-            Err((Class::Refused, Reason::InvalidItemId(text.to_owned()))),
+            Err((
+                Class::Refused,
+                Reason::from(IdReason::InvalidItemId(text.to_owned()))
+            )),
             "{text}"
         );
     }
@@ -310,7 +313,9 @@ fn a_derived_item_listed_again_after_it_closed_is_its_id_and_the_time_it_opened_
     ] {
         assert_eq!(
             id(ask)?.again(&at).map_err(|error| error.reason),
-            Err(Reason::InvalidItemId(format!("{ask}/2026-12-08T01:00:00Z")))
+            Err(Reason::from(IdReason::InvalidItemId(format!(
+                "{ask}/2026-12-08T01:00:00Z"
+            ))))
         );
         assert_eq!(id(ask)?.base().as_str(), ask);
     }

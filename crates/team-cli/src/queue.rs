@@ -2,12 +2,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args, Subcommand};
-use team_api::client::Client;
+use team_api::client::{Client, ClientError};
 use team_api::wire::{
     QueueAmendRequest, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueFields,
     QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
 };
-use team_model::error::{Error, Reason};
+use team_model::error::ItemReason;
 use team_model::event::ProposalSize;
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
@@ -273,18 +273,18 @@ fn queue_fields(fields: Fields, project: Option<String>, summary: Option<String>
     }
 }
 
-fn read_file(path: &Path) -> Result<String, Error> {
+fn read_file(path: &Path) -> Result<String, ClientError> {
     std::fs::read(path)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .map_err(|error| {
-            Error::refused(Reason::QueueRefused(format!(
+            ClientError::local(ItemReason::QueueRefused(format!(
                 "cannot read {}: {error}",
                 path.display()
             )))
         })
 }
 
-fn client(platform: &dyn Platform) -> Result<Client, Error> {
+fn client(platform: &dyn Platform) -> Result<Client, ClientError> {
     Client::connect(&platform.runtime_dir(), &platform.team_home()?)
 }
 
@@ -307,7 +307,7 @@ pub fn run(
     platform: &dyn Platform,
     command: Command,
     stderr: &mut dyn Write,
-) -> Result<(String, u8), Error> {
+) -> Result<(String, u8), ClientError> {
     let answer = match command {
         Command::Propose {
             id,

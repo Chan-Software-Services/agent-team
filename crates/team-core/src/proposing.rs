@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
-use team_model::error::{Error, Reason};
+use team_model::error::{Error, ItemReason};
 use team_model::event::{FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState};
@@ -164,7 +164,7 @@ pub struct Changes {
 }
 
 fn refused(why: impl Into<String>) -> Error {
-    Error::refused(Reason::QueueRefused(why.into()))
+    Error::from(ItemReason::QueueRefused(why.into()))
 }
 
 fn refused_all(problems: &[String]) -> Error {
