@@ -2829,7 +2829,7 @@ YAML
 @test "CI's jobs but those another job waits for are exactly agent-team's required checks, and agent-team has no local checks" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  run_bin -0 team-project agent-team
+  run_bin -0 team project agent-team
   assert_equal "$(ci_needed "$ci")" $'future-clock\nshard-plan\nteamd\ntest-shards'
   assert_equal "$(jq -c '[.required_checks, .local_checks]' <<<"$output")" \
     "[$(sed -n '/^jobs:$/,$s/^  \([a-z_-]*\):$/\1/p' "$ci" | grep -vxF -f <(ci_needed "$ci") | jq -R . | jq -cs .),[]]"
@@ -3239,7 +3239,7 @@ workflow_checks() {
 @test "bin/lib/advisory-checks names every job of the workflows it lists, none required, and no other workflow a PR or a trial commit runs has a macOS job" {
   local workflow check id listed required macos='' file expected json
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  run_bin -0 team-project agent-team required_checks
+  run_bin -0 team project agent-team required_checks
   required=$output
   listed=$(grep -v -E '^[[:space:]]*(#|$)' "$REPO_ROOT/bin/lib/advisory-checks")
   expected='rust-macos.yml rust-paths
@@ -3963,7 +3963,7 @@ changed_rebase() {
   ln "$(shared changed-records <<<$'#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/team.sh"\ncommit_records x')" "$copy/bin/team-zzrecords"
   echo '@test "team-zzrecords" { true; }' >"$copy/tests/team-zzrecords.bats"
   changed_rebase "$copy"
-  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team-project bin/team; do
+  for path in bin/lib/team.sh bin/lib/tools.jq bin/lib/tools.lock bin/lib/records bin/lib/guarded bin/team; do
     cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
     echo '# changed' >>"$copy/$path"
     run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
@@ -5189,7 +5189,7 @@ gotchas_problems() {
   local sop=$REPO_ROOT/sops/platform-gotchas.md
   [[ -f $sop ]] || { echo "sops/platform-gotchas.md is missing" >&2; return 1; }
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/"
-  run_bin -0 team-project --list
+  run_bin -0 team project --list
   ((${#lines[@]} >= 1))
   run -0 gotchas_problems "$sop" "${lines[@]}"
   assert_equal "$output" ""

@@ -11,10 +11,10 @@
 #               heartbeat's and the uptime rounds' posts, which go out withheld, and an assistant
 #               session's, whose scan stops after secrets.
 #   content scan <project>
-#               For each project team-project --list names, in its order, its real-data markers,
+#               For each project team project --list names, in its order, its real-data markers,
 #               projects/<project>/real-data-markers.json in the team home, passes with its
 #               count of markers ("no markers, by choice" for an empty list) and fails when it is
-#               missing or invalid, as the owner's line does; a registry team-project refuses is
+#               missing or invalid, as the owner's line does; a registry team project refuses is
 #               one line, content scan markers, failing with its reason.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err, the doctor's, and secrets and secrets_read, from the secrets check

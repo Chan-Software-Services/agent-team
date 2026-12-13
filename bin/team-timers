@@ -934,6 +934,7 @@ trim_failures() {
 first_error() {
   local line
   line=$(grep -m1 . "$err" || true)
+  line=${line#team project: }
   printf '%s\n' "${line#team-*: }"
 }
 
@@ -1735,7 +1736,10 @@ run_step() {
   done <<<"$out"
   if ((rc == 0)) && [[ -n $warns ]]; then
     while IFS= read -r line; do
-      [[ -z $line ]] || problem "$1" "${line#team-*: }"
+      if [[ -n $line ]]; then
+        line=${line#team project: }
+        problem "$1" "${line#team-*: }"
+      fi
     done <"$err"
   fi
   case $rc in
@@ -1912,6 +1916,7 @@ sweep_findings() {
       if ! jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1; then
         line=$(grep . "$err" | tail -n 1 || true)
         if [[ -n $line ]]; then
+          line=${line#team project: }
           why=${line#team-*: }
         elif ((rc == 0)); then
           why="it printed no JSON list"

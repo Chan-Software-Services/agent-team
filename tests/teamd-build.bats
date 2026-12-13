@@ -306,6 +306,28 @@ error: could not compile \`teamd\` (bin \"teamd\") due to 1 previous error"
   assert_equal "$("$cli")" team
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while the kernel writes a new file's, and the build's stamp, from the real one.
+# bats test_tags=wall-clock
+@test "team_project runs the binary team_cli_path names as team project, with the team home and the library, and fails with its one line when none can be built" {
+  built fresh
+  printf '#!/bin/sh\necho "$# $*|$TEAM_HOME|$TEAM_LIB"\n' >"$cli"
+  chmod +x "$cli"
+  touch -d '1 hour ago' "$cli"
+  run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; shift; team_project "$@"' _ "$code" alpha repo
+  assert_equal "$status $output" "0 3 project alpha repo|$TEAM_HOME|$code/bin/lib"
+  assert_equal "$(cargo_calls)" ""
+  # No team binary and cargo cannot build one: team_cli_path's line, and nothing else.
+  rm "$cli"
+  touch "$STUB_FIXTURES/cargo-fails"
+  teamd team_cli_path
+  local line=$stderr
+  run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; shift; team_project "$@"' _ "$code" --list
+  assert_equal "$status $output" "1 "
+  assert_equal "$stderr" "$line"
+  assert_contains "$line" "cannot build team: "
+}
+
 @test "TEAM_TEAMD is taken as it is, checked only for being an executable file" {
   local other=$BATS_TEST_TMPDIR/prebuilt/teamd
   mkdir -p "${other%/*}"

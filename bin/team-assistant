@@ -26,7 +26,7 @@
 # under the topic channel (TOPIC_CHANNEL), "the topic thread <id> of T<n>" (topic_place: a closed
 # topic's thread, an earlier one, or a non-topic task's interview thread is refused), by an
 # allowFrom author (daniel_message), never edited. A task body has the lines "Project: <name>",
-# one team-project --list knows, "When: now" or "When: queue" (Daniel's word; queue when they
+# one team project --list knows, "When: now" or "When: queue" (Daniel's word; queue when they
 # said neither) and "Model: opus" or "Model: fable" (fable only on Daniel's word). research needs
 # --report, a file under the team home's assistant/research/, named relative to the team home or
 # in full; any kind may name one. --task names an open task, on which the ledger logs handoff
@@ -317,7 +317,7 @@ case $command in
         die "a task hand-off's body needs a line Model: opus or Model: fable (fable only on Daniel's word)"
       projects=$(team_project --list) || die "cannot read the project registry"
       grep -qxF -- "$project" <<<"$projects" ||
-        die "project '$project' is not registered (team-project --list: $(paste -sd ',' <<<"$projects" | sed 's/,/, /g'))"
+        die "project '$project' is not registered (team project --list: $(paste -sd ',' <<<"$projects" | sed 's/,/, /g'))"
     fi
     if [[ -n $report ]]; then
       path=$report

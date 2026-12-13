@@ -80,7 +80,7 @@ So a change's own numbers never keep it: only the team's own tasks with and with
 ### Before the setup trial
 
 1. Daniel says yes to the change, its project, the roles it is for and the size.
-2. The coordinator lists a toolkit in the project's `toolkits` in the team home's `projects.toml`, a records-only commit after `team-project --check` passes, since those are the toolkits a worker of the project may be given (`team-project --help`).
+2. The coordinator lists a toolkit in the project's `toolkits` in the team home's `projects.toml`, a records-only commit after `team project --check` passes, since those are the toolkits a worker of the project may be given (`team project --help`).
 3. The coordinator notes the trial's start time, `<start>`.
 
 ### The arm

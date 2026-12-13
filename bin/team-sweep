@@ -530,7 +530,7 @@ own_registry() {
   if found=$(own_projects 2>"$err"); then
     printf '%s\n' "$found"
   else
-    echo "team-sweep: finds no task merge-due, since the registry cannot be read: $(grep -m 1 . "$err" || echo "team-project failed")" >&2
+    echo "team-sweep: finds no task merge-due, since the registry cannot be read: $(grep -m 1 . "$err" || echo "team project failed")" >&2
     echo null
   fi
   rm -f "$err"

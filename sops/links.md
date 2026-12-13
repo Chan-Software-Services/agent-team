@@ -30,7 +30,7 @@ Reply where Daniel sent the link, in this short form, each part a line or two:
 
 - The idea, in one line.
 - The tools it names, and the links it gives.
-- The project it suits, from the registry (`team-project --list`), or that it suits none.
+- The project it suits, from the registry (`team project --list`), or that it suits none.
 - Why it matters to that project or to the team.
 - Daniel's note, if they sent one with the link.
 

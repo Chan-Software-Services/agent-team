@@ -48,7 +48,7 @@ own='{"projects": [], "app": null}'
 if ledger_jq 'ledger_events | default_may_hold' -nRe "$ledger" >/dev/null; then
   if ! own=$(own_projects 2>"$scratch/registry"); then
     own=null
-    echo "inbox-rules: lists every PR ready to merge, the default word aside, since the registry cannot be read: $(grep -m 1 . "$scratch/registry" || echo "team-project failed")" >&2
+    echo "inbox-rules: lists every PR ready to merge, the default word aside, since the registry cannot be read: $(grep -m 1 . "$scratch/registry" || echo "team project failed")" >&2
   fi
 fi
 

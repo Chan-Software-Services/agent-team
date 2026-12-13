@@ -1,5 +1,5 @@
 # records       The team home's records pass the checks the code holds them to: the ledger
-#               `team-log --check`, the registry `team-project --check`, and every enabled
+#               `team-log --check`, the registry `team project --check`, and every enabled
 #               secret of machine/secrets.json has its row in machine/secrets.md; fails naming
 #               each problem (a check's first, with its count), a ledger line written outside
 #               the Rust append (teamd ledger append) among them.
@@ -37,5 +37,5 @@ if ((${#records_problems[@]} == 0)); then
   report records PASS "the ledger meets its contract ($ledger_count), the registry passes ($registry_count) and machine/secrets.md describes every enabled secret"
 else
   report records FAIL "$(printf '%s; ' "${records_problems[@]}" | sed 's/; $//')" \
-    "fix what it names in the team home (team-log --check and team-project --check list every problem), then run team-doctor again"
+    "fix what it names in the team home (team-log --check and team project --check list every problem), then run team-doctor again"
 fi

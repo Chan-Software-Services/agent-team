@@ -82,7 +82,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `reading.sh`: one reading of the machine's load (its memory, its processes by directory and descent, the team's stacks), which `team-capacity sample` takes.
     - `records`: the team home's paths, which no tracked path matches.
     - `records-rewrite/`: `team-records-rewrite`'s drop list, message expression, S02 callback and `verify.py`.
-    - `repo-moves.json`: the repositories that moved owner, each old `owner/name` to its new one with the date, a constant `ledger.jq` imports, so a PR URL under either owner is one PR to the ledger's event readers, and `team-project` reads for `--find repo` and `--check`.
+    - `repo-moves.json`: the repositories that moved owner, each old `owner/name` to its new one with the date, a constant `ledger.jq` imports, so a PR URL under either owner is one PR to the ledger's event readers, and `team project` reads for `--find repo` and `--check`.
     - `review-app`: the reviewer App's id and slug, one `id=<n>` and one `slug=<s>` line, a committed constant; with no such file the App is off and agent-team merges on the per-head word alone.
     - `review-app-repos`: the repositories beside the team's own whose `agent-review` the reviewer App posts, one `<owner>/<name>` line each, a committed constant read only while `review-app` names the App.
     - `review_facts.py`: the facts of a diff a review brief lists for its reviewer, the tests it drops and the direct dependencies it adds or changes, which `team-brief` derives as `dropped_tests` and `dependencies`.
@@ -345,7 +345,7 @@ The team home holds:
 | `sessions.jsonl` | Each launch of the coordinator and the assistant, one line per launch (`claude-coordinator`, `claude-assistant`): the machine, the session's name, its model category and the model and effort it launched on, with where each came from, as a worker's ledger `launch` event says them |
 | `waiting.md` | What waits on Daniel, every open ask, PR ready to merge, interview and walk, numbered and ranked by what each answer unblocks, then the replies the coordinator and the assistant owe them, the assistant's marked, as `teamd` last wrote it from the ledger (`team inbox`) |
 | `waiting.json` | Written no more: a file left from before `teamd` kept the inbox, which the code checkout's follow adopts once (`team inbox --adopt`), its numbers then held in the ledger's `item-numbered` and `inbox-posted` lines |
-| `projects.toml` | The project registry, read only through `bin/team-project`, whose `--help` documents every key |
+| `projects.toml` | The project registry, read only through `team project`, whose `--help` documents every key |
 | `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `bin/team-models` (the doctor's `models` line also counts its keys), whose `--help` documents the line form, the categories and the precedence |
 | `autocompact-trial` | The builders' autocompaction trial's switch, `trial=on` or `trial=off`, no file for on, which `team-worker` reads at each task's builder launch (`sops/model-trials.md`, "The builders' autocompaction trial") |
 | `tasks/` | Each task's plan, briefs and archived scratch; history, kept as written |

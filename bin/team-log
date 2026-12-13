@@ -71,7 +71,7 @@
 # the lines logged before. A merge-default-withdrawn, Daniel's withdrawal of the default merge word,
 # or a merge-default-restored, its giving back (scope=<task|project|all> message=<id>
 # channel=<id>), is refused when its scope is neither task (the task it is logged under),
-# all (every project) nor a project team-project --list names, when it is task on a closed task,
+# all (every project) nor a project team project --list names, when it is task on a closed task,
 # when its message or channel is no Discord id, and when its channel is
 # neither #coordinator's channel nor the task's latest thread, naming both; a merge-default-restored
 # is refused too when no PR it covers has a withdrawal as the latest of the two kinds covering it,

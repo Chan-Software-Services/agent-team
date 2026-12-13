@@ -3,7 +3,7 @@
 How the team runs the Docker stacks of a project's worktrees, and how it tells its own Docker objects from everyone else's.
 `team-stack` is the one way an agent starts, reaches, stops and removes a stack; `~/agent-team/bin/team-stack --help` is its exact reference.
 The code checkout's `bin/` is not on a worker's `PATH`, so an agent runs it by that path.
-A project's stacks are the team's to manage only when the registry gives it a `stack` block (`team-project --help` documents its keys).
+A project's stacks are the team's to manage only when the registry gives it a `stack` block (`team project --help` documents its keys).
 
 ## The labels contract
 

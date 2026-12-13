@@ -244,7 +244,7 @@ team-pool-move: the state of $old_pool is refused: nothing was changed"
 
 @test "a URL other than the registry repo's, a git pool and a wrong command line are refused" {
   run_bin -1 team-pool-move proj https://github.com/someone/proj.git
-  assert_equal "$output" "team-pool-move: https://github.com/someone/proj.git is not https://github.com/owner/proj.git, the URL of proj's repo owner/proj (team-project proj repo, at the end of its moves)"
+  assert_equal "$output" "team-pool-move: https://github.com/someone/proj.git is not https://github.com/owner/proj.git, the URL of proj's repo owner/proj (team project proj repo, at the end of its moves)"
   sed -i -e 's/provider = "treehouse"/provider = "git"/' -e '/^lease = /d' -e '/^return = /d' -e '/^slots = /d' "$TEAM_HOME/projects.toml"
   run_bin -1 team-pool-move proj "$new_url"
   assert_equal "$output" "team-pool-move: proj's pool is git, not treehouse: only a treehouse pool is named by its origin"

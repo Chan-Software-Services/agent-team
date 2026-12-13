@@ -126,7 +126,7 @@ models.toml: \"builder.ticket\": names no field; one of model, effort, subagent_
   rm "$TEAM_HOME/projects.toml"
   models <<<'"builder project=agent-team" = { model = "sonnet" }'
   run_bin -1 --separate-stderr team-models --check
-  assert_contains "$stderr" "models.toml: \"builder project=agent-team\": cannot check project 'agent-team': team-project --list failed: team-project: no registry at $TEAM_HOME/projects.toml"
+  assert_contains "$stderr" "models.toml: \"builder project=agent-team\": cannot check project 'agent-team': team project --list failed: team project: no registry at $TEAM_HOME/projects.toml"
 }
 
 @test "--check of a missing file is exit 1 naming the team home, and --file's names the file" {

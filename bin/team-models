@@ -88,7 +88,7 @@
 # project=, then having path=, so no two lines tie.
 #
 # The file is $TEAM_HOME/models.toml, or the file --file names; a project= is checked against
-# team-project --list of the team home's registry. Exit 0 done, 1 refused or a check failed, 2 a
+# team project --list of the team home's registry. Exit 0 done, 1 refused or a check failed, 2 a
 # malformed command line. Python standard library only (tomllib, Python 3.11 or later).
 
 import json
@@ -187,7 +187,7 @@ FIELDS = {"model": "model_line", "effort": "effort_line", "subagent_model": "sub
 MODEL = re.compile(r"(?:opus|sonnet|haiku|fable|claude-[a-z0-9.-]+)(?:\[1m\])?|default")
 MODEL_FORM = "opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default"
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "default")
-# A registry name, as team-project holds one.
+# A registry name, as team project holds one.
 PROJECT = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -254,7 +254,7 @@ def unqualified(category):
     return category.split(".")[0] in UNQUALIFIED_ROOTS or category.endswith(".load-check")
 
 
-# The registry's project names, read once through team-project --list, or the problem reading it.
+# The registry's project names, read once through team project --list, or the problem reading it.
 class Registry:
     def __init__(self):
         self.names, self.problem = None, None
@@ -264,16 +264,16 @@ class Registry:
             try:
                 env = dict(os.environ, TEAM_HOME=team_home())
                 listed = subprocess.run(
-                    [os.path.join(BIN, "team-project"), "--list"], env=env, capture_output=True, text=True, timeout=60
+                    [os.path.join(BIN, "team"), "project", "--list"], env=env, capture_output=True, text=True, timeout=60
                 )
             except (OSError, subprocess.TimeoutExpired) as error:
-                self.problem = f"team-project --list did not run: {error}"
+                self.problem = f"team project --list did not run: {error}"
             else:
                 if listed.returncode == 0:
                     self.names = listed.stdout.split()
                 else:
                     lines = listed.stderr.strip().splitlines()
-                    self.problem = f"team-project --list failed: {lines[-1] if lines else f'exit {listed.returncode}'}"
+                    self.problem = f"team project --list failed: {lines[-1] if lines else f'exit {listed.returncode}'}"
         return self.names, self.problem
 
 

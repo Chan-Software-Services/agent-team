@@ -470,7 +470,7 @@ if [[ $1 == queue ]]; then
   echo "team queue: cannot read the queue" >&2
 elif [[ $1 == uptime ]]; then
   echo "something first" >&2
-  echo "the production checks cannot be read: bin/team-project failed" >&2
+  echo "the production checks cannot be read: bin/team project failed" >&2
 elif [[ $1 == notice ]]; then
   echo "team notice list: teamd does not answer" >&2
 else
@@ -494,7 +494,7 @@ SH
 **Stuck**
 -# Stuck unread: cannot read the live session list
 
--# Production unread: the production checks cannot be read: bin/team-project failed
+-# Production unread: the production checks cannot be read: bin/team project failed
 
 **Usage and warnings**
 -# Usage and warnings unread: team-quota status printed no team-quota/1 object

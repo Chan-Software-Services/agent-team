@@ -59,7 +59,7 @@ primary=$(team_project "$project" path) || exit 1
 [[ -d $primary ]] || die "$project's primary checkout $primary is missing"
 repo=$(canonical_repo "$(team_project "$project" repo)")
 [[ $new == "https://github.com/$repo.git" ]] ||
-  die "$new is not https://github.com/$repo.git, the URL of $project's repo $repo (team-project $project repo, at the end of its moves)"
+  die "$new is not https://github.com/$repo.git, the URL of $project's repo $repo (team project $project repo, at the end of its moves)"
 origin=$(git -C "$primary" remote get-url origin) || die "$primary has no origin"
 
 version=$(cd "$primary" && bounded 30 treehouse --version 2>/dev/null </dev/null) || die "treehouse --version did not answer in $primary"

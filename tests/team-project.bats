@@ -1,21 +1,18 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # lines is bats' run's
-# The project registry reader, projects.toml: bin/team-project (the Python reader, "python") and
-# team project (the Rust one, "rust"). Every case but the two own_project ones, which the shell
-# library's own_project answers through bin/team-project, runs once against each reader, as
-# "[python] <name>" and "[rust] <name>", the helper project running the reader a case is for and
-# $PREFIX its refusals' prefix. The readers differ in three things only, each branched on READER
-# where its case is: a file that is not TOML is named by the Python reader with its parser's words
-# and by the Rust one with its line, column and its own; a pattern that does not compile is named
-# with Python's re words or the regex crate's; and an unknown key and a retired one refuse every
-# command of the Python reader and only --check of the Rust one.
+# The project registry reader, projects.toml: team project (crates/team-cli), run through the helper
+# project, with $PREFIX its refusals' prefix. The cases were first run against bin/team-project, the
+# Python reader, as well (ticket 09 of T768): where the two differed, a case here holds the Rust
+# reader's word, as a file that is not TOML, named with its line and column and the toml crate's
+# words, a pattern that does not compile, named with the regex crate's, and an unknown key or a
+# retired one, which only --check refuses.
+# The two own_project cases are the shell library's, which asks team_project (bin/lib/team.sh).
 
 load helpers/common
 
 setup() {
   sandbox
-  READER=python PREFIX=team-project
-  if [[ $BATS_TEST_DESCRIPTION == "[rust] "* ]]; then READER=rust PREFIX="team project"; fi
+  PREFIX="team project"
   cat >"$TEAM_HOME/projects.toml" <<'TOML'
 [alpha]
 repo = "owner/alpha"
@@ -51,30 +48,19 @@ slots = ["beta/.claude/worktrees/1"]
 TOML
 }
 
-# project [-N] [--separate-stderr] <argument>...: run the reader this case is for, as run_bin does.
+# project [-N] [--separate-stderr] <argument>...: run team project, as run_bin does.
 project() {
   local opts=()
   while [[ ${1:-} == @(-[0-9]|--separate-stderr) ]]; do opts+=("$1"); shift; done
-  if [[ $READER == python ]]; then
-    run_bin "${opts[@]}" team-project "$@"
-  else
-    run_bin "${opts[@]}" team project "$@"
-  fi
+  run_bin "${opts[@]}" team project "$@"
 }
 
-# project_bare [-N] <code checkout> <argument>...: run the reader as it is, with the environment the
-# test left, the Python one as the copy of the script in the code checkout and the Rust one as the
-# one team binary, which has no copy.
+# project_bare [-N] <argument>...: run the one team binary as it is, with the environment the test
+# left, so no team home is named unless the test names one.
 project_bare() {
   local opts=()
   while [[ ${1:-} == @(-[0-9]|--separate-stderr) ]]; do opts+=("$1"); shift; done
-  local code=$1
-  shift
-  if [[ $READER == python ]]; then
-    run "${opts[@]}" "$code/bin/team-project" "$@"
-  else
-    run "${opts[@]}" "$TEAM_CLI_FOR_TESTS" project "$@"
-  fi
+  run "${opts[@]}" "$TEAM_CLI_FOR_TESTS" project "$@"
 }
 
 # Replace the fixture registry with the TOML on stdin.
@@ -225,16 +211,9 @@ case_9() {
   assert_equal "$stderr" "$PREFIX: $TEAM_HOME/projects.toml: beta: unknown key 'bogus'
 $PREFIX: $TEAM_HOME/projects.toml: alpha: repo chanjdaniel/Conventioner moved to Chan-Software-Services/Conventioner (bin/lib/repo-moves.json): set repo = \"Chan-Software-Services/Conventioner\"
 $PREFIX: $TEAM_HOME/projects.toml: 2 problems"
-  if [[ $READER == python ]]; then
-    # Every other command refuses the other problem, and never names the moved repo.
-    project -1 --separate-stderr alpha repo
-    assert_equal "$stderr" "$PREFIX: $TEAM_HOME/projects.toml: beta: unknown key 'bogus'
-$PREFIX: $TEAM_HOME/projects.toml: 1 problem"
-  else
-    # An unknown key is refused by --check alone.
-    project -0 alpha repo
-    assert_equal "$output" chanjdaniel/Conventioner
-  fi
+  # An unknown key is refused by --check alone.
+  project -0 alpha repo
+  assert_equal "$output" chanjdaniel/Conventioner
 }
 
 case_10() {
@@ -253,18 +232,11 @@ case_10() {
 
 case_11() {
   project -0 --help
-  if [[ $READER == python ]]; then
-    assert_equal "${lines[0]}" "$(sed -n '2s/^# //p' "$REPO_ROOT/bin/team-project")"
-    assert_contains "$output" "$PREFIX --check"
-    project -0 -h
-    assert_contains "$output" "$PREFIX --check"
-  else
-    assert_equal "${lines[0]}" "Read and check the project registry, projects.toml in the team home"
-    project -0 -h
-    assert_equal "${lines[0]}" "Read and check the project registry, projects.toml in the team home"
-    project -0 --help=full
-    assert_contains "$output" "$PREFIX --check"
-  fi
+  assert_equal "${lines[0]}" "Read and check the project registry, projects.toml in the team home"
+  project -0 -h
+  assert_equal "${lines[0]}" "Read and check the project registry, projects.toml in the team home"
+  project -0 --help=full
+  assert_contains "$output" "$PREFIX --check"
 }
 
 case_12() {
@@ -390,10 +362,8 @@ case_18() {
   registry <<<'[alpha'
   project -1 --separate-stderr --check
   assert_contains "$stderr" "projects.toml"
-  if [[ $READER == rust ]]; then
-    # Its line, its column and the parser's own words.
-    assert_contains "$stderr" "$PREFIX: $TEAM_HOME/projects.toml: not valid TOML at line 1, column "
-  fi
+  # Its line, its column and the parser's own words.
+  assert_contains "$stderr" "$PREFIX: $TEAM_HOME/projects.toml: not valid TOML at line 1, column "
   rm "$TEAM_HOME/projects.toml"
   project -1 --separate-stderr --check
   assert_contains "$stderr" "no registry at $TEAM_HOME/projects.toml"
@@ -409,14 +379,12 @@ TOML
   assert_contains "$stderr" "alpha: missing required key 'base'"
 }
 
-# A copy of team-project in a code checkout of its own, $BATS_TEST_TMPDIR/code, with the fixture
-# registry beside bin/, where no team home is; prints the checkout's path.
-code_checkout() {
-  local code=$BATS_TEST_TMPDIR/code
-  mkdir -p "$code/bin"
-  cp "$REPO_ROOT/bin/team-project" "$code/bin/"
-  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$code/"
-  echo "$code"
+# Go to a directory of its own, $BATS_TEST_TMPDIR/beside, with the fixture registry in it, where no
+# team home is, so a read of the current directory's registry would show.
+beside_registry() {
+  mkdir -p "$BATS_TEST_TMPDIR/beside"
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$BATS_TEST_TMPDIR/beside/"
+  cd "$BATS_TEST_TMPDIR/beside" || return 1
 }
 
 # The team home this machine names: home_setting <first line>
@@ -426,47 +394,43 @@ home_setting() {
 }
 
 case_20() {
-  local code
-  code=$(code_checkout)
+  beside_registry
   mkdir -p "$HOME/agent-team-records"
   mv "$TEAM_HOME/projects.toml" "$HOME/agent-team-records/"
   home_setting agent-team-records
   unset TEAM_HOME
-  project_bare -0 "$code" --list
+  project_bare -0 --list
   assert_equal "$output" $'alpha\nbeta'
   home_setting "$HOME/agent-team-records"
-  project_bare -0 "$code" --list
+  project_bare -0 --list
   assert_equal "$output" $'alpha\nbeta'
 }
 
 case_21() {
-  local code
-  code=$(code_checkout)
+  beside_registry
   home_setting agent-team-records
-  project_bare -0 "$code" --list
+  project_bare -0 --list
   assert_equal "$output" $'alpha\nbeta'
 }
 
 case_22() {
-  local code
-  code=$(code_checkout)
+  beside_registry
   unset TEAM_HOME
-  project_bare -1 "$code" --list
+  project_bare -1 --list
   assert_equal "$output" "$PREFIX: neither TEAM_HOME nor ~/.config/agent-team/home names the team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"
-  TEAM_HOME='' project_bare -1 "$code" --list
+  TEAM_HOME='' project_bare -1 --list
   assert_contains "$output" "$PREFIX: neither TEAM_HOME nor ~/.config/agent-team/home names the team home"
-  project_bare -0 "$code" --help
+  project_bare -0 --help
 }
 
 case_23() {
-  local code
-  code=$(code_checkout)
+  beside_registry
   unset TEAM_HOME
   home_setting agent-team-records
-  project_bare -1 "$code" --list
+  project_bare -1 --list
   assert_equal "$output" "$PREFIX: the team home $HOME/agent-team-records, named by ~/.config/agent-team/home, is not a directory; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"
   home_setting ''
-  project_bare -1 "$code" --list
+  project_bare -1 --list
   assert_equal "$output" "$PREFIX: the setting ~/.config/agent-team/home names no team home; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home"
 }
 
@@ -765,18 +729,11 @@ case_30() {
   assert_contains "$stderr" "alpha.models: moved to the team home's models.toml (sops/models.md)"
   assert_contains "$stderr" "beta.models: moved to the team home's models.toml (sops/models.md)"
   [[ $stderr != *"unknown key"* ]]
-  if [[ $READER == python ]]; then
-    project -1 --separate-stderr alpha
-    assert_contains "$stderr" "alpha.models: moved to the team home's models.toml (sops/models.md)"
-    project -1 --separate-stderr --find models.reviewer sonnet
-    assert_contains "$stderr" "beta.models: moved to the team home's models.toml (sops/models.md)"
-  else
-    # Only --check refuses the key; every other command reads the project with it.
-    project -0 alpha
-    assert_equal "$(jq -c .models <<<"$output")" '{"reviewer":"sonnet"}'
-    project -0 --find models.reviewer sonnet
-    assert_equal "$output" $'alpha\nbeta'
-  fi
+  # Only --check refuses the key; every other command reads the project with it.
+  project -0 alpha
+  assert_equal "$(jq -c .models <<<"$output")" '{"reviewer":"sonnet"}'
+  project -0 --find models.reviewer sonnet
+  assert_equal "$output" $'alpha\nbeta'
   # An empty table is refused as much: the key itself is retired.
   sed -i 's|^models = .*$|models = {}|' "$TEAM_HOME/projects.toml"
   project -1 --separate-stderr --check
@@ -920,12 +877,8 @@ case_37() {
   project -1 --separate-stderr --check
   assert_contains "$stderr" "beta.merge_with_plan: retired by T276, since the approved plan is every project's merge word: remove the key"
   [[ $stderr != *"unknown key"* ]]
-  if [[ $READER == python ]]; then
-    project -1 alpha
-  else
-    project -0 beta
-    assert_equal "$(jq -c .merge_with_plan <<<"$output")" true
-  fi
+  project -0 beta
+  assert_equal "$(jq -c .merge_with_plan <<<"$output")" true
   sed -i 's|^merge_with_plan = true$|merge_with_plan = false|' "$TEAM_HOME/projects.toml"
   project -1 --separate-stderr --check
   assert_contains "$stderr" "beta.merge_with_plan: retired by T276"
@@ -1028,20 +981,11 @@ SCRIPT
 
 case_38() {
   local known documented
-  # The keys from the script's own lists: a project's, its optional ones, and its pool's.
-  known=$(python3 -I - "$REPO_ROOT/bin/team-project" <<'PY'
-import ast, sys
-lists = {}
-for node in ast.parse(open(sys.argv[1]).read()).body:
-    if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-        name = node.targets[0].id
-        if name in ("PROJECT_STRINGS", "PROJECT_LISTS", "PROJECT_OPTIONAL", "POOL_KEYS", "STACK_KEYS"):
-            value = node.value
-            lists[name] = [ast.literal_eval(k) for k in (value.keys if isinstance(value, ast.Dict) else value.elts)]
-print("\n".join(sorted(k for keys in lists.values() for k in keys)))
-PY
-)
-  if [[ $READER == python ]]; then project -0 --help; else project -0 --help=full; fi
+  # The keys from the reader's own lists: a project's, its optional ones, and its pool's and stack's.
+  known=$(awk '/^const (PROJECT_STRINGS|PROJECT_LISTS|PROJECT_OPTIONAL|POOL_KEYS|STACK_KEYS): / { inside = 1 }
+    inside { while (match($0, /"[a-z_]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); $0 = substr($0, RSTART + RLENGTH) } }
+    inside && /\];/ { inside = 0 }' "$REPO_ROOT/crates/team-model/src/registry.rs" | sort -u)
+  project -0 --help=full
   # Each key is a word at the start of a line indented two spaces ("lease, return" names two).
   documented=$(grep -E '^  [a-z_]+(, [a-z_]+)* {2,}' <<<"$output" | sed -E 's/^  //; s/ {2,}.*//; s/, /\n/g' | sort)
   assert_equal "$documented" "$known"
@@ -1137,9 +1081,8 @@ legacy_images = ["nmtest-(backend", 'nmtest-\d+', 'nmfix-\.old', "nmtest-(?!t12)
 legacy_gate = 'nmtest-\w+'
 TOML
   project -1 --separate-stderr --check
-  # The one word of the readers that differs: each says its own regular expression engine's.
-  local expected unclosed="missing ), unterminated subpattern at position 7"
-  [[ $READER == python ]] || unclosed="unclosed group"
+  # The regex crate's words for a pattern that does not compile.
+  local expected unclosed="unclosed group"
   for expected in \
     "alpha.stack.legacy_images: 'nmtest-(backend' is not a valid pattern: $unclosed" \
     "alpha.stack.legacy_images: 'nmtest-\\d+' uses a backslash class, which Bash and jq read differently; use a bracket expression such as [0-9]" \
@@ -1152,8 +1095,6 @@ TOML
   assert_contains "$stderr" "4 problems"
 }
 
-# Every case above runs once against each reader.
-READERS=(python rust)
 CASES=(
   'case_0|a project prints as JSON with every rooted path absolute'
   'case_1|one dotted key prints strings bare and lists and tables as JSON'
@@ -1185,27 +1126,24 @@ CASES=(
   'case_27|--check refuses a malformed uptime check with a line naming the project, the check and the rule'
   'case_28|--check refuses an uptime that is not a list of tables'
   'case_29|--check refuses more than 10 uptime checks across the registry, the limit of one round'
-  'case_30|--check refuses models as moved to the team home'\''s models.toml, and every command with it'
+  'case_30|--check refuses models as moved to the team home'\''s models.toml, which every other command reads'
   'case_31|visibility is optional, public by default, and public or private'
   'case_32|confine is optional, off by default, and off or on'
   'case_33|design_watch is optional, false by default, and true or false'
   'case_34|the fixture registry confines one project'
   'case_35|changed_tests is optional, empty by default, and one line of text'
   'case_36|branch_ci is optional, none by default, and a workflow file name on a direct-pr project with changed_tests'
-  'case_37|--check refuses merge_with_plan as retired by T276, and every command with it'
+  'case_37|--check refuses merge_with_plan as retired by T276, which every other command reads'
   'case_38|--help documents every key the registry may hold, and no other'
   'case_39|an optional stack block reads whole and by dotted key, with its optional lists empty'
   'case_40|the fixture registry'\''s conventioner stack block passes --check and reads back'
   'case_41|--check refuses a stack block'\''s missing and unknown keys, wrong types and rooted paths'
   'case_42|--check refuses a stack pattern that does not compile, uses a backslash class or a lookaround'
 )
-for reader in "${READERS[@]}"; do
-  for entry in "${CASES[@]}"; do
-    eval "${reader}_${entry%%|*}() { ${entry%%|*}; }"
-    bats_test_function --description "[$reader] ${entry#*|}" -- "${reader}_${entry%%|*}"
-  done
+for entry in "${CASES[@]}"; do
+  bats_test_function --description "${entry#*|}" -- "${entry%%|*}"
 done
 
-# The two cases of the shell library's own_project, which no reader but bin/team-project answers.
+# The two cases of the shell library's own_project, which asks team_project.
 bats_test_function --description 'own_project is true for the team'\''s own project, by name, by path or by repo, and false for another' -- own_case_0
 bats_test_function --description 'run from a worktree of the code checkout, the project at the checkout'\''s main worktree is the team'\''s own' -- own_case_1

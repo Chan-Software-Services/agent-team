@@ -2304,10 +2304,14 @@ answer_message() {
   daniel_message "$message" script-yes "$task" ${since:+--since "$since"}
 }
 
-# The project registry, through this checkout's team-project: team_project [<arguments>...]
-# team-project refuses a broken registry itself, with every problem on stderr.
+# The project registry, through team project (crates/team-cli), the binary team_cli_path names, run
+# as one process with no launcher between: team_project [<arguments>...]
+# team project refuses a broken registry itself, with every problem on stderr; with no team binary
+# and none to build, this fails with team_cli_path's one line.
 team_project() {
-  TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-project" "$@"
+  local cli
+  cli=$(team_cli_path) || return 1
+  TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" project "$@"
 }
 
 # Whether the registered project <name> is the team's own, which never merges on the default
@@ -2339,7 +2343,7 @@ own_project() {
 # project whose repo bin/lib/review-app-repos names (review_app_repo_lines, read only while the App
 # is on, matched as own_bar matches it; [] while it is off). The ledger's definitions are compiled
 # only when the list names a repository and some project is not the team's own, to match them.
-# Fails, with team-project's reasons on stderr, on a registry it cannot read, or naming
+# Fails, with team project's reasons on stderr, on a registry it cannot read, or naming
 # bin/lib/review-app or bin/lib/review-app-repos when it is malformed: own_projects
 own_projects() (
   local list project owned=() others='' app lines='' repo listed='[]'
@@ -2404,7 +2408,7 @@ own_bar() (
 # its pr events (by its project, else the registered project of its URL's repo), whose PR
 # team-next posts the check for, of each of its reviewer launches, and pr_project.
 # bin/lib/verdict-facts, which teamd runs on a verdict report, reads it. Fails,
-# with team-project's or own_bar's reasons on stderr: verdict_facts <pass|findings> <target>
+# with team project's or own_bar's reasons on stderr: verdict_facts <pass|findings> <target>
 verdict_facts() (
   local events word=$1 target=${2%/} apps='[]' pr_project='' repo reviewed_in bar
   local -A seen_project=()

@@ -353,7 +353,7 @@ scan_values_empty() {
   while IFS= read -r project; do
     mkdir -p "$TEAM_HOME/projects/$project"
     echo '{"schema": "team-real-data-markers/1", "markers": []}' >"$TEAM_HOME/projects/$project/real-data-markers.json"
-  done < <("$REPO_ROOT/bin/team-project" --list)
+  done < <(TEAM_HOME=$TEAM_HOME "$TEAM_CLI_FOR_TESTS" project --list)
 }
 
 # <n> characters of a fixed mix of letters and digits (or of <alphabet>), for a made-up secret:

@@ -633,7 +633,7 @@ setup_project() {
   elif moved=$(moved_origin "$url") && on=$(origin_repo "$origin") && [[ -n $moved && ${on,,} == "${moved,,}" && -z $(moved_origin "$origin") ]]; then
     # The origin already followed the move, and the registry has yet to: a set-url would put it
     # back on the old owner.
-    say "left the origin $origin as it is: it is on $moved, where the registry's $repo moved; set $project's repo = \"$moved\" in projects.toml, as team-project --check names it"
+    say "left the origin $origin as it is: it is on $moved, where the registry's $repo moved; set $project's repo = \"$moved\" in projects.toml, as team project --check names it"
   elif [[ $origin != "$url" ]]; then
     moved=$(moved_origin "$origin")
     # treehouse names the pool from the origin URL, so the origin moves with the pool, by hand.

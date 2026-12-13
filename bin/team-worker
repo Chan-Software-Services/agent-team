@@ -268,7 +268,7 @@
 # by claude agents (one at a time; end it with team-ops-end). An ops session runs with --restricted
 # and only the built-in tools Read, Glob, Grep, Edit, Write, ToolSearch, SendMessage, ListAgents
 # and Skill (for its toolkits' skills): no shell, no web.
-# A worker gets only the toolkits its worktree's project lists in the registry (team-project's
+# A worker gets only the toolkits its worktree's project lists in the registry (team project's
 # toolkits): after those refusals and the worktree's and task's checks, and before the lease is
 # checked, any other is refused (exit 1, nothing started or logged), naming the project, its list
 # and the fix, Daniel's yes and then the toolkit's name in that project's toolkits line in

@@ -236,7 +236,7 @@ Its move of 2026-11-16 took the no-mistakes fork, which `bin/lib/tools.lock` bui
 
 The coordinator's steps, in order, once the code that adds a move has merged:
 
-1. The registry edit: `team-project --check` names each project whose `repo` is a move's old one, with the `repo` to set; set each in `projects.toml`, in one commit of the team home, and `--check` passes.
+1. The registry edit: `team project --check` names each project whose `repo` is a move's old one, with the `repo` to set; set each in `projects.toml`, in one commit of the team home, and `--check` passes.
 2. On each machine, `team-doctor`'s `moved origins` line names the code checkout and the team home when its origin names a moved repository, and each other registered project's `moved origin <project>` line its primary checkout, each with its fix; run `git -C <path> remote set-url origin https://github.com/<new>.git` for each but a treehouse project's, and each line passes once its checkout is fixed.
    `team-load-check` goes on past a `moved origin <project>` failure of a project none of its sessions needs, as it goes past that project's other lines, and stops on `moved origins`, so a treehouse project's move can wait for a time when no session runs in one of its slots.
 3. For a treehouse project, whose pool treehouse names `<checkout's folder>-<the first 3 bytes of the SHA-256 of the origin URL, in hex>`, so that a bare `set-url` would send the next lease to a new, empty pool and the registry's `slots` would stop matching, move the pool with the origin, keeping its pre-warmed slots, their work and their leases:

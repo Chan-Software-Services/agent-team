@@ -416,7 +416,7 @@ intone is set up in ~/projects/intone_app"
   for url in https://github.com/Chan-Software-Services/intone_app.git git@github.com:chan-software-services/intone_app.git; do
     git -C "${intone:?}" remote set-url origin "$url"
     run_bin -0 team-bootstrap --stage projects
-    assert_equal "$(stage_lines projects)" "left the origin $url as it is: it is on Chan-Software-Services/intone_app, where the registry's chanjdaniel/intone_app moved; set intone's repo = \"Chan-Software-Services/intone_app\" in projects.toml, as team-project --check names it
+    assert_equal "$(stage_lines projects)" "left the origin $url as it is: it is on Chan-Software-Services/intone_app, where the registry's chanjdaniel/intone_app moved; set intone's repo = \"Chan-Software-Services/intone_app\" in projects.toml, as team project --check names it
 intone is set up in ~/projects/intone_app"
     assert_equal "$(git -C "${intone:?}" remote get-url origin)" "$url"
   done

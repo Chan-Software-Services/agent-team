@@ -33,7 +33,7 @@ Every command below answers `--help` with its exact usage.
 
 ## A task's life
 
-1. **Open.** Name the project from Daniel's message (`team-project --list`; ask in one line when it fits more than one).
+1. **Open.** Name the project from Daniel's message (`team project --list`; ask in one line when it fits more than one).
    Run `team-open <project> <path> <type> <slug> <title>`, or `team-open --task T<n> ...` for a number Daniel knows, with `--story E<nn>/F<nn>/S<nn>` for a task that builds a backlog story.
    Read the other open tasks it lists, with the files each branch changes: an overlap alone never parks a task, which builds on its own branch, and only a named dependency waits, a script, key or file the other task adds or a phase it must follow (`team-log T<n> blocked on=T<m> reason="waits for T<m>: <what it needs from it>"`), and Daniel hears what waits and why.
    Exit 75 names no room (open it once there is), the pool's lock or `capacity.lock` ("cannot tell yet whether a task fits"; run it again) or a failed treehouse lease (tell Daniel if it names `max_trees`); rerun a failed open with `--task T<n>`, and a task changing a second repo gets `team-open --task T<n> --add <project> <type> <slug>`.

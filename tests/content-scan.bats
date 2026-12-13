@@ -254,14 +254,14 @@ CASES
 $ALL_CHECKS; could not decide at real-data."
 }
 
-@test "no team home or a registry team-project refuses could not decide at real-data" {
+@test "no team home or a registry team project refuses could not decide at real-data" {
   TEAM_HOME=$BATS_TEST_TMPDIR/none scan 2 "hello"
   assert_contains "$(head -n 1 <<<"$stderr")" "Blocked: the content scan cannot run: "
   assert_contains "$(head -n 1 <<<"$stderr")" "every post is refused until the team home is there"
   assert_equal "$(checks_line)" "$ALL_CHECKS; could not decide at real-data."
   echo 'not toml [' >"$TEAM_HOME/projects.toml"
   scan 2 "hello"
-  assert_contains "$stderr" "team-project: $TEAM_HOME/projects.toml: not valid TOML"
+  assert_contains "$stderr" "team project: $TEAM_HOME/projects.toml: not valid TOML"
   assert_contains "$stderr" "Blocked by content-scan: it failed with exit 1 before it could decide"
   assert_equal "$(checks_line)" "$ALL_CHECKS; could not decide at real-data."
 }

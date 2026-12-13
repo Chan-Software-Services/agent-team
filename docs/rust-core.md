@@ -931,7 +931,7 @@ A row whose Step cell is a range or a list counts as a row of the last step it n
 
 Each sub-step ports against an oracle, and some of it is new:
 
-- 5a: the oracle is `tests/team-project.bats` and `tests/team-models.bats`, run against both readers, and the cases of `tests/rust-core-doc.bats` as `team check`'s tests; new are the unknown-key rule, the two reports only a builder sends, the client's answered error and the toolkits' names.
+- 5a: the oracle is `tests/team-project.bats` and `tests/team-models.bats`, each run against both readers until its callers move and its script goes, and the cases of `tests/rust-core-doc.bats` as `team check`'s tests; new are the unknown-key rule, the two reports only a builder sends, the client's answered error and the toolkits' names.
 - 5b: the oracle is the jq fold on the real ledger (`tests/fold-check`), until each fold is deleted; new are attention items for `team-sweep`'s problems, a health problem for a replay break after the baseline, a ticket file's hash at approval, the refusal of an event kind the enum does not name and the read through a `teamd` one-shot while `teamd` is down.
 - 5c and 5d: the oracle is the bats cases of each script they replace, pinned at a commit and re-pointed at the `team` command before the script is deleted; new are the requirement rows whose notes say "New" or name a ticket of T764, and admission refusing a launch on quota, each a ticket of its own after its sub-step's parity.
 - 5e: the oracle is T662's inventory, each row an engine check with a test; new are judgment sessions.
@@ -1162,7 +1162,6 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-ops-end` | `team-core` | `harness` | 5c | Ends an ops session and purges its records |
 | `bin/team-pool-move` | `team-cli` | `vcs` | 8 | Moves a project's worktree pool with its origin |
 | `bin/team-proc` | `team-platform` | `platform` | 5c | A process's counters, for sessions denied `/proc` |
-| `bin/team-project` | `team-core` | `none` | 5a | The registry's reader; its types are `team-model`'s; until then `team-core`'s builder report runs it as a child |
 | `bin/team-quota` | `team-core` | `provider` | 5c | |
 | `bin/team-records-rewrite` | `team-cli` | `vcs` | 8 | A one-off cutover; may retire instead |
 | `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease, taken through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
@@ -1440,7 +1439,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | File | Where | Crate | Seam | Step | Fate and note |
 | - | - | - | - | - | - |
 | `ledger.jsonl` | the team home | `team-model` (events), `team-core` (the append) | `none` | 2 | The ledger, the one truth, chained from step 2 |
-| `projects.toml` | the team home | `team-model` | `none` | 5a | Config: the registry, read through `team-project` today |
+| `projects.toml` | the team home | `team-model` | `none` | 5a | Config: the registry, read through `team project` |
 | `models.toml` | the team home | `team-model` | `none` | 5a | Config: the model and effort of every session category; its format is the contract |
 | `level.jsonl` | the team home | `team-core` | `platform` | 5c | A declared metric |
 | `sessions.jsonl` | the team home | `team-core` | `harness` | 5c, 6 | Becomes ledger events of the session machine, written by the engine with the launch at step 5c, and for `claude-coordinator` at step 5c and `claude-assistant` at step 6 |

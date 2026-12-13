@@ -25,7 +25,7 @@
 # HOME), git ignores that file, and nothing is left in the folder Claude Code used before,
 # ~/.claude/projects/<key>/memory/ (<key> the checkout's real path with every character but letters
 # and digits as "-", as Claude Code names it). The team home itself, where the coordinator runs,
-# is set up the same way with memory/coordinator/, listed as "coordinator" (a name team-project
+# is set up the same way with memory/coordinator/, listed as "coordinator" (a name team project
 # reserves), unless it is a registered project's primary checkout, whose folder then serves.
 # A planner, builder, reviewer or topic session loads no project settings, so team-worker writes the
 # same folder into its own settings, by the one definition this script writes (memory_setting).
@@ -126,7 +126,7 @@ if [[ ($command == diff || $command == apply) && -e $TEAM_HOME/projects.toml ]];
     CHECKOUTS+=("$checkout")
   done <<<"$names"
 fi
-# The team home's own auto memory goes in memory/coordinator/, named like a project's (team-project
+# The team home's own auto memory goes in memory/coordinator/, named like a project's (team project
 # reserves the name), unless the team home is a project's primary checkout, whose folder serves.
 if [[ $command == diff || $command == apply ]]; then
   home=$(realpath -- "$TEAM_HOME")

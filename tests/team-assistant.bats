@@ -270,7 +270,7 @@ assistant/research/2026-11-14-doctor.md"
   assert_equal "$stderr" "team-assistant: a task hand-off's body needs a line Model: opus or Model: fable (fable only on Daniel's word)"
   printf 'Project: nowhere\nWhen: now\nModel: fable\n' >"$body"
   AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send task --file "$body" --daniel "$DANIEL" --channel "$THREAD"
-  assert_equal "$stderr" "team-assistant: project 'nowhere' is not registered (team-project --list: conventioner, agent-team, no-mistakes)"
+  assert_equal "$stderr" "team-assistant: project 'nowhere' is not registered (team project --list: conventioner, agent-team, no-mistakes)"
   assert_equal "$(records_state)" "$before"
   assert_equal "$(stub_calls curl)" ""
 }

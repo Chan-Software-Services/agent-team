@@ -177,7 +177,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - A withdrawal holds whatever message it names, since it only stops merges: `team-merge` never reads it back.
 - A giving back holds only when Discord shows its message from an author in `allowFrom`, in `#coordinator` or the thread of the task it was logged under; while the latest event that covers a PR is a giving back that does not read back, the default word does not hold for it.
 - `team-log` refuses a scope that is neither `task`, `all` nor a registered project, `task` on a closed task, a message or channel that is no Discord id, a channel that is neither `#coordinator`'s nor the task's latest thread, and a giving back when no PR it covers has a withdrawal as its latest covering event; a second withdrawal is logged, since it is harmless.
-- `team-project --check` refuses a project named `task`, `all` or `own`.
+- `team project --check` refuses a project named `task`, `all` or `own`.
 - Nothing checks what Daniel's message says, so the coordinator logs only a message that withdraws or gives back the default word, and asks in one line when it leaves the scope unclear.
 
 ## What never merges on any word
@@ -298,5 +298,5 @@ The list lands in the PR that commits it; these steps hold Conventioner's `dev` 
 - T276 retired the plan-time word (`merge-preapproved`, withdrawn by `merge-preapproval-withdrawn`, for a project that opted in with the registry's `merge_with_plan`) and the standing word (`merge-standing`, withdrawn by `merge-standing-withdrawn`, for one project or all), and the default word stands in their place.
 - `team-log` refuses a new line of any of the four kinds, naming the default word and its withdrawal; the contract keeps them, so `--check` still passes the lines logged before.
 - Those lines are history: `team-merge` reads none of them and no reader takes one for a merge word; a `merge-preapproved` still settles the ask of its id (`settles` in `bin/lib/ledger.jq`, read wherever an ask's state is), and `team-time` still reads the plan-time word's two kinds.
-- `team-project --check` refuses `merge_with_plan` as retired, naming T276.
+- `team project --check` refuses `merge_with_plan` as retired, naming T276.
 - A `merged` event's `approval` of `plan` or `standing` names one of them.

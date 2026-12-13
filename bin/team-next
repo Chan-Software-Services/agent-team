@@ -428,7 +428,7 @@
 # default word's merge, the rules step and the runners step, "team-merge T<n>" is "team-merge T<n>
 # --pr <url>" in a task with more than one PR, or when the task's latest pr event is another URL's,
 # which team-merge T<n> alone would take (merge_args in bin/lib/ledger.jq).
-# The design pause: in a project whose design_watch is true (team-project; the verdict's project,
+# The design pause: in a project whose design_watch is true (team project; the verdict's project,
 # else the task's opened one), a findings round's hand-off asks Daniel instead of sending the round
 # when the PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule
 # holds.

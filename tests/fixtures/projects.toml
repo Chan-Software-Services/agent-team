@@ -1,6 +1,6 @@
 # A fixture shaped like the team home's projects.toml (2026-10-24), for the tests that read a real registry;
 # its [conventioner.stack] block is the one the coordinator adds to the real registry once team-stack lands (T22).
-# The project registry, read only through bin/team-project; `team-project --help` documents every key.
+# The project registry, read only through team project; `team project --help` documents every key.
 
 [conventioner]
 repo = "Chan-Software-Services/Conventioner"

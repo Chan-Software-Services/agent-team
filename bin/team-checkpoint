@@ -215,7 +215,7 @@ pushes_in() {
 reason_in() {
   local why
   why=$(grep -m1 -E '^(fatal|error): ' "$1" || grep -m1 . "$1") || why=''
-  why=$(sed -E 's/^(fatal|error|team(-[a-z-]+)?): //' <<<"$why")
+  why=$(sed -E 's/^(fatal|error|team(-[a-z-]+| project)?): //' <<<"$why")
   printf '%s\n' "${why:-exit $2}"
 }
 

@@ -7,7 +7,7 @@
 #        team-open --task T<n> --add <project> <type> <slug>
 #        team-open --task T<n> --resume <project> [--ticket <NN>]
 #        team-open --task T<n> --ticket <NN>
-#   project  a project in projects.toml (team-project --list)
+#   project  a project in projects.toml (team project --list)
 #   path     feature | bug | small | research | retro | architecture | topic (retro marks a retro
 #            task for team-retro; architecture marks an architecture review task for
 #            bin/lib/architecture, which starts in planning; topic is a topic session's task, which
@@ -375,7 +375,7 @@ if [[ -z $resume && -z $ticket ]]; then
   [[ -z $denied ]] || die "$denied"
 fi
 
-# team-project refuses a broken registry itself, with every problem on stderr.
+# team project refuses a broken registry itself, with every problem on stderr.
 projects=$(team_project --list)
 grep -qxF -- "$project" <<<"$projects" ||
   usage_error "unknown project '$project'; known: $(jq -Rnr '[inputs] | join(", ")' <<<"$projects")"

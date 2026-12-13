@@ -162,7 +162,7 @@ fi
 
 # The first line of a sibling's stderr, without its "<script>: " prefix.
 first_error() {
-  grep -m1 . "$err" | sed -E 's/^(team-[a-z-]+|claude-coordinator|claude-assistant): //' || true
+  grep -m1 . "$err" | sed -E 's/^(team-[a-z-]+|team project|claude-coordinator|claude-assistant): //' || true
 }
 
 # Each line of stdin as "<step>: <line>": prefixed <step>

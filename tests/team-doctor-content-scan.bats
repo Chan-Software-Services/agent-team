@@ -132,7 +132,7 @@ FAIL content scan site: project site has no $file, and every post is refused unt
   [[ $output != *Larkspur* && $output != *Fenwick* ]]
 }
 
-@test "a registry team-project refuses fails one content scan markers line with its reason" {
+@test "a registry team project refuses fails one content scan markers line with its reason" {
   rm "$TEAM_HOME/projects.toml"
   run_bin -1 team-doctor
   assert_equal "$(scan_lines)" "PASS content scan owner's details: no details, by choice

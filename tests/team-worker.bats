@@ -2413,8 +2413,8 @@ UNLISTED="a new toolkit for a project takes Daniel's yes, then its name in that 
   ops_refused "toolkit 'prod-read' is not one of agent-team's toolkits in projects.toml (it lists none): $UNLISTED" \
     T9 ops "$conv_wt2" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
   run_bin -0 team-worker --help
-  assert_contains "$output" "A worker gets only the toolkits its worktree's project lists in the registry (team-project's"
-  run_bin -0 team-project --help
+  assert_contains "$output" "A worker gets only the toolkits its worktree's project lists in the registry (team project's"
+  run_bin -0 team project --help=full
   assert_contains "$output" "an allow list"$'\n'"                   team-worker enforces"
 }
 

@@ -25,7 +25,7 @@
 # names the worker login, and
 # bin/lib/github-login.sh, which says where it and the owner login live,
 # team-run-approved, team-log, which logs the reviews, words and approvals team-merge reads,
-# team-project, the registry's one reader, the launchers (team-worker, claude-coordinator,
+# the launchers (team-worker, claude-coordinator,
 # claude-assistant and their shared bin/lib/launch.sh, and claude-assistant-read, which starts the
 # assistant's production read), the lease, the hooks and the guard hooks' checks report and exit
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the

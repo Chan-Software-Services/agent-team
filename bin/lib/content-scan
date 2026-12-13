@@ -32,7 +32,7 @@
 #   secrets    each pattern of bin/lib/content-patterns.json, in file order, refused at
 #              secrets:<pattern id>
 #   owner      each entry of the owner's details file, refused at owner:<entry id>
-#   real-data  each entry of the markers file of each project team-project --list names, in its
+#   real-data  each entry of the markers file of each project team project --list names, in its
 #              order, refused at real-data:<project>, the message naming the marker's id
 # A session whose AGENT_TEAM_ROLE is assistant passes after secrets, and so does --what
 # team-assistant, the title of a thread under #assistant, which teamd scans with no role; every
@@ -50,7 +50,7 @@
 #     new one with team-secrets save owner-details. With nothing to list:
 #     {"schema": "team-owner-details/1", "details": []}
 #   A project's real-data markers, projects/<project>/real-data-markers.json in the team home, one
-#   for each project team-project --list names, committed with the records:
+#   for each project team project --list names, committed with the records:
 #     {"schema": "team-real-data-markers/1", "markers": [{"id": "vendor-1", "kind": "text", "value": "..."}]}
 #     A project with no real data: {"schema": "team-real-data-markers/1", "markers": []}
 # Each file is a JSON object with exactly its schema and its list, and each entry has exactly:

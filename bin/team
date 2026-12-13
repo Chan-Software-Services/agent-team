@@ -18,6 +18,7 @@
 #   team owe import --list coordinator|assistant <line>, team-current reconcile --migrate-requests's move of one line
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
+#   team project <name> [<key>] | --list | --find <key> <value> | --check
 #   team uptime [--json] | run
 #   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>] [--priority <1-4>] [--size S|M|L] [--after <conditions>] [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]
 #   team queue amend <id> [a field's option]... [--body <file>]
