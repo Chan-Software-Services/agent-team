@@ -110,6 +110,12 @@ reasons! {
         WriterIsTeamd => "writer_is_teamd", Refused, |formatter| {
             formatter.write_str("teamd writes its own lines: no caller appends as teamd")
         };
+        AppendKeyReserved(String) as (key) => "append_key_reserved", Refused, |formatter| {
+            write!(
+                formatter,
+                "append key {key} is a report's id, which only that report's own path appends under"
+            )
+        };
         RequestNotSerialized { socket: PathBuf, cause: String }
             as { socket, cause }
             => "request_not_serialized", Bug, |formatter| {
