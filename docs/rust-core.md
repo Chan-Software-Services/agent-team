@@ -1398,10 +1398,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `merge-approved` | `teamd` | `give_merge_word` | `api` |
 | `merge-default-restored` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| `merge-preapproval-withdrawn` | none: retired | none: retired, read only | `none` |
-| `merge-preapproved` | none: retired | none: retired, read only | `none` |
-| `merge-standing` | none: retired | none: retired, read only | `none` |
-| `merge-standing-withdrawn` | none: retired | none: retired, read only | `none` |
+| The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
 | `paused` | `team-log`, `team-worker`, `teamd` | `team-core` | `none` |

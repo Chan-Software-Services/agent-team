@@ -60,14 +60,17 @@ fn source() -> Source {
             KindRow {
                 name: "answered".to_owned(),
                 written: "`team-log`, `teamd`".to_owned(),
+                retired: false,
             },
             KindRow {
                 name: "opened".to_owned(),
                 written: "`team-open`".to_owned(),
+                retired: false,
             },
             KindRow {
                 name: "retired-one".to_owned(),
                 written: "none: retired".to_owned(),
+                retired: true,
             },
         ],
         machines: vec![
@@ -503,5 +506,65 @@ fn the_real_registry_holds_the_five_table_rules_and_a_tree_without_the_doc_names
     assert!(
         held.iter()
             .all(|problem| problem.path == "docs/rust-core.md")
+    );
+}
+
+#[test]
+fn the_retired_kinds_may_share_one_row_that_says_none_retired_and_need_no_row_of_their_own() {
+    let rows = |group: &[&str]| {
+        let mut lines = vec![
+            "<!-- data: port-map-kinds -->",
+            "",
+            "| Kind | Written today by | Written in the core by | Seam |",
+            "| - | - | - | - |",
+            "| `answered` | `team-log`, `teamd` | x | `api` |",
+        ];
+        lines.extend_from_slice(group);
+        lines.extend_from_slice(&[
+            "| `opened` | `team-open` | x | `api` |",
+            "",
+            "<!-- /data: port-map-kinds -->",
+            "<!-- data: machines -->",
+            "",
+            "| Machine | States |",
+            "| - | - |",
+            "| Plan | `drafted`, `approved` |",
+            "| Word | `logged` |",
+            "",
+            "<!-- /data: machines -->",
+        ]);
+        text(&lines)
+    };
+    let group = "| The one retired kind, which a sop names | none: retired | none | `none` |";
+    let clean = rows(&[group]);
+    assert_eq!(
+        line_and_reason(&generated_problems(&source(), "doc.md", &clean)),
+        Vec::<String>::new()
+    );
+    let wrong = rows(&["| The one retired kind, which a sop names | `team-log` | none | `none` |"]);
+    assert_eq!(
+        line_and_reason(&generated_problems(&source(), "doc.md", &wrong)),
+        [
+            "6: the Written today by cell of the retired kinds is `team-log`, and the contract says none: retired: run team check --write"
+        ]
+    );
+    assert_eq!(written(&source(), &wrong), clean);
+    let twice = rows(&[group, group]);
+    assert_eq!(
+        line_and_reason(&generated_problems(&source(), "doc.md", &twice)),
+        ["7: the retired kinds have a second row"]
+    );
+    let neither = rows(&[]);
+    assert_eq!(
+        line_and_reason(&generated_problems(&source(), "doc.md", &neither)),
+        ["1: the event enum's kind retired-one has no row in port-map-kinds"]
+    );
+    let miscounted = rows(&["| The four retired kinds | none: retired | none | `none` |"]);
+    assert_eq!(
+        line_and_reason(&generated_problems(&source(), "doc.md", &miscounted)),
+        [
+            "1: the event enum's kind retired-one has no row in port-map-kinds",
+            "6: the Kind cell The four retired kinds is not one kind of the event enum in code quotes"
+        ]
     );
 }

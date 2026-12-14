@@ -29,6 +29,7 @@ const RETIRED: &str = "none: retired";
 pub struct KindRow {
     pub name: String,
     pub written: String,
+    pub retired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +52,9 @@ impl Source {
             .map(|(name, _, _)| KindRow {
                 name: (*name).to_owned(),
                 written: written_cell(name),
+                retired: CONTRACT
+                    .kind(name)
+                    .is_some_and(|spec| spec.retired.is_some()),
             })
             .collect();
         kinds.sort_by(|left, right| left.name.cmp(&right.name));
@@ -173,6 +177,17 @@ fn in_code(cell: &str) -> Vec<&str> {
     spans
 }
 
+fn is_retired_row(cell: &str, retired: usize) -> bool {
+    const COUNTS: [&str; 10] = [
+        "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    ];
+    retired > 0
+        && !cell.starts_with('`')
+        && COUNTS
+            .get(retired)
+            .is_some_and(|count| cell.starts_with(&format!("The {count} retired")))
+}
+
 fn kind_of(cell: &str) -> Option<&str> {
     let name = cell.strip_prefix('`')?.strip_suffix('`')?;
     (!name.is_empty() && !name.contains('`')).then_some(name)
@@ -209,8 +224,34 @@ fn generated_kinds(source: &Source, text: &str) -> Found {
         .collect();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut last: Option<String> = None;
+    let retired = source.kinds.iter().filter(|kind| kind.retired).count();
+    let mut group = false;
     for row in &table.rows {
         let cell = table.cell(row, "Kind");
+        if is_retired_row(&cell, retired) {
+            if group {
+                found
+                    .problems
+                    .push((row.line, "the retired kinds have a second row".to_owned()));
+                continue;
+            }
+            group = true;
+            let have = table.cell(row, "Written today by");
+            if have != RETIRED {
+                found.problems.push((
+                    row.line,
+                    format!(
+                        "the Written today by cell of the retired kinds is {have}, and the contract says {RETIRED}: {WRITE}"
+                    ),
+                ));
+                found.cells.push(Cell {
+                    line: row.line,
+                    column: written,
+                    text: RETIRED.to_owned(),
+                });
+            }
+            continue;
+        }
         let Some(name) = kind_of(&cell) else {
             found.problems.push((
                 row.line,
@@ -257,7 +298,7 @@ fn generated_kinds(source: &Source, text: &str) -> Found {
         }
     }
     for kind in &source.kinds {
-        if !seen.contains(&kind.name) {
+        if !seen.contains(&kind.name) && !(kind.retired && group) {
             found.problems.push((
                 table.open,
                 format!(
