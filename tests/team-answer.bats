@@ -316,7 +316,7 @@ LEDGER
   run_bin -1 --separate-stderr team answer T7 migrate 1564000000000000001 --channel "$ASSISTANT"
   assert_equal "$stderr" "T7's migrate asks for a script's yes: a plan approval and a script's yes count only in the task's thread or #coordinator, never #assistant"
   run_bin -1 --separate-stderr team answer --item 3 1564000000000000001 --channel "$ASSISTANT"
-  assert_equal "$stderr" "an answer by number is read from #coordinator alone; for an ask answered in #assistant, give its task and id: team answer T<n> <id> <message id> --channel <channel id>"
+  assert_equal "$stderr" "an answer by number is read from #coordinator alone; for an ask answered in #assistant, give its task and id (team for an ask of the team's own): team answer T<n>|team <id> <message id> --channel <channel id>"
   # A fenced machine reads no channel.
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
@@ -513,7 +513,7 @@ TABLE
   run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
   assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
   run_bin -1 --separate-stderr team answer --item "$ours_n" 1564000000000000010
-  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for: act on the answer, then team owe done $ours_id"
+  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for by number: answer an ask of the team's own with team answer team <ask id> <message id>, else act on the answer, then team owe done $ours_id"
   run_bin -1 --separate-stderr team answer --item "$theirs_n" 1564000000000000010
   assert_equal "$stderr" "item $theirs_n is the assistant's ask $theirs_id, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
   assert_equal "$(reads)" ""
@@ -626,4 +626,64 @@ LEDGER
   assert_equal "$(git -C "${team_origin:?}" diff-tree -r --no-commit-id --name-only dev)" "ledger.jsonl"
   assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | tail -n 2 | jq -r .event)" "answered
 resumed"
+}
+
+# An ask of the team's own, which no task owns: team ask team <id> posts it in #coordinator and opens
+# it as an ask on the list, with no asked event.
+team_asked() {
+  scan_registry
+  inbox_guild_kept
+  printf 'Which cache does the team keep?\n' >"$BATS_TEST_TMPDIR/q.md"
+  run_bin -0 team ask team "$1" --file "$BATS_TEST_TMPDIR/q.md"
+}
+
+# The ledger's events after the team's ask, without their ts.
+logged_after_team_ask() {
+  tail -n +"$(($(grep -n '"event":"item-surfaced"' "$TEAM_HOME/ledger.jsonl" | tail -n 1 | cut -d: -f1) + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
+}
+
+@test "an ask of the team's own is answered by its id from #coordinator, closed as answered with the message, and leaves the inbox" {
+  team_asked sign-in
+  run_bin -0 team inbox
+  assert_contains "$(waiting_items_shown)" "Which cache does the team keep?"
+  message "$COORDINATOR" 1564000000000000020 757 "Five a minute."
+  run_bin -0 --separate-stderr team answer team sign-in 1564000000000000020
+  assert_equal "$output" "Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id] | join(" ")')" \
+    "team item-closed answered 1564000000000000020"
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+  run_bin -0 team inbox
+  assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
+  # An ask answered is answered once.
+  run_bin -1 --separate-stderr team answer team sign-in 1564000000000000020
+  assert_equal "$stderr" "team has no open ask sign-in; its asks: none"
+}
+
+@test "an ask of the team's own is answered from a thread under #assistant with --channel" {
+  team_asked sign-in
+  rm "$discord"/message-*.json
+  channel "$ASSISTANT_THREAD" "$ASSISTANT"
+  message "$ASSISTANT_THREAD" 1564000000000000021 757 "Ten an hour."
+  run_bin -0 --separate-stderr team answer team sign-in 1564000000000000021 --channel "$ASSISTANT_THREAD"
+  assert_equal "$output" "Ten an hour."
+  assert_equal "$stderr" ""
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.reason, .message.id] | join(" ")')" "answered 1564000000000000021"
+  run_bin -0 team inbox
+  assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
+}
+
+@test "an answer to an ask of the team's own is refused, logging nothing, for an ask it never made, a message not Daniel's and one older than the ask" {
+  team_asked sign-in
+  message "$COORDINATOR" 1564000000000000020 757 "Five a minute."
+  run_bin -1 --separate-stderr team answer team other 1564000000000000020
+  assert_equal "$stderr" "team has no open ask other; its asks: sign-in"
+  message "$COORDINATOR" 1564000000000000022 999 "Five a minute."
+  run_bin -1 --separate-stderr team answer team sign-in 1564000000000000022
+  assert_equal "$stderr" "message 1564000000000000022 is not Daniel's: its author is daniel (999)"
+  message "$COORDINATOR" 1560000000000000001 757 "Old."
+  run_bin -1 --separate-stderr team answer team sign-in 1560000000000000001
+  assert_contains "$stderr" "1560000000000000001"
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | .item')" ""
 }

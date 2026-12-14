@@ -1377,7 +1377,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `interview-conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
 | `inbox-posted` | `teamd`, for `team inbox --post` (step 4) | a door through the API | `api` |
-| `item-closed` | `teamd`, for an inbox item that settled or was withdrawn, an owe, an ask of the team's own and a notice (step 4) | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-closed` | `teamd`, for an inbox item that settled or was withdrawn, an owe, an ask of the team's own (`team answer team <id>` closes it as answered, naming Daniel's message) and a notice (step 4) | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
 | `item-expired` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's expired transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
 | `item-numbered` | `teamd`, for an item the inbox lists for the first time and for `team inbox --adopt` (step 4) | `teamd` | `api` |
 | `item-opened` | `teamd`, for an inbox item, an owe, an ask of the team's own and a notice (step 4) | an item's opened transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |

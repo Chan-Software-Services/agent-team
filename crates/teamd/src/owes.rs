@@ -38,6 +38,11 @@ pub enum Change {
     },
     Ask(Asking),
     Unasked(String),
+    TeamAsk(String),
+    Answered {
+        id: String,
+        message: DoorRef,
+    },
     Prs,
     Merged(Vec<(Owe, String)>),
 }
@@ -56,9 +61,17 @@ pub enum Changed {
     Opened(Box<Opened>),
     Kept,
     Done(Box<Owe>),
-    Renewed { old: Box<Owe>, owe: Box<Owe> },
+    Renewed {
+        old: Box<Owe>,
+        owe: Box<Owe>,
+    },
     Prs(Vec<(Owe, String)>),
     Closed,
+    TeamAsk {
+        owe: Option<Box<Owe>>,
+        ids: Vec<String>,
+    },
+    Answered(Box<Owe>),
 }
 
 pub async fn add(shared: Arc<Shared>, request: OweAddRequest) -> Result<OweAddAnswer, Error> {
@@ -108,10 +121,12 @@ pub async fn add(shared: Arc<Shared>, request: OweAddRequest) -> Result<OweAddAn
             line: String::new(),
             moved: false,
         }),
-        other
-        @ (Changed::Done(_) | Changed::Renewed { .. } | Changed::Prs(_) | Changed::Closed) => {
-            Err(unexpected(&other))
-        }
+        other @ (Changed::Done(_)
+        | Changed::Renewed { .. }
+        | Changed::Prs(_)
+        | Changed::Closed
+        | Changed::TeamAsk { .. }
+        | Changed::Answered(_)) => Err(unexpected(&other)),
     }
 }
 
@@ -136,7 +151,9 @@ pub async fn done(shared: Arc<Shared>, request: OweDoneRequest) -> Result<OweDon
         | Changed::Kept
         | Changed::Renewed { .. }
         | Changed::Prs(_)
-        | Changed::Closed) => Err(unexpected(&other)),
+        | Changed::Closed
+        | Changed::TeamAsk { .. }
+        | Changed::Answered(_)) => Err(unexpected(&other)),
     }
 }
 
@@ -164,7 +181,9 @@ pub async fn renew(shared: Arc<Shared>, request: OweRenewRequest) -> Result<OweR
         | Changed::Kept
         | Changed::Done(_)
         | Changed::Prs(_)
-        | Changed::Closed) => Err(unexpected(&other)),
+        | Changed::Closed
+        | Changed::TeamAsk { .. }
+        | Changed::Answered(_)) => Err(unexpected(&other)),
     }
 }
 
@@ -175,7 +194,9 @@ pub async fn ask(shared: &Arc<Shared>, asking: Asking) -> Result<Owe, Error> {
         | Changed::Done(_)
         | Changed::Renewed { .. }
         | Changed::Prs(_)
-        | Changed::Closed) => Err(unexpected(&other)),
+        | Changed::Closed
+        | Changed::TeamAsk { .. }
+        | Changed::Answered(_)) => Err(unexpected(&other)),
     }
 }
 
@@ -186,7 +207,45 @@ pub async fn unasked(shared: &Arc<Shared>, key: &str) -> Result<(), Error> {
         | Changed::Done(_)
         | Changed::Renewed { .. }
         | Changed::Prs(_)
-        | Changed::Closed) => Err(unexpected(&other)),
+        | Changed::Closed
+        | Changed::TeamAsk { .. }
+        | Changed::Answered(_)) => Err(unexpected(&other)),
+    }
+}
+
+/// The team's own open ask with this id, and the ids of all the team's open asks.
+pub async fn team_ask(shared: &Arc<Shared>, id: &str) -> Result<(Option<Owe>, Vec<String>), Error> {
+    match run(shared, Change::TeamAsk(id.to_owned())).await? {
+        Changed::TeamAsk { owe, ids } => Ok((owe.map(|owe| *owe), ids)),
+        other @ (Changed::Opened(_)
+        | Changed::Kept
+        | Changed::Done(_)
+        | Changed::Renewed { .. }
+        | Changed::Prs(_)
+        | Changed::Closed
+        | Changed::Answered(_)) => Err(unexpected(&other)),
+    }
+}
+
+/// Close the team's own ask `id` as answered by Daniel's `message`.
+pub async fn answered(shared: &Arc<Shared>, id: &str, message: DoorRef) -> Result<(), Error> {
+    match run(
+        shared,
+        Change::Answered {
+            id: id.to_owned(),
+            message,
+        },
+    )
+    .await?
+    {
+        Changed::Answered(_) => Ok(()),
+        other @ (Changed::Opened(_)
+        | Changed::Kept
+        | Changed::Done(_)
+        | Changed::Renewed { .. }
+        | Changed::Prs(_)
+        | Changed::Closed
+        | Changed::TeamAsk { .. }) => Err(unexpected(&other)),
     }
 }
 
@@ -326,6 +385,21 @@ pub fn changed(
                 ))));
             }
             (Vec::new(), Changed::Kept)
+        }
+        Change::TeamAsk(id) => (
+            Vec::new(),
+            Changed::TeamAsk {
+                owe: open.team_ask(&id).cloned().map(Box::new),
+                ids: open.team_ask_ids().into_iter().map(str::to_owned).collect(),
+            },
+        ),
+        Change::Answered { id, message } => {
+            let (owe, event) = open.answered(&id, &message, &at).ok_or_else(|| {
+                Error::from(ItemReason::AnswerRefused(format!(
+                    "team has no open ask {id}: it was closed since it was read"
+                )))
+            })?;
+            (vec![event], Changed::Answered(Box::new(owe)))
         }
         Change::Prs => (Vec::new(), Changed::Prs(open.prs())),
         Change::Merged(merged) => {
