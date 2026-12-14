@@ -1,0 +1,12 @@
+# The toolkits' rules of the rule registry, the toolkits area.
+# One [[rule]] table each: its id (<area>.<name>), its sentence, the decisions of docs/rust-core.md's
+# decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
+# and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
+# whose home or test does not exist.
+
+[[rule]]
+id = "toolkits.one-owner"
+sentence = "No two toolkits ship one skill name, agent name or server name, and no toolkit ships a server named as one the launch adds itself."
+decisions = ["T764 design"]
+home = { file = "crates/team-model/src/check/toolkits.rs", symbol = "one_owner" }
+test = { file = "crates/team-model/tests/toolkits.rs", name = "two_toolkits_shipping_one_skill_agent_or_server_name_are_named_with_both_owners" }

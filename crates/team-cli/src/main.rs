@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod ask;
+mod check;
 mod conversation;
 mod fetch;
 mod findings;
@@ -28,6 +29,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::client::ClientError;
@@ -38,6 +40,7 @@ use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::lease::Role;
 use team_platform::Platform;
+use vcs_github::git::SharedPlatform;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -337,6 +340,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "<name> [<key>], --list, --find <key> <value> or --check"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Check the rule registry, crates/team-model/rules/, against the code checkout: each rule's home and test, each table row's rule, each [R:<id>] citation and the Rust core doc's tables; --write rewrites the doc's generated cells",
+        after_long_help = check::HELP
+    )]
+    Check {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--root <dir>] [--rule <id> | --write]"
         )]
         words: Vec<OsString>,
     },
@@ -780,6 +797,19 @@ fn platform(os: &str) -> Result<Box<dyn Platform>, Error> {
     }
 }
 
+fn shared_platform(os: &str) -> Result<SharedPlatform, Error> {
+    match Adapter::for_os(os)? {
+        #[cfg(target_os = "linux")]
+        Adapter::Linux => Ok(Arc::new(team_platform_linux::LinuxPlatform::from_process()?)),
+        #[cfg(target_os = "macos")]
+        Adapter::Macos => Ok(Arc::new(team_platform_macos::MacPlatform::from_process()?)),
+        #[cfg(not(target_os = "linux"))]
+        Adapter::Linux => Err(no_adapter(os)),
+        #[cfg(not(target_os = "macos"))]
+        Adapter::Macos => Err(no_adapter(os)),
+    }
+}
+
 fn no_adapter(os: &str) -> Error {
     Error::from(PlatformReason::NoPlatformAdapter(os.to_owned()))
 }
@@ -871,6 +901,7 @@ struct Env {
     fetch: fetch::Settings,
     project: project::Settings,
     models: models::Settings,
+    check: check::Settings,
 }
 
 struct Out<'a> {
@@ -1220,6 +1251,7 @@ fn run(
         }
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
         Group::Models { words } => Ok(models::run(&env.models, || platform(os), &words, out)),
+        Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
     }
@@ -1286,6 +1318,7 @@ fn main() -> ExitCode {
         fetch: fetch::Settings::from_process(),
         project: project::Settings::from_process(),
         models: models::Settings::from_process(),
+        check: check::Settings::from_process(),
     };
     ExitCode::from(invoke(
         &arguments,
@@ -1321,6 +1354,7 @@ mod tests {
             fetch: fetch::Settings::default(),
             project: project::Settings::default(),
             models: models::Settings::default(),
+            check: check::Settings::default(),
         };
         let result = run(
             command,
@@ -1422,6 +1456,7 @@ mod tests {
                 &["team", "memory", "ticket"],
                 &["team", "fetch"],
                 &["team", "project"],
+                &["team", "check"],
                 &["team", "models"],
             ]
             .map(|path| path
@@ -1629,6 +1664,7 @@ mod tests {
             fetch: fetch::Settings::default(),
             project: project::Settings::default(),
             models: models::Settings::default(),
+            check: check::Settings::default(),
         };
         let mut stderr = Vec::new();
         let code = invoke(

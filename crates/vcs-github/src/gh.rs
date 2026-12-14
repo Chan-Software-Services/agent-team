@@ -257,6 +257,10 @@ impl Vcs for GitHub {
     fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error> {
         lineage::main_worktree(&self.git, dir)
     }
+
+    fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
+        lineage::files(&self.git, dir)
+    }
 }
 
 #[cfg(test)]

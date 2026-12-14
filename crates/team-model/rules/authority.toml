@@ -1,0 +1,173 @@
+# The authority rules of the rule registry, the authority area.
+# One [[rule]] table each: its id (<area>.<name>), its sentence, the decisions of docs/rust-core.md's
+# decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
+# and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
+# whose home or test does not exist.
+
+[[rule]]
+id = "authority.verbs.engine"
+sentence = "The engine may call every verb of the API."
+decisions = ["T648 Q3"]
+home = { table = "authority::VERBS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "the_engine_holds_every_verb" }
+
+[[rule]]
+id = "authority.verbs.command-line"
+sentence = "Daniel at the command line may call every verb but door_result."
+decisions = ["T648 Q3"]
+home = { table = "authority::VERBS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "daniel_at_the_command_line_holds_every_verb_but_door_result" }
+
+[[rule]]
+id = "authority.verbs.readers"
+sentence = "A judgment or a conversation session may call the reading verbs alone."
+decisions = ["T648 Q3"]
+home = { table = "authority::VERBS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_judgment_session_holds_the_readers" }
+
+[[rule]]
+id = "authority.verbs.work"
+sentence = "A work session may call the post verb alone."
+decisions = ["T648 Q3"]
+home = { table = "authority::VERBS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_work_session_holds_post_alone" }
+
+[[rule]]
+id = "authority.verbs.door"
+sentence = "A door may call hello, events and door_result alone."
+decisions = ["T648 Q3"]
+home = { table = "authority::VERBS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_door_holds_hello_events_and_door_result" }
+
+[[rule]]
+id = "authority.verbs.through-door"
+sentence = "Daniel through a door calls no verb."
+decisions = ["T648 Q3"]
+home = { table = "authority::VERBS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "daniel_through_the_door_holds_no_verb" }
+
+[[rule]]
+id = "authority.validity.merge-for-head"
+sentence = "A merge word is valid for that exact head, or a head that adds only clean merges of the base to it."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.default-merge"
+sentence = "The default merge word, an approved plan, is valid for the plan's digest with the PR inside its scope and off the guarded list."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.plan-approval"
+sentence = "A plan approval is valid for the plan's digest."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.script-yes"
+sentence = "A script's yes is valid once, bound to the approved bytes."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.lease-handoff-or-steal"
+sentence = "A lease hand-off or steal is valid once."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.ops-link"
+sentence = "An ops link is valid once."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.permission-answer"
+sentence = "A permission answer is valid once, bound to its request."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.request-answer"
+sentence = "An answer to a request is valid for that request."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.hold-lift"
+sentence = "A hold's lift is valid for that hold."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.default-restore"
+sentence = "A default merge word's restore is valid for its scope."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.schedule"
+sentence = "A schedule word is valid for its kind."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.proposal-approval"
+sentence = "A proposal approval is valid for the proposal's body hash."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.reports.ticket-done"
+sentence = "Only a builder's session may report a ticket-done."
+decisions = ["H322"]
+home = { table = "authority::REPORTS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_report_kind_held_to_a_role_names_its_rule_and_every_other_kind_names_none" }
+
+[[rule]]
+id = "authority.reports.review-ready"
+sentence = "Only a builder's session may report a review-ready."
+decisions = ["H322"]
+home = { table = "authority::REPORTS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_report_kind_held_to_a_role_names_its_rule_and_every_other_kind_names_none" }
+
+[[rule]]
+id = "authority.reports.merged-base"
+sentence = "Only a builder's session may report a merged-base."
+decisions = ["H322"]
+home = { table = "authority::REPORTS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_report_kind_held_to_a_role_names_its_rule_and_every_other_kind_names_none" }
+
+[[rule]]
+id = "authority.reports.pr"
+sentence = "Only a builder's session may report a pr."
+decisions = ["H322"]
+home = { table = "authority::REPORTS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_report_kind_held_to_a_role_names_its_rule_and_every_other_kind_names_none" }
+
+[[rule]]
+id = "authority.reports.gate"
+sentence = "Only a builder's session may report a gate."
+decisions = ["H322"]
+home = { table = "authority::REPORTS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_report_kind_held_to_a_role_names_its_rule_and_every_other_kind_names_none" }
+
+[[rule]]
+id = "authority.reports.verdict"
+sentence = "Only a reviewer's session may report a verdict."
+decisions = ["H322"]
+home = { table = "authority::REPORTS" }
+test = { file = "crates/team-model/tests/authority.rs", name = "a_report_kind_held_to_a_role_names_its_rule_and_every_other_kind_names_none" }

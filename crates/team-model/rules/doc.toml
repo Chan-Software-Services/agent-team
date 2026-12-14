@@ -1,0 +1,70 @@
+# The Rust core doc's rules of the rule registry, the doc area.
+# One [[rule]] table each: its id (<area>.<name>), its sentence, the decisions of docs/rust-core.md's
+# decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
+# and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
+# whose home or test does not exist.
+# The first four are the rules tests/rust-core-doc.bats held until step 5a; the last five hold the doc's
+# tables. docs/rust-core.md's "How it is kept" states each as its `[R:<id>]` line.
+
+[[rule]]
+id = "doc.no-retired-name"
+sentence = "No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used in the Rust core doc outside its decisions index or in `CONTEXT.md` outside its `_Avoid_` lines."
+decisions = ["T648 Q8"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "retired_name_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_retired_name_read_from_the_glossarys_avoid_lines_is_named_in_the_doc_and_the_glossary" }
+
+[[rule]]
+id = "doc.decisions-index"
+sentence = "Each decision of the Rust core doc's index lands in one section that exists and is cited there once and nowhere else, or in an ADR that lists it in its sources, or in the index, or is superseded by another row, and in the last three is cited nowhere, and every citation is an id of the index."
+decisions = ["T648 Q8", "T677 Q7"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "decision_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_decision_in_two_rows_landing_nowhere_cited_twice_elsewhere_or_nowhere_is_named" }
+
+[[rule]]
+id = "doc.port-template"
+sentence = "Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order."
+decisions = ["T648 Q8"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "port_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_port_subsection_missing_a_label_doubling_one_or_holding_two_out_of_order_is_named" }
+
+[[rule]]
+id = "doc.steps"
+sentence = "Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id."
+decisions = ["T648 Q8"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "step_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_step_that_needs_itself_a_later_step_or_one_not_in_the_table_is_named" }
+
+[[rule]]
+id = "doc.generated-columns"
+sentence = "The Kind and Writers the contract allows cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Writers the contract allows and States cells."
+decisions = ["T648 Q1", "H262 Q2"]
+home = { file = "crates/team-model/src/check/tables.rs", symbol = "generated_problems" }
+test = { file = "crates/team-model/tests/tables.rs", name = "a_generated_cell_that_differs_is_named_and_write_rewrites_those_cells_alone" }
+
+[[rule]]
+id = "doc.port-map-paths"
+sentence = "Each path of the port map's commands, hooks and library tables is in the checkout."
+decisions = ["H262 Q2"]
+home = { file = "crates/team-model/src/check/tables.rs", symbol = "path_problems" }
+test = { file = "crates/team-model/tests/tables.rs", name = "a_port_map_row_whose_path_is_gone_is_named" }
+
+[[rule]]
+id = "doc.bin-has-row"
+sentence = "Each file under `bin/` but `bin/lib/vendor/` has a row of the port map's commands, hooks or library table, or is under a directory's row."
+decisions = ["H262 Q2"]
+home = { file = "crates/team-model/src/check/tables.rs", symbol = "bin_problems" }
+test = { file = "crates/team-model/tests/tables.rs", name = "a_file_under_bin_with_no_row_and_under_no_directorys_row_is_named" }
+
+[[rule]]
+id = "doc.records-paths"
+sentence = "Each path of a row of the port map's records table whose Where is the code is in the checkout."
+decisions = ["H262 Q2"]
+home = { file = "crates/team-model/src/check/tables.rs", symbol = "record_problems" }
+test = { file = "crates/team-model/tests/tables.rs", name = "a_records_row_of_the_code_whose_path_is_gone_is_named" }
+
+[[rule]]
+id = "doc.new-kinds"
+sentence = "A kind of the port map's new kinds table that the event enum has is in a row whose Step cell says in parentheses what is still to build."
+decisions = ["H262 Q2"]
+home = { file = "crates/team-model/src/check/tables.rs", symbol = "new_kind_problems" }
+test = { file = "crates/team-model/tests/tables.rs", name = "a_new_kinds_row_of_a_kind_the_enum_has_is_named_unless_its_step_cell_says_what_is_to_build" }

@@ -192,6 +192,18 @@ pub enum BuiltinServer {
     },
 }
 
+impl BuiltinServer {
+    pub const NAMES: [&'static str; 2] = ["team", "codegraph"];
+
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Team { .. } => Self::NAMES[0],
+            Self::CodeGraph { .. } => Self::NAMES[1],
+        }
+    }
+}
+
 #[must_use]
 pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
     let mut servers = Vec::new();

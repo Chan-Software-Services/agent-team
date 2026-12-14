@@ -10,24 +10,32 @@ It states the design in the present tense, and what was decided when is in the [
 - A table that restates data sits between a pair of markers and is data, not prose: `<!-- data: <name> -->` before it and `<!-- /data: <name> -->` after it, each on its own line (T648 Q1).
   The marked tables are `steps`, `machines`, `port-map-commands`, `port-map-hooks`, `port-map-library`, `port-map-kinds`, `port-map-new-kinds`, `port-map-records` and `decisions`.
   Each is generated from its source or checked against it (H262 Q2).
-  From step 5a `team check` does both ([The order of work](#the-order-of-work)):
-  - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the enum's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
-  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core, each of the three keeping a row for whatever macOS still runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
+  `team check` does both ([The order of work](#the-order-of-work)):
+  - It generates `port-map-kinds`' "Writers the contract allows" column from the contract's writers while bash writes, a column step 8 deletes, and `machines`' States column from the machines' tables, and checks the Kind column against the event enum and the Machine column against the machines `team-model` holds.
+  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core, each of the three keeping a row for whatever macOS still runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` the enum has sits in a row whose Step cell says what is still to build; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
   - `steps`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
-  - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `tests/rust-core-doc.bats` until step 5a's `team check` takes it over.
-  - Until step 5a the port map rule below holds the port map's tables by review, and `tests/rust-core-doc.bats` holds its four rules.
+  - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `team check` ([R:doc.no-retired-name]).
 - A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in, or an ADR's link, for a decision whose home is an ADR (H271 Q2).
   An id names a hand-off or a task in the team home; the records themselves never come here.
-  The index stays written by hand and is checked: `team check` holds its "Lands in" column from step 5a, as `tests/rust-core-doc.bats` does until then, and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
-- From step 5a prose cites a rule of the registry as `[R:<id>]`, and a line that begins with `[R:<id>]` states that rule, its text held to the registry's sentence by `team check` ([Verification](#verification)); until then [P6](#principles) holds by review alone.
+  The index stays written by hand and is checked: `team check` holds its "Lands in" column ([R:doc.decisions-index]), and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
+- Prose cites a rule of the registry as `[R:<id>]`, and a line that begins with `[R:<id>]` states that rule, its text held to the registry's sentence by `team check` ([Verification](#verification)).
 - An agent-team spec has a `## Rust core` section (`team-tickets --check` refuses one without it): where the change lands (crate, seam, config) and the lines of this doc it adds or changes, a sentence of a section or a row of a table, or `none`.
 - A PR that adds, renames or removes a `bin/` script, a ledger event kind or a config file changes its row in the [port map](#the-port-map) in the same PR; the reviewer checks that the spec's section, this doc and the change agree.
 - A step of the port reads this doc first; when it replaces a script, it deletes the bash and the script's row together, and the crate's own docs take over.
 - A step's last PR fills its row's `Done by` in the `steps` table with the step's task, `T<n>`, which is `-` until then; once that task closes, an architecture review falls due while reviews are scheduled and none is open (`bin/lib/architecture status`).
 - The design sections bind a step; the crate names, the port map's rows and each statement a section marks as a proposal are proposals, which the step that reaches one confirms or changes in its own PR.
 - A choice still open is listed under [Open](#open) with the step that needs it and who decides, and is never written as decided.
-- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name, an `_Avoid_` entry of `CONTEXT.md`, outside that file's `_Avoid_` lines and this doc's decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in an ADR that lists it in its `sources`, or in the index, or is superseded by another row, and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8), its `Done by` `-` or a task id.
-  Step 5a's `team check` takes over the four rules, and the PR that builds it deletes the file.
+- `team check` holds the doc to four rules (T648 Q8), each stated here as the registry words it; `CONTEXT.md` is read for the first:
+  - [R:doc.no-retired-name] No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used in the Rust core doc outside its decisions index or in `CONTEXT.md` outside its `_Avoid_` lines.
+  - [R:doc.decisions-index] Each decision of the Rust core doc's index lands in one section that exists and is cited there once and nowhere else, or in an ADR that lists it in its sources, or in the index, or is superseded by another row, and in the last three is cited nowhere, and every citation is an id of the index.
+  - [R:doc.port-template] Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order.
+  - [R:doc.steps] Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id.
+- `team check` holds the doc's tables to five more rules, the first the one `team check --write` carries out:
+  - [R:doc.generated-columns] The Kind and Writers the contract allows cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Writers the contract allows and States cells.
+  - [R:doc.port-map-paths] Each path of the port map's commands, hooks and library tables is in the checkout.
+  - [R:doc.bin-has-row] Each file under `bin/` but `bin/lib/vendor/` has a row of the port map's commands, hooks or library table, or is under a directory's row.
+  - [R:doc.records-paths] Each path of a row of the port map's records table whose Where is the code is in the checkout.
+  - [R:doc.new-kinds] A kind of the port map's new kinds table that the event enum has is in a row whose Step cell says in parentheses what is still to build.
 
 Sources, each a path in the team home, which this doc summarises and never replaces:
 
@@ -154,19 +162,19 @@ The table gives each machine its states, whether it is stored or derived, where 
 
 | Machine | States | Stored or derived | Today | Step |
 | - | - | - | - | - |
-| Task lifecycle | The statuses and phases of the lifecycle table, with its park causes; the table is `team-model`'s, generated as `bin/lib/lifecycle.json` | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
-| Plan | Drafted (no approval yet); approved, a version with its files' hashes and its scope; withdrawn; a version replaced by a later approval whose files differ | Stored | `plan-approved` and its withdrawal | 2 |
+| Task lifecycle | status `unknown`, `legacy`, `open`, `closed`, `closed-own-retro`; phase `planning`, `building`, `in-review`, `awaiting-merge`, `merged-part`, `merged`; park cause `daniel-hold`, `ask`, `daniel`, `outside`, `task`, `worker`, `denial`, `room`, `stow`, `coordinator-hold`, `offline`, `limit`, `machine`, `shutdown` | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
+| Plan | plan `drafted`, `approved`, `withdrawn`; version `approved`, `replaced`, `withdrawn` | Stored | `plan-approved` and its withdrawal | 2 |
 | Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5b |
-| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | `team_model::proposal`, which `teamd` writes through `team queue` and `team findings record`, its readiness `team_core::queue`'s | 4 |
-| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
-| Finding | Sent back, kept as a proposal, let go, expired | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
-| Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
+| Proposal | `proposed`, `approved`, `opened`, `dropped`, `expired` | Stored; its readiness in the queue (waiting, ready, taken) derived | `team_model::proposal`, which `teamd` writes through `team queue` and `team findings record`, its readiness `team_core::queue`'s | 4 |
+| Item (request, attention item, notice, hand-off) | `opened`, `surfaced`, `reminded`, `answered`, `expired`, `closed` | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
+| Finding | `pending`, `kept`, `let-go`, `expired`, `sent-back` | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
+| Effect | `claimed`, `done`, `failed` | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
 | Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
-| Word | Logged, voided, deferred | Stored | `team_model::word`, built | 4 |
-| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission, gone) derived | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
+| Word | `logged`, `deferred`, `voided` | Stored | `team_model::word`, built | 4 |
+| Session | life `launched`, `resumed`, `stowed`, `ended`; activity `busy`, `idle`, `stalled`, `waiting-on-permission`, `gone` | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 5b |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5b |
-| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
+| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
 | Playbook step | Pending, waiting (a gate), running, done, failed, skipped, rolled back | Derived, from the run's step events | The release playbook's checklists, by hand | after |
 
 <!-- /data: machines -->
@@ -213,6 +221,7 @@ The verbs table says which verbs `teamd` first resolves to the launch the caller
 Three limits stay: a process that has left its session's process tree is under no launch any more, until confinement (step 8); a caller that the session list or the ledger does not name passes as Daniel's, the load check's sessions included, whose launches the ledger never holds; and the coordinator and the assistant are no launches in the ledger, so `teamd` refuses neither: their settings and the client's terminal keep both from a steal and an acceptance, `command-guard` and the client refuse the assistant `take`, `renew` and `release`, and nothing refuses the coordinator the plain `take`, `renew`, `release` and `anchor`.
 The door's token is built: `teamd service ensure` writes it to `doors/<door>.token` under the machine's state directory, mode 0600, and a peer that presents it is the `Door` principal of that door, whose verbs are `hello`, `events` and `door_result` alone.
 A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); the verbs table's work-session row grants `post` alone and `report` passes by the peer's launch, not by that row, while `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `adopt_inbox`, `post_inbox`, the three `owe_*` verbs, `notice_judge`, `uptime_run`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor` take their sender from the same ancestry and every other verb takes none, so a process under a worker's Claude process calls those others as `DanielAtCommandLine`; the one other caller told by its process is the heartbeat's run that `teamd` itself started, which `notice_judge` alone takes as `Engine`, when the socket's peer descends from that run and is in `teamd`'s kernel session; `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until confinement (step 8) whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
+A report kind is held to a role by `authority::REPORTS`, a table of `team-model` that `reporters` reads: only a builder's session reports a `ticket-done`, a `review-ready`, a `merged-base`, a `pr` or a `gate` ([R:authority.reports.pr], [R:authority.reports.gate]), only a reviewer's a `verdict` ([R:authority.reports.verdict]), any role's a kind whose row is open, such as a `question` or a `blocked`, and no role's a kind no row holds.
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
 From step 5c `teamd` takes a caller's session from the cgroup its process is in, the scope its launch placed it in, never from its parents or its environment, and a caller it cannot place has no verbs.
@@ -457,7 +466,7 @@ Five kinds of process make up the running team:
 | Process | What it is | Lives |
 | - | - | - |
 | `teamd` | The engine, the only writer | One on the machine that holds the lease, a service the platform keeps running |
-| `team` | The command line, a client of the API | One run per command; it reads the records itself only when `teamd` is down |
+| `team` | The command line, a client of the API | One run per command; it reads the config files itself always, and the ledger and its projections itself only when `teamd` is down |
 | A door | A client of the API with its own token | A separate process |
 | A session | A model's run, started by `teamd` through a harness's adapter | Under its harness's own process tree, its shell inside its confinement (on Linux from step 8a the whole of it) and the whole in its task's slice of the team's limit |
 | A guard | A check of one tool call | A short process a harness's hook starts for that call |
@@ -535,7 +544,8 @@ The re-check of every word in force, asked at `teamd`'s start and after a take, 
 So do the notices of the posts an earlier stop cut off, which the same start or take opens.
 Until then `teamd` answers `team inbox` and writes nothing for it, neither a number, a close nor `waiting.md`, says so, and leaves to a later beat what a beat does on the lease alone: the production round, the owes whose PR merged and the move of a left `notices.json`, which the first judging of any notice makes sooner.
 A successor that meets a fresh lease its predecessor still holds while draining is refused as one to retry, never as final, and takes it only after the release or by a steal on Daniel's terminal, which is the client's check as `--accept-ledger`'s is (T716 Q3).
-A machine takes the lease only on a code checkout at or after the releaser's, with its `team` and `teamd` built from it, since an older checkout refuses a registry key or a ledger line of a newer schema version whole and a binary is bound to the checkout that built it.
+A machine takes the lease only on a code checkout at or after the releaser's, with its `team` and `teamd` built from it, since an older checkout refuses a ledger line of a newer schema version whole and a binary is bound to the checkout that built it.
+A registry key or a model config key a reader does not know is ignored by every reader but `team project --check` and `team models --check`, which refuse it ([R:config.registry-unknown-key], [R:config.models-unknown-field]), so a key a merge adds never breaks the older checkout a machine still runs.
 `team-resume` fast-forwards the code checkout to origin's before it takes the lease, refusing a diverged one, and its doctor step refuses a `teamd` older than its sources.
 When that fast-forward changes a build source, `team-resume` builds the binaries and runs `teamd service ensure`; a build or ensure that fails does not stop the resume at that step, and a fenced machine runs no ensure.
 A bare `team lease take` checks the ledger against the anchor and nothing of the taker's code, so before one, bringing the checkout level and building are the operator's until step 7's third phase writes the releaser's commit and schema version into the lease beside the anchor and the take enforces it.
@@ -596,7 +606,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 
 - **Purpose**: git and GitHub, everything a script does by running `git` or `gh` or calling GitHub's API, on the worker login and the owner login, and in the team home on the records login, which its own git config names.
 - **Operations**: worktrees and branches; a head's ancestry and lineage; fetch and push; a PR with its checks, its reviews and the merge queue; the reviewer App's check; the checkpoint of the records; GitHub's rate limit and its cache.
-  Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); the lease built the record operations `read_record`, `write_record` and `file_at`; a reviewer's verdict built `capabilities` and the two reads of a checkout, `origin` and `main_worktree`; each other operation is built by the step that first uses it.
+  Step 3 built a PR's read (`pr`), a head's ancestry (`is_ancestor`) and lineage (`adds_only_clean_merges`), the rate limit (`rate_limit`) and the login in use (`login`); the lease built the record operations `read_record`, `write_record` and `file_at`; a reviewer's verdict built `capabilities`, the two reads of a checkout, `origin` and `main_worktree`, and `team check` built `files`; each other operation is built by the step that first uses it.
 - **Adapters**: `vcs-github` now; none other planned.
   `teamd` builds it from a checkout its caller names, whose `bin/lib/worker-login` gives the worker login and whose `bin/lib/review-app` and `bin/lib/review-app-repos` give the capabilities report: `serve` names the checkout it serves (`--code`) for its reports, its reconciler and its lease, and `teamd vcs pr` the checkout it was built in.
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
@@ -604,6 +614,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named, and for which repositories beside the team's own it posts.
   Step 5a built the last two, as `reviewer_app` (the App's id and slug, none while the App is off) and `reviewer_app_repos` (the file's repositories as written, read only while the App is on); a file that is malformed is a refusal naming it.
   `origin(dir)` is a checkout's origin as an owner and name at the end of the moves, none with no origin, and `main_worktree(dir)` the directory its git directory lives in, none when it is not a checkout's.
+  `files(dir)` is the paths of a checkout's files that git lists, tracked and untracked but not ignored, sorted, which `team check` reads; a directory that is no checkout is refused.
 - **Known gaps**: while GitHub is unreachable the team holds; a repository that moved owner answers under both names.
 
 ### Harness
@@ -755,7 +766,7 @@ A door attests only what its own kind can read back, and never grants ([Authorit
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
 The API is versioned from its first release (`/v1`), and its generated schema, `crates/team-api/api-v1.schema.json`, is what a check holds against a breaking change: every version `dev` published that the checkout is built on is compared with the generator's output.
 A client reads an error `teamd` answered as `team_api::client::ClientError::Answered`, with the class, the reason id as text and the message, so an id a newer `teamd` made reads on an older client, and a failure on the client's own side is `ClientError::Local`.
-The schema's error `reason` is a string with an `enum` of every reason id, held equal to `team_model::error`'s tables by a test.
+The schema's error `reason` is a string with an `enum` of every reason id, held equal to `team_model::error`'s tables by a test, and an id a client does not know keeps its class's exit code and its message, which `crates/team-api/tests/schema.rs` and `crates/team-api/tests/client.rs` hold (T767 Q29).
 The check follows each verb's request and answer, and the top-level error, through every `$ref`, and holds a type a request reaches alone to a request's rules, one an answer or the error reaches alone to an answer's, and one reached by both or by neither to both.
 A removed or retyped property, type or verb, a lost enum value or a lost branch of a `oneOf` or `anyOf` is a break in both; a property that became required is one in a request, and a property no longer required, a value gained by a named enum type or a gained branch is one in an answer, since a client reads those as closed; a verb that gained a request is a break, and one that gained an answer is not.
 A property's string that gains an `enum`, or a value in its `enum`, is compatible in an answer, and an `enum` added to one a request reaches is a break, since it narrows what a request may send.
@@ -782,7 +793,7 @@ A proposal, which each step confirms for its own crates:
 | `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path and the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
-| `team-cli` | The `team` command, a client of the API, which only reads the records when `teamd` is down; `team check`, which reads the code checkout; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `fetch-sites`, `harness-claude-code` and the OS's adapter |
+| `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models` and `team check`, which read the config and the code checkout themselves; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 | `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool a repository's CI runs from its release, outside the engine | nothing |
 
@@ -794,6 +805,7 @@ Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` an
 Step 7 confirms `team-platform-macos`, which builds empty on any OS but macOS and takes from crates.io `rustix`, for `F_FULLFSYNC`, signals and the user's id, and `tempfile` for its tests.
 Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect` as a dev dependency of `team-core` alone, for the lease's spec, with one `deny.toml` exception for the crate `colored` (MPL-2.0) it pulls in (T716 Q2).
 T763 confirms `comment-check`, and the dependencies `tree-sitter` with the grammars `tree-sitter-rust`, `tree-sitter-python`, `tree-sitter-typescript`, `tree-sitter-javascript`, `tree-sitter-html` and `tree-sitter-css`, and `toml` (T763 spec).
+Step 5a confirms `toml` for `team-model`, which reads `projects.toml` and `models.toml` and embeds the rule registry's files, and gives `team-cli` its three commands that read the config and the checkout themselves, `team project`, `team models` and `team check`, which take `team-model`, `team-vcs`, `vcs-github` and `comment-check` among the dependencies the table names.
 T782 confirms `team-fetch` and its adapter crate `fetch-sites`, built ahead of the core, and the dependency `url`, with which `team-fetch` reads a link (T782 spec).
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
@@ -861,8 +873,8 @@ The core is checked in layers, each with the steps it runs at:
 | The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
 | The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names and `teamd`'s direct file calls to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
-| The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Step 5a on, in CI |
-| The doc's tables | `team check`: the columns `team-model` holds are generated, and the rest checked against the tree and the enum ([How it is kept](#how-it-is-kept)) | Step 5a on, in CI |
+| The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Built at step 5a, in CI |
+| The doc's tables | `team check`: the Writers the contract allows and States columns are generated, and the rest checked against the tree, the enum and the machines ([How it is kept](#how-it-is-kept)) | Built at step 5a, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
 | The lease's spec | A Quint spec of the epoch fence, the steal, the steal that also accepts the taker's ledger, offline and a draining successor, `crates/team-core/spec/lease.qnt`, checked with Apalache by `tests/lease-spec` to 6 steps, which CI's `rust` job runs on a PR that changes a lease path (`crates/team-core/src/lease*`, `crates/team-model/src/lease*`, the spec or the driver) or `crates/team-core/src/writer.rs`, and not `fence.rs`, and driven against `team-core`'s lease code and its `Writer`, which makes each append, through `quint-connect`, so the spec cannot drift | Step 7 |
 | The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
@@ -890,7 +902,7 @@ The core's tables of rules keep their own design and gain only a rule id on each
 - `team-guard`'s guard checks, listed in a table of `team-model` that `team-guard` reads.
 
 `team check` is one command of `team-cli`, which reads the checkout, and its pure logic is in `team-model`; CI runs it from step 5a.
-The comment checker's check that an ADR's paths and symbols still exist is `comment-check`'s, and step 5a's `team check` resolves paths and symbols through the same function of its library; step 5a settles which crate depends on that library.
+The comment checker's check that an ADR's paths and symbols still exist is `comment-check`'s, and `team check` resolves a Rust or Python file's symbols through the same function of its library, so `team-cli` depends on `comment-check`; a bash function, a jq def and a bats test are found by the line that defines them.
 
 The decision check is `teamd`'s from step 6.
 It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a section anchor this doc no longer has, a task closed unmerged, a missing rule, or a path that does not cite it.
@@ -938,7 +950,7 @@ They are ordered so that each needs earlier steps only: the platform port and it
 | 2 | The model and the record: `team-model` (the event enum with schema versions, upcasters and door-neutral kinds, every typed machine with its table, the folds, the error type, the authority tables' types), the Rust append (contract, hash chain, lock) that bash's `ledger_append` calls, Platform's paths, locks and file semantics with the Linux adapter, the Clock port | 1 | The Rust fold agrees with the jq fold on the real ledger, and every append goes through the Rust append | T674 |
 | 3 | The engine service: `teamd` installed and supervised through Platform (service lifecycle, the socket with peer credentials, the process primitive; Linux), `team-api` and the `team` command, bash's appends through `teamd`, the Vcs port, the Harness port with its Claude Code adapter and the session machine, effects with the reconciler, the replay check, workers' reports kind by kind | 2 | The coordinator pastes no worker message | T703 |
 | 4 | What waits on someone: the item family (requests, the inbox, notices), `current.md`'s asks and owes retired, the verifier of Daniel's words with the re-check at the source, proposals in place of queue files, memory proposals, findings that can expire, and `door-discord`'s first half (it posts asks and notices, and reads a word's source back) | 3 | `current.md` holds no request, and no review note is a hand-made file | T738 |
-| 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no verdict script, `tests/rust-core-doc.bats` is deleted, and the port map holds no script row of step 5a | - |
+| 5a | The crates' base (the error reasons by owner, typed roles and effect kinds, one test harness), the config readers (`projects.toml` and `models.toml` as `team project` and `team models`, a reviewer's verdict facts) and the rule registry with `team check` (rules, citations, the doc's tables, the toolkits' names) | 4 | `teamd` runs no `bin/team-project` and no verdict script, the doc's bats file is deleted in favour of `team check`'s rules, and the port map holds no script row of step 5a | T768 |
 | 5b | The read model as the readers' fold: events read once as typed, version-checked events, a view per question, `team-snapshot`, `team-state`, `team-time`, `team-retro`, `team-tickets` and the inbox's rules as views, the Ticket and Drill machines, `team-sweep`'s rules as attention items, health problems, the session machine's events | 5a | `bin/lib/ledger.jq` and `tests/fold-check` are deleted, and the port map holds no script row of step 5b | - |
 | 5c | The engine's handlers and the launch: the runtime of [The engine's handlers](#the-engines-handlers), the principal resolved once, the launch as an action with its admission, level, limits and placement, the Docker stacks and provider ports, briefs, toolkits and grants as data, stow and resume of a session, the usage record, hand-off delivery, the review cycle's routing, the coordinator as a launch | 5b | No script under `bin/` runs `claude` but those of steps 5d, 6, 7 and 8, and the port map holds no script row of step 5c | - |
 | 5d | Merge and close in the engine: `give_merge_word` and the evaluator of the words' validity rules, the merge queue with a merge judged as the base's host makes it, the checks wait, the catch-up, the reviewer App's check and a review's posts, open, close, the checkpoint and the records' push, the code checkout's follow | 5c | The coordinator runs no command in the background to wait, no session is given a GitHub login, and the port map holds no script row of step 5d | - |
@@ -957,7 +969,7 @@ A row whose Step cell is a range or a list counts as a row of the last step it n
 
 Each sub-step ports against an oracle, and some of it is new:
 
-- 5a: the oracle is `tests/team-project.bats` and `tests/team-models.bats`, each run against both readers until its callers move and its script goes, and the cases of `tests/rust-core-doc.bats` as `team check`'s tests; new are the unknown-key rule, the two reports only a builder sends, the client's answered error and the toolkits' names.
+- 5a: the oracle was `tests/team-project.bats` and `tests/team-models.bats`, each run against both readers until its callers moved and its script went, and the cases of the doc's bats file as `team check`'s tests; new were the unknown-key rule, the two reports only a builder sends, the client's answered error and the toolkits' names.
 - 5b: the oracle is the jq fold on the real ledger (`tests/fold-check`), until each fold is deleted; new are attention items for `team-sweep`'s problems, a health problem for a replay break after the baseline, a ticket file's hash at approval, the refusal of an event kind the enum does not name and the read through a `teamd` one-shot while `teamd` is down.
 - 5c and 5d: the oracle is the bats cases of each script they replace, pinned at a commit and re-pointed at the `team` command before the script is deleted; new are the requirement rows whose notes say "New" or name a ticket of T764, and admission refusing a launch on quota, each a ticket of its own after its sub-step's parity.
 - 5e: the oracle is T662's inventory, each row an engine check with a test; new are judgment sessions.
@@ -1016,11 +1028,6 @@ Each row names the requirement and the step that builds it, and its note names t
 | 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723, tested by `tests/team-open.bats` |
 | 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723, tested by `tests/team-merge.bats` |
 | 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
-| 5a | Every checkable rule has one registry entry, prose cites it, and `team check` holds rules, citations and the doc's tables | Paused: T677's bash registry and table generator |
-| 5a | A registry or model config key a reader does not know is ignored by every reader but `team project --check` and `team models --check`, which refuse it, so a key a merge adds never breaks an older checkout | New: the queued item that a new registry key breaks older code |
-| 5a | Only a builder's session reports a PR or a gate run | New |
-| 5a | A client's answered error is a type of its own, and the API's schema lists every reason id (T767 Q29) | New |
-| 5a | `team check` refuses two toolkits shipping one skill, agent or server name | T764 ticket 03 |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
 | 5b | A plan's approval records the sha256 of each ticket file beside `plan.md`'s, `spec.md`'s and `scope.txt`'s, and a done ticket whose file changed since opens an attention item naming it and the tickets it blocks; the engine never undoes a done ticket (T767 Q4) | New |
@@ -1094,7 +1101,7 @@ Daniel's interface requirements, but for their verified message and file transfe
 
 Toolkits and playbooks become domain objects, data in `team-model` (T764 design).
 The core's steps build the room they need, as the requirement rows of [The order of work](#the-order-of-work) say, and the rest is built after the core.
-A toolkit is a directory with a manifest of its roles, its `requires`, its machine needs and the grant its servers start under; `team check` refuses two toolkits shipping the same skill, agent or server name, and a launch resolves `requires` and checks again.
+A toolkit is a directory with a manifest of its roles, its `requires`, its machine needs and the grant its servers start under; `team check` refuses two toolkits shipping the same skill, agent or server name ([R:toolkits.one-owner]), and a launch resolves `requires` and checks again.
 A toolkit's OS-specific parts go through the platform port.
 A project's `toolkits` in the registry is its default set, which a launch takes without asking, and any other toolkit of agent-team is loaded on the coordinator's recorded approval (T764 Q1).
 Access is a grant apart from toolkits, which never carry authority: a row of the grant table, given by Daniel's word, and made real by confinement at step 8a.
@@ -1346,82 +1353,82 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 <!-- data: port-map-kinds -->
 
-| Kind | Written today by | Written in the core by | Seam |
+| Kind | Writers the contract allows | Written in the core by | Seam |
 | - | - | - | - |
-| `answered` | `team-log` (no `message` or `item`), `teamd` (`team answer`) | `answer_ask` | `api` |
-| `architecture-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
-| `asked` | `team-log` (no `script` or `sha256`), `teamd` (`team ask`) | a request's opening (step 4) | `api` |
-| `attachment-posted` | `teamd`, for `team post` (step 4) | a door through the API | `api` |
-| `attachment-retracted` | `teamd`, for `team post --retract` (step 4) | a door through the API | `api` |
-| `blocked` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `branch-renamed` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `vcs` |
+| `answered` | `team-log`, `teamd` | `answer_ask` | `api` |
+| `architecture-schedule` | `teamd` | `team-core`, on Daniel's word | `api` |
+| `asked` | `team-log`, `teamd` | a request's opening (step 4) | `api` |
+| `attachment-posted` | `teamd` | a door through the API | `api` |
+| `attachment-retracted` | `teamd` | a door through the API | `api` |
+| `blocked` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `branch-renamed` | `team-log`, `teamd` | `team-core` | `vcs` |
 | `caught-up` | `team-catch-up` | `team-core` | `vcs` |
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
-| `conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
-| `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` from a worker's report (step 3) | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
+| `conversation` | `teamd` | a door through the API | `api` |
+| `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
-| `done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `effect-claimed` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
-| `effect-settled` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
-| `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `finding-expired` | `teamd`, the heartbeat's expiry of a finding no triage reached in 14 days (step 4) | an unmet triage's expiry (step 4) | `none` |
-| `finding-recorded` | `teamd`, for `team findings record`, which `team-next` runs, and `team queue import` (step 4) | `team findings record` (step 4) | `none` |
-| `finding-triaged` | `teamd`, for `team findings triage` (step 4) | `team findings triage` (step 4) | `none` |
+| `done` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `effect-claimed` | `teamd` | `teamd` | `none` |
+| `effect-settled` | `teamd` | `teamd` | `none` |
+| `failed` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `finding-expired` | `teamd` | an unmet triage's expiry (step 4) | `none` |
+| `finding-recorded` | `teamd` | `team findings record` (step 4) | `none` |
+| `finding-triaged` | `teamd` | `team findings triage` (step 4) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
-| `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
+| `gate-run` | `team-log`, `teamd` | `team-core` | `none` |
 | `handoff` | `team-assistant` | a hand-off item's opening (step 6) | `api` |
 | `held` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
-| `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `interview-conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
-| `inbox-posted` | `teamd`, for `team inbox --post` (step 4) | a door through the API | `api` |
-| `item-closed` | `teamd`, for an inbox item that settled or was withdrawn, an owe, an ask of the team's own and a notice (step 4) | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-expired` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's expired transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-numbered` | `teamd`, for an item the inbox lists for the first time and for `team inbox --adopt` (step 4) | `teamd` | `api` |
-| `item-opened` | `teamd`, for an inbox item, an owe, an ask of the team's own and a notice (step 4) | an item's opened transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-reminded` | `teamd`, for a notice that still stands (step 4) | an item's reminded transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-surfaced` | `teamd`, for `team ask`, one line for the conversation and one for #coordinator (an ask of the team's own has the second alone), and for a notice it posts or keeps for the digest (step 4) | an item's surfaced transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `inbox-posted` | `teamd` | a door through the API | `api` |
+| `injection` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `interview-conversation` | `teamd` | a door through the API | `api` |
+| `item-closed` | `teamd` | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-expired` | `teamd` | an item's expired transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-numbered` | `teamd` | `teamd` | `api` |
+| `item-opened` | `teamd` | an item's opened transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-reminded` | `teamd` | an item's reminded transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
-| `ledger-accepted` | `teamd`, on `team lease take --accept-ledger`, with or without `--steal` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
-| `merge-approved` | `teamd` (`team word log`, which `team-log` runs) | `give_merge_word` | `api` |
-| `merge-default-restored` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
+| `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
+| `merge-approved` | `teamd` | `give_merge_word` | `api` |
+| `merge-default-restored` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired, `team-log` refuses a new one | none: retired, read only | `none` |
+| The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
-| `paused` | `team-log`, `team-worker`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
+| `paused` | `team-log`, `team-worker`, `teamd` | `team-core` | `none` |
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| `plan-approved` | `team-log` (the coordinator's), `teamd` (Daniel's, `team word log`, which `team-log` runs) | `approve_plan` | `api` |
-| `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
-| `proposal-amended` | `teamd`, for `team queue amend` and `set`, `team memory ticket`, and a review-notes proposal's later review for `team findings record` (step 4) | `team queue amend` (step 4) | `none` |
-| `proposal-approved` | `teamd`, for `team queue approve`, `team queue import`, `team memory approve` and a review-notes proposal approved by rule for `team findings record` (step 4) | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
-| `proposal-dropped` | `teamd`, for `team queue drop`, `team memory drop` and a review-notes proposal whose findings were all let go or expired (step 4) | `team queue drop` (step 4) | `none` |
-| `proposal-expired` | `teamd`, the heartbeat's expiry of a proposal nobody approved in 30 days (step 4) | an unapproved proposal's expiry (step 4) | `none` |
-| `proposal-opened` | `teamd`, for `team queue take`, `tidy` and `import` (step 4) | `team queue take` (step 4) | `none` |
-| `proposal-proposed` | `teamd`, for `team queue propose`, `team queue import`, `team memory collect` and a review-notes proposal for `team findings record` (step 4) | `team queue propose` (step 4) | `none` |
+| `plan-approved` | `team-log`, `teamd` | `approve_plan` | `api` |
+| `pr` | `team-log`, `teamd` | a worker's report (step 3) | `vcs` |
+| `proposal-amended` | `teamd` | `team queue amend` (step 4) | `none` |
+| `proposal-approved` | `teamd` | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
+| `proposal-dropped` | `teamd` | `team queue drop` (step 4) | `none` |
+| `proposal-expired` | `teamd` | an unapproved proposal's expiry (step 4) | `none` |
+| `proposal-opened` | `teamd` | `team queue take` (step 4) | `none` |
+| `proposal-proposed` | `teamd` | `team queue propose` (step 4) | `none` |
+| `question` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
-| `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
-| `resumed` | `team-log` (no `message`), `teamd` (`team answer`, and with a `message`, `team word log`, which `team-log` runs) | `team-core` | `none` |
+| `resumed` | `team-log`, `teamd` | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
-| `retro-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
+| `retro-schedule` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `review` | `team-log` | a reviewer's report (step 5c) | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
-| `ticket-done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
+| `ticket-done` | `team-log`, `teamd` | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
 | `trial-marked` | `team-land` | `team-core` | `vcs` |
 | `trial-unmarked` | `team-land` | `team-core` | `vcs` |
 | `waiting` | `team-log` | `team-core` | `none` |
 | `walk` | `team-ui` | `team-core` | `api` |
 | `walk-message` | `team-thread`, `team-ui` | a door through the API | `api` |
-| `word-confirmed` | `teamd`, on a re-check that finds a deferred word's source readable and unchanged | `teamd` (`team_model::word`) | `api` |
-| `word-deferred` | `teamd`, on a re-check that cannot reach a logged word's door | `teamd` (`team_model::word`) | `api` |
-| `word-voided` | `teamd`, on a re-check that finds a word's source edited, deleted, not Daniel's or moved out of the places its kind counts in | `teamd` (`team_model::word`) | `api` |
+| `word-confirmed` | `teamd` | `teamd` (`team_model::word`) | `api` |
+| `word-deferred` | `teamd` | `teamd` (`team_model::word`) | `api` |
+| `word-voided` | `teamd` | `teamd` (`team_model::word`) | `api` |
 | `worktree-added` | `team-open` | `team-core` | `vcs` |
 | `worktree-moved` | `team-open` | `team-core` | `vcs` |
 | `worktree-returned` | `team-close` | `team-core` | `vcs` |
@@ -1438,10 +1445,9 @@ The effect kinds, which step 2 added, and the item, word, proposal and finding k
 | - | - | - |
 | `effect-claimed`, `effect-settled` | Every outside effect, by its effect key (kind, target, idempotency key); the kinds are in the contract from step 2 | 3 (the reconciler), 5c (each action) |
 | `action-started`, `action-waiting`, `action-waited`, `action-ended` | An action's progress, read from the ledger alone | 5c |
-| A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5c |
+| A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5c (resumed, stowed and ended) |
 | An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5b (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
-| A word voided or deferred at its source | The re-check of a word; `word-voided`, `word-deferred` and `word-confirmed` are in the contract from step 4 | 4 |
 | A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files; the `proposal-*` and `finding-*` kinds are in the contract from step 4; `teamd` writes the `finding-*` kinds and a review-notes proposal's | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
@@ -1517,10 +1523,10 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
 | `comment-check.toml` | the code | `comment-check` | `none` | - | Config: the paths the checker reads |
 | `comment-check-baseline.json` | the code | `comment-check` | `none` | - | Config: the comment baseline, which `comment-check baseline` rewrites |
-| The rule registry's TOML files | the code | `team-model` | `none` | 5a | Planned: the rules, read at build time; the authority file among them is a guarded path |
+| The rule registry's TOML files | the code | `team-model` | `none` | 5a | Config: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
 | `.codegraph/.gitignore` | the code | `stays` | `none` | - | CodeGraph's own ignore file, so a worktree's index stays out of git |
-| `toolkits/*/.mcp.json`, `mcp-roles.json`, `hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
+| `toolkits/*/.mcp.json`, `toolkits/*/mcp-roles.json`, `toolkits/*/hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
 | `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
 | `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
 
@@ -1711,7 +1717,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T767 Q25 | With `teamd` down, `team` reads the records through a `teamd` one-shot, which keeps one replay | - | [The order of work](#the-order-of-work) |
 | T767 Q26 | The team's session id is built with the launch | - | [The order of work](#the-order-of-work) |
 | T767 Q27 | The launch's rendered config and the search reminder hook join the Harness trait, its fake and its suite, at step 5c, before a second harness | - | [The order of work](#the-order-of-work) |
-| T767 Q29 | A client's answered error is a type of its own, and the schema lists the reason ids as an enum | - | [The order of work](#the-order-of-work) |
+| T767 Q29 | A client's answered error is a type of its own, and the schema lists the reason ids as an enum | - | [Ports and adapters](#ports-and-adapters) |
 | T767 Q31 | The workspace is unix-only until Windows is planned, with `teamd`'s `main.rs` as its one composition root | - | [ADR 0029](adr/0029-the-workspace-is-unix-only-until-windows-is-planned.md) |
 | T767 Q33 | The lease's module is split into files after the drills, and the fence's verdict moves to `team-guard` at step 8 | - | [The order of work](#the-order-of-work) |
 | T767 Q34 | A Discord id becomes a type of its own in the door at step 6 | - | [The order of work](#the-order-of-work) |

@@ -31,7 +31,9 @@
 # permission settings, the role prompts,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
 # Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, bin/team,
-# which runs the team binary, and the sources of every crate,
+# which runs the team binary, the sources of every crate and the rule file of the authority
+# (crates/team-model/rules/authority.toml, whose rules state who may call which verb and when a
+# word is valid),
 # data-check, hook-paths, which holds a merge from taking a script that running sessions' hooks
 # run, the outbound content scanner (bin/lib/content-scan, its checks bin/lib/content-scan.sh,
 # its secret patterns bin/lib/content-patterns.json), the records and code lists, the command
@@ -77,3 +79,4 @@ guardrails@own roles/.*
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
 guardrails@own crates/[^/]+/src/.*
+guardrails@own crates/team-model/rules/authority\.toml

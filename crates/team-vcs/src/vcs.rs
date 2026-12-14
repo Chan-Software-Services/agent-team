@@ -35,4 +35,5 @@ pub trait Vcs {
     fn capabilities(&self) -> Result<Capabilities, Error>;
     fn origin(&self, dir: &Path) -> Result<Option<String>, Error>;
     fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error>;
+    fn files(&self, dir: &Path) -> Result<Vec<String>, Error>;
 }

@@ -138,6 +138,18 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_checkouts_files_are_the_tracked_and_the_untracked_but_not_the_ignored() {
+            $crate::contract::a_checkouts_files_are_the_tracked_and_the_untracked_but_not_the_ignored::<
+                $subject,
+            >();
+        }
+
+        #[test]
+        fn a_directory_that_is_not_there_has_no_files_listed_and_is_refused() {
+            $crate::contract::a_directory_that_is_not_there_has_no_files_listed_and_is_refused::<$subject>();
+        }
+
+        #[test]
         fn a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused() {
             $crate::contract::a_files_bytes_read_at_a_commit_and_a_missing_path_is_refused::<
                 $subject,
@@ -659,6 +671,37 @@ pub fn a_checkouts_origin_is_its_owner_and_name_at_the_end_of_the_moves_or_none<
     let _ = repos.git(&["remote", "remove", "origin"]);
     assert_eq!(vcs.origin(home).expect("no origin"), None);
     assert_eq!(vcs.origin(&repos.nowhere()).expect("no repository"), None);
+}
+
+pub fn a_checkouts_files_are_the_tracked_and_the_untracked_but_not_the_ignored<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let home = repos.home();
+    fs::create_dir_all(home.join("docs")).expect("a directory");
+    let _ = repos.commit("docs/tracked.md", "kept\n", "a tracked file");
+    let _ = repos.commit(".gitignore", "ignored.txt\n", "an ignore rule");
+    fs::write(home.join("ignored.txt"), "never listed\n").expect("an ignored file");
+    fs::write(home.join("untracked.txt"), "listed\n").expect("an untracked file");
+    fs::write(home.join("with space.txt"), "listed\n").expect("a name with a space");
+    assert_eq!(
+        vcs.files(home).expect("a checkout"),
+        [
+            ".gitignore",
+            "base.txt",
+            "docs/tracked.md",
+            "untracked.txt",
+            "with space.txt"
+        ]
+    );
+}
+
+pub fn a_directory_that_is_not_there_has_no_files_listed_and_is_refused<S: Subject>() {
+    let repos = Repos::new();
+    let (_root, vcs) = subject::<S>(&scripted(Vec::new(), LoginKind::Worker));
+    let error = vcs
+        .files(&repos.nowhere())
+        .expect_err("a directory that is not there");
+    assert_eq!(error.class, Class::Refused, "{error}");
 }
 
 pub fn a_checkouts_main_worktree_is_where_its_git_directory_lives_or_none<S: Subject>() {
