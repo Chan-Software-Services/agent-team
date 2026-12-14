@@ -230,7 +230,7 @@ fn a_rule_that_is_not_in_the_registry_and_a_malformed_line_exit_2() {
         (
             Some(2),
             String::new(),
-            "team check: usage: team check [--root <dir>] [--rule <id>]\n".to_owned()
+            "team check: usage: team check [--root <dir>] [--rule <id> | --write]\n".to_owned()
         )
     );
 }
@@ -258,4 +258,54 @@ fn git_that_does_not_answer_exits_75_naming_git() {
     let (code, out, err) = said(&checkout.run_with_path(&[], Some(empty.path())));
     assert_eq!((code, out.as_str()), (Some(75), ""));
     assert!(err.starts_with("team check: could not start git"), "{err}");
+}
+
+#[test]
+fn write_rewrites_the_generated_cells_of_the_doc_alone_and_a_second_run_leaves_its_bytes() {
+    let doc = "# Doc\n\n<!-- data: machines -->\n\n| Machine | States | Today |\n| - | - | - |\n| Plan | Drafted, approved | `plan-approved` |\n| Ticket | Blocked | `bin/team-tickets` |\n\n<!-- /data: machines -->\n";
+    let checkout = Checkout::new(&[("docs/rust-core.md", doc)]);
+    let (code, out, err) = said(&checkout.run(&["--write"]));
+    assert_eq!(code, Some(1));
+    assert_eq!(err, "team check: wrote docs/rust-core.md\n");
+    assert!(
+        out.contains("docs/rust-core.md:0: doc.generated-columns: no table sits between markers named port-map-kinds\n"),
+        "{out}"
+    );
+    let written = std::fs::read_to_string(checkout.path().join("docs/rust-core.md")).expect("doc");
+    assert!(
+        written.contains("| Plan | plan `drafted`, `approved`, `withdrawn`; version `approved`, `replaced`, `withdrawn` | `plan-approved` |\n"),
+        "{written}"
+    );
+    assert!(written.contains("| Ticket | Blocked | `bin/team-tickets` |\n"));
+    assert!(!out.contains("the States cell of Plan"), "{out}");
+    let (_, again, quiet) = said(&checkout.run(&["--write"]));
+    assert_eq!(quiet, "");
+    assert_eq!(again, out);
+    let after = std::fs::read_to_string(checkout.path().join("docs/rust-core.md")).expect("doc");
+    assert_eq!(after, written);
+}
+
+#[test]
+fn a_cell_that_differs_is_named_without_write_and_the_doc_is_not_touched() {
+    let doc = "# Doc\n\n<!-- data: machines -->\n\n| Machine | States |\n| - | - |\n| Word | Logged |\n\n<!-- /data: machines -->\n";
+    let checkout = Checkout::new(&[("docs/rust-core.md", doc)]);
+    let (code, out, err) = said(&checkout.run(&[]));
+    assert_eq!((code, err.as_str()), (Some(1), ""));
+    assert!(
+        out.contains("docs/rust-core.md:7: doc.generated-columns: the States cell of Word is Logged, and its table says `logged`, `deferred`, `voided`: run team check --write\n"),
+        "{out}"
+    );
+    let after = std::fs::read_to_string(checkout.path().join("docs/rust-core.md")).expect("doc");
+    assert_eq!(after, doc);
+}
+
+#[test]
+fn write_with_a_rule_is_a_malformed_command_line() {
+    let checkout = Checkout::new(&[("README.md", "x\n")]);
+    let (code, out, err) = said(&checkout.run(&["--write", "--rule", "doc.steps"]));
+    assert_eq!((code, out.as_str()), (Some(2), ""));
+    assert_eq!(
+        err,
+        "team check: usage: team check [--root <dir>] [--rule <id> | --write]\n"
+    );
 }

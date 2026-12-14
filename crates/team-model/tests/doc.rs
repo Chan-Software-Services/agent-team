@@ -139,7 +139,12 @@ fn the_real_tree_holds_the_four_rules_and_the_registry_names_them() {
             "doc.no-retired-name",
             "doc.decisions-index",
             "doc.port-template",
-            "doc.steps"
+            "doc.steps",
+            "doc.generated-columns",
+            "doc.port-map-paths",
+            "doc.bin-has-row",
+            "doc.records-paths",
+            "doc.new-kinds"
         ]
     );
     assert_eq!(doc_problems(rules, &real_tree()), Vec::<Problem>::new());

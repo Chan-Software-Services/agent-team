@@ -4,6 +4,7 @@ use std::fmt;
 use crate::rules::{self, Home, Row, Rule};
 
 pub mod doc;
+pub mod tables;
 pub mod toolkits;
 
 pub trait Tree {
@@ -279,6 +280,7 @@ pub fn problems(rules: &[Rule], rows: &[Row], tree: &dyn Tree) -> Vec<Problem> {
     problems.extend(row_problems(rules, rows, tree));
     problems.extend(citation_problems(rules, &files, tree));
     problems.extend(doc::problems(rules, tree));
+    problems.extend(tables::problems(rules, tree));
     problems.extend(toolkits::problems(rules, tree));
     problems
 }

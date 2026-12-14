@@ -110,6 +110,19 @@ fn the_command_line_takes_each_of_root_and_rule_once_in_either_order() {
         parsed(&["--rule", "a.b", "--root", "/r"]),
         Some((Some(PathBuf::from("/r")), Some("a.b".to_owned())))
     );
+    let written = |line: &[&str]| asked(&words(line)).map(|asked| asked.write);
+    assert_eq!(written(&["--write"]), Some(true));
+    assert_eq!(written(&["--root", "/r", "--write"]), Some(true));
+    assert_eq!(written(&["--write", "--root", "/r"]), Some(true));
+    assert_eq!(written(&["--root", "/r"]), Some(false));
+    for line in [
+        &["--write", "--write"][..],
+        &["--write", "--rule", "a.b"],
+        &["--rule", "a.b", "--write"],
+        &["--write", "extra"],
+    ] {
+        assert!(written(line).is_none(), "{line:?}");
+    }
     for line in [
         &["--root"][..],
         &["--root", "/a", "--root", "/b"],
@@ -140,6 +153,6 @@ fn a_command_line_that_is_malformed_prints_the_usage_and_exits_2() {
     assert!(stdout.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&stderr),
-        "team check: usage: team check [--root <dir>] [--rule <id>]\n"
+        "team check: usage: team check [--root <dir>] [--rule <id> | --write]\n"
     );
 }

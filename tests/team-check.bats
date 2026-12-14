@@ -37,7 +37,7 @@ tree() {
   run_bin --separate-stderr team check --root "$REPO_ROOT" --rule registry.home-exists
   assert_equal "$status" 0
   assert_contains "$output" "registry.home-exists: "
-  grep -qF '#   team check [--root <dir>] [--rule <id>]' "$REPO_ROOT/bin/team"
+  grep -qF '#   team check [--root <dir>] [--rule <id> | --write]' "$REPO_ROOT/bin/team"
 }
 
 @test "team check names a citation of no rule in a checkout by its file and line" {
@@ -54,5 +54,5 @@ tree() {
   assert_equal "$stderr" "team check: no rule registry.nope"
   run_bin --separate-stderr team check --bad
   assert_equal "$status" 2
-  assert_equal "$stderr" "team check: usage: team check [--root <dir>] [--rule <id>]"
+  assert_equal "$stderr" "team check: usage: team check [--root <dir>] [--rule <id> | --write]"
 }

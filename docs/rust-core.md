@@ -11,8 +11,8 @@ It states the design in the present tense, and what was decided when is in the [
   The marked tables are `steps`, `machines`, `port-map-commands`, `port-map-hooks`, `port-map-library`, `port-map-kinds`, `port-map-new-kinds`, `port-map-records` and `decisions`.
   Each is generated from its source or checked against it (H262 Q2).
   From step 5a `team check` does both ([The order of work](#the-order-of-work)):
-  - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the enum's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
-  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core, each of the three keeping a row for whatever macOS still runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
+  - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the contract's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
+  - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core, each of the three keeping a row for whatever macOS still runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` the enum has sits in a row whose Step cell says what is still to build; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
   - `steps`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
   - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `team check` ([R:doc.no-retired-name]).
   - Until step 5a the port map rule below holds the port map's tables by review.
@@ -31,6 +31,12 @@ It states the design in the present tense, and what was decided when is in the [
   - [R:doc.decisions-index] Each decision of the Rust core doc's index lands in one section that exists and is cited there once and nowhere else, or in an ADR that lists it in its sources, or in the index, or is superseded by another row, and in the last three is cited nowhere, and every citation is an id of the index.
   - [R:doc.port-template] Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order.
   - [R:doc.steps] Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id.
+- `team check` holds the doc's tables to five more rules, the first the one `team check --write` carries out:
+  - [R:doc.generated-columns] The Kind and Written today by cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites them.
+  - [R:doc.port-map-paths] Each path of the port map's commands, hooks and library tables is in the checkout.
+  - [R:doc.bin-has-row] Each file under `bin/` but `bin/lib/vendor/` has a row of the port map's commands, hooks or library table, or is under a directory's row.
+  - [R:doc.records-paths] Each path of a row of the port map's records table whose Where is the code is in the checkout.
+  - [R:doc.new-kinds] A kind of the port map's new kinds table that the event enum has is in a row whose Step cell says in parentheses what is still to build.
 
 Sources, each a path in the team home, which this doc summarises and never replaces:
 
@@ -157,19 +163,19 @@ The table gives each machine its states, whether it is stored or derived, where 
 
 | Machine | States | Stored or derived | Today | Step |
 | - | - | - | - | - |
-| Task lifecycle | The statuses and phases of the lifecycle table, with its park causes; the table is `team-model`'s, generated as `bin/lib/lifecycle.json` | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
-| Plan | Drafted (no approval yet); approved, a version with its files' hashes and its scope; withdrawn; a version replaced by a later approval whose files differ | Stored | `plan-approved` and its withdrawal | 2 |
+| Task lifecycle | status `unknown`, `legacy`, `open`, `closed`, `closed-own-retro`; phase `planning`, `building`, `in-review`, `awaiting-merge`, `merged-part`, `merged`; park cause `daniel-hold`, `ask`, `daniel`, `outside`, `task`, `worker`, `denial`, `room`, `stow`, `coordinator-hold`, `offline`, `limit`, `machine`, `shutdown` | Stored | `bin/lib/lifecycle.json`, `bin/lib/ledger.jq` | 2 |
+| Plan | plan `drafted`, `approved`, `withdrawn`; version `approved`, `replaced`, `withdrawn` | Stored | `plan-approved` and its withdrawal | 2 |
 | Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5b |
-| Proposal | Proposed, approved, opened, dropped, expired | Stored; its readiness in the queue (waiting, ready, taken) derived | `team_model::proposal`, which `teamd` writes through `team queue` and `team findings record`, its readiness `team_core::queue`'s | 4 |
-| Item (request, attention item, notice, hand-off) | Opened, surfaced, reminded, answered or expired, closed | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
-| Finding | Sent back, kept as a proposal, let go, expired | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
-| Effect | Claimed, settled (done or failed) by its effect key; interrupted derived, a claim with no settle at a start or takeover | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
+| Proposal | `proposed`, `approved`, `opened`, `dropped`, `expired` | Stored; its readiness in the queue (waiting, ready, taken) derived | `team_model::proposal`, which `teamd` writes through `team queue` and `team findings record`, its readiness `team_core::queue`'s | 4 |
+| Item (request, attention item, notice, hand-off) | `opened`, `surfaced`, `reminded`, `answered`, `expired`, `closed` | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
+| Finding | `pending`, `kept`, `let-go`, `expired`, `sent-back` | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
+| Effect | `claimed`, `done`, `failed` | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
 | Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
-| Word | Logged, voided, deferred | Stored | `team_model::word`, built | 4 |
-| Session | Its life (launched, resumed, stowed, ended) stored; its activity (busy, idle, stalled, waiting on a permission, gone) derived | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
+| Word | `logged`, `deferred`, `voided` | Stored | `team_model::word`, built | 4 |
+| Session | life `launched`, `resumed`, `stowed`, `ended`; activity `busy`, `idle`, `stalled`, `waiting-on-permission`, `gone` | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 5b |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5b |
-| Lease and fence | Held or released, with its epoch; stale, lost, fenced, offline | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
+| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
 | Playbook step | Pending, waiting (a gate), running, done, failed, skipped, rolled back | Derived, from the run's step events | The release playbook's checklists, by hand | after |
 
 <!-- /data: machines -->
@@ -1352,80 +1358,83 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 | Kind | Written today by | Written in the core by | Seam |
 | - | - | - | - |
-| `answered` | `team-log` (no `message` or `item`), `teamd` (`team answer`) | `answer_ask` | `api` |
-| `architecture-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
-| `asked` | `team-log` (no `script` or `sha256`), `teamd` (`team ask`) | a request's opening (step 4) | `api` |
-| `attachment-posted` | `teamd`, for `team post` (step 4) | a door through the API | `api` |
-| `attachment-retracted` | `teamd`, for `team post --retract` (step 4) | a door through the API | `api` |
-| `blocked` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `branch-renamed` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `vcs` |
+| `answered` | `team-log`, `teamd` | `answer_ask` | `api` |
+| `architecture-schedule` | `teamd` | `team-core`, on Daniel's word | `api` |
+| `asked` | `team-log`, `teamd` | a request's opening (step 4) | `api` |
+| `attachment-posted` | `teamd` | a door through the API | `api` |
+| `attachment-retracted` | `teamd` | a door through the API | `api` |
+| `blocked` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `branch-renamed` | `team-log`, `teamd` | `team-core` | `vcs` |
 | `caught-up` | `team-catch-up` | `team-core` | `vcs` |
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
-| `conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
-| `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` from a worker's report (step 3) | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
+| `conversation` | `teamd` | a door through the API | `api` |
+| `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
-| `done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `effect-claimed` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
-| `effect-settled` | `teamd`, the door's posts among them (step 4) | `teamd` | `none` |
-| `failed` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `finding-expired` | `teamd`, the heartbeat's expiry of a finding no triage reached in 14 days (step 4) | an unmet triage's expiry (step 4) | `none` |
-| `finding-recorded` | `teamd`, for `team findings record`, which `team-next` runs, and `team queue import` (step 4) | `team findings record` (step 4) | `none` |
-| `finding-triaged` | `teamd`, for `team findings triage` (step 4) | `team findings triage` (step 4) | `none` |
+| `done` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `effect-claimed` | `teamd` | `teamd` | `none` |
+| `effect-settled` | `teamd` | `teamd` | `none` |
+| `failed` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `finding-expired` | `teamd` | an unmet triage's expiry (step 4) | `none` |
+| `finding-recorded` | `teamd` | `team findings record` (step 4) | `none` |
+| `finding-triaged` | `teamd` | `team findings triage` (step 4) | `none` |
 | `gate-lane-cleared` | `team-clean-messages` | `team-core` | `vcs` |
-| `gate-run` | `team-log`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
+| `gate-run` | `team-log`, `teamd` | `team-core` | `none` |
 | `handoff` | `team-assistant` | a hand-off item's opening (step 6) | `api` |
 | `held` | `team-log` | `team-core`, on Daniel's word | `api` |
 | `history-rewritten` | `team-clean-messages` | `team-core` | `vcs` |
-| `injection` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `none` |
-| `interview-conversation` | `teamd`, for `team conversation open` (step 4) | a door through the API | `api` |
-| `inbox-posted` | `teamd`, for `team inbox --post` (step 4) | a door through the API | `api` |
-| `item-closed` | `teamd`, for an inbox item that settled or was withdrawn, an owe, an ask of the team's own and a notice (step 4) | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-expired` | none: in the contract from step 4 and built in `team_model::item`, with no script or service writing it | an item's expired transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-numbered` | `teamd`, for an item the inbox lists for the first time and for `team inbox --adopt` (step 4) | `teamd` | `api` |
-| `item-opened` | `teamd`, for an inbox item, an owe, an ask of the team's own and a notice (step 4) | an item's opened transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-reminded` | `teamd`, for a notice that still stands (step 4) | an item's reminded transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-surfaced` | `teamd`, for `team ask`, one line for the conversation and one for #coordinator (an ask of the team's own has the second alone), and for a notice it posts or keeps for the digest (step 4) | an item's surfaced transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `inbox-posted` | `teamd` | a door through the API | `api` |
+| `injection` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `interview-conversation` | `teamd` | a door through the API | `api` |
+| `item-closed` | `teamd` | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-expired` | `teamd` | an item's expired transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-numbered` | `teamd` | `teamd` | `api` |
+| `item-opened` | `teamd` | an item's opened transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-reminded` | `teamd` | an item's reminded transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
-| `ledger-accepted` | `teamd`, on `team lease take --accept-ledger`, with or without `--steal` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
-| `merge-approved` | `teamd` (`team word log`, which `team-log` runs) | `give_merge_word` | `api` |
-| `merge-default-restored` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
+| `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
+| `merge-approved` | `teamd` | `give_merge_word` | `api` |
+| `merge-default-restored` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired, `team-log` refuses a new one | none: retired, read only | `none` |
+| `merge-preapproval-withdrawn` | none: retired | none: retired, read only | `none` |
+| `merge-preapproved` | none: retired | none: retired, read only | `none` |
+| `merge-standing` | none: retired | none: retired, read only | `none` |
+| `merge-standing-withdrawn` | none: retired | none: retired, read only | `none` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
-| `paused` | `team-log`, `team-worker`, `teamd` from a worker's report (step 3) | `team-core` | `none` |
+| `paused` | `team-log`, `team-worker`, `teamd` | `team-core` | `none` |
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
-| `plan-approved` | `team-log` (the coordinator's), `teamd` (Daniel's, `team word log`, which `team-log` runs) | `approve_plan` | `api` |
-| `pr` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report (step 3) | `vcs` |
-| `proposal-amended` | `teamd`, for `team queue amend` and `set`, `team memory ticket`, and a review-notes proposal's later review for `team findings record` (step 4) | `team queue amend` (step 4) | `none` |
-| `proposal-approved` | `teamd`, for `team queue approve`, `team queue import`, `team memory approve` and a review-notes proposal approved by rule for `team findings record` (step 4) | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
-| `proposal-dropped` | `teamd`, for `team queue drop`, `team memory drop` and a review-notes proposal whose findings were all let go or expired (step 4) | `team queue drop` (step 4) | `none` |
-| `proposal-expired` | `teamd`, the heartbeat's expiry of a proposal nobody approved in 30 days (step 4) | an unapproved proposal's expiry (step 4) | `none` |
-| `proposal-opened` | `teamd`, for `team queue take`, `tidy` and `import` (step 4) | `team queue take` (step 4) | `none` |
-| `proposal-proposed` | `teamd`, for `team queue propose`, `team queue import`, `team memory collect` and a review-notes proposal for `team findings record` (step 4) | `team queue propose` (step 4) | `none` |
+| `plan-approved` | `team-log`, `teamd` | `approve_plan` | `api` |
+| `pr` | `team-log`, `teamd` | a worker's report (step 3) | `vcs` |
+| `proposal-amended` | `teamd` | `team queue amend` (step 4) | `none` |
+| `proposal-approved` | `teamd` | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
+| `proposal-dropped` | `teamd` | `team queue drop` (step 4) | `none` |
+| `proposal-expired` | `teamd` | an unapproved proposal's expiry (step 4) | `none` |
+| `proposal-opened` | `teamd` | `team queue take` (step 4) | `none` |
+| `proposal-proposed` | `teamd` | `team queue propose` (step 4) | `none` |
+| `question` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
-| `question` | `team-log`, `teamd` from `team ask` and a worker's report (step 3) | a worker's report (step 3) | `none` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
-| `resumed` | `team-log` (no `message`), `teamd` (`team answer`, and with a `message`, `team word log`, which `team-log` runs) | `team-core` | `none` |
+| `resumed` | `team-log`, `teamd` | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
-| `retro-schedule` | `teamd` (`team word log`, which `team-log` runs) | `team-core`, on Daniel's word | `api` |
+| `retro-schedule` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `review` | `team-log` | a reviewer's report (step 5c) | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
-| `ticket-done` | `team-log`, `teamd` from a worker's report (step 3) | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
+| `ticket-done` | `team-log`, `teamd` | a worker's report, the first kind (step 3), and one for each ticket a builder's PR report carried, built with no report of its own | `none` |
 | `trial-marked` | `team-land` | `team-core` | `vcs` |
 | `trial-unmarked` | `team-land` | `team-core` | `vcs` |
 | `waiting` | `team-log` | `team-core` | `none` |
 | `walk` | `team-ui` | `team-core` | `api` |
 | `walk-message` | `team-thread`, `team-ui` | a door through the API | `api` |
-| `word-confirmed` | `teamd`, on a re-check that finds a deferred word's source readable and unchanged | `teamd` (`team_model::word`) | `api` |
-| `word-deferred` | `teamd`, on a re-check that cannot reach a logged word's door | `teamd` (`team_model::word`) | `api` |
-| `word-voided` | `teamd`, on a re-check that finds a word's source edited, deleted, not Daniel's or moved out of the places its kind counts in | `teamd` (`team_model::word`) | `api` |
+| `word-confirmed` | `teamd` | `teamd` (`team_model::word`) | `api` |
+| `word-deferred` | `teamd` | `teamd` (`team_model::word`) | `api` |
+| `word-voided` | `teamd` | `teamd` (`team_model::word`) | `api` |
 | `worktree-added` | `team-open` | `team-core` | `vcs` |
 | `worktree-moved` | `team-open` | `team-core` | `vcs` |
 | `worktree-returned` | `team-close` | `team-core` | `vcs` |
@@ -1442,10 +1451,9 @@ The effect kinds, which step 2 added, and the item, word, proposal and finding k
 | - | - | - |
 | `effect-claimed`, `effect-settled` | Every outside effect, by its effect key (kind, target, idempotency key); the kinds are in the contract from step 2 | 3 (the reconciler), 5c (each action) |
 | `action-started`, `action-waiting`, `action-waited`, `action-ended` | An action's progress, read from the ledger alone | 5c |
-| A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5c |
+| A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5c (resumed, stowed and ended) |
 | An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5b (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
-| A word voided or deferred at its source | The re-check of a word; `word-voided`, `word-deferred` and `word-confirmed` are in the contract from step 4 | 4 |
 | A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files; the `proposal-*` and `finding-*` kinds are in the contract from step 4; `teamd` writes the `finding-*` kinds and a review-notes proposal's | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
@@ -1524,7 +1532,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | The rule registry's TOML files | the code | `team-model` | `none` | 5a | Planned: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
 | `.codegraph/.gitignore` | the code | `stays` | `none` | - | CodeGraph's own ignore file, so a worktree's index stays out of git |
-| `toolkits/*/.mcp.json`, `mcp-roles.json`, `hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
+| `toolkits/*/.mcp.json`, `toolkits/*/mcp-roles.json`, `toolkits/*/hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
 | `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
 | `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
 

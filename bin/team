@@ -19,7 +19,7 @@
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
 #   team project <name> [<key>] | --list | --find <key> <value> | --check
-#   team check [--root <dir>] [--rule <id>]
+#   team check [--root <dir>] [--rule <id> | --write]
 #   team models --check [--file <path>] | resolve (--category <c> | --role <r> [--template <t>] [--load-check]) [--project <p>] [--path <p>] [--file <path>] | list [--json] [--project <p>] [--path <p>] [--file <path>] | templates
 #   team uptime [--json] | run
 #   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>] [--priority <1-4>] [--size S|M|L] [--after <conditions>] [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]

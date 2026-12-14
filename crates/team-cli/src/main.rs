@@ -344,7 +344,7 @@ enum Group {
         words: Vec<OsString>,
     },
     #[command(
-        about = "Check the rule registry, crates/team-model/rules/, against the code checkout: each rule's home and test, each table row's rule and each [R:<id>] citation",
+        about = "Check the rule registry, crates/team-model/rules/, against the code checkout: each rule's home and test, each table row's rule, each [R:<id>] citation and the Rust core doc's tables; --write rewrites the doc's generated cells",
         after_long_help = check::HELP
     )]
     Check {
@@ -353,7 +353,7 @@ enum Group {
             num_args = 0..,
             allow_hyphen_values = true,
             trailing_var_arg = true,
-            help = "[--root <dir>] [--rule <id>]"
+            help = "[--root <dir>] [--rule <id> | --write]"
         )]
         words: Vec<OsString>,
     },

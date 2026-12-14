@@ -13,7 +13,7 @@ pub const STEPS: &str = "doc.steps";
 
 type Found = (usize, String);
 
-fn problem(path: &str, rule: &str, line: usize, text: String) -> Problem {
+pub(super) fn problem(path: &str, rule: &str, line: usize, text: String) -> Problem {
     Problem {
         path: path.to_owned(),
         line,
@@ -55,12 +55,12 @@ fn is_separator(row: &str) -> bool {
     groups > 0 && rest.trim_start_matches(' ').is_empty()
 }
 
-struct Table {
-    rows: Vec<(usize, String)>,
-    problems: Vec<Found>,
+pub(super) struct Table {
+    pub rows: Vec<(usize, String)>,
+    pub problems: Vec<(usize, String)>,
 }
 
-fn data_rows(text: &str, name: &str) -> Table {
+pub(super) fn data_rows(text: &str, name: &str) -> Table {
     let open = format!("<!-- data: {name} -->");
     let close = format!("<!-- /data: {name} -->");
     let (mut pending, mut first, mut inside) = (0, 0, false);
