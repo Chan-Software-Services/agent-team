@@ -865,6 +865,73 @@ SH
   chmod +x "$origin/hooks/pre-receive"
 }
 
+# A task's worktree of the registered project home, with a task directory in it, for a checkpoint to
+# snapshot.
+open_task() {
+  make_repo home >/dev/null
+  printf '.scratch/\n' >"$HOME/projects/home/.gitignore"
+  git -C "${HOME:?}/projects/home" add .gitignore
+  git -C "${HOME:?}/projects/home" commit -q -m "chore: ignore scratch"
+  git -C "${HOME:?}/projects/home" push -q origin main
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[home]
+repo = "owner/home"
+path = "projects/home"
+base = "main"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+
+[home.pool]
+provider = "git"
+slots = ["slots/home/1"]
+TOML
+  scan_values_empty
+  discord_stub 1563000000000000001
+  stub_script curl <<'SH'
+[[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
+echo '{"id":"1563000000000000001"}'
+SH
+  run_bin -0 team-open home feature feat work "Do the work"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+}
+
+@test "a worktree skipped at the checkpoint's deadline is no failed step while its snapshot is under an hour old, and is one, reaching the health view and the sweep, once it is an hour old" {
+  local state=$HOME/.local/state/agent-team
+  open_task
+  # The heartbeat's checkpoint is the real one, given a deadline of 0 s in place of 120: the
+  # worktree is skipped, the records committed.
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  mv "$CODE_CHECKOUT/bin/team-checkpoint" "$CODE_CHECKOUT/bin/team-checkpoint-real"
+  printf '#!/usr/bin/env bash\nexec "$(dirname "$0")/team-checkpoint-real" --deadline 0\n' >"$CODE_CHECKOUT/bin/team-checkpoint"
+  chmod +x "$CODE_CHECKOUT/bin/team-checkpoint"
+  run_bin -0 team-timers run
+  assert_contains "$output" " checkpoint: T1 home: skipped: the checkpoint has run "
+  [[ ! -e $state/heartbeat-failures.log && -e $state/last-checkpoint ]]
+  assert_equal "$(jq -r '.steps | has("checkpoint")' "$state/health.json")" false
+  # The open task has no worker, a finding of its own, and none of the checkpoint's.
+  run_bin -1 team-sweep --json
+  jq -e 'all(.[]; .kind != "checkpoint-stale")' <<<"$output"
+
+  # An hour and ten minutes of skips in a row make its snapshot that old: a failed step.
+  printf 'T1 home\t%s\n' "$(($(date +%s) - 4200))" >"$state/checkpoint-first"
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -1 team-timers run
+  assert_contains "$(cat "$state/heartbeat-failures.log")" " checkpoint: failed: T1 home: skipped at the deadline of each checkpoint for 70 minutes"
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -1 team-timers run
+  run_bin -1 team-timers health --json
+  jq -e '.problems[] | select(.key == "checkpoint") | .alerting and .sweep == "checkpoint-stale"' <<<"$output"
+  run_bin -1 team-sweep --json
+  jq -e 'any(.[]; .kind == "checkpoint-stale" and (.text | contains("T1 home")))' <<<"$output"
+}
+
 @test "a failed checkpoint logs its own failure lines, never the archive's notes, which are ordinary lines" {
   open_task_refused_wip
   run_bin -1 team-timers run
