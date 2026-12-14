@@ -258,6 +258,17 @@ personal_skill() {
     '["added-later=off","code-review=off","discord:access=user-invocable-only","discord:configure=user-invocable-only","grilling=off","renamed=off","shown-as=off"]'
 }
 
+@test "a personal skill named like a skill in the code's claude/skills stays on while another is turned off" {
+  code_checkout
+  mkdir -p "$CODE_CHECKOUT/claude/skills/consult"
+  printf -- '---\nname: consult\ndescription: A skill of the code.\n---\n' >"$CODE_CHECKOUT/claude/skills/consult/SKILL.md"
+  personal_skill consult
+  personal_skill grilling
+  run_bin -0 claude-coordinator
+  assert_equal "$(jq -c '.skillOverrides | [.consult, .grilling]' "$HOME/.local/state/agent-team/coordinator.settings.json")" \
+    '[null,"off"]'
+}
+
 @test "with CLAUDE_CONFIG_DIR set, the personal skills turned off are that directory's" {
   personal_skill code-review
   mkdir -p "$BATS_TEST_TMPDIR/config/skills/wizard"
