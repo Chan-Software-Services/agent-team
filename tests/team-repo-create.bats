@@ -1,0 +1,219 @@
+#!/usr/bin/env bats
+# team-repo-create: a new project's repository made on Daniel's word, read back from Discord as
+# team answer reads a reply, in the caller's own channels (#coordinator or a task's thread for the
+# coordinator, #assistant or a thread under it for the assistant); its set-up commit on dev, made
+# the default branch, cloned to the path given; the project's empty real-data markers committed to
+# the team home; and the projects.toml block printed. gh is a stub whose repositories are bare
+# repositories under $GITHUB, so every outward call is seen and none leaves the test.
+
+load helpers/common
+
+COORDINATOR=1562486564871995482
+THREAD=1563000000000000000
+ASSISTANT=1570965039278596199
+ASSISTANT_THREAD=1571000000000000001
+REPO=example-org/example-repo
+WORD=1579600000000000001
+
+setup() {
+  sandbox
+  export TEAM_ASSISTANT_CHANNEL=$ASSISTANT
+  cp "$REPO_ROOT/tests/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  RECORDS=$(make_team_home)
+  discord_stub
+  GITHUB=$BATS_TEST_TMPDIR/github
+  mkdir -p "$GITHUB"
+  echo "$GITHUB" >"$STUB_FIXTURES/gh.origins"
+  # gh as GitHub would answer the script's calls: api repos/<name> finds a repository or says
+  # Not Found (HTTP 404), repo create makes an empty one, repo clone clones it (with git clone's
+  # own options after --), and repo edit --default-branch moves its HEAD.
+  stub_script gh <<'EOF'
+github=$(<"$STUB_FIXTURES/gh.origins")
+if [[ $1 == api ]]; then
+  [[ -d $github/${2#repos/}.git ]] && { echo '{}'; exit 0; }
+  echo 'gh: Not Found (HTTP 404)' >&2
+  exit 1
+fi
+case "$1 $2" in
+  'repo create') mkdir -p "$github/${3%/*}" && git init -q --bare "$github/$3.git" ;;
+  'repo edit') git -C "$github/$3.git" symbolic-ref HEAD "refs/heads/$5" ;;
+  'repo clone')
+    repo=$3 dest=$4
+    shift 4
+    [[ ${1:-} != -- ]] || shift
+    git clone -q "$@" "$github/$repo.git" "$dest" 2>/dev/null ;;
+  *) echo "gh stub: no answer for $*" >&2; exit 1 ;;
+esac
+EOF
+  CLONE=$HOME/projects/example
+}
+
+# The gh calls made, one line of arguments each.
+gh_calls() {
+  stub_calls gh | jq -r 'join(" ")'
+}
+
+# The fake GitHub's <repo> as a git directory: origin_of <repo>
+origin_of() {
+  echo "$GITHUB/$1.git"
+}
+
+# The block the script prints for example-repo, made <visibility>, at projects/example.
+block() {
+  cat <<EOF
+[example-repo]
+repo = "$REPO"
+path = "projects/example"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+visibility = "$1"
+
+[example-repo.pool]
+provider = "git"
+EOF
+}
+
+# The run made the repository: dev holds the one set-up commit and is GitHub's default branch, the
+# clone at $CLONE is on it, the team home's origin holds the empty markers, and the block printed.
+made_it() {
+  local origin
+  origin=$(origin_of "$REPO")
+  assert_equal "$(git -C "${origin:?}" symbolic-ref HEAD)" refs/heads/dev
+  assert_equal "$(git -C "${origin:?}" log --format=%s dev)" "chore: ignore the team's scratch and worktrees"
+  assert_equal "$(git -C "${origin:?}" show dev:.gitignore)" $'.scratch/\n.claude/worktrees/'
+  assert_equal "$(git -C "${origin:?}" for-each-ref --format='%(refname)')" refs/heads/dev
+  assert_equal "$(git -C "${CLONE:?}" symbolic-ref --short HEAD)" dev
+  assert_equal "$(git -C "${CLONE:?}" rev-parse HEAD)" "$(git -C "${origin:?}" rev-parse dev)"
+  assert_equal "$(git --git-dir="${RECORDS:?}" show dev:projects/example-repo/real-data-markers.json | jq -c .)" \
+    '{"schema":"team-real-data-markers/1","markers":[]}'
+  assert_contains "$output" "$(block "$1")"
+}
+
+# A run refused before any outward call but the word's read: exit 1, <text> in its words, and gh
+# never called: refused_before_github <text> <argument>...
+refused_before_github() {
+  local text=$1
+  shift
+  run_bin -1 --separate-stderr team-repo-create "$@"
+  assert_contains "$stderr" "$text"
+  assert_equal "$(gh_calls)" ""
+  [[ ! -e $CLONE ]]
+}
+
+@test "the coordinator, on Daniel's word in #coordinator, makes the repository, its dev, its clone and its markers" {
+  daniel_said "$WORD"
+  run_bin -0 team-repo-create "$REPO" "$CLONE" --private --word "$WORD"
+  assert_equal "$(gh_calls)" "api repos/$REPO --silent
+repo create $REPO --private
+repo clone $REPO $CLONE
+repo edit $REPO --default-branch dev"
+  made_it private
+}
+
+@test "a public repository at a path relative to HOME is printed public" {
+  daniel_said "$WORD"
+  cd "$HOME"
+  run_bin -0 team-repo-create "$REPO" projects/example --public --word "$WORD"
+  assert_contains "$(gh_calls)" "repo create $REPO --public"
+  made_it public
+}
+
+@test "it is refused before any call to GitHub with no word, a word not Daniel's, a word in #assistant, or a path that is taken" {
+  run_bin -2 team-repo-create "$REPO" "$CLONE" --private
+  run_bin -2 team-repo-create "$REPO" "$CLONE" --word "$WORD"
+  run_bin -2 team-repo-create "$REPO" "$CLONE" --private --public --word "$WORD"
+  run_bin -2 team-repo-create "not-a-name" "$CLONE" --private --word "$WORD"
+  jq -n --arg id "$WORD" --arg c "$COORDINATOR" \
+    '{id: $id, channel_id: $c, content: "yes", author: {id: "999", username: "someone"}}' \
+    >"$DISCORD_STUB_DIR/message-$COORDINATOR-$WORD.json"
+  refused_before_github "is not Daniel's" "$REPO" "$CLONE" --private --word "$WORD"
+  daniel_said $((WORD + 1)) "$ASSISTANT"
+  refused_before_github "is not in" "$REPO" "$CLONE" --private --word $((WORD + 1))
+  daniel_said $((WORD + 2))
+  mkdir -p "$HOME/taken"
+  refused_before_github "$HOME/taken exists" "$REPO" "$HOME/taken" --private --word $((WORD + 2))
+  refused_before_github "outside" "$REPO" "$BATS_TEST_TMPDIR/elsewhere" --private --word $((WORD + 2))
+  refused_before_github "projects.toml already has agent-team" Chan-Software-Services/agent-team "$CLONE" --private \
+    --word $((WORD + 2))
+  assert_equal "$(git -C "${TEAM_HOME:?}" log --oneline | wc -l)" 1
+}
+
+@test "a name GitHub already has is refused before anything is made" {
+  daniel_said "$WORD"
+  git init -q --bare "$(origin_of "$REPO")"
+  run_bin -1 --separate-stderr team-repo-create "$REPO" "$CLONE" --private --word "$WORD"
+  assert_contains "$stderr" "GitHub already has $REPO"
+  assert_equal "$(gh_calls)" "api repos/$REPO --silent"
+  [[ ! -e $CLONE ]]
+}
+
+@test "the coordinator's word in a task's thread counts with --channel, and a channel no task names is refused" {
+  opened_task T7
+  daniel_said "$WORD" "$THREAD"
+  refused_before_github "is not in" "$REPO" "$CLONE" --private --word "$WORD"
+  refused_before_github "no task's conversation is channel 1999" "$REPO" "$CLONE" --private --word "$WORD" \
+    --channel 1999
+  run_bin -0 team-repo-create "$REPO" "$CLONE" --private --word "$WORD" --channel "$THREAD"
+  made_it private
+}
+
+@test "a worker session is refused" {
+  daniel_said "$WORD"
+  worker_refused team-repo-create "makes no repository" "$REPO" "$CLONE" --private --word "$WORD"
+}
+
+@test "the assistant makes it on Daniel's word in #assistant or a thread under it, never in #coordinator" {
+  daniel_said "$WORD"
+  AGENT_TEAM_ROLE=assistant refused_before_github "is not in" "$REPO" "$CLONE" --private --word "$WORD"
+  jq -n --arg id "$ASSISTANT_THREAD" --arg p "$ASSISTANT" '{id: $id, type: 11, parent_id: $p}' \
+    >"$DISCORD_STUB_DIR/channel-$ASSISTANT_THREAD.json"
+  daniel_said $((WORD + 1)) "$ASSISTANT_THREAD"
+  AGENT_TEAM_ROLE=assistant run_bin -0 team-repo-create "$REPO" "$CLONE" --private --word $((WORD + 1)) \
+    --channel "$ASSISTANT_THREAD"
+  made_it private
+}
+
+@test "the assistant's word in #assistant counts with no --channel" {
+  daniel_said "$WORD" "$ASSISTANT"
+  AGENT_TEAM_ROLE=assistant run_bin -0 team-repo-create "$REPO" "$CLONE" --private --word "$WORD"
+  made_it private
+}
+
+@test "--setup-only adds to a registered project's dev only the ignore lines it lacks, and nothing on a second run" {
+  local origin seed
+  origin=$(origin_of "$REPO")
+  seed=$BATS_TEST_TMPDIR/seed
+  git init -q --bare -b dev "$origin"
+  git init -q -b dev "$seed"
+  printf 'node_modules/\n.scratch/\n' >"$seed/.gitignore"
+  git -C "${seed:?}" add .gitignore
+  git -C "${seed:?}" commit -q -m "feat: start"
+  git -C "${seed:?}" push -q "$origin" dev
+  block private >>"$TEAM_HOME/projects.toml"
+  git -C "${TEAM_HOME:?}" commit -q -am "chore: register example-repo"
+  daniel_said "$WORD"
+  run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
+  assert_equal "$(git -C "${origin:?}" log --format=%s dev)" "chore: ignore the team's scratch and worktrees
+feat: start"
+  assert_equal "$(git -C "${origin:?}" show dev:.gitignore)" $'node_modules/\n.scratch/\n.claude/worktrees/'
+  assert_equal "$(git --git-dir="${RECORDS:?}" show dev:projects/example-repo/real-data-markers.json | jq -c .)" \
+    '{"schema":"team-real-data-markers/1","markers":[]}'
+  assert_equal "$(gh_calls | grep -c 'repo create\|repo edit')" 0
+  daniel_said $((WORD + 1))
+  run_bin -0 team-repo-create --setup-only example-repo --word $((WORD + 1))
+  assert_contains "$output" "nothing to add"
+  assert_equal "$(git -C "${origin:?}" rev-list --count dev)" 2
+}
+
+@test "--setup-only is refused for a project the registry lacks, and on no word" {
+  daniel_said "$WORD"
+  run_bin -1 --separate-stderr team-repo-create --setup-only example-repo --word "$WORD"
+  assert_contains "$stderr" "example-repo"
+  run_bin -2 team-repo-create --setup-only example-repo
+  assert_equal "$(gh_calls)" ""
+}
