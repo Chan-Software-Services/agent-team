@@ -25,10 +25,14 @@
 # GitHub but the check of <owner/name> itself:
 #   - the session is the coordinator's, the assistant's, or Daniel's own shell (no role): a
 #     worker session is refused (worker_refusal in bin/lib/team.sh);
-#   - message <message id> is Daniel's word as team answer reads a reply (daniel_message in
-#     bin/lib/team.sh, kind answer), in the caller's own channels: for the coordinator or no role,
-#     #coordinator, or with --channel a task's thread, the task whose conversation it is; for the
-#     assistant, #assistant (TEAM_ASSISTANT_CHANNEL) or, with --channel, a thread under it;
+#   - message <message id> is Daniel's, read back from Discord with the checks of team answer's
+#     reply (daniel_message in bin/lib/team.sh, kind answer), in the caller's own channels: for the
+#     coordinator or no role, #coordinator, or with --channel a task's thread, the task whose
+#     conversation it is; for the assistant, #assistant (TEAM_ASSISTANT_CHANNEL) or, with
+#     --channel, a thread under it;
+#   - the message names what it is the word for, <owner/name> in the first form and <project> in
+#     the second, as one of its words in any case (a word being a run of letters, digits and
+#     . _ / -, its trailing dots dropped), so a yes to another ask is no word for this one;
 #   - for the first form, <project> is a registry name (lower case letters, digits and dashes)
 #     that projects.toml has not, nor another project with that repo; <path> lies under $HOME and
 #     does not exist; and GitHub has no repository <owner/name> (gh api repos/<owner/name>);
@@ -95,10 +99,10 @@ conversation_task() {
       and ((.conversation | door_id // "") | tostring) == $id) | .task] | last // empty' -nrR --arg id "$1" "$TEAM_HOME/ledger.jsonl"
 }
 
-# Refuse unless message $word is Daniel's word in the caller's own channels, exiting as
-# daniel_message does (1 refused, 75 not readable now).
+# Refuse unless message $word is Daniel's word in the caller's own channels and names <name>
+# (names_it), exiting as daniel_message does (1 refused, 75 not readable now): check_word <name>
 check_word() {
-  local task='' places=() rc=0
+  local name=$1 task='' places=() rc=0
   if [[ ${AGENT_TEAM_ROLE:-} == assistant ]]; then
     local place=${channel:-$ASSISTANT_CHANNEL}
     [[ -n $place ]] ||
@@ -108,10 +112,21 @@ check_word() {
     task=$(conversation_task "$channel")
     [[ -n $task ]] || die "no task's conversation is channel $channel, so Daniel's word there is not the coordinator's"
   fi
-  daniel_message "$word" answer "$task" "${places[@]}" >/dev/null 2>"$scratch/word" || rc=$?
-  ((rc == 0)) && return
-  echo "${0##*/}: Daniel's word $word does not hold: $(grep -m 1 . "$scratch/word" || echo "no reason given")" >&2
-  exit "$rc"
+  daniel_message "$word" answer "$task" "${places[@]}" >"$scratch/reply" 2>"$scratch/word" || rc=$?
+  if ((rc != 0)); then
+    echo "${0##*/}: Daniel's word $word does not hold: $(grep -m 1 . "$scratch/word" || echo "no reason given")" >&2
+    exit "$rc"
+  fi
+  names_it "$name" <"$scratch/reply" ||
+    die "Daniel's word $word does not name $name, so it is no word for it: ask Daniel for one that does"
+}
+
+# Succeed when the daniel_message reply on stdin has <name> among the words of its message, a word
+# being a run of letters, digits and . _ / - with its trailing dots dropped, in any case:
+# names_it <name>
+names_it() {
+  jq -e --arg name "${1,,}" '[.message.content // "" | splits("[^A-Za-z0-9._/-]+") | sub("\\.+$"; "")
+    | ascii_downcase] | index([$name]) != null' >/dev/null
 }
 
 # Add to the .gitignore of the clone <dir> the set-up lines it lacks and commit them as the set-up
@@ -151,7 +166,7 @@ if [[ -n $setup_only ]]; then
   registered=$(team_project "$project" 2>"$scratch/project") ||
     die "projects.toml has no $project: $(grep -m 1 . "$scratch/project" || echo "team project gave no reason")"
   repo=$(jq -r .repo <<<"$registered") base=$(jq -r .base <<<"$registered")
-  check_word
+  check_word "$project"
   gh repo clone "$repo" "$scratch/clone" -- -q --branch "$base" || die "cannot clone $repo's $base"
   if setup_commit "$scratch/clone"; then
     git -C "$scratch/clone" push -q origin "$base" || die "cannot push the set-up commit to $repo's $base"
@@ -170,7 +185,7 @@ others=$(team_project --find repo "$repo" 2>/dev/null) || others=''
 home=$(realpath -m "$HOME") path=$(realpath -m "$path")
 [[ $path == "$home"/?* ]] || die "$path is outside $home, where projects.toml's paths lie"
 [[ ! -e $path && ! -L $path ]] || die "$path exists"
-check_word
+check_word "$repo"
 
 rc=0
 gh api "repos/$repo" --silent 2>"$scratch/api" || rc=$?
@@ -183,7 +198,7 @@ gh repo create "$repo" "--$visibility" >/dev/null || die "cannot make $repo"
 halfway() {
   die "made $repo, but $1; left to do by hand: $2"
 }
-left="push the set-up commit on dev, make dev the default branch, clone it to $path, then team-repo-create --setup-only $project"
+left="push the set-up commit on dev, make dev the default branch, clone it to $path, then register $project in projects.toml with a [$project] block for $repo, then team-repo-create --setup-only $project"
 gh repo clone "$repo" "$path" 2>"$scratch/clone" ||
   halfway "cannot clone it to $path ($(grep -m 1 . "$scratch/clone" || echo "no reason given"))" "$left"
 if ! git -C "$path" symbolic-ref HEAD refs/heads/dev || ! setup_commit "$path"; then
