@@ -62,6 +62,7 @@ pub enum Failure {
     },
     PastTheEnd,
     NoFrame,
+    NoChanges,
 }
 
 impl Failure {
@@ -86,7 +87,8 @@ impl Failure {
             | Failure::TookTooLong { .. }
             | Failure::NoUsableAnswer { .. }
             | Failure::NothingReadable
-            | Failure::NoFrame => DoorReason::FetchUnavailable(words),
+            | Failure::NoFrame
+            | Failure::NoChanges => DoorReason::FetchUnavailable(words),
         }
     }
 
@@ -111,6 +113,7 @@ impl Failure {
             Failure::NoSuchVideo { .. } => "no_such_video",
             Failure::PastTheEnd => "past_the_end",
             Failure::NoFrame => "no_frame",
+            Failure::NoChanges => "no_changes",
         }
     }
 }
@@ -203,6 +206,9 @@ impl fmt::Display for Failure {
                 formatter.write_str("the video ends before every time asked for")
             }
             Failure::NoFrame => formatter.write_str("no frame could be read from this video"),
+            Failure::NoChanges => {
+                formatter.write_str("the changes of this video's picture could not be read")
+            }
         }
     }
 }

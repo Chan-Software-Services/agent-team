@@ -184,3 +184,18 @@ pub fn still(width: usize, height: usize, colour: [u8; 3]) -> Recorded {
     let header = format!("P6\n{width} {height}\n255\n").into_bytes();
     Recorded::printing([header, colour.repeat(width * height)].concat())
 }
+
+pub fn readings(fifths: u64, background: &str, changes: &[(u64, &str)]) -> Recorded {
+    let lines = (0..fifths).map(|frame| {
+        let time = match frame % 5 {
+            0 => (frame / 5).to_string(),
+            part => format!("{}.{}", frame / 5, part * 2),
+        };
+        let score = changes
+            .iter()
+            .find(|(at, _)| *at == frame)
+            .map_or(background, |(_, score)| score);
+        format!("frame:{frame:<4} pts:{frame:<7} pts_time:{time}\nlavfi.scene_score={score}\n")
+    });
+    Recorded::printing(lines.collect::<String>())
+}

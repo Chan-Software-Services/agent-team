@@ -107,7 +107,14 @@ impl Fetcher for FakeFetcher {
             return Err(Failure::NoVideo(link.kind()));
         }
         let fetched = self.fetch(link)?;
-        let Look::At(moments) = look;
+        let Look::At(moments) = look else {
+            return Ok(Fetched {
+                text: Text::read("The picture changes at:\n0:00")
+                    .ok_or(Failure::NothingReadable)?,
+                source: "canned changes",
+                ..fetched
+            });
+        };
         let times = moments.iter().map(|at| at.to_string()).collect::<Vec<_>>();
         Ok(Fetched {
             text: Text::read(&format!("Frames at:\n{}", times.join("\n")))

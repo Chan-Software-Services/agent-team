@@ -42,7 +42,7 @@ impl Subject for Fake {
             Scene::PrivateAddress => FakeFetcher::new(Kind::Web, Canned::PrivateAddress),
             Scene::MissingTool => page("A page", "Some words.").without(READER),
             Scene::Hostile => page(HOSTILE_TITLE, HOSTILE_TEXT),
-            Scene::Looked => page("A page", "Some words."),
+            Scene::Looked | Scene::Changed => page("A page", "Some words."),
         }
     }
 
@@ -79,7 +79,7 @@ mod with_a_video {
 
         fn fetcher(scene: Scene) -> FakeFetcher {
             match scene {
-                Scene::Readable | Scene::Looked => reel("A reel", "Some words."),
+                Scene::Readable | Scene::Looked | Scene::Changed => reel("A reel", "Some words."),
                 Scene::Empty => reel("A reel", " \u{200b}\n\t"),
                 Scene::LoginWall => FakeFetcher::new(Kind::Reel, Canned::LoginWall),
                 Scene::PrivateAddress => FakeFetcher::new(Kind::Reel, Canned::PrivateAddress),
@@ -114,6 +114,24 @@ fn a_canned_reel_is_looked_at_with_an_image_a_moment() {
         shown.collect::<Vec<_>>(),
         ["frame at 0:12", "frame at 0:47"]
     );
+}
+
+#[test]
+fn a_canned_reels_picture_changes_at_its_start_alone_and_gives_no_image() {
+    let fetcher = FakeFetcher::new(
+        Kind::Reel,
+        Canned::Page {
+            title: "A reel".to_owned(),
+            text: "Some words.".to_owned(),
+        },
+    );
+    let link = Link::parse("https://www.instagram.com/reel/Cinvented01/").unwrap();
+    let fetched = fetcher
+        .look(&link, NonZeroUsize::MIN, &Look::Changes)
+        .unwrap();
+    assert_eq!(fetched.text.as_str(), "The picture changes at:\n0:00");
+    assert_eq!(fetched.source, "canned changes");
+    assert_eq!(fetched.images, []);
 }
 
 #[test]

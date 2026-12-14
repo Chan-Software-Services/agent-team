@@ -3,11 +3,13 @@
 mod common;
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
+use std::time::Duration;
 
 use common::{
-    HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
-    value_of,
+    HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs,
+    readings, spoken, still, value_of,
 };
 use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::pins::{WHISPER, YT_DLP};
@@ -19,8 +21,10 @@ use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
 use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
+use team_fetch::moment::{Look, Moments};
 use team_fetch::record::Fetched;
 use team_fetch::text::Line;
+use team_model::error::Class;
 
 const LINK: &str = "https://youtu.be/-Paperboat1?si=abc";
 const ADDRESS: &str = "https://www.youtube.com/watch?v=-Paperboat1";
@@ -79,6 +83,26 @@ impl Fetcher for Visit {
         let work = tempfile::tempdir().unwrap();
         self.adapter(work.path()).fetch(link)
     }
+
+    fn look(&self, link: &Link, video: NonZeroUsize, look: &Look) -> Result<Fetched, Failure> {
+        let work = tempfile::tempdir().unwrap();
+        self.adapter(work.path()).look(link, video, look)
+    }
+}
+
+fn look(visit: &Visit, video: usize, look: Look) -> Result<Fetched, Failure> {
+    let video = NonZeroUsize::new(video).unwrap();
+    Fetcher::look(visit, &Link::parse(LINK)?, video, &look)
+}
+
+fn at(times: &str) -> Look {
+    Look::At(Moments::parse(times).unwrap())
+}
+
+fn downloaded() -> Recorded {
+    Recorded::printing("")
+        .leaving("video", "moving pictures")
+        .reaching("rr1---sn-invented.googlevideo.com")
 }
 
 fn recorded(name: &str) -> String {
@@ -728,6 +752,188 @@ fn nothing_is_asked_for_another_kind_or_without_yt_dlp_node_or_the_sandbox() {
     }
 }
 
+#[test]
+fn a_videos_frames_come_as_a_reels_do_with_node_given_to_both_runs_of_yt_dlp() {
+    let visit = Visit::new([
+        answer(),
+        downloaded(),
+        still(4, 2, [200, 30, 10]),
+        still(3, 5, [10, 40, 220]),
+    ]);
+
+    let fetched = look(&visit, 1, at("0:21,0:02")).unwrap();
+
+    assert_eq!(fetched.text.as_str(), "Frames at:\n0:02\n0:21");
+    assert_eq!(fetched.source, "yt-dlp frames");
+    assert_eq!(fetched.kind, Kind::Video);
+    assert_eq!(fetched.link.address(), ADDRESS);
+    assert_eq!(
+        fetched.title.as_ref().unwrap().as_str(),
+        "Fold a paper boat"
+    );
+    assert_eq!(
+        fetched.author.as_ref().unwrap().as_str(),
+        "The Folding Table"
+    );
+    assert_eq!(fetched.published.as_ref().unwrap().as_str(), "2026-09-21");
+    let shown = fetched.images.iter().map(|image| image.shows.to_string());
+    assert_eq!(
+        shown.collect::<Vec<_>>(),
+        ["frame at 0:02", "frame at 0:21"]
+    );
+    assert_eq!(missing(&fetched), [""; 0]);
+    let hosts = fetched.hosts.iter().map(Host::as_str).collect::<Vec<_>>();
+    assert_eq!(
+        hosts,
+        ["www.youtube.com", "rr1---sn-invented.googlevideo.com"]
+    );
+    assert_eq!(fetched.tools["yt-dlp"].as_str(), "2026.12.06");
+
+    let stages = visit.stages();
+    assert_eq!(programs(&stages), ["yt-dlp", "yt-dlp", "ffmpeg", "ffmpeg"]);
+    let flags = [
+        YT_DLP_FLAGS.as_slice(),
+        &["--js-runtimes", "node:/opt/node"],
+    ]
+    .concat();
+    assert_eq!(
+        arguments(&stages[0]),
+        [flags.as_slice(), &["-J", "--", ADDRESS]].concat()
+    );
+    assert_eq!(
+        arguments(&stages[1]),
+        [
+            flags.as_slice(),
+            &[
+                "--load-info-json",
+                "-",
+                "-f",
+                "bv*[filesize<?250M]",
+                "-S",
+                "res:1080",
+                "--abort-on-error",
+                "--playlist-items",
+                "1",
+                "--max-filesize",
+                "262144000",
+                "--fixup",
+                "never",
+                "-o",
+                "video",
+            ],
+        ]
+        .concat()
+    );
+    assert_eq!(stages[1].limit, Duration::from_secs(300));
+    let node = ReadOnly {
+        from: visit.machine.at("bin/node"),
+        to: "/opt/node".into(),
+    };
+    for stage in &stages[..2] {
+        assert!(stage.read_only.contains(&node), "{:?}", stage.read_only);
+    }
+    let given: Value = serde_json::from_slice(&stages[1].input).unwrap();
+    assert_eq!(given["webpage_url"], ADDRESS);
+    assert_eq!(value_of(&stages[2], "-ss"), "2");
+    assert_eq!(value_of(&stages[3], "-ss"), "21");
+}
+
+#[test]
+fn a_videos_picture_changes_are_measured_on_its_small_copy() {
+    let visit = Visit::new([
+        answer(),
+        downloaded(),
+        readings(50, "0.000000", &[(13, "0.013625"), (28, "0.983625")]),
+    ]);
+
+    let fetched = look(&visit, 1, Look::Changes).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        "The picture changes at:\n0:00\n0:03\n0:06"
+    );
+    assert_eq!(fetched.source, "yt-dlp changes");
+    assert_eq!(fetched.images, []);
+    let stages = visit.stages();
+    assert_eq!(programs(&stages), ["yt-dlp", "yt-dlp", "ffmpeg"]);
+    assert_eq!(value_of(&stages[1], "-S"), "res:360");
+}
+
+#[test]
+fn a_live_stream_that_has_not_ended_gives_no_frame_and_no_download() {
+    for status in ["is_live", "is_upcoming"] {
+        for asked in [at("0:01"), Look::Changes] {
+            let visit = Visit::new([altered(|answer| answer["live_status"] = json!(status))]);
+
+            let failure = look(&visit, 1, asked).unwrap_err();
+
+            assert_eq!(
+                failure,
+                Failure::NoUsableAnswer {
+                    host: Host::parse("www.youtube.com").unwrap(),
+                    tool: "yt-dlp",
+                    code: 0,
+                }
+            );
+            assert_eq!(failure.reason().class(), Class::Unavailable);
+            assert_eq!(programs(&visit.stages()), ["yt-dlp"], "{status}");
+        }
+    }
+}
+
+#[test]
+fn a_video_has_one_video_to_look_at() {
+    let visit = Visit::new([answer()]);
+
+    let failure = look(&visit, 2, at("0:01")).unwrap_err();
+
+    assert_eq!(
+        failure.to_string(),
+        "this link has one video, so there is no video 2"
+    );
+    assert_eq!(failure.reason().class(), Class::Refused);
+    assert_eq!(programs(&visit.stages()), ["yt-dlp"]);
+}
+
+#[test]
+fn a_look_at_a_video_needs_ffmpeg_and_node_before_anything_is_asked() {
+    let missing_tool = |name| Failure::MissingTool {
+        kind: Kind::Video,
+        tool: Tool {
+            name,
+            installable: false,
+        },
+    };
+    for (gone, why) in [
+        ("system/ffmpeg", missing_tool("ffmpeg")),
+        ("bin/node", missing_tool("Node")),
+    ] {
+        let visit = Visit::on(Machine::without(&[gone]), []);
+
+        assert_eq!(look(&visit, 1, at("0:01")).unwrap_err(), why);
+        assert_eq!(look(&visit, 1, Look::Changes).unwrap_err(), why);
+        assert_eq!(visit.stages(), []);
+    }
+}
+
+#[test]
+fn a_video_that_cannot_be_downloaded_fails_as_its_download_did() {
+    let visit = Visit::new([
+        answer(),
+        failing("ERROR: [youtube] -Paperboat1: Sign in to confirm you're not a bot"),
+    ]);
+
+    let failure = look(&visit, 1, at("0:01")).unwrap_err();
+
+    assert_eq!(
+        failure,
+        Failure::RateLimit {
+            host: Host::parse("www.youtube.com").unwrap()
+        }
+    );
+    assert_eq!(programs(&visit.stages()), ["yt-dlp", "yt-dlp"]);
+}
+
 struct Videos;
 
 impl Subject for Videos {
@@ -739,7 +945,14 @@ impl Subject for Videos {
 
     fn fetcher(scene: Scene) -> Visit {
         match scene {
-            Scene::Readable | Scene::Looked => Visit::new([answer(), captions("by-hand.json3")]),
+            Scene::Readable => Visit::new([answer(), captions("by-hand.json3")]),
+            Scene::Looked => Visit::new([
+                answer(),
+                downloaded(),
+                still(2, 1, [1, 2, 3]),
+                still(1, 2, [4, 5, 6]),
+            ]),
+            Scene::Changed => Visit::new([answer(), downloaded(), readings(10, "0", &[])]),
             Scene::Empty => Visit::new([uncaptioned(|answer| {
                 for name in ["title", "description", "chapters", "formats"] {
                     answer[name] = Value::Null;

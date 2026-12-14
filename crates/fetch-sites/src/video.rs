@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -6,18 +7,20 @@ use team_clock::Clock;
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Kind, Link};
-use team_fetch::moment::Moment;
+use team_fetch::moment::{Look, Moment};
 use team_fetch::record::{Fetched, NoTranscript};
 use team_fetch::text::{Line, Text};
 use team_platform::Platform;
 
 use crate::capability::Capabilities;
 use crate::captions::{self, Track};
+use crate::frames::{self, Looked, Looking};
 use crate::heard::Heard;
 use crate::pins::YT_DLP;
 use crate::speech::{MOST_SECONDS, Speech};
 use crate::stage::{Runner, Runs};
 use crate::update::{self, Current};
+use crate::versions::Version;
 use crate::yt_dlp::{self, Head, YtDlp};
 
 pub struct Video<'a> {
@@ -57,29 +60,13 @@ impl Fetcher for Video<'_> {
     }
 
     fn fetch(&self, link: &Link) -> Result<Fetched, Failure> {
-        if link.kind() != Kind::Video {
-            return Err(Failure::KindNotRead(link.kind()));
-        }
-        self.runner.ready()?;
-        let lacking = self.capabilities.suffice_for(Kind::Video)?;
-        let Current { version, asked } = update::current(
-            self.platform,
-            self.runner,
-            self.clock,
-            &self.capabilities,
-            Kind::Video,
-        )?;
-        let runs = Runs::new(self.runner, &self.work).having_asked(asked);
-        let mut yt_dlp =
-            YtDlp::new(&version, Kind::Video, runs).with_node(self.capabilities.node());
-        let answer = yt_dlp.answer(link, &[])?;
-        if has_not_ended(&answer) {
-            return Err(Failure::NoUsableAnswer {
-                host: link.host().clone(),
-                tool: YT_DLP.name,
-                code: 0,
-            });
-        }
+        let lacking = |capabilities: &Capabilities<'_>| capabilities.suffice_for(Kind::Video);
+        let Answered {
+            version,
+            lacking,
+            mut yt_dlp,
+            answer,
+        } = self.answered(link, lacking)?;
         let head = Head::of(&answer);
         let chapters = chapters(&answer);
         let captions = captioned(&answer, &mut yt_dlp)?;
@@ -118,6 +105,88 @@ impl Fetcher for Video<'_> {
             hosts: yt_dlp.runs.hosts,
             tools,
             images: Vec::new(),
+        })
+    }
+
+    fn look(&self, link: &Link, video: NonZeroUsize, look: &Look) -> Result<Fetched, Failure> {
+        let lacking = |capabilities: &Capabilities<'_>| capabilities.suffice_to_look(Kind::Video);
+        let Answered {
+            version,
+            mut yt_dlp,
+            answer,
+            ..
+        } = self.answered(link, lacking)?;
+        let head = Head::of(&answer);
+        let videos = [yt_dlp::Video { place: 1, answer }];
+        let looking = Looking {
+            link,
+            yt_dlp: &mut yt_dlp,
+            runner: self.runner,
+            work: &self.work,
+        };
+        let Looked {
+            text,
+            source,
+            missing,
+            images,
+        } = frames::looked(looking, &videos, video, look)?;
+        Ok(Fetched {
+            link: link.clone(),
+            kind: Kind::Video,
+            title: head.title,
+            author: head.author,
+            published: head.published,
+            text,
+            source,
+            missing,
+            hosts: yt_dlp.runs.hosts,
+            tools: frames::tools(&version),
+            images,
+        })
+    }
+}
+
+struct Answered<'r> {
+    version: Version,
+    lacking: Option<Failure>,
+    yt_dlp: YtDlp<'r>,
+    answer: Value,
+}
+
+impl Video<'_> {
+    fn answered(
+        &self,
+        link: &Link,
+        needs: impl FnOnce(&Capabilities<'_>) -> Result<Option<Failure>, Failure>,
+    ) -> Result<Answered<'_>, Failure> {
+        if link.kind() != Kind::Video {
+            return Err(Failure::KindNotRead(link.kind()));
+        }
+        self.runner.ready()?;
+        let lacking = needs(&self.capabilities)?;
+        let Current { version, asked } = update::current(
+            self.platform,
+            self.runner,
+            self.clock,
+            &self.capabilities,
+            Kind::Video,
+        )?;
+        let runs = Runs::new(self.runner, &self.work).having_asked(asked);
+        let mut yt_dlp =
+            YtDlp::new(&version, Kind::Video, runs).with_node(self.capabilities.node());
+        let answer = yt_dlp.answer(link, &[])?;
+        if has_not_ended(&answer) {
+            return Err(Failure::NoUsableAnswer {
+                host: link.host().clone(),
+                tool: YT_DLP.name,
+                code: 0,
+            });
+        }
+        Ok(Answered {
+            version,
+            lacking,
+            yt_dlp,
+            answer,
         })
     }
 }

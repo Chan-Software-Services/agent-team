@@ -8,7 +8,7 @@ use team_fetch::record::NotSeen;
 
 use crate::stage::{Ending, Runner, Stage};
 
-const PROGRAM: &str = "/usr/bin/ffmpeg";
+pub(crate) const PROGRAM: &str = "/usr/bin/ffmpeg";
 const LIMIT: Duration = Duration::from_secs(60);
 const SHRUNK: &str = "scale=w='min(iw,1920)':h='min(ih,1920)':force_original_aspect_ratio=decrease";
 const MOST_SIDE: u32 = 1920;

@@ -121,4 +121,5 @@ impl std::error::Error for Malformed {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Look {
     At(Moments),
+    Changes,
 }

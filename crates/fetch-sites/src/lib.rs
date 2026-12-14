@@ -2,6 +2,7 @@
 
 pub mod capability;
 mod captions;
+mod changes;
 pub mod curl;
 mod doi;
 pub mod fake;

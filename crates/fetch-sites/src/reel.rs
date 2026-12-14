@@ -15,13 +15,12 @@ use team_platform::Platform;
 
 use crate::capability::Capabilities;
 use crate::curl;
-use crate::frames::{self, Looked};
+use crate::frames::{self, Looked, Looking};
 use crate::heard::Heard;
 use crate::hosts::Reach;
 use crate::spacing::{Spaced, Spacing};
 use crate::speech::Speech;
 use crate::stage::{Runner, Runs};
-use crate::still::Stills;
 use crate::update::{self, Current};
 use crate::versions::Version;
 use crate::yt_dlp::{Head, Video, YtDlp, formats};
@@ -127,12 +126,18 @@ impl Fetcher for Reel<'_> {
                 seen,
                 ..
             } = answered;
-            let stills = Stills::new(self.runner, &self.work);
+            let looking = Looking {
+                link: &link,
+                yt_dlp: &mut yt_dlp,
+                runner: self.runner,
+                work: &self.work,
+            };
             let Looked {
                 text,
+                source,
                 missing,
                 images,
-            } = frames::looked(&seen.videos, video, look, &link, &mut yt_dlp, &stills)?;
+            } = frames::looked(looking, &seen.videos, video, look)?;
             Ok(Fetched {
                 link,
                 kind: Kind::Reel,
@@ -140,7 +145,7 @@ impl Fetcher for Reel<'_> {
                 author: head.author,
                 published: head.published,
                 text,
-                source: frames::SOURCE,
+                source,
                 missing,
                 hosts: yt_dlp.runs.hosts,
                 tools: frames::tools(&version),

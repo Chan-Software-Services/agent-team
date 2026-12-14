@@ -749,7 +749,9 @@ impl Subject for Webs {
 
     fn fetcher(scene: Scene) -> Visit {
         match scene {
-            Scene::Readable | Scene::Looked => Visit::new([page(), read(&long("kettle"))]),
+            Scene::Readable | Scene::Looked | Scene::Changed => {
+                Visit::new([page(), read(&long("kettle"))])
+            }
             Scene::Empty => Visit::new([page(), read(""), dom(), read("")]),
             Scene::LoginWall => Visit::new([refusal(401)]),
             Scene::PrivateAddress => Visit::new([page().refusing("10.0.0.1")]),

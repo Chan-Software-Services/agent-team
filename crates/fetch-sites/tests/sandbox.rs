@@ -35,6 +35,7 @@ use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Extent, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
 use team_fetch::moment::{Look, Moments};
+use team_fetch::record::Fetched;
 use team_model::chain::sha256_hex;
 use team_platform::{Environment, Platform};
 use team_platform_linux::LinuxPlatform;
@@ -626,28 +627,7 @@ fn pixel(png: &[u8], x: usize, y: usize) -> [u8; 3] {
     [pixels[at], pixels[at + 1], pixels[at + 2]]
 }
 
-#[test]
-fn a_reels_frames_are_cut_by_the_real_ffmpeg_at_the_times_asked_for() {
-    let Some(desk) = Desk::open() else { return };
-    if !Path::new("/usr/bin/ffmpeg").is_file() {
-        println!("skipped: ffmpeg is not installed here");
-        return;
-    }
-    let video = desk.root.path().join("made.mkv");
-    let made = Command::new("/usr/bin/ffmpeg")
-        .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i"])
-        .arg("color=c=red:s=64x48:r=10:d=1")
-        .args(["-f", "lavfi", "-i", "color=c=blue:s=64x48:r=10:d=1"])
-        .args([
-            "-filter_complex",
-            "[0:v][1:v]concat=n=2:v=1:a=0",
-            "-c:v",
-            "ffv1",
-        ])
-        .arg(&video)
-        .status()
-        .unwrap();
-    assert!(made.success());
+fn looked_in_the_sandbox(desk: &Desk, video: PathBuf, look: &Look) -> Fetched {
     let pin = Pin {
         size: YT_DLP.name.len().try_into().unwrap(),
         sha256: sha256_hex(YT_DLP.name.as_bytes()).leak(),
@@ -674,11 +654,50 @@ fn a_reels_frames_are_cut_by_the_real_ffmpeg_at_the_times_asked_for() {
     let pins = [pin];
     let capabilities = Capabilities::new(&desk.platform, &site, Path::new("/")).with_pins(&pins);
     let link = Link::parse("https://www.instagram.com/reel/Cinvented01/").unwrap();
+    Reel::new(&desk.platform, &site, &clock, capabilities, &desk.work())
+        .look(&link, NonZeroUsize::MIN, look)
+        .unwrap()
+}
+
+fn made(desk: &Desk, inputs: &[&str]) -> PathBuf {
+    let video = desk.root.path().join("made.mkv");
+    let mut ffmpeg = Command::new("/usr/bin/ffmpeg");
+    ffmpeg.args(["-nostdin", "-v", "error"]);
+    for input in inputs {
+        ffmpeg.args(["-f", "lavfi", "-i", input]);
+    }
+    let joined = (0..inputs.len()).map(|input| format!("[{input}:v]"));
+    let concat = format!(
+        "{}concat=n={}:v=1:a=0",
+        joined.collect::<String>(),
+        inputs.len()
+    );
+    let made = ffmpeg
+        .args(["-filter_complex", &concat, "-c:v", "ffv1"])
+        .arg(&video)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    video
+}
+
+#[test]
+fn a_reels_frames_are_cut_by_the_real_ffmpeg_at_the_times_asked_for() {
+    let Some(desk) = Desk::open() else { return };
+    if !Path::new("/usr/bin/ffmpeg").is_file() {
+        println!("skipped: ffmpeg is not installed here");
+        return;
+    }
+    let video = made(
+        &desk,
+        &[
+            "color=c=red:s=64x48:r=10:d=1",
+            "color=c=blue:s=64x48:r=10:d=1",
+        ],
+    );
     let look = Look::At(Moments::parse("0:00,0:01,0:05").unwrap());
 
-    let fetched = Reel::new(&desk.platform, &site, &clock, capabilities, &desk.work())
-        .look(&link, NonZeroUsize::MIN, &look)
-        .unwrap();
+    let fetched = looked_in_the_sandbox(&desk, video, &look);
 
     let shown = fetched.images.iter().map(|image| image.shows.to_string());
     assert_eq!(
@@ -694,6 +713,32 @@ fn a_reels_frames_are_cut_by_the_real_ffmpeg_at_the_times_asked_for() {
         missing.collect::<Vec<_>>(),
         ["no frame at 0:05: the video ends before it"]
     );
+}
+
+#[test]
+fn the_real_ffmpeg_finds_a_line_of_text_on_a_still_background_and_a_hard_cut() {
+    let Some(desk) = Desk::open() else { return };
+    if !Path::new("/usr/bin/ffmpeg").is_file() {
+        println!("skipped: ffmpeg is not installed here");
+        return;
+    }
+    let video = made(
+        &desk,
+        &[
+            "color=c=gray:s=320x240:r=25:d=2.5",
+            "color=c=gray:s=320x240:r=25:d=3,drawbox=x=20:y=20:w=80:h=12:color=white:t=fill",
+            "color=c=navy:s=320x240:r=25:d=2.5",
+        ],
+    );
+
+    let fetched = looked_in_the_sandbox(&desk, video, &Look::Changes);
+
+    assert_eq!(
+        fetched.text.as_str(),
+        "The picture changes at:\n0:00\n0:03\n0:06"
+    );
+    assert_eq!(fetched.source, "yt-dlp changes");
+    assert_eq!(fetched.images, []);
 }
 
 const SUMS: &[u8] = include_bytes!("fixtures/yt-dlp/SHA2-256SUMS");

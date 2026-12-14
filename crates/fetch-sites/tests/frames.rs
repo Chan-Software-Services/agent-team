@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use common::{Machine, YT_DLP_FLAGS, arguments, programs, still, value_of};
+use common::{Machine, YT_DLP_FLAGS, arguments, programs, readings, still, value_of};
 use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::reel::Reel;
 use fetch_sites::stage::{Ending, Ran, Runner, Stage};
@@ -68,6 +68,10 @@ impl Visit {
     }
 
     fn look(&self, link: &str, video: usize, times: &str) -> Result<Fetched, Failure> {
+        self.look_with(link, video, Look::At(Moments::parse(times).unwrap()))
+    }
+
+    fn look_with(&self, link: &str, video: usize, look: Look) -> Result<Fetched, Failure> {
         let work = tempfile::tempdir().unwrap();
         let reel = Reel::new(
             &self.machine.platform,
@@ -76,7 +80,6 @@ impl Visit {
             self.machine.capabilities(),
             work.path(),
         );
-        let look = Look::At(Moments::parse(times).unwrap());
         reel.look(
             &Link::parse(link)?,
             NonZeroUsize::new(video).unwrap(),
@@ -512,4 +515,201 @@ fn each_image_shows_its_moment() {
         Shows::At(Moment::from_second(3870))
     );
     assert_eq!(value_of(&visit.stages()[2], "-ss"), "3870");
+}
+
+fn changed(changes: &[(u64, &str)]) -> Result<Fetched, Failure> {
+    Visit::new([
+        answer("reel.json"),
+        downloaded(),
+        readings(50, "0.000000", changes),
+    ])
+    .look_with(REEL, 1, Look::Changes)
+}
+
+fn listed(fetched: &Fetched) -> Vec<&str> {
+    let mut lines = fetched.text.as_str().lines();
+    assert_eq!(lines.next(), Some("The picture changes at:"));
+    lines.collect()
+}
+
+#[test]
+fn the_picture_changes_at_0_00_and_the_second_after_each_change_from_a_small_copy() {
+    let visit = Visit::new([
+        answer("reel.json"),
+        downloaded(),
+        readings(50, "0.000000", &[(13, "0.013625"), (28, "0.983625")]),
+    ]);
+
+    let fetched = visit.look_with(REEL, 1, Look::Changes).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        "The picture changes at:\n0:00\n0:03\n0:06"
+    );
+    assert_eq!(fetched.source, "yt-dlp changes");
+    assert_eq!(fetched.images, []);
+    assert_eq!(missing(&fetched), [""; 0]);
+    assert_eq!(fetched.title.unwrap().as_str(), "Video by lantern.kitchen");
+    let stages = visit.stages();
+    assert_eq!(programs(&stages), ["yt-dlp", "yt-dlp", "ffmpeg"]);
+    assert_eq!(value_of(&stages[1], "-f"), "bv*[filesize<?250M]");
+    assert_eq!(value_of(&stages[1], "-S"), "res:360");
+    assert_eq!(value_of(&stages[1], "--max-filesize"), "262144000");
+    let measuring = &stages[2];
+    assert_eq!(measuring.program, Path::new("/usr/bin/ffmpeg"));
+    assert_eq!(measuring.limit, Duration::from_secs(300));
+    assert!(measuring.network.is_none());
+    assert!(measuring.read_only.is_empty());
+    assert_eq!(
+        arguments(measuring),
+        [
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+            "video",
+            "-map",
+            "0:v:0",
+            "-vf",
+            "fps=5,scale=320:-2,select='gte(scene,0)',metadata=print:key=lavfi.scene_score:file=-",
+            "-f",
+            "null",
+            "-",
+        ]
+    );
+}
+
+#[test]
+fn a_reading_under_0_003_is_no_change_even_over_a_still_picture() {
+    let fetched = changed(&[(13, "0.002999"), (28, "0.003000")]).unwrap();
+
+    assert_eq!(listed(&fetched), ["0:00", "0:06"]);
+}
+
+#[test]
+fn a_reading_under_5_times_the_median_is_no_change() {
+    let visit = Visit::new([
+        answer("reel.json"),
+        downloaded(),
+        readings(50, "0.010000", &[(13, "0.049999"), (28, "0.050000")]),
+    ]);
+
+    let fetched = visit.look_with(REEL, 1, Look::Changes).unwrap();
+
+    assert_eq!(listed(&fetched), ["0:00", "0:06"]);
+}
+
+#[test]
+fn two_changes_in_one_second_are_one_line() {
+    let fetched = changed(&[(16, "0.200000"), (18, "0.004000"), (19, "0.900000")]).unwrap();
+
+    assert_eq!(listed(&fetched), ["0:00", "0:04"]);
+}
+
+#[test]
+fn a_change_is_rounded_up_to_the_next_whole_second() {
+    let fetched = changed(&[(11, "0.5"), (20, "0.5"), (24, "0.5")]).unwrap();
+
+    assert_eq!(listed(&fetched), ["0:00", "0:03", "0:05"]);
+}
+
+#[test]
+fn a_change_with_no_whole_second_left_before_the_last_reading_is_left_out() {
+    let fetched = changed(&[(44, "0.5"), (46, "0.5"), (49, "0.5")]).unwrap();
+
+    assert_eq!(listed(&fetched), ["0:00", "0:09"]);
+}
+
+#[test]
+fn of_41_changes_the_40_highest_are_kept_in_order_of_time() {
+    let mut changes = (0..41_u64)
+        .map(|second| (second * 5 + 1, "0.500000"))
+        .collect::<Vec<_>>();
+    changes[10].1 = "0.004000";
+    changes.push((10 * 5 + 2, "0.900000"));
+    changes[30].1 = "0.005000";
+    let visit = Visit::new([
+        answer("reel.json"),
+        downloaded(),
+        readings(45 * 5, "0.000000", &changes),
+    ]);
+
+    let fetched = visit.look_with(REEL, 1, Look::Changes).unwrap();
+
+    let kept = (1..=41_u64)
+        .filter(|second| *second != 31)
+        .map(|second| Moment::from_second(second).to_string());
+    let kept = ["0:00".to_owned()]
+        .into_iter()
+        .chain(kept)
+        .collect::<Vec<_>>();
+    assert_eq!(listed(&fetched), kept);
+    assert_eq!(listed(&fetched).len(), 41);
+}
+
+#[test]
+fn a_picture_that_never_changes_gives_0_00_alone() {
+    let fetched = changed(&[]).unwrap();
+
+    assert_eq!(fetched.text.as_str(), "The picture changes at:\n0:00");
+}
+
+#[test]
+fn a_measuring_that_fails_runs_out_of_time_or_prints_no_reading_is_unavailable() {
+    let measurings = [
+        Recorded::printing("").exiting(1).saying("Invalid data\n"),
+        Recorded::printing("").ending(Ending::OverTime),
+        Recorded::printing("").ending(Ending::OverBytes),
+        Recorded::printing(""),
+        Recorded::printing("P6\n1 1\n255\n\0\0\0"),
+        Recorded::printing("frame:0    pts:0       pts_time:0\n"),
+        Recorded::printing("lavfi.scene_score=0.5\n"),
+        Recorded::printing("frame:0    pts:0       pts_time:-1\nlavfi.scene_score=0.5\n"),
+        Recorded::printing("frame:0    pts:0       pts_time:nan\nlavfi.scene_score=0.5\n"),
+        Recorded::printing("frame:0    pts:0       pts_time:1\nlavfi.scene_score=inf\n"),
+    ];
+    for measuring in measurings {
+        let visit = Visit::new([answer("reel.json"), downloaded(), measuring]);
+
+        let failure = visit.look_with(REEL, 1, Look::Changes).unwrap_err();
+
+        assert_eq!(failure, Failure::NoChanges);
+        assert_eq!(failure.reason().class(), Class::Unavailable);
+        assert_eq!(
+            failure.to_string(),
+            "the changes of this video's picture could not be read"
+        );
+        assert_eq!(programs(&visit.stages()), ["yt-dlp", "yt-dlp", "ffmpeg"]);
+    }
+}
+
+#[test]
+fn the_changes_of_a_posts_second_video_are_asked_for_as_its_frames_are() {
+    let visit = Visit::new([answer("several.json"), downloaded(), readings(10, "0", &[])]);
+
+    visit.look_with(POST, 2, Look::Changes).unwrap();
+
+    assert_eq!(value_of(&visit.stages()[1], "--playlist-items"), "3");
+    let failure = Visit::new([answer("several.json")])
+        .look_with(POST, 3, Look::Changes)
+        .unwrap_err();
+    assert_eq!(
+        failure.to_string(),
+        "this link has 2 videos, so there is no video 3"
+    );
+}
+
+#[test]
+fn without_ffmpeg_no_change_is_asked_for() {
+    let visit = Visit::on(Machine::without(&["system/ffmpeg"]), []);
+
+    let failure = visit.look_with(REEL, 1, Look::Changes).unwrap_err();
+
+    assert!(
+        matches!(failure, Failure::MissingTool { tool, .. } if tool.name == "ffmpeg"),
+        "{failure}"
+    );
+    assert_eq!(visit.stages(), []);
 }

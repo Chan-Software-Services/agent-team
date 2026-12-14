@@ -149,6 +149,10 @@ fn each_failure_says_its_sentence_in_its_class() {
             "nothing readable was found at this link",
         ),
         (Failure::NoFrame, "no frame could be read from this video"),
+        (
+            Failure::NoChanges,
+            "the changes of this video's picture could not be read",
+        ),
     ];
 
     for (failure, sentence) in refused {
@@ -229,6 +233,7 @@ fn each_failure_has_its_own_name_for_the_log() {
         ),
         (Failure::PastTheEnd, "past_the_end"),
         (Failure::NoFrame, "no_frame"),
+        (Failure::NoChanges, "no_changes"),
     ];
     for (failure, name) in named {
         assert_eq!(failure.name(), name);

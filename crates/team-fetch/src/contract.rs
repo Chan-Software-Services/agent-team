@@ -30,6 +30,7 @@ pub enum Scene {
     MissingTool,
     Hostile,
     Looked,
+    Changed,
 }
 
 pub trait Subject {
@@ -141,28 +142,41 @@ pub fn hostile_text_is_plain_text_and_in_no_stages_arguments<S: Subject>() {
 }
 
 pub fn a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it<S: Subject>() {
-    let fetcher = S::fetcher(Scene::Looked);
     let moments = Moments::parse("0:01,0:02").expect("two moments");
-    let looked = fetcher.look(&S::link(), NonZeroUsize::MIN, &Look::At(moments));
-    if !matches!(fetcher.kind(), Kind::Reel | Kind::Video) {
-        assert_eq!(looked, Err(Failure::NoVideo(S::link().kind())));
-        assert_eq!(
-            looked.expect_err("refused").reason().class(),
-            Class::Refused
-        );
-        return;
-    }
-    if let Ok(fetched) = looked {
-        assert!(
-            !fetched.images.is_empty(),
-            "a look that succeeds has images"
-        );
-        assert!(fetched.images.len() <= 2);
+    for (scene, look) in [
+        (Scene::Looked, Look::At(moments)),
+        (Scene::Changed, Look::Changes),
+    ] {
+        let fetcher = S::fetcher(scene);
+        let looked = fetcher.look(&S::link(), NonZeroUsize::MIN, &look);
+        if !matches!(fetcher.kind(), Kind::Reel | Kind::Video) {
+            assert_eq!(looked, Err(Failure::NoVideo(S::link().kind())));
+            assert_eq!(
+                looked.expect_err("refused").reason().class(),
+                Class::Refused
+            );
+            continue;
+        }
+        let Ok(fetched) = looked else { continue };
         assert!(!fetched.text.as_str().trim().is_empty());
-        for image in &fetched.images {
-            let Shows::At(at) = image.shows;
-            assert!(matches!(at.second(), 1 | 2), "{at}");
-            assert!(!image.png.is_empty());
+        match look {
+            Look::At(_) => {
+                assert!(
+                    !fetched.images.is_empty(),
+                    "a look at frames that succeeds has images"
+                );
+                assert!(fetched.images.len() <= 2);
+                for image in &fetched.images {
+                    let Shows::At(at) = image.shows;
+                    assert!(matches!(at.second(), 1 | 2), "{at}");
+                    assert!(!image.png.is_empty());
+                }
+            }
+            Look::Changes => {
+                assert_eq!(fetched.images, [], "a list of changes has no image");
+                let first = fetched.text.as_str().lines().nth(1);
+                assert_eq!(first, Some("0:00"), "a list of changes starts at 0:00");
+            }
         }
     }
 }

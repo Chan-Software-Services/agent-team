@@ -336,7 +336,7 @@ impl Subject for Repositories {
 
     fn fetcher(scene: Scene) -> Visit {
         match scene {
-            Scene::Readable | Scene::Looked => Visit::new(whole()),
+            Scene::Readable | Scene::Looked | Scene::Changed => Visit::new(whole()),
             Scene::Empty => Visit::new(["{}", "", "{}", "{}", "[]"].map(told)),
             Scene::LoginWall => Visit::new([answering("401 59", "{}").exiting(22)]),
             Scene::PrivateAddress => Visit::new([told("{}").refusing("10.0.0.1")]),

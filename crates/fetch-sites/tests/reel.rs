@@ -10,8 +10,8 @@ use std::thread;
 use std::time::Duration;
 
 use common::{
-    HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
-    still, value_of,
+    HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs,
+    readings, spoken, still, value_of,
 };
 use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::pins::{WHISPER, YT_DLP};
@@ -1117,6 +1117,11 @@ impl Subject for Reels {
                 Recorded::printing("").leaving("video", "moving pictures"),
                 still(2, 1, [1, 2, 3]),
                 still(1, 2, [4, 5, 6]),
+            ]),
+            Scene::Changed => Visit::new([
+                answer("reel.json"),
+                Recorded::printing("").leaving("video", "moving pictures"),
+                readings(10, "0", &[]),
             ]),
             Scene::Empty => Visit::new([wordless("silent.json")]),
             Scene::LoginWall => Visit::new([failing(LOGIN_WALLS[0])]),
