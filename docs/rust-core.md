@@ -114,7 +114,8 @@ The session machine is keyed by the task and the harness's own session id, a str
 
 Each line appended from step 2's switch carries `prev`, the sha256 in lowercase hex of the line before it without its newline when that line carries `v`, and otherwise of every byte of the ledger before it (for an empty ledger, the hash of nothing).
 A chained line holds its own `prev`, so the hash of the last line commits to the whole ledger and is the chain head.
-A line with no `v` after the first chained line was written outside the Rust append, and `team-log --check` names it; no line is rewritten to repair a break.
+A JSON object with no `v` after the first chained line was written outside the Rust append, and any other line there (no JSON, a blank line, JSON that is no object, a torn last line) breaks the chain; `team-log --check` names each, and no line is rewritten to repair a break.
+A line there that is not a JSON object is named as that, since nothing in it says who wrote it.
 A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
 The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
 `teamd` logs each chain break and each unreadable line by its line number when a replay first finds it, `team status` counts both and `teamd ledger replay-check` lists them; neither holds an append.
@@ -155,6 +156,7 @@ Step 3 keeps the read models in memory, rebuilt by replay at each start of `team
 ## The machines
 
 Every stateful thing is a typed machine in `team-model`, its states and allowed transitions as data or enums, tested the way `tests/lifecycle.bats` tests the lifecycle table; each is stored, its transitions being events, or derived on read from other events (H261).
+In the word, item, effect and session machines, a state and an input that the table has no row for is a bug of the core, named as one, and never a refusal.
 
 The table gives each machine its states, whether it is stored or derived, where it is today and the step that builds it (T648 Q4):
 
@@ -479,6 +481,7 @@ Then it stops with a bound on each part: the socket goes, its loops have 30 seco
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary (H325).
 Its service manager restarts a `teamd` whose heartbeat marks stop for 15 minutes: systemd's watchdog on Linux, and on macOS `teamd`'s own stall guard, since launchd keeps none, each by `SIGTERM`, so the restart drains as a stop does, and the stall guard exits 70 when `teamd` has not stopped 30 seconds after its `SIGTERM` (T734).
 A door is a service too, from step 4: `door-discord` runs as the user service `agent-team-door-discord` with no watchdog, and `teamd service ensure` writes its token, then installs, starts and keeps current `teamd` and it together, as `team-merge` does after each build (T738 Q3), and `team-open` and `team-resume` after a build for a code checkout they moved.
+The door's unit carries `TEAM_HOME` and `TEAM_RUNTIME_DIR`, the runtime directory `teamd`'s own adapter gives, so `team-api`'s paths ask no OS for it, and a door without it refuses to start ([ADR 0029](adr/0029-the-workspace-is-unix-only-until-windows-is-planned.md)).
 A service whose binary is not built is told from one that is down: the ensure neither installs, starts nor restarts it, stops an installed one that is not active, so its manager retries a missing file no more, and refuses naming `cargo build --release --locked --bin <binary>`, and `teamd service status` names that build too, as `team-doctor`'s `teamd` line does.
 A service is current when its unit is the one the spec gives and was written no later than the second its process started, on Linux when systemd also says `NeedDaemonReload=no` and `UnitFileState=enabled`, so a unit replaced and never reloaded, or disabled, is not, and on macOS when a running job was loaded from that definition; the ensure installs any other again, which reloads and enables it, and restarts or starts it, and `teamd service status` calls it not current.
 A running `teamd` reads the tokens only at its start and on `SIGHUP`, so the ensure restarts a current one when a door's token file is newer than its process, in whole seconds, or when the ensure wrote a token, so a token written by an ensure that then failed is read once the next one runs.
@@ -613,6 +616,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
 - **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; an unreachable host is unavailable, never a pass; and, not yet built, with no operation or test behind them, a check's state on an exact head is read, and a git operation in a linked worktree uses the git directory the repository's worktrees record names, whatever the worktree's `.git` file names, with a worktree whose `.git` file names another refused before a session works there.
 - **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named, and for which repositories beside the team's own it posts.
+  The first two are not built yet: the step whose code first branches on an entry builds it.
   Step 5a built the last two, as `reviewer_app` (the App's id and slug, none while the App is off) and `reviewer_app_repos` (the file's repositories as written, read only while the App is on); a file that is malformed is a refusal naming it.
   `origin(dir)` is a checkout's origin as an owner and name at the end of the moves, none with no origin, and `main_worktree(dir)` the directory its git directory lives in, none when it is not a checkout's.
   `files(dir)` is the paths of a checkout's files that git lists, tracked and untracked but not ignored, sorted, which `team check` reads; a directory that is no checkout is refused.
@@ -785,21 +789,21 @@ A proposal, which each step confirms for its own crates:
 
 | Crate | Holds | Depends on |
 | - | - | - |
-| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, config types, the rule registry, the tables of the engine's checks and the guard's checks, and the one shell-text reader that only informs, the CodeGraph search reminder's, which ADR 0022 allows; no I/O | nothing |
+| `team-model` | Events, schema versions and upcasters, every typed machine and its table, the folds, the authority tables, `Attestation`, the error type, the report tool's bodies and its answer (`Body`, `Verdict`), which `team-core` judges and builds, config types, the rule registry, the tables of the engine's checks and the guard's checks, and the one shell-text reader that only informs, the CodeGraph search reminder's, which ADR 0022 allows; no I/O | nothing |
 | `team-core` | The engine over ports: append, derive, the verifier, the reconciler, the item family, the session machine, the lease and the fence, the config readers | `team-model`, port crates |
 | `team-platform`, `team-platform-linux`, `team-platform-macos` | The OS port, with `SecretStore`, and one adapter each | `team-model`; an adapter also the ports |
 | `team-vcs`, `vcs-github` | The Vcs port (git, GitHub, both logins, the reviewer App) and its adapter | `team-model`; the adapter also the ports |
 | `team-harness`, `harness-claude-code`, `harness-opencode` | The harness port and one adapter each, with its hook entry for the guard contract | `team-model`, `team-platform`; an adapter also the other ports |
 | `team-clock`, `team-stacks`, `team-provider`, `team-fetch` | The four small ports of H273 Q14, each with its adapter crate once it names an outside system (`fetch-sites`, `stacks-docker`, `provider-anthropic`) | `team-model`; an adapter also the ports |
 | `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path and the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
-| `team-api` | The API's wire types, its schema and its client | `team-model` |
+| `team-api` | The API's wire types, its schema, the report tool's input schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
 | `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models` and `team check`, which read the config and the code checkout themselves; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 | `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool a repository's CI runs from its release, outside the engine | nothing |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
-Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
+Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock and, since T811, for `team-model`'s times, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
 Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log (`team-core` depends on `tracing` too), `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec), and, in `team-api`, for opening each file a post names once.
 T737 makes `team-cli` depend on `harness-claude-code`, which its row of the table names.
 Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` and `rustls-native-certs` for the door's HTTPS to Discord, and `getrandom` for the door's token (T738 spec).

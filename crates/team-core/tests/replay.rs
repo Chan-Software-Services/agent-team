@@ -212,6 +212,24 @@ fn the_effect_table_names_a_settle_with_no_claim_and_counts_the_standing_claims(
 }
 
 #[test]
+fn a_voided_word_logged_again_is_listed_as_void() {
+    let approved = r#"{"ts":"2026-12-01T00:00:02Z","task":"T1","event":"merge-approved","url":"https://github.com/o/r/pull/1","message":{"door":"discord","id":"103"}}"#;
+    let voided = r#"{"ts":"2026-12-01T00:00:03Z","task":"T1","event":"word-voided","word":"merge-approved/T1/103","reason":"edited"}"#;
+    let ledger = format!("{OPENED}\n{approved}\n{voided}\n{approved}\n");
+    let replay = replayed(&ledger);
+    let words: Vec<_> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Word)
+        .collect();
+    assert_eq!(words.len(), 1, "{:?}", replay.report.bad);
+    assert_eq!(words[0].line, 4);
+    assert_eq!(words[0].event, "merge-approved");
+    assert_eq!(words[0].problems, ["word merge-approved/T1/103 is void"]);
+}
+
+#[test]
 fn a_replay_shares_each_part_a_line_leaves_alone_and_copies_the_one_it_changes() {
     let mut replay = replayed(&format!("{OPENED}\n"));
     let held = replay.clone();

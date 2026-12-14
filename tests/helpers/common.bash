@@ -1227,9 +1227,11 @@ fake_has_main() {
 # (teamd_test_stop), which the unit's would otherwise refuse to serve beside, and it runs as that
 # one does (tests/helpers/teamd-start.bash). It serves <n> seconds late when the test wrote <n> to
 # <state>/serves-after, its pid the same before and after. The door serves the home under <state>,
-# where no teamd answers it, so it runs no job of the test's.
+# with <state>/run its runtime directory, where no teamd answers it, so it runs no job of the
+# test's.
 fake_main_start() {
   local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
+  local runtime=$1/run
   [[ -n $3 ]] || return 0
   if [[ ${2%.service} == agent-team-teamd ]]; then
     serving+=(--no-heartbeat --no-inbox --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
@@ -1242,7 +1244,7 @@ fake_main_start() {
   # macOS has no setsid.
   if setsid=$(command -v setsid); then session=("$setsid"); fi
   mkdir -p "$home"
-  PATH=$path TEAM_HOME=$home ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
+  PATH=$path TEAM_HOME=$home TEAM_RUNTIME_DIR=$runtime ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
     </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
   echo "$!" >"$1/$2.MainPID"
 }
