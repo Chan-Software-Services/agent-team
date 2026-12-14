@@ -604,7 +604,7 @@ mod an_arxiv_paper {
         fn fetcher(scene: Scene) -> Desk {
             let page = || page_at(ABSTRACT_PAGE);
             match scene {
-                Scene::Readable => Desk::new([
+                Scene::Readable | Scene::Looked => Desk::new([
                     page(),
                     said(&cited(None)),
                     downloaded("arxiv.org"),
@@ -654,7 +654,7 @@ mod a_doi {
         fn fetcher(scene: Scene) -> Desk {
             let refused = || [leading_to(LANDING), refused_at(LANDING, 401)].into_iter();
             match scene {
-                Scene::Readable => Desk::new([
+                Scene::Readable | Scene::Looked => Desk::new([
                     leading_to(LANDING),
                     page_at(LANDING),
                     said(&cited(Some("https://files.example.org/kettles.pdf"))),

@@ -739,7 +739,7 @@ impl Subject for Videos {
 
     fn fetcher(scene: Scene) -> Visit {
         match scene {
-            Scene::Readable => Visit::new([answer(), captions("by-hand.json3")]),
+            Scene::Readable | Scene::Looked => Visit::new([answer(), captions("by-hand.json3")]),
             Scene::Empty => Visit::new([uncaptioned(|answer| {
                 for name in ["title", "description", "chapters", "formats"] {
                     answer[name] = Value::Null;

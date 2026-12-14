@@ -5,11 +5,15 @@
     reason = "the contract suite is test code, whose failed check panics"
 )]
 
+use std::num::NonZeroUsize;
+
 use team_model::error::Class;
 
 use crate::failure::Failure;
 use crate::fetcher::{Extent, Fetcher};
-use crate::link::Link;
+use crate::link::{Kind, Link};
+use crate::moment::{Look, Moments};
+use crate::record::Shows;
 
 pub const MARKER: &str = "hostile-marker";
 pub const HOSTILE_TITLE: &str = "--exec=hostile-marker \u{1b}]0;hostile-marker\u{7}\u{202e}title";
@@ -25,6 +29,7 @@ pub enum Scene {
     PrivateAddress,
     MissingTool,
     Hostile,
+    Looked,
 }
 
 pub trait Subject {
@@ -55,6 +60,13 @@ macro_rules! contract_suite {
         #[test]
         fn a_missing_tool_is_unavailable_and_in_the_capability() {
             $crate::contract::a_missing_tool_is_unavailable_and_in_the_capability::<$subject>();
+        }
+
+        #[test]
+        fn a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it() {
+            $crate::contract::a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it::<
+                $subject,
+            >();
         }
 
         #[test]
@@ -125,6 +137,33 @@ pub fn hostile_text_is_plain_text_and_in_no_stages_arguments<S: Subject>() {
     assert!(!arguments.is_empty(), "the stages' arguments are seen");
     for argument in arguments {
         assert!(!argument.contains(MARKER), "{argument:?}");
+    }
+}
+
+pub fn a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it<S: Subject>() {
+    let fetcher = S::fetcher(Scene::Looked);
+    let moments = Moments::parse("0:01,0:02").expect("two moments");
+    let looked = fetcher.look(&S::link(), NonZeroUsize::MIN, &Look::At(moments));
+    if !matches!(fetcher.kind(), Kind::Reel | Kind::Video) {
+        assert_eq!(looked, Err(Failure::NoVideo(S::link().kind())));
+        assert_eq!(
+            looked.expect_err("refused").reason().class(),
+            Class::Refused
+        );
+        return;
+    }
+    if let Ok(fetched) = looked {
+        assert!(
+            !fetched.images.is_empty(),
+            "a look that succeeds has images"
+        );
+        assert!(fetched.images.len() <= 2);
+        assert!(!fetched.text.as_str().trim().is_empty());
+        for image in &fetched.images {
+            let Shows::At(at) = image.shows;
+            assert!(matches!(at.second(), 1 | 2), "{at}");
+            assert!(!image.png.is_empty());
+        }
     }
 }
 

@@ -1,11 +1,14 @@
 #![cfg(test)]
 
+use std::num::NonZeroUsize;
+
 use serde_json::json;
 use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
 use team_fetch::failure::Tool;
 use team_fetch::fake::{Canned, FakeFetcher};
 use team_fetch::fetcher::{Capability, Extent, Fetcher};
 use team_fetch::link::{Kind, Link};
+use team_fetch::moment::{Look, Moments};
 
 const READER: Tool = Tool {
     name: "reader",
@@ -39,6 +42,7 @@ impl Subject for Fake {
             Scene::PrivateAddress => FakeFetcher::new(Kind::Web, Canned::PrivateAddress),
             Scene::MissingTool => page("A page", "Some words.").without(READER),
             Scene::Hostile => page(HOSTILE_TITLE, HOSTILE_TEXT),
+            Scene::Looked => page("A page", "Some words."),
         }
     }
 
@@ -48,6 +52,69 @@ impl Subject for Fake {
 }
 
 team_fetch::contract_suite!(Fake);
+
+mod with_a_video {
+    use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
+    use team_fetch::fake::{Canned, FakeFetcher};
+    use team_fetch::link::{Kind, Link};
+
+    use super::READER;
+
+    struct FakeReel;
+
+    fn reel(title: &str, text: &str) -> FakeFetcher {
+        let canned = Canned::Page {
+            title: title.to_owned(),
+            text: text.to_owned(),
+        };
+        FakeFetcher::new(Kind::Reel, canned)
+    }
+
+    impl Subject for FakeReel {
+        type Fetcher = FakeFetcher;
+
+        fn link() -> Link {
+            Link::parse("https://www.instagram.com/reel/Cinvented01/").unwrap()
+        }
+
+        fn fetcher(scene: Scene) -> FakeFetcher {
+            match scene {
+                Scene::Readable | Scene::Looked => reel("A reel", "Some words."),
+                Scene::Empty => reel("A reel", " \u{200b}\n\t"),
+                Scene::LoginWall => FakeFetcher::new(Kind::Reel, Canned::LoginWall),
+                Scene::PrivateAddress => FakeFetcher::new(Kind::Reel, Canned::PrivateAddress),
+                Scene::MissingTool => reel("A reel", "Some words.").without(READER),
+                Scene::Hostile => reel(HOSTILE_TITLE, HOSTILE_TEXT),
+            }
+        }
+
+        fn arguments(fetcher: &FakeFetcher) -> Vec<String> {
+            fetcher.arguments()
+        }
+    }
+
+    team_fetch::contract_suite!(FakeReel);
+}
+
+#[test]
+fn a_canned_reel_is_looked_at_with_an_image_a_moment() {
+    let fetcher = FakeFetcher::new(
+        Kind::Reel,
+        Canned::Page {
+            title: "A reel".to_owned(),
+            text: "Some words.".to_owned(),
+        },
+    );
+    let link = Link::parse("https://www.instagram.com/reel/Cinvented01/").unwrap();
+    let look = Look::At(Moments::parse("0:47,0:12").unwrap());
+    let fetched = fetcher.look(&link, NonZeroUsize::MIN, &look).unwrap();
+    assert_eq!(fetched.text.as_str(), "Frames at:\n0:12\n0:47");
+    let shown = fetched.images.iter().map(|image| image.shows.to_string());
+    assert_eq!(
+        shown.collect::<Vec<_>>(),
+        ["frame at 0:12", "frame at 0:47"]
+    );
+}
 
 #[test]
 fn a_canned_page_is_fetched_whole() {

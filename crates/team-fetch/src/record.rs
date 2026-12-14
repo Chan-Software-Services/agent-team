@@ -8,6 +8,7 @@ use serde::{Serialize, Serializer};
 use team_model::ids::Ts;
 
 use crate::link::{Host, Kind, Link};
+use crate::moment::Moment;
 use crate::text::{Line, Text};
 
 pub const VERSION: u32 = 1;
@@ -21,6 +22,12 @@ pub enum NoTranscript {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSeen {
+    PastTheEnd,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
     Transcript(NoTranscript),
     Speech,
@@ -28,6 +35,7 @@ pub enum Missing {
     Subscribers,
     Cut,
     Pictures(usize),
+    Frame { at: Moment, why: NotSeen },
 }
 
 impl Missing {
@@ -40,6 +48,7 @@ impl Missing {
             Missing::Subscribers => "subscribers",
             Missing::Cut => "cut",
             Missing::Pictures(_) => "pictures",
+            Missing::Frame { .. } => "frame",
         }
     }
 
@@ -66,6 +75,13 @@ impl Missing {
             Missing::Pictures(count) => {
                 return Cow::Owned(format!("the post's {count} pictures were not read"));
             }
+            Missing::Frame { at, why } => {
+                let why = match why {
+                    NotSeen::PastTheEnd => "the video ends before it",
+                    NotSeen::Unreadable => "it could not be read",
+                };
+                return Cow::Owned(format!("no frame at {at}: {why}"));
+            }
         })
     }
 }
@@ -85,6 +101,43 @@ impl Serialize for Missing {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Shows {
+    #[serde(rename = "at")]
+    At(Moment),
+}
+
+impl fmt::Display for Shows {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Shows::At(at) => write!(formatter, "frame at {at}"),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Image {
+    pub png: Vec<u8>,
+    pub shows: Shows,
+}
+
+impl fmt::Debug for Image {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Image")
+            .field("png", &self.png.len())
+            .field("shows", &self.shows)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeptImage {
+    pub file: PathBuf,
+    #[serde(flatten)]
+    pub shows: Shows,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fetched {
     pub link: Link,
@@ -97,6 +150,7 @@ pub struct Fetched {
     pub missing: Vec<Missing>,
     pub hosts: Vec<Host>,
     pub tools: BTreeMap<&'static str, Line>,
+    pub images: Vec<Image>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -149,6 +203,7 @@ pub struct Run {
     pub text_file: PathBuf,
     pub fetched_at: Ts,
     pub milliseconds: u64,
+    pub images: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -165,6 +220,7 @@ pub struct Record {
     pub characters: usize,
     pub source: &'static str,
     pub missing: Vec<Missing>,
+    pub images: Vec<KeptImage>,
     pub hosts: Vec<Host>,
     pub tools: BTreeMap<&'static str, Line>,
     pub fetched_at: Ts,
@@ -191,6 +247,15 @@ impl Record {
             characters: fetched.text.characters(),
             source: fetched.source,
             missing,
+            images: run
+                .images
+                .into_iter()
+                .zip(&fetched.images)
+                .map(|(file, image)| KeptImage {
+                    file,
+                    shows: image.shows,
+                })
+                .collect(),
             hosts: fetched.hosts.clone(),
             tools: fetched.tools.clone(),
             fetched_at: run.fetched_at,

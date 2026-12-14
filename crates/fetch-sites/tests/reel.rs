@@ -3,6 +3,7 @@
 mod common;
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
@@ -10,7 +11,7 @@ use std::time::Duration;
 
 use common::{
     HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
-    value_of,
+    still, value_of,
 };
 use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::pins::{WHISPER, YT_DLP};
@@ -22,6 +23,7 @@ use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
 use team_fetch::failure::{Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
+use team_fetch::moment::Look;
 use team_fetch::record::Fetched;
 use team_platform::Platform;
 
@@ -1084,6 +1086,11 @@ impl Fetcher for Visit {
         let work = tempfile::tempdir().unwrap();
         self.adapter(work.path()).fetch(link)
     }
+
+    fn look(&self, link: &Link, video: NonZeroUsize, look: &Look) -> Result<Fetched, Failure> {
+        let work = tempfile::tempdir().unwrap();
+        self.adapter(work.path()).look(link, video, look)
+    }
 }
 
 impl Subject for Reels {
@@ -1105,6 +1112,12 @@ impl Subject for Reels {
         };
         match scene {
             Scene::Readable => Visit::new(said(SPOKEN)),
+            Scene::Looked => Visit::new([
+                answer("reel.json"),
+                Recorded::printing("").leaving("video", "moving pictures"),
+                still(2, 1, [1, 2, 3]),
+                still(1, 2, [4, 5, 6]),
+            ]),
             Scene::Empty => Visit::new([wordless("silent.json")]),
             Scene::LoginWall => Visit::new([failing(LOGIN_WALLS[0])]),
             Scene::PrivateAddress => Visit::new([answer("reel.json").refusing("10.0.0.1")]),

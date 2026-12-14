@@ -52,6 +52,39 @@ fn each_failure_says_its_sentence_in_its_class() {
             Failure::KindNotRead(Kind::Web),
             "the fetcher reads no web page yet",
         ),
+        (
+            Failure::NoVideo(Kind::Paper),
+            "frames come from a reel or a YouTube video, and this link is a paper",
+        ),
+        (
+            Failure::NoVideo(Kind::Web),
+            "frames come from a reel or a YouTube video, and this link is a web page",
+        ),
+        (
+            Failure::NoSuchVideo {
+                videos: 2,
+                asked: 3,
+            },
+            "this link has 2 videos, so there is no video 3",
+        ),
+        (
+            Failure::NoSuchVideo {
+                videos: 1,
+                asked: 2,
+            },
+            "this link has one video, so there is no video 2",
+        ),
+        (
+            Failure::NoSuchVideo {
+                videos: 0,
+                asked: 1,
+            },
+            "this link has no video to look at",
+        ),
+        (
+            Failure::PastTheEnd,
+            "the video ends before every time asked for",
+        ),
     ];
     let unavailable = [
         (
@@ -115,6 +148,7 @@ fn each_failure_says_its_sentence_in_its_class() {
             Failure::NothingReadable,
             "nothing readable was found at this link",
         ),
+        (Failure::NoFrame, "no frame could be read from this video"),
     ];
 
     for (failure, sentence) in refused {
@@ -185,6 +219,16 @@ fn each_failure_has_its_own_name_for_the_log() {
             "no_usable_answer",
         ),
         (Failure::NothingReadable, "nothing_readable"),
+        (Failure::NoVideo(Kind::Paper), "no_video"),
+        (
+            Failure::NoSuchVideo {
+                videos: 1,
+                asked: 2,
+            },
+            "no_such_video",
+        ),
+        (Failure::PastTheEnd, "past_the_end"),
+        (Failure::NoFrame, "no_frame"),
     ];
     for (failure, name) in named {
         assert_eq!(failure.name(), name);

@@ -1,4 +1,5 @@
 use std::mem;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -7,17 +8,20 @@ use team_clock::Clock;
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Kind, Link, Place};
+use team_fetch::moment::Look;
 use team_fetch::record::{Fetched, Missing};
 use team_fetch::text::Text;
 use team_platform::Platform;
 
 use crate::capability::Capabilities;
 use crate::curl;
+use crate::frames::{self, Looked};
 use crate::heard::Heard;
 use crate::hosts::Reach;
 use crate::spacing::{Spaced, Spacing};
 use crate::speech::Speech;
 use crate::stage::{Runner, Runs};
+use crate::still::Stills;
 use crate::update::{self, Current};
 use crate::versions::Version;
 use crate::yt_dlp::{Head, Video, YtDlp, formats};
@@ -107,6 +111,40 @@ impl Fetcher for Reel<'_> {
                     .collect(),
                 hosts: yt_dlp.runs.hosts,
                 tools,
+                images: Vec::new(),
+            })
+        })
+    }
+
+    fn look(&self, link: &Link, video: NonZeroUsize, look: &Look) -> Result<Fetched, Failure> {
+        let lacking = |capabilities: &Capabilities<'_>| capabilities.suffice_to_look(Kind::Reel);
+        self.answered(link, lacking, |answered| {
+            let Answered {
+                link,
+                version,
+                mut yt_dlp,
+                head,
+                seen,
+                ..
+            } = answered;
+            let stills = Stills::new(self.runner, &self.work);
+            let Looked {
+                text,
+                missing,
+                images,
+            } = frames::looked(&seen.videos, video, look, &link, &mut yt_dlp, &stills)?;
+            Ok(Fetched {
+                link,
+                kind: Kind::Reel,
+                title: head.title,
+                author: head.author,
+                published: head.published,
+                text,
+                source: frames::SOURCE,
+                missing,
+                hosts: yt_dlp.runs.hosts,
+                tools: frames::tools(&version),
+                images,
             })
         })
     }

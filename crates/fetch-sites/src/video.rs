@@ -117,6 +117,7 @@ impl Fetcher for Video<'_> {
             missing: heard.missing.into_iter().collect(),
             hosts: yt_dlp.runs.hosts,
             tools,
+            images: Vec::new(),
         })
     }
 }

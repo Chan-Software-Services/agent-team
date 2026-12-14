@@ -179,3 +179,8 @@ pub fn converted(number: usize, seconds: u64) -> Recorded {
 pub fn spoken(words: &str) -> Recorded {
     Recorded::printing(words)
 }
+
+pub fn still(width: usize, height: usize, colour: [u8; 3]) -> Recorded {
+    let header = format!("P6\n{width} {height}\n255\n").into_bytes();
+    Recorded::printing([header, colour.repeat(width * height)].concat())
+}
