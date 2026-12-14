@@ -125,7 +125,8 @@
 # rust-toolchain.toml, comment-check.toml, comment-check-baseline.json, tests/run, tests/crate-rules,
 # tests/rust-tree-rules, its list tests/rust-tree-exceptions, tests/rust-reads, .github/workflows/ci.yml,
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json,
-# docs/rust-core.md (whose decisions index team-model's rules test reads), bin/lib/upcast.jq and
+# CONTEXT.md, docs/rust-core.md and anything under docs/adr/ (which team-model's doc and rules tests
+# read), bin/lib/upcast.jq and
 # bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs
 # the drift tests), bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own) and
 # bin/lib/command_text.py (which it imports), bin/lib/tools.lock (which pins comment-check),

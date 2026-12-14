@@ -145,7 +145,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc` and `toolkits`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's four rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading, the indexed rule and the table of the launch's built-in MCP servers.
-    - `src/machines.rs`: the machines the doc's machines table generates its Machine and States cells from.
+    - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
   - `team-platform-macos/`: Platform's macOS adapter, with the LaunchAgents `agent-team-teamd` and `agent-team-door-discord` by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
@@ -300,7 +300,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
   - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/task-life.bats`: a whole task's life across the scripts.
-  - `tests/team-check.bats`: `team check` through `bin/team` with no team home: this checkout holds the registry with no problem, a citation of no rule in a tree of the test's own, and the refusals' exits; the problems and symbol forms are `crates/team-cli/tests/check.rs`'s.
+  - `tests/team-check.bats`: `team check` through `bin/team` with no team home: this checkout is clean, a citation of no rule, the refusals' exits; the other problems are `team-model/tests/`' and `team-cli/tests/check.rs`'s, the symbol forms `team-cli/src/check/tests.rs`'s.
   - `tests/team-cli.bats`: `bin/team` on a stub `team`, a stale build and the real one: its arguments, `TEAM_CLI`'s refusal, `team status` with no service, `team sessions` against the test's own service with a stub `claude`, and each help level.
   - `tests/team-fetch.bats`: `team fetch` through `bin/team` with no `teamd`: the team home unchanged, the roles it refuses, the assistant's call past `command-guard`, the forms in `bin/team`'s header, and what `roles/assistant.md` and `sops/links.md` say of a link.
   - `tests/team-inbox-teamd.bats`: `bin/lib/inbox-rules` and `team inbox` against the test's own `teamd serve`: `waiting.md`, `--lines`, `--item`, `--json` and `--adopt` of a left `waiting.json`.

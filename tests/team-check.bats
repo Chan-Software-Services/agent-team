@@ -4,7 +4,8 @@
 # through the bin/team launcher with no team home, on this checkout and on a checkout of the
 # test's own. The first case is the one that matters most: the code's own tree holds the registry
 # with no problem, so a rule moved or a citation mistyped fails here. The other problems and the
-# symbol forms are the Rust tests' (crates/team-cli/tests/check.rs).
+# symbol forms are the Rust tests' (crates/team-model/tests/, crates/team-cli/tests/check.rs and
+# crates/team-cli/src/check/tests.rs).
 
 load helpers/common
 

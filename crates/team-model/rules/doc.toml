@@ -8,7 +8,7 @@
 
 [[rule]]
 id = "doc.no-retired-name"
-sentence = "No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used outside that file's `_Avoid_` lines and the Rust core doc's decisions index."
+sentence = "No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used in the Rust core doc outside its decisions index or in `CONTEXT.md` outside its `_Avoid_` lines."
 decisions = ["T648 Q8"]
 home = { file = "crates/team-model/src/check/doc.rs", symbol = "retired_name_problems" }
 test = { file = "crates/team-model/tests/doc.rs", name = "a_retired_name_read_from_the_glossarys_avoid_lines_is_named_in_the_doc_and_the_glossary" }
@@ -36,7 +36,7 @@ test = { file = "crates/team-model/tests/doc.rs", name = "a_step_that_needs_itse
 
 [[rule]]
 id = "doc.generated-columns"
-sentence = "The Kind and Written today by cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites them."
+sentence = "The Kind and Written today by cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Written today by and States cells."
 decisions = ["T648 Q1", "H262 Q2"]
 home = { file = "crates/team-model/src/check/tables.rs", symbol = "generated_problems" }
 test = { file = "crates/team-model/tests/tables.rs", name = "a_generated_cell_that_differs_is_named_and_write_rewrites_those_cells_alone" }
