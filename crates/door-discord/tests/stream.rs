@@ -193,11 +193,6 @@ fn the_door_keeps_trying_until_its_token_is_there_and_then_takes_its_job() {
         &format!("POST channels/{COORDINATOR}/messages"),
         vec![ok(json!({"id": "901"}))],
     );
-    // The door has no idle clock here: a clock that starts with the door runs out on a slow
-    // machine before the test's job is queued, and the job then reaches a door that is gone.
-    // The test waits on the door's own word that it found no token, then on the job's answer,
-    // and the door ends with the test's process.
-    // Backoff falls back to fifteen seconds once its steps are used, so it has steps to spare.
     let (log, heard) = std::sync::mpsc::channel();
     let door = door_for(&teamd, &discord);
     let stream = teamd.stream();
