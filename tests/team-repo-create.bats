@@ -217,3 +217,15 @@ feat: start"
   run_bin -2 team-repo-create --setup-only example-repo
   assert_equal "$(gh_calls)" ""
 }
+
+# A session reaches gh repo create only through the script: command-guard's repo-create row holds
+# every role it runs on (tests/command-guard.bats), and these deny rules the coordinator, which it
+# does not run on.
+@test "coordinator.settings.json denies gh repo create and fork, and no settings file allows either" {
+  jq -e '.permissions.deny | index("Bash(gh repo create*)") and index("Bash(gh repo fork*)")
+    and index("Bash(gh-axi repo create*)") and index("Bash(gh-axi repo fork*)")' "$REPO_ROOT/coordinator.settings.json"
+  local file
+  for file in "$REPO_ROOT"/*.settings.json "$REPO_ROOT"/settings/*.json; do
+    jq -e '[.permissions.allow[]? | select(test("repo (create|fork)|createRepository"))] == []' "$file"
+  done
+}

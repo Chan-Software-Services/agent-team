@@ -2002,6 +2002,40 @@ COMMANDS
   refuses_as assistant "$GITHUB (gh release create)" "" 'gh release create v1 --notes --help' 'gh release create --help'
 }
 
+REPO_CREATE="a new repository, which the team makes only by bin/team-repo-create on Daniel's own word"
+
+@test "every session's gh call that makes a repository is refused, naming what it read, and its help and reads pass" {
+  local role
+  for role in "" builder planner reviewer ops topic assistant; do
+    refuses_as "$role" "$REPO_CREATE (gh repo create)" "" 'gh repo create o/x --private' 'gh repo create' \
+      'gh -R o/r repo create x' "bash -c 'gh repo create x --public'" 'env A=1 gh repo create x' '/usr/bin/gh repo create x' \
+      'echo x | xargs gh repo create' 'gh repo create x --template o/t' 'gh repo create -- --help'
+    refuses_as "$role" "$REPO_CREATE (gh repo fork)" "" 'gh repo fork o/r' 'gh repo fork --clone=false o/r'
+    refuses_as "$role" "$REPO_CREATE (gh-axi repo create)" "" 'gh-axi repo create x'
+    refuses_as "$role" "$REPO_CREATE (gh-axi repo fork)" "" 'gh-axi repo fork'
+    refuses_as "$role" "$REPO_CREATE (gh api user/repos, a write)" "" 'gh api -X POST user/repos -f name=x' \
+      'gh api user/repos -f name=x' 'gh api --method=post user/repos --input body.json'
+    refuses_as "$role" "$REPO_CREATE (gh api /orgs/o/repos, a write)" "" 'gh api /orgs/o/repos -f name=x'
+    refuses_as "$role" "$REPO_CREATE (gh api repos/o/t/generate, a write)" "" 'gh api repos/o/t/generate -f name=x'
+    refuses_as "$role" "$REPO_CREATE (gh api repos/{owner}/{repo}/forks, a write)" "" 'gh api -XPOST repos/{owner}/{repo}/forks'
+    refuses_as "$role" "$REPO_CREATE (gh api https://api.github.com/user/repos, a write)" "" \
+      'gh api https://api.github.com/user/repos -F name=x'
+    refuses_as "$role" "$REPO_CREATE (gh api graphql with createRepository)" "" \
+      "gh api graphql -f query='mutation{createRepository(input:{name:\"x\",visibility:PRIVATE}){clientMutationId}}'"
+    refuses_as "$role" "$REPO_CREATE (gh api graphql with forkRepository)" "" \
+      "gh api graphql -f query='mutation{forkRepository(input:{repositoryId:\"x\"}){clientMutationId}}'"
+    refuses_as "$role" "$REPO_CREATE (gh-axi api graphql with cloneTemplateRepository)" "" \
+      "gh-axi api graphql -f query='mutation{cloneTemplateRepository(input:{}){clientMutationId}}'"
+  done
+  # A worker's or a gate agent's help, its reads of the same endpoints and the script's own run pass.
+  for role in "" builder; do
+    AGENT_TEAM_ROLE=$role passes 'gh repo create --help' 'gh repo fork -h' 'gh api user/repos' 'gh api -X GET orgs/o/repos' \
+      'gh api repos/o/r/forks' 'gh repo view o/r' 'gh issue create --title x' 'gh api repos/o/r/issues -f title=x' \
+      "gh api graphql -f query='{viewer{repositories(first:1){nodes{name}}}}'" 'git log --grep "gh repo create"' \
+      'grep -n createRepository notes.md' 'bin/team-repo-create o/x ~/x --private --word 5'
+  done
+}
+
 @test "the assistant's gh call is refused unless it is one of gh's reads, an unknown group and an alias among the refused" {
   local name
   # Each group's writes, which no deny rule of the assistant's held, by gh and gh-axi where it has them.
@@ -2019,7 +2053,6 @@ gh label create|gh label create x
 gh label edit|gh label edit x
 gh label delete|gh label delete x
 gh cache delete|gh cache delete --all
-gh repo fork|gh repo fork o/r
 gh repo rename|gh repo rename x
 gh repo archive|gh repo archive o/r
 gh repo sync|gh repo sync
@@ -2049,7 +2082,6 @@ gh extension exec|gh extension exec x
 gh-axi workflow run|gh-axi workflow run ci.yml --ref main
 gh-axi run rerun|gh-axi run rerun 1
 gh-axi label create|gh-axi label create --name x --color fff
-gh-axi repo fork|gh-axi repo fork
 gh-axi issue subissue add|gh-axi issue subissue add 1 2
 gh-axi pr checkout|gh-axi pr checkout 5
 gh issue develop|gh issue develop 5 --list

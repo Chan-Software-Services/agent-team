@@ -116,6 +116,20 @@ The rows, in order:
     (fence_rules.inbox_reads): no other word, --json, --lines, or --item and a number, each
     written out, and not run by xargs or parallel. Any other spelling of team inbox is refused
     unread, its allowed way naming those (INBOX_WAY).
+  repo-create, for every session: a gh or gh-axi call that makes a repository: repo create or repo
+    fork (group and subcommand found as assistant-github-write finds them), passing with --help or
+    -h among its words before a --; gh api with a write (as assistant-github-write reads one: a
+    method other than GET or HEAD, --input, or a field with no method) to an endpoint that makes
+    one (REPO_ENDPOINTS: user/repos, orgs/<org>/repos, repos/<owner>/<repo>/generate or forks,
+    with or without a leading /, a URL's scheme and host, a trailing / or a query); and gh api
+    graphql with a field whose value names createRepository, cloneTemplateRepository or
+    forkRepository as a whole name. Reason: a new repository, which the team makes only by
+    bin/team-repo-create on Daniel's own word (<what it read>); that script's own gh repo create
+    runs inside it, where no hook sees it, and the coordinator, which command-guard does not run
+    on, holds gh repo create and fork by its deny rules. Not seen: a query read from a file or
+    --input's body, a gh alias or extension that makes one (the assistant's and a topic's
+    github-write rows refuse those as unknown groups), and curl or wget to GitHub's API, which the
+    upload row reads.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
@@ -1013,6 +1027,46 @@ def _api_write(args):
     return None
 
 
+# What makes a repository: gh's and gh-axi's repo subcommands that do, gh api's REST endpoints that
+# do (a user's, an organization's, a template's generate and a fork, a full URL's host before them
+# too), and GraphQL's mutations that do, as whole names.
+REPO_MAKERS = frozenset(("create", "fork"))
+REPO_ENDPOINTS = re.compile(
+    r"(?:https?://[^/]+)?/?(?:user/repos|orgs/[^/]+/repos|repos/[^/]+/[^/]+/(?:generate|forks))/?(?:\?.*)?"
+)
+GRAPHQL_REPO_MAKERS = re.compile(
+    r"(?<![_0-9A-Za-z])(?:createRepository|cloneTemplateRepository|forkRepository)(?![_0-9A-Za-z])"
+)
+REPO_CREATE_REASON = "a new repository, which the team makes only by bin/team-repo-create on Daniel's own word ({})"
+
+
+def _repo_create(command, context):
+    """The first gh or gh-axi call of <command> that makes a repository, the reason naming what it
+    read, or None: repo create or repo fork (but with --help or -h before a --), gh api writing to
+    an endpoint of REPO_ENDPOINTS, or gh api graphql with a field naming a mutation of
+    GRAPHQL_REPO_MAKERS. Every session's call is this row's, whatever its role."""
+    for words in heads(command):
+        if not words or command_name(words[0]) not in GITHUB_CLIS:
+            continue
+        name, args = command_name(words[0]), list(words[1:])
+        found = _cobra_commands(args)
+        group = args[found[0]] if found else None
+        if group == "repo" and len(found) > 1 and args[found[1]] in REPO_MAKERS:
+            before = args[: args.index("--")] if "--" in args else args
+            if "--help" not in before and "-h" not in before:
+                return REPO_CREATE_REASON.format(f"{name} repo {args[found[1]]}")
+        elif group == "api":
+            api = args[found[0] + 1 :]
+            _, _, fields, endpoint = _api_options(api)
+            if endpoint == "graphql":
+                for value in fields:
+                    if made := GRAPHQL_REPO_MAKERS.search(value):
+                        return REPO_CREATE_REASON.format(f"{name} api graphql with {made.group(0)}")
+            elif endpoint is not None and REPO_ENDPOINTS.fullmatch(endpoint) and _api_write(api) is not None:
+                return REPO_CREATE_REASON.format(f"{name} api {endpoint}, a write")
+    return None
+
+
 def _github_write(command, context):
     """The assistant's GitHub write by gh or gh-axi, the reason naming what it read; any other
     role's call is not this row's."""
@@ -1901,6 +1955,7 @@ ROWS = (
         _coordinator,
         COORDINATOR_REASON,
     ),
+    Row("repo-create", _repo_create, None),
     Row("assistant-acts", _assistant_act, None),
     Row("assistant-github-write", _github_write, None),
     Row("topic-github-write", _topic_github_write, None),

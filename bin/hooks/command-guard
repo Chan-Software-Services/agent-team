@@ -20,8 +20,8 @@
 # team and ask, answer or inbox as words of their own, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, basenc,
 # openssl, push with an f after a dash or a +, git as a word of its own with push, commit, fetch,
-# merge, pull, update-ref or reset,
-# .config/agent-team, .claude/channels, discord, and rm and docker as words of their own (git rm
+# merge, pull, update-ref or reset, gh or gh-axi as a word of its own with create, fork, repos or
+# Repository, .config/agent-team, .claude/channels, discord, and rm and docker as words of their own (git rm
 # among them), nor git before credential, nor env as a word of its own, nor exec before an option,
 # nor a <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to
 # it, nor, for a planner, builder, reviewer or topic session alone, git beside an input (its cwd among
@@ -47,7 +47,9 @@
 # seams), a team script
 # run with its environment emptied, a lease steal or a team lease take --accept-ledger, the
 # coordinator's commands (but the assistant's first --help or -h of each and its team inbox alone
-# or with --json, --lines or --item <n>), the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
+# or with --json, --lines or --item <n>), a new repository by gh or gh-axi (repo create or fork,
+# gh api's write to an endpoint that makes one, or a GraphQL field naming a mutation that does),
+# which the team makes only by bin/team-repo-create, the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
 # team lease a help word before its --), the assistant's GitHub write by gh or gh-axi
 # (gh api with a writing method, a body, a field with no GET or HEAD, or a GraphQL call that is no
 # query it can read; any other group or subcommand that is no read, an unknown group among them),
@@ -182,6 +184,7 @@ closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
   $text == *base64* || $text == *basenc* || $text == *openssl* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||
   ($text =~ (^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$) && $text =~ push|commit|fetch|merge|pull|update-ref|reset) ||
+  ($text =~ (^|[^[:alnum:]_.-])gh(-axi)?([^[:alnum:]_.-]|$) && $text =~ create|fork|repos|Repository) ||
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
   $text == *git*credential* || (-n $home_name && $text == *git* && $input == *"$home_name"*) ||
