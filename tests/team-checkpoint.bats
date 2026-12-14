@@ -1388,6 +1388,60 @@ chore: ledger T1 plan-approved"
   assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
 }
 
+@test "a refused push whose origin has not moved is pushed again as it was, its commits never rebuilt" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # The first push of dev is refused as another push of it is landing: origin's tip is still the parent.
+  local real_git theirs
+  real_git=$(command -v git)
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<STUB
+#!/usr/bin/env bash
+if [[ " \$* " == *" push "* && " \$* " == *" refs/heads/dev:refs/heads/dev"* && ! -e "$BATS_TEST_TMPDIR/refused" ]]; then
+  touch "$BATS_TEST_TMPDIR/refused"
+  "$real_git" -C "${TEAM_HOME:?}" rev-parse HEAD >"$BATS_TEST_TMPDIR/pushed-head"
+  printf '!\trefs/heads/dev:refs/heads/dev\t[rejected] (fetch first)\\nDone\\n'
+  exit 1
+fi
+exec "$real_git" "\$@"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+  theirs=$(team_tip)
+
+  run_bin -0 --separate-stderr team-checkpoint
+  [[ -e $BATS_TEST_TMPDIR/refused ]]
+  [[ $output != *replayed* ]]
+  assert_contains "$output" " chore: checkpoint ledger and pushed dev"
+  # Origin holds the very commits the refused push carried, and the branch is still on them.
+  assert_equal "$(git -C "${team_origin:?}" merge-base --is-ancestor "$(cat "$BATS_TEST_TMPDIR/pushed-head")" dev && echo yes)" yes
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
+  assert_equal "$(git -C "${team_origin:?}" merge-base "$theirs" dev)" "$theirs"
+}
+
+@test "a commit origin already holds under another id is dropped from the replay, so a split dev heals on the next checkpoint" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # A pending commit of this machine, and the same change on the same parent that origin holds under
+  # another id: what a replay that raced another push left behind.
+  local parent theirs
+  parent=$(team_tip)
+  mkdir -p "$TEAM_HOME/tasks"
+  echo "level one" >"$TEAM_HOME/tasks/current.md"
+  git -C "${TEAM_HOME:?}" add tasks/current.md
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: current"
+  make_machine laptop
+  on_machine laptop bash -c 'mkdir -p "$TEAM_HOME/tasks" && echo "level one" >"$TEAM_HOME/tasks/current.md" &&
+    git -C "${TEAM_HOME:?}" add tasks/current.md && GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git -C "${TEAM_HOME:?}" commit -q -m "chore: current" &&
+    git -C "${TEAM_HOME:?}" push -q origin dev'
+  theirs=$(team_tip)
+  [[ $(git -C "${TEAM_HOME:?}" rev-parse HEAD) != "$theirs" ]]
+
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  # Origin's tip is what the laptop pushed, with nothing replayed on top of it, and this machine is on it.
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: current$')" 1
+  assert_equal "$(git -C "${TEAM_HOME:?}" merge-base --is-ancestor "$theirs" HEAD && echo yes)" yes
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log --format=%s "$parent..HEAD" | grep -c '^chore: current$')" 1
+}
+
 @test "a commit that conflicts with origin's is left unpushed with a message" {
   run_bin -0 team-open home feature feat work "Do the work"
   make_machine laptop
