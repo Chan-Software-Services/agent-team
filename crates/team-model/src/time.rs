@@ -1,7 +1,12 @@
 use jiff::Timestamp;
 
+const UTC_SECOND_LEN: usize = "2026-10-22T01:00:00Z".len();
+
 #[must_use]
 pub fn utc(text: &str) -> Option<Timestamp> {
+    if text.len() != UTC_SECOND_LEN {
+        return None;
+    }
     text.parse::<Timestamp>()
         .ok()
         .filter(|time| time.subsec_nanosecond() == 0 && time.to_string() == text)

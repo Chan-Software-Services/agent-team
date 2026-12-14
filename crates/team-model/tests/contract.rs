@@ -1166,6 +1166,7 @@ fn ts_is_a_time_a_utc_clock_shows() {
         "2026-10-22T01:60:00Z",
         "2026-10-22T01:00:60Z",
         "2026-10-22T01:00:00.5Z",
+        "-000001-01-01T00:00:00Z",
     ] {
         assert_eq!(
             line_problems(&line(bad)),
