@@ -764,7 +764,7 @@ merge_line() {
       rc=0
       if [[ -z $branch ]]; then
         behind_by+=" (whether the merge is clean is not known: GitHub did not name the PR's branch)"
-      elif ! fetched=$(git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+      elif ! fetched=$(fetch_locked "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
         "+refs/heads/$base:refs/remotes/origin/$base" 2>&1); then
         behind_by+=" (whether the merge is clean is not known: the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . <<<"$fetched" || echo "git fetch failed"))"
       elif merged=$(base_merge "$primary" "$live_head" "origin/$base") || rc=$?; ((rc == 0)); then
