@@ -68,8 +68,8 @@
 //   await guardContext(context, onBlocked)  the localhost guard below on the context, calling
 //                              onBlocked(url) for each main-frame navigation it blocks
 //   await closeGuarded(context)  closes a guarded context once the browser has taken the guard's
-//                              204 to each navigation it blocked, or 5 s after that navigation
-//                              was blocked
+//                              204 to each navigation it blocked (each waited for 5 s at most), or
+//                              after 5 s of waiting in all
 //
 // The localhost guard: a route on each context takes every request off localhost (guards.mjs's
 // isLocalUrl) and answers a main-frame navigation 204, which leaves the page where it was in
