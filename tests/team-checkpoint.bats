@@ -699,7 +699,7 @@ EOF
 
   run_bin -0 --separate-stderr team-checkpoint --deadline 3
   assert_contains "$output" "T1 home: pushed wip/home/T1"
-  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 3 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*(\n|$) ]]
+  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 3 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*($'\n'|$) ]]
   # A skip within the hour is no problem: nothing on stderr, and the checkpoint is a good one.
   assert_equal "$stderr" ""
   [[ -e $state/last-checkpoint ]]
@@ -727,7 +727,7 @@ EOF
   for n in 1 2; do
     run_bin -0 team-open home feature feat "work$n" "Work $n"
   done
-  first_at=$(($(date +%s) - 3 * 3600 - 30))
+  first_at=$(($(date +%s) - 3 * 3600 - 1))
   # T1 was first skipped three hours ago, T2 ten minutes ago.
   printf 'T1 home\t%s\nT2 home\t%s\n' "$first_at" "$(($(date +%s) - 600))" >"$state/checkpoint-first"
   run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
@@ -743,6 +743,20 @@ EOF
   run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
   run_bin -0 --separate-stderr team-checkpoint --force
   [[ ! -e $state/checkpoint-first ]]
+}
+
+@test "a first-skip time stamped ahead of the clock counts from this run, so a worktree so skipped is a note, not a failure" {
+  local ahead before
+  run_bin -0 team-open home feature feat work "Do the work"
+  # The home PC's clock can run 8 hours ahead after a dual boot, then come back.
+  ahead=$(($(date +%s) + 8 * 3600))
+  printf 'T1 home\t%s\n' "$ahead" >"$state/checkpoint-first"
+  before=$(date +%s)
+  run_bin -0 --separate-stderr team-checkpoint --force --deadline 0
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 home: skipped: "
+  [[ -e $state/last-checkpoint ]]
+  [[ $(cut -f2 "$state/checkpoint-first") -le $(date +%s) && $(cut -f2 "$state/checkpoint-first") -ge $before ]]
 }
 
 @test "an empty or a missing task directory is one line under the worktree's label, archives nothing and is no problem" {

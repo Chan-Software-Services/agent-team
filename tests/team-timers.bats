@@ -826,40 +826,10 @@ checkpoint: failed: team home: not on a branch, so the records are not committed
 # repository and a file over 1 MiB, which the checkpoint's archive leaves out, each named; and
 # make the team home's origin refuse every wip ref, so its snapshot push fails.
 open_task_refused_wip() {
-  make_repo home >/dev/null
-  printf '.scratch/\n' >"$HOME/projects/home/.gitignore"
-  git -C "${HOME:?}/projects/home" add .gitignore
-  git -C "${HOME:?}/projects/home" commit -q -m "chore: ignore scratch"
-  git -C "${HOME:?}/projects/home" push -q origin main
-  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
-
-[home]
-repo = "owner/home"
-path = "projects/home"
-base = "main"
-delivery = "direct-pr"
-merge_method = "merge"
-required_checks = []
-task_dir = ".scratch/task"
-docs = []
-toolkits = []
-
-[home.pool]
-provider = "git"
-slots = ["slots/home/1"]
-TOML
-  scan_values_empty
-  # The task's thread opens through the door on the stub Discord.
-  discord_stub 1563000000000000001
-  stub_script curl <<'SH'
-[[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
-echo '{"id":"1563000000000000001"}'
-SH
-  run_bin -0 team-open home feature feat work "Do the work"
+  open_task
   local dir=$HOME/slots/home/1/.scratch/task
   git init -q "$dir/clone"
   head -c 2M /dev/zero >"$dir/big.bin"
-  echo "spec" >"$dir/spec.md"
   printf '#!/bin/sh\nwhile read old new ref; do case $ref in refs/heads/wip/*) echo "the test refuses wip" >&2; exit 1 ;; esac; done\n' \
     >"$origin/hooks/pre-receive"
   chmod +x "$origin/hooks/pre-receive"
@@ -915,12 +885,22 @@ SH
   assert_contains "$output" " checkpoint: T1 home: skipped: the checkpoint has run "
   [[ ! -e $state/heartbeat-failures.log && -e $state/last-checkpoint ]]
   assert_equal "$(jq -r '.steps | has("checkpoint")' "$state/health.json")" false
-  # The open task has no worker, a finding of its own, and none of the checkpoint's.
+  # Run after run skips it, its first skip kept from the first run, and no run is a failure: the
+  # health view has no problem, and the sweep, whose open task has no worker, a finding of its
+  # own, none of the checkpoint's.
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -0 team-timers run
+  assert_contains "$output" " checkpoint: T1 home: skipped: the checkpoint has run "
+  [[ ! -e $state/heartbeat-failures.log && -e $state/checkpoint-first ]]
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -0 team-timers run
+  run_bin -0 team-timers health --json
+  jq -e '.problems == []' <<<"$output"
   run_bin -1 team-sweep --json
   jq -e 'all(.[]; .kind != "checkpoint-stale")' <<<"$output"
 
   # An hour and ten minutes of skips in a row make its snapshot that old: a failed step.
-  printf 'T1 home\t%s\n' "$(($(date +%s) - 4200))" >"$state/checkpoint-first"
+  printf 'T1 home\t%s\n' "$(($(date +%s) - 4201))" >"$state/checkpoint-first"
   touch -d '-5 minutes' "$state/last-checkpoint"
   run_bin -1 team-timers run
   assert_contains "$(cat "$state/heartbeat-failures.log")" " checkpoint: failed: T1 home: skipped at the deadline of each checkpoint for 70 minutes"
