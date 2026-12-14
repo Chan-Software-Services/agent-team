@@ -241,7 +241,7 @@ EOF
 
 @test "the worker login line passes gh's helper on a regex library with no backreference, as macOS's is" {
   [[ $(command -p uname -s) == Linux ]] || skip "macOS's own regex library has no backreference, so the test above covers it"
-  command -v cc >/dev/null || skip "no cc on PATH"
+  needs_command cc "the case builds a regcomp that reads no backreference"
   no_backreferences
   # The library is the one bash reads its patterns with: \1 is now the digit.
   run -0 bash -c 're="^(a)\\1\$"; [[ a1 =~ $re && ! aa =~ $re ]]'
