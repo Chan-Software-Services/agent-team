@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, and
-# say for each whether team fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
+# The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, ask
+# for frames of the videos and the times a reel's picture changes, and say for each whether team
+# fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
 # journal, YouTube and GitHub, whose answers change from day to day, so it never runs in tests/run;
 # tests/fetch-live.bats dry-runs it on a stub team.
 #
@@ -13,22 +14,27 @@
 # but guard, hook and help.
 #
 # Usage: tests/fetch-live [<reel link>]
-#   reel link  a public reel in which somebody speaks; without one no transcript is checked, which
-#              a line on stderr says
+#   reel link  a public reel in which somebody speaks; without one no transcript, frame or change
+#              of a reel is checked, which a line on stderr says
 # The checks, one PASS or FAIL line each, in this order:
 #   the public test reel of yt-dlp's own tests comes back with its caption, with or without sound;
-#   the reel it is given comes back with a transcript;
+#   the reel it is given comes back with a transcript, a time on each of its lines;
+#   two frames of that reel, at the first and the last time of its transcript, come back as PNG
+#   images;
+#   the times that reel's picture changes at come back, at least one;
 #   the Rust blog's post on Rust 1.0, whose old address needs JavaScript to reach it, comes back with
 #   at least 500 characters of text;
 #   "Attention Is All You Need" on arXiv comes back with the text of its PDF;
 #   "Deep learning" in Nature, by its DOI, comes back with its abstract at least;
 #   "Me at the zoo", YouTube's first video, comes back with a transcript;
+#   a frame of it at 0:05 comes back as a PNG image;
 #   yt-dlp's repository on GitHub comes back with its README;
 #   Instagram's account settings are refused as a page that asks for a login;
 #   http://127.0.0.1/ and http://192.168.1.1/ are refused as addresses of this machine or of a
 #   private network.
 # A line holds the check, what the record says is missing and the fetch's own failure, never the
-# given link or any fetched text, which stays in this machine's state as every fetch's does.
+# given link, any fetched text, the words said at a time or an image's path, which stay in this
+# machine's state as every fetch's do.
 # Refused, exit 1, before anything is fetched: a worker session (an AGENT_TEAM_ROLE but coordinator).
 # Exit 0 when every check passes, 1 when any fails, 2 on a malformed command line.
 set -euo pipefail
@@ -56,7 +62,7 @@ repository=https://github.com/yt-dlp/yt-dlp
 login_page=https://www.instagram.com/accounts/edit/
 login='asks for a login to show this, and the fetcher never logs in: paste the text instead'
 private='is an address of this machine or a private network, which the fetcher never reads'
-failed=0 status=0 answer=''
+failed=0 status=0 answer='' times=''
 
 verdict() { # <PASS or FAIL> <check> <detail>
   [[ $1 == PASS ]] || failed=1
@@ -64,17 +70,18 @@ verdict() { # <PASS or FAIL> <check> <detail>
 }
 # Run team fetch on <link>: its exit status in status, and in answer the last line it printed on
 # either stream, which is the record when it worked and its failure when it did not.
-fetch() { # <link>
+fetch() { # <link> [<argument>...]
   status=0
-  answer=$("$root/bin/team" fetch "$1" --json 2>&1 </dev/null | tail -n 1) || status=$?
+  answer=$("$root/bin/team" fetch "$@" --json 2>&1 </dev/null | tail -n 1) || status=$?
 }
 of_record() { # <jq filter>: its answer on the record, nothing when the record does not read
   jq -r "$1" <<<"$answer" 2>/dev/null || true
 }
-# A link's check passes when the fetch worked, read that kind of link, and <test>, a function, holds.
-fetched() { # <check> <kind> <link> <what it should have> <test>
+# A link's check passes when the fetch worked, read that kind of link, and <test>, a function, holds;
+# the arguments after <test> go to team fetch after the link.
+fetched() { # <check> <kind> <link> <what it should have> <test> [<argument>...]
   local missing
-  fetch "$3"
+  fetch "$3" "${@:6}"
   if ((status != 0)); then
     verdict FAIL "$1" "exit $status: $answer"
     return
@@ -95,9 +102,51 @@ has_caption() {
   IFS= read -r first <"$file" || true
   [[ -n $first && ! $first =~ ^Transcript(\ of\ video\ [0-9]+)?:$ ]]
 }
+# The times of the transcript's lines, one a line, failing when a line has none or there is no line.
+timed_lines() {
+  local file
+  file=$(of_record .text_file)
+  [[ -f $file ]] && awk '
+    /^Transcript( of video [0-9]+)?:$/ { heard = 1; next }
+    !heard || $0 == "" { next }
+    /^[0-9]+:[0-5][0-9](:[0-5][0-9])? / { print $1; timed = 1; next }
+    { untimed = 1 }
+    END { exit !timed || untimed }' "$file"
+}
 # shellcheck disable=SC2329 # fetched calls it by its name
-has_transcript() {
-  [[ $(of_record .source) == "yt-dlp audio" ]]
+has_timed_transcript() {
+  [[ $(of_record .source) == "yt-dlp audio" ]] && timed_lines >/dev/null
+}
+# The first and the last time of the transcript's lines, joined by a comma, when they differ.
+two_times() {
+  timed_lines | awk '!seen[$0]++ { last = $0; if (!n++) first = $0 }
+    END { if (first != last) print first "," last }'
+}
+# The record has <count> images, each a file that starts as a PNG does.
+# shellcheck disable=SC2329 # the tests fetched calls by their names call it
+pngs() { # <count>
+  local file count=0
+  while IFS= read -r file; do
+    [[ -f $file && $(head -c 8 "$file" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a ]] || return 1
+    count=$((count + 1))
+  done < <(of_record '.images[].file')
+  ((count == $1))
+}
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_two_frames() {
+  pngs 2
+}
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_a_frame() {
+  pngs 1
+}
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_changes() {
+  local file
+  file=$(of_record .text_file)
+  [[ -f $file ]] && awk '/^The picture changes at:$/ { listed = 1; next }
+    listed && /^[0-9]+:[0-5][0-9](:[0-5][0-9])?$/ { changed = 1 }
+    END { exit !changed }' "$file"
 }
 # shellcheck disable=SC2329 # fetched calls it by its name
 has_page_text() {
@@ -136,14 +185,22 @@ refused() { # <check> <link> <what it is refused as> <the refusal's words>
 
 fetched "yt-dlp's test reel" reel "$test_reel" "its caption" has_caption
 if (($#)); then
-  fetched "the given reel" reel "$1" "a transcript" has_transcript
+  fetched "the given reel" reel "$1" "a transcript with a time on each line" has_timed_transcript
+  times=$(two_times) || times=''
+  if [[ -n $times ]]; then
+    fetched "the given reel's frames" reel "$1" "two frames as PNG images" has_two_frames --at "$times"
+  else
+    verdict FAIL "the given reel's frames" "its transcript gave no two times to ask for"
+  fi
+  fetched "the given reel's changes" reel "$1" "a time the picture changes at" has_changes --changes
 else
-  echo "fetch-live: no reel with speech was given, so no transcript was checked" >&2
+  echo "fetch-live: no reel with speech was given, so no transcript, frame or change of one was checked" >&2
 fi
 fetched "the Rust blog's page" web "$page" "its text" has_page_text
 fetched "the arXiv paper" paper "$preprint" "its whole text" has_body
 fetched "the journal's paper" paper "$doi" "its abstract" has_page_text
 fetched "the YouTube video" video "$video" "its transcript" has_words
+fetched "the YouTube video's frame" video "$video" "a frame as a PNG image" has_a_frame --at 0:05
 fetched "the GitHub repository" repository "$repository" "its README" has_readme
 refused "the login page" "$login_page" "a login" "$login"
 for address in http://127.0.0.1/ http://192.168.1.1/; do
