@@ -2532,16 +2532,18 @@ fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
         .expect_err("a split after until is refused");
     assert_eq!(outside.class(), Class::Refused);
     assert_eq!(outside.reason_id(), "split_outside_window");
-    let unreadable = client
-        .uptake(&UptakeQuery {
-            tool: UptakeTool::Codegraph,
-            project: None,
-            since: Some("yesterday".to_owned()),
-            until: None,
-            split: None,
-        })
-        .expect_err("a time that is no timestamp is refused");
-    assert_eq!(unreadable.class(), Class::Refused);
+    for since in ["yesterday", "2026-13-99T99:99:99Z"] {
+        let unreadable = client
+            .uptake(&UptakeQuery {
+                tool: UptakeTool::Codegraph,
+                project: None,
+                since: Some(since.to_owned()),
+                until: None,
+                split: None,
+            })
+            .expect_err("a time that is no timestamp is refused");
+        assert_eq!(unreadable.class(), Class::Refused, "{since}");
+    }
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -4029,6 +4031,23 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
     let door =
         Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
     let mut jobs = door.events(None).expect("the door's stream");
+    for since in ["yesterday", "2026-13-99T99:99:99Z", "2026-02-31T10:00:00Z"] {
+        let refusal = read_word_in_thread(
+            &home,
+            ReadWordRequest {
+                since: Some(since.to_owned()),
+                ..merge_word_request()
+            },
+        )
+        .join()
+        .expect("the caller ends")
+        .expect_err("a since that is no time is refused before the door reads");
+        assert_eq!(refusal.class(), Class::Refused, "{refusal}");
+        assert_eq!(
+            refusal.to_string(),
+            format!("--since {since} is neither a UTC time nor a Discord message id")
+        );
+    }
     let caller = read_word_in_thread(&home, merge_word_request());
     let read = door_job(&door, &mut jobs);
     assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
