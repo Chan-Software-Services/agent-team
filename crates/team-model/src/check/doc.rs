@@ -800,3 +800,56 @@ pub fn problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
     }
     found
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_marker_name_used_again_reads_the_first_pairs_rows_and_the_four_marker_lines() {
+        let doc = [
+            "<!-- data: steps -->",
+            "",
+            "| Step | Needs | Done by |",
+            "| - | - | - |",
+            "| 0 | - | - |",
+            "",
+            "<!-- /data: steps -->",
+            "<!-- data: steps -->",
+            "| Step | Needs |",
+            "<!-- /data: steps -->",
+            "<!-- /data: steps -->",
+            "<!-- data: steps -->",
+        ]
+        .join("\n");
+        let table = data_rows(&doc, "steps");
+        assert_eq!(
+            table.rows,
+            vec![
+                (3, "| Step | Needs | Done by |".to_owned()),
+                (5, "| 0 | - | - |".to_owned()),
+            ]
+        );
+        assert_eq!(
+            table.problems,
+            vec![
+                (
+                    8,
+                    "the marker name steps is used again, first on line 1".to_owned()
+                ),
+                (
+                    11,
+                    "the marker <!-- /data: steps --> has no opening marker".to_owned()
+                ),
+                (
+                    12,
+                    "the marker name steps is used again, first on line 1".to_owned()
+                ),
+                (
+                    12,
+                    "the marker <!-- data: steps --> has no closing marker".to_owned()
+                ),
+            ]
+        );
+    }
+}
