@@ -847,7 +847,7 @@ fn a_share_link_is_followed_once_to_its_reel() {
             "--connect-timeout",
             "20",
             "--user-agent",
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+            "link-fetcher/1",
             "--proto",
             "=https",
             "--output",
@@ -862,6 +862,26 @@ fn a_share_link_is_followed_once_to_its_reel() {
         arguments(&stages[1]).last(),
         Some(&"https://www.instagram.com/reel/Cinvented01/")
     );
+}
+
+#[test]
+fn a_share_link_as_instagram_hands_it_out_reads_the_post_it_redirects_to() {
+    let handed = "https://www.instagram.com/share/BAYms0TP6W";
+    for to in [
+        "https://www.instagram.com/p/DfyXs71ivWK/?utm_source=ig_web_copy_link&igsh=MzRlODBiNWFlZA==",
+        "https://www.instagram.com/reel/DgcoSIOiExt/?igsh=MzRlODBiNWFlZA%3D%3D",
+    ] {
+        let visit = Visit::new([leading_to(302, to), answer("silent.json")]);
+
+        let fetched = visit.fetch(handed).unwrap();
+
+        assert_eq!(fetched.text.as_str(), CAPTION);
+        assert!(
+            !fetched.link.address().contains('?'),
+            "{}",
+            fetched.link.address()
+        );
+    }
 }
 
 #[test]
