@@ -29,8 +29,9 @@ fn chose(models: &Models, category: &str, project: Option<&str>, path: Option<&s
 }
 
 #[test]
-fn the_table_has_twenty_nine_categories_and_seven_roles_in_order() {
-    assert_eq!(CATEGORIES.len(), 29);
+fn the_table_has_thirty_categories_and_seven_roles_in_order() {
+    assert_eq!(CATEGORIES.len(), 30);
+    assert_eq!(CATEGORIES[29], "consultant");
     assert_eq!(CATEGORIES[0], "default");
     assert_eq!(
         roles().collect::<Vec<_>>(),
@@ -130,7 +131,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
         "\"default\" = { model = \"opus\", effort = \"high\" }\n\"reviewer.rereview\" = { model = \"sonnet\" }\n\"planner\" = { subagent_model = \"haiku\" }\n",
     );
     let rows = models.list(None, None);
-    assert_eq!(rows.len(), 29);
+    assert_eq!(rows.len(), 30);
     assert_eq!(
         rows.iter()
             .map(|row| row.category.as_str())
@@ -139,7 +140,7 @@ fn list_is_every_category_in_order_and_its_table_aligns_the_columns() {
     );
     let text = models::table(&rows);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 30);
+    assert_eq!(lines.len(), 31);
     assert_eq!(
         lines[0],
         "category                      model   from               effort  from"
@@ -356,4 +357,45 @@ fn a_table_header_is_a_line_too() {
     let models = read("[default]\nmodel = \"opus\"\n");
     assert!(chose(&models, "builder", None, None).contains("\"model_line\": \"default\""));
     assert_eq!(json!(models.lines().len()), json!(1));
+}
+
+#[test]
+fn the_consultant_resolves_through_default_and_through_its_own_line_and_is_no_launch_role() {
+    assert!(is_category("consultant"));
+    assert!(!roles().any(|role| role == "consultant"));
+    let through_default = read("\"default\" = { model = \"opus\", effort = \"high\" }\n")
+        .resolve("consultant", None, None);
+    assert_eq!(
+        through_default.pick(Axis::Model).map(|pick| pick.line.as_str()),
+        Some("default")
+    );
+    let own = read(
+        "\"default\" = { model = \"opus\", effort = \"high\" }\n\"consultant\" = { model = \"sonnet\" }\n",
+    )
+    .resolve("consultant", None, None);
+    assert_eq!(
+        own.pick(Axis::Model)
+            .map(|pick| (pick.value.as_str(), pick.line.as_str())),
+        Some(("sonnet", "consultant"))
+    );
+    assert_eq!(
+        own.pick(Axis::Effort)
+            .map(|pick| (pick.value.as_str(), pick.line.as_str())),
+        Some(("high", "default"))
+    );
+}
+
+#[test]
+fn a_project_or_a_path_on_the_consultant_is_refused() {
+    let found = problems(
+        "\"default\" = { model = \"opus\" }\n\"consultant project=alpha\" = { model = \"sonnet\" }\n\"consultant path=small\" = { model = \"sonnet\" }\n",
+        Mode::Check,
+    );
+    assert_eq!(
+        found,
+        [
+            "\"consultant project=alpha\": a consultant launch has no project and no path, so this line would never match",
+            "\"consultant path=small\": a consultant launch has no project and no path, so this line would never match",
+        ]
+    );
 }

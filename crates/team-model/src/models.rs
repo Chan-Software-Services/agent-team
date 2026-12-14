@@ -36,6 +36,7 @@ pub const CATEGORIES: &[&str] = &[
     "ops.load-check",
     "topic",
     "topic.load-check",
+    "consultant",
 ];
 
 pub const TEMPLATES: &[(&str, &str)] = &[
@@ -74,7 +75,10 @@ pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max", "default
 pub const MODEL_FORM: &str =
     "opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default";
 
-const UNQUALIFIED_ROOTS: &[&str] = &["coordinator", "assistant"];
+const UNQUALIFIED_ROOTS: &[&str] = &["coordinator", "assistant", "consultant"];
+
+// Categories that name no launch, so no `--role` takes them: only `--category` resolves one.
+const UNLAUNCHED: &[&str] = &["consultant"];
 
 const QUALIFIERS: &[&str] = &["project", "path"];
 
@@ -84,7 +88,9 @@ pub fn roles() -> impl Iterator<Item = &'static str> {
     CATEGORIES
         .iter()
         .copied()
-        .filter(|category| *category != "default" && !category.contains('.'))
+        .filter(|category| {
+            *category != "default" && !category.contains('.') && !UNLAUNCHED.contains(category)
+        })
 }
 
 #[must_use]

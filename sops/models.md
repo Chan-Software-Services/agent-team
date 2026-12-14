@@ -53,6 +53,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 | `ops.load-check` | ops of T0 |
 | `topic` | the template `topic`, a topic session `team-topic` launches, and a topic brief of no template |
 | `topic.load-check` | a topic session of T0 |
+| `consultant` | the `consultant` subagent definition, filled in by `team-config apply` |
 
 - The table lives in `team_model::models` alone, as data, and `team models templates` prints its template map; `tests/team-models.bats` fails naming any template in `templates/briefs/` the table does not map, so a new template is not launched without a category.
 - A brief's template is the one its record beside it names (`brief-<name>.json`, which `team-brief` writes); a hand-written brief has no record, so its launch takes its role's category.
@@ -117,6 +118,7 @@ Each category falls back through its parent, the part before its last dot, to `d
 3. `team models resolve` or `team models list` shows which line now decides each category it meant to change.
 4. The coordinator commits it as a records commit; the records `pre-commit` hook runs `team models --check` on the staged file and refuses a broken one, and no PR is needed.
 5. The next launch of that category takes the line, an open task's included, and its `launch` event or `sessions.jsonl` line shows it; a running session keeps what it launched on.
+   A `consultant` change launches nothing: it reaches a machine at its next `team-config apply`, which fills the line's model and effort into the agent's file.
 
 Two live checks prove what no worker can, since no worker starts a real session:
 
