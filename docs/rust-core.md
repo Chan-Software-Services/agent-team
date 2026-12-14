@@ -852,7 +852,7 @@ Test files fall under the same rule, while the fixtures under the repository's `
 The only exemptions are a fixed allowlist `comment-check` holds, never one made by judgment: in the Rust tree, license headers and files with a generated-file marker (H289 Q2).
 
 There is no tag that excuses a comment: a constant's source goes into its name or a named constant, and a non-obvious decision goes into an ADR (H289 Q4).
-An ADR is `docs/adr/NNNN-slug.md`, in Conventioner's format, and names the paths it governs, which `tests/adr.bats` verifies still exist (H289 Q7).
+An ADR is `docs/adr/YYYY-MM-DD-slug.md`, dated by the day it is added (0001 to 0030 keep their `NNNN-slug.md`), in Conventioner's format, and names the paths it governs, which `tests/adr.bats` verifies still exist (H289 Q7).
 A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 
 `comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero (H289 Q6).

@@ -163,7 +163,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
-  - `adr/`: the team's architecture decisions, one `NNNN-kebab-title.md` each, and `README.md`, their bar, format, numbering and index, which `tests/adr.bats` holds them to.
+  - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core and git filter-repo keep their own.
@@ -229,7 +229,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
   - `topic-plan.md`: a topic task's `plan.md`, which `team-topic open` writes in place of a plan: the title, Daniel's message asking for it and what they asked for (`{{about}}`).
 - `tests/`: the bats suite, one `.bats` file per script (a long one split by topic, as `team-doctor-*.bats`).
-  - `tests/adr.bats`: holds `docs/adr/` to its README's format: names and numbers, the frontmatter, each `describes` path still there, each source an id or team home path, nothing private, and the index listing each ADR once by its title.
+  - `tests/adr.bats`: holds `docs/adr/` to its README's format: names (numbered 0001 to 0030, or dated), the frontmatter, each `describes` path still there, each source an id or team home path, nothing private, and the index listing each numbered ADR once by its title and no dated one.
   - `tests/bootstrap-drill`: runs `team-bootstrap` on a fresh runner for the by-hand Bootstrap workflow, and ends with the record line `team-drill import` reads from the job's log.
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
