@@ -52,7 +52,6 @@ tests/records-pre-commit.bats	5	2
 tests/repo-moves.bats	11	
 tests/repo.bats	254	137
 tests/review-app-repos.bats	10	
-tests/rust-core-doc.bats	1	
 tests/rust-tree-rules.bats	1	
 tests/scratch-only-edits-follow.bats	39	74
 tests/scratch-only-edits-grammar.bats	95	116

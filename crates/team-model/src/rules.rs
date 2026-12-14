@@ -9,6 +9,7 @@ use crate::authority;
 pub const AREAS: &[(&str, &str)] = &[
     ("authority", include_str!("../rules/authority.toml")),
     ("config", include_str!("../rules/config.toml")),
+    ("doc", include_str!("../rules/doc.toml")),
     ("effects", include_str!("../rules/effects.toml")),
     ("registry", include_str!("../rules/registry.toml")),
 ];

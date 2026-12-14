@@ -3,6 +3,8 @@ use std::fmt;
 
 use crate::rules::{self, Home, Row, Rule};
 
+pub mod doc;
+
 pub trait Tree {
     fn files(&self) -> Vec<String>;
     fn text(&self, path: &str) -> Option<String>;
@@ -275,6 +277,7 @@ pub fn problems(rules: &[Rule], rows: &[Row], tree: &dyn Tree) -> Vec<Problem> {
     }
     problems.extend(row_problems(rules, rows, tree));
     problems.extend(citation_problems(rules, &files, tree));
+    problems.extend(doc::problems(rules, tree));
     problems
 }
 

@@ -69,7 +69,7 @@ fn a_file_of_rules_parses_with_each_rules_line_and_its_two_home_forms() {
 fn every_embedded_file_parses_and_names_its_area() {
     assert_eq!(
         AREAS.iter().map(|(area, _)| *area).collect::<Vec<_>>(),
-        ["authority", "config", "effects", "registry"]
+        ["authority", "config", "doc", "effects", "registry"]
     );
     for (area, text) in AREAS {
         let rules = parse_area(area, text).unwrap_or_else(|problems| {

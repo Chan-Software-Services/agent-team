@@ -14,11 +14,11 @@ It states the design in the present tense, and what was decided when is in the [
   - It generates the columns `team-model` holds: `port-map-kinds`' Kind column from the event enum, its "Written today by" column from the enum's writers while bash writes, a column step 8 deletes, and `machines`' Machine and States columns from the machines' tables.
   - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core, each of the three keeping a row for whatever macOS still runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` is not yet in the enum; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
   - `steps`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
-  - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `tests/rust-core-doc.bats` until step 5a's `team check` takes it over.
-  - Until step 5a the port map rule below holds the port map's tables by review, and `tests/rust-core-doc.bats` holds its four rules.
+  - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `team check` ([R:doc.no-retired-name]).
+  - Until step 5a the port map rule below holds the port map's tables by review.
 - A decision is cited once, at the statement it decides, as its id in parentheses, and the [decisions index](#decisions-index) says what each id is, what it supersedes and the section it lands in, or an ADR's link, for a decision whose home is an ADR (H271 Q2).
   An id names a hand-off or a task in the team home; the records themselves never come here.
-  The index stays written by hand and is checked: `team check` holds its "Lands in" column from step 5a, as `tests/rust-core-doc.bats` does until then, and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
+  The index stays written by hand and is checked: `team check` holds its "Lands in" column ([R:doc.decisions-index]), and from step 6 `teamd`'s decision check compares its "Supersedes" column with the hand-offs' links ([The machines](#the-machines)) (T677 Q7).
 - From step 5a prose cites a rule of the registry as `[R:<id>]`, and a line that begins with `[R:<id>]` states that rule, its text held to the registry's sentence by `team check` ([Verification](#verification)); until then [P6](#principles) holds by review alone.
 - An agent-team spec has a `## Rust core` section (`team-tickets --check` refuses one without it): where the change lands (crate, seam, config) and the lines of this doc it adds or changes, a sentence of a section or a row of a table, or `none`.
 - A PR that adds, renames or removes a `bin/` script, a ledger event kind or a config file changes its row in the [port map](#the-port-map) in the same PR; the reviewer checks that the spec's section, this doc and the change agree.
@@ -26,8 +26,11 @@ It states the design in the present tense, and what was decided when is in the [
 - A step's last PR fills its row's `Done by` in the `steps` table with the step's task, `T<n>`, which is `-` until then; once that task closes, an architecture review falls due while reviews are scheduled and none is open (`bin/lib/architecture status`).
 - The design sections bind a step; the crate names, the port map's rows and each statement a section marks as a proposal are proposals, which the step that reaches one confirms or changes in its own PR.
 - A choice still open is listed under [Open](#open) with the step that needs it and who decides, and is never written as decided.
-- `tests/rust-core-doc.bats` holds the doc to four rules: no retired name, an `_Avoid_` entry of `CONTEXT.md`, outside that file's `_Avoid_` lines and this doc's decisions index; every decision of the index lands in one section that exists and is cited there once and nowhere else, or lands in an ADR that lists it in its `sources`, or in the index, or is superseded by another row, and is cited nowhere, and every citation is in the index; every port's subsection has the template's seven parts; and each step needs earlier steps only (T648 Q8), its `Done by` `-` or a task id.
-  Step 5a's `team check` takes over the four rules, and the PR that builds it deletes the file.
+- `team check` holds the doc to four rules (T648 Q8), each stated here as the registry words it; `CONTEXT.md` is read for the first:
+  - [R:doc.no-retired-name] No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used outside that file's `_Avoid_` lines and the Rust core doc's decisions index.
+  - [R:doc.decisions-index] Each decision of the Rust core doc's index lands in one section that exists and is cited there once and nowhere else, or in an ADR that lists it in its sources, or in the index, or is superseded by another row, and in the last three is cited nowhere, and every citation is an id of the index.
+  - [R:doc.port-template] Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order.
+  - [R:doc.steps] Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id.
 
 Sources, each a path in the team home, which this doc summarises and never replaces:
 

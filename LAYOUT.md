@@ -113,7 +113,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `clippy.toml`: clippy's settings, the one place a test may unwrap, expect and panic.
 - `comment-check-baseline.json`: the comment lines each file the checker reads may still have, none of them today, which `tests/run rust` holds with `comment-check check` and `comment-check baseline` rewrites downward.
 - `comment-check.toml`: the comment checker's config for this repository: the paths it reads, `crates/`.
-- `CONTEXT.md`: the team's glossary in the `domain-modeling` skill's format, one name for each concept with its definition, the retired names as `_Avoid_` entries under the term that replaced them, the retired senses, which `tests/rust-core-doc.bats` reads.
+- `CONTEXT.md`: the team's glossary in the `domain-modeling` skill's format, one name for each concept with its definition, the retired names as `_Avoid_` entries under the term that replaced them, the retired senses, which `team check` reads.
 - `coordinator.settings.json`: the coordinator's own settings: Discord, its hooks, its denials and the skills kept out of its listing.
 - `crates/`: the team's Rust crates, one per directory, the workspace's members, which `tests/crate-rules` holds to `docs/rust-core.md`'s crate rules; `team-model`'s tables generate `bin/lib/ledger-contract.json` and `bin/lib/lifecycle.json`.
   - `comment-check/`: the comment checker, the `comment-check` binary: it holds a repository's comment lines per file to the committed baseline (`check`, `baseline`, `list`), by tree-sitter grammars and a fixed allowlist; it depends on no member.
@@ -291,7 +291,6 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
-  - `tests/rust-core-doc.bats`: holds `docs/rust-core.md` to its own rules: no retired name (`CONTEXT.md`'s `_Avoid_` entries) outside the index or those lines, each decision cited once where it lands or in its ADR's sources, each port in the template's seven parts, each step needing earlier ones.
   - `tests/rust-reads`: a step of `tests/run rust`: finds each file outside `crates/` that a crate names by a literal path, as far as its header says it can see, and fails naming each that `tests/run`'s Rust paths do not match.
   - `tests/rust-reads.bats`: runs `tests/rust-reads` on copies of its fixture tree, on the checkout's own, and on a copy of the checkout whose list lacks, in turn, each path it was written for.
   - `tests/rust-tree-exceptions`: the direct machine calls and outside names left in `team-core`, and the direct file calls left in `teamd`, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds to going down.

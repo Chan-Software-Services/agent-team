@@ -1,0 +1,35 @@
+# The Rust core doc's rules of the rule registry, the doc area.
+# One [[rule]] table each: its id (<area>.<name>), its sentence, the decisions of docs/rust-core.md's
+# decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
+# and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
+# whose home or test does not exist.
+# These four are the rules tests/rust-core-doc.bats held until step 5a; docs/rust-core.md's "How it
+# is kept" states each as its `[R:<id>]` line.
+
+[[rule]]
+id = "doc.no-retired-name"
+sentence = "No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used outside that file's `_Avoid_` lines and the Rust core doc's decisions index."
+decisions = ["T648 Q8"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "retired_name_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_retired_name_read_from_the_glossarys_avoid_lines_is_named_in_the_doc_and_the_glossary" }
+
+[[rule]]
+id = "doc.decisions-index"
+sentence = "Each decision of the Rust core doc's index lands in one section that exists and is cited there once and nowhere else, or in an ADR that lists it in its sources, or in the index, or is superseded by another row, and in the last three is cited nowhere, and every citation is an id of the index."
+decisions = ["T648 Q8", "T677 Q7"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "decision_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_decision_in_two_rows_landing_nowhere_cited_twice_elsewhere_or_nowhere_is_named" }
+
+[[rule]]
+id = "doc.port-template"
+sentence = "Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order."
+decisions = ["T648 Q8"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "port_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_port_subsection_missing_a_label_doubling_one_or_holding_two_out_of_order_is_named" }
+
+[[rule]]
+id = "doc.steps"
+sentence = "Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id."
+decisions = ["T648 Q8"]
+home = { file = "crates/team-model/src/check/doc.rs", symbol = "step_problems" }
+test = { file = "crates/team-model/tests/doc.rs", name = "a_step_that_needs_itself_a_later_step_or_one_not_in_the_table_is_named" }
