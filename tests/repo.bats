@@ -4176,7 +4176,8 @@ touch_zzlib() {
 }
 
 # A bin/team-heavy that logs each call's arguments to $STUB_CALLS/team-heavy and runs the command
-# after the -- under TEAM_HEAVY_HELD, as the real one does once it holds the lock.
+# after the -- under TEAM_HEAVY_HELD, as the real one does once it holds the lock, committed into
+# the base, with the working tree's other changes, so that it is no changed script.
 heavy_logging_stub() {
   rm -f "$1/bin/team-heavy"
   ln "$(shared tests-run-shellcheck-heavy <<'SH'
@@ -4187,6 +4188,8 @@ shift
 TEAM_HEAVY_HELD=1 exec "$@"
 SH
 )" "$1/bin/team-heavy"
+  git -C "${1:?}" commit -qam 'a logging team-heavy'
+  git -C "${1:?}" tag -f base >/dev/null
 }
 
 # Two runs at once, started one after the other, check their scripts one run's after the other's:
@@ -4224,10 +4227,10 @@ SH
 @test "tests/run shellcheck checks as many scripts at once as team-capacity jobs says" {
   local copy=$BATS_TEST_TMPDIR/copy
   shellcheck_checkout "$copy"
-  touch_zzlib "$copy"
-  heavy_logging_stub "$copy"
   rm -f "$copy/bin/team-capacity"
   ln "$(shared tests-run-shellcheck-capacity <<<$'#!/usr/bin/env bash\n[[ $1 == jobs ]] && echo 3')" "$copy/bin/team-capacity"
+  heavy_logging_stub "$copy"
+  touch_zzlib "$copy"
   cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
 if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
 echo "start" >>"$STUB_CALLS/active"

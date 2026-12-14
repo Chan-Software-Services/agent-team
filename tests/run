@@ -25,11 +25,14 @@
 # since one process checks its files one after another; their findings print once all have ended,
 # in the scripts' order, and one that ends other than 0 or 1 is named as "shellcheck: <script>
 # ended <status>".
-# Every part but shellcheck alone, rust alone and a --list (a shard's, --changed's or
-# --clock-ahead's) runs under the machine's heavy-run lock (team-heavy run, whose cost sample is
-# heavy:tests-run), so a suite waits for another suite or a gate's end-to-end run instead of
-# overlapping it; under a heavy run already (TEAM_HEAVY_HELD set, as a local check team-checks
-# runs), it runs at once.
+# Every part but rust alone and a --list (a shard's, --changed's or --clock-ahead's) runs under the
+# machine's heavy-run lock (team-heavy run, whose cost sample is heavy:tests-run), so a suite waits
+# for another suite or a gate's end-to-end run instead of overlapping it; under a heavy run already
+# (TEAM_HEAVY_HELD set, as a local check team-checks runs), it runs at once. Shellcheck alone takes
+# it only for more than 2 scripts: each run fans out the team's count of checks, so the fan-outs of
+# several workers' runs together would pass the team's share of cores, where no systemd slice holds
+# them (macOS), and one or two scripts are never more than two checks, which the lock's wait, up to
+# hours behind a suite, would cost more than.
 #
 # Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]
 #        (default: all four)
@@ -216,10 +219,16 @@ if [[ -n ${TESTS_FILE_MINUTES+set} && ! $TESTS_FILE_MINUTES =~ ^[1-9][0-9]*$ ]];
 fi
 test_seconds=${TESTS_TEST_SECONDS:-600} file_minutes=${TESTS_FILE_MINUTES:-40}
 
-# Every part but shellcheck alone, rust alone and a --list runs under the machine's heavy-run
-# lock (bin/team-heavy).
-if [[ $what != shellcheck && $what != rust && -z $list && -z ${TEAM_HEAVY_HELD:-} ]]; then
-  exec "$root/bin/team-heavy" run --label "tests/run ${*:-all} in ${root/#"$HOME"/\~}" --kind tests-run -- "$0" "$@"
+# Every part but rust alone and a --list runs under the machine's heavy-run lock (bin/team-heavy),
+# The shell-script check alone, once it knows it has more than 2 scripts (shellcheck_lock, below).
+run_args=("$@")
+under_heavy_lock() {
+  [[ -z ${TEAM_HEAVY_HELD:-} ]] || return 0
+  team_tmp_clean
+  exec "$root/bin/team-heavy" run --label "tests/run ${run_args[*]:-all} in ${root/#"$HOME"/\~}" --kind tests-run -- "$0" "${run_args[@]}"
+}
+if [[ $what != shellcheck && $what != rust && -z $list ]]; then
+  under_heavy_lock
 fi
 
 # Every file under bin/, tests/, servers/ and toolkits/ that is a shell script by its shebang or
@@ -523,6 +532,19 @@ parallelism() {
   if [[ -n $count ]]; then echo "$count"; else nproc; fi
 }
 
+# More than this many scripts take the heavy-run lock, since each fan-out runs as many checks at
+# once as the team's count, and several workers' fan-outs together multiply it; one or two scripts
+# are never more than two checks (each under 8 seconds and 1.7 GB when measured on 2026-12-04), and
+# the lock's wait, behind another suite or a gate's end-to-end run, may be hours.
+shellcheck_alone_max=2
+
+# Runs tests/run again under the heavy-run lock (see the header) when <count> scripts are to be
+# checked, more than shellcheck_alone_max.
+shellcheck_lock() {
+  (($1 > shellcheck_alone_max)) || return 0
+  under_heavy_lock
+}
+
 # Checks each script named, relative to the root, with a shellcheck -x of its own, parallelism's
 # count at once, and prints each one's findings once all have ended, in the order named (see the
 # header).
@@ -787,11 +809,13 @@ if [[ -n $changed && $what == shellcheck && -z $selected ]]; then
   echo "shellcheck: no shell script changed since $base, so none is checked"
 elif [[ -n $changed && $what == shellcheck ]]; then
   mapfile -t scripts <<<"$selected"
+  shellcheck_lock "${#scripts[@]}"
   echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p') --changed $base: ${#scripts[@]} of $(shell_scripts | wc -l) scripts"
   printf '  %s\n' "${scripts[@]}"
   run_shellcheck "${scripts[@]}" || fail=1
 elif [[ $what == all || $what == shellcheck ]]; then
   mapfile -t scripts < <(shell_scripts)
+  shellcheck_lock "${#scripts[@]}"
   echo "shellcheck $(shellcheck --version | sed -n 's/^version: //p'): ${#scripts[@]} scripts"
   run_shellcheck "${scripts[@]}" || fail=1
 fi
