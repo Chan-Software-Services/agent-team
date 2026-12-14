@@ -26,8 +26,6 @@ pub fn xdg_runtime_dir(home: &Path) -> PathBuf {
     home.join("run")
 }
 
-/// The runtime directory `teamd` serves its socket in, as each OS's adapter reads it: Linux's
-/// from `XDG_RUNTIME_DIR`, which the tests set to `xdg_runtime_dir`, macOS's from none.
 pub fn runtime_dir(home: &Path) -> PathBuf {
     Environment {
         home: home.to_path_buf(),

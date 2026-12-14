@@ -18,8 +18,6 @@ pub fn code_dir() -> PathBuf {
 pub struct Paths {
     pub home: PathBuf,
     pub team_home: Option<OsString>,
-    /// The directory `teamd` serves its socket in, as `TEAM_RUNTIME_DIR` names it, which
-    /// `teamd service ensure` writes into the door's unit.
     pub runtime_dir: PathBuf,
 }
 

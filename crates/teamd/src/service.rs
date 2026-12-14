@@ -71,8 +71,6 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
     })
 }
 
-/// The door's unit: its `serve` on the team home, told the runtime directory `teamd` serves its
-/// socket in, `Platform::runtime_dir()` whole, since the door asks no OS for it.
 pub fn door_spec(team_home: &Path, runtime_dir: &Path, code: &Path) -> Result<ServiceSpec, Error> {
     Ok(ServiceSpec {
         name: DOOR_NAME.to_owned(),
