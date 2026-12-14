@@ -1806,6 +1806,7 @@ name = "team-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "comment-check",
  "fetch-sites",
  "getrandom 0.4.3",
  "harness-claude-code",
@@ -1820,7 +1821,9 @@ dependencies = [
  "team-platform",
  "team-platform-linux",
  "team-platform-macos",
+ "team-vcs",
  "tempfile",
+ "vcs-github",
 ]
 
 [[package]]
