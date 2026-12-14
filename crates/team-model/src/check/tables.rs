@@ -209,14 +209,16 @@ fn generated_kinds(source: &Source, text: &str) -> Found {
         problems: Vec::new(),
         cells: Vec::new(),
     };
-    let table = match read(text, KINDS_TABLE, &["Kind", "Written today by"]) {
+    let table = match read(text, KINDS_TABLE, &["Kind", "Writers the contract allows"]) {
         Ok(table) => table,
         Err(problems) => {
             found.problems = problems;
             return found;
         }
     };
-    let written = table.column("Written today by").unwrap_or_default();
+    let written = table
+        .column("Writers the contract allows")
+        .unwrap_or_default();
     let by_name: BTreeMap<&str, &KindRow> = source
         .kinds
         .iter()
@@ -236,12 +238,12 @@ fn generated_kinds(source: &Source, text: &str) -> Found {
                 continue;
             }
             group = true;
-            let have = table.cell(row, "Written today by");
+            let have = table.cell(row, "Writers the contract allows");
             if have != RETIRED {
                 found.problems.push((
                     row.line,
                     format!(
-                        "the Written today by cell of the retired kinds is {have}, and the contract says {RETIRED}: {WRITE}"
+                        "the Writers the contract allows cell of the retired kinds is {have}, and the contract says {RETIRED}: {WRITE}"
                     ),
                 ));
                 found.cells.push(Cell {
@@ -281,12 +283,12 @@ fn generated_kinds(source: &Source, text: &str) -> Found {
             ));
         }
         last = Some(name.to_owned());
-        let have = table.cell(row, "Written today by");
+        let have = table.cell(row, "Writers the contract allows");
         if have != kind.written {
             found.problems.push((
                 row.line,
                 format!(
-                    "the Written today by cell of {name} is {have}, and the contract's writers say {}: {WRITE}",
+                    "the Writers the contract allows cell of {name} is {have}, and the contract's writers say {}: {WRITE}",
                     kind.written
                 ),
             ));

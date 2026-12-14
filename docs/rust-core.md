@@ -11,7 +11,7 @@ It states the design in the present tense, and what was decided when is in the [
   The marked tables are `steps`, `machines`, `port-map-commands`, `port-map-hooks`, `port-map-library`, `port-map-kinds`, `port-map-new-kinds`, `port-map-records` and `decisions`.
   Each is generated from its source or checked against it (H262 Q2).
   `team check` does both ([The order of work](#the-order-of-work)):
-  - It generates `port-map-kinds`' "Written today by" column from the contract's writers while bash writes, a column step 8 deletes, and `machines`' States column from the machines' tables, and checks the Kind column against the event enum and the Machine column against the machines `team-model` holds.
+  - It generates `port-map-kinds`' "Writers the contract allows" column from the contract's writers while bash writes, a column step 8 deletes, and `machines`' States column from the machines' tables, and checks the Kind column against the event enum and the Machine column against the machines `team-model` holds.
   - It checks the rest: the rows of `port-map-commands`, `port-map-hooks` and `port-map-library` against the tree, until step 8 deletes the first two with the bash and leaves the library's table only its rows that stay or come after the core, each of the three keeping a row for whatever macOS still runs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)); that each code path of `port-map-records` exists; that a kind of `port-map-new-kinds` the enum has sits in a row whose Step cell says what is still to build; that each step of `steps` needs earlier steps only; that no retired name is used outside `CONTEXT.md`'s `_Avoid_` lines and the decisions index; and `decisions`, as the next bullet says.
   - `steps`, `port-map-new-kinds` and the hand-written columns of every table are their own source, edited in place.
   - The retired names are not a table here: they are `CONTEXT.md`'s `_Avoid_` entries, held by `team check` ([R:doc.no-retired-name]).
@@ -31,7 +31,7 @@ It states the design in the present tense, and what was decided when is in the [
   - [R:doc.port-template] Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order.
   - [R:doc.steps] Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id.
 - `team check` holds the doc's tables to five more rules, the first the one `team check --write` carries out:
-  - [R:doc.generated-columns] The Kind and Written today by cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Written today by and States cells.
+  - [R:doc.generated-columns] The Kind and Writers the contract allows cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Writers the contract allows and States cells.
   - [R:doc.port-map-paths] Each path of the port map's commands, hooks and library tables is in the checkout.
   - [R:doc.bin-has-row] Each file under `bin/` but `bin/lib/vendor/` has a row of the port map's commands, hooks or library table, or is under a directory's row.
   - [R:doc.records-paths] Each path of a row of the port map's records table whose Where is the code is in the checkout.
@@ -874,7 +874,7 @@ The core is checked in layers, each with the steps it runs at:
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
 | The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names and `teamd`'s direct file calls to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Built at step 5a, in CI |
-| The doc's tables | `team check`: the Written today by and States columns are generated, and the rest checked against the tree, the enum and the machines ([How it is kept](#how-it-is-kept)) | Built at step 5a, in CI |
+| The doc's tables | `team check`: the Writers the contract allows and States columns are generated, and the rest checked against the tree, the enum and the machines ([How it is kept](#how-it-is-kept)) | Built at step 5a, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
 | The lease's spec | A Quint spec of the epoch fence, the steal, the steal that also accepts the taker's ledger, offline and a draining successor, `crates/team-core/spec/lease.qnt`, checked with Apalache by `tests/lease-spec` to 6 steps, which CI's `rust` job runs on a PR that changes a lease path (`crates/team-core/src/lease*`, `crates/team-model/src/lease*`, the spec or the driver) or `crates/team-core/src/writer.rs`, and not `fence.rs`, and driven against `team-core`'s lease code and its `Writer`, which makes each append, through `quint-connect`, so the spec cannot drift | Step 7 |
 | The injection corpus | `team-guard` against the corpus built for today's hooks; every guard fails closed and says which checks ran | Step 8 |
@@ -1353,7 +1353,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 
 <!-- data: port-map-kinds -->
 
-| Kind | Written today by | Written in the core by | Seam |
+| Kind | Writers the contract allows | Written in the core by | Seam |
 | - | - | - | - |
 | `answered` | `team-log`, `teamd` | `answer_ask` | `api` |
 | `architecture-schedule` | `teamd` | `team-core`, on Daniel's word | `api` |

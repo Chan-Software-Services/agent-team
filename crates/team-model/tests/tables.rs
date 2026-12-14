@@ -101,7 +101,7 @@ const KINDS_AND_MACHINES: &[&str] = &[
     "",
     "<!-- data: port-map-kinds -->",
     "",
-    "| Kind | Written today by | Written in the core by | Seam |",
+    "| Kind | Writers the contract allows | Written in the core by | Seam |",
     "| - | - | - | - |",
     "| `answered` | `teamd` (`team answer`) | `answer_ask` | `api` |",
     "| `opened` | `team-open` | `team-core` | `api` |",
@@ -197,8 +197,8 @@ fn a_generated_cell_that_differs_is_named_and_write_rewrites_those_cells_alone()
         line_and_reason(&found),
         [
             "7: the States cell of Plan is Drafted, approved, and its table says `drafted`, `approved`: run team check --write",
-            "17: the Written today by cell of answered is `teamd` (`team answer`), and the contract's writers say `team-log`, `teamd`: run team check --write",
-            "19: the Written today by cell of retired-one is none: retired, `team-log` refuses a new one, and the contract's writers say none: retired: run team check --write",
+            "17: the Writers the contract allows cell of answered is `teamd` (`team answer`), and the contract's writers say `team-log`, `teamd`: run team check --write",
+            "19: the Writers the contract allows cell of retired-one is none: retired, `team-log` refuses a new one, and the contract's writers say none: retired: run team check --write",
         ]
     );
     assert!(
@@ -244,7 +244,7 @@ fn a_kind_with_no_row_a_row_of_no_kind_a_second_row_and_rows_out_of_order_are_na
     let doc = text(&[
         "<!-- data: port-map-kinds -->",
         "",
-        "| Kind | Written today by | Written in the core by | Seam |",
+        "| Kind | Writers the contract allows | Written in the core by | Seam |",
         "| - | - | - | - |",
         "| `opened` | `team-open` | x | `api` |",
         "| `answered` | `team-log`, `teamd` | x | `api` |",
@@ -304,7 +304,7 @@ fn a_table_with_no_markers_or_no_column_is_named() {
     assert_eq!(
         line_and_reason(&found),
         [
-            "3: the table port-map-kinds has no Written today by column",
+            "3: the table port-map-kinds has no Writers the contract allows column",
             "9: the table machines has no States column"
         ]
     );
@@ -515,7 +515,7 @@ fn the_retired_kinds_may_share_one_row_that_says_none_retired_and_need_no_row_of
         let mut lines = vec![
             "<!-- data: port-map-kinds -->",
             "",
-            "| Kind | Written today by | Written in the core by | Seam |",
+            "| Kind | Writers the contract allows | Written in the core by | Seam |",
             "| - | - | - | - |",
             "| `answered` | `team-log`, `teamd` | x | `api` |",
         ];
@@ -545,7 +545,7 @@ fn the_retired_kinds_may_share_one_row_that_says_none_retired_and_need_no_row_of
     assert_eq!(
         line_and_reason(&generated_problems(&source(), "doc.md", &wrong)),
         [
-            "6: the Written today by cell of the retired kinds is `team-log`, and the contract says none: retired: run team check --write"
+            "6: the Writers the contract allows cell of the retired kinds is `team-log`, and the contract says none: retired: run team check --write"
         ]
     );
     assert_eq!(written(&source(), &wrong), clean);

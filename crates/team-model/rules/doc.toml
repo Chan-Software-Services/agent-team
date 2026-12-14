@@ -36,7 +36,7 @@ test = { file = "crates/team-model/tests/doc.rs", name = "a_step_that_needs_itse
 
 [[rule]]
 id = "doc.generated-columns"
-sentence = "The Kind and Written today by cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Written today by and States cells."
+sentence = "The Kind and Writers the contract allows cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Writers the contract allows and States cells."
 decisions = ["T648 Q1", "H262 Q2"]
 home = { file = "crates/team-model/src/check/tables.rs", symbol = "generated_problems" }
 test = { file = "crates/team-model/tests/tables.rs", name = "a_generated_cell_that_differs_is_named_and_write_rewrites_those_cells_alone" }
