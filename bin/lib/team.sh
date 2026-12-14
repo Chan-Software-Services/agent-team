@@ -16,7 +16,7 @@
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
@@ -1888,7 +1888,7 @@ _ff_merge() {
 fast_forward() {
   local checkout=$1 branch=$2 check=${3:-} theirs way rc=0
   FF_RESULT='' FF_REASON='' FF_AHEAD=0
-  fetch_locked "$checkout" origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+  fetch_locked --stderr "$NET_ERR" "$checkout" origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
   if ((rc)) && grep -q "couldn't find remote ref" "$NET_ERR"; then
     FF_REASON="origin has no $branch"
     return 1
@@ -1958,7 +1958,7 @@ follow_base() {
 replay_records() {
   local branch=$1 base old onto commit tree conflicts way rc=0
   local -a replayed replay_author
-  origin_git -C "$TEAM_HOME" fetch -q origin "refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+  fetch_locked --stderr "$NET_ERR" "$TEAM_HOME" origin_git -C "$TEAM_HOME" fetch -q origin "refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
   if ((rc)); then
     REPLAY_REASON="cannot fetch it: $(origin_reason "$rc")"
     return 1
@@ -2816,7 +2816,7 @@ queue_commit_proof() {
     return 2
   fi
   primary=$(team_project "$queue_project" path) || return 2
-  if ! without_merge_lock fetch_locked "$primary" git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
+  if ! without_merge_lock fetch_locked --stderr "$dir/fetch.stderr" "$primary" git -C "$primary" fetch -q origin "$queue_sha" "$head"; then
     printf "the trial commit %s and the head %s cannot be fetched into %s: " "$short" "${head:0:7}" "$primary"
     grep -m1 . "$dir/fetch.stderr" || echo "git fetch failed"
     return 2
@@ -3140,24 +3140,43 @@ without_merge_lock() (
 # fetch there: git locks each ref it updates and refuses with "cannot lock ref ... File exists"
 # when another fetch has it, as two team-merge runs fetching the base into the code checkout at
 # once do. The exclusive lock is agent-team-fetch.lock in the repository's common git directory,
-# which a linked worktree shares, waited for TEAM_FETCH_LOCK_WAIT seconds (300 when unset); past
-# that nothing runs, with the reason on stderr and 1 returned. The command runs without the lock's
-# descriptor, so a process it leaves behind (git's maintenance after a fetch) never holds the lock.
+# which a linked worktree shares, waited for TEAM_FETCH_LOCK_WAIT seconds (300 when unset); a run
+# that finds it held says so once on stderr, and past the wait nothing runs and 1 is returned.
+# The command runs without the lock's descriptor, so a process it leaves behind (git's maintenance
+# after a fetch) never holds the lock. With --stderr <file>, the command's stderr goes into <file>
+# and the wait's two lines (the notice, the reason) do not: the reason, as "fatal: ...", goes into
+# <file> in their place, so a caller that reads <file> for git's reason (its first line, or
+# origin_reason for NET_ERR) never reads the notice, and meets the reason when nothing ran. A
+# checkout that is a linked worktree is passed under wt_run, which sets the git directory from the
+# repository's record, as bin/lib/stow.sh does; its common git directory is then the lock's place.
 # Where the lock file cannot be had (no repository, a read-only one), the command runs as it is:
-# fetch_locked <checkout> <command>...
+# fetch_locked [--stderr <file>] <checkout> <command>...
 fetch_locked() (
+  local fetch_err='' checkout dir wait why fetch_fd
+  if [[ ${1:-} == --stderr ]]; then
+    fetch_err=$2
+    shift 2
+  fi
   checkout=$1
   shift
+  run() {
+    if [[ -n $fetch_err ]]; then "$@" 2>"$fetch_err"; else "$@"; fi
+  }
   dir=$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || dir=''
   if [[ -z $dir ]] || ! { exec {fetch_fd}>>"$dir/agent-team-fetch.lock"; } 2>/dev/null; then
-    "$@"
+    run "$@"
     exit
   fi
-  if ! flock -x -w "${TEAM_FETCH_LOCK_WAIT:-300}" "$fetch_fd"; then
-    echo "another fetch into $checkout held $dir/agent-team-fetch.lock past a wait of ${TEAM_FETCH_LOCK_WAIT:-300} seconds" >&2
-    exit 1
+  wait=${TEAM_FETCH_LOCK_WAIT:-300}
+  if ! flock -x -n "$fetch_fd"; then
+    echo "waiting up to $wait seconds for $dir/agent-team-fetch.lock, held by another fetch into $checkout" >&2
+    if ! flock -x -w "$wait" "$fetch_fd"; then
+      why="another fetch into $checkout held $dir/agent-team-fetch.lock past a wait of $wait seconds"
+      if [[ -n $fetch_err ]]; then echo "fatal: $why" >"$fetch_err"; else echo "$why" >&2; fi
+      exit 1
+    fi
   fi
-  "$@" {fetch_fd}>&-
+  run "$@" {fetch_fd}>&-
 )
 
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which

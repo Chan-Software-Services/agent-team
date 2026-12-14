@@ -273,7 +273,7 @@ unlanded() {
   refusal=$(worktree_git_refusal "$wt" "$project")
   [[ -z $refusal ]] || found+=("its .git file ${refusal#"$WORKTREE_ROOT/.git "}")
   # --prune: a branch deleted on origin must not count through a stale remote-tracking ref.
-  wt_git "$wt" fetch -q --prune origin 2>/dev/null || {
+  wt_run "$wt" fetch_locked "$wt" git -C "$wt" fetch -q --prune origin 2>/dev/null || {
     echo "cannot fetch origin"
     return
   }
