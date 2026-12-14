@@ -1252,16 +1252,12 @@ pub struct FindingsListAnswer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ConsultRecordRequest {
-    /// The consultant's first prompt; none when the hook found no transcript.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packet: Option<String>,
-    /// The consultant's whole answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<String>,
-    /// The `tool_use` blocks of the transcript; none when there was no transcript.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<u64>,
-    /// The user prompts of the transcript that are not tool results; none when there was no transcript.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompts: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1271,39 +1267,31 @@ pub struct ConsultRecordRequest {
     pub session: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
-    /// The task the hook found: the packet's `Task:` line, else `AGENT_TEAM_TASK`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConsultRecordAnswer {
-    /// `recorded` or `refused`.
     pub outcome: String,
-    /// The record's ref (its sha256's first 12 characters), for a recorded consult.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
-    /// Why a consult was refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
-    /// `T<n>` or `team`: where the ledger line and the file went.
     pub task: String,
 }
 
-/// The filters of `consult_list`, carried as the query of `GET /v1/consults`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ConsultListQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// A ref, or the start of one: the answer then holds the record's text.
     #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
 }
 
 impl ConsultListQuery {
-    /// The query string, `?task=T12&session=0a1b2c3d`, or empty. Every value is a task id, eight or more hex characters or a ref, so none needs escaping.
     #[must_use]
     pub fn to_query(&self) -> String {
         let pairs: Vec<String> = [
@@ -1321,8 +1309,6 @@ impl ConsultListQuery {
         }
     }
 
-    /// # Errors
-    /// The words of the first pair that is not `task`, `session` or `ref` with a plain value.
     pub fn parse(query: Option<&str>) -> Result<ConsultListQuery, String> {
         let mut out = ConsultListQuery::default();
         for pair in query
@@ -1358,14 +1344,11 @@ impl ConsultListQuery {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConsultListed {
-    /// The record's ref; none for a refused consult, which has no file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,
-    /// `T<n>` or `team`.
     pub task: String,
-    /// The `consulted` line's time, UTC, as the ledger writes it.
     pub recorded: String,
     pub mode: String,
     pub outcome: String,
@@ -1380,9 +1363,7 @@ pub struct ConsultListed {
     pub margin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stronger: Option<String>,
-    /// The question's or claim's first 80 characters, or the refusal's why.
     pub summary: String,
-    /// The record file's text, only when the query named a ref.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }

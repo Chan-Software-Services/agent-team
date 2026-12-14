@@ -65,7 +65,6 @@ pub fn name(hash: &BodyHash) -> String {
     name_in(STORE, hash)
 }
 
-/// A body's file, `<store>/<hash>.md`, where the store is a directory under the home: `proposals`, a task's `tasks/T<n>/consults` or the team's `consults`.
 #[must_use]
 pub fn name_in(store: &str, hash: &BodyHash) -> String {
     format!("{store}/{hash}.md")
@@ -122,7 +121,6 @@ pub fn write(platform: &dyn Platform, home: &Path, body: &[u8]) -> Result<BodyHa
     write_in(platform, home, STORE, body)
 }
 
-/// Writes the body once into `store`, named by its sha256: an existing file of the same bytes is left, one of other bytes is a fault.
 pub fn write_in(
     platform: &dyn Platform,
     home: &Path,

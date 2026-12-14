@@ -5385,15 +5385,13 @@
           "type": [
             "string",
             "null"
-          ],
-          "description": "The consultant's first prompt; none when the hook found no transcript."
+          ]
         },
         "verdict": {
           "type": [
             "string",
             "null"
-          ],
-          "description": "The consultant's whole answer."
+          ]
         },
         "tools": {
           "type": [
@@ -5401,8 +5399,7 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0,
-          "description": "The `tool_use` blocks of the transcript; none when there was no transcript."
+          "minimum": 0
         },
         "prompts": {
           "type": [
@@ -5410,8 +5407,7 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0,
-          "description": "The user prompts of the transcript that are not tool results; none when there was no transcript."
+          "minimum": 0
         },
         "model": {
           "type": [
@@ -5438,8 +5434,7 @@
           "type": [
             "string",
             "null"
-          ],
-          "description": "The task the hook found: the packet's `Task:` line, else `AGENT_TEAM_TASK`."
+          ]
         }
       },
       "required": [
@@ -5450,26 +5445,22 @@
       "type": "object",
       "properties": {
         "outcome": {
-          "type": "string",
-          "description": "`recorded` or `refused`."
+          "type": "string"
         },
         "reference": {
           "type": [
             "string",
             "null"
-          ],
-          "description": "The record's ref (its sha256's first 12 characters), for a recorded consult."
+          ]
         },
         "why": {
           "type": [
             "string",
             "null"
-          ],
-          "description": "Why a consult was refused."
+          ]
         },
         "task": {
-          "type": "string",
-          "description": "`T<n>` or `team`: where the ledger line and the file went."
+          "type": "string"
         }
       },
       "required": [
@@ -5496,11 +5487,9 @@
           "type": [
             "string",
             "null"
-          ],
-          "description": "A ref, or the start of one: the answer then holds the record's text."
+          ]
         }
-      },
-      "description": "The filters of `consult_list`, carried as the query of `GET /v1/consults`."
+      }
     },
     "ConsultListAnswer": {
       "type": "object",
@@ -5523,8 +5512,7 @@
           "type": [
             "string",
             "null"
-          ],
-          "description": "The record's ref; none for a refused consult, which has no file."
+          ]
         },
         "record": {
           "type": [
@@ -5533,12 +5521,10 @@
           ]
         },
         "task": {
-          "type": "string",
-          "description": "`T<n>` or `team`."
+          "type": "string"
         },
         "recorded": {
-          "type": "string",
-          "description": "The `consulted` line's time, UTC, as the ledger writes it."
+          "type": "string"
         },
         "mode": {
           "type": "string"
@@ -5580,15 +5566,13 @@
           ]
         },
         "summary": {
-          "type": "string",
-          "description": "The question's or claim's first 80 characters, or the refusal's why."
+          "type": "string"
         },
         "text": {
           "type": [
             "string",
             "null"
-          ],
-          "description": "The record file's text, only when the query named a ref."
+          ]
         }
       },
       "required": [

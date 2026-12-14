@@ -7,7 +7,6 @@ use team_platform::Platform;
 
 use crate::queue::task;
 
-/// How many characters of the session id a `consulted` line carries.
 const SESSION_CHARS: usize = 8;
 
 #[derive(Debug, Subcommand)]

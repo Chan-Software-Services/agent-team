@@ -628,7 +628,6 @@ impl Client {
         self.call_at(target, "", body, wait)
     }
 
-    /// `call` with a query string (`?a=b`, or empty) after the target's path.
     fn call_at<T: DeserializeOwned>(
         &self,
         target: &Target,

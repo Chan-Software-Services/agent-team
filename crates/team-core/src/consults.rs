@@ -1,7 +1,6 @@
 use team_model::event::{Event, EventKind};
 use team_model::ids::{BodyHash, TaskId, Ts};
 
-/// One `consulted` line, as the ledger holds it: no packet or verdict text, only the facts of decision 15.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub ts: Ts,
@@ -19,7 +18,6 @@ pub struct Line {
     pub why: Option<String>,
 }
 
-/// Every `consulted` line, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Consults {
     lines: Vec<Line>,
@@ -54,7 +52,6 @@ impl Consults {
         });
     }
 
-    /// The lines, oldest first.
     #[must_use]
     pub fn lines(&self) -> &[Line] {
         &self.lines

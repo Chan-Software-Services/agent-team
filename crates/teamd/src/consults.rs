@@ -84,7 +84,6 @@ async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
     answered.await.map_err(|_| stopped())?
 }
 
-/// Takes a consult or lists them, on the writer: a consult is judged, filed and logged under the lease like a report, never refused for a missing lease check of its own.
 pub fn changed(
     platform: &dyn Platform,
     writer: &mut Writer,
@@ -107,7 +106,6 @@ fn is_open(replay: &Replay, task: &TaskId) -> bool {
         .is_some_and(|state| state.status == Status::Open)
 }
 
-/// The directory under the team home that holds a consult's file: the open task's `consults/`, else the team home's.
 fn store_of(task: &TaskId) -> String {
     if task.is_team() {
         "consults".to_owned()
