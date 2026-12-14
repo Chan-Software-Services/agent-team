@@ -2,7 +2,7 @@
 
 The team's decisions that reach across its code, each in a file of its own, read before a plan and checked by `tests/adr.bats`.
 Every file here but this one is an ADR.
-An ADR from 0001 to 0030 is named `NNNN-kebab-title.md`; every newer one is named `YYYY-MM-DD-kebab-title.md`, for the day its author adds it, so the folder lists the ADRs from oldest to newest and two branches that each add one never take the same name.
+An ADR from 0001 to 0030 is named `NNNN-kebab-title.md`; every newer one is named `YYYY-MM-DD-kebab-title.md`, for the day its author adds it, so the folder lists the ADRs from oldest to newest and two branches that each add one take the same name only when they pick the same slug on the same day.
 
 An ADR records one decision that clears a three-part bar: it is hard to reverse, it is surprising without its context, and it settled a real trade-off.
 A decision that fails the bar lives where it applies: a script's header, `docs/rust-core.md`, or a line of `CONTEXT.md`.
