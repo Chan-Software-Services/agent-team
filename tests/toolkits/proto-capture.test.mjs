@@ -22,6 +22,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { closeGuarded, guardContext, launchedDriver } from "../../toolkits/frontend/proto/launched.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
 import { browsersWithout, pngPixel, pngSize, protoSession } from "./helpers/proto.mjs";
 
@@ -135,6 +136,15 @@ async function fixture(t) {
     server.close(resolve);
   }))));
   return { ...site, requests, reports, mark: () => reports.length, since: (mark) => reports.slice(mark) };
+}
+
+// What the second server took, one "<path> by <user agent> at <time>" a request, or "" for none.
+function sentOffLocalhost(site) {
+  const origin = new URL(site.other).origin;
+  return site.requests
+    .filter((each) => each.origin === origin)
+    .map((each) => `${each.path} by ${each.agent} at ${new Date(each.at).toISOString()}`)
+    .join(", ");
 }
 
 // A git checkout holding `settings` as its .proto.json, or none.
@@ -385,7 +395,39 @@ describe("a navigation off localhost", () => {
       assert.equal(rows[`${engine}/phone`], `Blocked ${site.other}page: off localhost`);
       assert.deepEqual(pngSize(rows[`${engine}/laptop`]), { width: 1440, height: 900 });
       assert.deepEqual(readdirSync(out).sort(), [`${engine}-laptop.png`, "matrix.md"].sort());
-      assert.ok(!site.requests.some((each) => each.origin === new URL(site.other).origin), "nothing was sent off localhost");
+      assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
+    });
+  }
+});
+
+describe("a context closed as its navigation off localhost is blocked", () => {
+  // WebKit sent such a request on when the page was closed before it had applied the guard's
+  // 204, in about one capture in ten on a loaded machine; each round here is one such close.
+  for (const engine of engines) {
+    test(`${engine}: closeGuarded sends nothing off localhost in 10 rounds of two closes`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t);
+      if (!(await proto.engine(t, engine))) return;
+      const driver = launchedDriver(engine, { headless: true });
+      for (let round = 0; round < 10; round++) {
+        const browser = await driver.launch();
+        try {
+          for (const width of [390, 1440]) {
+            const context = await browser.newContext({ viewport: { width, height: 844 } });
+            let onBlocked;
+            const blocked = new Promise((resolve) => (onBlocked = resolve));
+            await guardContext(context, onBlocked);
+            const page = await context.newPage();
+            page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500`).catch(() => {});
+            await blocked;
+            await closeGuarded(context);
+          }
+        } finally {
+          await browser.close();
+        }
+      }
+      await sleep(500);
+      assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
     });
   }
 });

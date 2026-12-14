@@ -67,6 +67,8 @@
 //                              the storage state when one is given
 //   await guardContext(context, onBlocked)  the localhost guard below on the context, calling
 //                              onBlocked(url) for each main-frame navigation it blocks
+//   await closeGuarded(context)  closes a guarded context once the browser has taken the answer
+//                              to each navigation the guard blocked (5 s at most)
 //
 // The localhost guard: a route on each context takes every request off localhost (guards.mjs's
 // isLocalUrl) and answers a main-frame navigation 204, which leaves the page where it was in
@@ -74,6 +76,10 @@
 // a frame's, a font's or a script's, go on unrouted. A redirect is never routed (Playwright
 // routes only a navigation's first request), so a localhost page redirecting off localhost is
 // not caught.
+// A context closed while WebKit has not yet applied the 204 lets the request go: WebKit sends it on
+// as the page is torn down, seen in about one capture in ten to twenty on a heavily loaded machine.
+// So a guarded context is closed by closeGuarded, which first waits for the response each 204 makes
+// in the page (5 s at most). A browser closed whole, as Daniel quits it, is not waited for.
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
 // executable serves both and its availability is that file's.
 import { existsSync } from "node:fs";
@@ -86,6 +92,7 @@ import { checkWebkitLibs, lacksLine } from "./webkit-libs.mjs";
 
 const loadTimeoutMs = 30_000;
 const followTimeoutMs = 10_000;
+const answerTimeoutMs = 5_000;
 
 export function launchedDriver(name, { headless = false } = {}) {
   const type = () => playwright()[name];
@@ -135,18 +142,45 @@ export const contextOptions = (target, storageState) => ({
   ...(storageState ? { storageState } : {}),
 });
 
-export const guardContext = (context, onBlocked) => context.route((address) => !isLocalUrl(address.href), async (route) => {
-  const request = route.request();
-  let mainFrame = false;
+const unanswered = new WeakMap();
+
+export const guardContext = (context, onBlocked) => {
+  const answers = new Set();
+  unanswered.set(context, answers);
+  return context.route((address) => !isLocalUrl(address.href), async (route) => {
+    const request = route.request();
+    let mainFrame = false;
+    try {
+      mainFrame = request.isNavigationRequest() && request.frame().parentFrame() === null;
+    } catch {
+      // A service worker's request has no frame.
+    }
+    if (!mainFrame) return route.continue();
+    onBlocked(request.url());
+    const answered = answer(route, request);
+    const settled = answered.catch(() => {}).then(() => answers.delete(settled));
+    answers.add(settled);
+    return answered;
+  });
+};
+
+// The 204 and then the response it makes in the page: that one only comes once the browser has
+// applied the 204, which route.fulfill's own end does not say.
+async function answer(route, request) {
+  await route.fulfill({ status: 204 });
+  let timer;
+  const late = new Promise((resolve) => (timer = setTimeout(resolve, answerTimeoutMs)));
   try {
-    mainFrame = request.isNavigationRequest() && request.frame().parentFrame() === null;
-  } catch {
-    // A service worker's request has no frame.
+    await Promise.race([request.response().catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
   }
-  if (!mainFrame) return route.continue();
-  onBlocked(request.url());
-  return route.fulfill({ status: 204 });
-});
+}
+
+export async function closeGuarded(context) {
+  await Promise.all([...(unanswered.get(context) ?? [])]);
+  await context.close();
+}
 
 async function openWindow(browser, url, target, storageState, hooks = {}) {
   const context = await browser.newContext(contextOptions(target, storageState));
@@ -162,7 +196,7 @@ async function openWindow(browser, url, target, storageState, hooks = {}) {
     await page.goto(url, { waitUntil: "load", timeout: loadTimeoutMs });
     return makeWindow(browser, context, page, { key, history }, hooks, blockedWaiters);
   } catch (error) {
-    await context.close().catch(() => {});
+    await closeGuarded(context).catch(() => {});
     throw error;
   }
 }
@@ -174,7 +208,7 @@ function makeWindow(browser, context, page, { key, history }, hooks, blockedWait
   const close = () => {
     closed ??= (async () => {
       browser.off("disconnected", lost);
-      await context.close().catch(() => {});
+      await closeGuarded(context).catch(() => {});
       if (browser.isConnected() && browser.contexts().length === 0) await browser.close().catch(() => {});
       markGone();
     })();

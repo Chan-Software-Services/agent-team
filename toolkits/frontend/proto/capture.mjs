@@ -41,14 +41,15 @@
 // A navigation off localhost fails its row when the guard blocks it before the row is taken; one
 // a page starts later (WebKit runs a location change set while the page parses from a timer,
 // about 200 ms on) is blocked all the same, the page staying on localhost, and the row keeps the
-// localhost page it took.
+// localhost page it took. The row's context is closed only once the browser has taken the guard's
+// answer to a blocked navigation (closeGuarded), else WebKit sends the request on as the page closes.
 // The overlay is never in a capture's pages: its contexts get no init script and no binding.
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { launchedEngines, presets, resolveTarget, sizeText, targetText } from "./catalogue.mjs";
 import { checkLocalUrl, isLocalUrl } from "./guards.mjs";
 import { firstLine } from "./first-line.mjs";
-import { contextOptions, guardContext } from "./launched.mjs";
+import { closeGuarded, contextOptions, guardContext } from "./launched.mjs";
 import { within } from "./within.mjs";
 
 const agentChromeRefusal = "the Agent Chrome is Daniel's window; a capture uses launched engines";
@@ -159,7 +160,7 @@ async function captureRow(browser, { target, file }, { url, storageState, select
     if (blocked) throw new Error(blockedLine());
     writeFileSync(file, png);
   } finally {
-    await context.close().catch(() => {});
+    await closeGuarded(context).catch(() => {});
   }
 }
 
