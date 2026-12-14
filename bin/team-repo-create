@@ -35,7 +35,7 @@
 #   - for the second form, projects.toml has <project>.
 # A failure after the repository is made says what was made and what is left to do by hand.
 # It reaches GitHub through gh as the owner's login (use_owner_login), the one login that may make
-# a repository; command-guard refuses every other way to make one.
+# a repository; command-guard and the coordinator's deny rules refuse every other way to make one.
 # Exit codes: 0 made; 1 refused, or a step failed; 2 a malformed command line; 75 Daniel's word
 # could not be read now (teamd or the door is down): try again later.
 set -euo pipefail
