@@ -46,9 +46,10 @@
 #             a text/plain attachment (message.txt, any charset) is saved the same way, with the
 #             extension .txt and no first bytes checked but that the file is not empty and holds no
 #             NUL byte, and its words come as "text" beside "saved", read as UTF-8, so a byte that
-#             is not valid UTF-8 becomes U+FFFD (a text over 100000 bytes keeps its path alone);
-#             the message's own "text" stays what Discord gave. Anything else keeps its link, with "error"
-#             saying why it was not saved: a link off Discord's CDN, a type Discord calls neither an
+#             is not valid UTF-8 becomes U+FFFD (one that would take the message's line, JSON
+#             escapes counted, past 30000 characters keeps its path alone); the message's own
+#             "text" stays what Discord gave. Anything else keeps its link, with "error" saying
+#             why it was not saved: a link off Discord's CDN, a type Discord calls neither an
 #             image nor text/plain or a size Discord gives over the limit (none of these fetched),
 #             a file over the limit, first bytes of another kind, a text with none or a NUL byte, a
 #             failed download or a ui/ it cannot write in. None of these ends the wait.
@@ -270,26 +271,40 @@ save_attachment() {
   echo "$ui/$target"
 }
 
-# The most of a saved text that is printed with its path, in bytes, so a line stays one a session
-# can read; a longer text keeps its path alone.
-MAX_SHOWN_TEXT=100000
+# The most characters a message's printed line may take, so it stays within what a Bash call's
+# output gives a session inline (30000, past which it gets a preview and a file path).
+MAX_LINE=30000
 
 # Print a message of Daniel's read from the thread, each attachment saved or with why it was not,
-# and a saved text with its words: print_message <found line>
+# and a saved text with its words while the line, JSON escapes counted, stays within MAX_LINE (the
+# first texts in order that fit; any other keeps its path alone): print_message <found line>
 print_message() {
-  local attachment result
+  local attachment outcome result used add
   : >"$scratch/outcomes"
   while read -r attachment; do
     if result=$(save_attachment "$attachment"); then
-      if [[ $result == *.txt && $(wc -c <"$result") -le $MAX_SHOWN_TEXT ]]; then
-        jq -c --arg saved "$result" --rawfile text "$result" '{url, saved: $saved, text: $text}' <<<"$attachment"
-      else
-        jq -c --arg saved "$result" '{url, saved: $saved}' <<<"$attachment"
-      fi
+      jq -c --arg saved "$result" '{url, saved: $saved}' <<<"$attachment"
     else
       jq -c --arg error "$result" '{url, error: $error}' <<<"$attachment"
     fi >>"$scratch/outcomes"
   done < <(jq -c '.attachments // [] | .[]' <<<"$1")
+  if [[ -s $scratch/outcomes ]]; then
+    used=$(jq -c --slurpfile outcomes "$scratch/outcomes" 'if .attachments then .attachments = $outcomes else . end' <<<"$1" |
+      jq -Rr length)
+    : >"$scratch/shown"
+    while read -r outcome; do
+      result=$(jq -r '.saved // empty' <<<"$outcome")
+      # A text is escaped no shorter than it is long, so one over the line in bytes is never read.
+      if [[ $result == *.txt && $(wc -c <"$result") -le $MAX_LINE ]] &&
+        add=$(jq -n --rawfile text "$result" '$text | tojson | length + 8') && ((used + add <= MAX_LINE)); then
+        used=$((used + add))
+        jq -c --rawfile text "$result" '. + {text: $text}' <<<"$outcome"
+      else
+        echo "$outcome"
+      fi >>"$scratch/shown"
+    done <"$scratch/outcomes"
+    mv -- "$scratch/shown" "$scratch/outcomes"
+  fi
   jq -c --slurpfile outcomes "$scratch/outcomes" 'if .attachments then .attachments = $outcomes else . end' <<<"$1"
 }
 

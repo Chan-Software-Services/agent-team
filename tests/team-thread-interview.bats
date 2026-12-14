@@ -594,37 +594,54 @@ image-4.png"
   [[ $(cdn_calls) != *note.pdf* ]]
 }
 
-@test "a long message Discord sent as a message.txt is saved in ui/ and its text shown, and a text that is no text, or too long to show, is not" {
+@test "a long message Discord sent as a message.txt is saved in ui/ and its text shown, and a text that is no text, or would take the line past 30000 characters, is not" {
   interview_logged
   say 1564000000000000001 "$BOT" "Q1"
   cdn_file message.txt text
   cdn_file again.txt text
   cdn_file binary.txt text
   printf 'a\0b' >"$DISCORD_DIR/cdn/binary.txt"
-  cdn_file big.txt text
-  head -c 100001 /dev/zero | tr '\0' x >"$DISCORD_DIR/cdn/big.txt"
   : >"$DISCORD_DIR/cdn/empty.txt"
+  # 20000 characters fit the line, a second 20000 do not beside them, 15000 newlines are 15000 bytes
+  # but 30000 characters once JSON escapes them, and a short text after those still fits.
+  head -c 20000 /dev/zero | tr '\0' x >"$DISCORD_DIR/cdn/wide.txt"
+  head -c 20000 /dev/zero | tr '\0' y >"$DISCORD_DIR/cdn/second.txt"
+  head -c 15000 /dev/zero | tr '\0' '\n' >"$DISCORD_DIR/cdn/lines.txt"
+  echo tiny >"$DISCORD_DIR/cdn/tiny.txt"
   say_with 1564000000000000002 "$DANIEL" "" \
     "$(attachment message.txt '{content_type: "text/plain; charset=utf-8"}')" \
     "$(attachment again.txt '{filename: "message.txt", content_type: "Text/Plain"}')" \
     "$(attachment binary.txt '{content_type: "text/plain"}')" \
     "$(attachment empty.txt '{content_type: "text/plain"}')" \
-    "$(attachment big.txt '{content_type: "text/plain"}')"
+    "$(attachment wide.txt '{content_type: "text/plain"}')" \
+    "$(attachment second.txt '{content_type: "text/plain"}')" \
+    "$(attachment lines.txt '{content_type: "text/plain"}')" \
+    "$(attachment tiny.txt '{content_type: "text/plain"}')"
   run_bin -0 team-thread wait T7
   assert_equal "$(outcomes | jq -c 'del(.text)')" '{"url":"message.txt","saved":"message.txt"}
 {"url":"again.txt","saved":"message-2.txt"}
 {"url":"binary.txt","error":"not saved: not text by its bytes"}
 {"url":"empty.txt","error":"not saved: not text by its bytes"}
-{"url":"big.txt","saved":"big.txt"}'
+{"url":"wide.txt","saved":"wide.txt"}
+{"url":"second.txt","saved":"second.txt"}
+{"url":"lines.txt","saved":"lines.txt"}
+{"url":"tiny.txt","saved":"tiny.txt"}'
   assert_equal "$(outcomes | sed -n 1p | jq -r .text)" "$(cat "$DISCORD_DIR/cdn/message.txt")"
   assert_equal "$(outcomes | sed -n 2p | jq -r .text)" "$(cat "$DISCORD_DIR/cdn/message.txt")"
-  # A text over 100000 bytes keeps its path alone, so the line stays one a session can read.
-  assert_equal "$(outcomes | sed -n 5p | jq 'has("text")')" "false"
+  assert_equal "$(outcomes | jq -r '.url + " " + (has("text") | tostring)' | sed -n '5,8p')" "wide.txt true
+second.txt false
+lines.txt false
+tiny.txt true"
+  # The printed line, escapes counted, stays within what a Bash call gives inline.
+  (($(jq -Rr length <<<"$output") <= 30000))
   cmp "$DISCORD_DIR/cdn/message.txt" "$TEAM_HOME/tasks/T7/ui/message.txt"
-  cmp "$DISCORD_DIR/cdn/big.txt" "$TEAM_HOME/tasks/T7/ui/big.txt"
-  assert_equal "$(ui_files)" "./big.txt
+  cmp "$DISCORD_DIR/cdn/lines.txt" "$TEAM_HOME/tasks/T7/ui/lines.txt"
+  assert_equal "$(ui_files)" "./lines.txt
 ./message-2.txt
-./message.txt"
+./message.txt
+./second.txt
+./tiny.txt
+./wide.txt"
   # The message's own text stays what Discord gave.
   assert_equal "$(jq -r .text <<<"$output")" ""
 }
