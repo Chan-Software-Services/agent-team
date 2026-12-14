@@ -210,7 +210,7 @@
 # posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets
 # T<n> --json read them just before gh pr merge ([] when every ticket is done, so the task reads
 # merged, else merged-part); a task with no tickets logs none, a small task (its opened event's
-# path) whose approved plan names no spec.md, so no ticket plan, logs none whatever tickets its
+# path) whose latest plan-approved names no spec.md, so no ticket plan, logs none whatever tickets its
 # builder wrote for itself, and a team-tickets that fails logs none and says so on stderr, the
 # merge going on. Prints {task, pr, merge, head, by}, then commits
 # the ledger and pushes it to the team home's origin at once, before any later step (ledger_push in
