@@ -15,10 +15,10 @@ use team_core::writer::Batched;
 use team_core::{effects, ledger};
 use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
-use team_model::contract::ACT_KEY_FIELD;
+use team_model::contract::{ACT_KEY_FIELD, CONTRACT};
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
-use team_model::ids::{ActKey, AskId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
+use team_model::ids::{ActKey, AskId, CallId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
@@ -27,8 +27,8 @@ use crate::api::Shared;
 use crate::inbox;
 use crate::owes;
 use crate::posts::{
-    self, Failure, WRITER, append_all, door_failed, lease_refusal, now, random_hex, run,
-    run_within, scan_files, went,
+    self, Failure, WRITER, append_all, door_failed, lease_refusal, now, run, run_within,
+    scan_files, went,
 };
 use crate::staged::{self, HardLinks, Staged, StagedAttachment};
 
@@ -72,6 +72,12 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         return Err(ask_refused(
             "--tickets takes two-digit ticket numbers joined by commas, as 03,04",
         ));
+    }
+    let call = call_of(&request)?;
+    let once = format!("ask-{call}");
+    let what = format!("{task}'s ask {id}");
+    if let Some(messages) = posts::sent_before(&shared, &task, &once, &what).await? {
+        return asked_before(&shared, &task, id, &once, &messages).await;
     }
     let events = events_of(&shared, &task).await?;
     open(&task, &events, ask_refused)?;
@@ -170,11 +176,15 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let key = EffectKey {
         effect: EffectKind::DoorPost.into(),
         target: conversation.id().to_owned(),
-        key: format!("ask-{}", random_hex()?),
+        key: once,
     };
     let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
-    let claimed = effects::claim(&mut effects, task.as_str(), &key, &now())?;
-    let _acting = posts::claim(&shared, claimed).await?;
+    let Some(_acting) = posts::claim_once(&shared, &mut effects, &task, &key).await? else {
+        return match posts::sent_before(&shared, &task, &key.key, &what).await? {
+            Some(messages) => asked_before(&shared, &task, id, &key.key, &messages).await,
+            None => Err(Error::from(DoorReason::CallIdOthers(call.to_string()))),
+        };
+    };
 
     let thread = format!("the post to {task}'s thread");
     let posted = post(
@@ -279,10 +289,10 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let mut asked = Value::Object(asked);
     asked["ts"] = json!(ts);
     lines.push(asked);
-    let question_refs: Vec<&DoorRef> = posted
+    let question_refs: Vec<DoorRef> = posted
         .answer
         .as_ref()
-        .map(|answer| answer.messages.iter().collect())
+        .map(|answer| answer.messages.clone())
         .unwrap_or_default();
     lines.push(json!({
         "ts": ts, "task": task.as_str(), "event": "item-surfaced", "item": item.to_string(),
@@ -293,11 +303,14 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         "place": "coordinator", "messages": [ping_ref],
     }));
     let mut written: Vec<String> = lines.iter().map(Value::to_string).collect();
-    written.push(effects::settle(
+    let mut sent = question_refs;
+    sent.push(ping_ref.clone());
+    written.push(effects::settle_posted(
         &mut effects,
         task.as_str(),
         &key,
         &effects::Settle::Done,
+        &sent,
         &ts,
     )?);
     written.extend(attached.into_iter().map(|mut line| {
@@ -325,6 +338,13 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
         return Err(ask_refused(
             "an ask of the team's takes only --file: --from, --script, --tickets and --attach are a task's",
         ));
+    }
+    let call = call_of(&request)?;
+    let once = format!("ask-{call}");
+    let what = format!("the team's ask {id}");
+    let team = TaskId::team();
+    if let Some(messages) = posts::sent_before(&shared, &team, &once, &what).await? {
+        return team_asked_before(&shared, id, &what, &messages).await;
     }
     let file = &request.file;
     let raw = std::fs::read(file)
@@ -354,12 +374,15 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     let effect = EffectKey {
         effect: EffectKind::DoorPost.into(),
         target: DoorChannel::Coordinator.name().to_owned(),
-        key: format!("ask-{}", random_hex()?),
+        key: once,
     };
-    let team = TaskId::team();
     let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
-    let claimed = effects::claim(&mut effects, TEAM_TASK, &effect, &now())?;
-    let _acting = posts::claim(&shared, claimed).await?;
+    let Some(_acting) = posts::claim_once(&shared, &mut effects, &team, &effect).await? else {
+        return match posts::sent_before(&shared, &team, &effect.key, &what).await? {
+            Some(messages) => team_asked_before(&shared, id, &what, &messages).await,
+            None => Err(Error::from(DoorReason::CallIdOthers(call.to_string()))),
+        };
+    };
     let coordinator = "the post to #coordinator";
     let posted = post(
         &shared,
@@ -398,11 +421,12 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
         .first()
         .cloned()
         .ok_or_else(|| Error::from(DoorReason::AnswerNamesNoMessage(coordinator.to_string())))?;
-    let settled = effects::settle(
+    let settled = effects::settle_posted(
         &mut effects,
         TEAM_TASK,
         &effect,
         &effects::Settle::Done,
+        &messages,
         &now(),
     )?;
     let owe = owes::ask(
@@ -424,6 +448,107 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
         item: Some(owe.hex().to_owned()),
         push: None,
     })
+}
+
+fn call_of(request: &AskRequest) -> Result<CallId, Error> {
+    match &request.call {
+        Some(call) => CallId::new(call.as_str()),
+        None => posts::fresh_call(),
+    }
+}
+
+async fn asked_before(
+    shared: &Arc<Shared>,
+    task: &TaskId,
+    id: String,
+    once: &str,
+    messages: &[DoorRef],
+) -> Result<AskAnswer, Error> {
+    let Some((ping, question)) = messages.split_last() else {
+        return Err(Error::from(DoorReason::AnswerNamesNoMessage(format!(
+            "{task}'s ask {id}"
+        ))));
+    };
+    let events = events_of(shared, task).await?;
+    Ok(AskAnswer {
+        task: task.to_string(),
+        id,
+        question: question
+            .iter()
+            .map(|message| message.id().to_owned())
+            .collect(),
+        ping: ping.id().to_owned(),
+        item: None,
+        push: pushed_with(&events, once),
+    })
+}
+
+async fn team_asked_before(
+    shared: &Arc<Shared>,
+    id: String,
+    what: &str,
+    messages: &[DoorRef],
+) -> Result<AskAnswer, Error> {
+    let Some(first) = messages.first() else {
+        return Err(Error::from(DoorReason::AnswerNamesNoMessage(
+            what.to_owned(),
+        )));
+    };
+    let posted = serde_json::to_value(messages).unwrap_or(Value::Null);
+    let events = events_of(shared, &TaskId::team()).await?;
+    let item = events
+        .iter()
+        .find(|event| {
+            event.get("event").and_then(Value::as_str) == Some("item-surfaced")
+                && event.get("place").and_then(Value::as_str) == Some("coordinator")
+                && event.get("messages") == Some(&posted)
+        })
+        .and_then(|event| event.get("item").and_then(Value::as_str))
+        .ok_or_else(|| {
+            Error::from(ItemReason::AskLineUnreadable(format!(
+                "{what} was posted as {}, and no item-surfaced line names it",
+                first.id()
+            )))
+        })?;
+    Ok(AskAnswer {
+        task: TEAM_TASK.to_owned(),
+        id,
+        question: messages
+            .iter()
+            .map(|message| message.id().to_owned())
+            .collect(),
+        ping: first.id().to_owned(),
+        item: Some(item.rsplit('/').next().unwrap_or_default().to_owned()),
+        push: None,
+    })
+}
+
+fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
+    let settled = events.iter().find(|event| {
+        event.get("event").and_then(Value::as_str) == Some("effect-settled")
+            && event.get("key").and_then(Value::as_str) == Some(once)
+    })?;
+    let ts = settled.get("ts")?;
+    let mut due = PushDue {
+        tasks: settled
+            .get("task")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
+        kinds: Vec::new(),
+    };
+    for event in events.iter().filter(|event| event.get("ts") == Some(ts)) {
+        if let Some(kind) = event.get("event").and_then(Value::as_str)
+            && !due.kinds.iter().any(|known| known == kind)
+        {
+            due.kinds.push(kind.to_owned());
+        }
+    }
+    due.kinds
+        .iter()
+        .any(|kind| CONTRACT.kind(kind).is_some_and(|spec| spec.push))
+        .then_some(due)
 }
 
 struct Posted {
