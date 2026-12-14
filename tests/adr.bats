@@ -12,7 +12,7 @@ load helpers/common
 # are read under <root>, and of <dir>/README.md's "## Decisions" list against them, sorted by file
 # and line; a problem of a whole file is on line 0: adr_lines <dir> <root>
 adr_lines() {
-  local dir=$1 root=$2 f files=() args
+  local dir=$1 root=$2 f files=() args LC_ALL=C
   for f in "$dir"/*.md; do
     [[ -f $f && ${f##*/} != README.md ]] && files+=("$f")
   done
@@ -413,8 +413,8 @@ branch_adding() {
       '2026-12-15-fine-one.md:0: slug fine-one.md is taken again, first by 0002-fine-one.md' \
       '2026-12-16-fine-one.md:0: slug fine-one.md is taken again, first by 0002-fine-one.md' \
       '2026-13-01-bad-month.md:0: the date 2026-13-01 is no real day' \
-      'README.md:0: 0031-next.md is not listed' 'README.md:0: 2026-12-15-Not_Kebab.md is not listed' \
-      'README.md:0: 2026-1-5-short.md is not listed'
+      'README.md:0: 0031-next.md is not listed' 'README.md:0: 2026-1-5-short.md is not listed' \
+      'README.md:0: 2026-12-15-Not_Kebab.md is not listed'
   )"
 }
 
