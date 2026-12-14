@@ -3153,6 +3153,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "call": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
