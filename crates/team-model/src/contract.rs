@@ -313,7 +313,7 @@ pub const ACT_KEY_KINDS: &[&str] = &[
     "architecture-schedule",
 ];
 
-pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, resumed, retro-schedule and architecture-schedule), is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
+pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, resumed, retro-schedule and architecture-schedule), is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, and for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
 
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 

@@ -253,18 +253,12 @@ fn logged_as(
     word: &WordId,
     act: &ActKey,
 ) -> Result<Option<LogWordAnswer>, Error> {
-    let Some(at) = events
-        .iter()
-        .position(|event| text_of(event, ACT_KEY_FIELD.0) == Some(act.as_str()))
-    else {
-        return Ok(None);
-    };
     let id = word.to_string();
-    if events[at..].iter().any(|event| {
-        text_of(event, "event") == Some("word-voided") && text_of(event, "word") == Some(&id)
-    }) {
-        return Err(Error::from(WordReason::WordVoidedAlready(id)));
-    }
+    let at = match items::act(events, act.as_str(), &id) {
+        None => return Ok(None),
+        Some(items::Act::Voided) => return Err(Error::from(WordReason::WordVoidedAlready(id))),
+        Some(items::Act::Logged(at)) => at,
+    };
     let logged = &events[at];
     let kind = text_of(logged, "event").unwrap_or_default();
     let push = CONTRACT

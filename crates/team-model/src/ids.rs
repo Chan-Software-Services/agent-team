@@ -376,6 +376,11 @@ impl ActKey {
     }
 
     #[must_use]
+    pub fn answer(task: &TaskId, ask: &AskId, message: &DoorRef) -> ActKey {
+        ActKey(format!("answered/{task}/{}/{ask}", message.id()))
+    }
+
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }

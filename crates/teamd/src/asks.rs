@@ -15,9 +15,10 @@ use team_core::writer::Batched;
 use team_core::{effects, ledger};
 use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
+use team_model::contract::ACT_KEY_FIELD;
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
-use team_model::ids::{AskId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
+use team_model::ids::{ActKey, AskId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
 use team_model::lease::{ANSWERS, POSTS};
 use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
@@ -545,13 +546,21 @@ pub async fn answer(
         return team_answer(&shared, request).await;
     }
     let (task, id) = match request.item {
-        Some(number) => numbered(&shared, number, message).await?,
+        Some(number) => match answered_by_number(&shared, number, message).await? {
+            Some(found) => found,
+            None => numbered(&shared, number, message).await?,
+        },
         None => (
             task_of(request.task.as_deref().unwrap_or_default(), answer_refused)?,
             ask_id(request.id.as_deref().unwrap_or_default(), answer_refused)?,
         ),
     };
+    let reference = DoorRef::discord(message)?;
+    let act = ActKey::answer(&task, &AskId::new(&id)?, &reference);
     let events = events_of(&shared, &task).await?;
+    if let Some(answer) = logged_answer(&events, &act, &task, &id, &reference, request.item)? {
+        return Ok(answer);
+    }
     open(&task, &events, answer_refused)?;
     let Some(asked) = items::latest_asked(&events, &id).cloned() else {
         let ids = items::asked_ids(&events);
@@ -616,7 +625,6 @@ pub async fn answer(
         ),
     };
     let rules = kind.rules(&named, None)?;
-    let reference = DoorRef::discord(message)?;
     let (read, since) = read_back(
         &shared,
         &reference,
@@ -636,35 +644,11 @@ pub async fn answer(
     if verified.content.trim().is_empty() {
         return Err(Error::from(WordReason::WordHasNoText(message.to_owned())));
     }
-    let text = match request.item {
-        None => vec![verified.content.clone()],
-        Some(number) => {
-            let parts = items::numbered_parts(&verified.content);
-            let mine: Vec<String> = parts
-                .iter()
-                .filter(|part| part.n == number)
-                .map(|part| part.text.clone())
-                .collect();
-            if mine.is_empty() {
-                let mut named: Vec<u32> = parts.iter().map(|part| part.n).collect();
-                named.sort_unstable();
-                named.dedup();
-                let names = if named.is_empty() {
-                    "no item by number".to_owned()
-                } else {
-                    items::and_text(&named.iter().map(ToString::to_string).collect::<Vec<_>>())
-                };
-                return Err(answer_refused(&format!(
-                    "Discord message {message} names no item {number} (it names {names}); log it with team answer {task} {id} {message} if it answers that ask"
-                )));
-            }
-            mine
-        }
-    };
+    let text = answer_text(&verified.content, request.item, (&task, &id, &reference))?;
     let ts = now();
     let mut answered = json!({
         "ts": ts, "task": task.as_str(), "event": "answered", "id": id,
-        "answer": verified.content, "message": reference,
+        "answer": verified.content, "message": reference, ACT_KEY_FIELD.0: act.as_str(),
     });
     if let Some(number) = request.item {
         answered["item"] = json!(number);
@@ -675,13 +659,107 @@ pub async fn answer(
             json!({"ts": ts, "task": task.as_str(), "event": "resumed", "id": park}).to_string(),
         );
     }
-    let batched = append_all(&shared, lines, Some(&format!("answer-{}", random_hex()?))).await?;
+    let batched = append_all(&shared, lines, Some(act.as_str())).await?;
+    if batched.already {
+        let events = events_of(&shared, &task).await?;
+        if let Some(answer) = logged_answer(&events, &act, &task, &id, &reference, request.item)? {
+            return Ok(answer);
+        }
+    }
     Ok(AnswerAskAnswer {
         task: task.to_string(),
         id,
         text,
         push: push_due(&batched),
     })
+}
+
+fn logged_answer(
+    events: &[Value],
+    act: &ActKey,
+    task: &TaskId,
+    id: &str,
+    message: &DoorRef,
+    item: Option<u32>,
+) -> Result<Option<AnswerAskAnswer>, Error> {
+    let word = WordId::of("answered", task, message)?.to_string();
+    let at = match items::act(events, act.as_str(), &word) {
+        None => return Ok(None),
+        Some(items::Act::Voided) => return Err(Error::from(WordReason::WordVoidedAlready(word))),
+        Some(items::Act::Logged(at)) => at,
+    };
+    let answer = events[at]
+        .get("answer")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ts = events[at].get("ts");
+    let mut kinds = vec!["answered".to_owned()];
+    if events[at + 1..]
+        .iter()
+        .take_while(|event| event.get("ts") == ts)
+        .any(|event| event.get("event").and_then(Value::as_str) == Some("resumed"))
+    {
+        kinds.push("resumed".to_owned());
+    }
+    Ok(Some(AnswerAskAnswer {
+        task: task.to_string(),
+        id: id.to_owned(),
+        text: answer_text(answer, item, (task, id, message))?,
+        push: Some(PushDue {
+            tasks: vec![task.to_string()],
+            kinds,
+        }),
+    }))
+}
+
+fn answer_text(
+    answer: &str,
+    item: Option<u32>,
+    (task, id, message): (&TaskId, &str, &DoorRef),
+) -> Result<Vec<String>, Error> {
+    items::answer_text(answer, item).map_err(|named| {
+        let names = if named.is_empty() {
+            "no item by number".to_owned()
+        } else {
+            items::and_text(&named.iter().map(ToString::to_string).collect::<Vec<_>>())
+        };
+        let message = message.id();
+        answer_refused(&format!(
+            "Discord message {message} names no item {} (it names {names}); log it with team answer {task} {id} {message} if it answers that ask",
+            item.unwrap_or_default()
+        ))
+    })
+}
+
+async fn answered_by_number(
+    shared: &Arc<Shared>,
+    number: u32,
+    message: &str,
+) -> Result<Option<(TaskId, String)>, Error> {
+    let path = ledger::ledger_path(&shared.platform.team_home()?);
+    let platform = Arc::clone(&shared.platform);
+    let message = message.to_owned();
+    let found = tokio::task::spawn_blocking(move || {
+        ledger::last_event(platform.as_ref(), &path, |event| {
+            items::answered_by_number(event, &message, number)
+        })
+    })
+    .await
+    .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
+    let Some(found) = found else {
+        return Ok(None);
+    };
+    let text = |field: &str| {
+        found
+            .get(field)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Ok(Some((
+        task_of(&text("task"), answer_refused)?,
+        ask_id(&text("id"), answer_refused)?,
+    )))
 }
 
 async fn team_answer(

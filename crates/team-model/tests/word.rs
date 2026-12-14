@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::error::{Class, IdReason, Reason};
 use team_model::event::{Event, EventKind};
-use team_model::ids::{ActKey, DoorRef, TaskId, Ts, WORD_KINDS, WordId};
+use team_model::ids::{ActKey, AskId, DoorRef, TaskId, Ts, WORD_KINDS, WordId};
 use team_model::word::{TABLE, WordInput, WordRefusal, WordState, Words, transition};
 
 fn froms() -> Vec<Option<WordState>> {
@@ -265,6 +265,22 @@ fn a_words_act_key_is_its_word_id_and_a_digest_of_its_line_less_ts_in_any_field_
         }
         assert_ne!(ActKey::word(&word, &changed), key, "{field}");
     }
+    Ok(())
+}
+
+#[test]
+fn an_answers_act_key_is_answered_its_task_its_message_and_its_ask_with_no_digest()
+-> Result<(), String> {
+    let task = TaskId::new("T12").map_err(|error| error.to_string())?;
+    let ask = AskId::new("sign-in").map_err(|error| error.to_string())?;
+    let message = DoorRef::discord("1001").map_err(|error| error.to_string())?;
+    let key = ActKey::answer(&task, &ask, &message);
+    assert_eq!(key.as_str(), "answered/T12/1001/sign-in");
+    let team = TaskId::new("team").map_err(|error| error.to_string())?;
+    assert_eq!(
+        ActKey::answer(&team, &ask, &message).as_str(),
+        "answered/team/1001/sign-in"
+    );
     Ok(())
 }
 

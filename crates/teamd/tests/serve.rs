@@ -3441,17 +3441,27 @@ fn bounded(mut found: Value, since: &str) -> Value {
     found
 }
 
-fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
-    let runtime = home.agent_runtime();
-    let records = home.records();
-    let request = AnswerAskRequest {
+fn q1_from(message: u64) -> AnswerAskRequest {
+    AnswerAskRequest {
         task: Some("T1".to_owned()),
         id: Some("q1".to_owned()),
         item: None,
-        message: REPLY.to_string(),
+        message: message.to_string(),
         channel: None,
-    };
+    }
+}
+
+fn answering(
+    home: &Home,
+    request: AnswerAskRequest,
+) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.answer_ask(&request))
+}
+
+fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
+    answering(home, q1_from(REPLY))
 }
 
 #[test]
@@ -3874,8 +3884,233 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
         json!({
             "task": "T1", "event": "answered", "id": "q1", "answer": "The new one.",
             "message": {"door": "discord", "id": REPLY.to_string()},
+            "act_key": format!("answered/T1/{REPLY}/q1"),
         })
     );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const WAITING_ON_Q1: &str = r#"{"ts":"2026-12-07T10:01:01Z","task":"T1","event":"waiting","on":"Daniel","reason":"ask q1"}"#;
+
+fn read_answered(door: &Client, jobs: &mut Events) {
+    let read = door_job(door, jobs);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
+    door.door_result(
+        &read.id,
+        &door_answer(&bounded(
+            found(true, false, QUESTION_TIME, "500"),
+            QUESTION_TIME,
+        )),
+    )
+    .expect("the read's result is taken");
+}
+
+fn answered_through(
+    home: &Home,
+    door: &Client,
+    jobs: &mut Events,
+    request: AnswerAskRequest,
+) -> AnswerAskAnswer {
+    let caller = answering(home, request);
+    read_answered(door, jobs);
+    caller.join().expect("the caller ends").expect("the answer")
+}
+
+fn answered_again(home: &Home, request: AnswerAskRequest) -> Result<AnswerAskAnswer, ClientError> {
+    answering(home, request).join().expect("the caller ends")
+}
+
+fn q1_resumed(text: &str) -> AnswerAskAnswer {
+    let mut answer = q1_answer(text);
+    if let Some(push) = &mut answer.push {
+        push.kinds.push("resumed".to_owned());
+    }
+    answer
+}
+
+fn q1_answer(text: &str) -> AnswerAskAnswer {
+    AnswerAskAnswer {
+        task: "T1".to_owned(),
+        id: "q1".to_owned(),
+        text: vec![text.to_owned()],
+        push: Some(PushDue {
+            tasks: vec!["T1".to_owned()],
+            kinds: vec!["answered".to_owned()],
+        }),
+    }
+}
+
+#[test]
+fn an_answer_sent_again_is_answered_as_the_first_time_with_no_read_and_one_line_across_a_restart_and_a_close()
+ {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(WAITING_ON_Q1);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = answered_through(&home, &door, &mut jobs, q1_from(REPLY));
+    assert_eq!(first, q1_resumed("The new one."));
+    let answered = lines_of(&home, "answered");
+    assert_eq!(answered.len(), 1);
+    assert_eq!(answered[0]["act_key"], format!("answered/T1/{REPLY}/q1"));
+    let resumed = lines_of(&home, "resumed");
+    assert_eq!(resumed.len(), 1);
+    assert_eq!(resumed[0].get("act_key"), None, "{resumed:?}");
+
+    let before = home.text();
+    let again = answered_again(&home, q1_from(REPLY)).expect("the answer sent again, with no read");
+    assert_eq!(again, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let restarted = answered_again(&home, q1_from(REPLY))
+        .expect("the answer sent again with no door to read it");
+    assert_eq!(restarted, first);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:09:00Z","task":"T1","event":"closed","archive":[],"returned":[],"kept":[]}"#,
+    );
+    let before = home.text();
+    let closed = answered_again(&home, q1_from(REPLY)).expect("the answer sent again once closed");
+    assert_eq!(closed, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn two_sends_of_one_answer_at_once_log_one_line_and_both_get_the_answer() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(WAITING_ON_Q1);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let one = answering(&home, q1_from(REPLY));
+    let first_read = door_job(&door, &mut jobs);
+    let two = answering(&home, q1_from(REPLY));
+    let second_read = door_job(&door, &mut jobs);
+    for read in [first_read, second_read] {
+        door.door_result(
+            &read.id,
+            &door_answer(&bounded(
+                found(true, false, QUESTION_TIME, "500"),
+                QUESTION_TIME,
+            )),
+        )
+        .expect("the read's result is taken");
+    }
+    for caller in [one, two] {
+        assert_eq!(
+            caller.join().expect("the caller ends").expect("the answer"),
+            q1_resumed("The new one.")
+        );
+    }
+    assert_eq!(lines_of(&home, "answered").len(), 1);
+    assert_eq!(lines_of(&home, "resumed").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_second_message_for_the_same_ask_logs_a_second_answered_line() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let later = message_id(1_793_195_476_293, 100);
+    for message in [REPLY, later] {
+        answered_through(&home, &door, &mut jobs, q1_from(message));
+    }
+    let keys: Vec<Value> = lines_of(&home, "answered")
+        .into_iter()
+        .map(|line| line["act_key"].clone())
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            json!(format!("answered/T1/{REPLY}/q1")),
+            json!(format!("answered/T1/{later}/q1")),
+        ]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_answered_line_with_no_act_key_keeps_todays_refusal_of_its_message() {
+    let (home, _token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"answered","id":"q1","answer":"The new one.","message":{{"door":"discord","id":"{REPLY}"}}}}"#
+    ));
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let refusal = answered_again(&home, q1_from(REPLY)).expect_err("an old line's message");
+    assert_eq!(
+        refusal.to_string(),
+        format!("T1 already logged answered id=q1 from Discord message {REPLY}")
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_answer_whose_word_was_voided_since_is_refused_on_its_retry_and_nothing_is_logged() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    answered_through(&home, &door, &mut jobs, q1_from(REPLY));
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"word-voided","word":"answered/T1/{REPLY}","reason":"edited"}}"#
+    ));
+    let before = home.text();
+    let refusal = answered_again(&home, q1_from(REPLY)).expect_err("a voided answer");
+    assert_eq!(
+        refusal.to_string(),
+        format!("word answered/T1/{REPLY} is void")
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_answer_by_number_sent_again_after_its_item_left_the_list_prints_its_part_and_without_the_number_the_whole()
+ {
+    let (home, _token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"answered","id":"q1","answer":"3 yes, 5 no","message":{{"door":"discord","id":"{REPLY}"}},"item":3,"act_key":"answered/T1/{REPLY}/q1"}}"#
+    ));
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let numbered = AnswerAskRequest {
+        task: None,
+        id: None,
+        item: Some(3),
+        ..q1_from(REPLY)
+    };
+    assert_eq!(
+        answered_again(&home, numbered).expect("the answer by number, with no list or read"),
+        q1_answer("yes")
+    );
+    assert_eq!(
+        answered_again(&home, q1_from(REPLY)).expect("the answer by its ask, with no read"),
+        q1_answer("3 yes, 5 no")
+    );
+    assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
