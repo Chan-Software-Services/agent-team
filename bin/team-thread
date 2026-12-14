@@ -45,9 +45,9 @@
 #             that name is taken, so it never overwrites a file. A long message Discord turned into
 #             a text/plain attachment (message.txt, any charset) is saved the same way, with the
 #             extension .txt and no first bytes checked but that the file is not empty and holds no
-#             NUL byte, and its words come as "text", verbatim, beside "saved" (a text over 100000
-#             bytes keeps its path alone), so the message reads as what Daniel wrote; the message's
-#             own "text" stays what Discord gave. Anything else keeps its link, with "error"
+#             NUL byte, and its words come as "text" beside "saved", read as UTF-8, so a byte that
+#             is not valid UTF-8 becomes U+FFFD (a text over 100000 bytes keeps its path alone);
+#             the message's own "text" stays what Discord gave. Anything else keeps its link, with "error"
 #             saying why it was not saved: a link off Discord's CDN, a type Discord calls neither an
 #             image nor text/plain or a size Discord gives over the limit (none of these fetched),
 #             a file over the limit, first bytes of another kind, a text with none or a NUL byte, a
