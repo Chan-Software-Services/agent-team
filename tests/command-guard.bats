@@ -2156,12 +2156,12 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
   done
 }
 
-@test "every gh and gh-axi call goes to Python past the fast path only for the assistant and a topic session, so fails closed there when Python fails" {
+@test "every gh and gh-axi call goes to Python past the fast path for the assistant and a topic session, and one that may make a repository for every session, so fails closed there when Python fails" {
   printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
-  local command
+  local command role
   for command in 'gh api x' 'gh release list' 'gh secret list' 'gh variable list' 'gh-axi release list' 'g""h api x' \
-    'gh pr view 5' 'gh gist create x' 'gh co 5' 'bin/gh alias set p api' 'gh-axi workflow run ci'; do
+    'gh pr view 5' 'gh gist list' 'gh co 5' 'bin/gh alias set p api' 'gh-axi workflow run ci'; do
     AGENT_TEAM_ROLE=builder guard -0 "$command"
     assert_equal "$stderr" ""
     guard -0 "$command"
@@ -2174,6 +2174,14 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
   # An assistant's or a topic's call naming gh only inside a word still exits at once.
   AGENT_TEAM_ROLE=assistant guard -0 'cat high.txt github.md'
   AGENT_TEAM_ROLE=topic guard -0 'cat high.txt github.md'
+  # But for any session a gh or gh-axi call with a word that may make a repository goes to Python.
+  for command in 'gh gist create x' 'gh repo fork o/r' 'gh api user/repos' "gh api graphql -f q='createRepository'"; do
+    for role in builder ""; do
+      AGENT_TEAM_ROLE=$role guard -2 "$command"
+      [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
+        { echo "the ${role:-no role}'s $command passed the fast path: $stderr" >&2; return 1; }
+    done
+  done
 }
 
 TOPIC_GITHUB="a GitHub write, which a topic session never makes"

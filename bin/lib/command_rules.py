@@ -126,10 +126,10 @@ The rows, in order:
     forkRepository as a whole name. Reason: a new repository, which the team makes only by
     bin/team-repo-create on Daniel's own word (<what it read>); that script's own gh repo create
     runs inside it, where no hook sees it, and the coordinator, which command-guard does not run
-    on, holds gh repo create and fork by its deny rules. Not seen: a query read from a file or
-    --input's body, a gh alias or extension that makes one (the assistant's and a topic's
-    github-write rows refuse those as unknown groups), and curl or wget to GitHub's API, which the
-    upload row reads.
+    on, holds gh repo create and fork, and gh api naming those endpoints or mutations, by its deny
+    rules. Not seen: a query read from a file or --input's body, a gh alias or extension that makes
+    one (the assistant's and a topic's github-write rows refuse those as unknown groups), and curl
+    or wget to GitHub's API, which the upload row reads.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
