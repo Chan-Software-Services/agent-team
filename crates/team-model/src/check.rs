@@ -1,0 +1,287 @@
+use std::collections::BTreeSet;
+use std::fmt;
+
+use crate::rules::{self, Home, Row, Rule};
+
+pub trait Tree {
+    fn files(&self) -> Vec<String>;
+    fn text(&self, path: &str) -> Option<String>;
+    fn has_symbol(&self, path: &str, symbol: &str) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub path: String,
+    pub line: usize,
+    pub rule: String,
+    pub problem: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}:{}: {}: {}",
+            self.path, self.line, self.rule, self.problem
+        )
+    }
+}
+
+fn at_rule(rule: &Rule, problem: String) -> Problem {
+    Problem {
+        path: rule.path(),
+        line: rule.line,
+        rule: rule.id.clone(),
+        problem,
+    }
+}
+
+fn listed(files: &BTreeSet<String>, path: &str) -> bool {
+    files.contains(path)
+}
+
+#[must_use]
+pub fn home_problem(
+    rule: &Rule,
+    files: &BTreeSet<String>,
+    rows: &[Row],
+    tree: &dyn Tree,
+) -> Option<Problem> {
+    match &rule.home {
+        Home::Table(table) => {
+            let held = rows
+                .iter()
+                .any(|row| row.table == table && row.rule == rule.id);
+            let known = rows.iter().any(|row| row.table == table);
+            if held {
+                None
+            } else if known {
+                Some(at_rule(
+                    rule,
+                    format!("its home, the table {table}, holds no row carrying this id"),
+                ))
+            } else {
+                Some(at_rule(
+                    rule,
+                    format!(
+                        "its home names the table {table}, which no module of team-model holds"
+                    ),
+                ))
+            }
+        }
+        Home::Symbol { file, symbol } => symbol_problem(rule, "home", file, symbol, files, tree),
+    }
+}
+
+#[must_use]
+pub fn test_problem(rule: &Rule, files: &BTreeSet<String>, tree: &dyn Tree) -> Option<Problem> {
+    symbol_problem(rule, "test", &rule.test.file, &rule.test.name, files, tree)
+}
+
+fn symbol_problem(
+    rule: &Rule,
+    what: &str,
+    file: &str,
+    symbol: &str,
+    files: &BTreeSet<String>,
+    tree: &dyn Tree,
+) -> Option<Problem> {
+    if !listed(files, file) {
+        Some(at_rule(
+            rule,
+            format!("its {what}'s file {file} is not in the tree"),
+        ))
+    } else if !tree.has_symbol(file, symbol) {
+        Some(at_rule(
+            rule,
+            format!("its {what}, {file}, defines no {symbol}"),
+        ))
+    } else {
+        None
+    }
+}
+
+#[must_use]
+pub fn row_problems(rules: &[Rule], rows: &[Row], tree: &dyn Tree) -> Vec<Problem> {
+    rows.iter()
+        .filter(|row| !rules.iter().any(|rule| rule.id == row.rule))
+        .map(|row| {
+            let path = rules::table_file(row.table).unwrap_or_else(|| row.table.to_owned());
+            let line = tree
+                .text(&path)
+                .and_then(|text| {
+                    text.lines()
+                        .position(|line| line.contains(&format!("\"{}\"", row.rule)))
+                })
+                .map_or(1, |index| index + 1);
+            Problem {
+                path,
+                line,
+                rule: row.rule.to_owned(),
+                problem: format!(
+                    "a row of {} names a rule the registry does not hold",
+                    row.table
+                ),
+            }
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Citation {
+    pub id: String,
+    pub line: usize,
+    pub starts_line: bool,
+    pub after: String,
+}
+
+fn list_marker(line: &str) -> usize {
+    let indent = line.len() - line.trim_start().len();
+    let rest = &line[indent..];
+    if let Some(after) = ["- ", "* ", "+ "]
+        .iter()
+        .find_map(|marker| rest.strip_prefix(marker))
+    {
+        return line.len() - after.len();
+    }
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if digits > 0
+        && let Some(after) = rest[digits..]
+            .strip_prefix(". ")
+            .or_else(|| rest[digits..].strip_prefix(") "))
+    {
+        return line.len() - after.len();
+    }
+    indent
+}
+
+fn fence_of(line: &str) -> Option<(char, usize)> {
+    let trimmed = line.trim_start();
+    if line.len() - trimmed.len() > 3 {
+        return None;
+    }
+    let mark = trimmed
+        .chars()
+        .next()
+        .filter(|mark| matches!(mark, '`' | '~'))?;
+    let run = trimmed.chars().take_while(|next| *next == mark).count();
+    (run >= 3).then_some((mark, run))
+}
+
+fn without_code_spans(line: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('`') {
+        kept.push_str(&rest[..open]);
+        let after = &rest[open..];
+        let run = after.chars().take_while(|next| *next == '`').count();
+        let ticks = &after[..run];
+        match after[run..].find(ticks) {
+            Some(close) => {
+                kept.push_str(&" ".repeat(run + close + run));
+                rest = &after[run + close + run..];
+            }
+            None => {
+                kept.push_str(after);
+                rest = "";
+            }
+        }
+    }
+    kept.push_str(rest);
+    kept
+}
+
+#[must_use]
+pub fn citations(text: &str) -> Vec<Citation> {
+    let mut found = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    for (index, line) in text.lines().enumerate() {
+        if let Some((mark, run)) = fence {
+            if fence_of(line).is_some_and(|(next, longer)| next == mark && longer >= run)
+                && line.trim_start().trim_start_matches(mark).trim().is_empty()
+            {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(opened) = fence_of(line) {
+            fence = Some(opened);
+            continue;
+        }
+        let plain = without_code_spans(line);
+        let start = list_marker(line);
+        let mut from = 0;
+        while let Some(at) = plain[from..].find("[R:") {
+            let open = from + at;
+            let Some(length) = plain[open..].find(']') else {
+                break;
+            };
+            let close = open + length;
+            found.push(Citation {
+                id: plain[open + 3..close].to_owned(),
+                line: index + 1,
+                starts_line: open == start,
+                after: if open == start {
+                    line[close + 1..].trim().to_owned()
+                } else {
+                    String::new()
+                },
+            });
+            from = close + 1;
+        }
+    }
+    found
+}
+
+#[must_use]
+pub fn citation_problems(rules: &[Rule], files: &[String], tree: &dyn Tree) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for path in files.iter().filter(|path| path.ends_with(".md")) {
+        let Some(text) = tree.text(path) else {
+            continue;
+        };
+        for citation in citations(&text) {
+            let problem = match rules.iter().find(|rule| rule.id == citation.id) {
+                None => Some("a citation names no rule of the registry".to_owned()),
+                Some(rule) if citation.starts_line && citation.after != rule.sentence => {
+                    Some(format!(
+                        "a line stating the rule is not its sentence, \"{}\"",
+                        rule.sentence
+                    ))
+                }
+                Some(_) => None,
+            };
+            if let Some(problem) = problem {
+                problems.push(Problem {
+                    path: path.clone(),
+                    line: citation.line,
+                    rule: citation.id,
+                    problem,
+                });
+            }
+        }
+    }
+    problems
+}
+
+#[must_use]
+pub fn problems(rules: &[Rule], rows: &[Row], tree: &dyn Tree) -> Vec<Problem> {
+    let files = tree.files();
+    let held: BTreeSet<String> = files.iter().cloned().collect();
+    let mut problems = Vec::new();
+    for rule in rules {
+        problems.extend(home_problem(rule, &held, rows, tree));
+        problems.extend(test_problem(rule, &held, tree));
+    }
+    problems.extend(row_problems(rules, rows, tree));
+    problems.extend(citation_problems(rules, &files, tree));
+    problems
+}
+
+#[must_use]
+pub fn problems_of_rule(rules: &[Rule], rows: &[Row], tree: &dyn Tree, id: &str) -> Vec<Problem> {
+    problems(rules, rows, tree)
+        .into_iter()
+        .filter(|problem| problem.rule == id)
+        .collect()
+}

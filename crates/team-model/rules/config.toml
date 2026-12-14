@@ -1,0 +1,89 @@
+# The config readers' rules of the rule registry, the config area.
+# One [[rule]] table each: its id (<area>.<name>), its sentence, the decisions of docs/rust-core.md's
+# decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
+# and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
+# whose home or test does not exist.
+
+[[rule]]
+id = "config.registry-unknown-key"
+sentence = "A key of projects.toml that no reader knows is refused by the check alone and ignored by every other form."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "an_unknown_key_and_a_retired_key_are_refused_by_check_alone" }
+
+[[rule]]
+id = "config.registry-retired-key"
+sentence = "A retired key of projects.toml is refused by the check alone, with its own words."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "an_unknown_key_and_a_retired_key_are_refused_by_check_alone" }
+
+[[rule]]
+id = "config.registry-moved-repo"
+sentence = "A repo of projects.toml that moved owner is refused by the check alone, naming the repo to set."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "moved" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_repo_that_moved_is_refused_by_check_alone_with_the_repo_to_set" }
+
+[[rule]]
+id = "config.registry-not-toml"
+sentence = "A projects.toml that is not TOML is refused with its line and column and the parser's words."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "analyse" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_file_that_is_not_toml_is_named_with_its_line_column_and_the_parsers_words" }
+
+[[rule]]
+id = "config.registry-key"
+sentence = "Each key of a project in projects.toml holds its type and its words, and a missing required key is refused."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "check_string" }
+test = { file = "crates/team-model/tests/registry.rs", name = "each_string_key_must_be_a_string_and_the_enums_paths_and_repo_are_held" }
+
+[[rule]]
+id = "config.registry-pool"
+sentence = "A project's pool in projects.toml is held to its provider's keys."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "check_pool" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_pool_is_held_to_its_provider" }
+
+[[rule]]
+id = "config.registry-stack"
+sentence = "A project's stack in projects.toml is held to its keys and its patterns."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "check_stack" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_stack_is_held_to_its_keys_and_patterns" }
+
+[[rule]]
+id = "config.registry-uptime"
+sentence = "A project's production check in projects.toml is held to its keys, its address and its limit."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "check_uptime" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_production_check_is_held_to_its_keys_url_and_limit" }
+
+[[rule]]
+id = "config.models-unknown-field"
+sentence = "A field of models.toml that no reader knows is refused by the check alone and passed over by every read."
+decisions = []
+home = { file = "crates/team-model/src/models.rs", symbol = "value_problems" }
+test = { file = "crates/team-model/tests/models.rs", name = "an_unknown_field_is_refused_by_check_and_passed_over_by_a_read" }
+
+[[rule]]
+id = "config.models-not-toml"
+sentence = "A models.toml that is not TOML is refused with its line and column and the parser's words."
+decisions = []
+home = { file = "crates/team-model/src/models.rs", symbol = "parse" }
+test = { file = "crates/team-model/tests/models.rs", name = "a_file_that_is_not_toml_is_named_with_its_line_and_column" }
+
+[[rule]]
+id = "config.models-key"
+sentence = "Each key of models.toml names a category and then optionally a project and a path, in that order."
+decisions = []
+home = { file = "crates/team-model/src/models.rs", symbol = "parse_key" }
+test = { file = "crates/team-model/tests/models.rs", name = "check_names_each_problem_in_the_files_order_with_the_keys_before_the_values" }
+
+[[rule]]
+id = "config.models-value"
+sentence = "Each value of models.toml holds a model and an effort of the words the file allows."
+decisions = []
+home = { file = "crates/team-model/src/models.rs", symbol = "value_problems" }
+test = { file = "crates/team-model/tests/models.rs", name = "a_model_is_an_alias_or_a_claude_name_optionally_with_1m_or_default" }

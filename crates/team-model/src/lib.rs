@@ -3,6 +3,7 @@
 pub mod authority;
 pub mod canonical;
 pub mod chain;
+pub mod check;
 pub mod codegraph;
 pub mod contract;
 pub mod effect;
@@ -20,6 +21,7 @@ pub mod registry;
 pub mod rename;
 pub mod report;
 pub mod role;
+pub mod rules;
 pub mod session;
 pub mod upcast;
 pub mod verify;
