@@ -5,6 +5,7 @@ pub mod canonical;
 pub mod chain;
 pub mod check;
 pub mod codegraph;
+pub mod consult;
 pub mod contract;
 pub mod effect;
 pub mod error;
