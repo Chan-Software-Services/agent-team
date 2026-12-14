@@ -220,6 +220,7 @@ pub const TEAMD_KINDS: &[&str] = &[
     "finding-recorded",
     "finding-triaged",
     "finding-expired",
+    "consulted",
     "ledger-accepted",
 ];
 
@@ -263,9 +264,10 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-voided",
     "word-deferred",
     "word-confirmed",
+    "consulted",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2347,6 +2349,52 @@ const KINDS: &[KindSpec] = &[
         optional: &[],
         field_writers: &[],
         field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "consulted",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a consult taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
+        ),
+        required: &[
+            ("outcome", FieldType::OneOf(&["recorded", "refused"])),
+            ("mode", FieldType::OneOf(&["choose", "audit", "unknown"])),
+            ("session", FieldType::String),
+        ],
+        optional: &[
+            ("role", FieldType::String),
+            ("model", FieldType::String),
+            ("agent", FieldType::String),
+            ("record", FieldType::String),
+            ("first", FieldType::String),
+            ("margin", FieldType::OneOf(&["clear", "close"])),
+            (
+                "stronger",
+                FieldType::OneOf(&["claim", "negation", "neither"]),
+            ),
+            ("why", FieldType::String),
+        ],
+        field_writers: &[],
+        field_when: &[
+            ("record", &[("outcome", &["recorded"])]),
+            (
+                "first",
+                &[("outcome", &["recorded"]), ("mode", &["choose"])],
+            ),
+            (
+                "margin",
+                &[("outcome", &["recorded"]), ("mode", &["choose"])],
+            ),
+            (
+                "stronger",
+                &[("outcome", &["recorded"]), ("mode", &["audit"])],
+            ),
+            ("why", &[("outcome", &["refused"])]),
+        ],
         one_of: &[],
     },
     KindSpec {

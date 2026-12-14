@@ -3,6 +3,7 @@
 pub mod acting;
 pub mod api;
 pub mod asks;
+pub mod consults;
 pub mod doors;
 pub mod findings;
 pub mod inbox;

@@ -2,6 +2,7 @@
 
 mod ask;
 mod check;
+mod consult;
 mod conversation;
 mod fetch;
 mod findings;
@@ -319,6 +320,11 @@ enum Group {
         about = "Record, triage and list the findings reviews left as notes"
     )]
     Findings(findings::Command),
+    #[command(
+        subcommand,
+        about = "List the consults recorded for recommendations, and show one"
+    )]
+    Consult(consult::Command),
     #[command(
         subcommand,
         about = "Propose, approve and drop the memories a task's sessions wrote"
@@ -1215,6 +1221,11 @@ fn run(
             let text = findings::run(platform.as_ref(), command)?;
             write_out(out, &text)
         }
+        Group::Consult(command) => {
+            let platform = platform(os)?;
+            let text = consult::run(platform.as_ref(), command)?;
+            write_out(out, &text)
+        }
         Group::Memory(command) => {
             let platform = platform(os)?;
             let text = memory::run(platform.as_ref(), command, out.stderr)?;
@@ -1448,6 +1459,9 @@ mod tests {
                 &["team", "findings", "triage", "design"],
                 &["team", "findings", "triage", "drop"],
                 &["team", "findings", "list"],
+                &["team", "consult"],
+                &["team", "consult", "list"],
+                &["team", "consult", "show"],
                 &["team", "memory"],
                 &["team", "memory", "collect"],
                 &["team", "memory", "list"],
@@ -2017,6 +2031,9 @@ mod tests {
             "team findings triage T680/2026-12-10T09:30:00Z/3",
             "team findings triage T680/2026-12-10T09:30:00Z/3 patch",
             "team findings triage T680/2026-12-10T09:30:00Z/3 drop a-slug",
+            "team consult list --task 7",
+            "team consult list --json --mine yes",
+            "team consult show",
             "team memory collect",
             "team memory collect team",
             "team memory approve",

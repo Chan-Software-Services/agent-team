@@ -9,7 +9,8 @@ use team_model::report::{Report, Verdict};
 use crate::verbs::route;
 use crate::wire::{
     API_VERSION, AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest,
-    AskAnswer, AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
+    AskAnswer, AskRequest, ConsultListAnswer, ConsultListQuery, ConsultRecordAnswer,
+    ConsultRecordRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
     ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
     ErrorEnvelope, EventsQuery, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
     FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest,
@@ -231,6 +232,14 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::FindingsList => (
             None,
             Some(generator.subschema_for::<FindingsListAnswer>().to_value()),
+        ),
+        Verb::ConsultRecord => (
+            Some(generator.subschema_for::<ConsultRecordRequest>().to_value()),
+            Some(generator.subschema_for::<ConsultRecordAnswer>().to_value()),
+        ),
+        Verb::ConsultList => (
+            Some(generator.subschema_for::<ConsultListQuery>().to_value()),
+            Some(generator.subschema_for::<ConsultListAnswer>().to_value()),
         ),
         Verb::QueuePropose => (
             Some(generator.subschema_for::<QueueProposeRequest>().to_value()),

@@ -7,7 +7,8 @@ use serde_json::{Map, Value, json};
 use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
     READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS,
-    TEAM_ABOUT, TEAM_KINDS, TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers, contract_json,
+    TEAM_ABOUT, TEAM_KINDS, TEAM_OR_TASK_KINDS, TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers,
+    contract_json,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
@@ -664,6 +665,26 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
 }
 
 #[test]
+fn the_consulted_kind_has_the_specs_fields_and_takes_team_or_a_task() {
+    assert_eq!(
+        fields_of("consulted"),
+        json!({"writer": "teamd",
+               "required": {"outcome": ["recorded", "refused"],
+                            "mode": ["choose", "audit", "unknown"], "session": "string"},
+               "optional": {"role": "string", "model": "string", "agent": "string",
+                            "record": "string", "first": "string",
+                            "margin": ["clear", "close"],
+                            "stronger": ["claim", "negation", "neither"], "why": "string"},
+               "field_when": {"record": {"outcome": ["recorded"]},
+                              "first": {"outcome": ["recorded"], "mode": ["choose"]},
+                              "margin": {"outcome": ["recorded"], "mode": ["choose"]},
+                              "stronger": {"outcome": ["recorded"], "mode": ["audit"]},
+                              "why": {"outcome": ["refused"]}}})
+    );
+    assert!(TEAM_OR_TASK_KINDS.contains(&"consulted"));
+}
+
+#[test]
 fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_is_whole() {
     let line = |note: &str| {
         json!({"ts": "2026-12-11T00:00:00Z", "task": "T680", "event": "finding-recorded",
@@ -748,7 +769,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 80);
+    assert_eq!(table.len(), 81);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -813,6 +834,9 @@ fn narrow_sample(name: &str, want: FieldType) -> Option<Value> {
         ("proposal", FieldType::String) => Some(json!("agent-team-t680-review-notes")),
         ("finding", FieldType::String) => Some(json!("T680/2026-12-01T00:00:00Z/3")),
         ("body", FieldType::String) => Some(json!(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        )),
+        ("record", FieldType::String) => Some(json!(
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         )),
         ("after", FieldType::Array) => Some(json!(["T7 merged", "2026-12-19"])),

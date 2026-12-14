@@ -1,0 +1,386 @@
+use std::path::Path;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use team_api::wire::{
+    ConsultListAnswer, ConsultListQuery, ConsultListed, ConsultRecordAnswer, ConsultRecordRequest,
+};
+use team_clock::Clock;
+use team_core::bodies;
+use team_core::consults::Line;
+use team_core::replay::Replay;
+use team_core::writer::{Batch, Writer};
+use team_model::consult::{
+    Judgement, Margin, Packet, Record, RecordFields, Stronger, Subject, ref_of, resolve_ref,
+};
+use team_model::error::{Error, ItemReason, TeamdReason};
+use team_model::ids::{BodyHash, TaskId, Ts};
+use team_model::lifecycle::Status;
+use team_platform::Platform;
+use tokio::sync::oneshot;
+
+use crate::api::{Job, Shared};
+use crate::posts::{APPEND_WAIT, WRITER};
+
+const SESSION_LEN: usize = 8;
+const SUMMARY_LEN: usize = 80;
+const UNKNOWN_MODE: &str = "unknown";
+const GONE: &str = "the record file is missing or changed";
+
+#[derive(Debug)]
+pub enum Change {
+    Record(Box<ConsultRecordRequest>),
+    List(ConsultListQuery),
+}
+
+#[derive(Debug)]
+pub enum Changed {
+    Recorded(ConsultRecordAnswer),
+    Listed(ConsultListAnswer),
+}
+
+fn refused(why: String) -> Error {
+    Error::from(ItemReason::ConsultsRefused(why))
+}
+
+pub async fn record(
+    shared: Arc<Shared>,
+    request: ConsultRecordRequest,
+) -> Result<ConsultRecordAnswer, Error> {
+    match run(&shared, Change::Record(Box::new(request))).await? {
+        Changed::Recorded(answer) => Ok(answer),
+        Changed::Listed(_) => Err(unexpected()),
+    }
+}
+
+pub async fn list(
+    shared: Arc<Shared>,
+    query: ConsultListQuery,
+) -> Result<ConsultListAnswer, Error> {
+    match run(&shared, Change::List(query)).await? {
+        Changed::Listed(answer) => Ok(answer),
+        Changed::Recorded(_) => Err(unexpected()),
+    }
+}
+
+fn unexpected() -> Error {
+    Error::from(TeamdReason::WriterAnswerUnexpected(
+        "the writer answered a consults change with another's answer".to_owned(),
+    ))
+}
+
+async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
+    let (reply, answered) = oneshot::channel();
+    let stopped = || {
+        Error::from(TeamdReason::TeamdNotRunning(
+            shared.identity.team_home.clone(),
+        ))
+    };
+    shared
+        .jobs
+        .send(Job::Consults(change, reply))
+        .await
+        .map_err(|_| stopped())?;
+    answered.await.map_err(|_| stopped())?
+}
+
+/// Takes a consult or lists them, on the writer: a consult is judged, filed and logged under the lease like a report, never refused for a missing lease check of its own.
+pub fn changed(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    change: Change,
+    clock: &dyn Clock,
+) -> Result<Changed, Error> {
+    match change {
+        Change::Record(request) => {
+            let at = Ts::new(format!("{:.0}", clock.now()))?;
+            taken(platform, writer, *request, &at).map(Changed::Recorded)
+        }
+        Change::List(query) => listed(platform, writer, &query).map(Changed::Listed),
+    }
+}
+
+fn is_open(replay: &Replay, task: &TaskId) -> bool {
+    replay
+        .lifecycles
+        .get(task.as_str())
+        .is_some_and(|state| state.status == Status::Open)
+}
+
+/// The directory under the team home that holds a consult's file: the open task's `consults/`, else the team home's.
+fn store_of(task: &TaskId) -> String {
+    if task.is_team() {
+        "consults".to_owned()
+    } else {
+        format!("tasks/{task}/consults")
+    }
+}
+
+fn mode_of(request: &ConsultRecordRequest) -> &'static str {
+    request
+        .packet
+        .as_deref()
+        .and_then(|text| Packet::parse(text).ok())
+        .map_or(UNKNOWN_MODE, |packet| packet.mode().as_str())
+}
+
+fn margin_name(margin: Margin) -> &'static str {
+    match margin {
+        Margin::Clear => "clear",
+        Margin::Close => "close",
+    }
+}
+
+fn stronger_name(stronger: Stronger) -> &'static str {
+    match stronger {
+        Stronger::Claim => "claim",
+        Stronger::Negation => "negation",
+        Stronger::Neither => "neither",
+    }
+}
+
+fn judged(request: &ConsultRecordRequest, fields: RecordFields) -> Result<Record, String> {
+    let (Some(tools), Some(prompts)) = (request.tools, request.prompts) else {
+        return Err("no transcript of the consultant".to_owned());
+    };
+    if tools > 0 {
+        return Err(format!("the consultant used {tools} tools"));
+    }
+    if prompts > 1 {
+        return Err(
+            "a consult is one packet and one verdict: a continued consultant is not recorded"
+                .to_owned(),
+        );
+    }
+    let packet = request
+        .packet
+        .as_deref()
+        .ok_or_else(|| "not a consult packet: there is none".to_owned())?;
+    let verdict = request
+        .verdict
+        .as_deref()
+        .ok_or_else(|| "no readable verdict: there is none".to_owned())?;
+    Record::new(fields, packet, verdict).map_err(|refusal| refusal.to_string())
+}
+
+fn line(
+    at: &Ts,
+    task: &TaskId,
+    request: &ConsultRecordRequest,
+    session: &str,
+    mode: &str,
+    outcome: &str,
+) -> Value {
+    let mut line = json!({
+        "ts": at, "task": task, "event": "consulted", "outcome": outcome,
+        "mode": mode, "session": session,
+    });
+    for (key, value) in [
+        ("role", &request.role),
+        ("model", &request.model),
+        ("agent", &request.agent),
+    ] {
+        if let Some(value) = value {
+            line[key] = json!(value);
+        }
+    }
+    line
+}
+
+fn batch(event: &Value) -> Batch {
+    Batch {
+        writer: WRITER.to_owned(),
+        events: vec![event.to_string()],
+        wait: Some(APPEND_WAIT),
+        key: None,
+    }
+}
+
+fn taken(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    request: ConsultRecordRequest,
+    at: &Ts,
+) -> Result<ConsultRecordAnswer, Error> {
+    let session: String = request.session.chars().take(SESSION_LEN).collect();
+    let task = request
+        .task
+        .as_deref()
+        .and_then(|text| TaskId::new(text).ok())
+        .filter(|task| !task.is_team());
+    let open = task.clone().filter(|task| is_open(writer.replay(), task));
+    let ledger_task = open.clone().unwrap_or_else(TaskId::team);
+    let fields = RecordFields {
+        task,
+        session: session.clone(),
+        role: request.role.clone(),
+        model: request.model.clone(),
+        recorded: at.clone(),
+    };
+    let record = match judged(&request, fields) {
+        Ok(record) => record,
+        Err(why) => {
+            let mut event = line(
+                at,
+                &ledger_task,
+                &request,
+                &session,
+                mode_of(&request),
+                "refused",
+            );
+            event["why"] = json!(why);
+            writer.append_all_unless_gone(platform, &batch(&event), &|| false)?;
+            return Ok(ConsultRecordAnswer {
+                outcome: "refused".to_owned(),
+                reference: None,
+                why: Some(why),
+                task: ledger_task.to_string(),
+            });
+        }
+    };
+    let hash = record.hash();
+    let mut event = line(
+        at,
+        &ledger_task,
+        &request,
+        &session,
+        record.packet.mode().as_str(),
+        "recorded",
+    );
+    event["record"] = json!(hash);
+    match record.verdict.judgement() {
+        Judgement::Choose { ranking, margin } => {
+            event["first"] = json!(ranking.first().map(char::to_string));
+            event["margin"] = json!(margin_name(*margin));
+        }
+        Judgement::Audit { stronger } => event["stronger"] = json!(stronger_name(*stronger)),
+    }
+    bodies::append_in(
+        platform,
+        writer,
+        &store_of(&ledger_task),
+        record.render().as_bytes(),
+        &batch(&event),
+        &|| false,
+    )?;
+    Ok(ConsultRecordAnswer {
+        outcome: "recorded".to_owned(),
+        reference: Some(ref_of(&hash)),
+        why: None,
+        task: ledger_task.to_string(),
+    })
+}
+
+fn summary_of(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(SUMMARY_LEN)
+        .collect()
+}
+
+fn read_record(platform: &dyn Platform, home: &Path, line: &Line) -> Option<(Record, String)> {
+    let hash = line.record.as_ref()?;
+    let bytes = bodies::read_in(platform, home, &store_of(&line.task), hash).ok()??;
+    let text = String::from_utf8(bytes).ok()?;
+    let record = Record::parse(&text).ok()?;
+    Some((record, text))
+}
+
+fn question_of(record: &Record) -> &str {
+    match record.packet.subject() {
+        Subject::Choose { question, .. } => question,
+        Subject::Audit { claim, .. } => claim,
+    }
+}
+
+fn about(platform: &dyn Platform, home: &Path, line: &Line, task: Option<&TaskId>) -> bool {
+    let Some(task) = task else {
+        return true;
+    };
+    if &line.task == task {
+        return true;
+    }
+    line.task.is_team()
+        && read_record(platform, home, line)
+            .is_some_and(|(record, _)| record.fields.task.as_ref() == Some(task))
+}
+
+fn entry(platform: &dyn Platform, home: &Path, line: &Line, shown: bool) -> ConsultListed {
+    let read = read_record(platform, home, line);
+    let summary = match (&line.why, &read) {
+        (Some(why), _) => why.clone(),
+        (None, Some((record, _))) => summary_of(question_of(record)),
+        (None, None) => GONE.to_owned(),
+    };
+    ConsultListed {
+        reference: line.record.as_ref().map(ref_of),
+        record: line.record.as_ref().map(ToString::to_string),
+        task: line.task.to_string(),
+        recorded: line.ts.to_string(),
+        mode: line.mode.clone(),
+        outcome: if line.recorded { "recorded" } else { "refused" }.to_owned(),
+        session: line.session.clone(),
+        role: line.role.clone(),
+        model: line.model.clone(),
+        first: line.first.clone(),
+        margin: line.margin.clone(),
+        stronger: line.stronger.clone(),
+        summary,
+        text: if shown {
+            read.map(|(_, text)| text)
+        } else {
+            None
+        },
+    }
+}
+
+fn listed(
+    platform: &dyn Platform,
+    writer: &Writer,
+    query: &ConsultListQuery,
+) -> Result<ConsultListAnswer, Error> {
+    let home = writer.home();
+    let lines = writer.replay().consults.lines();
+    if let Some(reference) = &query.reference {
+        let hashes: Vec<BodyHash> = lines
+            .iter()
+            .filter_map(|line| line.record.clone())
+            .collect();
+        let found = resolve_ref(reference, &hashes)
+            .map_err(|refusal| refused(refusal.to_string()))?
+            .ok_or_else(|| refused(format!("no consult has ref {reference}")))?;
+        let newest = lines
+            .iter()
+            .rev()
+            .find(|line| line.record.as_ref() == Some(found))
+            .ok_or_else(|| refused(format!("no consult has ref {reference}")))?;
+        return Ok(ConsultListAnswer {
+            consults: vec![entry(platform, home, newest, true)],
+        });
+    }
+    let task = query
+        .task
+        .as_deref()
+        .map(TaskId::new)
+        .transpose()
+        .map_err(|error| refused(error.to_string()))?;
+    let session: Option<String> = query
+        .session
+        .as_deref()
+        .map(|session| session.chars().take(SESSION_LEN).collect());
+    Ok(ConsultListAnswer {
+        consults: lines
+            .iter()
+            .rev()
+            .filter(|line| {
+                session
+                    .as_deref()
+                    .is_none_or(|session| line.session == session)
+                    && about(platform, home, line, task.as_ref())
+            })
+            .map(|line| entry(platform, home, line, false))
+            .collect(),
+    })
+}

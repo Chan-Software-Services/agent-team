@@ -177,6 +177,22 @@ pub fn write(
                     tracing::info!("a change of the findings answered no one");
                 }
             }
+            Job::Consults(change, reply) => {
+                let answer = ready
+                    .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
+                    .and_then(|()| {
+                        crate::consults::changed(
+                            platform.as_ref(),
+                            &mut writer,
+                            change,
+                            &SystemClock,
+                        )
+                    });
+                published.moved(&writer);
+                if reply.send(answer).is_err() {
+                    tracing::info!("a change of the consults answered no one");
+                }
+            }
             Job::QueueChange(change, reply) => {
                 let answer = ready
                     .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))

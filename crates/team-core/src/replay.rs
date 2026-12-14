@@ -18,6 +18,7 @@ use team_model::upcast;
 use team_model::word::WordInput;
 use team_platform::Platform;
 
+use crate::consults::Consults;
 use crate::conversations::Conversations;
 use crate::findings::Findings;
 use crate::items::Items;
@@ -96,6 +97,7 @@ pub struct Replay {
     pub conversations: Conversations,
     pub queue: Queue,
     pub findings: Findings,
+    pub consults: Consults,
 }
 
 impl Replay {
@@ -134,6 +136,7 @@ impl Replay {
             conversations: Conversations::new(),
             queue: Queue::new(),
             findings: Findings::new(),
+            consults: Consults::new(),
         }
     }
 
@@ -244,6 +247,7 @@ impl Replay {
                 for error in self.findings.apply(&event) {
                     refusal(Machine::Finding, vec![error.to_string()]);
                 }
+                self.consults.apply(&event);
             }
             Err(error) => self.note_unreadable(number, reader_problem(&error)),
         }

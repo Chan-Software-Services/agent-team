@@ -62,7 +62,13 @@ impl Store {
 
 #[must_use]
 pub fn name(hash: &BodyHash) -> String {
-    format!("{STORE}/{hash}.md")
+    name_in(STORE, hash)
+}
+
+/// A body's file, `<store>/<hash>.md`, where the store is a directory under the home: `proposals`, a task's `tasks/T<n>/consults` or the team's `consults`.
+#[must_use]
+pub fn name_in(store: &str, hash: &BodyHash) -> String {
+    format!("{store}/{hash}.md")
 }
 
 fn named(file: &Path) -> Option<BodyHash> {
@@ -70,8 +76,13 @@ fn named(file: &Path) -> Option<BodyHash> {
     BodyHash::new(name).ok()
 }
 
-fn find(platform: &dyn Platform, home: &Path, hash: &BodyHash) -> Result<Found, Error> {
-    Ok(match platform.read(&home.join(name(hash)))? {
+fn find(
+    platform: &dyn Platform,
+    home: &Path,
+    store: &str,
+    hash: &BodyHash,
+) -> Result<Found, Error> {
+    Ok(match platform.read(&home.join(name_in(store, hash)))? {
         None => Found::Nothing,
         Some(bytes) => {
             let holds = BodyHash::of(&bytes);
@@ -92,20 +103,39 @@ pub fn read(
     home: &Path,
     hash: &BodyHash,
 ) -> Result<Option<Vec<u8>>, Error> {
-    Ok(match find(platform, home, hash)? {
+    read_in(platform, home, STORE, hash)
+}
+
+pub fn read_in(
+    platform: &dyn Platform,
+    home: &Path,
+    store: &str,
+    hash: &BodyHash,
+) -> Result<Option<Vec<u8>>, Error> {
+    Ok(match find(platform, home, store, hash)? {
         Found::Whole(bytes) => Some(bytes),
         Found::Nothing | Found::Changed(_) => None,
     })
 }
 
 pub fn write(platform: &dyn Platform, home: &Path, body: &[u8]) -> Result<BodyHash, Error> {
+    write_in(platform, home, STORE, body)
+}
+
+/// Writes the body once into `store`, named by its sha256: an existing file of the same bytes is left, one of other bytes is a fault.
+pub fn write_in(
+    platform: &dyn Platform,
+    home: &Path,
+    store: &str,
+    body: &[u8],
+) -> Result<BodyHash, Error> {
     let hash = BodyHash::of(body);
-    match find(platform, home, &hash)? {
+    match find(platform, home, store, &hash)? {
         Found::Whole(_) => {}
         Found::Changed(changed) => return Err(Error::from(changed.reason())),
         Found::Nothing => {
-            platform.create_dir_all(&home.join(STORE))?;
-            platform.replace_atomically(&home.join(name(&hash)), body)?;
+            platform.create_dir_all(&home.join(store))?;
+            platform.replace_atomically(&home.join(name_in(store, &hash)), body)?;
         }
     }
     Ok(hash)
@@ -118,8 +148,19 @@ pub fn append(
     batch: &Batch,
     gone: &dyn Fn() -> bool,
 ) -> Result<Batched, Error> {
+    append_in(platform, writer, STORE, body, batch, gone)
+}
+
+pub fn append_in(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    store: &str,
+    body: &[u8],
+    batch: &Batch,
+    gone: &dyn Fn() -> bool,
+) -> Result<Batched, Error> {
     writer::holding(platform)?;
-    write(platform, writer.home(), body)?;
+    write_in(platform, writer.home(), store, body)?;
     writer.append_all_unless_gone(platform, batch, gone)
 }
 
@@ -130,7 +171,7 @@ pub fn check(platform: &dyn Platform, home: &Path) -> Result<Store, Error> {
         .iter()
         .filter_map(|file| named(file))
     {
-        match find(platform, home, &hash)? {
+        match find(platform, home, STORE, &hash)? {
             Found::Whole(_) => {
                 store.whole.insert(hash);
             }

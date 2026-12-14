@@ -441,6 +441,26 @@
       "answer": {
         "$ref": "#/$defs/MemoryTicketAnswer"
       }
+    },
+    "consult_record": {
+      "method": "POST",
+      "path": "/v1/consults/record",
+      "request": {
+        "$ref": "#/$defs/ConsultRecordRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConsultRecordAnswer"
+      }
+    },
+    "consult_list": {
+      "method": "GET",
+      "path": "/v1/consults",
+      "request": {
+        "$ref": "#/$defs/ConsultListQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConsultListAnswer"
+      }
     }
   },
   "error": {
@@ -2011,6 +2031,7 @@
             "caller_gone",
             "command_failed",
             "command_timed_out",
+            "consults_refused",
             "conversation_refused",
             "current_directory_unreadable",
             "date_out_of_range",
@@ -5355,6 +5376,228 @@
       "required": [
         "proposal",
         "kind"
+      ]
+    },
+    "ConsultRecordRequest": {
+      "type": "object",
+      "properties": {
+        "packet": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The consultant's first prompt; none when the hook found no transcript."
+        },
+        "verdict": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The consultant's whole answer."
+        },
+        "tools": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The `tool_use` blocks of the transcript; none when there was no transcript."
+        },
+        "prompts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The user prompts of the transcript that are not tool results; none when there was no transcript."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The task the hook found: the packet's `Task:` line, else `AGENT_TEAM_TASK`."
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ConsultRecordAnswer": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "description": "`recorded` or `refused`."
+        },
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The record's ref (its sha256's first 12 characters), for a recorded consult."
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why a consult was refused."
+        },
+        "task": {
+          "type": "string",
+          "description": "`T<n>` or `team`: where the ledger line and the file went."
+        }
+      },
+      "required": [
+        "outcome",
+        "task"
+      ]
+    },
+    "ConsultListQuery": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A ref, or the start of one: the answer then holds the record's text."
+        }
+      },
+      "description": "The filters of `consult_list`, carried as the query of `GET /v1/consults`."
+    },
+    "ConsultListAnswer": {
+      "type": "object",
+      "properties": {
+        "consults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConsultListed"
+          }
+        }
+      },
+      "required": [
+        "consults"
+      ]
+    },
+    "ConsultListed": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The record's ref; none for a refused consult, which has no file."
+        },
+        "record": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": "string",
+          "description": "`T<n>` or `team`."
+        },
+        "recorded": {
+          "type": "string",
+          "description": "The `consulted` line's time, UTC, as the ledger writes it."
+        },
+        "mode": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stronger": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "description": "The question's or claim's first 80 characters, or the refusal's why."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The record file's text, only when the query named a ref."
+        }
+      },
+      "required": [
+        "task",
+        "recorded",
+        "mode",
+        "outcome",
+        "session",
+        "summary"
       ]
     },
     "ErrorEnvelope": {

@@ -125,6 +125,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/fake.rs`: behind the feature `fake`, which only dev-dependencies turn on: a server on a Unix socket that answers a client's test with scripted answers, for the tests of `team-api` and `team-cli`.
   - `team-cli/`: the `team` binary, the API client `bin/team` runs: `status`, `lease`, `guard`, `sessions`, `report show`, `post`, `ask`, `answer`, `word` (Daniel's), `conversation`, `inbox`, `owe`, `notice`, `uptime`, `queue`, `findings`, `memory`, `mcp` (reports over stdio MCP) and these:
     - `src/check.rs`: `team check`, the rule registry's and the doc's tables' check, with `--write`, over the checkout at `--root` (the code checkout by default): the real `Tree` over git's file list and the symbol finders, with `src/check/tests.rs`.
+    - `src/consult.rs`: `team consult list` and `team consult show`, the API's `consult_list` printed a line a consult or as JSON, and a record's file.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
@@ -133,6 +134,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions and the lease; only its tests use an adapter.
     - `spec/lease.qnt`: the lease's Quint spec, its seven invariants checked with Apalache by `tests/lease-spec`.
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
+    - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.
     - `src/memory.rs`: memory proposals: a task's memories read as facts and rules, and their filing, staged in `.scratch/memory-filing/`.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
@@ -151,6 +153,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
+    - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, and `consult_list`.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, approve, drop and ticket.
     - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
@@ -353,9 +356,10 @@ The team home holds:
 | `projects.toml` | The project registry, read only through `team project`, whose `--help=full` documents every key |
 | `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `team models` (the doctor's `models` line also counts its keys), whose `--help=full` documents the line form, the categories and the precedence |
 | `autocompact-trial` | The builders' autocompaction trial's switch, `trial=on` or `trial=off`, no file for on, which `team-worker` reads at each task's builder launch (`sops/model-trials.md`, "The builders' autocompaction trial") |
-| `tasks/` | Each task's plan, briefs and archived scratch; history, kept as written |
+| `tasks/` | Each task's plan, briefs and archived scratch, and its consult records, `tasks/T<n>/consults/`; history, kept as written |
 | `tasks/queue.md` | The queue, read-only: the proposals ranked ready, waiting, opened and unranked, which `teamd` writes from the ledger after each proposal event and at each heartbeat mark (`team queue list`) |
 | `proposals/` | The body store: each proposal's body in a write-once file, `<sha256>.md`, which the ledger's `proposal-*` events name and only `teamd` writes ([ADR 0030](docs/adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md)) |
+| `consults/` | The consult records of no open task, each in a write-once file, `<sha256>.md`, which the ledger's `consulted` lines name and only `teamd` writes (ADR 0031); an open task's are under `tasks/T<n>/consults/` |
 | `projects/` | Each project's planning (Conventioner's backlog), and its real-data markers, `projects/<project>/real-data-markers.json`, the values the outbound content scanner refuses a post for, one file per registered project, an empty list for a project with no real data (`bin/lib/content-scan --help`) |
 | `memory/` | Each registered project's Claude Code auto memory, `memory/<project>/`, which every machine and worktree of it shares once `team-config apply` points the project at it (a worker of it through `team-worker`'s settings), and the coordinator's, `memory/coordinator/`, the team home's own while it is no project's primary checkout, and the assistant's, `memory/assistant/`, which its settings name; a closed task's memories reach `memory/<project>/` only through `team memory approve` |
 | `.scratch/memory-filing/` | Ignored: the text of each memory `teamd` is filing, `<proposal>.md`, staged before its `proposal-approved` and removed once its file and line are written, which the next start finishes or removes after a crash (`team memory approve --help`) |

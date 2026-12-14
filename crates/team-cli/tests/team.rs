@@ -347,6 +347,8 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
         "Q1",
     ],
     &["findings", "list"],
+    &["consult", "list"],
+    &["consult", "show", "0123456789ab"],
     &["memory", "list"],
     &["memory", "approve", "M1"],
     &["memory", "drop", "--reason", "gone", "M1"],
@@ -743,5 +745,128 @@ fn a_malformed_line_exits_2_and_help_exits_0() {
         text(&help.stdout).ends_with("Full help: team status --help=full\n"),
         "{}",
         text(&help.stdout)
+    );
+}
+
+fn team_as_session(fixture: &Fixture, session: &str, words: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(words)
+        .env_clear()
+        .env("HOME", &fixture.user)
+        .env("TEAM_HOME", &fixture.home)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
+        .env("CLAUDE_CODE_SESSION_ID", session)
+        .output()
+        .expect("team runs")
+}
+
+fn consult_answer() -> String {
+    serde_json::json!({"consults": [
+        {
+            "reference": "0123456789ab", "record": "0123456789abcdef", "task": "T7",
+            "recorded": "2026-12-14T10:00:00Z", "mode": "choose", "outcome": "recorded",
+            "session": "0a1b2c3d", "first": "B", "margin": "clear",
+            "summary": "Which store should hold the records?"
+        },
+        {
+            "task": "team", "recorded": "2026-12-13T09:00:00Z", "mode": "unknown",
+            "outcome": "refused", "session": "0a1b2c3d",
+            "summary": "the consultant used 2 tools"
+        }
+    ]})
+    .to_string()
+}
+
+#[test]
+fn consult_list_prints_a_line_a_consult_and_sends_the_filters() {
+    let fixture = fixture();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let answer = consult_answer();
+    serving(&fixture, move |call| {
+        log.lock()
+            .expect("lock")
+            .push((call.path.clone(), call.query.clone()));
+        Reply::json(200, answer.clone())
+    });
+
+    let output = team_as_session(
+        &fixture,
+        "0a1b2c3d-1111-2222-3333-444455556666",
+        &["consult", "list", "--task", "T7", "--mine"],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "0123456789ab 2026-12-14T10:00:00Z choose recorded Which store should hold the records?\n\
+         - 2026-12-13T09:00:00Z unknown refused the consultant used 2 tools\n"
+    );
+    let seen = seen.lock().expect("lock");
+    assert_eq!(seen[0].0, "/v1/consults");
+    assert_eq!(seen[0].1.as_deref(), Some("task=T7&session=0a1b2c3d"));
+}
+
+#[test]
+fn consult_list_json_is_a_list_of_the_same_fields() {
+    let fixture = fixture();
+    serve(&fixture, "/v1/consults", (200, consult_answer()));
+
+    let output = team(&fixture, &["consult", "list", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let listed: Value = serde_json::from_str(&text(&output.stdout)).expect("json");
+    let listed = listed.as_array().expect("a list");
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0]["reference"], "0123456789ab");
+    assert_eq!(listed[0]["first"], "B");
+    assert_eq!(listed[1]["outcome"], "refused");
+}
+
+#[test]
+fn consult_list_with_no_consult_says_so_and_mine_needs_a_session() {
+    let fixture = fixture();
+    serve(
+        &fixture,
+        "/v1/consults",
+        (200, r#"{"consults":[]}"#.to_owned()),
+    );
+
+    let none = team(&fixture, &["consult", "list"]);
+    assert_eq!(none.status.code(), Some(0), "{}", text(&none.stderr));
+    assert_eq!(text(&none.stdout), "No consult is recorded.\n");
+
+    let mine = team(&fixture, &["consult", "list", "--mine"]);
+    assert_eq!(mine.status.code(), Some(1));
+    assert!(
+        text(&mine.stderr).contains("CLAUDE_CODE_SESSION_ID"),
+        "{}",
+        text(&mine.stderr)
+    );
+}
+
+#[test]
+fn consult_show_prints_the_record_file() {
+    let fixture = fixture();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let answer = serde_json::json!({"consults": [{
+        "reference": "0123456789ab", "task": "T7", "recorded": "2026-12-14T10:00:00Z",
+        "mode": "choose", "outcome": "recorded", "session": "0a1b2c3d",
+        "summary": "q", "text": "# Consult\nthe record\n"
+    }]})
+    .to_string();
+    serving(&fixture, move |call| {
+        log.lock().expect("lock").push(call.query.clone());
+        Reply::json(200, answer.clone())
+    });
+
+    let output = team(&fixture, &["consult", "show", "0123456789ab"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "# Consult\nthe record\n");
+    assert_eq!(
+        seen.lock().expect("lock")[0].as_deref(),
+        Some("ref=0123456789ab")
     );
 }

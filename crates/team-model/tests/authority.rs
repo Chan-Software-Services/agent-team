@@ -41,6 +41,8 @@ const READERS: &[Verb] = &[
     Verb::NoticeList,
     Verb::Uptake,
     Verb::UptimeStatus,
+    Verb::ConsultRecord,
+    Verb::ConsultList,
 ];
 
 #[test]
@@ -72,10 +74,10 @@ fn a_conversation_session_holds_the_readers() {
 }
 
 #[test]
-fn a_work_session_holds_post_alone() {
+fn a_work_session_holds_post_and_the_consult_verbs() {
     assert_eq!(
         verbs(&session(SessionKind::Work, "builder")),
-        &[Verb::Post][..]
+        &[Verb::Post, Verb::ConsultRecord, Verb::ConsultList][..]
     );
 }
 
@@ -147,6 +149,8 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "memory_approve",
             "memory_drop",
             "memory_ticket",
+            "consult_record",
+            "consult_list",
         ]
     );
 }
@@ -209,6 +213,8 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("memory_approve", Some("keeps no memory")),
             ("memory_drop", Some("keeps no memory")),
             ("memory_ticket", Some("keeps no memory")),
+            ("consult_record", None),
+            ("consult_list", None),
         ]
     );
 }
