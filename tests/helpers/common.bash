@@ -181,6 +181,37 @@ link_shared() {
   cp -Rl "$BATS_RUN_TMPDIR/shared/$1" "$3"
 }
 
+# needs_command <command> <why>: for a test that needs a tool CI installs. With <command> on PATH it
+# returns; else under CI=true it fails the test with "<command> is not on PATH, and CI installs it:
+# <why>", so a job that lost the install shows a failure and not a skip; else it skips with "no
+# <command> on PATH", as on a developer's machine without the tool.
+needs_command() {
+  command -v "$1" >/dev/null && return 0
+  if [[ ${CI:-} == true ]]; then
+    echo "$1 is not on PATH, and CI installs it: $2" >&2
+    return 1
+  fi
+  skip "no $1 on PATH"
+}
+
+# without_command <command>: PATH with no <command> on it, each directory that holds one linked
+# into a copy without it.
+without_command() {
+  local dir copy n=0 path=''
+  local -a parts
+  IFS=: read -ra parts <<<"$PATH"
+  for dir in "${parts[@]}"; do
+    if [[ -x $dir/$1 ]]; then
+      copy=$BATS_TEST_TMPDIR/no-$1/$((n++))
+      mkdir -p "$copy"
+      find "$dir" -mindepth 1 -maxdepth 1 ! -name "$1" -exec ln -s {} "$copy"/ \;
+      dir=$copy
+    fi
+    path+=${path:+:}$dir
+  done
+  PATH=$path
+}
+
 # stub_command <cmd>...: each <cmd> on the sandbox's PATH is the logging stub, tests/helpers/stub.
 stub_command() {
   local cmd
