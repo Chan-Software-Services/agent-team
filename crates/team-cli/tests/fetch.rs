@@ -228,6 +228,12 @@ fn a_look_needs_a_link_and_the_video_needs_a_look() {
         &["--video", "2"],
         &[REEL, "--at", "0:12", "--video", "0"],
         &[REEL, "--at", "0:12", "--video", "x"],
+        &["--changes"],
+        &["--capabilities", "--changes"],
+        &["--install", "--changes"],
+        &["--stats", "--changes"],
+        &[REEL, "--changes", "--video", "0"],
+        &[REEL, "--changes", "0:12"],
     ] {
         let machine = Machine::new();
         let (code, stdout, stderr) = said(&machine.run(line));
@@ -245,28 +251,38 @@ fn a_look_at_a_kind_with_no_video_is_refused_before_the_sandbox_starts() {
         ("https://github.com/example/kettles", "repository"),
         ("https://example.com/kettles", "web page"),
     ] {
-        let machine = Machine::new();
-        assert_eq!(
-            said(&machine.run(&[link, "--at", "0:12"])),
-            refused(
-                1,
-                &format!("frames come from a reel or a YouTube video, and this link is a {noun}")
-            ),
-            "{link}"
-        );
-        let [logged] = &machine.logged()[..] else {
-            panic!("{:?}", machine.logged());
-        };
-        assert_eq!(logged["result"], json!("no_video"), "{link}");
-        assert_eq!(entries(&machine.fetches()), ["log.jsonl"], "{link}");
+        for look in [&["--at", "0:12"][..], &["--changes"]] {
+            let machine = Machine::new();
+            assert_eq!(
+                said(&machine.run(&[&[link][..], look].concat())),
+                refused(
+                    1,
+                    &format!(
+                        "frames come from a reel or a YouTube video, and this link is a {noun}"
+                    )
+                ),
+                "{link} {look:?}"
+            );
+            let [logged] = &machine.logged()[..] else {
+                panic!("{:?}", machine.logged());
+            };
+            assert_eq!(logged["result"], json!("no_video"), "{link}");
+            assert_eq!(entries(&machine.fetches()), ["log.jsonl"], "{link}");
+        }
     }
-    let machine = Machine::new();
-    let (code, _, stderr) = said(&machine.run(&[REEL, "--at", "0:12,0:47", "--video", "2"]));
-    assert_eq!(code, Some(75), "{stderr}");
-    assert!(
-        stderr.starts_with("the sandbox does not start here"),
-        "{stderr}"
-    );
+    for line in [
+        &[REEL, "--at", "0:12,0:47", "--video", "2"][..],
+        &[REEL, "--changes", "--video", "2", "--json"],
+        &["https://youtu.be/C0ffee12345", "--changes"],
+    ] {
+        let machine = Machine::new();
+        let (code, _, stderr) = said(&machine.run(line));
+        assert_eq!(code, Some(75), "{line:?}: {stderr}");
+        assert!(
+            stderr.starts_with("the sandbox does not start here"),
+            "{line:?}: {stderr}"
+        );
+    }
 }
 
 #[test]

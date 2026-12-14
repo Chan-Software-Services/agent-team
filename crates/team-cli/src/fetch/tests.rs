@@ -23,6 +23,7 @@ use team_fetch::text::{Line, Text};
 use team_model::error::{Class, Error};
 use team_platform::fake::FakePlatform;
 
+use super::log::stats;
 use super::{Can, CanRead, Looked, MOST_PRINTED, fetch, json_line, printed};
 
 const LINK: &str = "https://www.instagram.com/reel/C0ffee12345/?igsh=tracker";
@@ -501,6 +502,50 @@ fn a_looks_images_are_kept_beside_its_text_in_order_of_time_to_their_owner_alone
     let kept: Value =
         serde_json::from_str(&fs::read_to_string(kept).expect("record")).expect("a JSON record");
     assert_eq!(kept["images"], json!([]));
+}
+
+#[test]
+fn a_list_of_changes_is_kept_with_no_image_and_the_stats_count_frames_and_changes_as_ways_of_their_own()
+ {
+    let machine = Machine::at("2026-12-10T12:00:00Z");
+    let canned = || Canned::Page {
+        title: TITLE.to_owned(),
+        text: "Fill it, then wait.".to_owned(),
+    };
+    let (answer, stderr) = machine.read(LINK, |link, _| {
+        let fetched =
+            FakeFetcher::new(Kind::Reel, canned()).look(link, NonZeroUsize::MIN, &Look::Changes)?;
+        Ok(Fetched {
+            source: "yt-dlp changes",
+            ..fetched
+        })
+    });
+    assert_eq!(stderr, "");
+    let (record, text) = answer.expect("fetched");
+    let directory = machine.fetches().join(record.id.as_str());
+    assert_eq!(entries(&directory), ["record.json", "text.md"]);
+    assert_eq!(text.as_str(), "The picture changes at:\n0:00");
+    assert!(record.images.is_empty());
+    let printed = printed(&record, &text, [0xab, 0xcd, 0x0e]);
+    assert!(
+        printed.contains("got by: yt-dlp changes\ntext: "),
+        "{printed}"
+    );
+    assert!(!printed.contains("image"), "{printed}");
+
+    let (answer, _) = machine.read(LINK, |link, _| {
+        Ok(Fetched {
+            source: "yt-dlp frames",
+            ..looked(link, "0:12")?
+        })
+    });
+    answer.expect("fetched");
+    machine.page("Fill it.");
+    let counted = serde_json::to_value(stats(&machine.platform).expect("stats")).expect("JSON");
+    assert_eq!(
+        counted["weeks"][0]["ways"],
+        json!({"canned page": 1, "yt-dlp changes": 1, "yt-dlp frames": 1})
+    );
 }
 
 #[test]

@@ -57,7 +57,9 @@ setup() {
   local command
   for command in "team fetch $REEL" "team fetch '$REEL?igsh=a1b2&img_index=1' --json" \
     "$HOME/agent-team/bin/team fetch $REEL" "team fetch --capabilities" "team fetch --stats --json" \
-    "team fetch $REEL --at 0:12,0:47" "team fetch '$REEL' --at 1:04:30 --video 2 --json"; do
+    "team fetch $REEL --at 0:12,0:47" "team fetch '$REEL' --at 1:04:30 --video 2 --json" \
+    "team fetch $REEL --changes" "team fetch '$REEL' --changes --video 2 --json" \
+    "team fetch https://youtu.be/C0ffee12345 --at 0:12" "team fetch https://www.youtube.com/watch?v=C0ffee12345 --changes"; do
     AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$command" \
       '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
     [[ -z $stderr && -z $output ]] || { printf '%s\n%s\n' "$command" "$stderr$output" >&2; return 1; }
@@ -67,13 +69,15 @@ setup() {
 @test "the launcher's header names each form of team fetch, as the command's own help does" {
   local header help form
   header=$(sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$REPO_ROOT/bin/team")
-  assert_contains "$header" "  team fetch <link> [--at <times> [--video <n>]] [--json]"
+  assert_contains "$header" "  team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]"
+  assert_contains "$header" "so small text that appears over moving footage may not be listed"
   assert_contains "$header" "  team fetch --capabilities [--json] | --install | --stats [--json]"
   run_bin -0 team fetch --help=full
   help=$output
-  for form in LINK --capabilities --install --stats --json "--at <TIMES>" "--video <N>"; do
+  for form in LINK --capabilities --install --stats --json "--at <TIMES>" --changes "--video <N>"; do
     assert_contains "$help" "$form"
   done
+  assert_contains "$help" "small text over moving footage may not be listed"
   run_bin -0 team --help
   assert_contains "$output" fetch
   [[ $output != *fetch-inside* ]]

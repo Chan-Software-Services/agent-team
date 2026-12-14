@@ -48,6 +48,7 @@ const KINDS: [Kind; 5] = [
 ];
 
 #[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("look").args(["at", "changes"])))]
 pub(crate) struct Asked {
     #[command(flatten)]
     form: Form,
@@ -60,8 +61,14 @@ pub(crate) struct Asked {
     at: Option<Moments>,
     #[arg(
         long,
+        conflicts_with_all = ["capabilities", "install", "stats"],
+        help = "List the times at which the video's picture changes, 0:00 first; small text over moving footage may not be listed"
+    )]
+    changes: bool,
+    #[arg(
+        long,
         value_name = "N",
-        requires = "at",
+        requires = "look",
         help = "Look at the link's Nth video, as the transcript's heading counts them; 1 without it"
     )]
     video: Option<NonZeroUsize>,
@@ -161,7 +168,11 @@ pub(crate) fn run(
         return write_out(out, &text);
     };
     let clock = SystemClock;
-    let look = asked.at.clone().map(Look::At);
+    let look = match (&asked.at, asked.changes) {
+        (Some(moments), _) => Some(Look::At(moments.clone())),
+        (None, true) => Some(Look::Changes),
+        (None, false) => None,
+    };
     let video = asked.video.unwrap_or(NonZeroUsize::MIN);
     let (record, text) = fetch(platform, &clock, link, out.stderr, |link, work| {
         let fetcher: Box<dyn Fetcher + '_> = match link.kind() {
