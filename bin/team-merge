@@ -695,7 +695,7 @@ word_from() {
 primary=$(team_project "$project" path) fetched='' fetch_error=''
 fetch_pr() {
   if [[ -z $fetched ]]; then
-    if without_merge_lock git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+    if without_merge_lock fetch_locked "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
       "+refs/heads/$base:refs/remotes/origin/$base" 2>"$scratch/fetch-error"; then
       fetched=ok
     else
@@ -1009,7 +1009,7 @@ local_checks=()
 if [[ -z $landed ]]; then mapfile -t local_checks < <(team_project "$project" local_checks | jq -r '.[]'); fi
 if ((${#local_checks[@]})); then
   primary=$(team_project "$project" path)
-  if ! without_merge_lock git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>"$scratch/fetch-error" ||
+  if ! without_merge_lock fetch_locked "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>"$scratch/fetch-error" ||
     ! git -C "$primary" cat-file -e "$head^{commit}" 2>/dev/null; then
     later merge_reasons "the head ${head:0:7} cannot be fetched into $primary for the local checks: $(grep -m1 . "$scratch/fetch-error" || echo "origin's $branch is elsewhere")"
     refuse_on_problems

@@ -1209,7 +1209,14 @@ team-merge: door-discord installed and started as agent-team-door-discord"
 
 @test "two merges of the code checkout's project that end together follow one after the other: one fast-forwards, the other finds it up to date" {
   merging_the_code
+  slow_ref_updates
   two_merges_at_once
+  [[ "$(cat "$BATS_TEST_TMPDIR/run-1.exit") $(cat "$BATS_TEST_TMPDIR/run-2.exit")" == "0 0" ]] || {
+    echo "run 1 (exit $(cat "$BATS_TEST_TMPDIR/run-1.exit")) stderr:" >&2
+    cat "$BATS_TEST_TMPDIR/run-1.err" >&2
+    echo "run 2 (exit $(cat "$BATS_TEST_TMPDIR/run-2.exit")) stderr:" >&2
+    cat "$BATS_TEST_TMPDIR/run-2.err" >&2
+  }
   assert_equal "$(cat "$BATS_TEST_TMPDIR/run-1.exit") $(cat "$BATS_TEST_TMPDIR/run-2.exit")" "0 0"
   merge=$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"

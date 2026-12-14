@@ -1888,7 +1888,7 @@ _ff_merge() {
 fast_forward() {
   local checkout=$1 branch=$2 check=${3:-} theirs way rc=0
   FF_RESULT='' FF_REASON='' FF_AHEAD=0
-  origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+  fetch_locked "$checkout" origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
   if ((rc)) && grep -q "couldn't find remote ref" "$NET_ERR"; then
     FF_REASON="origin has no $branch"
     return 1
@@ -2816,7 +2816,7 @@ queue_commit_proof() {
     return 2
   fi
   primary=$(team_project "$queue_project" path) || return 2
-  if ! without_merge_lock git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
+  if ! without_merge_lock fetch_locked "$primary" git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
     printf "the trial commit %s and the head %s cannot be fetched into %s: " "$short" "${head:0:7}" "$primary"
     grep -m1 . "$dir/fetch.stderr" || echo "git fetch failed"
     return 2
@@ -3134,6 +3134,30 @@ without_merge_lock() (
   [[ -z $code_fd ]] || exec {code_fd}>&-
   unset TEAM_MERGE_LOCK_FD TEAM_MERGE_CODE_FD
   "$@"
+)
+
+# Run <command>..., a git fetch into <checkout>'s repository, one at a time with every other such
+# fetch there: git locks each ref it updates and refuses with "cannot lock ref ... File exists"
+# when another fetch has it, as two team-merge runs fetching the base into the code checkout at
+# once do. The exclusive lock is agent-team-fetch.lock in the repository's common git directory,
+# which a linked worktree shares, waited for TEAM_FETCH_LOCK_WAIT seconds (300 when unset); past
+# that nothing runs, with the reason on stderr and 1 returned. The command runs without the lock's
+# descriptor, so a process it leaves behind (git's maintenance after a fetch) never holds the lock.
+# Where the lock file cannot be had (no repository, a read-only one), the command runs as it is:
+# fetch_locked <checkout> <command>...
+fetch_locked() (
+  checkout=$1
+  shift
+  dir=$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || dir=''
+  if [[ -z $dir ]] || ! { exec {fetch_fd}>>"$dir/agent-team-fetch.lock"; } 2>/dev/null; then
+    "$@"
+    exit
+  fi
+  if ! flock -x -w "${TEAM_FETCH_LOCK_WAIT:-300}" "$fetch_fd"; then
+    echo "another fetch into $checkout held $dir/agent-team-fetch.lock past a wait of ${TEAM_FETCH_LOCK_WAIT:-300} seconds" >&2
+    exit 1
+  fi
+  "$@" {fetch_fd}>&-
 )
 
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which

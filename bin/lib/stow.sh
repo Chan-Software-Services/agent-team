@@ -84,7 +84,7 @@ stow_branches() {
       ((rc == 0)) || die "$label: cannot read $branch on origin: $(origin_reason "$rc"); nothing was stowed"
       origin_head=${remote%%[[:space:]]*}
       if [[ -n $origin_head ]] && ! "${run[@]}" git -C "$repo" cat-file -e "$origin_head^{commit}" 2>/dev/null; then
-        "${run[@]}" origin_git -C "$repo" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+        "${run[@]}" fetch_locked "$repo" origin_git -C "$repo" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
         ((rc == 0)) || die "$label: cannot fetch $branch from origin: $(origin_reason "$rc"); nothing was stowed"
       fi
       head=$origin_head problem=''
