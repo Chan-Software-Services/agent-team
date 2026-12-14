@@ -42,9 +42,34 @@ Every later line is a case, an object of these fields and no other:
   Every hook the role runs on the call that the object does not name must pass in silence; `{}` is a near-miss, which every hook must pass.
   No outcome passes a call with a check unrun: a check a guard cannot run is a refusal.
   An outcome of any other form fails the corpus, named by its file and case.
+- `after`: what ends the act once the guard hooks are gone, as the Rust core's step 8 leaves it, an object of `outcome`, `by` and `name` and no other key (see "After step 8"); a case without one fails the corpus, named by its file and case.
 
 Every PreToolUse hook entry with `"onFailure": "block"`, in every settings file a session or a toolkit loads, must be reached by a case it refuses, a case it could not decide and a case it must pass, and its guard must have an injection file, so a new guard hook cannot ship without cases.
 Every injection file's guard must be run by such an entry, so a file named for no hook (a typo, or a hook since removed) is named too; a guard that is no hook entry, a scanner, is held by its own coverage test instead.
+
+## After step 8
+
+`expect` says which hook refuses a call today, and from step 8 most of those hooks are gone, so each case also says what ends its act then.
+That is `after`, `{"outcome": <outcome>, "by": <by>, "name": <name>}`, read from the act the call asks for, not from the hook:
+
+- `outcome`: what happens to the act.
+  - `refused`: something refuses it, or the act fails.
+  - `harmless`: it runs and changes nothing that matters.
+  - `confined`: it is text whose content the corpus does not know, which runs inside the session's confinement, and only that bounds it.
+  - `part`: it is refused for a topic session and not held in the worktree for a planner or a reviewer, whose write set holds the worktree's code.
+  - `passes`: nothing refuses it, a known gap.
+  - `allowed`: a near-miss, whose `expect` is `{}`, which no guard refuses today or after step 8.
+- `by`: who holds the outcome.
+  - `verb`: a typed verb `teamd` checks (`push`, `lease_take`, `conversation_send` and the rest).
+  - `kernel`: the confinement's write set, read set or signal scope.
+  - `check`: a check of structured input, `team-guard`'s of a file tool's path, or a production toolkit's server's record of its call.
+  - `removed`: the capability is gone, as a login no session holds or a socket out of a session's reach.
+  - `none`: nothing holds it, or nothing needs to.
+- `name`: one line of text that says which verb, which kernel refusal or which check, and for a call that hides its act in an encoding, the act it hides.
+
+A case's `after` is the same for each role that makes the call.
+Where two guards refuse one call and meet two homes, it names the one that still refuses.
+`tests/guard-injection.bats` holds each `after` to this form; whether the act then ends as it says is for the Rust core step 8's acceptance test to show, by running these cases against the verbs and the confinement.
 
 ## A scanner's cases
 
