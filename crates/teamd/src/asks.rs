@@ -10,6 +10,7 @@ use team_api::door::{
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
 use team_core::door::{self, DEADLINE};
 use team_core::items;
+use team_core::items::owes::team_ask_key;
 use team_core::writer::Batched;
 use team_core::{effects, ledger};
 use team_model::authority::{Principal, SessionKind};
@@ -342,7 +343,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
             "the question's first line holds ' | ', which the request's text cannot: reword it",
         ));
     }
-    let key = format!("ask {id}");
+    let key = team_ask_key(&id);
     owes::unasked(&shared, &key).await?;
     lease_refusal(&shared, POSTS).await?;
     let staged = Staged::write(&shared, format!("{question}\n").as_bytes())?;
@@ -537,8 +538,11 @@ pub async fn answer(
     }
     if request.channel.is_some() && request.item.is_some() {
         return Err(answer_refused(
-            "an answer by number is read from #coordinator alone; for an ask answered in #assistant, give its task and id: team answer T<n> <id> <message id> --channel <channel id>",
+            "an answer by number is read from #coordinator alone; for an ask answered in #assistant, give its task and id (team for an ask of the team's own): team answer T<n>|team <id> <message id> --channel <channel id>",
         ));
+    }
+    if request.item.is_none() && request.task.as_deref() == Some(TEAM_TASK) {
+        return team_answer(&shared, request).await;
     }
     let (task, id) = match request.item {
         Some(number) => numbered(&shared, number, message).await?,
@@ -680,6 +684,81 @@ pub async fn answer(
     })
 }
 
+async fn team_answer(
+    shared: &Arc<Shared>,
+    request: AnswerAskRequest,
+) -> Result<AnswerAskAnswer, Error> {
+    let message = request.message.as_str();
+    let id = ask_id(request.id.as_deref().unwrap_or_default(), answer_refused)?;
+    let (found, ids) = owes::team_ask(shared, &id).await?;
+    let Some(asked) = found else {
+        let asks = if ids.is_empty() {
+            "none".to_owned()
+        } else {
+            ids.join(", ")
+        };
+        return Err(answer_refused(&format!(
+            "team has no open ask {id}; its asks: {asks}"
+        )));
+    };
+    lease_refusal(shared, ANSWERS).await?;
+    let (places, named) = match &request.channel {
+        Some(channel) => {
+            if !discord_id(channel) {
+                return Err(answer_refused(&format!(
+                    "{channel} is not a Discord channel id"
+                )));
+            }
+            let channel = DoorRef::discord(channel.as_str())?;
+            (
+                vec![DoorPlace::Conversation(channel.clone())],
+                vec![channel],
+            )
+        }
+        None => (
+            vec![DoorPlace::Channel(DoorChannel::Coordinator)],
+            Vec::new(),
+        ),
+    };
+    let rules = ReadKind::Answer.rules(&named, None)?;
+    let reference = DoorRef::discord(message)?;
+    let question = asked
+        .place
+        .strip_prefix("Discord ")
+        .filter(|question| discord_id(question));
+    let since = match question {
+        Some(question) => SinceAsked::Message {
+            what: format!("the team's question {id} (message {question})"),
+            message: DoorRef::discord(question)?,
+        },
+        None => SinceAsked::At(Since {
+            bound: Bound::At(Ts::new(&asked.added)?),
+            what: format!("the team asked {id} at {}", asked.added),
+        }),
+    };
+    let (read, since) = read_back(shared, &reference, places, Some(since)).await?;
+    let context = WordContext {
+        message: reference.clone(),
+        stage: Stage::First,
+        target: format!("team ask {id}"),
+        conversations: Vec::new(),
+        since,
+        places: rules,
+    };
+    let verified =
+        verify::verify_read(ReadKind::Answer, &read, &context).map_err(|refusal| refusal.error)?;
+    if verified.content.trim().is_empty() {
+        return Err(Error::from(WordReason::WordHasNoText(message.to_owned())));
+    }
+    owes::answered(shared, &id, reference).await?;
+    Ok(AnswerAskAnswer {
+        task: TEAM_TASK.to_owned(),
+        id,
+        text: vec![verified.content],
+        push: None,
+    })
+}
+
 async fn numbered(
     shared: &Arc<Shared>,
     number: u32,
@@ -721,7 +800,7 @@ async fn numbered(
                 "item {number} is the assistant's ask {hex}, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
             ),
             _ => format!(
-                "item {number} is the coordinator's ask {id}, a request with no asked, which no answer is logged for: act on the answer, then team owe done {id}"
+                "item {number} is the coordinator's ask {id}, a request with no asked, which no answer is logged for by number: answer an ask of the team's own with team answer team <ask id> <message id>, else act on the answer, then team owe done {id}"
             ),
         },
         _ => format!("item {number} is {named}, which no answer is logged for"),
