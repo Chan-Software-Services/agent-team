@@ -160,8 +160,8 @@ pub fn programs(stages: &[Stage]) -> Vec<&str> {
         .collect()
 }
 
-pub fn missing(fetched: &Fetched) -> Vec<&'static str> {
-    fetched.missing.iter().map(|part| part.sentence()).collect()
+pub fn missing(fetched: &Fetched) -> Vec<String> {
+    fetched.missing.iter().map(ToString::to_string).collect()
 }
 
 pub fn probed() -> Recorded {

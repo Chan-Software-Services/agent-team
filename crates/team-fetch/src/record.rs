@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
@@ -26,6 +27,7 @@ pub enum Missing {
     Body,
     Subscribers,
     Cut,
+    Pictures(usize),
 }
 
 impl Missing {
@@ -37,12 +39,13 @@ impl Missing {
             Missing::Body => "body",
             Missing::Subscribers => "subscribers",
             Missing::Cut => "cut",
+            Missing::Pictures(_) => "pictures",
         }
     }
 
     #[must_use]
-    pub fn sentence(self) -> &'static str {
-        match self {
+    pub fn sentence(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Missing::Transcript(NoTranscript::NoSound) => {
                 "no transcript: the site gave no sound, so this is the caption alone"
             }
@@ -59,13 +62,17 @@ impl Missing {
             Missing::Body => "only the abstract could be had",
             Missing::Subscribers => "the site says the full text is for subscribers",
             Missing::Cut => "the text was cut at 400,000 characters",
-        }
+            Missing::Pictures(1) => "the post's picture was not read",
+            Missing::Pictures(count) => {
+                return Cow::Owned(format!("the post's {count} pictures were not read"));
+            }
+        })
     }
 }
 
 impl fmt::Display for Missing {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.sentence())
+        formatter.write_str(&self.sentence())
     }
 }
 
@@ -73,7 +80,7 @@ impl Serialize for Missing {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut missing = serializer.serialize_struct("Missing", 2)?;
         missing.serialize_field("name", self.name())?;
-        missing.serialize_field("sentence", self.sentence())?;
+        missing.serialize_field("sentence", &self.sentence())?;
         missing.end()
     }
 }

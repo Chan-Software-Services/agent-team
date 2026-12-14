@@ -113,11 +113,15 @@ const TOO_LONG: &str = "no transcript: it is longer than 60 minutes";
 const NO_AUDIO: &str = "no whole transcript: some audio could not be had or written down";
 
 fn caption_alone(visit: &Visit, link: &str, why: &str, ran: &[&str]) {
+    caption_saying(visit, link, &[why], ran);
+}
+
+fn caption_saying(visit: &Visit, link: &str, said: &[&str], ran: &[&str]) {
     let fetched = visit.fetch(link).unwrap();
-    assert_eq!(fetched.text.as_str(), CAPTION, "{why}");
-    assert_eq!(missing(&fetched), [why]);
+    assert_eq!(fetched.text.as_str(), CAPTION, "{said:?}");
+    assert_eq!(missing(&fetched), said);
     assert_eq!(fetched.source, "yt-dlp caption");
-    assert_eq!(programs(&visit.stages()), ran, "{why}");
+    assert_eq!(programs(&visit.stages()), ran, "{said:?}");
 }
 
 const AN_HOUR: u64 = 60 * 60;
@@ -482,17 +486,39 @@ fn two_fetches_at_once_space_their_requests_and_take_turns_at_the_speech() {
 const PHOTO: &str = "https://www.instagram.com/p/Cinvented03/";
 const PHOTOS: &str = "https://www.instagram.com/p/Cinvented05/";
 
+const A_PICTURE: &str = "the post's picture was not read";
+
 #[test]
-fn a_post_of_photos_alone_is_whole_with_its_caption() {
-    for (link, name) in [(PHOTO, "photo.json"), (PHOTOS, "photos.json")] {
+fn a_post_of_photos_is_its_caption_and_says_its_pictures_were_not_read() {
+    for (link, name, why) in [
+        (PHOTO, "photo.json", A_PICTURE),
+        (PHOTOS, "photos.json", "the post's 2 pictures were not read"),
+    ] {
         let visit = Visit::new([answer(name)]);
 
         let fetched = visit.fetch(link).unwrap();
 
         assert_eq!(fetched.text.as_str(), CAPTION);
-        assert_eq!(missing(&fetched), [""; 0], "{name}");
+        assert_eq!(missing(&fetched), [why], "{name}");
+        assert_eq!(
+            fetched
+                .missing
+                .iter()
+                .map(|part| part.name())
+                .collect::<Vec<_>>(),
+            ["pictures"]
+        );
         assert_eq!(fetched.source, "yt-dlp caption");
         assert_eq!(programs(&visit.stages()), ["yt-dlp"]);
+    }
+}
+
+#[test]
+fn a_post_of_photos_with_no_caption_is_still_nothing_readable() {
+    for (link, name) in [(PHOTO, "photo.json"), (PHOTOS, "photos.json")] {
+        let visit = Visit::new([wordless(name)]);
+
+        assert_eq!(visit.fetch(link).unwrap_err(), Failure::NothingReadable);
     }
 }
 
@@ -508,7 +534,18 @@ fn a_video_the_site_gave_no_file_of_is_never_taken_for_a_photo() {
 }
 
 #[test]
-fn a_post_of_several_videos_gives_each_ones_speech_in_order() {
+fn a_reel_is_never_counted_a_picture_even_with_no_file_and_no_length() {
+    for name in ["reel.json", "photo.json"] {
+        let visit = Visit::new([altered(name, |answer| {
+            answer["formats"] = json!([]);
+            answer["duration"] = Value::Null;
+        })]);
+        caption_alone(&visit, REEL, NO_SOUND, &["yt-dlp"]);
+    }
+}
+
+#[test]
+fn a_post_of_two_videos_and_a_photo_gives_both_speeches_and_names_the_unread_picture() {
     let visit = Visit::new([
         answer("several.json"),
         audio(1).leaving_length("audio-1", 60 * 1024 * 1024),
@@ -529,7 +566,7 @@ fn a_post_of_several_videos_gives_each_ones_speech_in_order() {
             "{CAPTION}\n\nTranscript of video 1:\nFold the sheet.\n\nTranscript of video 2:\nGlue the handle."
         )
     );
-    assert_eq!(missing(&fetched), [""; 0]);
+    assert_eq!(missing(&fetched), [A_PICTURE]);
     let stages = visit.stages();
     let most = |stage| value_of(stage, "--max-filesize");
     assert_eq!(most(&stages[1]), "104857600");
@@ -578,7 +615,7 @@ fn the_limits_count_a_posts_videos_together() {
         fetched.text.as_str(),
         format!("{CAPTION}\n\nTranscript of video 1:\nFold the sheet.")
     );
-    assert_eq!(missing(&fetched), [NO_AUDIO]);
+    assert_eq!(missing(&fetched), [NO_AUDIO, A_PICTURE]);
 
     let none_left = Visit::new([
         answer("several.json"),
@@ -587,7 +624,10 @@ fn the_limits_count_a_posts_videos_together() {
         converted(1, 12),
         spoken(" Fold the sheet.\n"),
     ]);
-    assert_eq!(missing(&none_left.fetch(POST).unwrap()), [NO_AUDIO]);
+    assert_eq!(
+        missing(&none_left.fetch(POST).unwrap()),
+        [NO_AUDIO, A_PICTURE]
+    );
 
     let too_long = Visit::new([
         answer("several.json"),
@@ -598,10 +638,10 @@ fn the_limits_count_a_posts_videos_together() {
         converted(1, AN_HOUR - 10),
         converted(2, 11),
     ]);
-    caption_alone(
+    caption_saying(
         &too_long,
         POST,
-        TOO_LONG,
+        &[TOO_LONG, A_PICTURE],
         &[
             "yt-dlp", "yt-dlp", "ffprobe", "yt-dlp", "ffprobe", "ffmpeg", "ffmpeg",
         ],
@@ -682,7 +722,7 @@ fn a_reel_yt_dlp_is_not_given_says_why() {
 fn a_wall_or_a_limit_met_at_the_audio_leaves_the_caption_and_ends_the_asking() {
     for words in [RATE_LIMITS[1], LOGIN_WALLS[2]] {
         let visit = Visit::new([answer("several.json"), failing(words)]);
-        caption_alone(&visit, POST, NO_AUDIO, &["yt-dlp", "yt-dlp"]);
+        caption_saying(&visit, POST, &[NO_AUDIO, A_PICTURE], &["yt-dlp", "yt-dlp"]);
 
         let after_one = Visit::new([
             answer("several.json"),
@@ -694,7 +734,7 @@ fn a_wall_or_a_limit_met_at_the_audio_leaves_the_caption_and_ends_the_asking() {
         ]);
         let fetched = after_one.fetch(POST).unwrap();
         assert_eq!(fetched.source, "yt-dlp audio");
-        assert_eq!(missing(&fetched), [NO_AUDIO]);
+        assert_eq!(missing(&fetched), [NO_AUDIO, A_PICTURE]);
     }
 }
 

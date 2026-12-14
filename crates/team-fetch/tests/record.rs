@@ -83,6 +83,29 @@ fn a_shared_links_record_keeps_the_link_given_and_the_address_read() {
 }
 
 #[test]
+fn a_records_missing_parts_keep_their_order_in_its_json() {
+    let missing = vec![
+        Missing::Transcript(NoTranscript::NoAudio),
+        Missing::Pictures(2),
+    ];
+    let record = Record::new(
+        run(),
+        &Link::parse(GIVEN).unwrap(),
+        &fetched("Four", missing),
+    );
+    assert_eq!(
+        serde_json::to_value(&record).unwrap()["missing"],
+        json!([
+            {
+                "name": "transcript",
+                "sentence": "no whole transcript: some audio could not be had or written down"
+            },
+            { "name": "pictures", "sentence": "the post's 2 pictures were not read" }
+        ])
+    );
+}
+
+#[test]
 fn a_cut_text_says_so_in_what_is_missing() {
     let long = "a".repeat(MOST_CHARACTERS + 1);
     let record = Record::new(
@@ -132,6 +155,21 @@ fn each_missing_part_has_its_name_and_its_sentence() {
             Missing::Cut,
             "cut",
             "the text was cut at 400,000 characters",
+        ),
+        (
+            Missing::Pictures(1),
+            "pictures",
+            "the post's picture was not read",
+        ),
+        (
+            Missing::Pictures(2),
+            "pictures",
+            "the post's 2 pictures were not read",
+        ),
+        (
+            Missing::Pictures(12),
+            "pictures",
+            "the post's 12 pictures were not read",
         ),
     ] {
         assert_eq!(missing.name(), name);

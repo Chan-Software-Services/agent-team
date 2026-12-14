@@ -15,7 +15,7 @@ use team_fetch::failure::{Failure, Tool};
 use team_fetch::fake::{Canned, FakeFetcher};
 use team_fetch::fetcher::{Capability, Extent, Fetcher};
 use team_fetch::link::{Kind, Link};
-use team_fetch::record::{Fetched, Record};
+use team_fetch::record::{Fetched, Missing, Record};
 use team_fetch::text::{Line, Text};
 use team_model::error::{Class, Error};
 use team_platform::fake::FakePlatform;
@@ -157,6 +157,29 @@ fn the_log_has_one_line_per_fetch_with_no_title_and_no_text() {
             [at, "reel", host, null, "login_wall"],
         ])
     );
+}
+
+#[test]
+fn a_post_whose_pictures_were_not_read_is_kept_and_logged_as_partial() {
+    let machine = Machine::at("2026-12-10T12:00:00Z");
+    let (answer, _) = machine.read(LINK, |link, _| {
+        let mut fetched = page(link, "Fill it, then wait.")?;
+        fetched.missing.push(Missing::Pictures(2));
+        Ok(fetched)
+    });
+    let (record, _) = answer.expect("fetched");
+
+    let directory = machine.fetches().join(record.id.as_str());
+    let kept = fs::read_to_string(directory.join("record.json")).expect("record");
+    let kept: Value = serde_json::from_str(&kept).expect("a JSON record");
+    assert_eq!(
+        kept["missing"],
+        serde_json::json!([
+            { "name": "pictures", "sentence": "the post's 2 pictures were not read" }
+        ])
+    );
+    let logged: Value = serde_json::from_str(machine.log().trim_end()).expect("a JSON line");
+    assert_eq!(logged["result"], "partial");
 }
 
 #[test]

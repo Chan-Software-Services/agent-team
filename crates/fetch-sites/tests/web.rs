@@ -4,7 +4,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{LINKEDOM, Machine, READABILITY};
+use common::{LINKEDOM, Machine, READABILITY, missing};
 use fetch_sites::fake::{FakeRunner, Recorded};
 use fetch_sites::stage::{Ending, Stage};
 use fetch_sites::web::Web;
@@ -262,9 +262,8 @@ fn a_page_for_subscribers_says_so() {
 
     let fetched = visit.fetch(PAGE).unwrap();
 
-    let missing = fetched.missing.iter().map(|part| part.sentence());
     assert_eq!(
-        missing.collect::<Vec<_>>(),
+        missing(&fetched),
         ["the site says the full text is for subscribers"]
     );
 }

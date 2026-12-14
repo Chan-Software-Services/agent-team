@@ -7,7 +7,7 @@ use team_clock::Clock;
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Kind, Link, Place};
-use team_fetch::record::Fetched;
+use team_fetch::record::{Fetched, Missing};
 use team_fetch::text::Text;
 use team_platform::Platform;
 
@@ -88,8 +88,9 @@ impl Fetcher for Reel<'_> {
         let mut yt_dlp = YtDlp::new(&version, Kind::Reel, runs);
         let answer = yt_dlp.answer(link, &["--ignore-no-formats-error"])?;
         let head = Head::of(&answer);
-        let videos = videos(answer);
-        let heard = if videos.is_empty() && link.address().starts_with(A_POST) {
+        let a_post = link.address().starts_with(A_POST);
+        let Seen { videos, pictures } = Seen::of(answer, a_post);
+        let heard = if videos.is_empty() && a_post {
             Heard::default()
         } else {
             let speech = Speech::new(self.platform, self.runner, &self.work);
@@ -115,7 +116,11 @@ impl Fetcher for Reel<'_> {
             } else {
                 "yt-dlp caption"
             },
-            missing: heard.missing.into_iter().collect(),
+            missing: heard
+                .missing
+                .into_iter()
+                .chain((pictures > 0).then_some(Missing::Pictures(pictures)))
+                .collect(),
             hosts: yt_dlp.runs.hosts,
             tools,
         })
@@ -147,14 +152,26 @@ fn is_login_wall(link: &Link) -> bool {
     path.split('?').next() == Some(HOME) || path.starts_with(LOGIN_PAGE)
 }
 
-fn videos(mut answer: Value) -> Vec<Video> {
-    let entries = answer.get_mut("entries").and_then(Value::as_array_mut);
-    let entries = entries.map(mem::take);
-    (1..)
-        .zip(entries.unwrap_or_else(|| vec![answer]))
-        .filter(|(_, entry)| !formats(entry).is_empty() || has_length(entry))
-        .map(|(place, answer)| Video { place, answer })
-        .collect()
+struct Seen {
+    videos: Vec<Video>,
+    pictures: usize,
+}
+
+impl Seen {
+    fn of(mut answer: Value, a_post: bool) -> Self {
+        let entries = answer.get_mut("entries").and_then(Value::as_array_mut);
+        let entries = entries.map(mem::take);
+        let (videos, stills): (Vec<_>, Vec<_>) = (1..)
+            .zip(entries.unwrap_or_else(|| vec![answer]))
+            .partition(|(_, entry)| !formats(entry).is_empty() || has_length(entry));
+        Self {
+            videos: videos
+                .into_iter()
+                .map(|(place, answer)| Video { place, answer })
+                .collect(),
+            pictures: if a_post { stills.len() } else { 0 },
+        }
+    }
 }
 
 fn has_length(entry: &Value) -> bool {
