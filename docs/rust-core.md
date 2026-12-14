@@ -615,7 +615,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 - **The fake**: bare repositories in a temporary directory and a scripted GitHub, as the bats suite's stubs are.
 - **The contract tests**: a lineage that adds only clean merges is told from one that adds a commit; a push that is not a fast-forward is refused; an unreachable host is unavailable, never a pass; and, not yet built, with no operation or test behind them, a check's state on an exact head is read, and a git operation in a linked worktree uses the git directory the repository's worktrees record names, whatever the worktree's `.git` file names, with a worktree whose `.git` file names another refused before a session works there.
 - **The capabilities report**: which logins exist, whether the merge queue is on, whether the reviewer App is named, and for which repositories beside the team's own it posts.
-  It is not built yet: the step whose code first branches on an entry builds it.
+  The first two are not built yet: the step whose code first branches on an entry builds it.
   Step 5a built the last two, as `reviewer_app` (the App's id and slug, none while the App is off) and `reviewer_app_repos` (the file's repositories as written, read only while the App is on); a file that is malformed is a refusal naming it.
   `origin(dir)` is a checkout's origin as an owner and name at the end of the moves, none with no origin, and `main_worktree(dir)` the directory its git directory lives in, none when it is not a checkout's.
   `files(dir)` is the paths of a checkout's files that git lists, tracked and untracked but not ignored, sorted, which `team check` reads; a directory that is no checkout is refused.
