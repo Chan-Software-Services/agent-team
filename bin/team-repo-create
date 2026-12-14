@@ -20,9 +20,9 @@
 # The second form is for a project registered before this script: on Daniel's word it adds to the
 # .gitignore of the project's base branch only the set-up lines it lacks, in the set-up commit,
 # pushed with no force, and writes the markers file when the team home lacks it. It makes no other
-# commit, and when the .gitignore has both lines it makes none.
+# commit in the project's repository, and when the .gitignore has both lines it makes none there.
 # Each form runs only when every one of these holds, and otherwise refuses before any call to
-# GitHub:
+# GitHub but the check of <owner/name> itself:
 #   - the session is the coordinator's, the assistant's, or Daniel's own shell (no role): a
 #     worker session is refused (worker_refusal in bin/lib/team.sh);
 #   - message <message id> is Daniel's word as team answer reads a reply (daniel_message in
@@ -33,9 +33,13 @@
 #     that projects.toml has not, nor another project with that repo; <path> lies under $HOME and
 #     does not exist; and GitHub has no repository <owner/name> (gh api repos/<owner/name>);
 #   - for the second form, projects.toml has <project>.
-# A failure after the repository is made says what was made and what is left to do by hand.
+# A failure after the repository is made says what was made and what is left to do by hand; a
+# markers file it cannot commit or push is left written for the next checkpoint to push.
 # It reaches GitHub through gh as the owner's login (use_owner_login), the one login that may make
-# a repository; command-guard and the coordinator's deny rules refuse every other way to make one.
+# a repository. command-guard refuses a session's gh and gh-axi calls that make one (repo create
+# and fork, and gh api's repository endpoints and GraphQL mutations written in the command), and
+# the coordinator's deny rules match the same calls and their reads too; neither sees a query read
+# from a file or --input's body, or a gh alias or extension that makes one.
 # Exit codes: 0 made; 1 refused, or a step failed; 2 a malformed command line; 75 Daniel's word
 # could not be read now (teamd or the door is down): try again later.
 set -euo pipefail
@@ -126,7 +130,8 @@ setup_commit() {
 }
 
 # Write the team home's empty real-data markers of $project when it lacks them, and commit and push
-# them; prints what it did, and a commit or push that fails is one line on stderr.
+# them; says so when the team home has them already, and a commit or push that fails is one line
+# on stderr.
 markers() {
   local file=projects/$project/real-data-markers.json reason
   if [[ -e $TEAM_HOME/$file ]]; then
@@ -181,12 +186,14 @@ halfway() {
 left="push the set-up commit on dev, make dev the default branch, clone it to $path, then team-repo-create --setup-only $project"
 gh repo clone "$repo" "$path" 2>"$scratch/clone" ||
   halfway "cannot clone it to $path ($(grep -m 1 . "$scratch/clone" || echo "no reason given"))" "$left"
-git -C "$path" symbolic-ref HEAD refs/heads/dev
-setup_commit "$path"
+if ! git -C "$path" symbolic-ref HEAD refs/heads/dev || ! setup_commit "$path"; then
+  halfway "cannot make the set-up commit on dev in $path" "remove $path, then $left"
+fi
 git -C "$path" push -q -u origin dev || halfway "cannot push dev from $path" "push dev from $path, then make dev the default branch"
 gh repo edit "$repo" --default-branch dev >/dev/null ||
   halfway "cannot make dev its default branch" "gh repo edit $repo --default-branch dev"
-git -C "$path" remote set-head origin dev
+git -C "$path" remote set-head origin dev ||
+  halfway "cannot point $path's origin/HEAD at dev" "git -C $path remote set-head origin dev"
 echo "made $repo ($visibility), with dev its default branch holding $(git -C "$path" rev-parse --short HEAD) $SETUP_MESSAGE, cloned to $path"
 markers
 cat <<EOF

@@ -26,9 +26,14 @@ setup() {
   echo "$GITHUB" >"$STUB_FIXTURES/gh.origins"
   # gh as GitHub would answer the script's calls: api repos/<name> finds a repository or says
   # Not Found (HTTP 404), repo create makes an empty one, repo clone clones it (with git clone's
-  # own options after --), and repo edit --default-branch moves its HEAD.
+  # own options after --), and repo edit --default-branch moves its HEAD. A file
+  # gh.fails-<first two words> under $STUB_FIXTURES makes that call fail with its text.
   stub_script gh <<'EOF'
 github=$(<"$STUB_FIXTURES/gh.origins")
+if [[ -e $STUB_FIXTURES/gh.fails-$1-$2 ]]; then
+  cat "$STUB_FIXTURES/gh.fails-$1-$2" >&2
+  exit 1
+fi
 if [[ $1 == api ]]; then
   [[ -d $github/${2#repos/}.git ]] && { echo '{}'; exit 0; }
   echo 'gh: Not Found (HTTP 404)' >&2
@@ -143,6 +148,39 @@ repo edit $REPO --default-branch dev"
   assert_equal "$(git -C "${TEAM_HOME:?}" log --oneline | wc -l)" 1
 }
 
+@test "a reserved or registered project name, and no assistant channel, are refused before any call to GitHub" {
+  daniel_said "$WORD"
+  refused_before_github "all is a name projects.toml reserves" "$REPO" "$CLONE" --private --word "$WORD" --project all
+  refused_before_github "projects.toml already has conventioner" "$REPO" "$CLONE" --private --word "$WORD" \
+    --project conventioner
+  TEAM_ASSISTANT_CHANNEL='' AGENT_TEAM_ROLE=assistant refused_before_github "no assistant channel is set" \
+    "$REPO" "$CLONE" --private --word "$WORD"
+}
+
+@test "GitHub's answer on the name that is neither the repository nor Not Found is refused before anything is made" {
+  daniel_said "$WORD"
+  mkdir -p "$STUB_FIXTURES/gh.fails-api-repos/${REPO%/*}"
+  echo 'gh: Server Error (HTTP 502)' >"$STUB_FIXTURES/gh.fails-api-repos/$REPO"
+  run_bin -1 --separate-stderr team-repo-create "$REPO" "$CLONE" --private --word "$WORD"
+  assert_contains "$stderr" "cannot tell whether GitHub has $REPO: gh: Server Error (HTTP 502)"
+  assert_equal "$(gh_calls)" "api repos/$REPO --silent"
+  [[ ! -e $CLONE ]]
+}
+
+@test "a step that fails after the repository is made says what was made and what is left" {
+  daniel_said "$WORD"
+  echo 'gh: could not clone' >"$STUB_FIXTURES/gh.fails-repo-clone"
+  run_bin -1 --separate-stderr team-repo-create "$REPO" "$CLONE" --private --word "$WORD"
+  assert_contains "$stderr" "made $REPO, but cannot clone it to $CLONE (gh: could not clone); left to do by hand: push the set-up commit on dev"
+  assert_contains "$stderr" "then team-repo-create --setup-only example-repo"
+  rm "$STUB_FIXTURES/gh.fails-repo-clone"
+  rm -rf "$(origin_of "$REPO")"
+  echo 'gh: forbidden' >"$STUB_FIXTURES/gh.fails-repo-edit"
+  run_bin -1 --separate-stderr team-repo-create "$REPO" "$CLONE" --private --word "$WORD"
+  assert_contains "$stderr" "made $REPO, but cannot make dev its default branch; left to do by hand: gh repo edit $REPO --default-branch dev"
+  assert_equal "$(git -C "$(origin_of "$REPO")" log --format=%s dev)" "chore: ignore the team's scratch and worktrees"
+}
+
 @test "a name GitHub already has is refused before anything is made" {
   daniel_said "$WORD"
   git init -q --bare "$(origin_of "$REPO")"
@@ -221,9 +259,17 @@ feat: start"
 # A session reaches gh repo create only through the script: command-guard's repo-create row holds
 # every role it runs on (tests/command-guard.bats), and these deny rules the coordinator, which it
 # does not run on.
-@test "coordinator.settings.json denies gh repo create and fork, and no settings file allows either" {
-  jq -e '.permissions.deny | index("Bash(gh repo create*)") and index("Bash(gh repo fork*)")
-    and index("Bash(gh-axi repo create*)") and index("Bash(gh-axi repo fork*)")' "$REPO_ROOT/coordinator.settings.json"
+@test "coordinator.settings.json denies each gh call that makes a repository, and no settings file allows one" {
+  local command
+  for command in "gh repo create example-owner/example-repo --private" "gh repo fork example-owner/example-repo" \
+    "gh-axi repo create example-owner/example-repo --public" "gh-axi repo fork example-owner/example-repo" \
+    "gh api -X POST user/repos -f name=example-repo" "gh api --method POST /orgs/example-owner/repos -f name=x" \
+    "gh api -X POST repos/example-owner/template/generate -f name=x" "gh api -X POST repos/example-owner/example-repo/forks" \
+    "gh api graphql -f query='mutation { createRepository(input: {}) { clientMutationId } }'" \
+    "gh api graphql -f query='mutation { cloneTemplateRepository(input: {}) { clientMutationId } }'" \
+    "gh api graphql -f query='mutation { forkRepository(input: {}) { clientMutationId } }'"; do
+    denied_in "$REPO_ROOT/coordinator.settings.json" "$command" || { echo "allows: $command" >&2; return 1; }
+  done
   local file
   for file in "$REPO_ROOT"/*.settings.json "$REPO_ROOT"/settings/*.json; do
     jq -e '[.permissions.allow[]? | select(test("repo (create|fork)|createRepository"))] == []' "$file"
