@@ -39,6 +39,7 @@ impl Home {
             file: Some(file),
             attach: Vec::new(),
             retract: None,
+            call: None,
         }
     }
 

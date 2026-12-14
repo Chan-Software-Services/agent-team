@@ -90,7 +90,7 @@ run_of() {
   printf '%s' "${s// /$1}"
 }
 
-@test "a post goes to the task's latest thread, the message id printed, its claim and done settle logged under the post's key" {
+@test "a post goes to the task's latest thread, the message id printed, its claim logged under the post's key and its done settle with the message" {
   local before
   before=$(($(wc -l <"$TEAM_HOME/ledger.jsonl") + 1))
   run_bin -0 --separate-stderr team post T7 --file "$BATS_TEST_TMPDIR/q.md"
@@ -101,8 +101,9 @@ run_of() {
     '[true,{"content":"Which of the two sign-in limits stays?","allowed_mentions":{"parse":["users"]}}]'
   assert_equal "$(kinds_from "$before" | paste -sd ' ')" "effect-claimed effect-settled"
   assert_equal "$(logged effect-claimed | jq -c 'del(.key)')" '{"task":"T7","event":"effect-claimed","effect":"door-post","target":"2222"}'
-  assert_equal "$(logged effect-settled | jq -c 'del(.key)')" '{"task":"T7","event":"effect-settled","effect":"door-post","target":"2222","outcome":"done"}'
-  assert_equal "$(jq -r 'select(.effect == "door-post") | .key' "$TEAM_HOME/ledger.jsonl" | uniq | grep -cE '^post-[0-9a-f]+$')" 1
+  assert_equal "$(logged effect-settled | jq -c 'del(.key)')" '{"task":"T7","event":"effect-settled","effect":"door-post","target":"2222","outcome":"done","messages":[{"door":"discord","id":"1561000000000001001"}]}'
+  assert_equal "$(jq -r 'select(.event == "effect-claimed") | .key' "$TEAM_HOME/ledger.jsonl" | grep -cE '^post-[0-9a-f]{32}$')" 1
+  assert_equal "$(logged effect-settled | jq -r .key)" "$(logged effect-claimed | jq -r .key)"
   run_bin -0 team-log --check
 }
 

@@ -745,3 +745,129 @@ fn a_malformed_line_exits_2_and_help_exits_0() {
         text(&help.stdout)
     );
 }
+
+fn serve_posts(fixture: &Fixture, closed: usize) -> team_api::fake::Seen {
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |call| {
+        if call.path != "/v1/posts" {
+            return Reply::status(404);
+        }
+        if call.nth < closed {
+            return Reply::close();
+        }
+        Reply::json(
+            200,
+            r#"{"post":"post-1","messages":["1501","1502"]}"#.to_owned(),
+        )
+    })
+    .expect("the fake serves");
+    fake.detach()
+}
+
+fn call_ids(seen: &team_api::fake::Seen) -> Vec<String> {
+    seen.except_hello()
+        .iter()
+        .map(|call| {
+            let body: Value = serde_json::from_str(&call.body).expect("a post");
+            body["call"].as_str().unwrap_or("none").to_owned()
+        })
+        .collect()
+}
+
+fn a_text(fixture: &Fixture) -> String {
+    let file = fixture.user.join("text.md");
+    std::fs::write(&file, "a text\n").expect("a file");
+    file.display().to_string()
+}
+
+#[test]
+fn post_whose_connection_teamd_drops_is_sent_again_under_its_call_id_and_prints_the_messages() {
+    let fixture = fixture();
+    let seen = serve_posts(&fixture, 1);
+    let file = a_text(&fixture);
+
+    let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "1501\n1502\n");
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(ids[0], ids[1]);
+    assert_eq!(ids[0].len(), 32, "{ids:?}");
+    assert!(
+        ids[0]
+            .chars()
+            .all(|digit| digit.is_ascii_digit() || ('a'..='f').contains(&digit)),
+        "{ids:?}"
+    );
+}
+
+#[test]
+fn two_runs_of_post_carry_two_call_ids() {
+    let fixture = fixture();
+    let seen = serve_posts(&fixture, 0);
+    let file = a_text(&fixture);
+
+    for _ in 0..2 {
+        let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    }
+
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[test]
+fn post_with_no_teamd_exits_75_at_once_sending_nothing() {
+    let fixture = fixture();
+    let file = a_text(&fixture);
+    let began = std::time::Instant::now();
+
+    let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+
+    assert_eq!(output.status.code(), Some(75), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stderr).starts_with("teamd is not running"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(began.elapsed() < std::time::Duration::from_secs(1));
+}
+
+#[test]
+fn post_teamd_answers_with_an_error_is_sent_once_and_exits_by_its_class() {
+    let fixture = fixture();
+    let refused = team_model::error::Error::from(team_model::error::DoorReason::SentAlready {
+        what: "the post".to_owned(),
+        detail: "door-discord refused it".to_owned(),
+    });
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |_| {
+        Reply::json(
+            team_api::wire::http_status(refused.class),
+            serde_json::to_string(&team_api::wire::ErrorEnvelope::from(&refused))
+                .expect("an envelope"),
+        )
+    })
+    .expect("the fake serves");
+    let seen = fake.detach();
+    let file = a_text(&fixture);
+
+    let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(call_ids(&seen).len(), 1);
+}
+
+#[test]
+fn post_retract_carries_no_call_id_and_is_not_sent_again() {
+    let fixture = fixture();
+    let seen = serve_posts(&fixture, usize::MAX);
+
+    let output = team(
+        &fixture,
+        &["post", "--interview", "T1", "--retract", "1562"],
+    );
+
+    assert_eq!(output.status.code(), Some(75), "{}", text(&output.stderr));
+    assert_eq!(call_ids(&seen), vec!["none".to_owned()]);
+}

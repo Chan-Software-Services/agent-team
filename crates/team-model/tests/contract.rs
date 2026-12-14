@@ -583,9 +583,10 @@ fn the_teamd_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
         settled,
         Some(json!({
             "writer": "teamd",
-            "about": "how the claimed effect of that key ended; written by teamd alone, from step 3",
+            "about": "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
             "required": {"effect": "string", "target": "string", "key": "string", "outcome": ["done", "failed"]},
-            "optional": {"detail": "string"}
+            "optional": {"detail": "string", "messages": "array"},
+            "field_when": {"messages": {"outcome": ["done"], "effect": ["door-post"]}}
         }))
     );
     let accepted = CONTRACT.kind("ledger-accepted").map(KindSpec::to_json);
@@ -1254,4 +1255,28 @@ fn one_of_more_than_two_takes_only_one() {
         THREE_WAY.kind_problems(&line, false),
         ["an estimate needs hours or days or weeks"]
     );
+}
+
+#[test]
+fn only_a_done_door_posts_settle_carries_its_messages() {
+    let done = json!({"ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "effect-settled", "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef", "outcome": "done", "messages": [{"door": "discord", "id": "1501"}, {"door": "discord", "id": "1502"}]});
+    assert_eq!(
+        CONTRACT.append_problems(&done, "teamd"),
+        Vec::<String>::new()
+    );
+    let mut failed = done.clone();
+    failed["outcome"] = json!("failed");
+    assert_eq!(
+        CONTRACT.append_problems(&failed, "teamd"),
+        ["an effect-settled's messages is only for outcome done, not \"failed\""]
+    );
+    let mut opened = done.clone();
+    opened["effect"] = json!("conversation-open");
+    assert_eq!(
+        CONTRACT.append_problems(&opened, "teamd"),
+        ["an effect-settled's messages is only for effect door-post, not \"conversation-open\""]
+    );
+    let mut text = done;
+    text["messages"] = json!("1501");
+    assert_eq!(CONTRACT.append_problems(&text, "teamd").len(), 1);
 }

@@ -33,6 +33,7 @@ fn settled(key: &EffectKey, outcome: EffectSettledOutcome) -> EventKind {
         outcome,
         detail: None,
         note: None,
+        messages: None,
     }))
 }
 

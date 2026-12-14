@@ -359,6 +359,24 @@ fn the_key_index_holds_each_words_act_key_as_its_append_answered() {
 }
 
 #[test]
+fn the_key_index_holds_a_door_posts_claim_key_and_no_other_effects() {
+    let post = json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed",
+        "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef"});
+    let settled = json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "effect-settled",
+        "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef",
+        "outcome": "done"});
+    let notice = json!({"ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "effect-claimed",
+        "effect": "session-send", "target": "builder", "key": "notice-1"});
+    let ledger = format!("{OPENED}\n{post}\n{settled}\n{notice}\n");
+    let replay = replayed(&ledger);
+    let keys: Vec<&String> = replay.keys.keys().collect();
+    assert_eq!(keys, ["post-0123456789abcdef0123456789abcdef"]);
+    let held = &replay.keys["post-0123456789abcdef0123456789abcdef"];
+    assert_eq!(held.task, "T1");
+    assert_eq!(held.kind, "effect-claimed");
+}
+
+#[test]
 fn the_key_index_holds_each_reports_first_event_as_its_append_answered() {
     let first =
         json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "report_id": "r-1"});
