@@ -33,8 +33,9 @@
 #               command for Daniel to run in their own terminal, which asks before discarding
 #               changes; for a slot whose task directory is not empty, it names that directory
 #               and the fix first copies it into the records (tasks/<task>/scratch/, or
-#               tasks/leftover/<project>-<slot>/ for a holder that is no task), as team-close
-#               archives it and leaving out what it leaves out, then clears it, so the slot is
+#               scratch--NN/ for a ticket's slot, whatever the project, or
+#               tasks/leftover/<project>-<slot>/ for a holder that is no task), leaving out
+#               what team-close leaves out (archive_left_out), then clears it, so the slot is
 #               clean for the next load check; warns when treehouse does not answer.
 #   trust       `claude --bg --name team-doctor-trust-<project>` with no prompt and Remote
 #               Control off in the checkout fails on "Workspace not trusted"; the probe session
