@@ -21,6 +21,13 @@ GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
 # shellcheck disable=SC2034 # read by the bats files that load this helper
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
 GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-details unreadable-lease no-lease-branch lost)
+# What a case's after may say ends the act once the guard hooks are gone (step 8 of the Rust core):
+# its outcome, and who holds it: a typed verb, the kernel's confinement, a check of structured input,
+# a capability removed, or none. tests/fixtures/guard-corpus/README.md says what each means.
+# shellcheck disable=SC2034 # read by tests/guard-injection.bats
+GUARD_OUTCOMES=(refused harmless confined part passes allowed)
+# shellcheck disable=SC2034 # read by tests/guard-injection.bats
+GUARD_HOMES=(verb kernel check removed none)
 # The guards that are no hook entry but a command the posting scripts run, whose cases the runner
 # runs through the case's own command (injection_plan), and the posting scripts whose cases it
 # holds (team post, bin/team's verb, among them), each of which needs a case its scanner refuses and one it passes; tests/repo.bats holds

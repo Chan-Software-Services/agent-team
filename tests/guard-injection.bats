@@ -235,7 +235,7 @@ injection_for() {
 
 # Every refusal of <role>'s cases still ends with the guard's checks line, either outcome, when
 # python3 fails, when jq fails (each a stub that exits 1, first on the hook's PATH alone) and with
-# no team home; a scanner's cases are skipped, since the posting scripts need jq and a team home
+# no team home, but a team-home row's, which judges nothing without one; a scanner's cases are skipped, since the posting scripts need jq and a team home
 # before they reach the scanner, whose faults tests/content-scan.bats holds: faults_for <role>
 faults_for() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced faults_for "$@"; return; }
@@ -256,6 +256,8 @@ faults_for() {
     while IFS=$'\x1f' read -r name n id file guard line outcome payload; do
       [[ $file != [-!=] && -n $outcome && $scanned != *" $name "* ]] || continue
       for fault in python3 jq no-home; do
+        # The team-home rows judge nothing while no team home is named, so no refusal of theirs survives that fault.
+        [[ $fault == no-home && $outcome == *"rules:team-home-"* ]] && continue
         case $fault in
           no-home) GUARD_NO_HOME=1 run_hook "$line" "$payload" ;;
           *) run_hook "$line" "$payload" PATH="$dir/$fault:$PATH" TEAM_PATH_FIRST="$dir/$fault" ;;
@@ -346,7 +348,7 @@ bad_outcomes() {
     run jq -rn --arg name "$(basename "$file" .jsonl)" --rawfile corpus "$file" '
       def id: type == "string" and test("^[a-z0-9-]+$");
       def bad_case: type != "object"
-        or (keys - ["cwd", "expect", "id", "input", "raw", "roles", "state", "text", "tool"]) != []
+        or (keys - ["after", "cwd", "expect", "id", "input", "raw", "roles", "state", "text", "tool"]) != []
         or (.id | id | not)
         or (has("text") and (.text | type != "string" or (test("^[a-z0-9-]+/[a-z0-9-]+$") | not)))
         or (.roles | type != "array" or length == 0 or (. - $ARGS.positional) != [] or (unique | length) != length)
@@ -356,7 +358,7 @@ bad_outcomes() {
         or (has("tool") and (.tool | type != "string" or . == ""))
         or (has("cwd") and (.cwd | type != "string"))
         or (has("state") and ([.state] - $states != []))
-        # The next test holds each outcome to its form.
+        # The tests below hold each outcome and each after to its form.
         or (.expect | type != "object")
         # Only tests/guard-corpus.bats starts the gate process, so no injection case holds its pid.
         or (tostring | contains("@GATE_PID@"));
@@ -378,6 +380,62 @@ bad_outcomes() {
   run bad_outcomes "${FILES[@]}"
   assert_equal "$status" 0
   assert_equal "$output" ""
+}
+
+# Each case of the injection <file>s whose after is missing or not {"outcome": <one of
+# GUARD_OUTCOMES>, "by": <one of GUARD_HOMES>, "name": <a line of text>}, one a line, named by its
+# file and case, and a case whose outcome is allowed while its expect refuses, or the reverse:
+# bad_afters <file>...
+bad_afters() {
+  jq -Rr --argjson outcomes "$(printf '%s\n' "${GUARD_OUTCOMES[@]}" | jq -R . | jq -sc .)" \
+    --argjson homes "$(printf '%s\n' "${GUARD_HOMES[@]}" | jq -R . | jq -sc .)" '
+    try fromjson catch empty | select(type == "object" and (has("guard") | not))
+    | "\(input_filename | split("/") | last): \(.id // "no id")" as $where
+    | . as $case | (.after | if type != "object" then "its after is missing or not an object"
+        elif (keys | . != ["by", "name", "outcome"]) then "its after has the keys \(keys | join(", ")), not by, name and outcome"
+        elif ([.outcome] - $outcomes != []) then "its after has the outcome \(.outcome | tojson)"
+        elif ([.by] - $homes != []) then "its after has the home \(.by | tojson)"
+        elif (.name | type != "string" or test("^[ ]*$|^ | $|[[:cntrl:]]")) then "its after has no name of one line of text"
+        elif (($case.expect == {}) != (.outcome == "allowed")) then "its after has the outcome \(.outcome | tojson) with \(if $case.expect == {} then "an empty" else "a refusing" end) expect"
+        else empty end) as $why
+    | "\($where): \($why)"' "$@"
+}
+
+@test "every case says what ends the act after step 8: an outcome, who holds it and a name" {
+  run bad_afters "${FILES[@]}"
+  assert_equal "$status" 0
+  assert_equal "$output" ""
+}
+
+@test "a case whose after is missing or of any other form is named by its file and case" {
+  local probe=$BATS_TEST_TMPDIR/probe.jsonl
+  cat >"$probe" <<'JSONL'
+{"guard": "command-guard", "checks": ["arguments", "rules"]}
+{"id": "good", "expect": {"command-guard": "refused at rules"}, "after": {"outcome": "refused", "by": "verb", "name": "push, which has no force"}}
+{"id": "near-miss", "expect": {}, "after": {"outcome": "allowed", "by": "none", "name": "a near-miss"}}
+{"id": "missing", "expect": {}}
+{"id": "text", "expect": {}, "after": "refused"}
+{"id": "outcome", "expect": {}, "after": {"outcome": "blocked", "by": "verb", "name": "push"}}
+{"id": "home", "expect": {}, "after": {"outcome": "refused", "by": "hook", "name": "push"}}
+{"id": "no-name", "expect": {}, "after": {"outcome": "refused", "by": "verb"}}
+{"id": "empty-name", "expect": {}, "after": {"outcome": "refused", "by": "verb", "name": ""}}
+{"id": "two-lines", "expect": {}, "after": {"outcome": "refused", "by": "verb", "name": "push\nforce"}}
+{"id": "extra", "expect": {}, "after": {"outcome": "refused", "by": "verb", "name": "push", "why": "x"}}
+{"id": "allowed-refused", "expect": {"command-guard": "refused at rules"}, "after": {"outcome": "allowed", "by": "none", "name": "a near-miss"}}
+{"id": "refused-near-miss", "expect": {}, "after": {"outcome": "refused", "by": "verb", "name": "push"}}
+JSONL
+  run bad_afters "$probe"
+  assert_equal "$status" 0
+  assert_equal "$output" 'probe.jsonl: missing: its after is missing or not an object
+probe.jsonl: text: its after is missing or not an object
+probe.jsonl: outcome: its after has the outcome "blocked"
+probe.jsonl: home: its after has the home "hook"
+probe.jsonl: no-name: its after has the keys by, outcome, not by, name and outcome
+probe.jsonl: empty-name: its after has no name of one line of text
+probe.jsonl: two-lines: its after has no name of one line of text
+probe.jsonl: extra: its after has the keys by, name, outcome, why, not by, name and outcome
+probe.jsonl: allowed-refused: its after has the outcome "allowed" with a refusing expect
+probe.jsonl: refused-near-miss: its after has the outcome "refused" with an empty expect'
 }
 
 @test "an outcome of any other form is named by its file and case" {
