@@ -8,9 +8,9 @@
 # whose staged change holds a secret-shaped line, which CI's data job refuses in every commit of a
 # pull request; with no gitleaks it passes that check, as on a machine without it.
 # Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check or of
-# tests/bound-kills, naming each line either finds. Those are the shell files (tests/run's
-# shell_scripts rule) the commit adds or changes under tests/ but tests/vendor/ and tests/fixtures/,
-# read as staged, whatever the worktree holds, by the two checks of the hook's own checkout; with no
+# tests/bound-kills, naming each line either finds. Those are the tests' source files (the shell
+# files under tests/ but tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh) the commit
+# adds or changes, read as staged, whatever the worktree holds, by the two checks of the hook's own checkout; with no
 # such file, or in a checkout without the checks, it passes. It reads those files alone, so a kill
 # and the unbound search its pids come from, with either one in a file the commit leaves as it was,
 # are left to tests/repo.bats, which runs both checks on the whole tree.
@@ -59,16 +59,14 @@ checks=$TEAM_LIB/../../tests
 [[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit 0
 # The index's copies, under their own paths, so that a finding names the file as the repository does.
 staged=$(team_mktemp -d)
-git diff --cached --name-only --no-renames --diff-filter=d -z \
-  -- tests ':(exclude)tests/vendor' ':(exclude)tests/fixtures' |
+# shellcheck source=bin/lib/shell-files.sh
+source "$TEAM_LIB/shell-files.sh"
+git diff --cached --name-only --no-renames --diff-filter=d -z | tests_source_paths |
   git checkout-index -z --stdin --prefix="$staged/"
 staged_tests=()
 while IFS= read -r -d '' file; do
-  if [[ $file == *.sh || $file == *.bash || $file == *.bats ]] ||
-    head -n 1 "$staged/$file" | grep -Eq '^#!.*\b(ba)?sh\b'; then
-    staged_tests+=("$file")
-  fi
-done < <(find "$staged" -type f -printf '%P\0' | sort -z)
+  staged_tests+=("$file")
+done < <(find "$staged" -type f -printf '%P\0' | sort -z | shell_files_among "$staged")
 ((${#staged_tests[@]})) || exit 0
 
 # Run one of the checks on the staged tests, in a subshell, so that its refusal leaves the other to

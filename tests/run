@@ -163,6 +163,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 team_home_report=1
 # shellcheck source=bin/lib/team.sh
 source "$root/bin/lib/team.sh" "$@"
+# shellcheck source=bin/lib/shell-files.sh
+source "$root/bin/lib/shell-files.sh"
 
 usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
 what=${1:-all} shard='' changed='' base='' list='' clock=''
@@ -222,16 +224,13 @@ if [[ $what != shellcheck && $what != rust && -z $list && -z ${TEAM_HEAVY_HELD:-
   exec "$root/bin/team-heavy" run --label "tests/run ${*:-all} in ${root/#"$HOME"/\~}" --kind tests-run -- "$0" "$@"
 fi
 
-# Every file under bin/, tests/, servers/ and toolkits/ that is a shell script by its shebang or
-# extension.
+# Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
+# under bin/, tests/, servers/ and toolkits/. This scope is shellcheck's own, wider than the tests'
+# source files the pre-commit hook and tests/helpers/shell_source.py read: it keeps tests/fixtures/,
+# whose scripts run in tests, and leaves out tests/vendor, servers/node_modules and servers/.*.
 shell_scripts() {
-  local file
-  while IFS= read -r file; do
-    if [[ $file == *.sh || $file == *.bash || $file == *.bats ]] ||
-      head -n 1 "$root/$file" | grep -Eq '^#!.*\b(ba)?sh\b'; then
-      echo "$file"
-    fi
-  done < <(cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path 'servers/.*' \) -prune -o -type f -print | sort)
+  (cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path 'servers/.*' \) -prune -o -type f -print0 | sort -z) |
+    shell_files_among "$root" | tr '\0' '\n'
 }
 
 # The tests/*.bats files to run, the slowest first (so none of them starts last), one path per
