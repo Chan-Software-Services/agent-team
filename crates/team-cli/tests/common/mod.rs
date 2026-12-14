@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use team_api::paths::Paths;
+use team_platform::paths::Environment;
 
 pub struct Home {
     _dir: tempfile::TempDir,
@@ -26,11 +26,15 @@ pub fn xdg_runtime_dir(home: &Path) -> PathBuf {
     home.join("run")
 }
 
+/// The runtime directory `teamd` serves its socket in, as each OS's adapter reads it: Linux's
+/// from `XDG_RUNTIME_DIR`, which the tests set to `xdg_runtime_dir`, macOS's from none.
 pub fn runtime_dir(home: &Path) -> PathBuf {
-    Paths {
+    Environment {
         home: home.to_path_buf(),
         team_home: None,
         runtime: cfg!(target_os = "linux").then(|| xdg_runtime_dir(home)),
+        temp: None,
+        search_path: None,
     }
     .runtime_dir()
 }

@@ -80,6 +80,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "HOME names no directory, so the team's paths have no home to start from",
         ),
         (
+            Reason::from(PlatformReason::RuntimeDirUnnamed),
+            "runtime_dir_unnamed",
+            Class::Refused,
+            "TEAM_RUNTIME_DIR names no absolute directory, so the door cannot find teamd; run teamd service ensure, which writes it into the door's unit",
+        ),
+        (
             Reason::from(PlatformReason::TeamHomeUnnamed),
             "team_home_unnamed",
             Class::Refused,
