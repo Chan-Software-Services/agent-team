@@ -402,7 +402,7 @@ describe("a navigation off localhost", () => {
 
 describe("a context closed as its navigation off localhost is blocked", () => {
   // WebKit sent such a request on when the page was closed before it had applied the guard's
-  // 204, in about one capture in ten on a loaded machine; each round here is one such close.
+  // 204, in about one capture in ten on a loaded machine; each round here makes two such closes, on a fresh browser.
   for (const engine of engines) {
     test(`${engine}: closeGuarded sends nothing off localhost in 10 rounds of two closes`, async (t) => {
       const proto = protoSession(t);

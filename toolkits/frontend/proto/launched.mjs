@@ -67,8 +67,9 @@
 //                              the storage state when one is given
 //   await guardContext(context, onBlocked)  the localhost guard below on the context, calling
 //                              onBlocked(url) for each main-frame navigation it blocks
-//   await closeGuarded(context)  closes a guarded context once the browser has taken the answer
-//                              to each navigation the guard blocked (5 s at most)
+//   await closeGuarded(context)  closes a guarded context once the browser has taken the guard's
+//                              204 to each navigation it blocked, or 5 s after that navigation
+//                              was blocked
 //
 // The localhost guard: a route on each context takes every request off localhost (guards.mjs's
 // isLocalUrl) and answers a main-frame navigation 204, which leaves the page where it was in
@@ -78,8 +79,9 @@
 // not caught.
 // A context closed while WebKit has not yet applied the 204 lets the request go: WebKit sends it on
 // as the page is torn down, seen in about one capture in ten to twenty on a heavily loaded machine.
-// So a guarded context is closed by closeGuarded, which first waits for the response each 204 makes
-// in the page (5 s at most). A browser closed whole, as Daniel quits it, is not waited for.
+// So a guarded context is closed by closeGuarded, which first waits for each 204 to be fulfilled and
+// for the response it makes in the page, 5 s after the navigation was blocked at most. A browser
+// closed whole, as Daniel quits it, is not waited for.
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
 // executable serves both and its availability is that file's.
 import { existsSync } from "node:fs";
@@ -158,7 +160,7 @@ export const guardContext = (context, onBlocked) => {
     if (!mainFrame) return route.continue();
     onBlocked(request.url());
     const answered = answer(route, request);
-    const settled = answered.catch(() => {}).then(() => answers.delete(settled));
+    const settled = withinAnswerTimeout(answered).then(() => answers.delete(settled));
     answers.add(settled);
     return answered;
   });
@@ -168,10 +170,15 @@ export const guardContext = (context, onBlocked) => {
 // applied the 204, which route.fulfill's own end does not say.
 async function answer(route, request) {
   await route.fulfill({ status: 204 });
+  await request.response().catch(() => null);
+}
+
+// Ends when the answer ends, fails or has taken answerTimeoutMs, whichever is first.
+async function withinAnswerTimeout(answered) {
   let timer;
   const late = new Promise((resolve) => (timer = setTimeout(resolve, answerTimeoutMs)));
   try {
-    await Promise.race([request.response().catch(() => null), late]);
+    await Promise.race([answered.catch(() => {}), late]);
   } finally {
     clearTimeout(timer);
   }
