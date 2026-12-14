@@ -91,7 +91,7 @@ fn a_moment_written_any_other_way_is_not_read() {
         ":12",
         "0:12:",
         "١:٢٣",
-        "99999999999999999999:00:00",
+        "6000000000000000:00:00",
     ] {
         assert_eq!(spelling.parse::<Moment>(), Err(Malformed), "{spelling:?}");
     }
