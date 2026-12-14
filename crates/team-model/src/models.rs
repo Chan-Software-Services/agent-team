@@ -85,12 +85,9 @@ const QUALIFIERS: &[&str] = &["project", "path"];
 const MODELS: &[&str] = &["opus", "sonnet", "haiku", "fable"];
 
 pub fn roles() -> impl Iterator<Item = &'static str> {
-    CATEGORIES
-        .iter()
-        .copied()
-        .filter(|category| {
-            *category != "default" && !category.contains('.') && !UNLAUNCHED.contains(category)
-        })
+    CATEGORIES.iter().copied().filter(|category| {
+        *category != "default" && !category.contains('.') && !UNLAUNCHED.contains(category)
+    })
 }
 
 #[must_use]

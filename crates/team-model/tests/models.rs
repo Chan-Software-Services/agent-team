@@ -363,10 +363,15 @@ fn a_table_header_is_a_line_too() {
 fn the_consultant_resolves_through_default_and_through_its_own_line_and_is_no_launch_role() {
     assert!(is_category("consultant"));
     assert!(!roles().any(|role| role == "consultant"));
-    let through_default = read("\"default\" = { model = \"opus\", effort = \"high\" }\n")
-        .resolve("consultant", None, None);
+    let through_default = read("\"default\" = { model = \"opus\", effort = \"high\" }\n").resolve(
+        "consultant",
+        None,
+        None,
+    );
     assert_eq!(
-        through_default.pick(Axis::Model).map(|pick| pick.line.as_str()),
+        through_default
+            .pick(Axis::Model)
+            .map(|pick| pick.line.as_str()),
         Some("default")
     );
     let own = read(
