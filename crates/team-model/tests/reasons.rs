@@ -1462,6 +1462,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "teamd writes its own lines: no caller appends as teamd",
         ),
         (
+            Reason::from(TeamdReason::AppendKeyReserved("20261202T213300Z-0a1b2c".to_owned())),
+            "append_key_reserved",
+            Class::Refused,
+            "append key 20261202T213300Z-0a1b2c is a report's id, which only that report's own path appends under",
+        ),
+        (
             Reason::from(LedgerReason::EventsPastTheLedger { after: 9, lines: 4 }),
             "events_past_the_ledger",
             Class::Refused,

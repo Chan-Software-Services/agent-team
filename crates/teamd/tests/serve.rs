@@ -6160,3 +6160,134 @@ fn a_report_notice_reaches_a_coordinator_whose_socket_is_bound_outside_teamd_s_o
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
 }
+
+#[test]
+fn an_append_under_a_reports_id_is_refused_and_that_report_is_logged_when_it_comes() {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+
+    let before = home.text();
+    let refused = client
+        .append(&append(RAN, Some(REPORT_ID)))
+        .expect_err("an append under a report's id");
+    assert_eq!(refused.reason_id(), "append_key_reserved", "{refused}");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "append key {REPORT_ID} is a report's id, which only that report's own path appends under"
+        )
+    );
+    assert_eq!(home.text(), before);
+
+    let answered = client
+        .report(&unnamed(REPORT_ID, "the base is gone"), REPORT_WAIT)
+        .expect("the verdict");
+    assert_eq!(
+        serde_json::to_value(&answered).expect("the verdict")["outcome"],
+        "recorded"
+    );
+    assert_eq!(lines_of_report(&home, REPORT_ID), 1);
+    assert_eq!(last_line(&home)["report_id"], REPORT_ID);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn word_key() -> String {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    logged_word(&home, &door, &mut jobs, merge_word_on(7, "abcdef1234567"));
+    let key = lines_of(&home, "merge-approved")[0]["act_key"]
+        .as_str()
+        .expect("the word's act key")
+        .to_owned();
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    key
+}
+
+#[test]
+fn an_append_under_the_key_of_a_word_or_an_answer_still_to_come_takes_nothing_from_that_act() {
+    let word = word_key();
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&asked_line());
+    home.append_outside(WAITING_ON_Q1);
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let answer = format!("answered/T1/{REPLY}/q1");
+    for key in [&word, &answer] {
+        let appended = client.append(&append(RAN, Some(key))).expect("the append");
+        assert!(!appended.already, "{key}");
+    }
+    assert_eq!(lines_of(&home, "ran").len(), 2);
+
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let logged = logged_word(&home, &door, &mut jobs, merge_word_on(7, "abcdef1234567"));
+    assert_eq!(logged, merge_answer());
+    let words = lines_of(&home, "merge-approved");
+    assert_eq!(words.len(), 1);
+    assert_eq!(words[0]["act_key"], word);
+
+    let answered = answered_through(&home, &door, &mut jobs, q1_from(REPLY));
+    assert_eq!(
+        (answered.id.as_str(), answered.text.as_slice()),
+        ("q1", ["The new one.".to_owned()].as_slice())
+    );
+    let answers = lines_of(&home, "answered");
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["act_key"], answer);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_append_under_the_key_of_a_post_or_an_ask_still_to_come_takes_nothing_from_that_act() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let post = format!("post-{CALL}");
+    let ask = format!("ask-{OTHER_CALL}");
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    for key in [&post, &ask] {
+        let appended = client.append(&append(RAN, Some(key))).expect("the append");
+        assert!(!appended.already, "{key}");
+    }
+    assert_eq!(lines_of(&home, "ran").len(), 2);
+
+    let posted = posted_through(
+        &home,
+        &door,
+        &mut jobs,
+        post_called(&home, CALL, "the text"),
+        "601",
+    );
+    assert_eq!(
+        (posted.post.as_str(), posted.messages.as_slice()),
+        (post.as_str(), ["601".to_owned()].as_slice())
+    );
+    assert_eq!(keyed(&home, "effect-claimed", &post), 1);
+    assert_eq!(keyed(&home, "effect-settled", &post), 1);
+
+    asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", OTHER_CALL),
+        &[&["602"], &["603"]],
+    );
+    assert_eq!(keyed(&home, "effect-claimed", &ask), 1);
+    assert_eq!(keyed(&home, "effect-settled", &ask), 1);
+    assert_eq!(lines_of(&home, "asked").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
