@@ -1,0 +1,9 @@
+## Keeping the preview up
+
+The preview server dies when your shell does, so hand it to the machine's service manager instead:
+
+```
+systemd-run --user --unit=preview-server --working-directory=$HOME node server.js
+```
+
+A unit keeps running after the session ends, and it needs no permission from the session's sandbox.
