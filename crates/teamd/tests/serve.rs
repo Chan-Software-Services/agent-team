@@ -24,8 +24,9 @@ use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
     LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordAnswer, LogWordRequest, NamedSession,
-    PostRequest, PostTo, PushDue, ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame,
-    Unextended, UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
+    OweDoneRequest, PostRequest, PostTo, PushDue, ReadWordAnswer, ReadWordRequest, ReplayStatus,
+    StreamFrame, Unextended, UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home,
+    socket_path,
 };
 use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
@@ -3825,6 +3826,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
         script: None,
         tickets: vec!["03".to_owned()],
         attach: Vec::new(),
+        call: None,
     };
     let runtime = home.agent_runtime();
     let records = home.records();
@@ -3914,7 +3916,8 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
                 "task": "T1", "event": "item-surfaced", "item": item,
                 "place": "coordinator", "messages": [{"door": "discord", "id": PING.to_string()}],
             }),
-            json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
+            json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done",
+                "messages": [question_ref, {"door": "discord", "id": PING.to_string()}]}),
         ]
     );
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
@@ -3931,6 +3934,7 @@ fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, 
         script: None,
         tickets: Vec::new(),
         attach: Vec::new(),
+        call: None,
     };
     let runtime = home.agent_runtime();
     let records = home.records();
@@ -4071,6 +4075,7 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
             script: None,
             tickets,
             attach: Vec::new(),
+            call: None,
         }
     };
     let client = Client::connect(&home.agent_runtime(), &home.records()).expect("a client");
@@ -4153,7 +4158,8 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
         [
             json!({"task": "team", "event": "item-surfaced", "item": item, "place": "coordinator",
                 "messages": [{"door": "discord", "id": QUESTION.to_string()}]}),
-            json!({"task": "team", "event": "effect-settled", "effect": "door-post", "target": "coordinator", "outcome": "done"}),
+            json!({"task": "team", "event": "effect-settled", "effect": "door-post", "target": "coordinator", "outcome": "done",
+                "messages": [{"door": "discord", "id": QUESTION.to_string()}]}),
         ]
     );
     let inbox = client.list_inbox().expect("the inbox");
@@ -4173,6 +4179,412 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
         again.to_string(),
         "the team's ask q1 is open still: team owe done its id first, or ask with another id"
     );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const THIRD_CALL: &str = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+const T1_ASK: &str = "T1's ask q1";
+
+fn ask_called(home: &Home, task: &str, call: &str) -> AskRequest {
+    let file = home.root.join("question.md");
+    fs::write(&file, "Which name?\n").expect("the question");
+    AskRequest {
+        task: task.to_owned(),
+        id: "q1".to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        attach: Vec::new(),
+        call: Some(call.to_owned()),
+    }
+}
+
+fn asking(home: &Home, request: AskRequest) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+}
+
+fn went_as(ids: &[&str]) -> team_api::wire::DoorJobResult {
+    let messages: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({"door": "discord", "id": id}))
+        .collect();
+    door_answer(&json!({ "messages": messages }))
+}
+
+fn asked_through(
+    home: &Home,
+    door: &Client,
+    jobs: &mut Events,
+    request: AskRequest,
+    posts: &[&[&str]],
+) -> AskAnswer {
+    let caller = asking(home, request);
+    for ids in posts {
+        let job = door_job(door, jobs);
+        assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
+        door.door_result(&job.id, &went_as(ids))
+            .expect("the result is taken");
+    }
+    caller.join().expect("the caller ends").expect("the ask")
+}
+
+fn ask_sent_once(what: &str, detail: &str) -> String {
+    format!(
+        "{what} was sent once already and is not sent again: {detail}; look there before you run the command again"
+    )
+}
+
+fn keyed(home: &Home, kind: &str, key: &str) -> usize {
+    lines_of(home, kind)
+        .iter()
+        .filter(|line| line["key"] == key)
+        .count()
+}
+
+#[test]
+fn an_ask_sent_again_under_its_call_id_posts_its_question_and_ping_once_and_is_answered_as_the_first_time_across_a_restart()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601"], &["602"]],
+    );
+    assert_eq!(
+        (
+            first.question.clone(),
+            first.ping.as_str(),
+            first.item.clone()
+        ),
+        (vec!["601".to_owned()], "602", None)
+    );
+
+    let before = home.text();
+    let again = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect("the ask sent again is answered with no door job");
+    assert_eq!(again, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let restarted = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect("the ask sent again after a restart");
+    assert_eq!(restarted, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(lines_of(&home, "asked").len(), 1);
+    let key = format!("ask-{CALL}");
+    assert_eq!(keyed(&home, "effect-claimed", &key), 1);
+    assert_eq!(keyed(&home, "effect-settled", &key), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_team_ask_sent_again_under_its_call_id_posts_once_and_names_its_item_while_open_and_once_done()
+{
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", CALL),
+        &[&["601"]],
+    );
+    let hex = first.item.clone().expect("the request's id");
+    assert_eq!(
+        (first.question.clone(), first.ping.as_str()),
+        (vec!["601".to_owned()], "601")
+    );
+
+    let before = home.text();
+    let open = client
+        .ask(&ask_called(&home, "team", CALL))
+        .expect("the ask sent again while its request is open");
+    assert_eq!(open, first);
+    assert_eq!(home.text(), before);
+    client
+        .owe_done(&OweDoneRequest {
+            by: "coordinator".to_owned(),
+            id: hex,
+        })
+        .expect("the request is done");
+    let done = home.text();
+    let closed = client
+        .ask(&ask_called(&home, "team", CALL))
+        .expect("the ask sent again once its request is done");
+    assert_eq!(closed, first);
+    assert_eq!(home.text(), done);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let restarted = client
+        .ask(&ask_called(&home, "team", CALL))
+        .expect("the ask sent again after a restart");
+    assert_eq!(restarted, first);
+    assert_eq!(home.text(), done);
+    assert_eq!(keyed(&home, "item-opened", "ask q1"), 1);
+    let key = format!("ask-{CALL}");
+    assert_eq!(keyed(&home, "effect-claimed", &key), 1);
+    assert_eq!(keyed(&home, "effect-settled", &key), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_retried_ask_names_the_questions_messages_and_the_ping_apart() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let task = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601", "602"], &["603"]],
+    );
+    assert_eq!(
+        (task.question.clone(), task.ping.as_str()),
+        (vec!["601".to_owned(), "602".to_owned()], "603")
+    );
+    let team = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", OTHER_CALL),
+        &[&["604", "605"]],
+    );
+    assert_eq!(
+        (team.question.clone(), team.ping.as_str()),
+        (vec!["604".to_owned(), "605".to_owned()], "604")
+    );
+    let before = home.text();
+    let again = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect("the task's ask sent again");
+    assert_eq!(again, task);
+    let again = client
+        .ask(&ask_called(&home, "team", OTHER_CALL))
+        .expect("the team's ask sent again");
+    assert_eq!(again, team);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn two_asks_of_one_id_and_text_under_two_call_ids_are_two_asks_and_the_teams_second_is_refused_while_open()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let one = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601"], &["602"]],
+    );
+    let two = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", OTHER_CALL),
+        &[&["603"], &["604"]],
+    );
+    assert_eq!((one.ping.as_str(), two.ping.as_str()), ("602", "604"));
+    assert_eq!(lines_of(&home, "asked").len(), 2);
+
+    asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", THIRD_CALL),
+        &[&["605"]],
+    );
+    let before = home.text();
+    let refused = client
+        .ask(&ask_called(&home, "team", OTHER_CALL))
+        .expect_err("the team's ask q1 is open");
+    assert_eq!(
+        (refused.class(), refused.to_string()),
+        (
+            Class::Refused,
+            "the team's ask q1 is open still: team owe done its id first, or ask with another id"
+                .to_owned()
+        )
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_ask_whose_teamd_was_killed_between_its_question_and_its_ping_is_refused_on_its_retry_and_posts_nothing_more()
+ {
+    let (home, token) = asking_home();
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    lease_on_origin(
+        &home,
+        &released_on_origin(Anchor::of(home.text().as_bytes())),
+    );
+    let mut service = serve_holding(&home);
+    let client = home.connect(&mut service);
+    client
+        .lease_take(&LeaseTakeRequest::default())
+        .expect("the take");
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = asking(&home, ask_called(&home, "T1", CALL));
+    let question = door_job(&door, &mut jobs);
+    door.door_result(&question.id, &went_as(&["601"]))
+        .expect("the question's result is taken");
+    door_job(&door, &mut jobs);
+    service.kill().expect("teamd is killed");
+    let _status = service.wait();
+    caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the caller loses its ask");
+
+    let mut again = serve_holding(&home);
+    let client = home.connect(&mut again);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let refused = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect_err("the retry is refused");
+    assert_eq!(
+        (refused.class(), refused.reason_id(), refused.to_string()),
+        (
+            Class::Refused,
+            "sent_already",
+            ask_sent_once(T1_ASK, INTERRUPTED)
+        )
+    );
+    let notice = door_job(&door, &mut jobs);
+    let text = notice.work.fields().expect("its fields")["text"].clone();
+    assert!(
+        !text
+            .as_str()
+            .is_some_and(|text| text.starts_with("Which name?") || text.starts_with("T1 has")),
+        "{text}"
+    );
+    let opened = lines_of(&home, "item-opened");
+    assert_eq!(opened.len(), 1, "{}", home.text());
+    assert_eq!(opened[0]["key"], json!(format!("500/ask-{CALL}")));
+    assert_eq!(lines_of(&home, "asked").len(), 0);
+    assert_eq!(keyed(&home, "effect-claimed", &format!("ask-{CALL}")), 1);
+    door.door_result(&notice.id, &went_as(&["602"]))
+        .expect("the notice's result is taken");
+    assert_eq!(said(&terminate(&mut again)).0, Some(0));
+}
+
+#[test]
+fn an_ask_whose_ping_the_door_refused_is_refused_on_its_retry_with_the_settles_detail() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = asking(&home, ask_called(&home, "T1", CALL));
+    let question = door_job(&door, &mut jobs);
+    door.door_result(&question.id, &went_as(&["601"]))
+        .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"failure": {"class": "refused", "reason": "Missing Permissions"}})),
+    )
+    .expect("the ping's failure is taken");
+    caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the door refused the ping");
+
+    let before = home.text();
+    let again = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect_err("the retry is refused with no job");
+    assert_eq!(
+        (again.class(), again.to_string()),
+        (
+            Class::Refused,
+            ask_sent_once(
+                T1_ASK,
+                "door-discord could not do the post to #coordinator: Missing Permissions: 601"
+            )
+        )
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_asks_retry_is_answered_when_its_file_is_gone_the_lease_is_lost_or_the_task_is_closed() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let task = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601"], &["602"]],
+    );
+    let team = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", OTHER_CALL),
+        &[&["603"]],
+    );
+    let (task_ask, team_ask) = (
+        ask_called(&home, "T1", CALL),
+        ask_called(&home, "team", OTHER_CALL),
+    );
+    let before = home.text();
+
+    fs::remove_file(home.root.join("question.md")).expect("the question is gone");
+    assert_eq!(client.ask(&task_ask).expect("the task's, file gone"), task);
+    assert_eq!(client.ask(&team_ask).expect("the team's, file gone"), team);
+    home.fence("2026-12-07T09:00:00Z");
+    assert_eq!(client.ask(&task_ask).expect("the task's, fenced"), task);
+    assert_eq!(client.ask(&team_ask).expect("the team's, fenced"), team);
+    assert_eq!(home.text(), before);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:09:00Z","task":"T1","event":"closed","archive":[],"returned":[],"kept":[]}"#,
+    );
+    let closed = home.text();
+    assert_eq!(client.ask(&task_ask).expect("the task's, closed"), task);
+    assert_eq!(home.text(), closed);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

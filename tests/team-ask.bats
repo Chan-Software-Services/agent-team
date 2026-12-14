@@ -451,4 +451,8 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
   assert_equal "${lines[0]}" "Ask Daniel a question in the task's conversation and ping #coordinator"
   assert_contains "$output" "team ask --file <QUESTION> [--from <ROLE>] [--script <PATH>] [--tickets <NN,...>] [--attach <IMAGE>]... <TASK> <ID>"
   assert_contains "$output" "--tickets <NN,...>"
+  run_bin -0 team ask --help=full
+  assert_contains "$output" "sends the ask again under its call id after 1, 2, 4, 8 and 15 s"
+  assert_contains "$output" "Exits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s"
+  assert_contains "$output" "75 when the first connection to teamd fails, sending nothing"
 }

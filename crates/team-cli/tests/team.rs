@@ -871,3 +871,95 @@ fn post_retract_carries_no_call_id_and_is_not_sent_again() {
     assert_eq!(output.status.code(), Some(75), "{}", text(&output.stderr));
     assert_eq!(call_ids(&seen), vec!["none".to_owned()]);
 }
+
+fn serve_asks(fixture: &Fixture, closed: usize) -> team_api::fake::Seen {
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |call| {
+        if call.path != "/v1/asks" {
+            return Reply::status(404);
+        }
+        if call.nth < closed {
+            return Reply::close();
+        }
+        Reply::json(
+            200,
+            r#"{"task":"T1","id":"q1","question":["1501","1502"],"ping":"1503","push":{"tasks":["T1"],"kinds":["asked"]}}"#
+                .to_owned(),
+        )
+    })
+    .expect("the fake serves");
+    fake.detach()
+}
+
+#[test]
+fn ask_whose_connection_teamd_drops_is_sent_again_under_its_call_id_and_runs_the_push() {
+    let fixture = fixture();
+    let seen = serve_asks(&fixture, 1);
+    let file = a_text(&fixture);
+    let lib = fixture.user.join("lib");
+    std::fs::create_dir_all(&lib).expect("the lib");
+    let push = lib.join("ledger-push");
+    std::fs::write(
+        &push,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"${0%/*}/pushed\"\n",
+    )
+    .expect("the push");
+    std::fs::set_permissions(&push, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("the push runs");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["ask", "--file", &file, "T1", "q1"])
+        .env_clear()
+        .env("HOME", &fixture.user)
+        .env("TEAM_HOME", &fixture.home)
+        .env("TEAM_LIB", &lib)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
+        .output()
+        .expect("team runs");
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "{\"task\":\"T1\",\"id\":\"q1\",\"question\":[\"1501\",\"1502\"],\"ping\":\"1503\"}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(lib.join("pushed")).expect("the push ran"),
+        "T1\n--\nasked\n"
+    );
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(ids[0], ids[1]);
+    assert_eq!(ids[0].len(), 32, "{ids:?}");
+}
+
+#[test]
+fn two_runs_of_ask_carry_two_call_ids() {
+    let fixture = fixture();
+    let seen = serve_asks(&fixture, 0);
+    let file = a_text(&fixture);
+
+    for _ in 0..2 {
+        let output = team(&fixture, &["ask", "--file", &file, "T1", "q1"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    }
+
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[test]
+fn ask_with_no_teamd_exits_75_at_once_sending_nothing() {
+    let fixture = fixture();
+    let file = a_text(&fixture);
+    let began = std::time::Instant::now();
+
+    let output = team(&fixture, &["ask", "--file", &file, "T1", "q1"]);
+
+    assert_eq!(output.status.code(), Some(75), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stderr).starts_with("teamd is not running"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(began.elapsed() < std::time::Duration::from_secs(1));
+}
