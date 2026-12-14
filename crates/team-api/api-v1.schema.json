@@ -2001,6 +2001,7 @@
             "answer_not_serialized",
             "answer_refused",
             "answer_unreadable",
+            "append_key_reserved",
             "append_without_lease",
             "appended_but_missing",
             "ask_line_unreadable",
