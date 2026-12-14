@@ -1435,7 +1435,7 @@ STUB
 
   run_bin -0 --separate-stderr team-checkpoint --force
   assert_equal "$stderr" ""
-  # Origin's tip is what the laptop pushed, with nothing replayed on top of it, and this machine is on it.
+  # Origin holds what the laptop pushed, with its change only once, and this machine is on origin's tip.
   assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: current$')" 1
   assert_equal "$(git -C "${TEAM_HOME:?}" merge-base --is-ancestor "$theirs" HEAD && echo yes)" yes
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
