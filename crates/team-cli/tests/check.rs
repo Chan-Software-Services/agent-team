@@ -133,6 +133,38 @@ fn a_file_that_holds_each_homes_symbol_is_not_refused_and_one_that_lacks_it_is()
 }
 
 #[test]
+fn two_toolkits_shipping_one_name_and_one_that_does_not_read_are_named_by_file_and_line() {
+    let skill = "---\nname: same\n---\n";
+    let checkout = Checkout::new(&[
+        ("toolkits/a/skills/x/SKILL.md", skill),
+        ("toolkits/b/skills/y/SKILL.md", skill),
+        (
+            "toolkits/b/.mcp.json",
+            "{\n  \"mcpServers\": {\n    \"team\": {}\n  }\n}\n",
+        ),
+        ("toolkits/c/.mcp.json", "{ not json"),
+    ]);
+    let (code, out, err) = said(&checkout.run(&[]));
+    assert_eq!((code, err.as_str()), (Some(1), ""));
+    let found: Vec<String> = lines_about(&out, "toolkits.one-owner")
+        .into_iter()
+        .filter(|line| line.starts_with("toolkits/"))
+        .collect();
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found[0].starts_with(
+        "toolkits/c/.mcp.json:1: toolkits.one-owner: toolkit c's .mcp.json does not read: "
+    ));
+    assert_eq!(
+        found[1],
+        "toolkits/b/.mcp.json:3: toolkits.one-owner: toolkit b ships a server named team, which the launch adds itself, so the launch's would replace it"
+    );
+    assert_eq!(
+        found[2],
+        "toolkits/b/skills/y/SKILL.md:2: toolkits.one-owner: toolkit b ships the skill name same, which toolkit a ships too (toolkits/a/skills/x/SKILL.md:2), so one would replace the other"
+    );
+}
+
+#[test]
 fn a_citation_of_no_rule_and_a_line_in_other_words_are_named_by_file_and_line() {
     let checkout = Checkout::new(&[(
         "docs/a.md",

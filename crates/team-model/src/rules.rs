@@ -12,6 +12,7 @@ pub const AREAS: &[(&str, &str)] = &[
     ("doc", include_str!("../rules/doc.toml")),
     ("effects", include_str!("../rules/effects.toml")),
     ("registry", include_str!("../rules/registry.toml")),
+    ("toolkits", include_str!("../rules/toolkits.toml")),
 ];
 
 pub const DIRECTORY: &str = "crates/team-model/rules";
