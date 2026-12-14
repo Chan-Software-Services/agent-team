@@ -646,6 +646,17 @@ tiny.txt true"
   assert_equal "$(jq -r .text <<<"$output")" ""
 }
 
+@test "a text of many bytes but few characters is shown, since the line is counted in characters" {
+  interview_logged
+  say 1564000000000000001 "$BOT" "Q1"
+  # 12000 characters, 36000 bytes.
+  mkdir -p "$DISCORD_DIR/cdn"
+  printf '日%.0s' {1..12000} >"$DISCORD_DIR/cdn/wide.txt"
+  say_with 1564000000000000002 "$DANIEL" "" "$(attachment wide.txt '{content_type: "text/plain"}')"
+  run_bin -0 team-thread wait T7
+  assert_equal "$(outcomes | jq -r '.text | length')" "12000"
+}
+
 @test "an image over the limit is not kept, by Discord's word with no fetch or by the file's own size" {
   interview_logged
   say 1564000000000000001 "$BOT" "Q1"

@@ -294,8 +294,9 @@ print_message() {
     : >"$scratch/shown"
     while read -r outcome; do
       result=$(jq -r '.saved // empty' <<<"$outcome")
-      # A text is escaped no shorter than it is long, so one over the line in bytes is never read.
-      if [[ $result == *.txt && $(wc -c <"$result") -le $MAX_LINE ]] &&
+      # A character takes at most 4 bytes and is escaped no shorter than it is, so a text of more
+      # than 4 lines of bytes is never read.
+      if [[ $result == *.txt && $(wc -c <"$result") -le $((MAX_LINE * 4)) ]] &&
         add=$(jq -n --rawfile text "$result" '$text | tojson | length + 8') && ((used + add <= MAX_LINE)); then
         used=$((used + add))
         jq -c --rawfile text "$result" '. + {text: $text}' <<<"$outcome"
