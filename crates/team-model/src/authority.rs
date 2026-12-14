@@ -75,7 +75,7 @@ impl WordKind {
     }
 
     #[must_use]
-    pub fn validity(self) -> ValidityRule {
+    pub const fn validity(self) -> ValidityRule {
         match self {
             WordKind::MergeForHead => ValidityRule::ExactHeadOrCleanMerges,
             WordKind::DefaultMerge => ValidityRule::PlanDigestInScope,
@@ -91,6 +91,70 @@ impl WordKind {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ValidityRow {
+    pub rule: &'static str,
+    pub word: WordKind,
+}
+
+impl ValidityRow {
+    #[must_use]
+    pub const fn validity(&self) -> ValidityRule {
+        self.word.validity()
+    }
+}
+
+pub const VALIDITY: &[ValidityRow] = &[
+    ValidityRow {
+        rule: "authority.validity.merge-for-head",
+        word: WordKind::MergeForHead,
+    },
+    ValidityRow {
+        rule: "authority.validity.default-merge",
+        word: WordKind::DefaultMerge,
+    },
+    ValidityRow {
+        rule: "authority.validity.plan-approval",
+        word: WordKind::PlanApproval,
+    },
+    ValidityRow {
+        rule: "authority.validity.script-yes",
+        word: WordKind::ScriptYes,
+    },
+    ValidityRow {
+        rule: "authority.validity.lease-handoff-or-steal",
+        word: WordKind::LeaseHandoffOrSteal,
+    },
+    ValidityRow {
+        rule: "authority.validity.ops-link",
+        word: WordKind::OpsLink,
+    },
+    ValidityRow {
+        rule: "authority.validity.permission-answer",
+        word: WordKind::PermissionAnswer,
+    },
+    ValidityRow {
+        rule: "authority.validity.request-answer",
+        word: WordKind::RequestAnswer,
+    },
+    ValidityRow {
+        rule: "authority.validity.hold-lift",
+        word: WordKind::HoldLift,
+    },
+    ValidityRow {
+        rule: "authority.validity.default-restore",
+        word: WordKind::DefaultRestore,
+    },
+    ValidityRow {
+        rule: "authority.validity.schedule",
+        word: WordKind::Schedule,
+    },
+    ValidityRow {
+        rule: "authority.validity.proposal-approval",
+        word: WordKind::ProposalApproval,
+    },
+];
 
 impl fmt::Display for WordKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -442,22 +506,75 @@ const WORK: &[Verb] = &[Verb::Post];
 
 const DOOR: &[Verb] = &[Verb::Hello, Verb::Events, Verb::DoorResult];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VerbRow {
+    pub rule: &'static str,
+    pub principal: &'static str,
+    pub verbs: &'static [Verb],
+}
+
+const ENGINE_ROW: VerbRow = VerbRow {
+    rule: "authority.verbs.engine",
+    principal: "the engine",
+    verbs: Verb::ALL,
+};
+
+const COMMAND_LINE_ROW: VerbRow = VerbRow {
+    rule: "authority.verbs.command-line",
+    principal: "Daniel at the command line",
+    verbs: COMMAND_LINE,
+};
+
+const READERS_ROW: VerbRow = VerbRow {
+    rule: "authority.verbs.readers",
+    principal: "a judgment or a conversation session",
+    verbs: READERS,
+};
+
+const WORK_ROW: VerbRow = VerbRow {
+    rule: "authority.verbs.work",
+    principal: "a work session",
+    verbs: WORK,
+};
+
+const DOOR_ROW: VerbRow = VerbRow {
+    rule: "authority.verbs.door",
+    principal: "a door",
+    verbs: DOOR,
+};
+
+const THROUGH_DOOR_ROW: VerbRow = VerbRow {
+    rule: "authority.verbs.through-door",
+    principal: "Daniel through a door",
+    verbs: &[],
+};
+
+pub const VERBS: &[VerbRow] = &[
+    ENGINE_ROW,
+    COMMAND_LINE_ROW,
+    READERS_ROW,
+    WORK_ROW,
+    DOOR_ROW,
+    THROUGH_DOOR_ROW,
+];
+
 #[must_use]
 pub fn verbs(principal: &Principal) -> &'static [Verb] {
     match principal {
-        Principal::Engine => Verb::ALL,
-        Principal::DanielAtCommandLine => COMMAND_LINE,
+        Principal::Engine => ENGINE_ROW,
+        Principal::DanielAtCommandLine => COMMAND_LINE_ROW,
         Principal::Session {
             kind: SessionKind::Judgment | SessionKind::Conversation,
             ..
-        } => READERS,
+        } => READERS_ROW,
         Principal::Session {
             kind: SessionKind::Work,
             ..
-        } => WORK,
-        Principal::Door { .. } => DOOR,
-        Principal::DanielThroughDoor => &[],
+        } => WORK_ROW,
+        Principal::Door { .. } => DOOR_ROW,
+        Principal::DanielThroughDoor => THROUGH_DOOR_ROW,
     }
+    .verbs
 }
 
 pub fn authorize(principal: &Principal, verb: Verb) -> Result<(), Error> {
@@ -482,29 +599,52 @@ const ANY: &[Role] = Role::ALL;
 const BUILDER: &[Role] = &[Role::Builder];
 const REVIEWER: &[Role] = &[Role::Reviewer];
 
-pub const REPORTS: &[(&str, &[Role])] = &[
-    ("question", ANY),
-    ("blocked", ANY),
-    ("allowed-way", ANY),
-    ("need-toolkit", ANY),
-    ("paused", ANY),
-    ("failed", ANY),
-    ("injection", ANY),
-    ("ticket-done", BUILDER),
-    ("review-ready", BUILDER),
-    ("merged-base", BUILDER),
-    ("pr", BUILDER),
-    ("verdict", REVIEWER),
-    ("gate", BUILDER),
-    ("done", ANY),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReportRow {
+    pub kind: &'static str,
+    pub roles: &'static [Role],
+    pub rule: Option<&'static str>,
+}
+
+const fn open(kind: &'static str) -> ReportRow {
+    ReportRow {
+        kind,
+        roles: ANY,
+        rule: None,
+    }
+}
+
+const fn held(kind: &'static str, roles: &'static [Role], rule: &'static str) -> ReportRow {
+    ReportRow {
+        kind,
+        roles,
+        rule: Some(rule),
+    }
+}
+
+pub const REPORTS: &[ReportRow] = &[
+    open("question"),
+    open("blocked"),
+    open("allowed-way"),
+    open("need-toolkit"),
+    open("paused"),
+    open("failed"),
+    open("injection"),
+    held("ticket-done", BUILDER, "authority.reports.ticket-done"),
+    held("review-ready", BUILDER, "authority.reports.review-ready"),
+    held("merged-base", BUILDER, "authority.reports.merged-base"),
+    held("pr", BUILDER, "authority.reports.pr"),
+    held("verdict", REVIEWER, "authority.reports.verdict"),
+    held("gate", BUILDER, "authority.reports.gate"),
+    open("done"),
 ];
 
 #[must_use]
 pub fn reporters(kind: &str) -> &'static [Role] {
     REPORTS
         .iter()
-        .find(|(name, _)| *name == kind)
-        .map_or(&[], |(_, roles)| roles)
+        .find(|row| row.kind == kind)
+        .map_or(&[], |row| row.roles)
 }
 
 #[cfg(test)]

@@ -1120,6 +1120,10 @@ impl Vcs for Wrapped<'_> {
     fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error> {
         self.inner.main_worktree(dir)
     }
+
+    fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
+        self.inner.files(dir)
+    }
 }
 
 #[test]

@@ -1,0 +1,855 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use super::{Problem, Tree, at_rule};
+use crate::rules::Rule;
+
+pub const DOC: &str = "docs/rust-core.md";
+pub const GLOSSARY: &str = "CONTEXT.md";
+
+pub const NO_RETIRED_NAME: &str = "doc.no-retired-name";
+pub const DECISIONS_INDEX: &str = "doc.decisions-index";
+pub const PORT_TEMPLATE: &str = "doc.port-template";
+pub const STEPS: &str = "doc.steps";
+
+type Found = (usize, String);
+
+pub(super) fn problem(path: &str, rule: &str, line: usize, text: String) -> Problem {
+    Problem {
+        path: path.to_owned(),
+        line,
+        rule: rule.to_owned(),
+        problem: text,
+    }
+}
+
+fn sorted(path: &str, rule: &str, mut found: Vec<Found>) -> Vec<Problem> {
+    found.sort_by_key(|(line, _)| *line);
+    found
+        .into_iter()
+        .map(|(line, text)| problem(path, rule, line, text))
+        .collect()
+}
+
+fn is_separator(row: &str) -> bool {
+    let Some(mut rest) = row.strip_prefix('|') else {
+        return false;
+    };
+    let mut groups = 0;
+    loop {
+        let trimmed = rest.trim_start_matches(' ');
+        let trimmed = trimmed.strip_prefix(':').unwrap_or(trimmed);
+        let dashes = trimmed.len() - trimmed.trim_start_matches('-').len();
+        if dashes == 0 {
+            break;
+        }
+        let trimmed = &trimmed[dashes..];
+        let trimmed = trimmed.strip_prefix(':').unwrap_or(trimmed);
+        match trimmed.trim_start_matches(' ').strip_prefix('|') {
+            Some(next) => {
+                rest = next;
+                groups += 1;
+            }
+            None => break,
+        }
+    }
+    groups > 0 && rest.trim_start_matches(' ').is_empty()
+}
+
+pub(super) struct Table {
+    pub rows: Vec<(usize, String)>,
+    pub problems: Vec<(usize, String)>,
+}
+
+pub(super) fn data_rows(text: &str, name: &str) -> Table {
+    let open = format!("<!-- data: {name} -->");
+    let close = format!("<!-- /data: {name} -->");
+    let (mut pending, mut first, mut inside) = (0, 0, false);
+    let mut held: Vec<(usize, String)> = Vec::new();
+    let mut shown: Vec<(usize, String)> = Vec::new();
+    let mut problems: Vec<Found> = Vec::new();
+    let no_closing = |line: usize| {
+        (
+            line,
+            format!("the marker <!-- data: {name} --> has no closing marker"),
+        )
+    };
+    for (index, line) in text.lines().enumerate() {
+        let number = index + 1;
+        if line == open {
+            if pending != 0 {
+                problems.push(no_closing(pending));
+            }
+            if first != 0 {
+                problems.push((
+                    number,
+                    format!("the marker name {name} is used again, first on line {first}"),
+                ));
+            } else {
+                first = number;
+                inside = true;
+            }
+            pending = number;
+        } else if line == close {
+            if pending == 0 {
+                problems.push((
+                    number,
+                    format!("the marker <!-- /data: {name} --> has no opening marker"),
+                ));
+                continue;
+            }
+            if inside {
+                shown.append(&mut held);
+                inside = false;
+            }
+            pending = 0;
+        } else if inside && line.starts_with('|') && !is_separator(line) {
+            held.push((number, line.to_owned()));
+        }
+    }
+    if pending != 0 {
+        problems.push(no_closing(pending));
+    }
+    if first == 0 && problems.is_empty() {
+        problems.push((0, format!("no table sits between markers named {name}")));
+    }
+    Table {
+        rows: shown,
+        problems,
+    }
+}
+
+struct Reader {
+    want: &'static [&'static str],
+    columns: HashMap<String, usize>,
+    seen_header: bool,
+    broken: bool,
+}
+
+struct Cells(Vec<String>);
+
+impl Reader {
+    fn new(want: &'static [&'static str]) -> Self {
+        Self {
+            want,
+            columns: HashMap::new(),
+            seen_header: false,
+            broken: false,
+        }
+    }
+
+    fn row(&mut self, line: usize, text: &str, found: &mut Vec<Found>) -> Option<Cells> {
+        let cells: Vec<String> = text
+            .split('|')
+            .map(|cell| cell.trim_matches(' ').to_owned())
+            .collect();
+        if self.seen_header {
+            return (!self.broken).then_some(Cells(cells));
+        }
+        self.seen_header = true;
+        for (index, cell) in cells.iter().enumerate() {
+            self.columns.insert(cell.clone(), index);
+        }
+        for name in self.want {
+            if !self.columns.contains_key(*name) {
+                found.push((line, format!("the table has no {name} column")));
+                self.broken = true;
+            }
+        }
+        None
+    }
+
+    fn cell(&self, cells: &Cells, name: &str) -> String {
+        self.columns
+            .get(name)
+            .and_then(|index| cells.0.get(*index))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+fn after_markers<'a>(text: &'a str, name: &str) -> Vec<(usize, &'a str)> {
+    let open = format!("<!-- data: {name} -->");
+    let close = format!("<!-- /data: {name} -->");
+    let mut skip = false;
+    let mut kept = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        if line == open {
+            skip = true;
+        } else if line == close {
+            skip = false;
+        } else if !skip {
+            kept.push((index + 1, line));
+        }
+    }
+    kept
+}
+
+#[must_use]
+pub fn retired_name_problems(
+    glossary_path: &str,
+    glossary: Option<&str>,
+    doc_path: &str,
+    doc: &str,
+) -> Vec<Problem> {
+    let Some(glossary) = glossary else {
+        return vec![problem(
+            glossary_path,
+            NO_RETIRED_NAME,
+            0,
+            "no such glossary".to_owned(),
+        )];
+    };
+    let terms: Vec<String> = glossary
+        .lines()
+        .filter_map(|line| line.strip_prefix("_Avoid_:"))
+        .flat_map(|entries| entries.split(','))
+        .map(|entry| entry.replace('`', "").trim_matches(' ').to_owned())
+        .filter(|term| !term.is_empty())
+        .collect();
+    if terms.is_empty() {
+        return vec![problem(
+            glossary_path,
+            NO_RETIRED_NAME,
+            0,
+            "no line begins _Avoid_:, so no name is retired".to_owned(),
+        )];
+    }
+    let lowered: Vec<String> = terms.iter().map(|term| term.to_lowercase()).collect();
+    let mut found = Vec::new();
+    let mut scan = |path: &str, lines: Vec<(usize, &str)>| {
+        for (number, line) in lines {
+            let text = line.to_lowercase();
+            for (index, term) in lowered.iter().enumerate() {
+                if text.contains(term.as_str()) {
+                    found.push(problem(
+                        path,
+                        NO_RETIRED_NAME,
+                        number,
+                        format!("{} is a retired name", terms[index]),
+                    ));
+                }
+            }
+        }
+    };
+    scan(doc_path, after_markers(doc, "decisions"));
+    scan(
+        glossary_path,
+        glossary
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| !line.starts_with("_Avoid_:"))
+            .map(|(index, line)| (index + 1, line))
+            .collect(),
+    );
+    found
+}
+
+fn slug(text: &str) -> String {
+    text.to_ascii_lowercase()
+        .chars()
+        .filter(|letter| {
+            letter.is_ascii_lowercase() || letter.is_ascii_digit() || " -".contains(*letter)
+        })
+        .map(|letter| if letter == ' ' { '-' } else { letter })
+        .collect()
+}
+
+fn cites(line: &str) -> Vec<String> {
+    let bytes = line.as_bytes();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'('
+            && let Some(end) = cite_end(bytes, at)
+        {
+            found.push(line[at + 1..end].to_owned());
+            at = end + 1;
+        } else {
+            at += 1;
+        }
+    }
+    found
+}
+
+fn cite_end(bytes: &[u8], open: usize) -> Option<usize> {
+    let mut at = open + 1;
+    if !matches!(bytes.get(at), Some(b'H' | b'T')) {
+        return None;
+    }
+    at += 1;
+    let digits = at;
+    while bytes.get(at).is_some_and(u8::is_ascii_digit) {
+        at += 1;
+    }
+    if at == digits {
+        return None;
+    }
+    if bytes.get(at) == Some(&b' ') {
+        at += 1;
+        let word = at;
+        while bytes
+            .get(at)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+        {
+            at += 1;
+        }
+        if at == word {
+            return None;
+        }
+    }
+    (bytes.get(at) == Some(&b')')).then_some(at)
+}
+
+fn adr_sources(text: &str) -> HashSet<String> {
+    let mut sources = HashSet::new();
+    let mut fences = 0;
+    for line in text.lines() {
+        if line == "---" {
+            fences += 1;
+            if fences == 2 {
+                break;
+            }
+            continue;
+        }
+        if fences != 1 {
+            continue;
+        }
+        let Some(inner) = line
+            .strip_prefix("sources: [")
+            .and_then(|rest| rest.strip_suffix(']'))
+        else {
+            continue;
+        };
+        if inner.is_empty() {
+            continue;
+        }
+        for entry in inner.split(',') {
+            sources.insert(entry.trim_matches([' ', '\t', '"']).to_owned());
+        }
+    }
+    sources
+}
+
+fn landing(cell: &str) -> (String, String, String) {
+    if cell == "superseded" {
+        return ("superseded".to_owned(), String::new(), String::new());
+    }
+    if let Some(inner) = cell
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(')'))
+        && let Some((label, target)) = inner.rsplit_once("](#")
+        && !label.contains(']')
+        && !target.is_empty()
+        && target
+            .chars()
+            .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '-')
+    {
+        return (target.to_owned(), String::new(), String::new());
+    }
+    if let Some(rest) = cell.strip_prefix("[ADR ")
+        && let Some((number, link)) = rest.split_once("](adr/")
+        && let Some(file) = link.strip_suffix(')')
+        && number.len() == 4
+        && number.bytes().all(|byte| byte.is_ascii_digit())
+        && file.starts_with(number)
+        && let Some(slug) = file[4..]
+            .strip_prefix('-')
+            .and_then(|rest| rest.strip_suffix(".md"))
+        && !slug.is_empty()
+        && slug
+            .chars()
+            .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '-')
+    {
+        return ("adr".to_owned(), format!("adr/{file}"), number.to_owned());
+    }
+    (String::new(), String::new(), String::new())
+}
+
+fn names_id(cell: &str, id: &str) -> bool {
+    let word = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
+    cell.match_indices(id).any(|(at, _)| {
+        !cell[..at].chars().next_back().is_some_and(word)
+            && !cell[at + id.len()..].chars().next().is_some_and(word)
+    })
+}
+
+#[must_use]
+pub fn decision_problems(tree: &dyn Tree, doc_path: &str, doc: &str) -> Vec<Problem> {
+    let table = data_rows(doc, "decisions");
+    let mut reader = Reader::new(&["Id", "Supersedes", "Lands in"]);
+    let mut found: Vec<Found> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut id_line: HashMap<String, usize> = HashMap::new();
+    let mut id_row: HashMap<String, usize> = HashMap::new();
+    let mut lands: HashMap<String, String> = HashMap::new();
+    let mut adr_of: HashMap<String, String> = HashMap::new();
+    let mut adr_number_of: HashMap<String, String> = HashMap::new();
+    let mut supersedes: Vec<String> = Vec::new();
+    for (line, text) in &table.rows {
+        let Some(cells) = reader.row(*line, text, &mut found) else {
+            continue;
+        };
+        supersedes.push(reader.cell(&cells, "Supersedes"));
+        let row = supersedes.len() - 1;
+        let (where_, adr_path, adr_number) = landing(&reader.cell(&cells, "Lands in"));
+        let id_cell = reader.cell(&cells, "Id");
+        if id_cell.is_empty() {
+            continue;
+        }
+        for id in id_cell.split(", ") {
+            if let Some(first) = id_line.get(id) {
+                found.push((*line, format!("{id} is in two rows, first on line {first}")));
+                continue;
+            }
+            ids.push(id.to_owned());
+            id_line.insert(id.to_owned(), *line);
+            id_row.insert(id.to_owned(), row);
+            lands.insert(id.to_owned(), where_.clone());
+            if where_ == "adr" {
+                adr_of.insert(id.to_owned(), adr_path.clone());
+                adr_number_of.insert(id.to_owned(), adr_number.clone());
+            }
+            if where_.is_empty() {
+                found.push((
+                    *line,
+                    format!(
+                        "{id} lands in neither a link to a section, an ADR's link nor superseded"
+                    ),
+                ));
+            }
+        }
+    }
+    found.extend(table.problems);
+
+    let mut headings: HashMap<String, String> = HashMap::new();
+    let mut section = String::new();
+    let mut cited: Vec<(String, usize, String)> = Vec::new();
+    for (number, line) in after_markers(doc, "decisions") {
+        if let Some(title) = line.strip_prefix("## ") {
+            section = slug(title);
+            headings.insert(section.clone(), title.to_owned());
+            continue;
+        }
+        for id in cites(line) {
+            cited.push((id, number, section.clone()));
+        }
+    }
+
+    let dir = doc_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let mut adr_read: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    for id in &ids {
+        let where_ = lands[id].clone();
+        let line = id_line[id];
+        if where_ == "adr" {
+            let path = &adr_of[id];
+            let sources = adr_read.entry(path.clone()).or_insert_with(|| {
+                let full = if dir.is_empty() {
+                    path.clone()
+                } else {
+                    format!("{dir}/{path}")
+                };
+                tree.text(&full).map(|text| adr_sources(&text))
+            });
+            match sources {
+                None => found.push((line, format!("{id} lands in {path}, which does not exist"))),
+                Some(sources) if !sources.contains(id) => found.push((
+                    line,
+                    format!("{id} lands in {path}, whose sources do not list it"),
+                )),
+                Some(_) => {}
+            }
+            continue;
+        }
+        if !where_.is_empty() && where_ != "superseded" && !headings.contains_key(&where_) {
+            found.push((
+                line,
+                format!("{id} lands in #{where_}, which is no second-level heading"),
+            ));
+            lands.insert(id.clone(), String::new());
+        }
+    }
+
+    let mut times: HashMap<String, usize> = HashMap::new();
+    let mut cited_at: HashMap<String, usize> = HashMap::new();
+    for (id, line, in_section) in &cited {
+        if !id_line.contains_key(id) {
+            found.push((
+                *line,
+                format!("{id} is cited, but no row of the decisions index has it"),
+            ));
+            continue;
+        }
+        *times.entry(id.clone()).or_insert(0) += 1;
+        let where_ = lands[id].as_str();
+        let reason = match where_ {
+            "" => continue,
+            "superseded" => format!("{id} is cited, but it is superseded"),
+            "decisions-index" => format!("{id} is cited, but it lands in the decisions index"),
+            "adr" => format!("{id} is cited, but it lands in ADR {}", adr_number_of[id]),
+            _ if in_section != where_ => {
+                let here = if in_section.is_empty() {
+                    "the opening".to_owned()
+                } else {
+                    headings[in_section].clone()
+                };
+                format!("{id} is cited in {here}, but lands in {}", headings[where_])
+            }
+            _ => match cited_at.get(id) {
+                Some(first) => format!("{id} is cited again, first on line {first}"),
+                None => {
+                    cited_at.insert(id.clone(), *line);
+                    continue;
+                }
+            },
+        };
+        found.push((*line, reason));
+    }
+
+    for id in &ids {
+        let where_ = lands[id].as_str();
+        if !matches!(where_, "" | "superseded" | "decisions-index" | "adr")
+            && !times.contains_key(id)
+        {
+            found.push((
+                id_line[id],
+                format!("{id} is cited nowhere, but lands in {}", headings[where_]),
+            ));
+        }
+        if where_ != "superseded" {
+            continue;
+        }
+        let named = supersedes
+            .iter()
+            .enumerate()
+            .any(|(row, cell)| row != id_row[id] && names_id(cell, id));
+        if !named {
+            found.push((
+                id_line[id],
+                format!("{id} is superseded, but no other row supersedes it"),
+            ));
+        }
+    }
+    sorted(doc_path, DECISIONS_INDEX, found)
+}
+
+const PORT_LABELS: [&str; 7] = [
+    "Purpose",
+    "Operations",
+    "Adapters",
+    "The fake",
+    "The contract tests",
+    "The capabilities report",
+    "Known gaps",
+];
+
+fn item_label(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches(' ');
+    let rest = rest.strip_prefix(['-', '*'])?.strip_prefix(" **")?;
+    let end = rest.find('*')?;
+    (end > 0 && rest[end..].starts_with("**")).then(|| &rest[..end])
+}
+
+#[must_use]
+pub fn port_problems(doc_path: &str, doc: &str) -> Vec<Problem> {
+    let mut found: Vec<Found> = Vec::new();
+    let (mut in_ports, mut section_line, mut ports) = (false, 0, 0);
+    let mut port: Option<(String, usize)> = None;
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut last: Option<usize> = None;
+    let finish = |port: &mut Option<(String, usize)>,
+                  seen: &BTreeMap<&str, usize>,
+                  found: &mut Vec<Found>| {
+        if let Some((name, line)) = port.take() {
+            for label in PORT_LABELS {
+                if !seen.contains_key(label) {
+                    found.push((line, format!("{name} has no {label}")));
+                }
+            }
+        }
+    };
+    for (index, line) in doc.lines().enumerate() {
+        let number = index + 1;
+        if line.starts_with("## ") {
+            finish(&mut port, &seen, &mut found);
+            in_ports = line == "## Ports and adapters";
+            if in_ports {
+                section_line = number;
+            }
+            continue;
+        }
+        if !in_ports {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix("### ") {
+            finish(&mut port, &seen, &mut found);
+            if name != "The template" && name != "The API and its doors" {
+                port = Some((name.to_owned(), number));
+                ports += 1;
+                seen.clear();
+                last = None;
+            }
+            continue;
+        }
+        let Some((name, _)) = &port else { continue };
+        let Some(label) = item_label(line) else {
+            continue;
+        };
+        let Some(rank) = PORT_LABELS.iter().position(|known| *known == label) else {
+            continue;
+        };
+        if let Some(first) = seen.get(PORT_LABELS[rank]) {
+            found.push((
+                number,
+                format!("{name} has {label} again, first on line {first}"),
+            ));
+            continue;
+        }
+        seen.insert(PORT_LABELS[rank], number);
+        match last {
+            Some(before) if rank < before => found.push((
+                number,
+                format!("{name} has {label} after {}", PORT_LABELS[before]),
+            )),
+            _ => last = Some(rank),
+        }
+    }
+    finish(&mut port, &seen, &mut found);
+    if section_line == 0 {
+        found.push((0, "the doc has no Ports and adapters section".to_owned()));
+    } else if ports == 0 {
+        found.push((
+            section_line,
+            "Ports and adapters has no port subsection".to_owned(),
+        ));
+    }
+    sorted(doc_path, PORT_TEMPLATE, found)
+}
+
+fn step_number(step: &str) -> Option<u64> {
+    let digits = step
+        .strip_suffix(|letter: char| letter.is_ascii_lowercase())
+        .unwrap_or(step);
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| digits.parse().unwrap_or(u64::MAX / 1000))
+}
+
+fn step_like(step: &str) -> bool {
+    step_number(step).is_some()
+}
+
+fn step_key(step: &str) -> u64 {
+    let number = step_number(step).unwrap_or(0);
+    let letter = step
+        .chars()
+        .next_back()
+        .filter(char::is_ascii_lowercase)
+        .map_or(0, |letter| u64::from(letter) - u64::from(b'a') + 1);
+    number.saturating_mul(100).saturating_add(letter)
+}
+
+fn task_id(done_by: &str) -> bool {
+    done_by.strip_prefix('T').is_some_and(|rest| {
+        !rest.starts_with('0') && !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+fn need_like(entry: &str) -> bool {
+    let step = match entry.split_once("'s phase ") {
+        Some((step, phase)) => {
+            if phase.is_empty() || !phase.bytes().all(|byte| byte.is_ascii_digit()) {
+                return false;
+            }
+            step
+        }
+        None => entry,
+    };
+    step_like(step)
+}
+
+#[must_use]
+pub fn step_problems(doc_path: &str, doc: &str) -> Vec<Problem> {
+    let table = data_rows(doc, "steps");
+    let mut reader = Reader::new(&["Step", "Needs", "Done by"]);
+    let mut found: Vec<Found> = Vec::new();
+    let mut steps: Vec<(usize, String, String, String)> = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
+    let mut top: HashMap<u64, u64> = HashMap::new();
+    for (line, text) in &table.rows {
+        let Some(cells) = reader.row(*line, text, &mut found) else {
+            continue;
+        };
+        let step = reader.cell(&cells, "Step");
+        if let Some(number) = step_number(&step) {
+            let key = step_key(&step);
+            known.insert(step.clone());
+            let entry = top.entry(number).or_insert(key);
+            *entry = (*entry).max(key);
+        }
+        steps.push((
+            *line,
+            step,
+            reader.cell(&cells, "Needs"),
+            reader.cell(&cells, "Done by"),
+        ));
+    }
+    found.extend(table.problems);
+
+    let mut previous: Option<(String, u64)> = None;
+    let mut lettered: BTreeSet<u64> = BTreeSet::new();
+    let mut bare: BTreeSet<u64> = BTreeSet::new();
+    for (line, step, needs, done_by) in &steps {
+        if done_by != "-" && !task_id(done_by) {
+            found.push((
+                *line,
+                format!("step {step} is done by {done_by}, which is neither - nor a task id T<n>"),
+            ));
+        }
+        let Some(number) = step_number(step) else {
+            found.push((
+                *line,
+                format!(
+                    "step {step} is not a whole number or a whole number with a lower-case letter"
+                ),
+            ));
+            continue;
+        };
+        let own = step_key(step);
+        let with_letter = step.ends_with(|letter: char| letter.is_ascii_lowercase());
+        let (mine, other) = if with_letter {
+            (&mut lettered, &bare)
+        } else {
+            (&mut bare, &lettered)
+        };
+        if other.contains(&number) {
+            found.push((
+                *line,
+                format!("step {number} has rows with and without a letter"),
+            ));
+        }
+        mine.insert(number);
+        if let Some((before, key)) = &previous
+            && own <= *key
+        {
+            found.push((*line, format!("step {step} comes after step {before}")));
+        }
+        previous = Some((step.clone(), own));
+        if needs == "-" {
+            continue;
+        }
+        if !needs.split(", ").all(need_like) {
+            found.push((
+                *line,
+                format!(
+                    "step {step} needs {needs}, which is neither - nor steps joined by a comma"
+                ),
+            ));
+            continue;
+        }
+        for entry in needs.split(", ") {
+            let need = entry
+                .split_once("'s phase ")
+                .map_or(entry, |(step, _)| step);
+            let held = if need.bytes().all(|byte| byte.is_ascii_digit()) {
+                let number_needed = step_number(need).unwrap_or(0);
+                if number_needed == number {
+                    found.push((*line, format!("step {step} needs itself")));
+                    continue;
+                }
+                top.get(&number_needed).copied()
+            } else {
+                if need == step {
+                    found.push((*line, format!("step {step} needs itself")));
+                    continue;
+                }
+                known.contains(need).then(|| step_key(need))
+            };
+            match held {
+                None => found.push((
+                    *line,
+                    format!("step {step} needs step {need}, which is no step of the table"),
+                )),
+                Some(key) if key > own => found.push((
+                    *line,
+                    format!("step {step} needs step {need}, a later step"),
+                )),
+                Some(_) => {}
+            }
+        }
+    }
+    sorted(doc_path, STEPS, found)
+}
+
+#[must_use]
+pub fn problems(rules: &[Rule], tree: &dyn Tree) -> Vec<Problem> {
+    let mut found = Vec::new();
+    let doc = tree.text(DOC);
+    for rule in rules {
+        let mut of_doc = |check: &dyn Fn(&str) -> Vec<Problem>| match &doc {
+            Some(text) => found.extend(check(text)),
+            None => found.push(at_rule(rule, format!("its doc {DOC} is not in the tree"))),
+        };
+        match rule.id.as_str() {
+            NO_RETIRED_NAME => of_doc(&|text| {
+                retired_name_problems(GLOSSARY, tree.text(GLOSSARY).as_deref(), DOC, text)
+            }),
+            DECISIONS_INDEX => of_doc(&|text| decision_problems(tree, DOC, text)),
+            PORT_TEMPLATE => of_doc(&|text| port_problems(DOC, text)),
+            STEPS => of_doc(&|text| step_problems(DOC, text)),
+            _ => {}
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_marker_name_used_again_reads_the_first_pairs_rows_and_the_four_marker_lines() {
+        let doc = [
+            "<!-- data: steps -->",
+            "",
+            "| Step | Needs | Done by |",
+            "| - | - | - |",
+            "| 0 | - | - |",
+            "",
+            "<!-- /data: steps -->",
+            "<!-- data: steps -->",
+            "| Step | Needs |",
+            "<!-- /data: steps -->",
+            "<!-- /data: steps -->",
+            "<!-- data: steps -->",
+        ]
+        .join("\n");
+        let table = data_rows(&doc, "steps");
+        assert_eq!(
+            table.rows,
+            vec![
+                (3, "| Step | Needs | Done by |".to_owned()),
+                (5, "| 0 | - | - |".to_owned()),
+            ]
+        );
+        assert_eq!(
+            table.problems,
+            vec![
+                (
+                    8,
+                    "the marker name steps is used again, first on line 1".to_owned()
+                ),
+                (
+                    11,
+                    "the marker <!-- /data: steps --> has no opening marker".to_owned()
+                ),
+                (
+                    12,
+                    "the marker name steps is used again, first on line 1".to_owned()
+                ),
+                (
+                    12,
+                    "the marker <!-- data: steps --> has no closing marker".to_owned()
+                ),
+            ]
+        );
+    }
+}

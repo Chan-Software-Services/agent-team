@@ -18,14 +18,14 @@ fn server_entry(server: &BuiltinServer) -> (&'static str, Value) {
             task,
             session,
         } => (
-            "team",
+            server.name(),
             json!({
                 "command": launcher.to_string_lossy(),
                 "args": ["mcp", "--task", task, "--session", session],
             }),
         ),
         BuiltinServer::CodeGraph { program, worktree } => (
-            "codegraph",
+            server.name(),
             json!({
                 "command": program.to_string_lossy(),
                 "args": ["serve", "--mcp", "--path", worktree.to_string_lossy(), "--no-telemetry"],

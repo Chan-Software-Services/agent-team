@@ -19,6 +19,7 @@
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
 #   team project <name> [<key>] | --list | --find <key> <value> | --check
+#   team check [--root <dir>] [--rule <id> | --write]
 #   team models --check [--file <path>] | resolve (--category <c> | --role <r> [--template <t>] [--load-check]) [--project <p>] [--path <p>] [--file <path>] | list [--json] [--project <p>] [--path <p>] [--file <path>] | templates
 #   team uptime [--json] | run
 #   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>] [--priority <1-4>] [--size S|M|L] [--after <conditions>] [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]
@@ -45,6 +46,7 @@
 # log, team inbox --post, team notice judge and team uptime run run ledger-push. team answers
 # --help, -h and --help=brief|full, with --json, itself, for every command; the launcher reads the
 # line only to let a help request through with no team home named.
+# team check reads the code checkout and no team home, so it too runs with none named.
 # team guard is a hook's (the settings' PreToolUse lease fence): it runs with no team home named,
 # which the guard judges itself, with TEAM_LIB exported for bin/lib/fence_rules.py. A missing or
 # stale team is never built (team_cli_path 5), since a hook never runs a build: while another
@@ -108,7 +110,7 @@ if [[ ${team_words[0]:-} == guard ]]; then
   fi
   team_cli=$(team_cli_path 5 2>"$team_cli_err") || team_guard_refuse "$(tail -n 1 "$team_cli_err")"
 else
-  if ! team_asks_help; then
+  if ! team_asks_help && [[ ${team_words[0]:-} != check ]]; then
     [[ -z $TEAM_HOME_PROBLEM ]] || die "$TEAM_HOME_PROBLEM"
     [[ -d $TEAM_HOME ]] || die "team home $TEAM_HOME is not a directory"
     export TEAM_HOME

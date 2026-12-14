@@ -1,0 +1,61 @@
+# The registry's own rules of the rule registry, the registry area.
+# One [[rule]] table each: its id (<area>.<name>), its sentence, the decisions of docs/rust-core.md's
+# decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
+# and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
+# whose home or test does not exist.
+
+[[rule]]
+id = "registry.id-names-area"
+sentence = "A rule's id is its file's area, a dot and a lowercase name of dotted words."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/src/rules.rs", symbol = "parse_area" }
+test = { file = "crates/team-model/tests/rules.rs", name = "an_id_that_is_not_its_files_area_and_a_dotted_name_is_refused" }
+
+[[rule]]
+id = "registry.unique-id"
+sentence = "No two rules of the registry share an id."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/src/rules.rs", symbol = "all" }
+test = { file = "crates/team-model/tests/rules.rs", name = "a_duplicate_id_is_refused" }
+
+[[rule]]
+id = "registry.decisions-indexed"
+sentence = "Each decision a rule carries is a row of the decisions index of the Rust core's doc."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/tests/rules.rs", symbol = "every_decision_a_rule_carries_is_a_row_of_the_docs_decisions_index" }
+test = { file = "crates/team-model/tests/rules.rs", name = "every_decision_a_rule_carries_is_a_row_of_the_docs_decisions_index" }
+
+[[rule]]
+id = "registry.home-exists"
+sentence = "A rule's home, the table or the symbol it names, exists."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/src/check.rs", symbol = "home_problem" }
+test = { file = "crates/team-model/tests/check.rs", name = "a_rule_whose_home_table_file_or_symbol_is_missing_is_refused" }
+
+[[rule]]
+id = "registry.test-exists"
+sentence = "A rule's test, the file and the name it gives, exists."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/src/check.rs", symbol = "test_problem" }
+test = { file = "crates/team-model/tests/check.rs", name = "a_rule_whose_test_file_or_name_is_missing_is_refused" }
+
+[[rule]]
+id = "registry.table-row"
+sentence = "A rule whose home is a table has a row of that table carrying its id, and each row's id names a rule."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/src/check.rs", symbol = "row_problems" }
+test = { file = "crates/team-model/tests/check.rs", name = "a_rule_with_no_row_and_a_row_with_no_rule_are_both_refused" }
+
+[[rule]]
+id = "registry.citation-names-rule"
+sentence = "A citation of a rule in a Markdown file names a rule of the registry."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/src/check.rs", symbol = "citation_problems" }
+test = { file = "crates/team-model/tests/check.rs", name = "a_citation_of_no_rule_is_refused_and_one_in_a_code_span_or_a_fence_is_left_alone" }
+
+[[rule]]
+id = "registry.sentence-line"
+sentence = "A line that begins with a citation of a rule says the rule's sentence after it."
+decisions = ["T677 c"]
+home = { file = "crates/team-model/src/check.rs", symbol = "citation_problems" }
+test = { file = "crates/team-model/tests/check.rs", name = "a_line_that_states_a_rule_in_other_words_is_refused" }

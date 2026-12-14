@@ -1,8 +1,8 @@
 ---
 layer: implementation
 kind: adr
-describes: [docs/rust-core.md, CONTEXT.md, tests/rust-core-doc.bats]
-verified: 2026-12-03
+describes: [docs/rust-core.md, CONTEXT.md, crates/team-model/src/check.rs]
+verified: 2026-12-14
 sources: [H271 Q1]
 status: accepted
 ---
@@ -21,3 +21,4 @@ This is the sixth of the seven principles every decision of the Rust core passes
 
 - It rules out a restated decision and a hand-kept copy of data.
 - How `docs/rust-core.md` keeps its citations, tables and decisions index is its [How it is kept](../rust-core.md#how-it-is-kept).
+- `team check` holds it: the doc's own rules, the citations of a registry rule and the tables that restate data are each a rule of the registry, and a change that breaks one fails `tests/team-check.bats`.
