@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use common::{
-    Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
+    HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
     value_of,
 };
 use fetch_sites::fake::{FakeRunner, Recorded};
@@ -25,8 +25,7 @@ use team_fetch::text::Line;
 const LINK: &str = "https://youtu.be/-Paperboat1?si=abc";
 const ADDRESS: &str = "https://www.youtube.com/watch?v=-Paperboat1";
 const HEAD: &str = "Fold a paper boat\n\nA boat from one sheet, in three folds.\n\nPaper: any A4 sheet.\n\nChapters:\n0:00 The sheet\n0:21 The folds";
-const BY_HAND: &str =
-    "Lay the sheet flat.\nFold it in half,\nshort side to short side.\nPress the crease.";
+const BY_HAND: &str = "0:00 Lay the sheet flat.\n0:02 Fold it in half,\n0:02 short side to short side.\n0:05 Press the crease.";
 
 struct Visit {
     machine: Machine,
@@ -335,31 +334,57 @@ fn captioned(captions: Recorded) -> String {
     transcript.to_owned()
 }
 
+fn of_events(events: &Value) -> Recorded {
+    Recorded::printing("").leaving(
+        "captions.chosen.json3",
+        json!({ "events": events }).to_string(),
+    )
+}
+
 #[test]
-fn captions_that_roll_up_the_screen_give_each_line_once() {
+fn captions_that_roll_up_the_screen_give_each_line_once_with_its_first_time() {
     assert_eq!(
         captioned(captions("by-youtube.json3")),
-        "lay the sheet flat\nfold it in half\npress the crease\n[Music]"
+        "0:00 lay the sheet flat\n0:01 fold it in half\n0:06 press the crease\n0:08 [Music]"
     );
 }
 
 #[test]
-fn a_line_said_again_after_another_is_kept() {
-    let said = ["Fold.", "Turn it.", "Fold.", "Fold."];
-    let events = said.map(|words| json!({"segs": [{"utf8": words}]}));
-    let said_again = Recorded::printing("").leaving(
-        "captions.chosen.json3",
-        json!({ "events": events }).to_string(),
-    );
+fn a_line_said_again_after_another_is_kept_with_its_own_time() {
+    let said = [
+        (1_000, "Fold."),
+        (2_500, "Turn it."),
+        (61_999, "Fold."),
+        (64_000, "Fold."),
+    ];
+    let events = said.map(|(at, words)| json!({"tStartMs": at, "segs": [{"utf8": words}]}));
 
-    assert_eq!(captioned(said_again), "Fold.\nTurn it.\nFold.");
+    assert_eq!(
+        captioned(of_events(&json!(events))),
+        "0:01 Fold.\n0:02 Turn it.\n1:01 Fold."
+    );
+}
+
+#[test]
+fn an_event_with_no_time_gives_its_lines_without_one() {
+    let events = json!([
+        {"tStartMs": 3_000, "segs": [{"utf8": "Fold."}]},
+        {"segs": [{"utf8": "Turn it.\nPress."}]},
+        {"tStartMs": "soon", "segs": [{"utf8": "Open."}]},
+        {"tStartMs": -1, "segs": [{"utf8": "Close."}]},
+        {"tStartMs": 3_723_000, "segs": [{"utf8": "Done."}]},
+    ]);
+
+    assert_eq!(
+        captioned(of_events(&events)),
+        "0:03 Fold.\nTurn it.\nPress.\nOpen.\nClose.\n1:02:03 Done."
+    );
 }
 
 const NO_SOUND: &str = "no transcript: the site gave no sound, so this is the caption alone";
 const TOO_LONG: &str = "no transcript: it is longer than 60 minutes";
 const NO_AUDIO: &str = "no whole transcript: some audio could not be had or written down";
 const NO_SPEECH_TOOL: &str = "no transcript: the speech tool is not installed";
-const HEARD: &str = "Start with a square sheet.\nFold it in half.";
 
 fn uncaptioned(alter: impl FnOnce(&mut Value)) -> Recorded {
     altered(|answer| {

@@ -580,7 +580,10 @@ fn a_videos_captions_are_read_by_the_real_yt_dlp() {
 
     assert_eq!(fetched.source, "yt-dlp captions, made by a person");
     let text = fetched.text.as_str();
-    assert!(text.contains("Transcript:\nLay the sheet flat."), "{text}");
+    assert!(
+        text.contains("Transcript:\n0:00 Lay the sheet flat.\n0:02 Fold it in half,"),
+        "{text}"
+    );
 }
 
 const SUMS: &[u8] = include_bytes!("fixtures/yt-dlp/SHA2-256SUMS");

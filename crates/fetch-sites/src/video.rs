@@ -6,6 +6,7 @@ use team_clock::Clock;
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Kind, Link};
+use team_fetch::moment::Moment;
 use team_fetch::record::{Fetched, NoTranscript};
 use team_fetch::text::{Line, Text};
 use team_platform::Platform;
@@ -147,18 +148,9 @@ fn chapters(answer: &Value) -> Option<String> {
     let lines = chapters.iter().filter_map(|chapter| {
         let title = Line::read(chapter.get("title")?.as_str()?)?;
         let start = chapter.get("start_time")?.as_f64()?;
-        let start = Duration::try_from_secs_f64(start).ok()?.as_secs();
-        Some(format!("{} {title}", clock_time(start)))
+        let start = Moment::down_from(Duration::try_from_secs_f64(start).ok()?);
+        Some(format!("{start} {title}"))
     });
     let lines = lines.collect::<Vec<_>>();
     (!lines.is_empty()).then(|| format!("Chapters:\n{}", lines.join("\n")))
-}
-
-fn clock_time(seconds: u64) -> String {
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours == 0 {
-        format!("{minutes}:{seconds:02}")
-    } else {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    }
 }

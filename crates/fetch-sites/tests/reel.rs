@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use common::{
-    Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
+    HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
     value_of,
 };
 use fetch_sites::fake::{FakeRunner, Recorded};
@@ -28,6 +28,9 @@ use team_platform::Platform;
 const REEL: &str = "https://www.instagram.com/reel/Cinvented01/?igsh=abc";
 const POST: &str = "https://www.instagram.com/p/Cinvented04/";
 const CAPTION: &str = "How to fold a paper lantern in four steps.\n\n1. Fold the sheet in half.\n2. Cut the slits.\n3. Roll it.\n4. Glue the handle.";
+
+const FOLD: &str = "[00:00:01.200 --> 00:00:02.000]  Fold the sheet.\n";
+const GLUE: &str = "[00:00:03.900 --> 00:00:05.000]  Glue the handle.\n";
 
 const START: i64 = 1_790_000_000;
 
@@ -172,7 +175,7 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
 
     assert_eq!(
         fetched.text.as_str(),
-        format!("{CAPTION}\n\nTranscript:\nStart with a square sheet.\nFold it in half.")
+        format!("{CAPTION}\n\nTranscript:\n{HEARD}")
     );
     assert_eq!(missing(&fetched), [""; 0]);
     assert_eq!(fetched.source, "yt-dlp audio");
@@ -249,6 +252,117 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
             .map(|stage| stage.network.is_some())
             .collect::<Vec<_>>(),
         [true, true, false, false, false]
+    );
+    let threads = value_of(&stages[4], "-t");
+    assert_eq!(
+        arguments(&stages[4]),
+        [
+            "-l",
+            "auto",
+            "-np",
+            "-sns",
+            "--vad",
+            "-vm",
+            "/tools/voice-model",
+            "-m",
+            "/tools/speech-model",
+            "-t",
+            threads,
+            "-f",
+            "audio-1.wav",
+        ]
+    );
+}
+
+fn transcribed(words: &str) -> Result<Fetched, Failure> {
+    let visit = Visit::new([
+        wordless("reel.json"),
+        audio(1),
+        probed(),
+        converted(1, 12),
+        spoken(words),
+    ]);
+    visit.fetch(REEL)
+}
+
+#[test]
+fn each_line_of_speech_has_its_time_rounded_down() {
+    let words = concat!(
+        "[00:00:00.999 --> 00:00:02.000]   Start with a square sheet.  \n",
+        "[00:00:59.999 --> 00:01:02.000]Fold it in half.\n",
+        "[00:01:00.000 --> 00:01:03.000]  Crease it.\n",
+        "[01:02:05.500 --> 01:02:07.000]  Then open it.\n",
+    );
+
+    let fetched = transcribed(words).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        "Transcript:\n0:00 Start with a square sheet.\n0:59 Fold it in half.\n1:00 Crease it.\n1:02:05 Then open it."
+    );
+}
+
+#[test]
+fn a_stamp_with_no_words_is_dropped_and_a_line_with_no_stamp_is_kept() {
+    let words = concat!(
+        "[00:00:01.000 --> 00:00:02.000]   \n",
+        "  a line with no stamp  \n",
+        "[00:00:04.000 --> 00:00:05.000]  Fold it.\n",
+        "[00:00:06.000] not a whole stamp\n",
+        "[00:00:07.000 -> 00:00:08.000]  an arrow that is not one\n",
+        "[0:00:09.000 --> 00:00:10.000]  an hour of one digit\n",
+        "[00:00:11.00 --> 00:00:12.000]  a fraction of two digits\n",
+        "[00:60:13.000 --> 00:00:14.000]  sixty minutes\n",
+    );
+
+    let fetched = transcribed(words).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        concat!(
+            "Transcript:\n",
+            "a line with no stamp\n",
+            "0:04 Fold it.\n",
+            "[00:00:06.000] not a whole stamp\n",
+            "[00:00:07.000 -> 00:00:08.000]  an arrow that is not one\n",
+            "[0:00:09.000 --> 00:00:10.000]  an hour of one digit\n",
+            "[00:00:11.00 --> 00:00:12.000]  a fraction of two digits\n",
+            "[00:60:13.000 --> 00:00:14.000]  sixty minutes",
+        )
+    );
+}
+
+#[test]
+fn words_that_look_like_a_stamp_after_the_real_one_stay_words() {
+    let words =
+        "[00:00:03.000 --> 00:00:04.000]  [00:00:09.000 --> 00:00:10.000] is what it printed\n";
+
+    let fetched = transcribed(words).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        "Transcript:\n0:03 [00:00:09.000 --> 00:00:10.000] is what it printed"
+    );
+}
+
+#[test]
+fn sound_with_stamps_and_no_words_is_no_speech() {
+    let words = "[00:00:00.000 --> 00:00:02.000]  \n\n[00:00:02.000 --> 00:00:04.000]\n";
+
+    assert_eq!(transcribed(words).unwrap_err(), Failure::NothingReadable);
+
+    let visit = Visit::new([
+        answer("reel.json"),
+        audio(1),
+        probed(),
+        converted(1, 12),
+        spoken(words),
+    ]);
+    caption_alone(
+        &visit,
+        REEL,
+        "no speech was found in the audio",
+        &["yt-dlp", "yt-dlp", "ffprobe", "ffmpeg", "whisper-cli"],
     );
 }
 
@@ -554,8 +668,8 @@ fn a_post_of_two_videos_and_a_photo_gives_both_speeches_and_names_the_unread_pic
         probed(),
         converted(1, 12),
         converted(2, 20),
-        spoken(" Fold the sheet.\n"),
-        spoken(" Glue the handle.\n"),
+        spoken(FOLD),
+        spoken(GLUE),
     ]);
 
     let fetched = visit.fetch(POST).unwrap();
@@ -563,7 +677,7 @@ fn a_post_of_two_videos_and_a_photo_gives_both_speeches_and_names_the_unread_pic
     assert_eq!(
         fetched.text.as_str(),
         format!(
-            "{CAPTION}\n\nTranscript of video 1:\nFold the sheet.\n\nTranscript of video 2:\nGlue the handle."
+            "{CAPTION}\n\nTranscript of video 1:\n0:01 Fold the sheet.\n\nTranscript of video 2:\n0:03 Glue the handle."
         )
     );
     assert_eq!(missing(&fetched), [A_PICTURE]);
@@ -608,12 +722,12 @@ fn the_limits_count_a_posts_videos_together() {
         probed(),
         audio(2).leaving_length("audio-2", 40 * 1024 * 1024 + 1),
         converted(1, 12),
-        spoken(" Fold the sheet.\n"),
+        spoken(FOLD),
     ]);
     let fetched = too_many_bytes.fetch(POST).unwrap();
     assert_eq!(
         fetched.text.as_str(),
-        format!("{CAPTION}\n\nTranscript of video 1:\nFold the sheet.")
+        format!("{CAPTION}\n\nTranscript of video 1:\n0:01 Fold the sheet.")
     );
     assert_eq!(missing(&fetched), [NO_AUDIO, A_PICTURE]);
 
@@ -622,7 +736,7 @@ fn the_limits_count_a_posts_videos_together() {
         audio(1).leaving_length("audio-1", 100 * 1024 * 1024),
         probed(),
         converted(1, 12),
-        spoken(" Fold the sheet.\n"),
+        spoken(FOLD),
     ]);
     assert_eq!(
         missing(&none_left.fetch(POST).unwrap()),
@@ -730,7 +844,7 @@ fn a_wall_or_a_limit_met_at_the_audio_leaves_the_caption_and_ends_the_asking() {
             probed(),
             failing(words),
             converted(1, 12),
-            spoken(" Fold the sheet.\n"),
+            spoken(FOLD),
         ]);
         let fetched = after_one.fetch(POST).unwrap();
         assert_eq!(fetched.source, "yt-dlp audio");
@@ -749,12 +863,12 @@ fn speech_with_no_caption_is_still_a_text() {
         audio(1),
         probed(),
         converted(1, 12),
-        spoken(" Fold the sheet.\n"),
+        spoken(FOLD),
     ]);
 
     let fetched = visit.fetch(REEL).unwrap();
 
-    assert_eq!(fetched.text.as_str(), "Transcript:\nFold the sheet.");
+    assert_eq!(fetched.text.as_str(), "Transcript:\n0:01 Fold the sheet.");
     assert_eq!(missing(&fetched), [""; 0]);
 }
 
