@@ -833,9 +833,6 @@ pub(crate) async fn claim_all(shared: &Shared, events: Vec<String>) -> Result<To
     Ok(acting)
 }
 
-/// Appends `events` as one batch.
-/// A `key` the writer holds already is answered `already` and appends nothing;
-/// a batch with no key is always appended.
 pub(crate) async fn append_all(
     shared: &Shared,
     events: Vec<String>,

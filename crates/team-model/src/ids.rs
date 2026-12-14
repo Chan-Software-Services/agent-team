@@ -361,16 +361,10 @@ impl WordId {
     }
 }
 
-/// The key `teamd` appends an act of Daniel's under, and writes on its
-/// line as `act_key`, so a retry of the act finds its line and logs nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ActKey(String);
 
 impl ActKey {
-    /// A word's key: `<word id>/<digest>`, the digest the first 12 hex
-    /// digits of the sha256 of the line less `ts`, its fields sorted by name
-    /// at every depth, as compact JSON; so two PRs one message approves get
-    /// two keys, and a retry with another `ts` gets the first one's.
     #[must_use]
     pub fn word(word: &WordId, line: &Value) -> ActKey {
         let mut line = line.clone();

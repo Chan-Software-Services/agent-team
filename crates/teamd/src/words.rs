@@ -248,9 +248,6 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
     })
 }
 
-/// The answer a word logged already under `act` was given, built from its line;
-/// `None` when no line of the task holds the key.
-/// A word voided since is refused, as a log of it would be.
 fn logged_as(
     events: &[Value],
     word: &WordId,
