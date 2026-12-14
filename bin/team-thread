@@ -27,7 +27,7 @@
 #   wait      Blocks until Daniel posts in the open task's interview thread, then prints each of
 #             their new messages, oldest first, as one JSON line: {"id", "sent" (Discord's
 #             timestamp), "text" (verbatim), "attachments" (only when there are any: each one's
-#             {"url", "saved"} or {"url", "error"})}. New means after --after's message, else
+#             {"url", "saved"}, {"url", "saved", "text"} or {"url", "error"})}. New means after --after's message, else
 #             after the bot's latest post in the thread (the last question, so an answer that came
 #             before the wait began is still new), else every message in it. Daniel is the
 #             top-level allowFrom of the Discord plugin's ~/.claude/channels/discord/access.json;
@@ -42,11 +42,16 @@
 #             path: a PNG, JPEG, GIF or WebP by its first bytes, of at most 20 MiB, named for
 #             Discord's file name with anything but letters, digits, ".", "_" and "-" replaced,
 #             its extension from those bytes, and numbered (-2, -3, ... before the extension) when
-#             that name is taken, so it never overwrites a file. Anything else keeps its link, with
-#             "error" saying why it was not saved: a link off Discord's CDN, a type Discord calls
-#             no image or a size Discord gives over the limit (none of these fetched), a file over
-#             the limit, first bytes of another kind, a failed download or a ui/ it cannot write
-#             in. None of these ends the wait.
+#             that name is taken, so it never overwrites a file. A long message Discord turned into
+#             a text/plain attachment (message.txt, any charset) is saved the same way, with the
+#             extension .txt and no first bytes checked but that the file is not empty and holds no
+#             NUL byte, and its words come as "text", verbatim, beside "saved" (a text over 100000
+#             bytes keeps its path alone), so the message reads as what Daniel wrote; the message's
+#             own "text" stays what Discord gave. Anything else keeps its link, with "error"
+#             saying why it was not saved: a link off Discord's CDN, a type Discord calls neither an
+#             image nor text/plain or a size Discord gives over the limit (none of these fetched),
+#             a file over the limit, first bytes of another kind, a text with none or a NUL byte, a
+#             failed download or a ui/ it cannot write in. None of these ends the wait.
 #             While the task's walk is on in this thread, it first logs the latest of them as a
 #             walk-message, its id and the time, never its words, which keeps the walk counting
 #             (walk_holds in bin/lib/ledger.jq); a line that cannot be logged is said on stderr, and
@@ -199,17 +204,20 @@ thread_parent() {
 }
 
 # Save the attachment <json> describes in $ui under a free name and print its path, or print why
-# not and fail. It downloads to a hidden file in $ui, and only a whole, checked file takes its name,
+# not and fail: an image, or a text/plain one (any charset), which is what Discord makes of a long
+# message. It downloads to a hidden file in $ui, and only a whole, checked file takes its name,
 # by a hard link, which fails on a name already taken, a dangling link's included; one killed midway
 # leaves only the hidden file, which nothing lists and team-close removes. The CDN takes no token,
 # so this is plain curl rather than discord_api, whose token must reach the API alone:
-# save_image <json>
-save_image() {
-  local url stem type incoming bytes kind target n=2 why=''
+# save_attachment <json>
+save_attachment() {
+  local url stem type incoming bytes kind target n=2 why='' text=false
   url=$(jq -r .url <<<"$1")
   [[ $url =~ $CDN_LINK ]] || { echo "not saved: its link is not on Discord's CDN, so it was not fetched"; return 1; }
   type=$(jq -r '.content_type | strings' <<<"$1")
-  if [[ -n $type && $type != image/* ]]; then
+  if [[ ${type,,} =~ ^text/plain[[:space:]]*(\;|$) ]]; then
+    text=true
+  elif [[ -n $type && $type != image/* ]]; then
     echo "not saved: Discord calls it $type, so it was not fetched"
     return 1
   fi
@@ -226,9 +234,16 @@ save_image() {
     why="not saved: $(grep -m 1 . "$scratch/error" || echo "the download failed")"
   else
     bytes=$(wc -c <"$incoming")
-    kind=$(image_type "$incoming")
+    if $text; then
+      # No NUL byte in it, and some byte, which is what text is by its bytes.
+      if ((bytes > 0)) && [[ $(tr -d '\0' <"$incoming" | wc -c) -eq $bytes ]]; then kind=txt; else kind=''; fi
+    else
+      kind=$(image_type "$incoming")
+    fi
     if ((bytes > MAX_IMAGE)); then
       why="not saved: over the limit of $MAX_IMAGE bytes"
+    elif [[ -z $kind && $text == true ]]; then
+      why="not saved: not text by its bytes"
     elif [[ -z $kind ]]; then
       why="not saved: not a PNG, JPEG, GIF or WebP by its first bytes"
     else
@@ -255,14 +270,22 @@ save_image() {
   echo "$ui/$target"
 }
 
-# Print a message of Daniel's read from the thread, each attachment saved or with why it was not:
-# print_message <found line>
+# The most of a saved text that is printed with its path, in bytes, so a line stays one a session
+# can read; a longer text keeps its path alone.
+MAX_SHOWN_TEXT=100000
+
+# Print a message of Daniel's read from the thread, each attachment saved or with why it was not,
+# and a saved text with its words: print_message <found line>
 print_message() {
   local attachment result
   : >"$scratch/outcomes"
   while read -r attachment; do
-    if result=$(save_image "$attachment"); then
-      jq -c --arg saved "$result" '{url, saved: $saved}' <<<"$attachment"
+    if result=$(save_attachment "$attachment"); then
+      if [[ $result == *.txt && $(wc -c <"$result") -le $MAX_SHOWN_TEXT ]]; then
+        jq -c --arg saved "$result" --rawfile text "$result" '{url, saved: $saved, text: $text}' <<<"$attachment"
+      else
+        jq -c --arg saved "$result" '{url, saved: $saved}' <<<"$attachment"
+      fi
     else
       jq -c --arg error "$result" '{url, error: $error}' <<<"$attachment"
     fi >>"$scratch/outcomes"

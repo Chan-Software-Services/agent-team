@@ -174,7 +174,7 @@ PY
   echo "$real $(<"$port")" >"$DISCORD_DIR/real-curl"
 }
 
-# A file on the fake CDN named <name> with <kind>'s first bytes: cdn_file <name> png|jpeg|gif|webp|html
+# A file on the fake CDN named <name> with <kind>'s first bytes (text: two lines of text): cdn_file <name> png|jpeg|gif|webp|html|text
 cdn_file() {
   mkdir -p "$DISCORD_DIR/cdn"
   case $2 in
@@ -183,6 +183,7 @@ cdn_file() {
     gif) printf 'GIF89a%s' "$1" ;;
     webp) printf 'RIFF\x10\x00\x00\x00WEBPVP8 %s' "$1" ;;
     html) printf '<html>%s</html>' "$1" ;;
+    text) printf 'A long answer.\nIts second line, with "quotes" and a \\ backslash.\n' ;;
   esac >"$DISCORD_DIR/cdn/$1"
 }
 
@@ -591,6 +592,41 @@ image-4.png"
   assert_equal "$(jq -r .text <<<"$output")" "These"
   assert_equal "$(ui_files)" ""
   [[ $(cdn_calls) != *note.pdf* ]]
+}
+
+@test "a long message Discord sent as a message.txt is saved in ui/ and its text shown, and a text that is no text, or too long to show, is not" {
+  interview_logged
+  say 1564000000000000001 "$BOT" "Q1"
+  cdn_file message.txt text
+  cdn_file again.txt text
+  cdn_file binary.txt text
+  printf 'a\0b' >"$DISCORD_DIR/cdn/binary.txt"
+  cdn_file big.txt text
+  head -c 100001 /dev/zero | tr '\0' x >"$DISCORD_DIR/cdn/big.txt"
+  : >"$DISCORD_DIR/cdn/empty.txt"
+  say_with 1564000000000000002 "$DANIEL" "" \
+    "$(attachment message.txt '{content_type: "text/plain; charset=utf-8"}')" \
+    "$(attachment again.txt '{filename: "message.txt", content_type: "Text/Plain"}')" \
+    "$(attachment binary.txt '{content_type: "text/plain"}')" \
+    "$(attachment empty.txt '{content_type: "text/plain"}')" \
+    "$(attachment big.txt '{content_type: "text/plain"}')"
+  run_bin -0 team-thread wait T7
+  assert_equal "$(outcomes | jq -c 'del(.text)')" '{"url":"message.txt","saved":"message.txt"}
+{"url":"again.txt","saved":"message-2.txt"}
+{"url":"binary.txt","error":"not saved: not text by its bytes"}
+{"url":"empty.txt","error":"not saved: not text by its bytes"}
+{"url":"big.txt","saved":"big.txt"}'
+  assert_equal "$(outcomes | sed -n 1p | jq -r .text)" "$(cat "$DISCORD_DIR/cdn/message.txt")"
+  assert_equal "$(outcomes | sed -n 2p | jq -r .text)" "$(cat "$DISCORD_DIR/cdn/message.txt")"
+  # A text over 100000 bytes keeps its path alone, so the line stays one a session can read.
+  assert_equal "$(outcomes | sed -n 5p | jq 'has("text")')" "false"
+  cmp "$DISCORD_DIR/cdn/message.txt" "$TEAM_HOME/tasks/T7/ui/message.txt"
+  cmp "$DISCORD_DIR/cdn/big.txt" "$TEAM_HOME/tasks/T7/ui/big.txt"
+  assert_equal "$(ui_files)" "./big.txt
+./message-2.txt
+./message.txt"
+  # The message's own text stays what Discord gave.
+  assert_equal "$(jq -r .text <<<"$output")" ""
 }
 
 @test "an image over the limit is not kept, by Discord's word with no fetch or by the file's own size" {
