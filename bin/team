@@ -35,7 +35,7 @@
 #   team hook codegraph-reminder
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>] [--json]
-#   team fetch <link> [--json]
+#   team fetch <link> [--at <times> [--video <n>]] [--json]
 #   team fetch --capabilities [--json] | --install | --stats [--json]
 #   team <command> --help[=brief|full] [--json]
 #
