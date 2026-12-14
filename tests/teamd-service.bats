@@ -367,7 +367,8 @@ units() {
   run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
   assert_equal "$status" 0
   assert_equal "${lines[1]}" "door-discord's unit rewritten and door-discord restarted"
-  assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)"')" '["--user","restart","agent-team-door-discord.service"]'
+  assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)"')" "$(printf '%s\n' \
+    '["--user","enable","agent-team-door-discord.service"]' '["--user","restart","agent-team-door-discord.service"]')"
   grep -qxF "Environment=\"TEAM_RUNTIME_DIR=$XDG_RUNTIME_DIR/agent-team\"" "$door"
   run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
   assert_equal "$status" 0
