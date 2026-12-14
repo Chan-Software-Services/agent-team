@@ -2,13 +2,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use team_model::canonical::RepoMoves;
+use team_model::canonical::as_read;
 use team_model::chain;
 use team_model::error::Error;
 use team_model::event::Event;
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, WordId};
 use team_model::lifecycle::{Status, TABLE};
-use team_model::rename::wire_upcast;
 use team_model::upcast::upcast;
 use team_model::verify::ReadKind;
 use team_model::word::{self, WordInput, WordState};
@@ -87,7 +86,7 @@ impl Words {
             let Ok(value) = serde_json::from_slice::<Value>(line) else {
                 continue;
             };
-            let value = RepoMoves::embedded().canonical_event(&wire_upcast(&value));
+            let value = as_read(&value);
             if let Ok(event) = upcast(usize::try_from(number).unwrap_or(usize::MAX), &value)
                 && WordInput::of(&event).is_some()
             {
