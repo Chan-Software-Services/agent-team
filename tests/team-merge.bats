@@ -209,6 +209,39 @@ ticket() {
   check_passes_unchained
 }
 
+# T14 as a small task whose approved plan is the coordinator's plan.md alone, as the coordinator
+# approves one before the builder is launched, then its builder writing one ticket of its own and
+# reporting its PR, never a ticket-done: small_task_with_own_ticket
+small_task_with_own_ticket() {
+  in_worktree
+  jq -c 'if .event == "opened" then .path = "small" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d"}}'
+  printf '# 01\n\nBlocked by: None\n\n- [ ] wait for the exit\n' >"$wt/.scratch/task/tickets/01-wait-for-exit.md"
+}
+
+@test "a small task with no approved ticket plan merges whole whatever tickets its builder wrote: no phases left, so it reads merged" {
+  small_task_with_own_ticket
+  run_bin -0 team-tickets T14
+  assert_equal "$output" "01 ready   wait-for-exit"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c 'has("phases_left")')" false
+  [[ $stderr != *tickets* ]]
+  stub_reply claude "[]"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -r .phase <<<"$output")" merged
+}
+
+@test "a small task whose approved plan names a spec.md has a ticket plan, so a ticket not done keeps its merge a part" {
+  small_task_with_own_ticket
+  event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
+  run_bin -0 team-merge T14
+  assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
+  stub_reply claude "[]"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -r .phase <<<"$output")" merged-part
+}
+
 @test "a task with no tickets logs no phases_left" {
   in_worktree
   run_bin -0 --separate-stderr team-merge T14
