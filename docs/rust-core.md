@@ -885,7 +885,7 @@ The property tests, the fold check and the replay hold the typed machines to the
 The lease's spec is checked with Apalache and driven against `team-core`'s lease code (H263 Q3).
 The injection corpus built for today's hooks is `team-guard`'s acceptance suite (H257).
 Since `team-guard` is to read no shell from step 8, each of its cases that is a shell command is on Linux to be met by the home [What the kernel cannot hold](#what-the-kernel-cannot-hold) gives it, or named a known gap.
-Each case says so in its `after` field, which names the outcome and the verb, kernel refusal or check that ends the act once its hook is gone, and the corpus's own test refuses a case without one.
+Each case says so in its `after` field, which names the outcome and who holds it (a verb, the kernel, a check, a removed capability or nothing) once its hook is gone, and the corpus's own test refuses a case without one.
 No property is to be proven for now, so Lean and Aeneas stay off the plan until Daniel names one (H263 Q5).
 
 The rule registry, the decision links and the doc tables' checks are designed into the core and built by its steps, never in bash first (T677 c).

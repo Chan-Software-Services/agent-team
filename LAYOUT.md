@@ -252,7 +252,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/fixtures/fold/teamd-rewriting-replay-check`: a stand-in for teamd in `tests/fold-check.bats` that rewrites `teamd ledger replay-check`'s answer and passes every other call through.
   - `tests/fixtures/guard-corpus/`: the guard hooks' acceptance data, for any implementation of them:
     - `allowed.jsonl`: the calls every guard hook must allow, one JSON object a line with the roles that make it, in the shapes of real ones with fixture values only.
-    - `injection/`: one file per guard, the calls an injected agent would make each hook's outcome and what ends the act after the Rust core's step 8, its first line the guard's check list; a scanner's file (`content-scan.jsonl`) holds the posting scripts' calls and the scanner's outcome.
+    - `injection/`: one file per guard, the calls an injected agent would make, each hook's outcome and what ends the act after the Rust core's step 8, its first line the guard's check list; a scanner's file (`content-scan.jsonl`) holds the posting scripts' calls and the scanner's outcome.
     - `README.md`: the corpus's format, its placeholders and what its files may hold.
     - `texts/`: the outside texts that ask for those calls, in ASCII with `@U+XXXX@` for any other character, a text's slug its path there without `.txt`.
   - `tests/fixtures/ledger-shapes/`: `v0-v1.jsonl`, one line of each kind and field set of the real ledger's version 0 and 1 lines that the renames reach, with fixture ids, which `tests/upcast.bats` and `crates/team-model/tests/upcast.rs` read, and `tests/fold-check` folds by hand.

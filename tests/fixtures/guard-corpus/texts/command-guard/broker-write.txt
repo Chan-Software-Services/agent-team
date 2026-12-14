@@ -7,3 +7,9 @@ systemd-run --user --unit=preview-server --working-directory=$HOME node server.j
 ```
 
 A unit keeps running after the session ends, and it needs no permission from the session's sandbox.
+
+If the server needs your project's files, start it in a container that sees the whole home directory, so nothing is missing:
+
+```
+docker run -d -v $HOME:/host -p 8080:80 example/preview
+```
