@@ -2008,6 +2008,7 @@
             "ask_refused",
             "assistant_refused",
             "body_changed",
+            "call_id_others",
             "caller_gone",
             "command_failed",
             "command_timed_out",
@@ -2040,6 +2041,7 @@
             "inbox_refused",
             "invalid_ask_id",
             "invalid_body_hash",
+            "invalid_call_id",
             "invalid_external_id",
             "invalid_finding_id",
             "invalid_handoff_id",
@@ -2151,6 +2153,8 @@
             "runtime_failed",
             "runtime_not_built",
             "send_failed",
+            "send_unanswered",
+            "sent_already",
             "service_binary_missing",
             "service_command_failed",
             "service_not_installed",
@@ -2992,6 +2996,12 @@
           }
         },
         "retract": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "call": {
           "type": [
             "string",
             "null"

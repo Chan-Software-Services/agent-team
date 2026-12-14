@@ -205,6 +205,7 @@ pub struct Shared {
     pub doors: Doors,
     pub staging: PathBuf,
     pub keep_alive: Duration,
+    pub settle_wait: Duration,
     pub rechecks: Rechecks,
     pub inbox: inbox::Keeper,
     pub interrupted: notices::Interrupted,

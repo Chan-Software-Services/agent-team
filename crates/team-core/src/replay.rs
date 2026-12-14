@@ -7,7 +7,7 @@ use serde_json::Value;
 use team_model::canonical::RepoMoves;
 use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
-use team_model::effect::{EffectInput, EffectKey, Effects};
+use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
 use team_model::event::{Event, EventKind};
 use team_model::lifecycle::{LifecycleState, Status, TABLE};
@@ -180,6 +180,14 @@ impl Replay {
         if let Some(act) = value.get("act_key").and_then(Value::as_str) {
             self.keys
                 .entry(act.to_owned())
+                .or_insert_with(|| answered(task, kind));
+        }
+        if kind == "effect-claimed"
+            && text(value, "effect") == EffectKind::DoorPost.word()
+            && let Some(key) = value.get("key").and_then(Value::as_str)
+        {
+            self.keys
+                .entry(key.to_owned())
                 .or_insert_with(|| answered(task, kind));
         }
         self.queue.name(value);

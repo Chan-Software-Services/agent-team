@@ -454,6 +454,22 @@ impl BodyHash {
     }
 }
 
+string_id!(CallId, call_id, IdReason::InvalidCallId);
+
+fn call_id(text: &str) -> bool {
+    text.len() == 32
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+impl CallId {
+    #[must_use]
+    pub fn of(bytes: [u8; 16]) -> CallId {
+        CallId(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+}
+
 pub const PARK_KINDS: &[&str] = &["held", "blocked", "waiting", "paused", "asked"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

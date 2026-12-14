@@ -1967,7 +1967,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "how the claimed effect of that key ended; written by teamd alone, from step 3",
+            "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
         ),
         required: &[
             ("effect", FieldType::String),
@@ -1975,9 +1975,15 @@ const KINDS: &[KindSpec] = &[
             ("key", FieldType::String),
             ("outcome", FieldType::OneOf(&["done", "failed"])),
         ],
-        optional: &[("detail", FieldType::String)],
+        optional: &[
+            ("detail", FieldType::String),
+            ("messages", FieldType::Array),
+        ],
         field_writers: &[],
-        field_when: &[],
+        field_when: &[(
+            "messages",
+            &[("outcome", &["done"]), ("effect", &["door-post"])],
+        )],
         one_of: &[],
     },
     KindSpec {

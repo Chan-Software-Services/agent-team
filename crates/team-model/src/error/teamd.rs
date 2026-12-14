@@ -44,6 +44,14 @@ reasons! {
                 socket.display()
             )
         };
+        SendUnanswered { what: String, seconds: u64, cause: String }
+            as { what, seconds, cause }
+            => "send_unanswered", Refused, |formatter| {
+            write!(
+                formatter,
+                "teamd has not answered the {what} in {seconds}s: {cause}; it may have gone, so look there before you run the command again"
+            )
+        };
         TeamdAnswerUnreadable { socket: PathBuf, problem: String }
             as { socket, problem }
             => "teamd_answer_unreadable", Bug, |formatter| {

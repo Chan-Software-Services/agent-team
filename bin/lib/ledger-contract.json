@@ -1280,7 +1280,7 @@
     },
     "effect-settled": {
       "writer": "teamd",
-      "about": "how the claimed effect of that key ended; written by teamd alone, from step 3",
+      "about": "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
       "required": {
         "effect": "string",
         "target": "string",
@@ -1291,7 +1291,18 @@
         ]
       },
       "optional": {
-        "detail": "string"
+        "detail": "string",
+        "messages": "array"
+      },
+      "field_when": {
+        "messages": {
+          "outcome": [
+            "done"
+          ],
+          "effect": [
+            "door-post"
+          ]
+        }
       }
     },
     "item-opened": {

@@ -987,6 +987,7 @@ events! {
         key: String = "key",
         outcome: EffectSettledOutcome = "outcome",
         detail: Option<String> = "detail",
+        messages: Option<Vec<DoorRef>> = "messages",
         note: Option<String> = "note",
     },
     ItemOpened = "item-opened" {
