@@ -346,7 +346,6 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
     assert_eq!(
         words
             .words()
-            .iter()
             .map(|(word, state)| format!("{word} {}", state.name()))
             .collect::<Vec<_>>(),
         [

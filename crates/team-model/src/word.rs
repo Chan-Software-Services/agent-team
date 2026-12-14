@@ -2,6 +2,7 @@ use crate::error::{Error, WordReason};
 use crate::event::{Event, EventKind, PlanApprovedBy, ProposalApprovedBy};
 use crate::ids::{DoorRef, WordId};
 use crate::lifecycle::named;
+use crate::store::{Store, stepped};
 
 named! {
     WordState {
@@ -142,9 +143,19 @@ fn logged_message(kind: &EventKind) -> Option<&DoorRef> {
     None
 }
 
+pub fn step(from: Option<WordState>, word: &WordId, input: WordInput) -> Result<WordState, Error> {
+    stepped(
+        "word",
+        from.map(WordState::name),
+        input.name(),
+        transition(from, input),
+        |refusal| refusal.error(word),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Words {
-    words: Vec<(WordId, WordState)>,
+    words: Store<WordId, WordState>,
 }
 
 impl Words {
@@ -164,23 +175,18 @@ impl Words {
 
     #[must_use]
     pub fn state(&self, word: &WordId) -> Option<WordState> {
-        self.words
-            .iter()
-            .find(|(known, _)| known == word)
-            .map(|(_, state)| *state)
+        self.words.get(word).copied()
     }
 
     pub fn next(&self, word: &WordId, input: WordInput) -> Result<WordState, Error> {
-        transition(self.state(word), input)
-            .unwrap_or(Err(WordRefusal::NeverLogged))
-            .map_err(|refusal| refusal.error(word))
+        step(self.state(word), word, input)
     }
 
     pub fn step(&mut self, word: &WordId, input: WordInput) -> Result<WordState, Error> {
         let to = self.next(word, input)?;
-        match self.words.iter_mut().find(|(known, _)| known == word) {
-            Some(entry) => entry.1 = to,
-            None => self.words.push((word.clone(), to)),
+        match self.words.get_mut(word) {
+            Some(state) => *state = to,
+            None => self.words.put(word.clone(), to),
         }
         Ok(to)
     }
@@ -189,8 +195,7 @@ impl Words {
         WordInput::of(event).map(|(word, input)| self.step(&word, input))
     }
 
-    #[must_use]
-    pub fn words(&self) -> &[(WordId, WordState)] {
-        &self.words
+    pub fn words(&self) -> impl Iterator<Item = (&WordId, &WordState)> {
+        self.words.iter()
     }
 }

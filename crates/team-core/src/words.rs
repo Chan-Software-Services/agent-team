@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -8,6 +7,7 @@ use team_model::error::Error;
 use team_model::event::Event;
 use team_model::ids::{DoorRef, TEAM_TASK, TaskId, WordId};
 use team_model::lifecycle::{Status, TABLE};
+use team_model::store::Store;
 use team_model::upcast::upcast;
 use team_model::verify::ReadKind;
 use team_model::word::{self, WordInput, WordState};
@@ -25,9 +25,7 @@ pub struct Word {
 
 #[derive(Debug, Clone, Default)]
 pub struct Words {
-    machine: word::Words,
-    held: Vec<Word>,
-    index: HashMap<WordId, usize>,
+    held: Store<WordId, Word>,
 }
 
 impl Words {
@@ -38,34 +36,32 @@ impl Words {
 
     pub fn apply(&mut self, line: u64, event: &Event) -> Option<Result<WordState, Error>> {
         let (id, input) = WordInput::of(event)?;
-        let stepped = self.machine.step(&id, input);
-        if let Ok(state) = &stepped {
-            match self.index.get(&id) {
-                Some(&at) => {
-                    if let Some(word) = self.held.get_mut(at)
-                        && word.state != *state
-                    {
-                        word.state = *state;
+        let stepped = self.next(&id, input);
+        if let Ok(state) = stepped {
+            match self.held.get_mut(&id) {
+                Some(word) => {
+                    if word.state != state {
+                        word.state = state;
                         word.changed = line;
                     }
                 }
-                None => {
-                    self.index.insert(id.clone(), self.held.len());
-                    self.held.push(Word {
+                None => self.held.put(
+                    id.clone(),
+                    Word {
                         id,
                         task: event.task.clone(),
-                        state: *state,
+                        state,
                         logged: line,
                         changed: line,
-                    });
-                }
+                    },
+                ),
             }
         }
         Some(stepped)
     }
 
     pub fn next(&self, id: &WordId, input: WordInput) -> Result<WordState, Error> {
-        self.machine.next(id, input)
+        word::step(self.get(id).map(|word| word.state), id, input)
     }
 
     #[must_use]
@@ -98,12 +94,12 @@ impl Words {
 
     #[must_use]
     pub fn get(&self, id: &WordId) -> Option<&Word> {
-        self.index.get(id).and_then(|&at| self.held.get(at))
+        self.held.get(id)
     }
 
     #[must_use]
     pub fn all(&self) -> &[Word] {
-        &self.held
+        self.held.values()
     }
 }
 
