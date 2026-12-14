@@ -156,7 +156,7 @@ Step 3 keeps the read models in memory, rebuilt by replay at each start of `team
 ## The machines
 
 Every stateful thing is a typed machine in `team-model`, its states and allowed transitions as data or enums, tested the way `tests/lifecycle.bats` tests the lifecycle table; each is stored, its transitions being events, or derived on read from other events (H261).
-A state and an input that a table has no row for is a bug of the core, named as one, and never a refusal.
+In the word, item, effect and session machines, a state and an input that the table has no row for is a bug of the core, named as one, and never a refusal.
 
 The table gives each machine its states, whether it is stored or derived, where it is today and the step that builds it (T648 Q4):
 
