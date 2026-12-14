@@ -8,7 +8,7 @@ use team_model::chain::sha256_hex;
 use team_model::contract::CONTRACT;
 use team_model::error::{ClockReason, Error, ItemReason};
 use team_model::event::{Event, EventKind, ItemOpenedKind, ItemOpenedOwes, ItemOpenedWaits};
-use team_model::ids::{ItemId, TEAM_TASK, TaskId, Ts};
+use team_model::ids::{DoorRef, ItemId, TEAM_TASK, TaskId, Ts};
 use team_platform::{FileKind, Platform};
 
 use crate::items::Items;
@@ -332,6 +332,13 @@ pub fn line(short: &str, end: Option<&End>, added: &str) -> String {
     }
 }
 
+pub const TEAM_ASK_KEY: &str = "ask ";
+
+#[must_use]
+pub fn team_ask_key(id: &str) -> String {
+    format!("{TEAM_ASK_KEY}{id}")
+}
+
 #[must_use]
 pub fn hex(line: &str) -> String {
     sha256_hex(line.as_bytes()).chars().take(6).collect()
@@ -431,6 +438,28 @@ impl Owes {
         self.open
             .iter()
             .find(|owe| owe.task == *task && owe.key.as_deref() == Some(key))
+    }
+
+    #[must_use]
+    pub fn team_ask_ids(&self) -> Vec<&str> {
+        self.open
+            .iter()
+            .filter(|owe| owe.kind == Kind::Ask && owe.task.is_team())
+            .filter_map(|owe| owe.key.as_deref()?.strip_prefix(TEAM_ASK_KEY))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn team_ask(&self, id: &str) -> Option<&Owe> {
+        self.keyed(&TaskId::team(), &team_ask_key(id))
+    }
+
+    #[must_use]
+    pub fn answered(&self, id: &str, message: &DoorRef, at: &Ts) -> Option<(Owe, Value)> {
+        let owe = self.team_ask(id)?;
+        let mut line = closing(at, owe, "answered", None);
+        line["message"] = json!(message);
+        Some((owe.clone(), line))
     }
 
     pub fn add(&self, adding: &Adding, places: &Places<'_>, at: &Ts) -> Result<Opened, Error> {
