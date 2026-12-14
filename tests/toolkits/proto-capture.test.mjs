@@ -13,7 +13,10 @@
 // unavailable engine's rows, a row that fails alone (no element at one width, a navigation off
 // localhost, a load past 30 s), a redirect off localhost failing its rows, the exit status, the
 // refusals with nothing written, matrix.md, and two captures at once running one after the
-// other. Every engine the machine has runs; under CI=true a missing one fails, elsewhere it
+// other. One describe, "a context closed as its navigation off localhost is blocked", drives
+// launched.mjs's guardContext and closeGuarded directly, not through the CLI and the host: a
+// guarded context closed at once, in each engine, sends nothing off localhost, also when the page
+// sends a second navigation 40 ms after the first. Every engine the machine has runs; under CI=true a missing one fails, elsewhere it
 // skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -69,7 +72,8 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
 // The fixture site. /page takes, in its query: `long` (the page 3000 px tall), `away=narrow` (at
 // a narrow width its script sends the page off localhost, to [::1]), `hang=narrow` (at a narrow
 // width it writes an image that never answers, so the page never loads), `slow=<ms>` (its
-// report answers that late, so the page loads that late), and `tag`, kept in the report.
+// report answers that late, so the page loads that late), `again=<ms>` (its script sends the page off
+// localhost a second time that many ms after the first), and `tag`, kept in the report.
 // /login sets the login cookie; /redirect answers 302 to [::1]'s page.
 async function fixture(t) {
   const requests = [];
@@ -92,6 +96,7 @@ async function fixture(t) {
           const fields = { width: innerWidth, height: innerHeight, scale: devicePixelRatio, cls, overlay: typeof window.__protoOverlay, tag: ${JSON.stringify(query.tag ?? "")}, slow: ${JSON.stringify(query.slow ?? "0")} };
           document.write('<img alt="" src="/report?' + new URLSearchParams(fields) + '">');
           if (${JSON.stringify(query.away ?? "")} === cls) location.href = ${JSON.stringify(`${site?.other ?? ""}page`)};
+          if (${JSON.stringify(query.again ?? "")}) setTimeout(() => (location.href = ${JSON.stringify(`${site?.other ?? ""}page`)}), ${Number(query.again ?? 0) || 1000});
           if (${JSON.stringify(query.hang ?? "")} === cls) document.write('<img alt="" src="/never">');`;
         return html(`<title>page</title><style>
           html, body { margin: 0 }
@@ -402,34 +407,40 @@ describe("a navigation off localhost", () => {
 
 describe("a context closed as its navigation off localhost is blocked", () => {
   // WebKit sent such a request on when the page was closed before it had applied the guard's
-  // 204, in about one capture in ten on a loaded machine; each round here makes two such closes, on a fresh browser.
-  for (const engine of engines) {
-    test(`${engine}: closeGuarded sends nothing off localhost in 10 rounds of two closes`, async (t) => {
-      const proto = protoSession(t);
-      const site = await fixture(t);
-      if (!(await proto.engine(t, engine))) return;
-      const driver = launchedDriver(engine, { headless: true });
-      for (let round = 0; round < 10; round++) {
-        const browser = await driver.launch();
-        try {
-          for (const width of [390, 1440]) {
-            const context = await browser.newContext({ viewport: { width, height: 844 } });
-            let onBlocked;
-            const blocked = new Promise((resolve) => (onBlocked = resolve));
-            await guardContext(context, onBlocked);
-            const page = await context.newPage();
-            page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500`).catch(() => {});
-            await blocked;
-            await closeGuarded(context);
+  // 204, in about one capture in ten on a loaded machine; each round here makes two such closes,
+  // on a fresh browser, as soon as the first navigation is blocked. These drive launched.mjs
+  // directly, not through the host.
+  const closesAtOnce = (title, query) => {
+    for (const engine of engines) {
+      test(`${engine}: ${title}`, async (t) => {
+        const proto = protoSession(t);
+        const site = await fixture(t);
+        if (!(await proto.engine(t, engine))) return;
+        const driver = launchedDriver(engine, { headless: true });
+        for (let round = 0; round < 10; round++) {
+          const browser = await driver.launch();
+          try {
+            for (const width of [390, 1440]) {
+              const context = await browser.newContext({ viewport: { width, height: 844 } });
+              let onBlocked;
+              const blocked = new Promise((resolve) => (onBlocked = resolve));
+              await guardContext(context, onBlocked);
+              const page = await context.newPage();
+              page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500${query}`).catch(() => {});
+              await blocked;
+              await closeGuarded(context);
+            }
+          } finally {
+            await browser.close();
           }
-        } finally {
-          await browser.close();
         }
-      }
-      await sleep(500);
-      assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
-    });
-  }
+        await sleep(500);
+        assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
+      });
+    }
+  };
+  closesAtOnce("closeGuarded sends nothing off localhost in 10 rounds of two closes", "");
+  closesAtOnce("closeGuarded waits for a navigation blocked while it waits, and sends nothing off localhost", "&again=40");
 });
 
 describe("the refusals", () => {

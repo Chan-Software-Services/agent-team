@@ -43,7 +43,9 @@
 // about 200 ms on) is blocked all the same, the page staying on localhost, and the row keeps the
 // localhost page it took. The row's context is closed (closeGuarded) once the browser has taken the
 // guard's answer to a blocked navigation, or 5 s after it was blocked, else WebKit sends the request
-// on as the page closes.
+// on as the page closes. Not covered by that wait: the host's stop closes the browser of a capture
+// under way whole, and a page that sends itself off localhost every few ms can have a request in
+// flight as its row's context closes (launched.mjs's header).
 // The overlay is never in a capture's pages: its contexts get no init script and no binding.
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";

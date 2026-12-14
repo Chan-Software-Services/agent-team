@@ -80,8 +80,11 @@
 // A context closed while WebKit has not yet applied the 204 lets the request go: WebKit sends it on
 // as the page is torn down, seen in about one capture in ten to twenty on a heavily loaded machine.
 // So a guarded context is closed by closeGuarded, which first waits for each 204 to be fulfilled and
-// for the response it makes in the page, 5 s after the navigation was blocked at most. A browser
-// closed whole, as Daniel quits it, is not waited for.
+// for the response it makes in the page, a navigation blocked meanwhile included, 5 s in all at most.
+// What the guard does not hold, in any engine, since a route is the guard's only hook: a browser
+// closed whole (its user quitting it, or the host's stop closing a capture's browser mid-row), and a
+// page that sends itself off localhost every few ms while its context closes, whose navigation in
+// flight as it closes can reach the server (Chromium did, with one every 15 ms).
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
 // executable serves both and its availability is that file's.
 import { existsSync } from "node:fs";
@@ -185,7 +188,16 @@ async function withinAnswerTimeout(answered) {
 }
 
 export async function closeGuarded(context) {
-  await Promise.all([...(unanswered.get(context) ?? [])]);
+  const answers = unanswered.get(context) ?? new Set();
+  let expired = false;
+  let timer;
+  const late = new Promise((resolve) => (timer = setTimeout(() => ((expired = true), resolve()), answerTimeoutMs)));
+  try {
+    // An answer can be followed by another navigation, so until none is left or the 5 s are up.
+    while (answers.size && !expired) await Promise.race([Promise.all([...answers]), late]);
+  } finally {
+    clearTimeout(timer);
+  }
   await context.close();
 }
 
