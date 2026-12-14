@@ -35,7 +35,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::client::ClientError;
 use team_api::help;
 use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
-use team_cli::mcp;
+use team_cli::{mcp, resend};
 use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::lease::Role;
@@ -192,7 +192,7 @@ enum Group {
     Word(WordCommand),
     #[command(
         about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
-        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, and each image's attachment-posted, in one batch under the post's key.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
+        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, with the messages' ids, and each image's attachment-posted, in one batch.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nEach run sends a call id of its own, which teamd keys the claim by, so a send of the same call again gets the first one's answer and the door posts once; a --retract carries none.\nWhen teamd's answer is lost (the connection drops, or teamd answers that it is stopping), the command sends the post again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer, and a --retract, are not sent again.\nA retry of a post whose end teamd did not record, as when teamd was killed during it, is refused with \"was sent once already and is not sent again\", and so is a retry of one the door refused, with the door's reason.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the post in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
     )]
     Post {
         #[arg(
@@ -977,8 +977,8 @@ fn run(
                     .ok()
                     .filter(|session_id| !session_id.is_empty()),
                 resend_for: std::time::Duration::from_secs(resend_for),
-                clock: &mcp::SystemClock,
-                sleeper: &mcp::ThreadSleeper,
+                clock: &resend::SystemClock,
+                sleeper: &resend::ThreadSleeper,
                 unanswered: Vec::new(),
             };
             server
@@ -1065,6 +1065,11 @@ fn run(
             let platform = platform(os)?;
             let text = post::run(
                 platform.as_ref(),
+                resend::Resend {
+                    clock: &resend::SystemClock,
+                    sleeper: &resend::ThreadSleeper,
+                    resend_for: resend::RESEND_FOR,
+                },
                 post::Asked {
                     task,
                     coordinator,
