@@ -40,6 +40,7 @@ pub enum Machine {
     Word,
     Proposal,
     Finding,
+    Session,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -220,8 +221,10 @@ impl Replay {
                 {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
-                if moves_sessions(&event) {
-                    Arc::make_mut(&mut self.sessions).apply(&event);
+                if moves_sessions(&event)
+                    && let Err(error) = Arc::make_mut(&mut self.sessions).apply(&event)
+                {
+                    refusal(Machine::Session, vec![error.to_string()]);
                 }
                 self.conversations.apply(&event);
                 if let Some(Err(error)) = self.items.apply(number, &event) {
