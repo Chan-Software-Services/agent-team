@@ -198,8 +198,9 @@ slow_stop_test() {
   slow_stop_test 1
 }
 
-# A real teamd's stop is bounded by its drain and its connections, not by a few seconds, and a loaded
-# machine stretches it, so the helper waits on the exit and no clock.
+# A real teamd's stop is bounded by its drain, loops, writer, lease watch, connections and runtime,
+# not by a few seconds, and a loaded machine stretches it, so the helper waits on the exit and no
+# clock.
 @test "teamd_test_stop waits for a service that exits more than 5 seconds after TERM" {
   slow_stop_test 7
 }

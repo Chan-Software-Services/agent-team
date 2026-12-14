@@ -482,9 +482,9 @@ pause() {
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait for it
 # to let the lock go and then for the process to be gone (or a zombie its parent has yet to reap),
 # which it is not the moment the lock is free. The waits are on those events and on no clock: teamd's
-# own stop may take as long as its drain and its connections allow, and a loaded machine stretches
-# it, so a test that stops it is bounded by the runner's per-test timeout alone. Nothing when none
-# serves the home.
+# own stop may take as long as the bounds on its drain, loops, writer, lease watch, connections and
+# runtime allow, and a loaded machine stretches it, so a test that stops it is bounded by the
+# runner's per-test timeout alone. Nothing when none serves the home.
 teamd_test_stop() {
   local instance pid stat
   instance=$(teamd_test_instance) || return 0
