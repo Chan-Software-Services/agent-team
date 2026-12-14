@@ -4254,7 +4254,9 @@ SH
   echo '# changed' >>"$copy/bin/team-zzgamma"
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
   [[ ! -e $STUB_CALLS/team-heavy ]]
-  touch_zzlib "$copy"
+  echo '# changed' >>"$copy/bin/lib/zzmid.sh"
+  TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
+  assert_equal "$output" $'bin/lib/zzmid.sh\nbin/team-zzdelta\nbin/team-zzgamma'
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
   assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run shellcheck --changed base"
   assert_equal "$(grep -c '^shellcheck 9.9.9' <<<"$output")" 1
