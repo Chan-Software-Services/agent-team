@@ -364,6 +364,68 @@ ledger_opened() {
   assert_equal "$(line_of 'leases conventioner')" "PASS leases conventioner: every leased slot (2) is an open task's worktree here"
 }
 
+@test "leases: the fix for a slot with files in its task directory copies them into the records, clears them, then returns it, so the load check's cleanliness check passes" {
+  only_checks 200-projects.sh
+  tools_at arch
+  local pool=.treehouse/Conventioner-3930b8 slot line fix
+  # th-return.sh stands in for the project's return command: it records its argument.
+  mkdir -p "$CONVENTIONER/scripts"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$1" >>"$BATS_TEST_TMPDIR/returned"' >"$CONVENTIONER/scripts/th-return.sh"
+  chmod +x "$CONVENTIONER/scripts/th-return.sh"
+  # Slots 1 and 2 are real worktrees of the checkout, as the load check meets them, each holding an
+  # old task's files; T1 is closed, and slot 2 is leased to a holder that is no task.
+  for slot in 1 2; do
+    git -C "${CONVENTIONER:?}" worktree add -q --detach "$HOME/$pool/$slot/Conventioner"
+    mkdir -p "$HOME/$pool/$slot/Conventioner/.scratch/task/sub dir"
+    echo "notes $slot" >"$HOME/$pool/$slot/Conventioner/.scratch/task/notes.md"
+    echo "deep $slot" >"$HOME/$pool/$slot/Conventioner/.scratch/task/sub dir/a.txt"
+    echo "SECRET=$slot" >"$HOME/$pool/$slot/Conventioner/.scratch/task/.env"
+  done
+  ledger_opened T1 "$pool/1/Conventioner"
+  jq -cn '{ts: "2026-10-24T11:00:00Z", task: "T1", event: "closed", archive: [], returned: [], kept: []}' >>"$TEAM_HOME/ledger.jsonl"
+  leased_slots "$pool/1/Conventioner" T1 "$pool/2/Conventioner" agent
+  run_bin -0 team-doctor
+  line=$(line_of 'leases conventioner')
+  # shellcheck disable=SC2088 # ~ is part of the lines as the doctor prints them
+  assert_contains "$line" "~/$pool/1/Conventioner is leased to T1, which is closed, and its task directory ~/$pool/1/Conventioner/.scratch/task is not empty (.env notes.md sub dir)"
+  # shellcheck disable=SC2088 # ~ is part of the lines as the doctor prints them
+  assert_contains "$line" "~/$pool/2/Conventioner is leased to agent, no task of the ledger, and its task directory ~/$pool/2/Conventioner/.scratch/task is not empty"
+  # Before the fix, the load check's cleanliness check refuses the slot.
+  run bash -c 'code=$1 primary=$2 slot=$3; set --; source "$code/bin/lib/team.sh"; slot_changes "$primary" "$slot" .scratch/task' check "$REPO_ROOT" "$CONVENTIONER" "$HOME/$pool/1/Conventioner"
+  assert_contains "$output" "a non-empty task directory .scratch/task"
+
+  # Daniel follows the printed fix to the letter, in a terminal of their own.
+  fix=${line#*asks before discarding changes: }
+  run bash -c "$fix"
+  assert_equal "$status" 0
+  # The files are where the fix says: a closed task's under its scratch/, the secret left out as
+  # team-close leaves it out; a holder that is no task's under tasks/leftover/.
+  assert_equal "$(<"$TEAM_HOME/tasks/T1/scratch/notes.md")" "notes 1"
+  assert_equal "$(<"$TEAM_HOME/tasks/T1/scratch/sub dir/a.txt")" "deep 1"
+  [[ ! -e $TEAM_HOME/tasks/T1/scratch/.env ]]
+  assert_equal "$(<"$TEAM_HOME/tasks/leftover/conventioner-2/notes.md")" "notes 2"
+  [[ ! -e $TEAM_HOME/tasks/leftover/conventioner-2/.env ]]
+  # Each slot was returned, after its files were cleared, so the slot is clean for the next load check.
+  assert_equal "$(<"$BATS_TEST_TMPDIR/returned")" "$HOME/$pool/1/Conventioner
+$HOME/$pool/2/Conventioner"
+  for slot in 1 2; do
+    run bash -c 'code=$1 primary=$2 slot=$3; set --; source "$code/bin/lib/team.sh"; slot_changes "$primary" "$slot" .scratch/task' check "$REPO_ROOT" "$CONVENTIONER" "$HOME/$pool/$slot/Conventioner"
+    assert_equal "$status" 0
+    assert_equal "$output" ""
+  done
+
+  # Nothing is cleared unless the copy succeeded: a records folder that cannot be made keeps the
+  # files and does not return the slot.
+  echo again >"$HOME/$pool/1/Conventioner/.scratch/task/notes.md"
+  : >"$BATS_TEST_TMPDIR/returned"
+  rm -rf "${TEAM_HOME:?}/tasks/T1"
+  echo blocker >"$TEAM_HOME/tasks/T1"
+  run bash -c "${fix%%; *}"
+  assert_equal "$status" 1
+  assert_equal "$(<"$HOME/$pool/1/Conventioner/.scratch/task/notes.md")" "again"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/returned")" ""
+}
+
 @test "leases: a treehouse that does not answer warns; a git pool has no leases line" {
   only_checks 200-projects.sh
   tools_at arch
