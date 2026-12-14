@@ -1442,6 +1442,16 @@ STUB
   assert_equal "$(git -C "${TEAM_HOME:?}" log --format=%s "$parent..HEAD" | grep -c '^chore: current$')" 1
 }
 
+@test "two commits of the records in one process each push, the first leaving no push lock held" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # NET_TIMEOUT 3 makes a push that waits on a lock its own process still holds fail in seconds.
+  run -0 --separate-stderr env NET_TIMEOUT=3 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    for n in 1 2; do echo "note $n" >"$TEAM_HOME/tasks/note$n.md" && git -C "$TEAM_HOME" add "tasks/note$n.md" &&
+      commit_records "chore: note $n" "tasks/note$n.md" || exit 1; done' _ "$REPO_ROOT"
+  assert_equal "$stderr" ""
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s -2 dev | paste -sd ,)" "chore: note 2,chore: note 1"
+}
+
 @test "a commit that conflicts with origin's is left unpushed with a message" {
   run_bin -0 team-open home feature feat work "Do the work"
   make_machine laptop

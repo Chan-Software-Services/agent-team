@@ -1809,45 +1809,55 @@ records_pushed() {
 # it is looked at again once the lock is held. Prints commit_records' line and returns its status:
 # records_push_locked <branch> <committed>
 records_push_locked() {
-  local branch=$1 committed=$2 push_lock_fd out rc=0 gitdir
+  local push_lock_fd gitdir rc=0
   gitdir=$(git -C "$TEAM_HOME" rev-parse --absolute-git-dir)
-  {
-    if ! flock -w "${NET_TIMEOUT:-60}" -x "$push_lock_fd"; then
-      echo "${0##*/}: team home: $committed; cannot push $branch: another push of the records held its lock for ${NET_TIMEOUT:-60}s" >&2
-      return 1
-    fi
-    if records_pushed "$branch"; then
-      echo "team home: $committed"
-      return 0
-    fi
-    out=$(origin_git -C "$TEAM_HOME" push --porcelain origin "refs/heads/$branch:refs/heads/$branch") || rc=$?
-    if ((rc == 0)); then
-      echo "team home: $committed and pushed $branch"
-      return 0
-    fi
-    if ! grep -q '^!' <<<"$out"; then
-      echo "${0##*/}: team home: $committed; cannot push $branch: $(origin_reason "$rc")" >&2
-      return 1
-    fi
-    if ! replay_records "$branch"; then
-      echo "team home: $committed"
-      echo "${0##*/}: team home: origin's $branch has moved and the commits not on it cannot be replayed onto it ($REPLAY_REASON); they stay unpushed" >&2
-      return 1
-    fi
-    rc=0
-    origin_git -C "$TEAM_HOME" push -q origin "refs/heads/$branch:refs/heads/$branch" || rc=$?
-    if ((rc)); then
-      out=''
-      [[ -z $REPLAY_DONE ]] || out="replayed onto origin's $branch, but "
-      echo "${0##*/}: team home: $committed; ${out}cannot push it: $(origin_reason "$rc")" >&2
-      return 1
-    fi
-    if [[ -n $REPLAY_DONE ]]; then
-      echo "team home: $committed; origin's $branch had moved; replayed onto it and pushed $branch"
-    else
-      echo "team home: $committed and pushed $branch"
-    fi
-  } {push_lock_fd}>>"$gitdir/records-push.lock"
+  # A named-fd redirect (as {push_lock_fd}>>file) leaves the fd open after its command, so it is
+  # opened and closed by hand: the next push of the same process would wait on its own lock.
+  exec {push_lock_fd}>>"$gitdir/records-push.lock"
+  _records_push_locked "$1" "$2" || rc=$?
+  exec {push_lock_fd}>&-
+  return "$rc"
+}
+
+# The body of records_push_locked, run with push_lock_fd open on the lock file:
+# _records_push_locked <branch> <committed>
+_records_push_locked() {
+  local branch=$1 committed=$2 out rc=0
+  if ! flock -w "${NET_TIMEOUT:-60}" -x "$push_lock_fd"; then
+    echo "${0##*/}: team home: $committed; cannot push $branch: another push of the records held its lock for ${NET_TIMEOUT:-60}s" >&2
+    return 1
+  fi
+  if records_pushed "$branch"; then
+    echo "team home: $committed"
+    return 0
+  fi
+  out=$(origin_git -C "$TEAM_HOME" push --porcelain origin "refs/heads/$branch:refs/heads/$branch") || rc=$?
+  if ((rc == 0)); then
+    echo "team home: $committed and pushed $branch"
+    return 0
+  fi
+  if ! grep -q '^!' <<<"$out"; then
+    echo "${0##*/}: team home: $committed; cannot push $branch: $(origin_reason "$rc")" >&2
+    return 1
+  fi
+  if ! replay_records "$branch"; then
+    echo "team home: $committed"
+    echo "${0##*/}: team home: origin's $branch has moved and the commits not on it cannot be replayed onto it ($REPLAY_REASON); they stay unpushed" >&2
+    return 1
+  fi
+  rc=0
+  origin_git -C "$TEAM_HOME" push -q origin "refs/heads/$branch:refs/heads/$branch" || rc=$?
+  if ((rc)); then
+    out=''
+    [[ -z $REPLAY_DONE ]] || out="replayed onto origin's $branch, but "
+    echo "${0##*/}: team home: $committed; ${out}cannot push it: $(origin_reason "$rc")" >&2
+    return 1
+  fi
+  if [[ -n $REPLAY_DONE ]]; then
+    echo "team home: $committed; origin's $branch had moved; replayed onto it and pushed $branch"
+  else
+    echo "team home: $committed and pushed $branch"
+  fi
 }
 
 # Commit the staged records <path>... alone as <message>; on a failure RECORDS_WHY holds git's or
