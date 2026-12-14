@@ -241,6 +241,10 @@ impl Vcs for FakeVcs {
     fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error> {
         lineage::main_worktree(&PlainGit, dir)
     }
+
+    fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
+        lineage::files(&PlainGit, dir)
+    }
 }
 
 fn missing(commit: &str, path: &str) -> Error {

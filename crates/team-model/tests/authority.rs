@@ -1,6 +1,8 @@
 #![cfg(test)]
 
-use team_model::authority::{Principal, REPORTS, SessionKind, Verb, authorize, reporters, verbs};
+use team_model::authority::{
+    Principal, REPORTS, SessionKind, VALIDITY, VERBS, Verb, WordKind, authorize, reporters, verbs,
+};
 use team_model::error::{Class, Error, GuardReason};
 use team_model::ids::{DoorKind, TaskId};
 use team_model::role::Role;
@@ -312,16 +314,82 @@ fn the_refusal_carries_the_principal_and_the_verb() {
 
 #[test]
 fn the_reports_table_has_one_row_for_each_report_kind_and_the_roles_the_spec_names() {
-    let rows: Vec<&str> = REPORTS.iter().map(|(kind, _)| *kind).collect();
+    let rows: Vec<&str> = REPORTS.iter().map(|row| row.kind).collect();
     assert_eq!(rows, team_model::report::KINDS);
-    for (kind, roles) in REPORTS {
-        let expected: &[Role] = match *kind {
+    for row in REPORTS {
+        let kind = row.kind;
+        let expected: &[Role] = match kind {
             "ticket-done" | "review-ready" | "merged-base" | "pr" | "gate" => &[Role::Builder],
             "verdict" => &[Role::Reviewer],
             _ => Role::ALL,
         };
-        assert_eq!(*roles, expected, "{kind}");
+        assert_eq!(row.roles, expected, "{kind}");
         assert_eq!(reporters(kind), expected, "{kind}");
     }
     assert_eq!(reporters("not-a-kind"), &[] as &[Role]);
+}
+
+#[test]
+fn a_report_kind_held_to_a_role_names_its_rule_and_every_other_kind_names_none() {
+    for row in REPORTS {
+        let held = row.roles != Role::ALL;
+        assert_eq!(
+            row.rule,
+            held.then(|| format!("authority.reports.{}", row.kind))
+                .as_deref(),
+            "{}",
+            row.kind
+        );
+        let sender_roles: Vec<Role> = Role::ALL
+            .iter()
+            .copied()
+            .filter(|role| reporters(row.kind).contains(role))
+            .collect();
+        assert_eq!(sender_roles, row.roles, "{}", row.kind);
+        if held {
+            for other in Role::ALL.iter().filter(|role| !row.roles.contains(role)) {
+                assert!(
+                    !reporters(row.kind).contains(other),
+                    "{other} sends {}",
+                    row.kind
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn each_row_of_the_verbs_table_is_one_principals_and_names_its_rule() {
+    let rows: Vec<(&str, &str)> = VERBS.iter().map(|row| (row.rule, row.principal)).collect();
+    assert_eq!(
+        rows,
+        [
+            ("authority.verbs.engine", "the engine"),
+            ("authority.verbs.command-line", "Daniel at the command line"),
+            (
+                "authority.verbs.readers",
+                "a judgment or a conversation session"
+            ),
+            ("authority.verbs.work", "a work session"),
+            ("authority.verbs.door", "a door"),
+            ("authority.verbs.through-door", "Daniel through a door"),
+        ]
+    );
+    for principal in every_principal() {
+        let held = verbs(&principal);
+        assert!(
+            VERBS.iter().any(|row| row.verbs == held),
+            "{principal} holds a row of the table"
+        );
+    }
+}
+
+#[test]
+fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validity() {
+    let words: Vec<WordKind> = VALIDITY.iter().map(|row| row.word).collect();
+    assert_eq!(words, WordKind::ALL);
+    for row in VALIDITY {
+        assert_eq!(row.validity(), row.word.validity());
+        assert!(row.rule.starts_with("authority.validity."), "{}", row.rule);
+    }
 }

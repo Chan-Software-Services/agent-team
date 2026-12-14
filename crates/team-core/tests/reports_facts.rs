@@ -535,6 +535,10 @@ impl Vcs for Broken {
     fn main_worktree(&self, dir: &Path) -> Result<Option<PathBuf>, Error> {
         self.0.main_worktree(dir)
     }
+
+    fn files(&self, dir: &Path) -> Result<Vec<String>, Error> {
+        self.0.files(dir)
+    }
 }
 
 #[test]
