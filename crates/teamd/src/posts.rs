@@ -163,7 +163,7 @@ async fn send(
             );
         }
     }
-    append_all(shared, lines, &id).await?;
+    append_all(shared, lines, None).await?;
     match failure {
         None => Ok(PostAnswer {
             post: id,
@@ -319,8 +319,7 @@ impl Acted {
             &now(),
         )?];
         lines.extend(logged);
-        let batch = format!("{}-{}", self.key.key, random_hex()?);
-        append_all(shared, lines, &batch).await?;
+        append_all(shared, lines, None).await?;
         result
     }
 }
@@ -828,20 +827,19 @@ pub(crate) async fn claim(shared: &Shared, event: String) -> Result<Token, Error
     Ok(acting)
 }
 
-pub(crate) async fn claim_all(
-    shared: &Shared,
-    events: Vec<String>,
-    key: &str,
-) -> Result<Token, Error> {
+pub(crate) async fn claim_all(shared: &Shared, events: Vec<String>) -> Result<Token, Error> {
     let acting = shared.acting.begin()?;
-    append_all(shared, events, key).await?;
+    append_all(shared, events, None).await?;
     Ok(acting)
 }
 
+/// Appends `events` as one batch.
+/// A `key` the writer holds already is answered `already` and appends nothing;
+/// a batch with no key is always appended.
 pub(crate) async fn append_all(
     shared: &Shared,
     events: Vec<String>,
-    key: &str,
+    key: Option<&str>,
 ) -> Result<Batched, Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || {
@@ -853,7 +851,7 @@ pub(crate) async fn append_all(
         writer: WRITER.to_owned(),
         events,
         wait: Some(APPEND_WAIT),
-        key: Some(key.to_owned()),
+        key: key.map(str::to_owned),
     };
     shared
         .jobs

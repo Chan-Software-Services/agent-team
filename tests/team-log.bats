@@ -16,9 +16,12 @@ ledger_without_ts() {
 }
 
 # A Discord message id sent a minute from now, Daniel's message in #coordinator on the stub
-# Discord the setup started: soon
+# Discord the setup started, its low bits a count of the calls so each is its own: soon
 soon() {
-  local id=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
+  local count=$BATS_TEST_TMPDIR/soon-count n=0
+  [[ ! -e $count ]] || n=$(<"$count")
+  echo $((n + 1)) >"$count"
+  local id=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22 | n))
   daniel_said "$id"
   echo "$id"
 }
@@ -951,6 +954,40 @@ LINES
   run_bin -1 team-log T14 merge-approved url=$five message=1562661774950400000 head=$fix
   assert_equal "$output" "team-log: Discord message 1562661774950400000 was sent at 2026-10-22T03:00:00Z, before the review event that first logged head $fix at $reviewed, so it is not Daniel's word on that head"
   assert_equal "$(logged_after 2 | wc -l)" "2"
+}
+
+@test "a merge word logged again with the same url, head and message logs one line and answers as the first time" {
+  opened_task T14
+  local five=https://github.com/owner/proj/pull/5 message
+  run_bin -0 team-log T14 pr url=$five head=$HEAD_A
+  message=$(soon)
+  run_bin -0 team-log T14 merge-approved url=$five message="$message" head=$HEAD_A
+  local first=$output
+  run_bin -0 team-log T14 merge-approved url=$five message="$message" head=$HEAD_A
+  assert_equal "$output" "$first"
+  assert_equal "$(jq -c 'select(.event == "merge-approved") | del(.ts, .v, .prev, .act_key)' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg url $five --arg m "$message" --arg head $HEAD_A \
+      '{task: "T14", event: "merge-approved", url: $url, message: {door: "discord", id: $m}, head: $head}')"
+}
+
+@test "team-log cannot write act_key, on a word's kind or any other" {
+  opened_task T14
+  local five=https://github.com/owner/proj/pull/5
+  run_bin -0 team-log T14 pr url=$five head=$HEAD_A
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=$HEAD_A act_key=forged
+  assert_contains "$output" "act_key"
+  run_bin -1 team-log T14 pr url=$five head=$HEAD_A act_key=forged
+  assert_contains "$output" "act_key"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "soon gives a new message id on each call, also within one second" {
+  local first second
+  first=$(soon)
+  second=$(soon)
+  [[ $first != "$second" ]]
 }
 
 # PR #5 of agent-team, under the owner it moved from and the one it moved to (bin/lib/repo-moves.json).

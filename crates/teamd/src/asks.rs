@@ -303,7 +303,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         line["ts"] = json!(ts);
         line.to_string()
     }));
-    let batched = append_all(&shared, written, &key.key).await?;
+    let batched = append_all(&shared, written, None).await?;
     Ok(AskAnswer {
         task: task.to_string(),
         id,
@@ -481,7 +481,7 @@ async fn settle(
         line["ts"] = json!(ts);
         line.to_string()
     }));
-    append_all(shared, lines, &key.key).await
+    append_all(shared, lines, None).await
 }
 
 fn hashed(
@@ -675,7 +675,7 @@ pub async fn answer(
             json!({"ts": ts, "task": task.as_str(), "event": "resumed", "id": park}).to_string(),
         );
     }
-    let batched = append_all(&shared, lines, &format!("answer-{}", random_hex()?)).await?;
+    let batched = append_all(&shared, lines, Some(&format!("answer-{}", random_hex()?))).await?;
     Ok(AnswerAskAnswer {
         task: task.to_string(),
         id,

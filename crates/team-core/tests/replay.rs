@@ -323,6 +323,42 @@ fn a_launch_line_with_a_role_that_is_none_of_the_eight_is_unreadable_and_names_i
 }
 
 #[test]
+fn the_key_index_holds_each_words_act_key_as_its_append_answered() {
+    let message = json!({"door": "discord", "id": "1001"});
+    let first = json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "merge-approved",
+        "url": "https://github.com/o/r/pull/1", "message": message,
+        "act_key": "merge-approved/T1/1001/0123456789ab"});
+    let second = json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "merge-approved",
+        "url": "https://github.com/o/r/pull/2", "message": message,
+        "act_key": "merge-approved/T1/1001/ba9876543210"});
+    let unkeyed = json!({"ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "resumed",
+        "id": "hold", "message": {"door": "discord", "id": "1002"}});
+    let ledger = format!("{OPENED}\n{first}\n{second}\n{unkeyed}\n");
+    let replay = replayed(&ledger);
+    let mut keys: Vec<&String> = replay.keys.keys().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "merge-approved/T1/1001/0123456789ab",
+            "merge-approved/T1/1001/ba9876543210"
+        ]
+    );
+    for held in replay.keys.values() {
+        assert_eq!(
+            *held,
+            Appended {
+                push: true,
+                inbox: true,
+                task: "T1".to_owned(),
+                kind: "merge-approved".to_owned(),
+                warnings: Vec::new(),
+            }
+        );
+    }
+}
+
+#[test]
 fn the_key_index_holds_each_reports_first_event_as_its_append_answered() {
     let first =
         json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "thread", "report_id": "r-1"});

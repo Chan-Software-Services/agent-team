@@ -177,6 +177,11 @@ impl Replay {
                 .or_insert_with(|| answered(task, kind));
             recorded::fold(&mut self.reports, value);
         }
+        if let Some(act) = value.get("act_key").and_then(Value::as_str) {
+            self.keys
+                .entry(act.to_owned())
+                .or_insert_with(|| answered(task, kind));
+        }
         self.queue.name(value);
         let mut refusal = |machine: Machine, problems: Vec<String>| {
             self.report.bad.push(BadEvent {

@@ -23,9 +23,9 @@ use team_api::client::{Client, ClientError, Events, REPORT_WAIT};
 use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
-    LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordRequest, NamedSession, PostRequest, PostTo,
-    ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame, Unextended, UptakeQuery,
-    UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
+    LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordAnswer, LogWordRequest, NamedSession,
+    PostRequest, PostTo, PushDue, ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame,
+    Unextended, UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
 };
 use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
@@ -4220,6 +4220,15 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
     for stamp in ["v", "prev", "key"] {
         object.remove(stamp);
     }
+    let act = object.remove("act_key").expect("the word's act key");
+    let act = act.as_str().expect("a string");
+    let digest = act
+        .strip_prefix(&format!("merge-approved/T1/{MERGE_WORD}/"))
+        .expect("the word id first");
+    assert!(
+        digest.len() == 12 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{act}"
+    );
     assert_eq!(
         logged,
         json!({
@@ -4236,6 +4245,189 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
         })
         .expect_err("the coordinator's approval");
     assert_eq!(coordinators.class(), Class::Refused, "{coordinators}");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn log_word_in_thread(
+    home: &Home,
+    line: Value,
+) -> thread::JoinHandle<Result<LogWordAnswer, ClientError>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.log_word(&LogWordRequest { line }))
+}
+
+fn log_word(home: &Home, line: Value) -> Result<LogWordAnswer, ClientError> {
+    Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .log_word(&LogWordRequest { line })
+}
+
+fn merge_word_on(pr: u32, head: &str) -> Value {
+    json!({
+        "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "merge-approved",
+        "url": format!("https://github.com/owner/proj/pull/{pr}"), "message": MERGE_WORD.to_string(), "head": head,
+    })
+}
+
+fn logged_word(home: &Home, door: &Client, jobs: &mut Events, line: Value) -> LogWordAnswer {
+    let caller = log_word_in_thread(home, line);
+    let read = door_job(door, jobs);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
+    door.door_result(
+        &read.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    caller.join().expect("the caller ends").expect("the word")
+}
+
+fn lines_of(home: &Home, kind: &str) -> Vec<Value> {
+    ledger_lines(home)
+        .into_iter()
+        .filter(|line| line["event"] == kind)
+        .collect()
+}
+
+fn merge_answer() -> LogWordAnswer {
+    LogWordAnswer {
+        word: format!("merge-approved/T1/{MERGE_WORD}"),
+        push: Some(PushDue {
+            tasks: vec!["T1".to_owned()],
+            kinds: vec!["merge-approved".to_owned()],
+        }),
+    }
+}
+
+#[test]
+fn a_word_logged_again_is_answered_as_the_first_time_with_no_read_and_no_second_line_across_a_restart_too()
+ {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let line = merge_word_on(7, "abcdef1234567");
+    let first = logged_word(&home, &door, &mut jobs, line.clone());
+    assert_eq!(first, merge_answer());
+    let logged = lines_of(&home, "merge-approved");
+    assert_eq!(logged.len(), 1);
+    let key = logged[0]["act_key"].as_str().expect("the word's act key");
+    assert!(
+        key.starts_with(&format!("merge-approved/T1/{MERGE_WORD}/")),
+        "{key}"
+    );
+
+    let again = log_word(&home, line.clone()).expect("the word logged again, with no read");
+    assert_eq!(again, first);
+    assert_eq!(lines_of(&home, "merge-approved"), logged);
+
+    let mut keyed = line.clone();
+    keyed["act_key"] = json!(key);
+    let before = home.text();
+    let refusal = log_word(&home, keyed).expect_err("a line that holds an act key");
+    assert_eq!(refusal.class(), Class::Refused, "{refusal}");
+    assert_eq!(refusal.to_string(), "act_key is teamd's to write");
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let restarted = log_word(&home, line).expect("the word logged again with no door to read it");
+    assert_eq!(restarted, first);
+    assert_eq!(lines_of(&home, "merge-approved"), logged);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn one_message_that_approves_two_prs_logs_two_lines_under_two_act_keys() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:02:30Z","task":"T1","event":"pr","url":"https://github.com/owner/proj/pull/8","head":"abcdef7654321"}"#,
+    );
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    for (pr, head) in [(7, "abcdef1234567"), (8, "abcdef7654321")] {
+        assert_eq!(
+            logged_word(&home, &door, &mut jobs, merge_word_on(pr, head)),
+            merge_answer()
+        );
+    }
+    let logged = lines_of(&home, "merge-approved");
+    let keys: HashSet<&str> = logged
+        .iter()
+        .map(|line| line["act_key"].as_str().expect("an act key"))
+        .collect();
+    assert_eq!((logged.len(), keys.len()), (2, 2), "{logged:?}");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_word_voided_since_it_was_logged_is_refused_on_its_retry_and_nothing_is_logged() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let line = merge_word_on(7, "abcdef1234567");
+    logged_word(&home, &door, &mut jobs, line.clone());
+    home.append_outside(&voided_merge_word());
+    let before = home.text();
+    let refusal = log_word(&home, line).expect_err("a voided word");
+    assert_eq!(
+        refusal.to_string(),
+        format!("word merge-approved/T1/{MERGE_WORD} is void")
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_merge_default_restored_withdrawn_and_restored_again_with_the_first_message_logs_no_second_restore()
+ {
+    let (home, token) = asking_home();
+    let withdrawn = |ts: &str, message: u64| {
+        format!(
+            r#"{{"ts":"{ts}","task":"T1","event":"merge-default-withdrawn","scope":"task","message":{{"door":"discord","id":"{message}"}},"channel":{{"door":"discord","id":"500"}}}}"#
+        )
+    };
+    home.append_outside(&withdrawn("2026-12-07T10:04:00Z", PLAN_WORD));
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let restore = |ts: &str| {
+        json!({
+            "ts": ts, "task": "T1", "event": "merge-default-restored", "scope": "task",
+            "message": MERGE_WORD.to_string(), "channel": "500",
+        })
+    };
+    let first = logged_word(&home, &door, &mut jobs, restore("2026-12-07T10:06:00Z"));
+    assert_eq!(
+        first,
+        LogWordAnswer {
+            word: format!("merge-default-restored/T1/{MERGE_WORD}"),
+            push: Some(PushDue {
+                tasks: vec!["T1".to_owned()],
+                kinds: vec!["merge-default-restored".to_owned()],
+            }),
+        }
+    );
+    home.append_outside(&withdrawn("2026-12-07T10:07:00Z", DELETED_WORD));
+    let again = log_word(&home, restore("2026-12-07T10:08:00Z"))
+        .expect("the first restore's word, answered as logged");
+    assert_eq!(again, first);
+    assert_eq!(lines_of(&home, "merge-default-restored").len(), 1);
+    assert_eq!(lines_of(&home, "merge-default-withdrawn").len(), 2);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

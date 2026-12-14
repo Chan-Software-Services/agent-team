@@ -361,6 +361,57 @@ impl WordId {
     }
 }
 
+/// The key `teamd` appends an act of Daniel's under, and writes on its
+/// line as `act_key`, so a retry of the act finds its line and logs nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ActKey(String);
+
+impl ActKey {
+    /// A word's key: `<word id>/<digest>`, the digest the first 12 hex
+    /// digits of the sha256 of the line less `ts`, its fields sorted by name
+    /// at every depth, as compact JSON; so two PRs one message approves get
+    /// two keys, and a retry with another `ts` gets the first one's.
+    #[must_use]
+    pub fn word(word: &WordId, line: &Value) -> ActKey {
+        let mut line = line.clone();
+        if let Value::Object(fields) = &mut line {
+            fields.remove("ts");
+        }
+        let digest = sha256_hex(sorted(&line).to_string().as_bytes());
+        ActKey(format!("{word}/{}", &digest[..12]))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ActKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let mut names: Vec<&String> = fields.keys().collect();
+            names.sort();
+            Value::Object(
+                names
+                    .into_iter()
+                    .map(|name| (name.clone(), sorted(&fields[name])))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
+        other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => {
+            other.clone()
+        }
+    }
+}
+
 string_id!(ProposalId, proposal_id, IdReason::InvalidProposalId);
 
 fn proposal_id(text: &str) -> bool {
