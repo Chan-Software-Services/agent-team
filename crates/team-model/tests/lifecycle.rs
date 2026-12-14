@@ -2474,6 +2474,57 @@ fn a_moved_repos_pr_is_one_pr_under_either_owner() {
     assert_eq!(ledger.phase(), "merged");
 }
 
+fn table_with_closed_only_when_merged() -> Table {
+    let kinds: Vec<KindRow> = TABLE
+        .kinds
+        .iter()
+        .map(|row| {
+            if row.kind == "closed" {
+                KindRow {
+                    phases: Some(&[Phase::Merged]),
+                    ..*row
+                }
+            } else {
+                *row
+            }
+        })
+        .collect();
+    Table {
+        kinds: Vec::leak(kinds),
+        ..TABLE
+    }
+}
+
+#[test]
+fn check_lifecycle_reads_a_moved_repos_pr_as_its_new_owners_as_the_fold_does() {
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    ledger.on(
+        "pr",
+        json!({"url": "https://github.com/chanjdaniel/agent-team/pull/7", "head": "1111111"}),
+    );
+    ledger.on(
+        "merged",
+        json!({"pr": 7, "merge": "fedcba9", "head": "1111111", "url": "https://github.com/Chan-Software-Services/agent-team/pull/7"}),
+    );
+    ledger.on("closed", json!({}));
+    let table = table_with_closed_only_when_merged();
+    let jsonl: String = ledger
+        .events
+        .iter()
+        .map(|event| format!("{event}\n"))
+        .collect();
+    assert_eq!(
+        serde_json::to_value(table.check_lifecycle(&jsonl, None)).unwrap_or_default(),
+        json!({"total": 4, "from": null, "bad": []})
+    );
+    assert_eq!(
+        serde_json::to_value(TABLE.check_lifecycle(&jsonl, TABLE.lifecycle_from))
+            .unwrap_or_default(),
+        json!({"total": 4, "from": TABLE.lifecycle_from, "bad": []})
+    );
+}
+
 const KINDS: &[&str] = &[
     "opened",
     "conversation",

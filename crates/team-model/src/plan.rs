@@ -2,6 +2,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::canonical::RepoMoves;
+use crate::event::{WordConfirmed, WordDeferred, WordVoided};
 use crate::ids::{DoorRef, TaskId, WordId};
 use crate::lifecycle::{get, named, or_null, same};
 use crate::word::{WordInput, WordState, Words};
@@ -307,9 +308,9 @@ impl Plan {
 
 fn word_input(kind: &str) -> Option<WordInput> {
     match kind {
-        "word-voided" => Some(WordInput::Void),
-        "word-deferred" => Some(WordInput::Defer),
-        "word-confirmed" => Some(WordInput::Confirm),
+        WordVoided::KIND => Some(WordInput::Void),
+        WordDeferred::KIND => Some(WordInput::Defer),
+        WordConfirmed::KIND => Some(WordInput::Confirm),
         _ => None,
     }
 }
