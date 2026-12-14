@@ -28,7 +28,8 @@
 # snapshot it has is that young; skipped for an hour or more in a row, it is a failure, "<label>:
 # skipped at the deadline of each checkpoint for <n> minutes, ...". A worktree's label is "T<n>
 # <project>", a ticket worktree's (team-open --ticket) "T<n> <project>--NN", in its lines and in
-# that file, whose lines are "<label>", a tab and the epoch second of the first skip. The heartbeat
+# that file, whose lines are "<label>", a tab and the epoch second of the first skip, which counts
+# as this run's start when it is missing or more than a minute ahead of the clock. The heartbeat
 # gives 120, two fifths of its 300 s limit for the checkpoint (bin/team-timers): a worktree begun
 # by then makes at most two origin calls of 60 s each, so the records commit below begins inside
 # that limit, and a slow GitHub costs the worktrees left, never the records. Without it (team-stow,
@@ -324,11 +325,12 @@ if [[ -s $first ]] && ((${#worktrees[@]})); then
       | [inputs] | sort_by(.label as $l | ($first | index($l)) // ($first | length)) | .[]')
 fi
 
-# When each worktree in $first was first skipped in a row; a line with no time (an older file) is now.
+# When each worktree in $first was first skipped in a row; a line with no time (an older file), or
+# one stamped more than a minute ahead of the clock (it ran fast, then was set back), is now.
 declare -A skipped_since=()
 if [[ -s $first ]]; then
   while IFS=$'\t' read -r label since; do
-    [[ -z $label ]] || skipped_since[$label]=$([[ $since =~ ^[0-9]+$ ]] && echo "$since" || echo "$start")
+    [[ -z $label ]] || skipped_since[$label]=$([[ $since =~ ^[0-9]+$ ]] && ((since <= start + 60)) && echo "$since" || echo "$start")
   done <"$first"
 fi
 
