@@ -19,6 +19,7 @@ use crate::spacing::{Spaced, Spacing};
 use crate::speech::Speech;
 use crate::stage::{Runner, Runs};
 use crate::update::{self, Current};
+use crate::versions::Version;
 use crate::yt_dlp::{Head, Video, YtDlp, formats};
 
 const SHARE_LIMIT: Duration = Duration::from_secs(60);
@@ -63,11 +64,75 @@ impl Fetcher for Reel<'_> {
     }
 
     fn fetch(&self, link: &Link) -> Result<Fetched, Failure> {
+        let lacking = |capabilities: &Capabilities<'_>| capabilities.suffice_for(Kind::Reel);
+        self.answered(link, lacking, |answered| {
+            let Answered {
+                link,
+                version,
+                lacking,
+                mut yt_dlp,
+                head,
+                seen: Seen { videos, pictures },
+            } = answered;
+            let heard = if videos.is_empty() && link.address().starts_with(A_POST) {
+                Heard::default()
+            } else {
+                let speech = Speech::new(self.platform, self.runner, &self.work);
+                Heard::of(&videos, &link, &mut yt_dlp, &speech, lacking)?
+            };
+            let tools = heard.tools(&version);
+            let text = [Some(head.description.as_str()), heard.speech.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let text = Text::read(&text)
+                .ok_or_else(|| heard.failed.unwrap_or(Failure::NothingReadable))?;
+            Ok(Fetched {
+                link,
+                kind: Kind::Reel,
+                title: head.title,
+                author: head.author,
+                published: head.published,
+                text,
+                source: if heard.speech.is_some() {
+                    "yt-dlp audio"
+                } else {
+                    "yt-dlp caption"
+                },
+                missing: heard
+                    .missing
+                    .into_iter()
+                    .chain((pictures > 0).then_some(Missing::Pictures(pictures)))
+                    .collect(),
+                hosts: yt_dlp.runs.hosts,
+                tools,
+            })
+        })
+    }
+}
+
+struct Answered<'r> {
+    link: Link,
+    version: Version,
+    lacking: Option<Failure>,
+    yt_dlp: YtDlp<'r>,
+    head: Head,
+    seen: Seen,
+}
+
+impl Reel<'_> {
+    fn answered<T>(
+        &self,
+        link: &Link,
+        needs: impl FnOnce(&Capabilities<'_>) -> Result<Option<Failure>, Failure>,
+        then: impl FnOnce(Answered<'_>) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
         if link.kind() != Kind::Reel {
             return Err(Failure::KindNotRead(link.kind()));
         }
         self.runner.ready()?;
-        let lacking = self.capabilities.suffice_for(Kind::Reel)?;
+        let lacking = needs(&self.capabilities)?;
         let Current { version, asked } = update::current(
             self.platform,
             self.runner,
@@ -80,49 +145,22 @@ impl Fetcher for Reel<'_> {
             runner: self.runner,
         };
         let mut runs = Runs::new(&spaced, &self.work).having_asked(asked);
-        let link = &if *link.place() == Place::ReelShare {
+        let link = if *link.place() == Place::ReelShare {
             reel_shared(link, &mut runs)?
         } else {
             link.clone()
         };
         let mut yt_dlp = YtDlp::new(&version, Kind::Reel, runs);
-        let answer = yt_dlp.answer(link, &["--ignore-no-formats-error"])?;
+        let answer = yt_dlp.answer(&link, &["--ignore-no-formats-error"])?;
         let head = Head::of(&answer);
-        let a_post = link.address().starts_with(A_POST);
-        let Seen { videos, pictures } = Seen::of(answer, a_post);
-        let heard = if videos.is_empty() && a_post {
-            Heard::default()
-        } else {
-            let speech = Speech::new(self.platform, self.runner, &self.work);
-            Heard::of(&videos, link, &mut yt_dlp, &speech, lacking)?
-        };
-        let tools = heard.tools(&version);
-        let text = [Some(head.description.as_str()), heard.speech.as_deref()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let text =
-            Text::read(&text).ok_or_else(|| heard.failed.unwrap_or(Failure::NothingReadable))?;
-        Ok(Fetched {
-            link: link.clone(),
-            kind: Kind::Reel,
-            title: head.title,
-            author: head.author,
-            published: head.published,
-            text,
-            source: if heard.speech.is_some() {
-                "yt-dlp audio"
-            } else {
-                "yt-dlp caption"
-            },
-            missing: heard
-                .missing
-                .into_iter()
-                .chain((pictures > 0).then_some(Missing::Pictures(pictures)))
-                .collect(),
-            hosts: yt_dlp.runs.hosts,
-            tools,
+        let seen = Seen::of(answer, link.address().starts_with(A_POST));
+        then(Answered {
+            link,
+            version,
+            lacking,
+            yt_dlp,
+            head,
+            seen,
         })
     }
 }

@@ -12,6 +12,7 @@ use crate::versions::Version;
 use crate::yt_dlp::{Download, Video, YtDlp, formats};
 
 const MOST_AUDIO_BYTES: u64 = 100 * 1024 * 1024;
+const AUDIO: [&str; 2] = ["-f", "ba/b[acodec!=?none]"];
 
 #[derive(Default)]
 pub(crate) struct Heard {
@@ -121,7 +122,7 @@ impl Audios {
                 continue;
             }
             let file = format!("audio-{number}");
-            match yt_dlp.audio(video, &file, bytes_left, link)? {
+            match yt_dlp.download(video, &AUDIO, &file, bytes_left, link)? {
                 Download::Done(bytes) => bytes_left = bytes_left.saturating_sub(bytes),
                 Download::Nothing(why) => {
                     if audios.lose(why) {
