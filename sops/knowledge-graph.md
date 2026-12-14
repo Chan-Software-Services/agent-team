@@ -62,7 +62,7 @@ Never backdate it to suit the time zone CI runs in; the checker allows for that 
 - **A node holds current truth.** History is git's and the plan's.
 - **One fact, one node.** Link instead of restating.
 - **The glossary is the project's `CONTEXT.md`** (the `domain-modeling` skill's format), free of implementation; concept nodes link it and are linked from it.
-- **ADRs live in `docs/adr/`**, named `YYYY-MM-DD-slug.md` for a new one and `NNNN-slug.md` for an old one, and only for decisions passing the three-part bar.
+- **ADRs live in `docs/adr/`**, named as that folder's `README.md` says, and only for decisions passing the three-part bar.
 - **A reversed decision leaves one live node**, with a "Superseded" line naming what it replaced and its source.
 
 ### Links
