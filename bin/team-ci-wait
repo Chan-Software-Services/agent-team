@@ -296,11 +296,11 @@
 #   stuck or queued
 #   the run not completed, and a job of its latest     exit 1 (failed), naming each as above, then
 #   attempt (its run_attempt the run's) failed, not    "  still running, not waited on: <name>
-#   cancelled, as the branch's own: its job read and   (<link>), ..." for each job still pending
-#   classed as above at the first look that lists it   (with none listed, the run itself), so a
-#   failed, a job read that fails ending nothing       background team-ci-run wakes its builder
-#   until a later look reads it                        within a look of the failure; a failure in
-#                                                      setup or that never started, a cancelled
+#   cancelled, as the branch's own: its job and, for   (<link>), ..." for each job still pending
+#   a step of its own, its log read and classed as     (with none listed, the run itself), so a
+#   above at the first look that lists it failed, a    background team-ci-run wakes its builder
+#   job or log read that fails ending nothing until    within a look of the failure; a failure in
+#   a later look reads it                              setup or that never started, a cancelled
 #                                                      job, a roll-up and an earlier attempt's
 #                                                      job end nothing while the run is open
 #   a gh call failing at every look for 5 minutes,     exit 75, as for a PR
@@ -740,11 +740,14 @@ change_touches_ci() {
 # last readable look that is not a roll-up, into $dir/jobs, one {<job id>: <job>} a line; a read
 # that fails is made again at the next call. Then, once each, the log of each failure still the
 # PR's at a step of the job's own, noting in $dir/apt each job whose step failed on apt's fetch and
-# in $dir/named the paths that step names (step_paths). So a job read at an early look is kept for
-# the end.
+# in $dir/named the paths that step names (step_paths). A log is held only once read: one whose read
+# fails is made again at the next call, and its job is listed in $dir/unread (one JSON string a line,
+# written afresh each call), as a job whose log is unread may yet class as infrastructure. So a job
+# read at an early look is kept for the end.
 hold_jobs() {
   local id from to
   touch "$dir/jobs" "$dir/apt" "$dir/named"
+  : >"$dir/unread"
   mkdir -p "$dir/held"
   while IFS= read -r id; do
     [[ ! -e $dir/held/job-$id ]] || continue
@@ -757,10 +760,14 @@ hold_jobs() {
     unpassed | select(.shards == [] and (.bucket == "fail" or .bucket == "cancel") and .job_id != null) | .job_id' "$dir/look")
   while IFS=$'\t' read -r id from to; do
     [[ ! -e $dir/held/log-$id ]] || continue
-    : >"$dir/held/log-$id"
-    if gh_call "$dir" "log-$id" api --allow-escape-sequences "repos/$repo/actions/jobs/$id/logs" && apt_fetch_failed "$dir/log-$id" "$from" "$to"; then
-      echo "\"$id\"" >>"$dir/apt"
-      step_paths "$dir/log-$id" "$from" "$to" >>"$dir/named"
+    if gh_call "$dir" "log-$id" api --allow-escape-sequences "repos/$repo/actions/jobs/$id/logs"; then
+      : >"$dir/held/log-$id"
+      if apt_fetch_failed "$dir/log-$id" "$from" "$to"; then
+        echo "\"$id\"" >>"$dir/apt"
+        step_paths "$dir/log-$id" "$from" "$to" >>"$dir/named"
+      fi
+    else
+      echo "\"$id\"" >>"$dir/unread"
     fi
   done < <(jq -r --argjson stuck "$stuck_json" --argjson queued "$queued_json" --arg repo "$repo" \
     --arg queued_span "" --arg whose "" --arg again "" --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" \
@@ -817,18 +824,20 @@ report() {
 
 # failed_own: with --run, while the run is not completed, whether a job of the last readable look,
 # of the run's latest attempt, failed (not cancelled) as the branch's own, its job read and classed
-# as report classes it. A job whose read fails reads no class, and so ends nothing.
+# as report classes it, and, for a step of its own, its log read. A job whose read fails reads no
+# class, and a job in $dir/unread has no log read, so neither ends anything.
 failed_own() {
   [[ -n $run_id ]] || return 1
   jq -e '. as $look | .open_runs != [] and any(.checks[]; .bucket == "fail" and .attempt == $look.attempt)' \
     "$dir/look" >/dev/null || return 1
   hold_jobs
   classify '[]'
-  jq -e --slurpfile look "$dir/look" --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" '
+  jq -e --slurpfile look "$dir/look" --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" \
+    --argjson unread "$(jq -cs . "$dir/unread")" '
     [$look[0] | .attempt as $attempt | .checks[] | select(.bucket == "fail" and .attempt == $attempt)
       | .link | capture("/actions/runs/[0-9]+/job/(?<job>[0-9]+)").job | tonumber] as $own
     | any(.[]; .class == "pr" and .kind == "failed" and .job != null and (.job | IN($own[]))
-      and $jobs[.job | tostring] != null)' "$dir/classed" >/dev/null
+      and $jobs[.job | tostring] != null and ((.job | tostring) | IN($unread[]) | not))' "$dir/classed" >/dev/null
 }
 
 # With --run, the jobs of the last readable look still pending, each "<name> (<link>)", or, with

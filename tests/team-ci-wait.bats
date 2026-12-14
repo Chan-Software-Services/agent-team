@@ -2630,6 +2630,29 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$(grep -c -F "api repos/owner/proj/compare/dev...$head" "$GH_DIR/calls")" 1
 }
 
+# T745's note 2: the log read comes at the first look that lists the job failed, and a log GitHub does
+# not serve yet must not class an apt fetch failure as the branch's own.
+
+@test "--run keeps the wait past a failed job whose log is not read yet, reads it at the next look and classes it as infrastructure" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint in_progress "" 70)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror-job.json")"
+  answer 0 log-71 fail
+  answer 1 log-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log")"
+  answer 0 compare '{"files": [{"filename": "src/app.ts"}]}'
+  the_run 3 completed failure
+  run_jobs 3 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint completed success 70)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  # No end at look 0, where the log could not be read, nor at any look before the run completed.
+  assert_equal "$(ended_at)" 3
+  assert_contains "$output" "infrastructure: e2e shard 4/10 failed in setup, at its step \"Run ./.github/actions/e2e-stack\", where apt could not fetch the runner's packages"
+  [[ $output != *"the branch's: e2e shard 4/10"* ]]
+  [[ $output != *"still running"* ]]
+  # The read that failed was made again at the next look, and the log that was read was read once.
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
+}
+
 @test "--run reads no class of a failed job whose job read fails, and ends at the next look that reads it" {
   the_run 0 in_progress
   run_jobs 0 "$(run_job lint in_progress "" 70)" "$(run_job test completed failure 73)"
