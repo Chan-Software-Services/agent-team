@@ -200,6 +200,25 @@ pub fn main_worktree(git: &impl Git, dir: &Path) -> Result<Option<PathBuf>, Erro
     }
 }
 
+pub fn files(git: &impl Git, dir: &Path) -> Result<Vec<String>, Error> {
+    let arguments = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ];
+    let listed = succeeded(git, dir, &arguments)?;
+    let mut paths: Vec<String> = listed
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
 #[cfg(test)]
 mod tests {
     use super::repo_of;

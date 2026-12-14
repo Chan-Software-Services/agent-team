@@ -494,6 +494,10 @@ impl Vcs for Unready {
     fn main_worktree(&self, _dir: &Path) -> Result<Option<PathBuf>, Error> {
         Err(self.0.clone())
     }
+
+    fn files(&self, _dir: &Path) -> Result<Vec<String>, Error> {
+        Err(self.0.clone())
+    }
 }
 
 #[cfg(test)]
