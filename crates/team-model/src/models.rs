@@ -77,7 +77,6 @@ pub const MODEL_FORM: &str =
 
 const UNQUALIFIED_ROOTS: &[&str] = &["coordinator", "assistant", "consultant"];
 
-// Categories that name no launch, so no `--role` takes them: only `--category` resolves one.
 const UNLAUNCHED: &[&str] = &["consultant"];
 
 const QUALIFIERS: &[&str] = &["project", "path"];
