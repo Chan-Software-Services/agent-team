@@ -114,7 +114,7 @@ The session machine is keyed by the task and the harness's own session id, a str
 
 Each line appended from step 2's switch carries `prev`, the sha256 in lowercase hex of the line before it without its newline when that line carries `v`, and otherwise of every byte of the ledger before it (for an empty ledger, the hash of nothing).
 A chained line holds its own `prev`, so the hash of the last line commits to the whole ledger and is the chain head.
-A line with no `v` after the first chained line was written outside the Rust append, and `team-log --check` names it; no line is rewritten to repair a break.
+A JSON object with no `v` after the first chained line was written outside the Rust append, and any other line there (no JSON, a blank line, JSON that is no object, a torn last line) breaks the chain; `team-log --check` names each, and no line is rewritten to repair a break.
 A handoff or a checkpoint writes the last sequence number and the chain head into the lease, and a resuming `teamd` refuses a ledger that does not extend it (H259 r4).
 The chain shows a rewrite or a deletion in the middle and, with the lease, a truncation; it does not stop a forged append, which only `teamd` being the only writer does, and no worker's credentials reaching the team home (H258).
 `teamd` logs each chain break and each unreadable line by its line number when a replay first finds it, `team status` counts both and `teamd ledger replay-check` lists them; neither holds an append.

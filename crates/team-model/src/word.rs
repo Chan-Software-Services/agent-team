@@ -17,7 +17,6 @@ named! {
     },
     WordRefusal {
         NeverLogged = "never-logged",
-        LoggedAlready = "logged-already",
         DeferredAlready = "deferred-already",
         NotDeferred = "not-deferred",
         VoidedAlready = "voided-already",
@@ -61,7 +60,7 @@ pub static TABLE: &[Transition] = &[
     ),
     row(DEFERRED, WordInput::Confirm, Ok(WordState::Logged)),
     row(DEFERRED, WordInput::Void, Ok(WordState::Voided)),
-    row(VOIDED, WordInput::Log, Err(WordRefusal::LoggedAlready)),
+    row(VOIDED, WordInput::Log, Err(WordRefusal::VoidedAlready)),
     row(VOIDED, WordInput::Defer, Err(WordRefusal::VoidedAlready)),
     row(VOIDED, WordInput::Confirm, Err(WordRefusal::VoidedAlready)),
     row(VOIDED, WordInput::Void, Err(WordRefusal::VoidedAlready)),
@@ -84,7 +83,6 @@ impl WordRefusal {
         let word = word.to_string();
         Error::from(match self {
             WordRefusal::NeverLogged => WordReason::WordNeverLogged(word),
-            WordRefusal::LoggedAlready => WordReason::WordLoggedAlready(word),
             WordRefusal::DeferredAlready => WordReason::WordDeferredAlready(word),
             WordRefusal::NotDeferred => WordReason::WordNotDeferred(word),
             WordRefusal::VoidedAlready => WordReason::WordVoidedAlready(word),

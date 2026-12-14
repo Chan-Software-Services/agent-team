@@ -1319,12 +1319,6 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "word resumed/T1/2 was never logged",
         ),
         (
-            Reason::from(WordReason::WordLoggedAlready("resumed/T1/2".to_owned())),
-            "word_logged_already",
-            Class::Refused,
-            "word resumed/T1/2 was logged already",
-        ),
-        (
             Reason::from(WordReason::WordDeferredAlready("resumed/T1/2".to_owned())),
             "word_deferred_already",
             Class::Refused,

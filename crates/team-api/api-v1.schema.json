@@ -2193,7 +2193,6 @@
             "word_deleted",
             "word_edited",
             "word_has_no_text",
-            "word_logged_already",
             "word_never_logged",
             "word_not_daniels",
             "word_not_deferred",

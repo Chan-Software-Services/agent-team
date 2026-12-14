@@ -687,7 +687,7 @@ fn a_rewritten_line_and_one_that_is_not_json_are_counted_and_logged_and_hold_no_
     assert!(log.contains("2 break the chain, 1 are unreadable"), "{log}");
     for named in [
         "line 3 breaks the chain: prev is ",
-        "line 4 breaks the chain: carries no v after the chain began at line 1",
+        "line 4 breaks the chain: is not a JSON object, so the chain that began at line 1 is broken here",
         "line 4 is unreadable: not JSON",
     ] {
         assert_warned_once(&log, named);
