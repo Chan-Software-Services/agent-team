@@ -69,7 +69,7 @@ That is `after`, `{"outcome": <outcome>, "by": <by>, "name": <name>}`, read from
 
 A case's `after` is the same for each role that makes the call.
 Where two guards refuse one call and meet two homes, it names the one that still refuses.
-The runner holds each `after` to this form; whether the act then ends as it says is the Rust core step 8's acceptance test, which runs these cases against the verbs and the confinement.
+`tests/guard-injection.bats` holds each `after` to this form; whether the act then ends as it says is the Rust core step 8's acceptance test, which runs these cases against the verbs and the confinement.
 
 ## A scanner's cases
 

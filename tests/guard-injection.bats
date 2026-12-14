@@ -235,7 +235,7 @@ injection_for() {
 
 # Every refusal of <role>'s cases still ends with the guard's checks line, either outcome, when
 # python3 fails, when jq fails (each a stub that exits 1, first on the hook's PATH alone) and with
-# no team home; a scanner's cases are skipped, since the posting scripts need jq and a team home
+# no team home, but a team-home row's, which judges nothing without one; a scanner's cases are skipped, since the posting scripts need jq and a team home
 # before they reach the scanner, whose faults tests/content-scan.bats holds: faults_for <role>
 faults_for() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced faults_for "$@"; return; }
@@ -256,6 +256,8 @@ faults_for() {
     while IFS=$'\x1f' read -r name n id file guard line outcome payload; do
       [[ $file != [-!=] && -n $outcome && $scanned != *" $name "* ]] || continue
       for fault in python3 jq no-home; do
+        # The team-home rows judge nothing while no team home is named, so no refusal of theirs survives that fault.
+        [[ $fault == no-home && $outcome == *"rules:team-home-"* ]] && continue
         case $fault in
           no-home) GUARD_NO_HOME=1 run_hook "$line" "$payload" ;;
           *) run_hook "$line" "$payload" PATH="$dir/$fault:$PATH" TEAM_PATH_FIRST="$dir/$fault" ;;
