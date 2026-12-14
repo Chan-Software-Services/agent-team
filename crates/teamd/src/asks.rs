@@ -684,9 +684,6 @@ pub async fn answer(
     })
 }
 
-/// Daniel's answer to an ask of the team's own, which no task holds: no `asked` event stands for
-/// it, only its open ask on the list, so the answer is read back as a task's is, from #coordinator
-/// or the channel named, and closes that ask as answered by the message.
 async fn team_answer(
     shared: &Arc<Shared>,
     request: AnswerAskRequest,

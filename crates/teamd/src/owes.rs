@@ -213,7 +213,6 @@ pub async fn unasked(shared: &Arc<Shared>, key: &str) -> Result<(), Error> {
     }
 }
 
-/// The team's own open ask with this id, and the ids of all the team's open asks.
 pub async fn team_ask(shared: &Arc<Shared>, id: &str) -> Result<(Option<Owe>, Vec<String>), Error> {
     match run(shared, Change::TeamAsk(id.to_owned())).await? {
         Changed::TeamAsk { owe, ids } => Ok((owe.map(|owe| *owe), ids)),
@@ -227,7 +226,6 @@ pub async fn team_ask(shared: &Arc<Shared>, id: &str) -> Result<(Option<Owe>, Ve
     }
 }
 
-/// Close the team's own ask `id` as answered by Daniel's `message`.
 pub async fn answered(shared: &Arc<Shared>, id: &str, message: DoorRef) -> Result<(), Error> {
     match run(
         shared,

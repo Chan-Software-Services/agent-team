@@ -332,7 +332,6 @@ pub fn line(short: &str, end: Option<&End>, added: &str) -> String {
     }
 }
 
-/// The key an ask of the team's own is opened under, ahead of its id.
 pub const TEAM_ASK_KEY: &str = "ask ";
 
 #[must_use]
@@ -441,7 +440,6 @@ impl Owes {
             .find(|owe| owe.task == *task && owe.key.as_deref() == Some(key))
     }
 
-    /// The ids the team's own open asks were asked under, in the order they were opened.
     #[must_use]
     pub fn team_ask_ids(&self) -> Vec<&str> {
         self.open
@@ -451,13 +449,11 @@ impl Owes {
             .collect()
     }
 
-    /// The team's own open ask with this id, if there is one.
     #[must_use]
     pub fn team_ask(&self, id: &str) -> Option<&Owe> {
         self.keyed(&TaskId::team(), &team_ask_key(id))
     }
 
-    /// The close of the team's own ask `id`, answered by `message`: the ask and its `item-closed`.
     #[must_use]
     pub fn answered(&self, id: &str, message: &DoorRef, at: &Ts) -> Option<(Owe, Value)> {
         let owe = self.team_ask(id)?;
