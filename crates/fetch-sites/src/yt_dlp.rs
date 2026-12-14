@@ -255,8 +255,10 @@ fn date(answer: &Value) -> Option<String> {
         return Some(at.strftime("%Y-%m-%d").to_string());
     }
     let day = answer.get("upload_date")?.as_str()?;
+    let (year, month_and_day) = day.split_at_checked(4)?;
+    let (month, day_of_month) = month_and_day.split_at_checked(2)?;
     let digits = day.len() == 8 && day.bytes().all(|byte| byte.is_ascii_digit());
-    digits.then(|| format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..]))
+    digits.then(|| format!("{year}-{month}-{day_of_month}"))
 }
 
 pub(crate) fn formats(video: &Value) -> &[Value] {

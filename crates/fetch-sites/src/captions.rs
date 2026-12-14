@@ -80,9 +80,11 @@ pub(crate) fn read(captions: &[u8]) -> Option<String> {
 }
 
 fn not_yet_shown(before: &[String], mut shown: Vec<String>) -> Vec<String> {
-    let still_shown = (0..=shown.len().min(MOST_LINES_SHOWN))
-        .rev()
-        .find(|count| before.ends_with(&shown[..*count]));
+    let still_shown = (0..=shown.len().min(MOST_LINES_SHOWN)).rev().find(|count| {
+        shown
+            .get(..*count)
+            .is_some_and(|tail| before.ends_with(tail))
+    });
     shown.split_off(still_shown.unwrap_or_default())
 }
 

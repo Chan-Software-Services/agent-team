@@ -1519,9 +1519,9 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
 | `rust-toolchain.toml` | the code | the workspace | `none` | - | |
-| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints |
+| `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, and the release profile, whose `overflow-checks` makes an overflow a panic |
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
-| `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect and panic |
+| `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect, panic and index |
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
 | `comment-check.toml` | the code | `comment-check` | `none` | - | Config: the paths the checker reads |
 | `comment-check-baseline.json` | the code | `comment-check` | `none` | - | Config: the comment baseline, which `comment-check baseline` rewrites |
