@@ -1250,6 +1250,16 @@ def plan_approval:
          word: (if $legacy or .by != "Daniel" or .message == null then null
                 else word_of as $word | $events | word_state($word) end)} end;
 
+# Whether the task is a small one whose PR is its whole scope, with no approved ticket plan: its
+# opened event's path is small and its latest plan-approved (a withdrawal after it does not undo
+# the plan it approved) names no spec.md, the file a ticket plan's approval records beside
+# plan.md (team-log), so any ticket its builder wrote for itself is not a phase to build, and a
+# merge of its PR leaves no phase. A spec.md the approval records makes a ticket plan, whoever
+# wrote it.
+def whole_by_its_pr:
+  ([.[] | select(.event == "opened") | .path] | first) == "small"
+  and ([.[] | select(.event == "plan-approved")] | last | (.plan // {}) | keys | any(. == "spec.md" or endswith("/spec.md")) | not);
+
 # Whether the task's plan approval stands: plan_approval is approved and, when it is Daniel's word,
 # that word is neither voided nor deferred.
 def plan_stands: plan_approval | . != null and .state == "approved" and (.word // "logged") == "logged";
