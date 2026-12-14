@@ -172,6 +172,19 @@ fn a_post_job_teamd_queues_goes_to_discord_through_the_door_and_its_answer_comes
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 
+struct Logged(std::sync::mpsc::Sender<String>);
+
+impl std::io::Write for Logged {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let _gone = self.0.send(String::from_utf8_lossy(bytes).into_owned());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[test]
 fn the_door_keeps_trying_until_its_token_is_there_and_then_takes_its_job() {
     let teamd = Teamd::start();
@@ -180,8 +193,29 @@ fn the_door_keeps_trying_until_its_token_is_there_and_then_takes_its_job() {
         &format!("POST channels/{COORDINATOR}/messages"),
         vec![ok(json!({"id": "901"}))],
     );
-    let door = start_door(&teamd, &discord, Duration::from_millis(600));
-    thread::sleep(Duration::from_millis(50));
+    // The door has no idle clock here: a clock that starts with the door runs out on a slow
+    // machine before the test's job is queued, and the job then reaches a door that is gone.
+    // The test waits on the door's own word that it found no token, then on the job's answer,
+    // and the door ends with the test's process.
+    // Backoff falls back to fifteen seconds once its steps are used, so it has steps to spare.
+    let (log, heard) = std::sync::mpsc::channel();
+    let door = door_for(&teamd, &discord);
+    let stream = teamd.stream();
+    thread::spawn(move || {
+        let logged = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || Logged(log.clone()))
+            .finish();
+        tracing::subscriber::with_default(logged, || {
+            serve::serve_with(&door, &stream, None, Backoff::of(&[RETRY; 600]));
+        });
+    });
+    loop {
+        let line = heard.recv().expect("the door logs before it has a token");
+        if line.contains("cannot connect to teamd's stream") {
+            break;
+        }
+    }
     teamd.write_token();
     let DoorJobResult(answer) = teamd
         .run(
@@ -194,7 +228,6 @@ fn the_door_keeps_trying_until_its_token_is_there_and_then_takes_its_job() {
         answer["messages"],
         json!([{"door": "discord", "id": "901"}])
     );
-    door.join().expect("the door exits when idle");
 }
 
 struct Frames(mpsc::UnboundedReceiver<Bytes>);
