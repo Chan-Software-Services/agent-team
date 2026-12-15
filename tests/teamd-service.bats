@@ -191,8 +191,9 @@ service_pid() {
 
 # A stand-in for a service that lets its instance lock go on TERM and takes <seconds> more to exit:
 # fake_slow_service <instance> <sleep> <seconds>, which holds the lock, writes its pid there and
-# stays, with the pid of the <sleep> it stays on in <instance>.sleeper. It waits once, so it ends by
-# itself when that sleep ends, 30 seconds on, with no TERM, as a run killed before its stop leaves it.
+# stays, with the pid of the <sleep> it stays on in <instance>.sleeper. It waits once, on that sleep
+# by its id, so it ends by itself when the sleep ends, 30 seconds on, with no TERM, as a run killed
+# before its stop leaves it.
 fake_slow_service() {
   bash -c '
     exec 9>"$1"
@@ -201,7 +202,7 @@ fake_slow_service() {
     trap "exec 9>&- ; \"\$2\" \$3 ; kill \$! ; exit 0" TERM
     "$2" 30 9>&- 3>&- &
     echo $! >"$1.sleeper"
-    wait
+    wait $!
   ' fake-service "$1" "$2" "$3" 3>&- &
 }
 
