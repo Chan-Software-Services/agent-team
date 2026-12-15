@@ -235,9 +235,6 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
-/// The paths a proposal can carry for `team-open --queued`, which opens its task on that path
-/// rather than the one its size picks: the paths a queued item is built on, not the others
-/// `team-open` takes (retro, architecture and topic open by other means).
 pub const PROPOSAL_PATHS: &[&str] = &["feature", "bug", "small", "research"];
 
 pub type FieldSpec = (&'static str, FieldType, bool);
