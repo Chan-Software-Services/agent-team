@@ -209,8 +209,10 @@
 # reviewer App's agent-review check run's id, on a project whose agent-review the reviewer App
 # posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets
 # T<n> --json read them just before gh pr merge ([] when every ticket is done, so the task reads
-# merged, else merged-part); a task with no tickets logs none, and a team-tickets that fails logs
-# none and says so on stderr, the merge going on. Prints {task, pr, merge, head, by}, then commits
+# merged, else merged-part); a task with no tickets logs none, a small task (its opened event's
+# path) whose latest plan-approved names no spec.md, so no ticket plan, logs none whatever tickets its
+# builder wrote for itself, and a team-tickets that fails logs none and says so on stderr, the
+# merge going on. Prints {task, pr, merge, head, by}, then commits
 # the ledger and pushes it to the team home's origin at once, before any later step (ledger_push in
 # bin/lib/team.sh, which says on stderr when it is not on origin yet, the exit staying 0). Then,
 # when the task's opened event names a story (team-open --story) and the PR is of the project it
@@ -1033,9 +1035,12 @@ fi
 
 # The task's phases with a ticket not done, read before the merge so the merged event says whether
 # a part of the task is still to build: a JSON list, or empty when the task has no tickets or they
-# cannot be read, which never stops the merge.
+# cannot be read, which never stops the merge, or when the task is a small one with no approved
+# ticket plan (whole_by_its_pr in bin/lib/ledger.jq), whose PR is all of it.
 phases_left=''
-if "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json >"$scratch/tickets" 2>"$scratch/tickets-error"; then
+if task_event_array "$task" | ledger_jq whole_by_its_pr -e >/dev/null; then
+  : # a small task with no approved ticket plan: its PR is its whole scope, whatever tickets it wrote
+elif "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json >"$scratch/tickets" 2>"$scratch/tickets-error"; then
   phases_left=$(jq -c 'if . == [] then empty else map(select(.state != "done") | .phase) | unique end' "$scratch/tickets")
 else
   echo "team-merge: cannot read $task's tickets ($(grep -m 1 . "$scratch/tickets-error" || echo "team-tickets failed")), so its merged names no phases left" >&2

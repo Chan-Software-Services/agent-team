@@ -3,11 +3,11 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::Value;
-use team_model::canonical::RepoMoves;
+use team_model::canonical::{RepoMoves, as_read};
 use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
+use team_model::plan::whole_by_its_pr;
 use team_model::registry::Registry;
-use team_model::rename::wire_upcast;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
 use team_model::role::Role;
 use team_platform::{Finished, ProcessSpec, Stdio};
@@ -152,7 +152,7 @@ pub fn pr(
     };
     let moves = RepoMoves::embedded();
     let repo = moves.canonical_repo(repo);
-    let events = task_events(context, task, moves)?;
+    let events = task_events(context, task)?;
     let project = project_of(context, task, &events, &repo, url)?;
     let read = context
         .vcs
@@ -236,11 +236,7 @@ fn unlogged(error: Error, refusal: impl FnOnce(&Error) -> String) -> Unlogged {
     }
 }
 
-fn task_events(
-    context: &Context<'_>,
-    task: &TaskId,
-    moves: &RepoMoves,
-) -> Result<Vec<Value>, Unlogged> {
+fn task_events(context: &Context<'_>, task: &TaskId) -> Result<Vec<Value>, Unlogged> {
     let path = ledger_path(context.home);
     let bytes = context
         .platform
@@ -254,9 +250,8 @@ fn task_events(
     Ok(String::from_utf8_lossy(&bytes)
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .map(|event| wire_upcast(&event))
+        .map(|event| as_read(&event))
         .filter(|event| event.get("task").and_then(Value::as_str) == Some(task.as_str()))
-        .map(|event| moves.canonical_event(&event))
         .collect())
 }
 
@@ -392,6 +387,9 @@ fn carried(
     events: &[Value],
     project: &str,
 ) -> Result<Vec<String>, Unlogged> {
+    if whole_by_its_pr(events) {
+        return Ok(Vec::new());
+    }
     let tickets = tickets_of(context, task)?;
     let mine: Vec<&Ticket> = tickets
         .iter()

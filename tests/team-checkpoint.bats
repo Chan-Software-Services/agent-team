@@ -686,7 +686,7 @@ EOF
   assert_equal "$(git -C "${elsewhere:?}" for-each-ref --format='%(refname)' | paste -sd ' ')" "refs/heads/probe-1 refs/heads/probe-2"
 }
 
-@test "with --deadline, worktrees not begun by it are skipped as failures, the records still committed, and taken first next time; without it every one runs" {
+@test "with --deadline, worktrees not begun by it are skipped with a note, no failure, the records still committed, and taken first next time; without it every one runs" {
   local n real_rsync
   for n in 1 2 3; do
     run_bin -0 team-open home feature feat "work$n" "Work $n"
@@ -698,14 +698,18 @@ EOF
     >"$BATS_TEST_TMPDIR/stubs/rsync"
   chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
 
-  run_bin -1 --separate-stderr team-checkpoint --deadline 3
+  run_bin -0 --separate-stderr team-checkpoint --deadline 3
   assert_contains "$output" "T1 home: pushed wip/home/T1"
-  [[ $stderr =~ ^"team-checkpoint: T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 3 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"team-checkpoint: T3 home: skipped: "[^$'\n']*$ ]]
+  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 3 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*($'\n'|$) ]]
+  # A skip within the hour is no problem: nothing on stderr, and the checkpoint is a good one.
+  assert_equal "$stderr" ""
+  [[ -e $state/last-checkpoint ]]
   # The records are committed and pushed all the same: T1's archive with them.
   assert_equal "$(git -C "${team_origin:?}" show dev:tasks/T1/scratch/spec.md)" "spec 1"
   assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: checkpoint"
   [[ -z $(git -C "${team_origin:?}" rev-parse -q --verify refs/heads/wip/home/T2) ]]
-  [[ ! -e $state/last-checkpoint ]]
+  [[ $(cut -f1 "$state/checkpoint-first" | paste -sd ,) == "T2 home,T3 home" ]]
+  [[ $(cut -f2 "$state/checkpoint-first" | sort -u | grep -cE '^[0-9]+$') == 1 ]]
 
   # The next checkpoint, with no deadline (as team-stow and team-handoff run it), takes the
   # skipped first, in their order, then the rest, and every one runs, however long: T2's archive,
@@ -717,6 +721,43 @@ EOF
   assert_equal "$(grep -oE '^T[0-9] home: (pushed|wip/home/T[0-9] is up to date)' <<<"$output" | cut -c1-2 | paste -sd ' ')" "T2 T3 T1"
   assert_equal "$(git -C "${team_origin:?}" show dev:tasks/T3/scratch/spec.md)" "spec 3"
   [[ -e $state/last-checkpoint && ! -e $state/checkpoint-first ]]
+}
+
+@test "a worktree skipped at the deadline for an hour in a row is a failure with its age, and keeps its first skip's time; one skipped for less is not" {
+  local n first_at
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+  done
+  first_at=$(($(date +%s) - 3 * 3600 - 1))
+  # T1 was first skipped three hours ago, T2 ten minutes ago.
+  printf 'T1 home\t%s\nT2 home\t%s\n' "$first_at" "$(($(date +%s) - 600))" >"$state/checkpoint-first"
+  run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
+  [[ $stderr =~ ^"team-checkpoint: T1 home: skipped at the deadline of each checkpoint for 180 minutes, so its snapshot is as old: the checkpoint has run "[0-9]+" s, past its 0 s deadline for worktrees"$ ]]
+  assert_contains "$output" " s, past its 0 s deadline for worktrees, so the records are committed in time"
+  assert_contains "$output" "T2 home: skipped: "
+  [[ ! -e $state/last-checkpoint ]]
+  # The times are kept, so the age goes on counting from the first skip.
+  assert_equal "$(cut -f2 "$state/checkpoint-first" | head -n 1)" "$first_at"
+  assert_equal "$(cut -f1 "$state/checkpoint-first" | paste -sd ,)" "T1 home,T2 home"
+
+  # One snapshotted in time leaves the file, and with it the age.
+  run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
+  run_bin -0 --separate-stderr team-checkpoint --force
+  [[ ! -e $state/checkpoint-first ]]
+}
+
+@test "a first-skip time stamped ahead of the clock counts from this run, so a worktree so skipped is a note, not a failure" {
+  local ahead before
+  run_bin -0 team-open home feature feat work "Do the work"
+  # The home PC's clock can run 8 hours ahead after a dual boot, then come back.
+  ahead=$(($(date +%s) + 8 * 3600))
+  printf 'T1 home\t%s\n' "$ahead" >"$state/checkpoint-first"
+  before=$(date +%s)
+  run_bin -0 --separate-stderr team-checkpoint --force --deadline 0
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 home: skipped: "
+  [[ -e $state/last-checkpoint ]]
+  [[ $(cut -f2 "$state/checkpoint-first") -le $(date +%s) && $(cut -f2 "$state/checkpoint-first") -ge $before ]]
 }
 
 @test "an empty or a missing task directory is one line under the worktree's label, archives nothing and is no problem" {
@@ -1389,6 +1430,70 @@ chore: ledger T1 plan-approved"
   assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
 }
 
+@test "a refused push whose origin has not moved is pushed again as it was, its commits never rebuilt" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # The first push of dev is refused as another push of it is landing: origin's tip is still the parent.
+  local real_git theirs
+  real_git=$(command -v git)
+  cat >"$BATS_TEST_TMPDIR/stubs/git" <<STUB
+#!/usr/bin/env bash
+if [[ " \$* " == *" push "* && " \$* " == *" refs/heads/dev:refs/heads/dev"* && ! -e "$BATS_TEST_TMPDIR/refused" ]]; then
+  touch "$BATS_TEST_TMPDIR/refused"
+  "$real_git" -C "${TEAM_HOME:?}" rev-parse HEAD >"$BATS_TEST_TMPDIR/pushed-head"
+  printf '!\trefs/heads/dev:refs/heads/dev\t[rejected] (fetch first)\\nDone\\n'
+  exit 1
+fi
+exec "$real_git" "\$@"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/stubs/git"
+  theirs=$(team_tip)
+
+  run_bin -0 --separate-stderr team-checkpoint
+  [[ -e $BATS_TEST_TMPDIR/refused ]]
+  [[ $output != *replayed* ]]
+  assert_contains "$output" " chore: checkpoint ledger and pushed dev"
+  # Origin holds the very commits the refused push carried, and the branch is still on them.
+  assert_equal "$(git -C "${team_origin:?}" merge-base --is-ancestor "$(cat "$BATS_TEST_TMPDIR/pushed-head")" dev && echo yes)" yes
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
+  assert_equal "$(git -C "${team_origin:?}" merge-base "$theirs" dev)" "$theirs"
+}
+
+@test "a commit origin already holds under another id is dropped from the replay, so a split dev heals on the next checkpoint" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # A pending commit of this machine, and the same change on the same parent that origin holds under
+  # another id: what a replay that raced another push left behind.
+  local parent theirs
+  parent=$(team_tip)
+  mkdir -p "$TEAM_HOME/tasks"
+  echo "level one" >"$TEAM_HOME/tasks/current.md"
+  git -C "${TEAM_HOME:?}" add tasks/current.md
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: current"
+  make_machine laptop
+  on_machine laptop bash -c 'mkdir -p "$TEAM_HOME/tasks" && echo "level one" >"$TEAM_HOME/tasks/current.md" &&
+    git -C "${TEAM_HOME:?}" add tasks/current.md && GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git -C "${TEAM_HOME:?}" commit -q -m "chore: current" &&
+    git -C "${TEAM_HOME:?}" push -q origin dev'
+  theirs=$(team_tip)
+  [[ $(git -C "${TEAM_HOME:?}" rev-parse HEAD) != "$theirs" ]]
+
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  # Origin holds what the laptop pushed, with its change only once, and this machine is on origin's tip.
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: current$')" 1
+  assert_equal "$(git -C "${TEAM_HOME:?}" merge-base --is-ancestor "$theirs" HEAD && echo yes)" yes
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log --format=%s "$parent..HEAD" | grep -c '^chore: current$')" 1
+}
+
+@test "two commits of the records in one process each push, the first leaving no push lock held" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  # NET_TIMEOUT 3 makes a push that waits on a lock its own process still holds fail in seconds.
+  run -0 --separate-stderr env NET_TIMEOUT=3 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    for n in 1 2; do echo "note $n" >"$TEAM_HOME/tasks/note$n.md" && git -C "$TEAM_HOME" add "tasks/note$n.md" &&
+      commit_records "chore: note $n" "tasks/note$n.md" || exit 1; done' _ "$REPO_ROOT"
+  assert_equal "$stderr" ""
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s -2 dev | paste -sd ,)" "chore: note 2,chore: note 1"
+}
+
 @test "a commit that conflicts with origin's is left unpushed with a message" {
   run_bin -0 team-open home feature feat work "Do the work"
   make_machine laptop
@@ -1563,9 +1668,9 @@ T1 home--03: wip/home/T1--03 is up to date ($(git -C "${t3:?}" rev-parse --short
   git -C "${t3:?}" switch -q feat/T1-work--03
 
   # Past the deadline every worktree is skipped by its label, and kept so for the next checkpoint.
-  run_bin -1 --separate-stderr team-checkpoint --force --deadline 0
-  assert_contains "$stderr" "team-checkpoint: T1 home--02: skipped: the checkpoint has run"
-  assert_equal "$(cat "$state/checkpoint-first")" "T1 home
+  run_bin -0 --separate-stderr team-checkpoint --force --deadline 0
+  assert_contains "$output" "T1 home--02: skipped: the checkpoint has run"
+  assert_equal "$(cut -f1 "$state/checkpoint-first")" "T1 home
 T1 home--02
 T1 home--03"
 

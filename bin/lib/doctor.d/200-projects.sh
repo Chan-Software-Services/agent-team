@@ -31,7 +31,13 @@
 #               the project is not that slot (a lease a failed team-open left), or to a holder
 #               that is no task of the ledger (another clone's agent, say), with the return
 #               command for Daniel to run in their own terminal, which asks before discarding
-#               changes; warns when treehouse does not answer.
+#               changes; for a slot whose task directory is not empty, it names that directory
+#               and the fix first copies it into the records' tasks/leftover/<project>-<slot>/,
+#               whatever the holder, which no archive of a task shares and no checkpoint or
+#               close mirror deletes from, leaving out what team-close leaves out
+#               (archive_left_out), then clears it, so the slot is clean for the next load
+#               check; every path in a fix is quoted for Daniel's shell; warns when treehouse
+#               does not answer.
 #   trust       `claude --bg --name team-doctor-trust-<project>` with no prompt and Remote
 #               Control off in the checkout fails on "Workspace not trusted"; the probe session
 #               (by the id it printed, and any session of that name) is stopped and removed
@@ -123,10 +129,18 @@ check_slot_owners() {
   report "slots $project" WARN "$reason" "$fix"
 }
 
+# A path as Daniel's shell reads it back as that one word: under $HOME as ~/ and the rest quoted,
+# so ~ still expands, else the whole path quoted: shell_path <path>
+shell_path() {
+  # shellcheck disable=SC2088 # the ~ is printed for Daniel's shell to expand
+  if [[ $1 == "$HOME"/* ]]; then printf '~/%q' "${1#"$HOME"/}"; else printf '%q' "$1"; fi
+}
+
 # The leases line of <project>, whose treehouse pool is that of the checkout <path>, returned
-# through <return>.
+# through <return>, whose task directory in a slot is <task_dir>.
 check_leases() {
-  local project=$1 path=$2 return_cmd=$3 shown leases problems count fix entry wt open=() ledger=$TEAM_HOME/ledger.jsonl
+  local project=$1 path=$2 return_cmd=$3 task_dir=$4 shown leases problems count fix entry wt open=() ledger=$TEAM_HOME/ledger.jsonl
+  local message slot dest held_in left rule excludes names reasons=() fixes=()
   shown=$(tilde "$path")
   # No ledger is the records line's FAIL; here it holds no task.
   [[ -f $ledger ]] || ledger=/dev/null
@@ -157,7 +171,7 @@ check_leases() {
       elif any($open[]; .task == $by.task and .ticket == $by.ticket and .worktree == $slot.path) | not then
         "\($shown) is leased to \(.holder), whose worktree in \($project) is not there"
       else empty end
-    | [., $slot.path] | @tsv' -nRr --arg project "$project" --argjson leases "$(jq -s . <<<"$leases")" \
+    | [., $slot.path, "tasks/leftover/\($project)-\($slot.path | split("/") | .[-2])"] | @tsv' -nRr --arg project "$project" --argjson leases "$(jq -s . <<<"$leases")" \
     "$ledger")
   if [[ -z $problems ]]; then
     if ((count == 0)); then
@@ -167,10 +181,28 @@ check_leases() {
     fi
     return
   fi
-  fix=$(cut -f2 <<<"$problems" | while IFS= read -r slot; do
-    printf 'cd %s && %s %s; ' "$shown" "$(tilde "$return_cmd")" "$(tilde "$slot")"
-  done)
-  report "leases $project" WARN "$(cut -f1 <<<"$problems" | paste -sd ';' | sed 's/;/; /g')" \
+  # A slot that holds files in its task directory is not clean for the next load check, which a
+  # bare return leaves: the fix copies them into the records first, under tasks/leftover/, which no
+  # checkpoint or close mirror deletes from and no archive of a task shares (less
+  # archive_left_out, as team-close leaves them out), then clears the directory, each step only
+  # when the one before it succeeded, then returns the slot.
+  while IFS=$'\t' read -r message slot dest; do
+    held_in=$slot/$task_dir fix=''
+    if [[ -n $(find "$held_in" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
+      excludes=''
+      while IFS=$'\t' read -r -d '' _ left; do
+        IFS= read -r -d '' rule < <(rsync_rule "$left")
+        excludes+=" --exclude=$(printf '%q' "$rule")"
+      done < <(archive_left_out "$held_in")
+      names=$(find "$held_in" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | paste -sd ' ')
+      message+=", and its task directory $(tilde "$held_in") is not empty ($names)"
+      fix="mkdir -p $(shell_path "$TEAM_HOME/$dest") && rsync -a --backup --suffix=.before-return$excludes $(shell_path "$held_in")/ $(shell_path "$TEAM_HOME/$dest")/ && find $(shell_path "$held_in") -mindepth 1 -delete && "
+    fi
+    reasons+=("$message")
+    fixes+=("cd $(shell_path "$path") && $fix$(shell_path "$return_cmd") $(shell_path "$slot")")
+  done <<<"$problems"
+  fix=$(printf '%s; ' "${fixes[@]}")
+  report "leases $project" WARN "$(printf '%s; ' "${reasons[@]}" | sed 's/; $//')" \
     "once nothing in it is needed, Daniel returns each in their own terminal, which asks before discarding changes: ${fix%; }"
 }
 
@@ -279,7 +311,7 @@ check_project() {
 
   # leases: each slot the pool leases is an open task's worktree in this project.
   if [[ $provider == treehouse ]]; then
-    check_leases "$project" "$path" "$return_cmd"
+    check_leases "$project" "$path" "$return_cmd" "$task_dir"
   fi
 
   probe_trust "$project" "$path"

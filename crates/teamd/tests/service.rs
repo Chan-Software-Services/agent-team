@@ -113,6 +113,7 @@ impl Machine {
     fn door_spec(&self) -> ServiceSpec {
         service::door_spec(
             &self.platform.team_home().expect("the team home"),
+            &self.platform.runtime_dir(),
             &self.code(),
         )
         .expect("the door's spec")
@@ -900,7 +901,7 @@ fn ensure_door(machine: &Machine) -> Ensured {
 }
 
 #[test]
-fn the_doors_unit_runs_the_checkouts_door_discord_serve_with_the_team_home_and_no_watchdog() {
+fn the_doors_unit_runs_door_discord_serve_with_the_team_home_and_teamds_runtime_directory() {
     let machine = Machine::new();
     let spec = machine.door_spec();
     assert_eq!(spec.name, "agent-team-door-discord");
@@ -908,10 +909,17 @@ fn the_doors_unit_runs_the_checkouts_door_discord_serve_with_the_team_home_and_n
     assert_eq!(spec.args, vec!["serve".to_owned()]);
     assert_eq!(
         spec.environment,
-        vec![(
-            "TEAM_HOME".to_owned(),
-            machine.root.join("records").display().to_string()
-        )]
+        vec![
+            (
+                "TEAM_HOME".to_owned(),
+                machine.root.join("records").display().to_string()
+            ),
+            (
+                "TEAM_RUNTIME_DIR".to_owned(),
+                machine.root.join("run/agent-team").display().to_string()
+            ),
+        ],
+        "the runtime directory is the platform's, whole, with its agent-team"
     );
     assert_eq!(spec.working_directory, None);
     assert_eq!(
@@ -985,6 +993,32 @@ fn ensure_installs_starts_and_keeps_the_doors_unit_current_saying_each_in_its_ow
     assert!(
         !machine.installed(),
         "the door's ensure leaves teamd's unit alone"
+    );
+}
+
+#[test]
+fn ensure_rewrites_a_doors_unit_with_the_team_home_alone_and_restarts_the_door() {
+    let machine = Machine::new();
+    let mut old = machine.door_spec();
+    old.environment.retain(|(name, _)| name == "TEAM_HOME");
+    machine.platform.service_install(&old).expect("installed");
+    machine
+        .platform
+        .service_start(DOOR_NAME)
+        .expect("the door started");
+    let first = machine.door_pid().expect("a pid");
+    assert_eq!(
+        ensure_door(&machine).line(Unit::DoorDiscord),
+        "door-discord's unit rewritten and door-discord restarted"
+    );
+    assert_eq!(
+        machine.platform.services()[DOOR_NAME].spec,
+        machine.door_spec()
+    );
+    assert_ne!(machine.door_pid(), Some(first));
+    assert_eq!(
+        ensure_door(&machine).line(Unit::DoorDiscord),
+        "door-discord is running and current"
     );
 }
 

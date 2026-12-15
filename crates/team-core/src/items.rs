@@ -2,15 +2,16 @@ pub mod inbox;
 pub mod notices;
 pub mod owes;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::Value;
 use team_model::error::Error;
 use team_model::event::Event;
 use team_model::ids::{ItemId, TaskId};
-use team_model::item::{self, ItemState};
+use team_model::item::{self, Asked, ItemState};
 use team_model::lifecycle::TABLE;
+use team_model::store::Store;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -23,9 +24,8 @@ pub struct Item {
 
 #[derive(Debug, Clone, Default)]
 pub struct Items {
-    machine: item::Items,
-    held: Vec<Item>,
-    index: HashMap<ItemId, usize>,
+    held: Store<ItemId, Item>,
+    asked: Asked,
 }
 
 impl Items {
@@ -35,26 +35,25 @@ impl Items {
     }
 
     pub fn apply(&mut self, line: u64, event: &Event) -> Option<Result<ItemState, Error>> {
-        let (id, _) = self.machine.input(event)?;
-        let stepped = self.machine.apply(event)?;
-        if let Ok(state) = &stepped {
-            match self.index.get(&id) {
-                Some(&at) => {
-                    if let Some(item) = self.held.get_mut(at) {
-                        item.state = *state;
-                        item.changed = line;
-                    }
+        let (id, input) = self.asked.input(event)?;
+        let stepped = item::step(self.get(&id).map(|item| item.state), &id, input);
+        if let Ok(state) = stepped {
+            self.asked.opened(event, &id);
+            match self.held.get_mut(&id) {
+                Some(item) => {
+                    item.state = state;
+                    item.changed = line;
                 }
-                None => {
-                    self.index.insert(id.clone(), self.held.len());
-                    self.held.push(Item {
+                None => self.held.put(
+                    id.clone(),
+                    Item {
                         id,
                         task: event.task.clone(),
-                        state: *state,
+                        state,
                         opened: line,
                         changed: line,
-                    });
-                }
+                    },
+                ),
             }
         }
         Some(stepped)
@@ -62,12 +61,12 @@ impl Items {
 
     #[must_use]
     pub fn get(&self, id: &ItemId) -> Option<&Item> {
-        self.index.get(id).and_then(|&at| self.held.get(at))
+        self.held.get(id)
     }
 
     #[must_use]
     pub fn all(&self) -> &[Item] {
-        &self.held
+        self.held.values()
     }
 }
 

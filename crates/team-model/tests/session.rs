@@ -96,7 +96,9 @@ fn each_transition_of_the_session_machine() {
                     "{} {} {}",
                     from.map_or("unlaunched", SessionLife::name),
                     input.name(),
-                    transition(from, *input).map_or("unlaunched", SessionLife::name)
+                    transition(from, *input)
+                        .expect("a row")
+                        .map_or("unlaunched", SessionLife::name)
                 )
             })
         })
@@ -251,13 +253,53 @@ fn a_launch_holds_its_fields_and_a_later_launch_of_the_same_role_ticket_and_proj
 }
 
 #[test]
+fn a_launch_ends_the_earlier_session_of_its_own_task_role_ticket_and_project_and_of_no_other_task()
+{
+    let sessions = Sessions::fold(&[
+        launch("T7", "aaaa1111", "builder", Some("01"), "brief-build-01"),
+        launch("T8", "bbbb2222", "builder", Some("01"), "brief-build-01"),
+        launch("T70", "cccc3333", "builder", Some("01"), "brief-build-01"),
+        launch("T7", "dddd4444", "builder", Some("01"), "brief-build-01"),
+        launch("T8", "eeee5555", "builder", Some("01"), "brief-build-01"),
+        launch("T7", "ffff6666", "builder", Some("02"), "brief-build-02"),
+    ]);
+    assert_eq!(
+        lives(&sessions),
+        [
+            ("T7".to_owned(), "aaaa1111".to_owned(), SessionLife::Ended),
+            ("T8".to_owned(), "bbbb2222".to_owned(), SessionLife::Ended),
+            (
+                "T70".to_owned(),
+                "cccc3333".to_owned(),
+                SessionLife::Launched
+            ),
+            (
+                "T7".to_owned(),
+                "dddd4444".to_owned(),
+                SessionLife::Launched
+            ),
+            (
+                "T8".to_owned(),
+                "eeee5555".to_owned(),
+                SessionLife::Launched
+            ),
+            (
+                "T7".to_owned(),
+                "ffff6666".to_owned(),
+                SessionLife::Launched
+            ),
+        ]
+    );
+}
+
+#[test]
 fn a_stow_stows_and_a_close_ends_every_session_of_its_task_only() {
     let mut sessions = Sessions::fold(&[
         launch("T7", "aaaa1111", "builder", Some("01"), "brief-build-01"),
         launch("T7", "cccc3333", "reviewer", None, "brief-review"),
         launch("T8", "dddd4444", "builder", Some("01"), "brief-build-01"),
     ]);
-    sessions.apply(&stowed("T7"));
+    sessions.apply(&stowed("T7")).expect("a stow");
     assert_eq!(
         lives(&sessions)
             .into_iter()
@@ -269,15 +311,17 @@ fn a_stow_stows_and_a_close_ends_every_session_of_its_task_only() {
             SessionLife::Launched
         ]
     );
-    sessions.apply(&launch(
-        "T7",
-        "aaaa9999",
-        "builder",
-        Some("01"),
-        "brief-resume-build-01",
-    ));
-    sessions.apply(&closed("T7"));
-    sessions.apply(&stowed("T7"));
+    sessions
+        .apply(&launch(
+            "T7",
+            "aaaa9999",
+            "builder",
+            Some("01"),
+            "brief-resume-build-01",
+        ))
+        .expect("a launch");
+    sessions.apply(&closed("T7")).expect("a close");
+    sessions.apply(&stowed("T7")).expect("a stow");
     assert_eq!(
         lives(&sessions)
             .into_iter()
@@ -365,7 +409,7 @@ proptest! {
                     } else {
                         ("brief-resume-build", SessionInput::Resume)
                     };
-                    sessions.apply(&launch(seat.task, seat.session, seat.role, seat.ticket, brief));
+                    sessions.apply(&launch(seat.task, seat.session, seat.role, seat.ticket, brief)).expect("a launch");
                     for (index, other) in SEATS.iter().enumerate() {
                         if index != which
                             && other.task == seat.task
@@ -383,7 +427,7 @@ proptest! {
                     } else {
                         (closed(seat.task), SessionInput::Close)
                     };
-                    sessions.apply(&event);
+                    sessions.apply(&event).expect("a stow or a close");
                     for (index, other) in SEATS.iter().enumerate() {
                         if other.task == seat.task {
                             model[index] = moved(model[index], input);

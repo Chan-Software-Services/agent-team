@@ -541,7 +541,10 @@ impl Owes {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "an owed line's parts, given once by each of its callers"
+    )]
     fn made(
         &self,
         kind: Kind,

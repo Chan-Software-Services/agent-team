@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# Make a new project's GitHub repository on Daniel's word, set up for the team, and print the
+# block that registers it in the team home's projects.toml.
+#
+# Usage: team-repo-create <owner/name> <path> --private|--public --word <message id>
+#                         [--channel <channel id>] [--project <name>]
+#        team-repo-create --setup-only <project> --word <message id> [--channel <channel id>]
+# The first form makes the repository <owner/name> with the visibility given and:
+#   - pushes one commit on dev, the set-up commit, "chore: ignore the team's scratch and
+#     worktrees", whose .gitignore holds .scratch/ and .claude/worktrees/;
+#   - makes dev the repository's default branch (gh repo edit --default-branch);
+#   - clones it to <path>, relative to the working directory, on dev;
+#   - writes the team home's projects/<project>/real-data-markers.json, {"schema":
+#     "team-real-data-markers/1", "markers": []}, and commits and pushes it (commit_records in
+#     bin/lib/team.sh);
+#   - prints the [<project>] block for projects.toml, which it never writes: team project only
+#     reads the registry, so the coordinator adds the block, with the docs, toolkits and checks the
+#     project needs, and registers it as ever.
+# <project>, the registry name, is <name> in lower case unless --project names it.
+# The second form is for a project registered before this script: on Daniel's word it adds to the
+# .gitignore of the project's base branch only the set-up lines it lacks, in the set-up commit,
+# pushed with no force, and writes the markers file when the team home lacks it. It makes no other
+# commit in the project's repository, and when the .gitignore has both lines it makes none there.
+# Each form runs only when every one of these holds, and otherwise refuses before any call to
+# GitHub but the check of <owner/name> itself:
+#   - the session is the coordinator's, the assistant's, or Daniel's own shell (no role): a
+#     worker session is refused (worker_refusal in bin/lib/team.sh);
+#   - message <message id> is Daniel's, read back from Discord with the checks of team answer's
+#     reply (daniel_message in bin/lib/team.sh, kind answer), in the caller's own channels: for the
+#     coordinator or no role, #coordinator, or with --channel a task's thread, the task whose
+#     conversation it is; for the assistant, #assistant (TEAM_ASSISTANT_CHANNEL) or, with
+#     --channel, a thread under it;
+#   - the message names what it is the word for, <owner/name> in the first form and <project> in
+#     the second, as one of its words in any case (a word being a run of letters, digits and
+#     . _ / -, its trailing dots dropped), so a yes to another ask is no word for this one;
+#   - for the first form, <project> is a registry name (lower case letters, digits and dashes)
+#     that projects.toml has not, nor another project with that repo; <path> lies under $HOME and
+#     does not exist; and GitHub has no repository <owner/name> (gh api repos/<owner/name>);
+#   - for the second form, projects.toml has <project>.
+# A failure after the repository is made says what was made and what is left to do by hand; a
+# markers file it cannot commit or push is left written for the next checkpoint to push.
+# It reaches GitHub through gh as the owner's login (use_owner_login), the one login that may make
+# a repository. command-guard refuses a session's gh and gh-axi calls that make one (repo create
+# and fork, and gh api's repository endpoints and GraphQL mutations written in the command), and
+# the coordinator's deny rules match the same calls, but for gh-axi api's, and their reads too;
+# neither sees a query read from a file or --input's body, or a gh alias or extension that makes one.
+# Exit codes: 0 made; 1 refused, or a step failed; 2 a malformed command line; 75 Daniel's word
+# could not be read now (teamd or the door is down): try again later.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
+
+USAGE="usage: team-repo-create <owner/name> <path> --private|--public --word <message id> [--channel <channel id>] [--project <name>]
+       team-repo-create --setup-only <project> --word <message id> [--channel <channel id>]"
+SETUP_MESSAGE="chore: ignore the team's scratch and worktrees"
+SETUP_LINES=(.scratch/ .claude/worktrees/)
+
+setup_only='' visibility='' word='' channel='' project='' positional=()
+while (($#)); do
+  case $1 in
+    --setup-only) setup_only=1 ;;
+    --private | --public)
+      [[ -z $visibility ]] || usage_error "$USAGE"
+      visibility=${1#--}
+      ;;
+    --word | --channel | --project)
+      (($# > 1)) || usage_error "$USAGE"
+      printf -v "${1#--}" '%s' "$2"
+      shift
+      ;;
+    -*) usage_error "$USAGE" ;;
+    *) positional+=("$1") ;;
+  esac
+  shift
+done
+[[ $word =~ ^[0-9]+$ && $channel =~ ^[0-9]*$ ]] || usage_error "$USAGE"
+if [[ -n $setup_only ]]; then
+  ((${#positional[@]} == 1)) && [[ -z $visibility && -z $project ]] || usage_error "$USAGE"
+  project=${positional[0]}
+else
+  ((${#positional[@]} == 2)) && [[ -n $visibility ]] || usage_error "$USAGE"
+  repo=${positional[0]} path=${positional[1]}
+  [[ $repo =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || usage_error "$USAGE"
+  project=${project:-${repo#*/}}
+  project=${project,,}
+fi
+[[ $project =~ ^[a-z0-9][a-z0-9-]*$ ]] || usage_error "$USAGE"
+
+if [[ ${AGENT_TEAM_ROLE:-} != assistant ]]; then
+  why=$(worker_refusal "" "makes no repository") && die "$why"
+fi
+use_owner_login
+scratch=$(team_mktemp -d)
+
+# The task whose conversation event names the Discord channel <id>, the latest such, or nothing
+# when none does: conversation_task <id>
+conversation_task() {
+  [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
+    ledger_jq '[inputs | fromjson? | select(type == "object") | wire_upcast | select(.event == "conversation"
+      and ((.conversation | door_id // "") | tostring) == $id) | .task] | last // empty' -nrR --arg id "$1" "$TEAM_HOME/ledger.jsonl"
+}
+
+# Refuse unless message $word is Daniel's word in the caller's own channels and names <name>
+# (names_it), exiting as daniel_message does (1 refused, 75 not readable now): check_word <name>
+check_word() {
+  local name=$1 task='' places=() rc=0
+  if [[ ${AGENT_TEAM_ROLE:-} == assistant ]]; then
+    local place=${channel:-$ASSISTANT_CHANNEL}
+    [[ -n $place ]] ||
+      die "no assistant channel is set (TEAM_ASSISTANT_CHANNEL is empty) and no --channel names one, so Daniel's word cannot be held to #assistant"
+    if [[ $place == "$ASSISTANT_CHANNEL" ]]; then places=("#assistant $place"); else places=("the #assistant thread $place"); fi
+  elif [[ -n $channel && $channel != "$COORDINATOR_CHANNEL" ]]; then
+    task=$(conversation_task "$channel")
+    [[ -n $task ]] || die "no task's conversation is channel $channel, so Daniel's word there is not the coordinator's"
+  fi
+  daniel_message "$word" answer "$task" "${places[@]}" >"$scratch/reply" 2>"$scratch/word" || rc=$?
+  if ((rc != 0)); then
+    echo "${0##*/}: Daniel's word $word does not hold: $(grep -m 1 . "$scratch/word" || echo "no reason given")" >&2
+    exit "$rc"
+  fi
+  names_it "$name" <"$scratch/reply" ||
+    die "Daniel's word $word does not name $name, so it is no word for it: ask Daniel for one that does"
+}
+
+# Succeed when the daniel_message reply on stdin has <name> among the words of its message, a word
+# being a run of letters, digits and . _ / - with its trailing dots dropped, in any case:
+# names_it <name>
+names_it() {
+  jq -e --arg name "${1,,}" '[.message.content // "" | splits("[^A-Za-z0-9._/-]+") | sub("\\.+$"; "")
+    | ascii_downcase] | index([$name]) != null' >/dev/null
+}
+
+# Add to the .gitignore of the clone <dir> the set-up lines it lacks and commit them as the set-up
+# commit; fails when it has them all: setup_commit <dir>
+setup_commit() {
+  local dir=$1 line added=''
+  for line in "${SETUP_LINES[@]}"; do
+    ! grep -qxF -- "$line" "$dir/.gitignore" 2>/dev/null || continue
+    [[ ! -s $dir/.gitignore || -z $(tail -c 1 "$dir/.gitignore") ]] || echo >>"$dir/.gitignore"
+    echo "$line" >>"$dir/.gitignore"
+    added=1
+  done
+  [[ -n $added ]] || return 1
+  git -C "$dir" add .gitignore
+  git -C "$dir" commit -q -m "$SETUP_MESSAGE"
+}
+
+# Write the team home's empty real-data markers of $project when it lacks them, and commit and push
+# them; says so when the team home has them already, and a commit or push that fails is one line
+# on stderr.
+markers() {
+  local file=projects/$project/real-data-markers.json reason
+  if [[ -e $TEAM_HOME/$file ]]; then
+    echo "the team home has $file already"
+    return
+  fi
+  mkdir -p "$TEAM_HOME/projects/$project"
+  jq -n '{schema: "team-real-data-markers/1", markers: []}' >"$TEAM_HOME/$file"
+  NET_ERR=$scratch/net
+  if ! commit_records "chore: $project's real-data markers, none yet" "$file" 2>"$scratch/commit"; then
+    reason=$(grep -m 1 . "$scratch/commit" | sed "s/^${0##*/}: //" || true)
+    echo "${0##*/}: $file is written but not on origin yet (${reason:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
+  fi
+}
+
+if [[ -n $setup_only ]]; then
+  registered=$(team_project "$project" 2>"$scratch/project") ||
+    die "projects.toml has no $project: $(grep -m 1 . "$scratch/project" || echo "team project gave no reason")"
+  repo=$(jq -r .repo <<<"$registered") base=$(jq -r .base <<<"$registered")
+  check_word "$project"
+  gh repo clone "$repo" "$scratch/clone" -- -q --branch "$base" || die "cannot clone $repo's $base"
+  if setup_commit "$scratch/clone"; then
+    git -C "$scratch/clone" push -q origin "$base" || die "cannot push the set-up commit to $repo's $base"
+    echo "$repo's $base: pushed $(git -C "$scratch/clone" rev-parse --short HEAD) $SETUP_MESSAGE"
+  else
+    echo "$repo's $base: nothing to add, its .gitignore has ${SETUP_LINES[*]}"
+  fi
+  markers
+  exit 0
+fi
+
+[[ $project != @(coordinator|task|all|own) ]] || die "$project is a name projects.toml reserves: name the project with --project"
+! team_project "$project" >/dev/null 2>&1 || die "projects.toml already has $project: for a registered project use --setup-only"
+others=$(team_project --find repo "$repo" 2>/dev/null) || others=''
+[[ -z $others ]] || die "projects.toml already has $repo, as $others"
+home=$(realpath -m "$HOME") path=$(realpath -m "$path")
+[[ $path == "$home"/?* ]] || die "$path is outside $home, where projects.toml's paths lie"
+[[ ! -e $path && ! -L $path ]] || die "$path exists"
+check_word "$repo"
+
+rc=0
+gh api "repos/$repo" --silent 2>"$scratch/api" || rc=$?
+((rc)) || die "GitHub already has $repo"
+grep -q '(HTTP 404)' "$scratch/api" ||
+  die "cannot tell whether GitHub has $repo: $(grep -m 1 . "$scratch/api" || echo "gh api exited $rc")"
+
+gh repo create "$repo" "--$visibility" >/dev/null || die "cannot make $repo"
+# Refuse a step after the repository is made, naming it and what is left: halfway <step> <left>
+halfway() {
+  die "made $repo, but $1; left to do by hand: $2"
+}
+left="push the set-up commit on dev, make dev the default branch, clone it to $path, then register $project in projects.toml with a [$project] block for $repo, then team-repo-create --setup-only $project"
+gh repo clone "$repo" "$path" 2>"$scratch/clone" ||
+  halfway "cannot clone it to $path ($(grep -m 1 . "$scratch/clone" || echo "no reason given"))" "$left"
+if ! git -C "$path" symbolic-ref HEAD refs/heads/dev || ! setup_commit "$path"; then
+  halfway "cannot make the set-up commit on dev in $path" "remove $path, then $left"
+fi
+git -C "$path" push -q -u origin dev || halfway "cannot push dev from $path" "push dev from $path, then make dev the default branch"
+gh repo edit "$repo" --default-branch dev >/dev/null ||
+  halfway "cannot make dev its default branch" "gh repo edit $repo --default-branch dev"
+git -C "$path" remote set-head origin dev ||
+  halfway "cannot point $path's origin/HEAD at dev" "git -C $path remote set-head origin dev"
+echo "made $repo ($visibility), with dev its default branch holding $(git -C "$path" rev-parse --short HEAD) $SETUP_MESSAGE, cloned to $path"
+markers
+cat <<EOF
+
+The block for projects.toml, with the docs, toolkits and checks the project needs added:
+
+[$project]
+repo = "$repo"
+path = "${path#"$home"/}"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+visibility = "$visibility"
+
+[$project.pool]
+provider = "git"
+EOF
