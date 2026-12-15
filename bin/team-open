@@ -347,21 +347,16 @@ if [[ -n $queued_given ]]; then
   done
   if [[ -z $project ]]; then
     project=$item_project
-    case $item_path in
-      feature) path=feature type=feat ;;
-      bug) path=bug type=fix ;;
-      small) path=small type=fix ;;
-      research) path=research type=research ;;
-      *)
-        # No path carried: the size picks one, unless the body asks for a research task, which
-        # only its path opens, and team-brief refuses a path set later.
-        if [[ -f $TEAM_HOME/proposals/$item_body.md ]] &&
-          grep -qiE '(^|[^[:alnum:]])research[`]?[- ]path|research task' "$TEAM_HOME/proposals/$item_body.md"; then
-          die "$queued_file's body names a research task and it carries no path, so the size would pick $([[ $item_size == S ]] && echo small || echo feature): pass the path (team queue amend $queued_file --path research, or --path feature for a build), or give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"
-        fi
-        if [[ $item_size == S ]]; then path=small type=fix; else path=feature type=feat; fi
-        ;;
-    esac
+    # No path carried: the size picks one, unless the body asks for a research task, which only its
+    # path opens, and team-brief refuses a path set later.
+    if [[ -z $item_path && -f $TEAM_HOME/proposals/$item_body.md ]] &&
+      grep -qiE '(^|[^[:alnum:]])research[`]?[- ]path|research task' "$TEAM_HOME/proposals/$item_body.md"; then
+      die "$queued_file's body names a research task and it carries no path, so the size would pick $([[ $item_size == S ]] && echo small || echo feature): pass the path (team queue amend $queued_file --path research, or --path feature for a build), or give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"
+    fi
+    picked=$(jq -rn -L "$TEAM_LIB" --arg size "$item_size" --arg path "$item_path" \
+      'include "branch-names"; queued_task($size; $path) | "\(.path) \(.type)"') ||
+      die "cannot give $queued_file its path"
+    read -r path type <<<"$picked"
     slug=$(jq -rn -L "$TEAM_LIB" --arg id "$queued_file" 'include "branch-names"; proposal_slug($id)')
     [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#slug} -le 40 ]] ||
       die "the slug \"$slug\" from $queued_file is not lower-case kebab case of at most 40 characters; give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"

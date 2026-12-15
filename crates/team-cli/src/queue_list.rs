@@ -694,8 +694,7 @@ pub fn warnings(
     let program = r#"include "branch-names";
 deny_rules(false) as $rules
 | $ARGS.positional[] | split("\t") as [$id, $size, $path]
-| ({"feature": "feat", "bug": "fix", "small": "fix", "research": "research"}[$path]
-   // (if $size == "S" then "fix" else "feat" end)) as $type
+| queued_task($size; $path).type as $type
 | proposal_slug($id) as $slug
 | refusing_slug($rules; $type; "T<n>"; $slug) // empty
 | "team queue: warning: proposal \($id): \(rule_label) matches the branch team-open --queued makes of it, so workers would be refused calls naming it; propose it again under another id"
