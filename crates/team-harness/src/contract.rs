@@ -1,6 +1,7 @@
 #![cfg(feature = "contract-suite")]
 #![allow(
     clippy::expect_used,
+    clippy::indexing_slicing,
     clippy::panic,
     reason = "the contract suite is test code, whose failed check panics"
 )]
