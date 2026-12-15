@@ -17,6 +17,13 @@
 # its cap: once it passes 10 GiB, a run removes its least recently used entries (<hash>-a and
 # <hash>-d under its two-hex directories) down to 8 GiB, never one used in the last 2 hours, and
 # only in a directory whose README is Go's.
+# Each store of capped size (today the Go build cache) runs on one policy, disk_trim_store <store>:
+# measure the store, return at or under its cap, pick the oldest entries last used before the keep
+# window's cutoff until 80% of the cap is reached, remove them (or say it would), measure again,
+# print and record the trim line, and say the over-cap line once a local day. A store is the
+# functions named after it, disk_<store>_settings, _open, _size, _entries, _recheck, _remove and
+# _say, listed above disk_trim_store; DISK_STORES names the stores, and the over-cap day and the
+# day's totals are kept for each in the record.
 # It reuses tmp.sh's process reader (tmp_read_processes, tmp_live) and its sizes and ages
 # (tmp_size, tmp_age), never a copy of them.
 # Test seams: TEAM_DISK_JOB_IDLE_MINUTES for the 24 hours (1440) a done or failed session must
@@ -31,9 +38,17 @@ DISK_FAILED=''
 DISK_CLEARED=0 DISK_CLEARED_KB=0
 # The size, in kilobytes, of the last tmp disk_clear_job_tmp cleared, and its line.
 DISK_KB=0 DISK_LINE=''
-# The Go build cache's path and size after the run (empty with none), the entries the run trimmed
-# and their kilobytes, and the local date the over-cap line was last said (empty if never).
-DISK_GO_PATH='' DISK_GO_KB='' DISK_TRIMMED=0 DISK_TRIMMED_KB=0 DISK_GO_SAID=''
+# The capped stores, each named by the functions disk_trim_store calls (disk_<store>_settings, and
+# the rest listed above it): DISK_STORE_CAP[<store>] its cap in kilobytes, DISK_STORE_KEEP[<store>]
+# its keep window in minutes, DISK_STORE_KB[<store>] its size after the run (empty with none),
+# DISK_STORE_TRIMMED[<store>] and DISK_STORE_TRIMMED_KB[<store>] the entries the run trimmed and
+# their kilobytes, DISK_STORE_SAID[<store>] the local date its over-cap line was last said (empty
+# if never), and DISK_TODAY_N[<store>] and DISK_TODAY_KB[<store>] its totals before this run today.
+DISK_STORES=(go)
+declare -gA DISK_STORE_CAP=() DISK_STORE_KEEP=() DISK_STORE_KB=() DISK_STORE_TRIMMED=() DISK_STORE_TRIMMED_KB=()
+declare -gA DISK_STORE_SAID=() DISK_TODAY_N=() DISK_TODAY_KB=()
+# The Go build cache's path, set once it is found.
+DISK_GO_PATH=''
 # The first line of Go's README, by which a directory is known as its build cache.
 DISK_GO_README='This directory holds cached build artifacts from the Go build system.'
 
@@ -276,15 +291,15 @@ disk_jobs() {
   done
 }
 
-# The Go cap and keep window, checked whole numbers: sets disk_go_cap (kilobytes) and
-# disk_go_keep (minutes).
+# The Go store's settings, checked whole numbers: its cap in kilobytes and its keep window in
+# minutes, into DISK_STORE_CAP[go] and DISK_STORE_KEEP[go].
 disk_go_settings() {
-  disk_go_cap=${TEAM_GO_CACHE_CAP_KB:-10485760}
-  [[ $disk_go_cap =~ ^[0-9]+$ ]] ||
-    die "TEAM_GO_CACHE_CAP_KB is '$disk_go_cap', not a whole number of kilobytes"
-  disk_go_keep=${TEAM_GO_CACHE_KEEP_MINUTES:-120}
-  [[ $disk_go_keep =~ ^[0-9]+$ ]] ||
-    die "TEAM_GO_CACHE_KEEP_MINUTES is '$disk_go_keep', not a whole number of minutes"
+  local disk_cap=${TEAM_GO_CACHE_CAP_KB:-10485760} disk_keep=${TEAM_GO_CACHE_KEEP_MINUTES:-120}
+  [[ $disk_cap =~ ^[0-9]+$ ]] ||
+    die "TEAM_GO_CACHE_CAP_KB is '$disk_cap', not a whole number of kilobytes"
+  [[ $disk_keep =~ ^[0-9]+$ ]] ||
+    die "TEAM_GO_CACHE_KEEP_MINUTES is '$disk_keep', not a whole number of minutes"
+  DISK_STORE_CAP[go]=$disk_cap DISK_STORE_KEEP[go]=$disk_keep
 }
 
 # Where Go keeps its build cache: TEAM_GO_CACHE when set, else go env GOCACHE (given 20 s) when go
@@ -328,51 +343,131 @@ disk_go_readme() {
   [[ $disk_first == "$DISK_GO_README" ]]
 }
 
-# The Go part: trim the Go build cache to 80% of its cap once it is over the cap, the least
-# recently used entries first, never one used within the keep window, or on a dry run say it
-# would.
-disk_go_trim() {
-  local disk_go disk_go_none disk_go_bad='' disk_kb disk_target disk_cutoff disk_summary
-  local disk_n disk_got disk_last disk_after disk_since='' disk_type disk_entry disk_err disk_today_day disk_line
+# The Go store, for disk_trim_store: where the Go build cache is and whether it is the Go build
+# cache. On success DISK_GO_PATH is the cache's real path; fails, saying why on stderr and setting
+# DISK_FAILED when a directory is there that holds no Go README, and silently when there is no
+# cache to trim.
+disk_go_open() {
+  local disk_go disk_go_none disk_go_bad=''
   disk_go_locate
   if [[ -n $disk_go_bad ]]; then
     echo "${0##*/}: $disk_go_bad is not a Go build cache (no Go README); not trimmed" >&2
     DISK_FAILED=1
-    return 0
+    return 1
   fi
-  [[ -n $disk_go ]] || return 0
+  [[ -n $disk_go ]] || return 1
   DISK_GO_PATH=$disk_go
-  disk_kb=$(disk_du "$disk_go")
-  DISK_GO_KB=$disk_kb
-  ((disk_kb > disk_go_cap)) || return 0
+}
 
-  disk_target=$((disk_go_cap * 80 / 100))
-  disk_cutoff=$((disk_now - disk_go_keep * 60))
-  # The entries, a real file or directory named <hex>-a or <hex>-d directly in a real two-hex
-  # directory (find follows no link, and the names hold no line break), oldest first; then the
-  # oldest of those used before the cutoff until enough kilobytes are picked, a directory measured
-  # with du. The summary is the count, the kilobytes and the newest pick's mtime.
-  if ! disk_summary=$(cd "$disk_go" &&
-    find . -mindepth 2 -maxdepth 2 -regextype posix-extended -regex '\./[0-9a-f]{2}/[0-9a-f]+-[ad]' \
-      \( -type f -o -type d \) -printf '%T@ %y %k %P\n' 2>"$TMP_WORK/go-find.err" |
-    LC_ALL=C sort -n -k 1,1 |
-    awk -v cutoff="$disk_cutoff" -v need=$((disk_kb - disk_target)) -v picked="$TMP_WORK/go-picked" '
-      stop || $1 + 0 > cutoff { stop = 1; next }
-      {
-        kb = $3 + 0
-        if ($2 == "d") { cmd = "du -sk -- " $4; if ((cmd | getline line) > 0) { split(line, f, " "); kb = f[1] + 0 }; close(cmd) }
-        print $2 " " $4 > picked
-        n++; got += kb; last = $1
-        if (got >= need) stop = 1
-      }
-      END { printf "%d %d %d\n", n, got, last }'); then
-    echo "${0##*/}: could not list the Go build cache $disk_go" >&2
+# The Go cache's size in kilobytes, the whole directory's.
+disk_go_size() {
+  disk_du "$DISK_GO_PATH"
+}
+
+# The Go cache's entries, oldest first, each `<mtime epoch> <kind> <path>`: a real file or
+# directory named <hex>-a or <hex>-d directly in a real two-hex directory (find follows no link,
+# and the names hold no line break). Fails when find does.
+disk_go_entries() {
+  find "$DISK_GO_PATH" -mindepth 2 -maxdepth 2 -regextype posix-extended \
+    -regex '.*/[0-9a-f]{2}/[0-9a-f]+-[ad]' \( -type f -o -type d \) -printf '%T@ %y %p\n' |
+    LC_ALL=C sort -n -k 1,1
+}
+
+# Checked again just before the removals, so nothing is reached through a link put in the cache's
+# place: fails, saying why, when the cache is no longer a directory of this user's.
+disk_go_recheck() {
+  disk_own_dir "$DISK_GO_PATH" || {
+    echo "${0##*/}: $DISK_GO_PATH is no longer a directory of this user's; not trimmed" >&2
+    return 1
+  }
+}
+
+# Remove one entry, <kind> <path>; a read-only tree, a module cache say, is made writable first
+# (chmod changes no link), and a directory that is no longer one is left. Says what failed on
+# stderr.
+disk_go_remove() {
+  if [[ $1 == f ]]; then
+    rm -f -- "$2"
+  else
+    [[ $(stat -c %F -- "$2" 2>/dev/null) == directory ]] || return 0
+    chmod -R u+rwX -- "$2" 2>/dev/null || true
+    rm -rf --one-file-system -- "$2"
+  fi
+}
+
+# The Go store's words, disk_go_say <word>: name, what the lines call the store; unit, what its
+# entries are called; held, what follows the size in the over-cap line (nothing); rest, why what
+# is left is kept; field, the name of the record's count of entries trimmed today.
+disk_go_say() {
+  case $1 in
+    name) echo "the Go build cache $DISK_GO_PATH" ;;
+    unit) echo entries ;;
+    held) ;;
+    rest) echo "used in the last $(tmp_age $((DISK_STORE_KEEP[go] * 60)))" ;;
+    field) echo entries ;;
+  esac
+}
+
+# The capped-store policy, disk_trim_store <store>: trim the store to 80% of its cap once it is
+# over the cap, the least recently used entries first, never one used within the keep window, or
+# on a dry run say it would. The store is named by its functions, disk_<store>_settings having
+# been called (DISK_STORE_CAP[<store>] in kilobytes, DISK_STORE_KEEP[<store>] in minutes):
+#   disk_<store>_open      find the store; fails, saying why on stderr and setting DISK_FAILED if
+#                          that is a failure, when there is nothing to trim
+#   disk_<store>_size      print the store's size in kilobytes
+#   disk_<store>_entries   print its entries, one line each, `<mtime epoch> <kind> <path>` (kind f
+#                          a file, d a directory, the path whole and holding no line break),
+#                          oldest first, each a real file or directory reached through no link
+#   disk_<store>_recheck   optional; run once before the removals, fails, saying why on stderr
+#   disk_<store>_remove    remove one entry, <kind> <path>, saying what failed on stderr
+#   disk_<store>_say       the store's words, see disk_go_say
+# Sets DISK_STORE_KB[<store>] (its size after the run, empty with no store), DISK_STORE_TRIMMED
+# and DISK_STORE_TRIMMED_KB (the entries trimmed and their kilobytes), and DISK_STORE_SAID (the
+# local date of the over-cap line, said once a day). The trim line and the over-cap line go in
+# the day's file.
+disk_trim_store() {
+  local disk_s=$1 disk_cap=${DISK_STORE_CAP[$1]} disk_keep=${DISK_STORE_KEEP[$1]} disk_name disk_unit
+  local disk_kb disk_target disk_cutoff disk_summary disk_n disk_got disk_last disk_after disk_since=''
+  local disk_err disk_line disk_today_day disk_entry disk_kind disk_path disk_work=$TMP_WORK/$1
+  "disk_${disk_s}_open" || return 0
+  disk_name=$("disk_${disk_s}_say" name)
+  disk_unit=$("disk_${disk_s}_say" unit)
+  disk_kb=$("disk_${disk_s}_size")
+  DISK_STORE_KB[$disk_s]=$disk_kb
+  ((disk_kb > disk_cap)) || return 0
+
+  disk_target=$((disk_cap * 80 / 100))
+  disk_cutoff=$((disk_now - disk_keep * 60))
+  # The entries, oldest first; then the oldest of those used before the cutoff until enough
+  # kilobytes are picked (each measured with du, in one call for all that are old enough). The
+  # summary is the count, the kilobytes and the newest pick's mtime.
+  if ! "disk_${disk_s}_entries" >"$disk_work-entries" 2>"$disk_work-list.err"; then
+    echo "${0##*/}: could not list $disk_name" >&2
     DISK_FAILED=1
     return 0
   fi
-  if [[ -s $TMP_WORK/go-find.err ]]; then
-    echo "${0##*/}: could not list all of the Go build cache $disk_go: $(tmp_last_line "$TMP_WORK/go-find.err")" >&2
+  if [[ -s $disk_work-list.err ]]; then
+    echo "${0##*/}: could not list all of $disk_name: $(tmp_last_line "$disk_work-list.err")" >&2
     DISK_FAILED=1
+  fi
+  if ! disk_summary=$(
+    awk -v cutoff="$disk_cutoff" '$1 + 0 > cutoff { exit } { print }' "$disk_work-entries" >"$disk_work-old" &&
+      awk '{ sub(/^[^ ]+ [^ ]+ /, ""); printf "%s\0", $0 }' "$disk_work-old" |
+      { du -sk --files0-from=- 2>/dev/null || true; } >"$disk_work-sizes" &&
+      awk -v need=$((disk_kb - disk_target)) -v picked="$disk_work-picked" -v sizes="$disk_work-sizes" '
+        FILENAME == sizes { p = substr($0, index($0, "\t") + 1); kb[p] = $1 + 0; next }
+        stop { next }
+        {
+          t = $1; k = $2; sub(/^[^ ]+ [^ ]+ /, "")
+          print k " " $0 > picked
+          n++; got += kb[$0]; last = t
+          if (got >= need) stop = 1
+        }
+        END { printf "%d %d %d\n", n, got, last }' "$disk_work-sizes" "$disk_work-old"
+  ); then
+    echo "${0##*/}: could not list $disk_name" >&2
+    DISK_FAILED=1
+    return 0
   fi
   read -r disk_n disk_got disk_last <<<"$disk_summary"
   if ((disk_n > 0)); then disk_since=$(date -u -d "@$disk_last" +%FT%H:%MZ); fi
@@ -380,34 +475,28 @@ disk_go_trim() {
   if [[ -n $disk_dry ]]; then
     disk_after=$((disk_kb - disk_got))
     ((disk_n == 0)) ||
-      echo "would trim the Go build cache $disk_go from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n entries unused since $disk_since"
+      echo "would trim $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since"
   elif ((disk_n > 0)); then
-    disk_err=$TMP_WORK/go-rm.err
+    disk_err=$disk_work-rm.err
     : >"$disk_err"
-    # Checked again just before the removal, so nothing is reached through a link put in its place.
-    if ! disk_own_dir "$disk_go"; then
-      echo "${0##*/}: $disk_go is no longer a directory of this user's; not trimmed" >&2
+    if declare -F "disk_${disk_s}_recheck" >/dev/null && ! "disk_${disk_s}_recheck" 2>>"$disk_err"; then
+      cat -- "$disk_err" >&2
       DISK_FAILED=1
       return 0
     fi
-    (
-      cd "$disk_go" || exit 1
-      awk '$1 == "f" { print $2 }' "$TMP_WORK/go-picked" | tr '\n' '\0' | xargs -0 -r rm -f -- 2>>"$disk_err"
-      while read -r disk_type disk_entry; do
-        [[ $disk_type == d && $(stat -c %F -- "$disk_entry" 2>/dev/null) == directory ]] || continue
-        chmod -R u+rwX -- "$disk_entry" 2>/dev/null || true
-        rm -rf --one-file-system -- "$disk_entry" 2>>"$disk_err" || true
-      done <"$TMP_WORK/go-picked"
-    ) || echo "could not enter $disk_go" >>"$disk_err"
+    while IFS= read -r disk_entry; do
+      disk_kind=${disk_entry%% *} disk_path=${disk_entry#* }
+      "disk_${disk_s}_remove" "$disk_kind" "$disk_path" 2>>"$disk_err" || true
+    done <"$disk_work-picked"
     if [[ -s $disk_err ]]; then
-      echo "${0##*/}: could not trim the Go build cache $disk_go: $(tmp_last_line "$disk_err")" >&2
+      echo "${0##*/}: could not trim $disk_name: $(tmp_last_line "$disk_err")" >&2
       DISK_FAILED=1
     fi
-    disk_after=$(disk_du "$disk_go")
-    DISK_GO_KB=$disk_after
-    DISK_TRIMMED=$disk_n
-    ((disk_kb <= disk_after)) || DISK_TRIMMED_KB=$((disk_kb - disk_after))
-    disk_line="trimmed the Go build cache $disk_go from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n entries unused since $disk_since"
+    disk_after=$("disk_${disk_s}_size")
+    DISK_STORE_KB[$disk_s]=$disk_after
+    DISK_STORE_TRIMMED[$disk_s]=$disk_n
+    ((disk_kb <= disk_after)) || DISK_STORE_TRIMMED_KB[$disk_s]=$((disk_kb - disk_after))
+    disk_line="trimmed $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since"
     echo "$disk_line"
     disk_record "$disk_line"
   else
@@ -415,52 +504,66 @@ disk_go_trim() {
   fi
 
   # What is left over the cap was used within the keep window: said once a local day.
-  ((disk_after > disk_go_cap)) || return 0
+  ((disk_after > disk_cap)) || return 0
   disk_today_day=$(date +%F)
-  [[ $DISK_GO_SAID != "$disk_today_day" ]] || return 0
-  disk_line="the Go build cache $disk_go holds $(tmp_size "$disk_after"), over its $(tmp_size "$disk_go_cap") cap, the rest used in the last $(tmp_age $((disk_go_keep * 60))); kept"
+  [[ ${DISK_STORE_SAID[$disk_s]:-} != "$disk_today_day" ]] || return 0
+  disk_line="$disk_name holds $(tmp_size "$disk_after")$("disk_${disk_s}_say" held), over its $(tmp_size "$disk_cap") cap, the rest $("disk_${disk_s}_say" rest); kept"
   echo "$disk_line"
   [[ -n $disk_dry ]] && return 0
   disk_record "$disk_line"
-  DISK_GO_SAID=$disk_today_day
+  DISK_STORE_SAID[$disk_s]=$disk_today_day
 }
 
 # Today's totals from the record of the last run, all zero when it is missing or of an earlier
-# local date: sets disk_today_count and disk_today_kb (the job tmps cleared), disk_today_entries
-# and disk_today_trimmed_kb (the Go entries trimmed), disk_last_at (empty with no record) and
-# DISK_GO_SAID (the local date the over-cap line was last said, empty if never).
+# local date: sets disk_today_count and disk_today_kb (the job tmps cleared), disk_last_at (empty
+# with no record), and for each store DISK_TODAY_N and DISK_TODAY_KB (the entries trimmed and
+# their kilobytes) and DISK_STORE_SAID (the local date the over-cap line was last said, empty if
+# never, kept from any earlier day).
 disk_today() {
-  local disk_state disk_dir disk_record_file disk_fields disk_day
+  local disk_state disk_dir disk_record_file disk_fields disk_day disk_s disk_field disk_store_fields
   disk_paths
-  disk_today_count=0 disk_today_kb=0 disk_today_entries=0 disk_today_trimmed_kb=0 disk_last_at='' DISK_GO_SAID=''
+  disk_today_count=0 disk_today_kb=0 disk_last_at=''
+  for disk_s in "${DISK_STORES[@]}"; do
+    DISK_TODAY_N[$disk_s]=0 DISK_TODAY_KB[$disk_s]=0 DISK_STORE_SAID[$disk_s]=''
+  done
   disk_fields=$(jq -r 'select(.schema == "team-disk/1") | [.at, (.jobs.cleared_today.count // 0),
-      (.jobs.cleared_today.kb // 0), (.go.trimmed_today.entries // 0), (.go.trimmed_today.kb // 0),
-      (.go.over_cap_said // "-" | strings)] | map(tostring) | join(" ")' "$disk_record_file" 2>/dev/null) || return 0
+      (.jobs.cleared_today.kb // 0)] | map(tostring) | join(" ")' "$disk_record_file" 2>/dev/null) || return 0
   [[ -n $disk_fields ]] || return 0
-  read -r disk_last_at disk_today_count disk_today_kb disk_today_entries disk_today_trimmed_kb DISK_GO_SAID <<<"$disk_fields"
-  [[ $DISK_GO_SAID != - ]] || DISK_GO_SAID=''
+  read -r disk_last_at disk_today_count disk_today_kb <<<"$disk_fields"
   disk_day=$(date -d "$disk_last_at" +%F 2>/dev/null) || disk_day=''
-  if [[ $disk_day != "$(date +%F)" ]]; then
-    disk_today_count=0 disk_today_kb=0 disk_today_entries=0 disk_today_trimmed_kb=0
-  fi
+  [[ $disk_day == "$(date +%F)" ]] || disk_today_count=0 disk_today_kb=0
+  for disk_s in "${DISK_STORES[@]}"; do
+    disk_field=$("disk_${disk_s}_say" field)
+    disk_store_fields=$(jq -r --arg store "$disk_s" --arg field "$disk_field" 'select(.schema == "team-disk/1")
+      | .[$store] as $x | [($x.trimmed_today[$field] // 0), ($x.trimmed_today.kb // 0),
+        ($x.over_cap_said // "-" | strings)] | map(tostring) | join(" ")' "$disk_record_file" 2>/dev/null) || continue
+    [[ -n $disk_store_fields ]] || continue
+    read -r DISK_TODAY_N["$disk_s"] DISK_TODAY_KB["$disk_s"] DISK_STORE_SAID["$disk_s"] <<<"$disk_store_fields"
+    [[ ${DISK_STORE_SAID[$disk_s]} != - ]] || DISK_STORE_SAID[$disk_s]=''
+    [[ $disk_day == "$(date +%F)" ]] || DISK_TODAY_N[$disk_s]=0 DISK_TODAY_KB[$disk_s]=0
+  done
 }
 
 # Write the record of this run, whole through a temporary file and a rename.
 disk_write_record() {
-  local disk_state disk_dir disk_record_file disk_today_count disk_today_kb disk_today_entries
-  local disk_today_trimmed_kb disk_last_at disk_new disk_said=$DISK_GO_SAID
+  local disk_state disk_dir disk_record_file disk_today_count disk_today_kb disk_last_at disk_new
+  local disk_s disk_i disk_said=()
   disk_paths
   # The day the over-cap line was said is this run's when it said it, else the last record's.
+  for disk_s in "${DISK_STORES[@]}"; do disk_said+=("${DISK_STORE_SAID[$disk_s]:-}"); done
   disk_today
-  [[ -z $disk_said ]] || DISK_GO_SAID=$disk_said
+  for disk_i in "${!DISK_STORES[@]}"; do
+    [[ -z ${disk_said[disk_i]} ]] || DISK_STORE_SAID[${DISK_STORES[disk_i]}]=${disk_said[disk_i]}
+  done
   disk_new=$disk_record_file.new.$$
   if ! {
     mkdir -p "$disk_dir" &&
       jq -n --arg at "$(date -u +%FT%TZ)" --argjson ok "$([[ -z $DISK_FAILED ]] && echo true || echo false)" \
         --argjson count $((disk_today_count + DISK_CLEARED)) --argjson kb $((disk_today_kb + DISK_CLEARED_KB)) \
-        --arg go "$DISK_GO_PATH" --arg go_kb "$DISK_GO_KB" --argjson cap "$disk_go_cap" \
-        --argjson entries $((disk_today_entries + DISK_TRIMMED)) --argjson trimmed $((disk_today_trimmed_kb + DISK_TRIMMED_KB)) \
-        --arg said "$DISK_GO_SAID" \
+        --arg go "$DISK_GO_PATH" --arg go_kb "${DISK_STORE_KB[go]:-}" --argjson cap "${DISK_STORE_CAP[go]}" \
+        --argjson entries $((DISK_TODAY_N[go] + ${DISK_STORE_TRIMMED[go]:-0})) \
+        --argjson trimmed $((DISK_TODAY_KB[go] + ${DISK_STORE_TRIMMED_KB[go]:-0})) \
+        --arg said "${DISK_STORE_SAID[go]:-}" \
         '{schema: "team-disk/1", at: $at, ok: $ok,
           go: {path: (if $go == "" then null else $go end), kb: (if $go_kb == "" then null else ($go_kb | tonumber) end),
             cap_kb: $cap, trimmed_today: {entries: $entries, kb: $trimmed},
@@ -476,8 +579,8 @@ disk_write_record() {
 
 # The reading, read only: disk_status <usage> [--json]
 disk_status() {
-  local disk_usage=$1 disk_json='' disk_today_count disk_today_kb disk_today_entries disk_today_trimmed_kb
-  local disk_last_at disk_go_cap disk_go_keep disk_go disk_go_none disk_go_bad='' disk_kb=''
+  local disk_usage=$1 disk_json='' disk_today_count disk_today_kb disk_last_at
+  local disk_go disk_go_none disk_go_bad='' disk_kb=''
   shift
   case $* in
     '') ;;
@@ -490,8 +593,8 @@ disk_status() {
   disk_today
   if [[ -n $disk_json ]]; then
     jq -n --argjson count "$disk_today_count" --argjson kb "$disk_today_kb" --arg last "$disk_last_at" \
-      --arg go "$disk_go" --arg go_kb "$disk_kb" --argjson cap "$disk_go_cap" --arg none "$disk_go_none" \
-      --argjson entries "$disk_today_entries" --argjson trimmed "$disk_today_trimmed_kb" \
+      --arg go "$disk_go" --arg go_kb "$disk_kb" --argjson cap "${DISK_STORE_CAP[go]}" --arg none "$disk_go_none" \
+      --argjson entries "${DISK_TODAY_N[go]}" --argjson trimmed "${DISK_TODAY_KB[go]}" \
       '{schema: "team-disk-status/1",
         go: {path: (if $go == "" then null else $go end), kb: (if $go_kb == "" then null else ($go_kb | tonumber) end),
           cap_kb: $cap, over_cap: ($go_kb != "" and ($go_kb | tonumber) > $cap),
@@ -500,7 +603,7 @@ disk_status() {
         last_run: (if $last == "" then null else $last end)}'
     return 0
   fi
-  echo "$(disk_go_words "$disk_go" "$disk_kb" "$disk_go_cap" "$disk_go_none");" \
+  echo "$(disk_go_words "$disk_go" "$disk_kb" "${DISK_STORE_CAP[go]}" "$disk_go_none");" \
     "$(disk_jobs_words "$disk_today_count" "$disk_today_kb")"
 }
 
@@ -523,7 +626,7 @@ disk_jobs_words() {
 # The run: disk_main [--dry-run | status [--json]]
 disk_main() {
   local disk_usage="usage: team-janitor disk [--dry-run] | team-janitor disk status [--json]" disk_arg disk_dry=''
-  local disk_state disk_dir disk_record_file disk_lock disk_now disk_idle_minutes disk_go_cap disk_go_keep
+  local disk_state disk_dir disk_record_file disk_lock disk_now disk_idle_minutes disk_s
   if [[ ${1:-} == status ]]; then
     disk_status "$disk_usage" "${@:2}"
     exit 0
@@ -537,7 +640,7 @@ disk_main() {
   disk_idle_minutes=${TEAM_DISK_JOB_IDLE_MINUTES:-1440}
   [[ $disk_idle_minutes =~ ^[0-9]+$ ]] ||
     die "TEAM_DISK_JOB_IDLE_MINUTES is '$disk_idle_minutes', not a whole number of minutes"
-  disk_go_settings
+  for disk_s in "${DISK_STORES[@]}"; do "disk_${disk_s}_settings"; done
   disk_now=$(date +%s)
   disk_paths
 
@@ -555,9 +658,9 @@ disk_main() {
   disk_jobs
   # The day the over-cap line was last said, so it is said once a day; then the Go part, which
   # runs whatever the job part did.
-  local disk_today_count disk_today_kb disk_today_entries disk_today_trimmed_kb disk_last_at
+  local disk_today_count disk_today_kb disk_last_at
   disk_today
-  disk_go_trim
+  for disk_s in "${DISK_STORES[@]}"; do disk_trim_store "$disk_s"; done
   [[ -n $disk_dry ]] || disk_write_record
   [[ -z $DISK_FAILED ]] || exit 1
   exit 0
