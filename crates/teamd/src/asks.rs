@@ -523,8 +523,6 @@ async fn team_asked_before(
     })
 }
 
-// The push of the ask's own batch, as `ask` appends it at one ts: an optional
-// question, asked, two item-surfaced, the settle, then its attachment-posted lines.
 fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
     let kind = |event: &Value| {
         event
@@ -993,8 +991,6 @@ async fn team_answer(
     })
 }
 
-/// The place and time the team's ask `id` was opened with, when it is closed
-/// as answered from `message`: a rerun of the command that answered it.
 fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(String, String)> {
     let key = team_ask_key(id);
     let message = json!(message);
