@@ -475,6 +475,12 @@ enum HookCommand {
         after_long_help = "Reads the hook's JSON on stdin, at most 1 MiB, AGENT_TEAM_ROLE, HOME, and whether the Bash call's worktree root, its cwd or the nearest ancestor holding .git, holds .codegraph/codegraph.db as a regular file; it runs no codegraph command and reads no other file.\nFor a planner's, builder's or reviewer's recursive search (grep -r, rg, find, git grep and the rest) of that worktree, not filtered to files CodeGraph does not index, prints one PreToolUse JSON object whose additionalContext names the codegraph_explore tool and codegraph explore with the search's pattern, and a newline.\nRefuses nothing: it is not a guard, so for anything else, a malformed line or input included, it prints nothing and exits 0."
     )]
     CodegraphReminder,
+    #[command(
+        name = "consult-record",
+        about = "Record a finished consultant's consult through teamd",
+        after_long_help = "The consultant's own SubagentStop hook. Reads the hook's JSON on stdin, at most 1 MiB; acts only when hook_event_name is SubagentStop and agent_type is consultant. Reads the agent transcript: the text of each user message that is not a tool result (the first is the packet), the count of tool_use blocks and the replies' model; the verdict is last_assistant_message, else the transcript's last reply.\nSends teamd's consult_record verb with those, the agent id, the session (the input's session_id, else CLAUDE_CODE_SESSION_ID), the role (AGENT_TEAM_ROLE) and the task (the packet's Task: line, else AGENT_TEAM_TASK); teamd refuses and logs a consult that used tools, was continued, has no transcript or has an unreadable packet or verdict.\nRefuses nothing and prints nothing on stdout: on any failure, a refusal, no teamd or bad input included, prints one line on stderr, consult not recorded: <why>, and exits 0."
+    )]
+    ConsultRecord,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1241,6 +1247,12 @@ fn run(
         Group::Hook(HookCommand::CodegraphReminder) => {
             Ok(hook::codegraph_reminder(&env.hook, stdin, out.stdout))
         }
+        Group::Hook(HookCommand::ConsultRecord) => Ok(hook::consult_record(
+            &env.hook,
+            || platform(os),
+            stdin,
+            out.stderr,
+        )),
         Group::RenderConfig(RenderCommand::Mcp {
             role,
             task,
@@ -1419,6 +1431,7 @@ mod tests {
                 &["team", "guard", "fence"],
                 &["team", "hook"],
                 &["team", "hook", "codegraph-reminder"],
+                &["team", "hook", "consult-record"],
                 &["team", "render-config"],
                 &["team", "render-config", "mcp"],
                 &["team", "ask"],
