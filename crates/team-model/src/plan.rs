@@ -320,3 +320,28 @@ fn word_id(event: &Value, message: &Value) -> Option<WordId> {
     let door = DoorRef::read(message).ok()?;
     WordId::of(PlanEvent::Approved.name(), &task, &door).ok()
 }
+
+#[must_use]
+pub fn whole_by_its_pr<'event>(events: impl IntoIterator<Item = &'event Value>) -> bool {
+    let mut small = None;
+    let mut ticket_plan = false;
+    for event in events {
+        match event.get("event").and_then(Value::as_str) {
+            Some("opened") if small.is_none() => {
+                small = Some(event.get("path").and_then(Value::as_str) == Some("small"));
+            }
+            Some("plan-approved") => {
+                ticket_plan = event
+                    .get("plan")
+                    .and_then(Value::as_object)
+                    .is_some_and(|files| {
+                        files
+                            .keys()
+                            .any(|name| name == "spec.md" || name.ends_with("/spec.md"))
+                    });
+            }
+            _ => {}
+        }
+    }
+    small == Some(true) && !ticket_plan
+}

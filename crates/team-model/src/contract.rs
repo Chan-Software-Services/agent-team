@@ -299,6 +299,22 @@ const REPORT_WRITERS: &[(&str, &str)] = &[
 
 pub const REPORT_ID_ABOUT: &str = "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.";
 
+pub const ACT_KEY_FIELD: (&str, FieldType) = ("act_key", FieldType::String);
+
+const ACT_KEY_WRITER: (&str, &str) = (ACT_KEY_FIELD.0, "teamd");
+
+pub const ACT_KEY_KINDS: &[&str] = &[
+    "answered",
+    "merge-approved",
+    "plan-approved",
+    "merge-default-restored",
+    "resumed",
+    "retro-schedule",
+    "architecture-schedule",
+];
+
+pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, resumed, retro-schedule and architecture-schedule), is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, and for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
+
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 
 pub const APPENDED_FIELDS: &[&str] = &["v", "prev"];
@@ -407,6 +423,11 @@ impl Contract {
             return vec![APPENDED_FIELDS_REFUSAL.to_owned()];
         }
         let event = field(line, "event").map_or_else(|| "null".to_owned(), jq_text);
+        if line.get(ACT_KEY_FIELD.0).is_some() && !ACT_KEY_KINDS.contains(&event.as_str()) {
+            return vec![format!(
+                "{event} takes no act_key: teamd writes it on a word's kind alone"
+            )];
+        }
         let kind = self.kind(&event);
         let writers = kind.map_or(&[][..], KindSpec::writers);
         if !writers.is_empty() && !writers.contains(&writer) {
@@ -654,6 +675,7 @@ const ABOUT: &[&str] = &[
     CHAIN_ABOUT,
     WIRE_ABOUT,
     REPORT_ID_ABOUT,
+    ACT_KEY_ABOUT,
     READ_BY,
 ];
 
@@ -1105,8 +1127,12 @@ const KINDS: &[KindSpec] = &[
             "Daniel's answer to the asked of its id; message: a door's reference to the message teamd read it from and verified for team answer, its one writer, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by teamd for team answer --item alone",
         ),
         required: &[("id", FieldType::String), ("answer", FieldType::String)],
-        optional: &[("message", FieldType::Id), ("item", FieldType::Number)],
-        field_writers: &[("item", "teamd"), ("message", "teamd")],
+        optional: &[
+            ("message", FieldType::Id),
+            ("item", FieldType::Number),
+            ACT_KEY_FIELD,
+        ],
+        field_writers: &[("item", "teamd"), ("message", "teamd"), ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1171,8 +1197,9 @@ const KINDS: &[KindSpec] = &[
             ("plan", FieldType::Object),
             ("scope", FieldType::Array),
             ("parallel", FieldType::String),
+            ACT_KEY_FIELD,
         ],
-        field_writers: &[("message", "teamd")],
+        field_writers: &[("message", "teamd"), ACT_KEY_WRITER],
         field_when: &[
             ("ask", &[("by", &["Daniel"])]),
             ("message", &[("by", &["Daniel"])]),
@@ -1338,8 +1365,9 @@ const KINDS: &[KindSpec] = &[
             ("all", FieldType::Boolean),
             ("message", FieldType::Id),
             ("brief", FieldType::String),
+            ACT_KEY_FIELD,
         ],
-        field_writers: &[("message", "teamd")],
+        field_writers: &[("message", "teamd"), ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1478,8 +1506,8 @@ const KINDS: &[KindSpec] = &[
             "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
         ),
         required: &[("url", FieldType::String), ("message", FieldType::Id)],
-        optional: &[("head", FieldType::String)],
-        field_writers: &[],
+        optional: &[("head", FieldType::String), ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1597,8 +1625,8 @@ const KINDS: &[KindSpec] = &[
             ("message", FieldType::Id),
             ("channel", FieldType::Id),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &[ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1646,8 +1674,8 @@ const KINDS: &[KindSpec] = &[
             ("every_hours", FieldType::Number),
             ("message", FieldType::Id),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &[ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1664,8 +1692,8 @@ const KINDS: &[KindSpec] = &[
             ("every_hours", FieldType::Number),
             ("message", FieldType::Id),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &[ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1928,7 +1956,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "how the claimed effect of that key ended; written by teamd alone, from step 3",
+            "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
         ),
         required: &[
             ("effect", FieldType::String),
@@ -1936,9 +1964,15 @@ const KINDS: &[KindSpec] = &[
             ("key", FieldType::String),
             ("outcome", FieldType::OneOf(&["done", "failed"])),
         ],
-        optional: &[("detail", FieldType::String)],
+        optional: &[
+            ("detail", FieldType::String),
+            ("messages", FieldType::Array),
+        ],
         field_writers: &[],
-        field_when: &[],
+        field_when: &[(
+            "messages",
+            &[("outcome", &["done"]), ("effect", &["door-post"])],
+        )],
         one_of: &[],
     },
     KindSpec {

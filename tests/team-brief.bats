@@ -363,7 +363,7 @@ EOF
     'gh pr create --repo Chan-Software-Services/agent-team --base main --head feat/T14-team-tooling'
   # The PR body and the gate's intent open with what the PR changes, never the task's id and goal.
   assert_contains "$(<"$TEAM_HOME/tasks/T14/brief-builder-deliver.md")" \
-    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge word, the body ends with a `## Before the merge word` section, which is the body'"'"'s last since `team-merge` reads every line from that heading to the end as part of it, one open box (`- [ ] `) per step naming who does it and the check that shows it done; never tick one yourself.'
+    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge word, the body ends with a `## Before the merge word` section holding one open box (`- [ ] `) per step, naming who does it and the check that shows it done; never tick one yourself. No section follows it, since `team-merge` reads every line from that heading to the body'"'"'s end.'
   refute_grep -F '"T12: value of goal"' "$TEAM_HOME/tasks/T12/brief-builder-fix.md"
   refute_grep -F '"T14: value of goal"' "$TEAM_HOME/tasks/T14/brief-builder-deliver.md"
   refute_grep no-mistakes "$TEAM_HOME/tasks/T14/brief-builder-fix.md"
@@ -853,6 +853,8 @@ $(checked)
   refute_grep -F 'widening' "$TEAM_HOME/tasks/T14/brief-review.md"
   run_bin -0 team-brief T14 verify --name verify --set pr=$pr --set head="${heads[T14]}" --set findings=3
   refute_grep -F 'widening' "$output"
+  # It holds a fix it names to the same rule, but for a widening finding's.
+  assert_contains "$(<"$output")" "are one you have checked as you check the change; where you have not, name only the behaviour that must hold."
 }
 
 @test "each review brief asks for a Not verified section before the counts, and each that posts names the refusal" {
@@ -891,6 +893,7 @@ $(names_fix)
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
   $(design_section "\`.work/task/rereview.md\`" verify)
   $(not_verified .work/task/rereview.md posts)
+  A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
   # Before the PR they post nothing, so the sentence ends at its count.
   run_bin -0 team-brief T12 rereview --name rereview --set head="${heads[T12]}" --set "since=the fix"
@@ -902,6 +905,7 @@ $(names_fix)
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`" verify)
   $(not_verified .scratch/task/rereview.md)
+  A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
 }
 
@@ -1486,6 +1490,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Before `## Not verified`, `.work/task/rereview.md` holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences (a round that only edited the PR body has no design to judge, and says so in one line), and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
   A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
   Before its counts, `.work/task/rereview.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count, and `team-review-comment` refuses to post a file without it.
+  A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` notes it counts, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
@@ -3464,7 +3469,7 @@ Task directory: '
   run_bin -0 team-brief T14 builder-fix --name fix --toolkit browser --set "goal=the goal" --set commits=feat \
     --set read=nothing
   brief=$(<"$output")
-  assert_contains "$brief" "never tick one yourself.
+  assert_contains "$brief" "reads every line from that heading to the body's end.
    $asks, on the worktree's own stack seeded with fixture data alone, never production's or any real person's data:"
   assert_contains "$brief" "at your head, and, where the screen exists on \`origin/main\`, before it, from there: commit everything, \`git switch --detach origin/main\`, capture, then \`git switch feat/T14-team-tooling\`"
   assert_contains "$brief" "keep them in the worktree's \`.scratch/shots/\`, outside the task directory, which \`team-close\` removes"

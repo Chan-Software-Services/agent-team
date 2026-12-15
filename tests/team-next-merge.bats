@@ -237,7 +237,7 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   assert_equal "$(tail -n 1 <<<"$output")" "$merge_line"
   # runners_line <time>: the line after a runner backlog drop at <time>.
   runners_line() {
-    echo "merge runners: $url was dropped by the merge queue at $1: the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 again once they say the runners are back"
+    echo "merge runners: $url was dropped by the merge queue at $1: the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 again once they say the runners are back"
   }
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T09:00:00Z", task: "T7", event: "queued", url: $url, head: $head, project: "proj"},
     {ts: "2026-10-23T10:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
@@ -258,6 +258,15 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:00:00Z)"
+  # A completed failure of its own beside a job still queued: the trial run did not finish, so the
+  # runners' step and no merge-base round.
+  jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:30:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "checks_timed_out",
+      failed: [{name: "knowledge-graph", class: "pr", kind: "failed", link: "", step: "No comment above the baseline"},
+        {name: "e2e shard 1/2", class: "infrastructure", kind: "queued", link: "", step: ""}]}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:30:00Z)"
+  [[ $output != *"merge base:"* ]]
   # Any other drop, as a setup failure's: the merge line as before.
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T12:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
       failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \
@@ -297,7 +306,7 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "merge runners: $url was dropped by the merge queue at 2026-10-23T10:00:00Z: the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 --pr $url again once they say the runners are back"
+    "merge runners: $url was dropped by the merge queue at 2026-10-23T10:00:00Z: the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 --pr $url again once they say the runners are back"
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
       failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \
     >>"$TEAM_HOME/ledger.jsonl"

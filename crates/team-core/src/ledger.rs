@@ -569,6 +569,28 @@ pub fn task_events(platform: &dyn Platform, path: &Path, task: &str) -> Result<V
     Ok(events)
 }
 
+pub fn last_event(
+    platform: &dyn Platform,
+    path: &Path,
+    found: impl Fn(&Value) -> bool,
+) -> Result<Option<Value>, Error> {
+    let Some(ledger) = platform.read(path)? else {
+        return Ok(None);
+    };
+    let mut last = None;
+    for (index, line) in lines(&ledger).enumerate() {
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        not_newer(index + 1, &value)?;
+        let value = wire_upcast(&value);
+        if found(&value) {
+            last = Some(value);
+        }
+    }
+    Ok(last)
+}
+
 pub fn by_task(platform: &dyn Platform, path: &Path) -> Result<Vec<(String, Vec<Value>)>, Error> {
     tasks_of(&read_ledger(platform, path)?)
 }

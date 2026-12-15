@@ -72,6 +72,7 @@ fn retract(home: &Home, message: &str) -> thread::JoinHandle<Result<PostAnswer, 
         file: None,
         attach: Vec::new(),
         retract: Some(message.to_owned()),
+        call: None,
     };
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
 }
@@ -86,6 +87,7 @@ fn post(home: &Home) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
         file: Some(file),
         attach: Vec::new(),
         retract: None,
+        call: None,
     };
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
 }

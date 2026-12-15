@@ -31,7 +31,7 @@ case $rc in
     ;;
   0)
     # ahead: renewed more than a minute ahead of this machine's clock, its minutes rounded down.
-    read -r state holder epoch age mine ahead < <(jq -r '[.state, .holder // "-", .epoch, .age_minutes // "-", .mine,
+    read -r state holder epoch age mine ahead < <(jq -r '[.state, .holder // "-", .epoch, .age_minutes // 0, .mine,
       (.age_minutes // 0) < -1] | map(tostring) | join(" ")' <<<"$lease")
     holding=no
     if [[ $state == held && $mine == true ]]; then

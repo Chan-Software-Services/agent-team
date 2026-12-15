@@ -6,6 +6,7 @@ use serde_json::Value;
 use team_model::canonical::{RepoMoves, as_read};
 use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
+use team_model::plan::whole_by_its_pr;
 use team_model::registry::Registry;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
 use team_model::role::Role;
@@ -408,6 +409,9 @@ fn carried(
     events: &[Value],
     project: &str,
 ) -> Result<Vec<String>, Unlogged> {
+    if whole_by_its_pr(events) {
+        return Ok(Vec::new());
+    }
     let tickets = tickets_of(context, task)?;
     let mine: Vec<&Ticket> = tickets
         .iter()
