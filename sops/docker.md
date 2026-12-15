@@ -11,12 +11,12 @@ Every Docker object the team makes says whose it is, in labels under `io.github.
 
 | Key | Value | Set by |
 | - | - | - |
-| `owner` | `agent-team`, or empty: not the team's | `team-stack`; a gate run (Conventioner's `nm-test.sh`) only when `TEAM_TASK` is in its environment; the `prod-mongo` toolkit always |
-| `task` | `T<n>`, or empty | `team-stack`, from the ledger; a gate run passes `TEAM_TASK` through; the `prod-mongo` toolkit from `AGENT_TEAM_TASK`, when set |
-| `kind` | `dev`, `e2e`, `gate` or `drill` | `team-stack` (`dev`, or `e2e` for an extra instance); a gate run always `gate`; the `prod-mongo` toolkit always `drill` |
+| `owner` | `agent-team`, or empty: not the team's | `team-stack`; a planner's, builder's or reviewer's session environment, from its launch, for a project with a `stack` block; a gate run (Conventioner's `nm-test.sh`) only when `TEAM_TASK` is in its environment; the `prod-mongo` toolkit always |
+| `task` | `T<n>`, or empty | `team-stack`, from the ledger; a session's environment, its task (never the ticket); a gate run passes `TEAM_TASK` through; the `prod-mongo` toolkit from `AGENT_TEAM_TASK`, when set |
+| `kind` | `dev`, `e2e`, `gate` or `drill` | `team-stack` (`dev`, or `e2e` for an extra instance); a session's environment `dev`; a gate run always `gate`; the `prod-mongo` toolkit always `drill` |
 | `toolkit` | `prod-mongo`, or empty | the `prod-mongo` toolkit, on every object it makes |
-| `worktree` | the worktree's absolute path | `team-stack`; a gate run its repository root; the `prod-mongo` toolkit leaves it empty |
-| `expires` | ISO 8601 UTC time after which the reaper may remove the stack, or empty | a gate run: its start plus 2 hours; the `prod-mongo` toolkit: its start plus 1 hour; `team-stack` leaves it empty |
+| `worktree` | the worktree's absolute path | `team-stack`; a session's environment, the worktree's root as the repository's record names it, which is what `team-stack` labels a new stack with; a gate run its repository root; the `prod-mongo` toolkit leaves it empty |
+| `expires` | ISO 8601 UTC time after which the reaper may remove the stack, or empty | a gate run: its start plus 2 hours; the `prod-mongo` toolkit: its start plus 1 hour; `team-stack` and a session's environment leave it empty |
 
 - The labels are on every container, named volume and network of a stack, and fixed for the object's life: a named volume keeps the labels it was created with even when a later `up` passes others.
   So a stack of another task is removed before a new task's starts, never relabelled.
@@ -36,6 +36,7 @@ Every Docker object the team makes says whose it is, in labels under `io.github.
 - **team**: `owner=agent-team`, and not `kind=gate`; the `prod-mongo` toolkit's `kind=drill` objects are of this class.
 - **unowned**: everything else, Daniel's primary stack and stacks started by hand included.
   A slot stack started with `th-compose.sh up` and no `TEAM_*` variables has every team label empty, so it is unowned.
+  A planner's, builder's or reviewer's shells carry `TEAM_OWNER`, `TEAM_TASK`, `TEAM_KIND` and `TEAM_WORKTREE` from their launch (`team-worker`, for a project with a `stack` block, on any task but T0), so a wrapper call made by hand from one of them renders the labels `team-stack up` gave and recreates nothing; only a shell that lacks them, a process that clears them or a session launched before they were added makes an unlabelled stack.
 - **anonymous**: an anonymous volume no container mounts; one a container mounts takes that container's class.
 - Images: **team** when the repository is in a project's `images`, **legacy** when it matches a `legacy_images` pattern, else **unowned**.
 
@@ -348,6 +349,8 @@ Builders, planners and reviewers read these before they start a stack, as their 
 - On `up`'s exit 75 (no room, or a heavy run still holding the machine before a new stack's network is made), report `paused` with `why` its reason line and wait, rather than fighting for room.
 - Seed only with `~/agent-team/bin/team-stack seed` (or let `up` seed a new stack), never the project's seed script, and run nothing after an `up` that may exit 75 in the same call.
 - `~/agent-team/bin/team-stack stop` a stack no longer needed, and `~/agent-team/bin/team-stack down` it when done.
+- A hand-run wrapper `up`, `create` or `run` is still never the way, though a session's shells now carry the stack's labels: it skips the admission, the heavy-run lock and the seed record.
+  A project switch goes before `team-stack up` (`DISABLE_USAGE_LIMITS=false ~/agent-team/bin/team-stack up`), and `team-stack up` again applies a changed compose file.
 - Never prune, and never remove another task's or project's containers, volumes or networks; never test against Daniel's primary stack.
 
 Every worker's settings (`settings/worker.json`), the coordinator's (`coordinator.settings.json`) and the assistant's (`assistant.settings.json`) deny Docker's prune commands, `docker <object> prune` for `system`, `volume`, `image`, `network`, `builder`, `container` and `buildx`, each in three spellings: `docker <object> prune*`, `docker * <object> prune*` (global options first) and `*/docker <object> prune*` (by path).

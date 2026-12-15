@@ -1043,6 +1043,56 @@ team-stack: stackfix-1 is removed, its logs in $wt/.scratch/task/stack-logs"
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" '[$wt]')"
 }
 
+# start_builder <worktree>: T1's builder started by the real team-worker on <worktree> (the lease
+# held, plan approved, a stub claude that starts it), the setup's stub claude put back after.
+start_builder() {
+  "$REPO_ROOT/bin/team" lease take >/dev/null
+  ledger_line '{ts: "2026-10-22T02:09:00Z", task: "T1", event: "plan-approved", by: "coordinator"}'
+  capacity_room $((16 * 1073741824))
+  fake_process 4242 1 - claude --bg
+  cp "$STUB_FIXTURES/claude.sh" "$BATS_TEST_TMPDIR/claude.sh.setup"
+  stub_script claude <<'SH'
+if [[ $* == "agents --json" ]]; then
+  jq -cn '[{id: "4f2a9c1e", name: "T1-builder", pid: 4242}]'
+  exit 0
+fi
+mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
+echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
+SH
+  run_bin -0 team-worker T1 builder "$1" -- go
+  cp "$BATS_TEST_TMPDIR/claude.sh.setup" "$STUB_FIXTURES/claude.sh"
+}
+
+# builder_shell_env: the TEAM_ variables of T1's builder's composed settings' env, one NAME=value a
+# line: what each shell command of that builder has of the team's labels, and nothing else of them.
+builder_shell_env() {
+  jq -r '.env | to_entries[] | select(.key | startswith("TEAM_")) | "\(.key)=\(.value)"' \
+    "$TEAM_HOME/tasks/T1/settings.builder.home.json"
+}
+
+@test "a builder's hand-run wrapper call keeps its stack the task's, so team-close takes the stack down and returns the worktree" {
+  login_off_checkout
+  home_stack
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot_wt=${home_slots[0]}
+  run_bin -0 team-stack up --worktree "$slot_wt" --no-seed
+  local before shell_env
+  before=$(jq -c '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | {Id, labels: .Config.Labels}]' "$DOCKER_STATE/containers.json")
+  start_builder "$slot_wt"
+  mapfile -t shell_env < <(builder_shell_env)
+  # The builder runs the project's wrapper by hand, with the environment its shells have: the
+  # container it finds is the one team-stack made, and it leaves it as it is.
+  TH_DIR=$slot_wt run env "${shell_env[@]}" "$slot_wt/scripts/compose.sh" up -d --wait
+  assert_equal "$status" 0
+  assert_equal "$(jq -c '[.[] | select(.Config.Labels["com.docker.compose.project"] == "stackfix-1") | {Id, labels: .Config.Labels}]' "$DOCKER_STATE/containers.json")" "$before"
+  sessions
+  work_and_push "$slot_wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  stack_gone stackfix-1
+  assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg slot_wt "$slot_wt" '[$slot_wt]')"
+}
+
 # A job directory as Claude Code keeps one, ~/.claude/jobs/<id>/, its state.json and a tmp
 # holding a 2 MiB file and a directory: job_dir <id>
 job_dir() {
