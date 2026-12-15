@@ -526,7 +526,12 @@ async fn team_asked_before(
 // The push of the ask's own batch, as `ask` appends it at one ts: an optional
 // question, asked, two item-surfaced, the settle, then its attachment-posted lines.
 fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
-    let kind = |event: &Value| event.get("event").and_then(Value::as_str).map(str::to_owned);
+    let kind = |event: &Value| {
+        event
+            .get("event")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
     let at = events.iter().position(|event| {
         kind(event).as_deref() == Some("effect-settled")
             && event.get("key").and_then(Value::as_str) == Some(once)
