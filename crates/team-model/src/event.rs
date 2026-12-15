@@ -1022,6 +1022,7 @@ events! {
         item: ItemId = "item",
         reason: ItemClosedReason = "reason",
         message: Option<DoorRef> = "message",
+        answer: Option<String> = "answer",
         note: Option<String> = "note",
     },
     ItemNumbered = "item-numbered" {

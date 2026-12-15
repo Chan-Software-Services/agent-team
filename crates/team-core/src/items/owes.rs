@@ -455,10 +455,30 @@ impl Owes {
     }
 
     #[must_use]
-    pub fn answered(&self, id: &str, message: &DoorRef, at: &Ts) -> Option<(Owe, Value)> {
+    pub fn team_ask_of_note(&self, hex: &str) -> Option<&Owe> {
+        self.open.iter().find(|owe| {
+            owe.kind == Kind::Ask
+                && owe.task.is_team()
+                && owe.hex() == hex
+                && owe
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with(TEAM_ASK_KEY))
+        })
+    }
+
+    #[must_use]
+    pub fn answered(
+        &self,
+        id: &str,
+        message: &DoorRef,
+        answer: &str,
+        at: &Ts,
+    ) -> Option<(Owe, Value)> {
         let owe = self.team_ask(id)?;
         let mut line = closing(at, owe, "answered", None);
         line["message"] = json!(message);
+        line["answer"] = json!(answer);
         Some((owe.clone(), line))
     }
 

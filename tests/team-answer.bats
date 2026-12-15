@@ -513,7 +513,7 @@ TABLE
   run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
   assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
   run_bin -1 --separate-stderr team answer --item "$ours_n" 1564000000000000010
-  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for by number: answer an ask of the team's own with team answer team <ask id> <message id>, else act on the answer, then team owe done $ours_id"
+  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for by number: act on the answer, then team owe done $ours_id"
   run_bin -1 --separate-stderr team answer --item "$theirs_n" 1564000000000000010
   assert_equal "$stderr" "item $theirs_n is the assistant's ask $theirs_id, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
   assert_equal "$(reads)" ""
@@ -650,8 +650,8 @@ logged_after_team_ask() {
   run_bin -0 --separate-stderr team answer team sign-in 1564000000000000020
   assert_equal "$output" "Five a minute."
   assert_equal "$stderr" ""
-  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id] | join(" ")')" \
-    "team item-closed answered 1564000000000000020"
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id, .answer] | join(" | ")')" \
+    "team | item-closed | answered | 1564000000000000020 | Five a minute."
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   run_bin -0 team inbox
@@ -684,6 +684,41 @@ logged_after_team_ask() {
   assert_equal "$stderr" "message 1564000000000000022 is not Daniel's: its author is daniel (999)"
   message "$COORDINATOR" 1560000000000000001 757 "Old."
   run_bin -1 --separate-stderr team answer team sign-in 1560000000000000001
-  assert_contains "$stderr" "1560000000000000001"
+  local question
+  question=$(jq -r 'select(.event == "item-opened" and .key == "ask sign-in") | .where | ltrimstr("Discord ")' "$TEAM_HOME/ledger.jsonl")
+  assert_equal "$stderr" "message 1560000000000000001 was sent before the team's question sign-in (message $question)"
   assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | .item')" ""
+}
+
+@test "an ask of the team's own is answered by its number, as by its id, closed as answered with the message and the answer's text" {
+  team_asked sign-in
+  run_bin -0 team inbox --json
+  local n
+  n=$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")
+  message "$COORDINATOR" 1564000000000000020 757 "Five a minute."
+  run_bin -0 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$output" "Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id, .answer] | join(" | ")')" \
+    "team | item-closed | answered | 1564000000000000020 | Five a minute."
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+  run_bin -0 team inbox
+  assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
+}
+
+@test "a note of a task's, or of the team's that is no ask of its own, is refused by its number with no team form, nothing read or logged" {
+  local end=" | review 2026-10-04 | added 2026-10-01T10:00:00Z"
+  local task_note="- ask T9 Open it? | 1563000000000000045$end"
+  run_bin -0 team owe import --list coordinator "$task_note"
+  local id
+  id=$(printf '%s' "${task_note#- }" | sha256sum | cut -c1-6)
+  run_bin -0 team inbox --json
+  local n
+  # shellcheck disable=SC2031 # output is set by bats' run
+  n=$(jq -r --arg name "note T9 $id" '.items[] | select(.name == $name) | .number' <<<"$output")
+  message "$COORDINATOR" 1564000000000000020 757 "$n yes"
+  run_bin -1 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$stderr" "item $n is the coordinator's ask $id, a request with no asked, which no answer is logged for by number: act on the answer, then team owe done $id"
+  assert_equal "$(reads)" ""
 }
