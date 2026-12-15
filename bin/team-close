@@ -33,7 +33,7 @@
 # stack block, so nothing of it is left running (its logs, saved in the task directory, stay out
 # of the archive; a kept worktree keeps its stack; a failed teardown stops the close with the
 # reason, the task half closed); tasks/T<n>/ui/, the
-# task's UI captures (team-ui, and the images team-thread wait saves), and
+# task's UI captures (team-ui) and the attachments team-thread wait saves, and
 # ~/.local/state/agent-team/prompts/T<n>/, the system prompts team-worker generated for its
 # sessions, removed, since they stay on this machine and are never archived;
 # /tmp/agent-team-T<n>/, the session tmp bin/lib/confine.py made for its confined sessions,
