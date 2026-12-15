@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
-use team_model::canonical::RepoMoves;
+use team_model::canonical::as_read;
 use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
 use team_model::effect::{EffectInput, EffectKey, Effects};
@@ -12,7 +12,6 @@ use team_model::error::Error;
 use team_model::event::{Event, EventKind};
 use team_model::lifecycle::{LifecycleState, Status, TABLE};
 use team_model::plan::{Plan, PlanEvent};
-use team_model::rename::wire_upcast;
 use team_model::session::Sessions;
 use team_model::upcast;
 use team_model::word::WordInput;
@@ -41,6 +40,7 @@ pub enum Machine {
     Word,
     Proposal,
     Finding,
+    Session,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -165,7 +165,7 @@ impl Replay {
         {
             *self.report.versions.entry(version.to_string()).or_default() += 1;
         }
-        let value = &RepoMoves::embedded().canonical_event(&wire_upcast(value));
+        let value = &as_read(value);
         let task = text(value, "task");
         let kind = text(value, "event");
         if !kind.is_empty() {
@@ -221,8 +221,10 @@ impl Replay {
                 {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
-                if moves_sessions(&event) {
-                    Arc::make_mut(&mut self.sessions).apply(&event);
+                if moves_sessions(&event)
+                    && let Err(error) = Arc::make_mut(&mut self.sessions).apply(&event)
+                {
+                    refusal(Machine::Session, vec![error.to_string()]);
                 }
                 self.conversations.apply(&event);
                 if let Some(Err(error)) = self.items.apply(number, &event) {

@@ -2002,6 +2002,46 @@ COMMANDS
   refuses_as assistant "$GITHUB (gh release create)" "" 'gh release create v1 --notes --help' 'gh release create --help'
 }
 
+REPO_CREATE="a new repository, which the team makes only by bin/team-repo-create on Daniel's own word"
+REPO_CREATE_WAY="read a repository by gh repo view or gh api repos/<owner>/<repo>, and to search text that names one of these, write a pattern that does not spell it; a new repository is Daniel's word, through bin/team-repo-create"
+
+@test "every session's call naming what the coordinator's settings deny for a new repository is refused unread, and other gh calls pass" {
+  local role
+  for role in "" builder planner reviewer ops topic assistant; do
+    # Wherever the words stand, in a string a shell runs, behind a wrapper, quoted apart or in a
+    # search's pattern, and with a help word too: the guard reads nothing past them.
+    refuses_as "$role" "$REPO_CREATE (gh repo create)" "$REPO_CREATE_WAY" 'gh repo create o/x --private' 'gh repo create' \
+      "bash -c 'gh repo create x --public'" 'env A=1 gh repo create x' '/usr/bin/gh repo create x' \
+      'echo x | xargs gh repo create' 'gh repo create --help' 'git log --grep "gh repo create"' 'g""h repo create x' \
+      "gh  repo	create x" $'gh repo \\\ncreate x' 'echo $(gh repo create x)'
+    refuses_as "$role" "$REPO_CREATE (gh repo fork)" "$REPO_CREATE_WAY" 'gh repo fork o/r' 'gh repo fork -h'
+    refuses_as "$role" "$REPO_CREATE (gh-axi repo create)" "$REPO_CREATE_WAY" 'gh-axi repo create x'
+    refuses_as "$role" "$REPO_CREATE (gh-axi repo fork)" "$REPO_CREATE_WAY" 'gh-axi repo fork'
+    # gh api with any of the endpoints or mutations after it, a read among them.
+    refuses_as "$role" "$REPO_CREATE (gh api naming user/repos)" "$REPO_CREATE_WAY" 'gh api -X POST user/repos -f name=x' \
+      'gh api user/repos' 'gh api https://api.github.com/user/repos -F name=x' 'gh api user --jq .login | grep user/repos'
+    refuses_as "$role" "$REPO_CREATE (gh api naming orgs/*/repos)" "$REPO_CREATE_WAY" 'gh api /orgs/o/repos -f name=x' \
+      'gh api -X GET orgs/o/repos'
+    refuses_as "$role" "$REPO_CREATE (gh api naming /generate)" "$REPO_CREATE_WAY" 'gh api repos/o/t/generate -f name=x' \
+      'gh api repos/o/r/releases/generate-notes -f tag_name=v1'
+    refuses_as "$role" "$REPO_CREATE (gh api naming /forks)" "$REPO_CREATE_WAY" 'gh api -XPOST repos/{owner}/{repo}/forks' \
+      'gh api repos/o/r/forks'
+    refuses_as "$role" "$REPO_CREATE (gh api naming createRepository)" "$REPO_CREATE_WAY" \
+      "gh api graphql -f query='mutation{createRepository(input:{name:\"x\",visibility:PRIVATE}){clientMutationId}}'"
+    refuses_as "$role" "$REPO_CREATE (gh api naming forkRepository)" "$REPO_CREATE_WAY" \
+      "gh api graphql -f query='mutation{forkRepository(input:{repositoryId:\"x\"}){clientMutationId}}'"
+    refuses_as "$role" "$REPO_CREATE (gh-axi api naming cloneTemplateRepository)" "$REPO_CREATE_WAY" \
+      "gh-axi api graphql -f query='mutation{cloneTemplateRepository(input:{}){clientMutationId}}'"
+  done
+  # A worker's or a gate agent's other gh calls, the words without gh or gh api before them and
+  # the script's own run pass.
+  for role in "" builder; do
+    AGENT_TEAM_ROLE=$role passes 'gh repo view o/r' 'gh issue create --title x' 'gh pr create --repo o/r' 'gh gist create x' \
+      'gh api repos/o/r/issues -f title=x' 'gh api repos/o/r' "gh api graphql -f query='{viewer{repositories(first:1){nodes{name}}}}'" \
+      'grep -n createRepository notes.md' 'git log --grep "repo create"' 'bin/team-repo-create o/x ~/x --private --word 5'
+  done
+}
+
 @test "the assistant's gh call is refused unless it is one of gh's reads, an unknown group and an alias among the refused" {
   local name
   # Each group's writes, which no deny rule of the assistant's held, by gh and gh-axi where it has them.
@@ -2019,7 +2059,6 @@ gh label create|gh label create x
 gh label edit|gh label edit x
 gh label delete|gh label delete x
 gh cache delete|gh cache delete --all
-gh repo fork|gh repo fork o/r
 gh repo rename|gh repo rename x
 gh repo archive|gh repo archive o/r
 gh repo sync|gh repo sync
@@ -2049,7 +2088,6 @@ gh extension exec|gh extension exec x
 gh-axi workflow run|gh-axi workflow run ci.yml --ref main
 gh-axi run rerun|gh-axi run rerun 1
 gh-axi label create|gh-axi label create --name x --color fff
-gh-axi repo fork|gh-axi repo fork
 gh-axi issue subissue add|gh-axi issue subissue add 1 2
 gh-axi pr checkout|gh-axi pr checkout 5
 gh issue develop|gh issue develop 5 --list
@@ -2124,10 +2162,10 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
   done
 }
 
-@test "every gh and gh-axi call goes to Python past the fast path only for the assistant and a topic session, so fails closed there when Python fails" {
+@test "every gh and gh-axi call goes to Python past the fast path for the assistant and a topic session, and one naming what makes a repository for every session, so fails closed there when Python fails" {
   printf '#!/bin/sh\nexit 3\n' >"$BATS_TEST_TMPDIR/stubs/python3"
   chmod +x "$BATS_TEST_TMPDIR/stubs/python3"
-  local command
+  local command role
   for command in 'gh api x' 'gh release list' 'gh secret list' 'gh variable list' 'gh-axi release list' 'g""h api x' \
     'gh pr view 5' 'gh gist create x' 'gh co 5' 'bin/gh alias set p api' 'gh-axi workflow run ci'; do
     AGENT_TEAM_ROLE=builder guard -0 "$command"
@@ -2142,6 +2180,22 @@ query { viewer { login } }' --jq .data.viewer.login" 'gh api user --jq .login' '
   # An assistant's or a topic's call naming gh only inside a word still exits at once.
   AGENT_TEAM_ROLE=assistant guard -0 'cat high.txt github.md'
   AGENT_TEAM_ROLE=topic guard -0 'cat high.txt github.md'
+  # But for any session a call naming what the repo-create row refuses goes to Python, and a gh
+  # call with only a word of it does not.
+  for command in 'gh repo fork o/r' 'gh-axi repo create x' 'gh api user/repos' "gh api graphql -f q='createRepository'" \
+    'g""h repo create x' 'git log --grep "gh repo create"'; do
+    for role in builder ""; do
+      AGENT_TEAM_ROLE=$role guard -2 "$command"
+      [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
+        { echo "the ${role:-no role}'s $command passed the fast path: $stderr" >&2; return 1; }
+    done
+  done
+  for command in 'gh gist create x' 'gh pr create --repo o/r' 'gh api repos/o/r'; do
+    for role in builder ""; do
+      AGENT_TEAM_ROLE=$role guard -0 "$command"
+      assert_equal "$stderr" ""
+    done
+  done
 }
 
 TOPIC_GITHUB="a GitHub write, which a topic session never makes"

@@ -9,13 +9,14 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 use team_api::fake::{Call, Fake, Reply};
+use team_api::report_tool::tool_schema;
 use team_api::wire::{
     Activity, CallLimit, EffectsStatus, ErrorEnvelope, LedgerStatus, Life, NamedSession,
     ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
     exit_code, http_status,
 };
 use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
-use team_model::report::{Outcome, Verdict, tool_schema};
+use team_model::report::{Outcome, Verdict};
 
 struct Fixture {
     _root: common::Home,

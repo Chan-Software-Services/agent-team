@@ -121,9 +121,9 @@
 #                  with no pr event of it and no review since (queue_state's runners_due), is said
 #                  after "with no ask open" as "; the merge queue dropped <url> at <the dequeued's
 #                  time>", and the next step is the runners' in team-merge's words (runner_step in
-#                  bin/lib/ledger.jq), "next: the runners are behind, with nothing of the PR's to
-#                  fix: tell Daniel, who may raise the check timeout of <repo>'s merge queue while
-#                  the backlog stands, and run team-merge T<n> again once they say the runners are
+#                  bin/lib/ledger.jq), "next: the queue gave up waiting on checks the runners
+#                  had not run: tell Daniel, who may raise the check timeout of <repo>'s merge
+#                  queue while the backlog stands, and run team-merge T<n> again once they say the runners are
 #                  back; on a refusal, ...", one such step for each PR so dropped, after "run
 #                  team-merge T<n>" for each PR named that was not, "; " between them. In this
 #                  finding, queue-wait and trial-rules, "team-merge T<n>" is "team-merge T<n>

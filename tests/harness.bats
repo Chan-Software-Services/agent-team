@@ -220,20 +220,15 @@ SH
   assert_contains "$output" "Failed to create BATS_RUN_TMPDIR ($TMPDIR/bats-run-XXXXXX) with mktemp"
 }
 
-# A fake checkout the run starts from: the helpers and bin/ of this one, a teamd and a team that
-# are built, no door-discord, and a cargo that logs where and with what HOME it ran and builds it.
+# A fake checkout the run starts from: the helpers and bin/ of this one, no door-discord, and a
+# cargo that logs where and with what HOME it ran and builds it.
 door_discord_run_checkout() {
   local fake=$1 cargo_dir=$1-cargo
-  mkdir -p "$fake/target/release" "$fake/crates" "$cargo_dir"
+  mkdir -p "$fake/target/release" "$cargo_dir"
   cp -R "$REPO_ROOT/bin" "$REPO_ROOT/tests" "$fake/"
   rm -rf "${fake:?}/tests/vendor"
   printf '%s\n' target/ >"$fake/.gitignore"
   git -C "${fake:?}" init -q -b dev
-  git -C "${fake:?}" add -A
-  git -C "${fake:?}" -c user.name=t -c user.email=t@t commit -q -m "test: fake checkout"
-  printf '%s\n' '#!/bin/sh' 'exit 0' >"$fake/target/release/teamd"
-  cp "$fake/target/release/teamd" "$fake/target/release/team"
-  chmod +x "$fake/target/release/teamd" "$fake/target/release/team"
   printf '%s\n' '#!/bin/sh' 'echo "$HOME $PWD" >>"$CARGO_LOG"' \
     'printf "#!/bin/sh\nexit 0\n" >target/release/door-discord' 'chmod +x target/release/door-discord' >"$cargo_dir/cargo"
   chmod +x "$cargo_dir/cargo"

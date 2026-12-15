@@ -153,11 +153,22 @@
 #   dequeued  the queue dropped it, or team-land took it out: dequeued is logged (url, head,
 #             reason, and failed, the failures on the trial commit, when there are any), unless
 #             another team-merge logged one meanwhile and team-land names no failures, and it is
-#             exit 1 naming the reason, each failure and the next step: with a failure of the
-#             PR's own, the builder-merge-base brief, since the trial merge failed what the head
-#             passed, even beside a rules failure, since the queue cancels the rest of a trial
-#             commit it gives up, so a roll-up whose shards it cancelled reads as the rules' once
-#             no run is open, and a rules gap that is real shows alone on the round's new head;
+#             exit 1 naming the reason, each failure and the next step: with a job not completed
+#             (infrastructure of kind queued, stuck or missing, said as "had not finished on the
+#             trial merge when the wait ended" for the first two), whatever else is listed, or
+#             when GitHub's reason is checks_timed_out (the queue's check timeout) with no failure
+#             of the PR's own, and in either case no rules failure, that the queue gave up waiting
+#             on checks the runners had not run, since the trial run was still going and a failure
+#             that holds shows when it ends: "the queue gave up waiting on checks the runners had not
+#             run: tell Daniel, who may raise the check timeout of <repo>'s merge queue while the
+#             backlog stands, and run team-merge T<n> again once they say the runners are back",
+#             ending as team-next --ci's infrastructure end does (runner_backlog and runner_step
+#             in bin/lib/ledger.jq, which team-next --ci's merge line and team-sweep's merge-due
+#             read too); else with a failure of the PR's own, the builder-merge-base brief, since
+#             the trial merge failed what the head passed, even beside a rules failure, since
+#             the queue cancels the rest of a trial commit it gives up, so a roll-up whose shards
+#             it cancelled reads as the rules' once no run is open, and a rules gap that is real
+#             shows alone on the round's new head;
 #             else with a rules failure (a check the base's rules or the project's
 #             required_checks require that never reported on the trial commit, each said as
 #             "<name> was not reported on the trial merge, which <base>'s rules require", or
@@ -170,16 +181,8 @@
 #             check runs there; a required check not reported while a workflow run of the trial
 #             commit was still open (team-ci-wait's infrastructure, as a roll-up whose shards
 #             waited for a runner) is said as "<name> was not reported on the trial merge while a
-#             workflow run there was still open, as infrastructure", with no rules step; else,
-#             when GitHub's reason is checks_timed_out (the queue's check timeout) or at least
-#             one failure is infrastructure of kind queued or missing and every other is one
-#             too or a roll-up, so the checks waited on runners and a plain run again meets the
-#             same wait, "the runners are behind, with nothing of the PR's to fix: tell Daniel,
-#             who may raise the check timeout of <repo>'s merge queue while the backlog stands,
-#             and run team-merge T<n> again once they say the runners are back", ending as
-#             team-next --ci's infrastructure end does (runner_backlog and runner_step in
-#             bin/lib/ledger.jq, which team-next --ci's merge line and team-sweep's merge-due
-#             read too); else to run team-merge again once what dropped it is fixed;
+#             workflow run there was still open, as infrastructure", with no rules step; else
+#             to run team-merge again once what dropped it is fixed;
 #   waiting   team-land's deadline came, or the team holds offline: it is exit 75, saying to run
 #             team-merge again with run_in_background, and whether the PR, read again, is still
 #             in the queue, merged, or unread; nothing more is logged for those, and a PR in no
@@ -209,8 +212,10 @@
 # reviewer App's agent-review check run's id, on a project whose agent-review the reviewer App
 # posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets
 # T<n> --json read them just before gh pr merge ([] when every ticket is done, so the task reads
-# merged, else merged-part); a task with no tickets logs none, and a team-tickets that fails logs
-# none and says so on stderr, the merge going on. Prints {task, pr, merge, head, by}, then commits
+# merged, else merged-part); a task with no tickets logs none, a small task (its opened event's
+# path) whose latest plan-approved names no spec.md, so no ticket plan, logs none whatever tickets its
+# builder wrote for itself, and a team-tickets that fails logs none and says so on stderr, the
+# merge going on. Prints {task, pr, merge, head, by}, then commits
 # the ledger and pushes it to the team home's origin at once, before any later step (ledger_push in
 # bin/lib/team.sh, which says on stderr when it is not on origin yet, the exit staying 0). Then,
 # when the task's opened event names a story (team-open --story) and the PR is of the project it
@@ -1033,9 +1038,12 @@ fi
 
 # The task's phases with a ticket not done, read before the merge so the merged event says whether
 # a part of the task is still to build: a JSON list, or empty when the task has no tickets or they
-# cannot be read, which never stops the merge.
+# cannot be read, which never stops the merge, or when the task is a small one with no approved
+# ticket plan (whole_by_its_pr in bin/lib/ledger.jq), whose PR is all of it.
 phases_left=''
-if "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json >"$scratch/tickets" 2>"$scratch/tickets-error"; then
+if task_event_array "$task" | ledger_jq whole_by_its_pr -e >/dev/null; then
+  : # a small task with no approved ticket plan: its PR is its whole scope, whatever tickets it wrote
+elif "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json >"$scratch/tickets" 2>"$scratch/tickets-error"; then
   phases_left=$(jq -c 'if . == [] then empty else map(select(.state != "done") | .phase) | unique end' "$scratch/tickets")
 else
   echo "team-merge: cannot read $task's tickets ($(grep -m 1 . "$scratch/tickets-error" || echo "team-tickets failed")), so its merged names no phases left" >&2
@@ -1126,20 +1134,25 @@ if [[ -n $landing ]]; then
         jq -r --arg base "$base" '.failed // [] | .[] | if .class == "rules" then "  \(.name) was not reported on the trial merge, which "
             + (if (.source // "rules") == "rules" then "\($base)\u0027s rules require" else "the project\u0027s required_checks require" end)
           elif .kind == "missing" then "  \(.name) was not reported on the trial merge while a workflow run there was still open, as \(.class)"
+          elif .kind == "queued" or .kind == "stuck" then "  \(.name) had not finished on the trial merge when the wait ended (\(.kind)), as \(.class)"
+            + (if (.link // "") == "" then "" else ": \(.link)" end)
           else "  \(.name) failed on the trial merge"
             + (if .class == "pr" then "" else " as \(.class)" end)
             + (if (.step // "") == "" then "" else " (\(.step))" end)
             + (if (.link // "") == "" then "" else ": \(.link)" end) end' <<<"$landed_as"
-        # A failure of the PR's own comes first, even beside a rules failure: the queue cancels the
-        # rest of a trial commit it gives up, so a roll-up whose shards it cancelled reads as the
-        # rules' once no run is open, and a rules gap that is real shows alone on the round's head.
-        if jq -e 'any(.failed // [] | .[]; .class == "pr")' <<<"$landed_as" >/dev/null; then
+        # A job not completed, with no rules failure, comes first, even beside a failure of the
+        # PR's own: the trial run was still going when the queue gave up, so it is run again, and
+        # a failure that holds shows when that run ends. Then a failure of the PR's own, even beside a rules failure: the queue
+        # cancels the rest of a trial commit it gives up, so a roll-up whose shards it cancelled
+        # reads as the rules' once no run is open, and a rules gap that is real shows alone on the
+        # round's head.
+        if ledger_jq runner_backlog -e <<<"$landed_as" >/dev/null; then
+          # Runners behind (team-land enqueued once more already when only infrastructure failed).
+          echo "  $(ledger_jq 'runner_step($repo; $merge)' -r --arg repo "$repo" --arg merge "$(merge_target)" <<<"$landed_as")"
+        elif jq -e 'any(.failed // [] | .[]; .class == "pr")' <<<"$landed_as" >/dev/null; then
           echo "  the trial merge failed what the head ${head:0:7} passed: render team-brief $task builder-merge-base for the builder, then a rereview"
         elif jq -e 'any(.failed // [] | .[]; .class == "rules")' <<<"$landed_as" >/dev/null; then
           echo "  $(ledger_jq '.failed // [] | rules_step($repo; $merge)' -r --arg repo "$repo" --arg merge "$(merge_target)" <<<"$landed_as")"
-        elif ledger_jq runner_backlog -e <<<"$landed_as" >/dev/null; then
-          # Runners behind (team-land enqueued once more already when only infrastructure failed).
-          echo "  $(ledger_jq 'runner_step($repo; $merge)' -r --arg repo "$repo" --arg merge "$(merge_target)" <<<"$landed_as")"
         else
           echo "  run team-merge $(merge_target) again once what dropped it is fixed"
         fi

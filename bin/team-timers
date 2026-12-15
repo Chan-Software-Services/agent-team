@@ -164,9 +164,11 @@
 #                     300 s with the commands it runs, killed 10 s later ("checkpoint: failed:
 #                     timed out after 300 s"; a git call of its own with its own 60 s limit ends by
 #                     that; given --deadline 120, it begins no worktree past 120 s, so its records
-#                     commit begins inside the limit), and a checkpoint that fails, times out or
-#                     exits 75 (the lease unconfirmed: GitHub unreachable, no teamd serving; or
-#                     another checkpoint still running) is a failed step.
+#                     commit begins inside the limit, and a worktree so skipped is a note, not a
+#                     failure, until the checkpoints have skipped it for an hour), and a
+#                     checkpoint that fails, times out or exits 75 (the lease unconfirmed: GitHub
+#                     unreachable, no teamd serving; or another checkpoint still running) is a
+#                     failed step.
 #              ledger  On the holder, after the checkpoint step: one pass over ledger.jsonl that
 #                     counts its lines that are not JSON objects, by line number, and reads the
 #                     time of the last line someone attending logged (bin/lib/health.jq's
