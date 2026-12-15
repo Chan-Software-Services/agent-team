@@ -201,11 +201,11 @@ fi
 # The withdrawals of the default merge word that stand.
 ledger_jq 'ledger_events | task_projects as $projects | default_events | default_withdrawals($projects)' -nRc \
   "$ledger" >"$tmp/withdrawn"
-snapshot=$(ledger_jq 'snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $sessions; $prs[0]; $items[0]; $production[0];
+snapshot=$(ledger_jq '$sessions_f[0] as $sessions | snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $sessions; $prs[0]; $items[0]; $production[0];
     $waiting; $queue[0])' -nc --argjson waiting "$waiting" \
   --slurpfile tasks "$tmp/tasks" --slurpfile states "$tmp/states" --slurpfile production "$tmp/production" \
   --slurpfile queue "$tmp/queue" \
-  --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --argjson sessions "$LIVE_SESSIONS" \
+  --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
   --slurpfile prs "$tmp/prs" --slurpfile items "$tmp/items")
 
 if [[ -n $json ]]; then

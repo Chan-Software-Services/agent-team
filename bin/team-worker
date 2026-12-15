@@ -942,8 +942,8 @@ if [[ $task != T0 ]]; then
         else
           stop_finished "$session" "$worker"
         fi
-      done < <(ledger_jq 'launch_states($sessions)[] | [.session, .role, .state, .worktree, .handed_on] | @tsv' -r \
-        --argjson sessions "$LIVE_SESSIONS" <<<"$finished")
+      done < <(ledger_jq '$sessions_f[0] as $sessions | launch_states($sessions)[] | [.session, .role, .state, .worktree, .handed_on] | @tsv' -r \
+        --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$finished")
       deadline=$(($(now_us) + IDLE_SECONDS * 1000000))
       while ((${#waiting[@]})); do
         left_us=$((deadline - $(now_us)))
@@ -964,8 +964,8 @@ if [[ $task != T0 ]]; then
         declare -A now_state=()
         while IFS=$'\t' read -r session state; do
           now_state[$session]=$state
-        done < <(ledger_jq 'launch_states($sessions)[] | [.session, .state] | @tsv' -r \
-          --argjson sessions "$LIVE_SESSIONS" <<<"$finished")
+        done < <(ledger_jq '$sessions_f[0] as $sessions | launch_states($sessions)[] | [.session, .state] | @tsv' -r \
+          --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$finished")
         still=()
         for session in "${waiting[@]}"; do
           worker=${waiting_role[$session]}

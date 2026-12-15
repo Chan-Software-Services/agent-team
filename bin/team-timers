@@ -1618,9 +1618,9 @@ finished_step() {
     finished_warning "cannot read the live session list (claude agents --json), so no finished session was stopped"
     return 0
   fi
-  if ! finished=$(ledger_jq 'ledger_events | by_task as $tasks | plan_tasks($sessions)[] | .task as $task | .finished[]
+  if ! finished=$(ledger_jq 'ledger_events | by_task as $tasks | $sessions_f[0] as $sessions | plan_tasks($sessions)[] | .task as $task | .finished[]
       | select(.role != "planner" or any($tasks[$task][]; .event == "plan-approved")) | [$task, .role, .session] | @tsv' \
-    -nRr --argjson sessions "$sessions" "$ledger" 2>"$err"); then
+    -nRr --slurpfile sessions_f <(printf '%s\n' "$sessions") "$ledger" 2>"$err"); then
     finished_warning "cannot read $ledger ($(first_error)), so no finished session was stopped"
     return 0
   fi
