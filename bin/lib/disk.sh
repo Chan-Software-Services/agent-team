@@ -17,7 +17,12 @@
 # its cap: once it passes 10 GiB, a run removes its least recently used entries (<hash>-a and
 # <hash>-d under its two-hex directories) down to 8 GiB, never one used in the last 2 hours, and
 # only in a directory whose README is Go's.
-# Each store of capped size (today the Go build cache) runs on one policy, disk_trim_store <store>:
+# The Rust part holds the Rust build output of the worktrees of the projects whose toolkits hold
+# rust to its cap: once it passes 40 GiB, a run removes whole cargo profile directories
+# (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 32 GiB,
+# never one built in the last 2 hours, one a process names or one a cargo holds locked. It runs
+# after the Go part, and a registry that cannot be read fails it alone.
+# Each store of capped size (the Go build cache, Rust build output) runs on one policy, disk_trim_store <store>:
 # measure the store, return at or under its cap, pick the oldest entries last used before the keep
 # window's cutoff until 80% of the cap is reached, remove them (or say it would), measure again,
 # print and record the trim line, and say the over-cap line once a local day. A store is the
@@ -29,7 +34,8 @@
 # Test seams: TEAM_DISK_JOB_IDLE_MINUTES for the 24 hours (1440) a done or failed session must
 # have been unchanged; TEAM_GO_CACHE for the cache's path, TEAM_GO_CACHE_CAP_KB for its cap
 # (10485760, 10 GiB; the trim goes down to 80% of it) and TEAM_GO_CACHE_KEEP_MINUTES for the 2
-# hours (120) an entry used since is kept.
+# hours (120) an entry used since is kept; TEAM_RUST_TARGET_CAP_KB for the Rust cap (41943040,
+# 40 GiB; the trim goes down to 80% of it) and TEAM_RUST_TARGET_KEEP_MINUTES for its 2 hours (120).
 # shellcheck shell=bash
 
 # Set when the run ends with exit 1.
@@ -44,7 +50,7 @@ DISK_KB=0 DISK_LINE=''
 # DISK_STORE_TRIMMED[<store>] and DISK_STORE_TRIMMED_KB[<store>] the entries the run trimmed and
 # their kilobytes, DISK_STORE_SAID[<store>] the local date its over-cap line was last said (empty
 # if never), and DISK_TODAY_N[<store>] and DISK_TODAY_KB[<store>] its totals before this run today.
-DISK_STORES=(go)
+DISK_STORES=(go rust)
 declare -gA DISK_STORE_CAP=() DISK_STORE_KEEP=() DISK_STORE_KB=() DISK_STORE_TRIMMED=() DISK_STORE_TRIMMED_KB=()
 declare -gA DISK_STORE_SAID=() DISK_TODAY_N=() DISK_TODAY_KB=()
 # The Go build cache's path, set once it is found.
@@ -397,7 +403,9 @@ disk_go_remove() {
 
 # The Go store's words, disk_go_say <word>: name, what the lines call the store; unit, what its
 # entries are called; held, what follows the size in the over-cap line (nothing); rest, why what
-# is left is kept; field, the name of the record's count of entries trimmed today.
+# is left is kept; field, the name of the record's count of entries trimmed today; paths, nonempty
+# when the trim line ends with the removed paths in parentheses (nothing); own, nonempty when the
+# store says its own failures on stderr, whole lines, in place of the policy's (nothing).
 disk_go_say() {
   case $1 in
     name) echo "the Go build cache $DISK_GO_PATH" ;;
@@ -405,6 +413,246 @@ disk_go_say() {
     held) ;;
     rest) echo "used in the last $(tmp_age $((DISK_STORE_KEEP[go] * 60)))" ;;
     field) echo entries ;;
+    paths | own) ;;
+  esac
+}
+
+# The Rust store's settings, checked whole numbers: its cap in kilobytes and its keep window in
+# minutes, into DISK_STORE_CAP[rust] and DISK_STORE_KEEP[rust].
+disk_rust_settings() {
+  local disk_cap=${TEAM_RUST_TARGET_CAP_KB:-41943040} disk_keep=${TEAM_RUST_TARGET_KEEP_MINUTES:-120}
+  [[ $disk_cap =~ ^[0-9]+$ ]] ||
+    die "TEAM_RUST_TARGET_CAP_KB is '$disk_cap', not a whole number of kilobytes"
+  [[ $disk_keep =~ ^[0-9]+$ ]] ||
+    die "TEAM_RUST_TARGET_KEEP_MINUTES is '$disk_keep', not a whole number of minutes"
+  DISK_STORE_CAP[rust]=$disk_cap DISK_STORE_KEEP[rust]=$disk_keep
+}
+
+# Find the worktrees whose Rust build output is the store: the projects whose toolkits hold rust
+# (team project --find toolkits rust), their pool slots as pool_slots names them that exist, never
+# a primary checkout, a link, or a directory of another user's. Sets DISK_RUST_SLOTS (the slots'
+# paths as the registry spells them); fails, setting DISK_RUST_ERR to the first line of what the
+# registry reading said, when the registry cannot be read. Needs TMP_WORK.
+disk_rust_find() {
+  local disk_err=$TMP_WORK/rust-registry.err disk_names disk_name disk_facts disk_primary disk_primary_real
+  local disk_provider disk_listed=() disk_slot disk_real disk_seen=$'\n'
+  DISK_RUST_SLOTS=() DISK_RUST_ERR=''
+  if ! disk_names=$(team_project --find toolkits rust 2>"$disk_err"); then
+    disk_rust_error "$disk_err"
+    return 1
+  fi
+  while IFS= read -r disk_name; do
+    [[ -n $disk_name ]] || continue
+    if ! disk_facts=$(team_project "$disk_name" 2>"$disk_err"); then
+      disk_rust_error "$disk_err"
+      return 1
+    fi
+    disk_primary=$(jq -r .path <<<"$disk_facts") || return 1
+    disk_provider=$(jq -r .pool.provider <<<"$disk_facts") || return 1
+    mapfile -t disk_listed < <(jq -r '(.pool.slots // [])[]' <<<"$disk_facts")
+    mapfile -t disk_listed < <(pool_slots "$disk_provider" "$disk_primary" ${disk_listed[@]+"${disk_listed[@]}"})
+    disk_primary_real=$(realpath -- "$disk_primary" 2>/dev/null) || disk_primary_real=$disk_primary
+    for disk_slot in ${disk_listed[@]+"${disk_listed[@]}"}; do
+      disk_own_dir "$disk_slot" || continue
+      disk_real=$(realpath -- "$disk_slot" 2>/dev/null) || continue
+      [[ $disk_slot != "$disk_primary" && $disk_real != "$disk_primary_real" ]] || continue
+      [[ $disk_seen != *$'\n'"$disk_real"$'\n'* ]] || continue
+      disk_seen+=$disk_real$'\n'
+      DISK_RUST_SLOTS+=("$disk_slot")
+    done
+  done <<<"$disk_names"
+}
+
+# Set DISK_RUST_ERR to the first line of the registry reading's stderr, <file>, without team
+# project's own prefix.
+disk_rust_error() {
+  local disk_line
+  disk_line=$(head -n 1 -- "$1" 2>/dev/null) || disk_line=''
+  disk_line=${disk_line#team project: }
+  DISK_RUST_ERR=${disk_line:-the registry reading failed}
+}
+
+# The profile directories of DISK_RUST_SLOTS, each ending with a NUL: a real directory directly
+# under a slot's real target/ that holds cargo's .cargo-lock (a regular file), never a leftover of
+# an interrupted trim (.team-janitor-trim.*).
+disk_rust_dirs() {
+  local disk_slot disk_dir
+  for disk_slot in ${DISK_RUST_SLOTS[@]+"${DISK_RUST_SLOTS[@]}"}; do
+    disk_own_dir "$disk_slot/target" || continue
+    while IFS= read -r -d '' disk_dir; do
+      if [[ -f $disk_dir/.cargo-lock && ! -L $disk_dir/.cargo-lock ]]; then printf '%s\0' "$disk_dir"; fi
+    done < <(find "$disk_slot/target" -mindepth 1 -maxdepth 1 -type d ! -name '.team-janitor-trim.*' -print0 2>/dev/null)
+  done
+  return 0
+}
+
+# Measure the profile directories, with one du over all of them, into TMP_WORK's rust-measure-stats
+# (read with disk_rust_stat): total, their kilobytes; worktrees, how many slots hold one; and
+# largest, the kilobytes and the path of the slot holding most. Runs in a subshell too, so what
+# it keeps is in files.
+disk_rust_measure() {
+  local disk_sizes=$TMP_WORK/rust-measure-sizes
+  disk_rust_dirs | { du -sk --files0-from=- 2>/dev/null || true; } >"$disk_sizes"
+  awk -F'\t' '
+    { s = $2; sub(/\/[^\/]+\/[^\/]+$/, "", s); kb[s] += $1; total += $1 }
+    END {
+      best = -1
+      for (s in kb) { n++; if (kb[s] > best || (kb[s] == best && s < where)) { best = kb[s]; where = s } }
+      print "total " total + 0
+      print "worktrees " n + 0
+      if (n) print "largest " best " " where
+    }' "$disk_sizes" >"$TMP_WORK/rust-measure-stats"
+}
+
+# What disk_rust_measure last measured, disk_rust_stat <total|worktrees|largest>: the rest of that
+# line, nothing when it was never measured.
+disk_rust_stat() {
+  awk -v key="$1" '$1 == key { sub(/^[^ ]+ /, ""); print; exit }' "$TMP_WORK/rust-measure-stats" 2>/dev/null || true
+}
+
+# Remove each .team-janitor-trim.* directory (a real one of this user's, never a link) an
+# interrupted run left in a slot's target/, saying what fails on stderr; adds what it removed to
+# DISK_STORE_TRIMMED[rust] and DISK_STORE_TRIMMED_KB[rust].
+disk_rust_leftovers() {
+  local disk_slot disk_old disk_kb disk_n=0 disk_total=0 disk_err=$TMP_WORK/rust-op.err
+  for disk_slot in ${DISK_RUST_SLOTS[@]+"${DISK_RUST_SLOTS[@]}"}; do
+    disk_own_dir "$disk_slot/target" || continue
+    while IFS= read -r -d '' disk_old; do
+      disk_own_dir "$disk_old" || continue
+      disk_kb=$(disk_du "$disk_old")
+      chmod -R u+rwX -- "$disk_old" 2>/dev/null || true
+      if rm -rf --one-file-system -- "$disk_old" 2>"$disk_err"; then
+        disk_n=$((disk_n + 1)) disk_total=$((disk_total + disk_kb))
+      else
+        echo "${0##*/}: could not trim $disk_old: $(tmp_last_line "$disk_err")" >&2
+        DISK_FAILED=1
+      fi
+    done < <(find "$disk_slot/target" -mindepth 1 -maxdepth 1 -type d -name '.team-janitor-trim.*' -print0 2>/dev/null)
+  done
+  DISK_STORE_TRIMMED[rust]=$((${DISK_STORE_TRIMMED[rust]:-0} + disk_n))
+  DISK_STORE_TRIMMED_KB[rust]=$((${DISK_STORE_TRIMMED_KB[rust]:-0} + disk_total))
+}
+
+# The Rust store, for disk_trim_store: the worktrees of the projects with the rust toolkit, and
+# what an interrupted trim left in them (removed, and counted, unless this is a dry run). Fails,
+# saying why on stderr and setting DISK_FAILED, when the registry cannot be read, and silently
+# when no project with the toolkit has a worktree.
+disk_rust_open() {
+  if ! disk_rust_find; then
+    echo "${0##*/}: cannot read the project registry: $DISK_RUST_ERR" >&2
+    DISK_FAILED=1
+    return 1
+  fi
+  ((${#DISK_RUST_SLOTS[@]})) || return 1
+  [[ -n $disk_dry ]] || disk_rust_leftovers
+  return 0
+}
+
+# The kilobytes of every profile directory, held or not.
+disk_rust_size() {
+  disk_rust_measure
+  disk_rust_stat total
+}
+
+# Whether a cargo may be working in profile directory <dir>: a process names it (tmp_live, which
+# the process reading disk_rust_entries made has fed), or one of cargo's lock files in it is held.
+disk_rust_held() {
+  local disk_lock disk_real
+  disk_real=$(realpath -- "$1" 2>/dev/null) || disk_real=$1
+  tmp_live "$1" "$disk_real" && return 0
+  for disk_lock in .cargo-lock .cargo-build-lock .cargo-artifact-lock; do
+    [[ -e $1/$disk_lock ]] || continue
+    flock -n -- "$1/$disk_lock" true 2>/dev/null || return 0
+  done
+  return 1
+}
+
+# The profile directories no cargo holds, oldest build first, each `<mtime epoch> d <path>`, a
+# directory's time being the newest of everything at most three levels into it. Reads the
+# processes once, naming the worktrees' target/ directories; fails, saying why on stderr, when
+# they cannot be read, so nothing is removed on a guess.
+disk_rust_entries() {
+  local disk_dir disk_slot disk_real disk_reason disk_dirs=()
+  while IFS= read -r -d '' disk_dir; do disk_dirs+=("$disk_dir"); done < <(disk_rust_dirs)
+  ((${#disk_dirs[@]})) || return 0
+  TMP_ROOTS=()
+  for disk_slot in "${DISK_RUST_SLOTS[@]}"; do
+    TMP_ROOTS+=("$disk_slot/target")
+    if disk_real=$(realpath -- "$disk_slot/target" 2>/dev/null) && [[ $disk_real != "$disk_slot/target" ]]; then
+      TMP_ROOTS+=("$disk_real")
+    fi
+  done
+  if ! disk_reason=$(tmp_read_processes 2>&1); then
+    echo "${0##*/}: could not read this user's processes, so no Rust build output was trimmed: $disk_reason" >&2
+    return 1
+  fi
+  {
+    for disk_dir in "${disk_dirs[@]}"; do
+      if disk_rust_held "$disk_dir"; then continue; fi
+      find "$disk_dir" -maxdepth 3 -printf '%T@\n' 2>/dev/null |
+        awk -v dir="$disk_dir" '$1 + 0 > max + 0 { max = $1 } END { if (max != "") print max " d " dir }'
+    done
+  } | LC_ALL=C sort -n -k 1,1
+}
+
+# Remove profile directory <path> (<kind> is d), as a build that starts meanwhile cannot meet it
+# half gone: take each of cargo's lock files that exists, rename the directory to
+# <target>/.team-janitor-trim.<pid>.<name>, drop the locks, then remove the renamed directory
+# (made writable first; chmod changes no link). A directory a cargo holds now, or that is no
+# longer a real directory of this user's, is left silently. Says what failed on stderr, one line;
+# a renamed directory that stays is removed by the next run.
+disk_rust_remove() {
+  local disk_dir=$2 disk_trim=${2%/*}/.team-janitor-trim.$$.${2##*/} disk_err=$TMP_WORK/rust-op.err
+  local disk_lock disk_fd disk_fds=() disk_held='' disk_msg='' disk_moved=''
+  disk_own_dir "${2%/*}" && disk_own_dir "$disk_dir" || return 0
+  for disk_lock in .cargo-lock .cargo-build-lock .cargo-artifact-lock; do
+    [[ -e $disk_dir/$disk_lock ]] || continue
+    if ! { exec {disk_fd}<"$disk_dir/$disk_lock"; } 2>/dev/null; then
+      disk_held=1
+      break
+    fi
+    disk_fds+=("$disk_fd")
+    flock -n "$disk_fd" || { disk_held=1; break; }
+  done
+  if [[ -z $disk_held && ! -e $disk_trim ]]; then
+    if mv -- "$disk_dir" "$disk_trim" 2>"$disk_err"; then
+      disk_moved=1
+    else
+      disk_msg=$(tmp_last_line "$disk_err")
+      disk_msg=${disk_msg:-mv failed}
+    fi
+  fi
+  for disk_fd in ${disk_fds[@]+"${disk_fds[@]}"}; do
+    exec {disk_fd}<&-
+  done
+  if [[ -n $disk_moved ]]; then
+    chmod -R u+rwX -- "$disk_trim" 2>/dev/null || true
+    if ! rm -rf --one-file-system -- "$disk_trim" 2>"$disk_err"; then
+      disk_msg=$(tmp_last_line "$disk_err")
+      disk_msg=${disk_msg:-rm failed}
+    fi
+  fi
+  [[ -z $disk_msg ]] || {
+    echo "${0##*/}: could not trim $disk_dir: $disk_msg" >&2
+    return 1
+  }
+  return 0
+}
+
+# The Rust store's words, see disk_go_say: the worktrees held are those of the last measuring.
+disk_rust_say() {
+  local disk_n
+  case $1 in
+    name) echo 'Rust build output' ;;
+    unit) echo 'build directories' ;;
+    held)
+      disk_n=$(disk_rust_stat worktrees)
+      disk_n=${disk_n:-0}
+      if ((disk_n == 1)); then echo ' in 1 worktree'; else echo " in $disk_n worktrees"; fi
+      ;;
+    rest) echo "built in the last $(tmp_age $((DISK_STORE_KEEP[rust] * 60))) or in use" ;;
+    field) echo dirs ;;
+    paths | own) echo 1 ;;
   esac
 }
 
@@ -420,7 +668,8 @@ disk_go_say() {
 #                          oldest first, each a real file or directory reached through no link
 #   disk_<store>_recheck   optional; run once before the removals, fails, saying why on stderr
 #   disk_<store>_remove    remove one entry, <kind> <path>, saying what failed on stderr
-#   disk_<store>_say       the store's words, see disk_go_say
+#   disk_<store>_say       the store's words, see disk_go_say; its stderr lines, when it has the own
+#                          word, are said whole in place of the policy's could-not lines
 # Sets DISK_STORE_KB[<store>] (its size after the run, empty with no store), DISK_STORE_TRIMMED
 # and DISK_STORE_TRIMMED_KB (the entries trimmed and their kilobytes), and DISK_STORE_SAID (the
 # local date of the over-cap line, said once a day). The trim line and the over-cap line go in
@@ -429,9 +678,11 @@ disk_trim_store() {
   local disk_s=$1 disk_cap=${DISK_STORE_CAP[$1]} disk_keep=${DISK_STORE_KEEP[$1]} disk_name disk_unit
   local disk_kb disk_target disk_cutoff disk_summary disk_n disk_got disk_last disk_after disk_since=''
   local disk_err disk_line disk_today_day disk_entry disk_kind disk_path disk_work=$TMP_WORK/$1
+  local disk_own disk_list=''
   "disk_${disk_s}_open" || return 0
   disk_name=$("disk_${disk_s}_say" name)
   disk_unit=$("disk_${disk_s}_say" unit)
+  disk_own=$("disk_${disk_s}_say" own)
   disk_kb=$("disk_${disk_s}_size")
   DISK_STORE_KB[$disk_s]=$disk_kb
   ((disk_kb > disk_cap)) || return 0
@@ -442,11 +693,15 @@ disk_trim_store() {
   # kilobytes are picked (each measured with du, in one call for all that are old enough). The
   # summary is the count, the kilobytes and the newest pick's mtime.
   if ! "disk_${disk_s}_entries" >"$disk_work-entries" 2>"$disk_work-list.err"; then
-    echo "${0##*/}: could not list $disk_name" >&2
+    if [[ -n $disk_own && -s $disk_work-list.err ]]; then
+      cat -- "$disk_work-list.err" >&2
+    else
+      echo "${0##*/}: could not list $disk_name" >&2
+    fi
     DISK_FAILED=1
     return 0
   fi
-  if [[ -s $disk_work-list.err ]]; then
+  if [[ -z $disk_own && -s $disk_work-list.err ]]; then
     echo "${0##*/}: could not list all of $disk_name: $(tmp_last_line "$disk_work-list.err")" >&2
     DISK_FAILED=1
   fi
@@ -472,10 +727,15 @@ disk_trim_store() {
   read -r disk_n disk_got disk_last <<<"$disk_summary"
   if ((disk_n > 0)); then disk_since=$(date -u -d "@$disk_last" +%FT%H:%MZ); fi
 
+  # A store that says its paths ends the trim line with the picked ones, `, `-joined.
+  if ((disk_n > 0)) && [[ -n $("disk_${disk_s}_say" paths) ]]; then
+    disk_list=" ($(awk '{ sub(/^[^ ]+ /, ""); printf "%s%s", sep, $0; sep = ", " }' "$disk_work-picked"))"
+  fi
+
   if [[ -n $disk_dry ]]; then
     disk_after=$((disk_kb - disk_got))
     ((disk_n == 0)) ||
-      echo "would trim $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since"
+      echo "would trim $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since$disk_list"
   elif ((disk_n > 0)); then
     disk_err=$disk_work-rm.err
     : >"$disk_err"
@@ -489,14 +749,19 @@ disk_trim_store() {
       "disk_${disk_s}_remove" "$disk_kind" "$disk_path" 2>>"$disk_err" || true
     done <"$disk_work-picked"
     if [[ -s $disk_err ]]; then
-      echo "${0##*/}: could not trim $disk_name: $(tmp_last_line "$disk_err")" >&2
+      if [[ -n $disk_own ]]; then
+        cat -- "$disk_err" >&2
+      else
+        echo "${0##*/}: could not trim $disk_name: $(tmp_last_line "$disk_err")" >&2
+      fi
       DISK_FAILED=1
     fi
     disk_after=$("disk_${disk_s}_size")
     DISK_STORE_KB[$disk_s]=$disk_after
-    DISK_STORE_TRIMMED[$disk_s]=$disk_n
-    ((disk_kb <= disk_after)) || DISK_STORE_TRIMMED_KB[$disk_s]=$((disk_kb - disk_after))
-    disk_line="trimmed $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since"
+    DISK_STORE_TRIMMED[$disk_s]=$((${DISK_STORE_TRIMMED[$disk_s]:-0} + disk_n))
+    ((disk_kb <= disk_after)) ||
+      DISK_STORE_TRIMMED_KB[$disk_s]=$((${DISK_STORE_TRIMMED_KB[$disk_s]:-0} + disk_kb - disk_after))
+    disk_line="trimmed $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since$disk_list"
     echo "$disk_line"
     disk_record "$disk_line"
   else
@@ -564,10 +829,21 @@ disk_write_record() {
         --argjson entries $((DISK_TODAY_N[go] + ${DISK_STORE_TRIMMED[go]:-0})) \
         --argjson trimmed $((DISK_TODAY_KB[go] + ${DISK_STORE_TRIMMED_KB[go]:-0})) \
         --arg said "${DISK_STORE_SAID[go]:-}" \
+        --arg rust_kb "${DISK_STORE_KB[rust]:-}" --argjson rust_cap "${DISK_STORE_CAP[rust]}" \
+        --argjson rust_dirs $((DISK_TODAY_N[rust] + ${DISK_STORE_TRIMMED[rust]:-0})) \
+        --argjson rust_trimmed $((DISK_TODAY_KB[rust] + ${DISK_STORE_TRIMMED_KB[rust]:-0})) \
+        --arg rust_said "${DISK_STORE_SAID[rust]:-}" --arg rust_worktrees "$(disk_rust_stat worktrees)" \
+        --arg rust_largest "$(disk_rust_stat largest)" \
         '{schema: "team-disk/1", at: $at, ok: $ok,
           go: {path: (if $go == "" then null else $go end), kb: (if $go_kb == "" then null else ($go_kb | tonumber) end),
             cap_kb: $cap, trimmed_today: {entries: $entries, kb: $trimmed},
             over_cap_said: (if $said == "" then null else $said end)},
+          rust: {kb: (if $rust_kb == "" then null else ($rust_kb | tonumber) end), cap_kb: $rust_cap,
+            worktrees: (if $rust_worktrees == "" then 0 else ($rust_worktrees | tonumber) end),
+            largest: (if $rust_largest == "" then null
+              else ($rust_largest | capture("^(?<kb>[0-9]+) (?<worktree>.*)$") | {worktree, kb: (.kb | tonumber)}) end),
+            trimmed_today: {dirs: $rust_dirs, kb: $rust_trimmed},
+            over_cap_said: (if $rust_said == "" then null else $rust_said end)},
           jobs: {cleared_today: {count: $count, kb: $kb}}}' >"$disk_new" &&
       mv -f -- "$disk_new" "$disk_record_file"
   } 2>/dev/null; then
@@ -580,7 +856,7 @@ disk_write_record() {
 # The reading, read only: disk_status <usage> [--json]
 disk_status() {
   local disk_usage=$1 disk_json='' disk_today_count disk_today_kb disk_last_at
-  local disk_go disk_go_none disk_go_bad='' disk_kb=''
+  local disk_go disk_go_none disk_go_bad='' disk_kb='' disk_rust_kb='' disk_rust_worktrees=0
   shift
   case $* in
     '') ;;
@@ -588,33 +864,64 @@ disk_status() {
     *) usage_error "$disk_usage" ;;
   esac
   disk_go_settings
+  disk_rust_settings
   disk_go_locate
   [[ -z $disk_go ]] || disk_kb=$(disk_du "$disk_go")
   disk_today
+  # The Rust part, from a measuring of its own; a registry that cannot be read is said on stderr
+  # and leaves its size unknown, as the status is read only and never fails for it.
+  TMP_WORK=$(team_mktemp -d)
+  if disk_rust_find; then
+    if ((${#DISK_RUST_SLOTS[@]})); then
+      disk_rust_kb=$(disk_rust_size)
+      disk_rust_worktrees=$(disk_rust_stat worktrees)
+    fi
+  else
+    echo "${0##*/}: cannot read the project registry: $DISK_RUST_ERR" >&2
+  fi
   if [[ -n $disk_json ]]; then
     jq -n --argjson count "$disk_today_count" --argjson kb "$disk_today_kb" --arg last "$disk_last_at" \
       --arg go "$disk_go" --arg go_kb "$disk_kb" --argjson cap "${DISK_STORE_CAP[go]}" --arg none "$disk_go_none" \
       --argjson entries "${DISK_TODAY_N[go]}" --argjson trimmed "${DISK_TODAY_KB[go]}" \
+      --arg rust_kb "$disk_rust_kb" --argjson rust_cap "${DISK_STORE_CAP[rust]}" \
+      --argjson rust_worktrees "$disk_rust_worktrees" --arg rust_largest "$(disk_rust_stat largest)" \
+      --argjson rust_dirs "${DISK_TODAY_N[rust]}" --argjson rust_trimmed "${DISK_TODAY_KB[rust]}" \
       '{schema: "team-disk-status/1",
         go: {path: (if $go == "" then null else $go end), kb: (if $go_kb == "" then null else ($go_kb | tonumber) end),
           cap_kb: $cap, over_cap: ($go_kb != "" and ($go_kb | tonumber) > $cap),
           trimmed_today: {entries: $entries, kb: $trimmed}, none: (if $none == "" then null else $none end)},
+        rust: {kb: (if $rust_kb == "" then null else ($rust_kb | tonumber) end), cap_kb: $rust_cap,
+          over_cap: ($rust_kb != "" and ($rust_kb | tonumber) > $rust_cap), worktrees: $rust_worktrees,
+          largest: (if $rust_largest == "" then null
+            else ($rust_largest | capture("^(?<kb>[0-9]+) (?<worktree>.*)$") | {worktree, kb: (.kb | tonumber)}) end),
+          trimmed_today: {dirs: $rust_dirs, kb: $rust_trimmed}},
         jobs: {cleared_today: {count: $count, kb: $kb}},
         last_run: (if $last == "" then null else $last end)}'
     return 0
   fi
   echo "$(disk_go_words "$disk_go" "$disk_kb" "${DISK_STORE_CAP[go]}" "$disk_go_none");" \
+    "$(disk_rust_words "$disk_rust_kb" "${DISK_STORE_CAP[rust]}" "$disk_rust_worktrees");" \
     "$(disk_jobs_words "$disk_today_count" "$disk_today_kb")"
 }
 
-# The status line's two parts, which status and team-doctor's disk line both print: the Go part,
-# disk_go_words <path> <kb> <cap kb> <none words>, the none words when <path> is empty, and the
-# jobs part, disk_jobs_words <count> <kb>.
+# The status line's three parts, which status and team-doctor's disk line both print: the Go part,
+# disk_go_words <path> <kb> <cap kb> <none words>, the none words when <path> is empty; the Rust
+# part, disk_rust_words <kb> <cap kb> <worktrees>, no Rust build output when <kb> is empty or 0;
+# and the jobs part, disk_jobs_words <count> <kb>.
 disk_go_words() {
   if [[ -n $1 ]]; then
     echo "Go build cache $(tmp_size "$2") of its $(tmp_size "$3") cap at $1"
   else
     echo "$4"
+  fi
+}
+disk_rust_words() {
+  local disk_noun=worktrees
+  (($3 != 1)) || disk_noun=worktree
+  if [[ -n $1 && $1 != 0 ]]; then
+    echo "Rust build output $(tmp_size "$1") of its $(tmp_size "$2") cap in $3 $disk_noun"
+  else
+    echo 'no Rust build output'
   fi
 }
 disk_jobs_words() {

@@ -1,7 +1,7 @@
 # SOP: the team's disk
 
 What the team clears from its home directory so its disk does not fill, by what and when.
-A cache in use is fine; what nothing reads again is not: a finished session's scratch, the volumes of containers that are gone, a build cache past a size.
+A cache in use is fine; what nothing reads again is not: a finished session's scratch, the volumes of containers that are gone, a build cache or build output past a size.
 `team-janitor disk` is the sweep: `~/agent-team/bin/team-janitor --help` is its exact reference, and `bin/lib/disk.sh` holds its logic.
 `/tmp` and `/var/tmp` are `team-janitor tmp`'s (`sops/tmp.md`), and the reaper's anonymous volumes and stacks are in `sops/docker.md`.
 
@@ -62,20 +62,53 @@ Why 10 GiB: a week of the team's ordinary Go use came to 1.3 GiB, while one day 
 Why a size cap on every run, over a weekly trim or a doctor warning alone: a weekly trim lets a 21 GiB day grow to a week of builds before it acts, a warning only says so, and a trim by size keeps what Go uses now, which `go clean -cache` would throw away.
 `-trimpath` at the source, so each `no-mistakes` worktree would stop keeping its own copy, is left to that project: it changes another project's binaries and test paths, and the cap holds whatever the cause.
 
+## Rust build output
+
+Each worktree builds Rust into its own `target/` directory, and one cold build of the team's workspace wrote about 17 GiB there before the profile change.
+The workspace's dev profile keeps line tables alone of the debug info, which cuts a build's bytes to about a third; the sweep holds what remains to a cap.
+Worktrees share compiled code through `sccache`'s content-addressed cache, never one shared target directory: two checkouts of one workspace sharing a `CARGO_TARGET_DIR` run each other's builds.
+
+- **Where**: the pool slots that exist, never a primary checkout, of each registered project whose `toolkits` hold `rust` (`team project --find toolkits rust`), today agent-team alone.
+  Another project's build output is never read or trimmed.
+  A slot with no `target/`, a project with no slot and a machine with no Rust project are no Rust build output and no failure.
+- **Entries**: the profile directories, each a real directory directly under a real `<slot>/target/`, never through a link, holding `.cargo-lock`: `target/debug`, `target/release`, a `--profile` of its own.
+  Whole directories, since a half-removed profile only makes cargo rebuild it.
+  A directory's last build is the newest mtime at most three levels into it.
+- **The cap**: 40 GiB (`TEAM_RUST_TARGET_CAP_KB`), by `du` over every entry; at or under it the run removes nothing and prints nothing.
+- **The trim**: over the cap, the entries last built longest ago first, until the total is at or under 32 GiB, 80% of the cap.
+- **Kept always**:
+  - an entry built in the last 2 hours (`TEAM_RUST_TARGET_KEEP_MINUTES`);
+  - an entry a process of this user names a path under, read once by `tmp.sh`'s reader, as the job part reads them; when they cannot be read nothing is removed and the run exits 1;
+  - an entry a cargo holds: `flock -n` fails on its `.cargo-lock`, `.cargo-build-lock` or `.cargo-artifact-lock`.
+  On Linux a process holding a lock file open also names a path under the entry, so the two layers cannot be told apart in a test.
+- **The removal**: take the three locks, rename the directory to `<slot>/target/.team-janitor-trim.<pid>.<name>`, drop the locks, then `chmod -R u+rwX` and `rm -rf --one-file-system` it.
+  A cargo that starts meanwhile finds no directory and builds afresh, never a half-removed one.
+  Each run first removes the `.team-janitor-trim.*` directories an earlier, stopped run left (real directories of this user's, never links), and counts them in its trim line.
+- **Failure**: a removal that fails is one line on stderr (`team-janitor: could not trim <directory>: <rm's last line>`), the others go on, and the run exits 1.
+  A registry that cannot be read fails the Rust part alone: `team-janitor: cannot read the project registry: <its first error line>`, nothing trimmed, the job and Go parts having run.
+- When what is left is still over the cap, every older entry gone, the run says so once a local day, which is no failure.
+
+Why 40 GiB: a cold test build is about 5 to 6 GiB after the profile change, so five builders building at once fit under 32 GiB whole, while the 141 GiB a machine once held could not happen; Go's 10 GiB cap is for one shared cache, this is a working copy per active task.
+Why 2 hours: a builder's edit-build loop rebuilds within minutes, so a profile directory untouched for 2 hours is one whose task is waiting (on CI, a review, an answer), which costs one rebuild when it resumes.
+Why whole profile directories: cargo reads a profile's `deps`, `build` and `incremental` directories together, so a half-removed one only makes it rebuild, and `sccache` makes the rebuild cheap.
+
 ## What a run says, and where
 
 - Each clearing is one line on stdout, with the tmp's size and the why: `cleared the job tmp of T422's builder 0f178ea8 (9.5 GiB; done and idle 26 h)`.
 - Each trim is one line, the newest removed entry's mtime in UTC as its "since": `trimmed the Go build cache /home/d/.cache/go-build from 14.2 GiB to 8.0 GiB: 31204 entries unused since 2026-11-20T03:12Z`.
   The over-cap line is `the Go build cache <path> holds 12.1 GiB, over its 10.0 GiB cap, the rest used in the last 2 h; kept`.
-- The job part runs first and the Go part after it, each whatever the other did, so a session list that cannot be read still lets the trim run, and a Go part that fails still lets the job tmps be cleared.
+- Each Rust trim is one line too, the newest removed directory's mtime in UTC as its "since" and the removed paths last: `trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)`.
+  Its over-cap line is `Rust build output holds 45.0 GiB in 6 worktrees, over its 40.0 GiB cap, the rest built in the last 2 h or in use; kept`.
+- The job part runs first, the Go part after it and the Rust part last, each whatever the others did, so a session list that cannot be read still lets the trims run, and a Rust part that fails still lets the job tmps be cleared and the Go cache trimmed.
 - Each line is also appended, as `- HH:MM <line>` in local time, to `~/.local/state/agent-team/janitor/disk-<local date>.md`, titled `# Disk cleared on <machine>, <date>`; a day with no clearing, trim or over-cap line has no file.
 - A clearing that fails is said on stderr (`team-janitor: could not clear <path>: <rm's last line>`), the other jobs go on, and the run exits 1.
-- A run that clears and trims nothing prints nothing, but for the over-cap line once a local day.
+- A run that clears and trims nothing prints nothing, but for each store's over-cap line once a local day.
 - One run at a time, by a lock on `~/.local/state/agent-team/disk.lock`: a second run says `another team-janitor disk is running; skipped` and exits 0.
 - After each run but a dry run, `~/.local/state/agent-team/janitor/disk.json` (`team-disk/1`) records the run and the day's totals, written whole through a temporary file and a rename, so a stopped run leaves the last whole record; the totals start again on a new local date.
 - The record's `go` holds the cache's path and size after the run, its cap, the day's trims (`trimmed_today`, entries and kilobytes) and the local date the over-cap line was last said (`over_cap_said`).
-- `team-janitor disk --dry-run` prints `would clear` and `would trim` for each line, and clears, trims, writes and locks nothing.
-- `team-janitor disk status` (`--json` for `team-disk-status/1`) reads only: the Go build cache measured now against its cap, the day's trims, the job tmps cleared today and their size, and the last run, as `Go build cache 3.2 GiB of its 10.0 GiB cap at /home/d/.cache/go-build; 4 job tmps cleared today (2.1 GiB)`, or `no Go build cache (GOCACHE is off)`, `no Go build cache at <path>` or `no Go build cache at <path> (no Go README)` for its first part.
+- Its `rust` holds the Rust build output's size after the run (`kb`, null with no Rust project), its cap, how many worktrees hold a profile directory (`worktrees`), the one with the most (`largest`, `{worktree, kb}`), the day's trims (`trimmed_today`, directories and kilobytes) and `over_cap_said`.
+- `team-janitor disk --dry-run` prints `would clear` and `would trim` for each line, and clears, trims, renames, writes and locks nothing.
+- `team-janitor disk status` (`--json` for `team-disk-status/1`) reads only: the Go build cache and the Rust build output measured now against their caps, the day's trims, the job tmps cleared today and their size, and the last run, as `Go build cache 3.2 GiB of its 10.0 GiB cap at /home/d/.cache/go-build; Rust build output 12.3 GiB of its 40.0 GiB cap in 6 worktrees; 4 job tmps cleared today (2.1 GiB)`, or `no Go build cache (GOCACHE is off)`, `no Go build cache at <path>` or `no Go build cache at <path> (no Go README)` for its first part and `no Rust build output` for its second.
 
 ## The heartbeat's step
 
@@ -87,7 +120,7 @@ Why a size cap on every run, over a weekly trim or a doctor warning alone: a wee
 
 ## The doctor's line
 
-- `team-doctor`'s `disk` line reads `team-janitor disk status --json`: PASS with the status' line, the home directory as `~`, as `Go build cache 3.2 GiB of its 10.0 GiB cap at ~/.cache/go-build; 4 job tmps cleared today (2.1 GiB)`.
+- `team-doctor`'s `disk` line reads `team-janitor disk status --json`: PASS with the status' line, the home directory as `~`, as `Go build cache 3.2 GiB of its 10.0 GiB cap at ~/.cache/go-build; no Rust build output; 4 job tmps cleared today (2.1 GiB)`.
 - It is WARN while the cache is over its cap, the status' line with `, over its cap` after the Go part, with the fix `team-janitor disk trims it; team-janitor disk status names it`, and WARN when the status does not answer, naming its first error.
 - It never fails, since the heartbeat's `disk` step trims the cache on its next run.
 - So a cache past its cap shows on a machine with no heartbeat.
@@ -101,4 +134,5 @@ A test runs the real `team-janitor disk` in the bats sandbox, against a fixture 
 - `TEAM_DISK_JOB_IDLE_MINUTES` replaces the 24 hours (1440 minutes), and a test ages a job by its `state.json`'s `updatedAt` or with `touch -d`;
 - `TEAM_GO_CACHE` names a fixture Go build cache under the test's directory, its entries aged with `touch -d`, `TEAM_GO_CACHE_CAP_KB` replaces the cap (10485760 kilobytes, the target staying 80% of it) and `TEAM_GO_CACHE_KEEP_MINUTES` the 2 hours (120 minutes);
 - the sandbox unsets `GOCACHE` and `GOENV`, so a heartbeat test, whose run has the `disk` step, never reaches a Go build cache the environment names;
+- `TEAM_RUST_TARGET_CAP_KB` replaces the Rust cap (41943040 kilobytes, the target staying 80% of it) and `TEAM_RUST_TARGET_KEEP_MINUTES` the 2 hours (120 minutes); the tests make fixture projects with the `rust` toolkit and pool slots under the sandbox's home, whose profile directories hold files of real bytes aged with `touch -d`, never a real build;
 - `TEAM_TIMERS_DISK_SECONDS` replaces the heartbeat step's 180 s.

@@ -62,7 +62,7 @@ janitor_is() {
   assert_equal "$output" "PASS disk: Go build cache $(gc_size) of its 10.0 GiB cap at ~/.cache/go-build; 4 job tmps cleared today (2.1 GiB)"
   # It is the status' own line, the home directory as ~.
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "Go build cache $(gc_size) of its 10.0 GiB cap at $GC; 4 job tmps cleared today (2.1 GiB)"
+  assert_equal "$output" "Go build cache $(gc_size) of its 10.0 GiB cap at $GC; no Rust build output; 4 job tmps cleared today (2.1 GiB)"
   # A cache at its cap is not over it.
   TEAM_GO_CACHE_CAP_KB=$(du -sk "$GC" | cut -f 1) run_bin -0 team-doctor
   assert_equal "$(line_of disk)" "PASS disk: Go build cache $(gc_size) of its $(gc_size) cap at ~/.cache/go-build; 4 job tmps cleared today (2.1 GiB)"
