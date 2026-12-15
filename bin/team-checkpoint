@@ -79,10 +79,13 @@
 # first, then each other in name order, each alone as "chore: checkpoint <group>", a group being a
 # top-level records entry, or under tasks/ the entry one level down (tasks/T5/, tasks/current.md):
 # a group still refused is one failure naming it and the hook's first line, and stays uncommitted
-# for the next checkpoint, and every other is committed and pushed. A rejected push fetches
-# and replays the commits origin lacks onto origin's branch when they apply cleanly and no local
-# change is in the way (what is staged stays staged), then pushes again; else they stay unpushed
-# and it says why. No change, no commit and no push.
+# for the next checkpoint, and every other is committed and pushed. The pushes of one machine's
+# records go one at a time, under a lock of their own. A rejected push fetches origin's branch;
+# when origin's tip is already in the branch it pushes again as it is, else it replays the
+# commits origin lacks onto origin's branch, leaving out one whose change origin holds under
+# another id, when they apply cleanly and no local change is in the way (what is staged stays
+# staged), then pushes again; else they stay unpushed and it says why. No change, no commit and
+# no push.
 # Then, once the ledger's commit or this one pushed the branch, team lease anchor --commit <the
 # commit origin's branch is at> writes that commit's ledger end into the lease, so the lease names
 # one origin has, its line prefixed "lease: "; a checkpoint that pushed nothing anchors nothing,

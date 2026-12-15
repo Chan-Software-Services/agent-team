@@ -209,6 +209,88 @@ ticket() {
   check_passes_unchained
 }
 
+# T14 as a small task whose approved plan is the coordinator's plan.md alone, as the coordinator
+# approves one before the builder is launched, then its builder writing one ticket of its own and
+# reporting its PR, never a ticket-done: small_task_with_own_ticket
+small_task_with_own_ticket() {
+  in_worktree
+  jq -c 'if .event == "opened" then .path = "small" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d"}}'
+  printf '# 01\n\nBlocked by: None\n\n- [ ] wait for the exit\n' >"$wt/.scratch/task/tickets/01-wait-for-exit.md"
+}
+
+@test "a small task with no approved ticket plan merges whole whatever tickets its builder wrote: no phases left, so it reads merged" {
+  small_task_with_own_ticket
+  run_bin -0 team-tickets T14
+  assert_equal "$output" "01 ready   wait-for-exit"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c 'has("phases_left")')" false
+  [[ $stderr != *tickets* ]]
+  stub_reply claude "[]"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -r .phase <<<"$output")" merged
+}
+
+# team queue list's sections, past its room line and the blank line after it, run from a copy of
+# the code whose team-capacity has no plan to read, which is no room and no failure, as
+# tests/team-queue.bats does: queue_sections
+queue_sections() {
+  local code=$BATS_TEST_TMPDIR/queue-code
+  if [[ ! -d $code ]]; then
+    mkdir -p "$code"
+    copy_bin "$code/bin"
+    cp -R "$REPO_ROOT/settings" "$code/"
+    shared_make stub "$REPO_ROOT/tests/helpers/stub"
+    ln -f "$BATS_RUN_TMPDIR/shared/stub" "$code/bin/team-capacity"
+    stub_script team-capacity <<'SH'
+echo "no plan here" >&2
+exit 1
+SH
+  fi
+  teamd_test_stop
+  "$code/bin/team" queue list | sed '1,2d'
+}
+
+@test "a queue item waiting on a small task's merge is ready once it merges whole, whatever ticket its builder wrote" {
+  small_task_with_own_ticket
+  printf '# a body\n' >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose next-item --project proj --summary "next" --body "$BATS_TEST_TMPDIR/body.md" \
+    --priority 2 --size S --after "T14 merged"
+  run_bin -0 team queue approve next-item --by coordinator --reason "a test's"
+  assert_contains "$(queue_sections)" "- next-item (proj, priority 2, S): next; waits for T14 merged"
+  run_bin -0 team-merge T14
+  assert_equal "$(queue_sections)" "## Ready, ranked
+
+1. next-item (proj, priority 2, S): next"
+}
+
+@test "a small task whose spec.md plan was approved and then withdrawn still has a ticket plan, so its merge on Daniel's head word names the phase left" {
+  small_task_with_own_ticket
+  event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
+  event T14 plan-approval-withdrawn '{by: "Daniel", message: "1562661774950400001"}'
+  run_bin -0 team-merge T14
+  assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
+}
+
+@test "a small task approved again with a spec.md its builder wrote has a ticket plan, so a ticket not done keeps its merge a part" {
+  small_task_with_own_ticket
+  event T14 plan-approval-withdrawn '{by: "Daniel", message: "1562661774950400001"}'
+  event T14 plan-approved '{by: "Daniel", ask: "plan-T14", message: "1562661774950400002", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
+  run_bin -0 team-merge T14
+  assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
+}
+
+@test "a small task whose approved plan names a spec.md has a ticket plan, so a ticket not done keeps its merge a part" {
+  small_task_with_own_ticket
+  event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
+  run_bin -0 team-merge T14
+  assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
+  stub_reply claude "[]"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -r .phase <<<"$output")" merged-part
+}
+
 @test "a task with no tickets logs no phases_left" {
   in_worktree
   run_bin -0 --separate-stderr team-merge T14

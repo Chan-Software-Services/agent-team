@@ -124,6 +124,41 @@ fn the_index_line_is_the_description_the_file_and_the_bodys_first_line_cut_at_20
 }
 
 #[test]
+fn a_description_past_the_cap_is_cut_in_its_text_and_the_link_stays_whole() {
+    let split = memory::split(TWO);
+    let name = &split.memories[1].name;
+    for length in [190, 195, 200, 400] {
+        let long = Memory {
+            description: "d".repeat(length),
+            ..split.memories[1].clone()
+        };
+        let line = memory::index_line(&long);
+        assert!(line.chars().count() <= 200, "{length}: {line}");
+        assert!(line.starts_with("- [d"), "{line}");
+        assert!(
+            line.ends_with(&format!("...]({name}.md)")),
+            "{length}: {line}"
+        );
+        let once = memory::indexed(None, &long);
+        assert_eq!(once.lines().count(), 1, "{length}");
+        assert_eq!(memory::indexed(Some(&once), &long), once, "{length}");
+    }
+}
+
+#[test]
+fn a_name_too_long_for_the_cap_still_keeps_its_link() {
+    let split = memory::split(TWO);
+    let huge = Memory {
+        name: "n".repeat(250),
+        description: "d".repeat(50),
+        ..split.memories[1].clone()
+    };
+    let line = memory::index_line(&huge);
+    assert_eq!(line, format!("- [...]({}.md)", "n".repeat(250)));
+    assert_eq!(memory::indexed(Some(&line), &huge), line);
+}
+
+#[test]
 fn the_index_gains_a_line_once_and_loses_it_by_the_memorys_file() {
     let split = memory::split(TWO);
     let first = &split.memories[0];

@@ -245,7 +245,7 @@ describe("the rust-core skill", () => {
     const [comments = "", root = ""] = rules();
     for (const [rule, phrases] of [
       [comments, ["`.rs` file under `crates/`", "(`///`, `//!`)",
-        "a constant's source goes into its name or a named constant", "`docs/adr/NNNN-slug.md`",
+        "a constant's source goes into its name or a named constant", "`docs/adr/YYYY-MM-DD-slug.md`",
         "in Conventioner's format", "team queue item", "a fixed allowlist `comment-check` holds",
         "never one made by judgment", "license headers", "files with a generated-file marker",
         "`comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero",
