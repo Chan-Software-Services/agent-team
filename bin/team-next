@@ -360,16 +360,20 @@
 #                    back", exit 1; a lease refusal, a run it cannot read, a rerun GitHub refuses
 #                    or a run that does not start: "blocked: <the reason>: <each link>", exit 1,
 #                    nothing logged for that check
-#   conflict         the PR conflicts with its base, so no workflow ran its required checks: nothing
-#                    logged (no ci outcome=failed, no report) and no round for checks, but the merge
-#                    base step of the merge line below for the PR at the head waited on, never
+#   conflict         the PR conflicts with its base, so no workflow ran its required checks: once
+#                    team-state shows the PR open at that head (as for passed, a later head the
+#                    moved line, exit 75 when GitHub cannot be read, "<url> is merged: its checks
+#                    no longer matter", exit 0, when merged), logs ci outcome=conflict of the head,
+#                    which ends the wait in the ledger, never ci outcome=failed, with no report and
+#                    no round for checks, then prints the merge base step of the merge line below
+#                    for the PR at the head waited on, never
 #                    team-catch-up or the merge line: the builder-merge-base brief for the holder
 #                    under the mark, else a fresh builder, then a rereview, with "conflicting with
 #                    <base> on GitHub" in place of the behind count for a PR the compare shows not
 #                    behind and "(GitHub reports it conflicting, though the merge is clean here)"
-#                    after it when the merge is clean in the primary checkout;
-#                    "<url> is merged: its checks no longer matter", exit 0, when it shows it
-#                    merged, and the moved line when a later head shows
+#                    after it when the merge is clean in the primary checkout; the checks wait of
+#                    the PR (checks_wait) is then in state conflict, so it is no wait to arm and no
+#                    ci-due finding, until a later pass starts one
 #   deadline         logs ci outcome=pending, then "re-arm: the checks of <short> are still
 #                    pending after 90 minutes (<team-ci-wait's text>): run team-next T<n> --ci
 #                    again with Bash run_in_background", exit 75
@@ -1073,15 +1077,21 @@ if [[ -n $ci ]]; then
         exit 0
         ;;
       conflict)
-        # The PR conflicts with its base, so no workflow ran: no failure of its checks, nothing
-        # logged, and the builder's merge-base step in place of a round, a catch-up or the merge line.
+        # The PR conflicts with its base, so no workflow ran: no failure of its checks, so a ci of
+        # outcome conflict, which ends the wait in the ledger, and the builder's merge-base step in
+        # place of a round, a catch-up or the merge line.
         review=$wait_review
         read_state "$wait_project"
+        if [[ $pr_error == true ]]; then
+          echo "${0##*/}: GitHub cannot be read for $pr_url ($pr_reason); run the same command again" >&2
+          exit 75
+        fi
         if [[ $pr == null ]]; then
           echo "${0##*/}: $wait_url is merged: its checks no longer matter"
           exit 0
         fi
         same_commit "$live_head" "$wait_head" || moved_line "$live_head"
+        log_ci conflict
         reviewed=${wait_from:-$live_head}
         conflicting=1
         merge_line
