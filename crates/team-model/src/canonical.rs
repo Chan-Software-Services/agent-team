@@ -89,15 +89,15 @@ impl RepoMoves {
             let mut rewritten = String::with_capacity(current.len());
             let mut copied = 0;
             for found in pattern.find_iter(&current) {
-                if !ends_a_repo(&current[found.end()..]) {
+                if !current.get(found.end()..).is_some_and(ends_a_repo) {
                     continue;
                 }
-                rewritten.push_str(&current[copied..found.start()]);
+                rewritten.push_str(current.get(copied..found.start()).unwrap_or_default());
                 rewritten.push_str(GITHUB);
                 rewritten.push_str(&to);
                 copied = found.end();
             }
-            rewritten.push_str(&current[copied..]);
+            rewritten.push_str(current.get(copied..).unwrap_or_default());
             current = rewritten;
         }
         current
@@ -126,10 +126,9 @@ fn ends_a_repo(after: &str) -> bool {
     };
     if first == '.' {
         let rest = characters.as_str();
-        if rest
-            .get(..3)
-            .is_some_and(|git| git.eq_ignore_ascii_case("git"))
-            && !rest[3..].chars().next().is_some_and(repo_char)
+        if let Some((git, after)) = rest.split_at_checked(3)
+            && git.eq_ignore_ascii_case("git")
+            && !after.chars().next().is_some_and(repo_char)
         {
             return true;
         }
