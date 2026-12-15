@@ -3986,6 +3986,7 @@ fn ask_text_in_thread(
         script: None,
         tickets: Vec::new(),
         attach: Vec::new(),
+        call: None,
     };
     let runtime = home.agent_runtime();
     let records = home.records();
@@ -4289,6 +4290,7 @@ fn a_team_ask_checks_its_consult_lines_and_cites_the_record_on_team() {
             script: None,
             tickets: Vec::new(),
             attach: Vec::new(),
+            call: None,
         }
     };
     let client = Client::connect(&home.agent_runtime(), &home.records()).expect("a client");
