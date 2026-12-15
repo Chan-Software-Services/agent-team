@@ -2481,9 +2481,9 @@ EOF
   # level, about 14 times what they take on an idle machine). So each limit is a generous 6 s (the
   # level step's 4 times that, since it first checks the lease and reads the budget), all well
   # inside their own 30 s for Docker; the hung calls stay until the limit, which makes this test take
-  # their sum, and the run's own limit is raised past it.
+  # their sum, 42 s, still under the run's 120 s limit from setup.
   TEAM_TIMERS_CAPACITY_SECONDS=6 TEAM_TIMERS_LEVEL_SECONDS=24 TEAM_TIMERS_SWEEP_SECONDS=6 \
-    TEAM_TIMERS_JANITOR_SECONDS=6 TEAM_TIMERS_RUN_SECONDS=300 run_bin -1 team-timers run
+    TEAM_TIMERS_JANITOR_SECONDS=6 run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level stacks janitor"
   [[ $(grep ' capacity: ' <<<"$output") =~ ^[0-9T:Z-]+" capacity: failed: timed out after 6 s"$ ]]
