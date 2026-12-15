@@ -110,6 +110,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `Cargo.lock`: the Cargo workspace's lock file, committed, which `tests/run rust`'s clippy, test and `cargo-deny` steps take with `--locked`.
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys and the lints every crate takes (`[workspace.lints]`).
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
+- `claude/`: the user config the code ships, which `team-config apply` installs under `~/.claude/`.
+  - `claude/agents/consultant.md`: the consultant's definition: a subagent with no tools and no instruction files, whose own Stop hook records its verdict through `team hook consult-record`; `team-config` fills in its model, effort and the code checkout's path.
+  - `claude/skills/consult/`: the `consult` skill: how to write a packet, call the consultant, read its record and cite it before a recommendation reaches Daniel.
 - `clippy.toml`: clippy's settings, the one place a test may unwrap, expect and panic.
 - `comment-check-baseline.json`: the comment lines each file the checker reads may still have, none of them today, which `tests/run rust` holds with `comment-check check` and `comment-check baseline` rewrites downward.
 - `comment-check.toml`: the comment checker's config for this repository: the paths it reads, `crates/`.
