@@ -303,7 +303,7 @@ fn head_logged(line: &Map<String, Value>, events: &[Value]) -> Result<Option<Sin
     else {
         return Ok(None);
     };
-    let logged = events[first..].iter().find(|event| {
+    let logged = events.iter().skip(first).find(|event| {
         let kind = text_of(event, "event");
         ((kind == Some("pr") && same_url(event)) || kind == Some("review"))
             && event
@@ -460,14 +460,17 @@ async fn reread(shared: &Shared, word: &words::InForce) -> Option<(WordInput, Va
         since: None,
         places: rules,
     };
-    let stamp = json!({"ts": now(), "task": word.task.as_str(), "word": word.word.as_str()});
+    let mut stamp = Map::new();
+    stamp.insert("ts".to_owned(), json!(now()));
+    stamp.insert("task".to_owned(), json!(word.task.as_str()));
+    stamp.insert("word".to_owned(), json!(word.word.as_str()));
     let with = |input: WordInput, event: &str, reason: Option<&str>| {
         let mut line = stamp.clone();
-        line["event"] = json!(event);
+        line.insert("event".to_owned(), json!(event));
         if let Some(reason) = reason {
-            line["reason"] = json!(reason);
+            line.insert("reason".to_owned(), json!(reason));
         }
-        Some((input, line))
+        Some((input, Value::Object(line)))
     };
     match verify::verify_read(word.kind, &read, &context) {
         Ok(_) => (word.state == WordState::Deferred)
