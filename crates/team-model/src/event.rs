@@ -1100,6 +1100,10 @@ events! {
         proposal: ProposalId = "proposal",
         note: Option<String> = "note",
     },
+    QueueReviewed = "queue-reviewed" {
+        handoff: Option<String> = "handoff",
+        note: Option<String> = "note",
+    },
     FindingRecorded = "finding-recorded" {
         finding: FindingId = "finding",
         proposal: ProposalId = "proposal",

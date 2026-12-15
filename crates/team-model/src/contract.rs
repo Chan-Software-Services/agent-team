@@ -231,6 +231,7 @@ pub const TEAM_KINDS: &[&str] = &[
     "proposal-approved",
     "proposal-dropped",
     "proposal-expired",
+    "queue-reviewed",
     "ledger-accepted",
 ];
 
@@ -265,7 +266,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-confirmed",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2292,6 +2293,21 @@ const KINDS: &[KindSpec] = &[
         ),
         required: &[("proposal", FieldType::String)],
         optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "queue-reviewed",
+        writer: Writers::One("team"),
+        inbox: false,
+        push: true,
+        retired: None,
+        about: Some(
+            "Daniel's queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+        ),
+        required: &[],
+        optional: &[("handoff", FieldType::String)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

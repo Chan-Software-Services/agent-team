@@ -1410,6 +1410,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `proposal-opened` | `teamd` | `team queue take` (step 4) | `none` |
 | `proposal-proposed` | `teamd` | `team queue propose` (step 4) | `none` |
 | `question` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `queue-reviewed` | `team` | `team queue review --done` (step 4) | `none` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
