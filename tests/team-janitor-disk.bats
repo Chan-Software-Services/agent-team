@@ -1193,7 +1193,7 @@ STUB
   assert_contains "$output" "($(rust_path 1 release), $(rust_path 2 debug), $(rust_path 2 release))"
   [[ $output != *"$(rust_path 1 debug)"* ]]
   grep -Fq "3 build directories unused since" "$DAY_FILE"
-  ! grep -Fq "$(rust_path 1 debug)" "$DAY_FILE"
+  assert_equal "$(grep -cF -- "$(rust_path 1 debug)" "$DAY_FILE" || true)" 0
   assert_equal "$(jq .rust.trimmed_today.dirs "$RECORD")" 3
 }
 
