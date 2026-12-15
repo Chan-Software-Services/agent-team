@@ -13,8 +13,7 @@ setup() {
 }
 
 # inner_bats <command>: an inner bats file whose one test calls needs_command <command> "<why>"
-# and then prints "ran", run with that tool off PATH when <command> is "missing" and with `sh`
-# for the one on PATH otherwise; its run directory is made in $BATS_TEST_TMPDIR/inner-tmp.
+# and then prints "ran"; its run directory is made in $BATS_TEST_TMPDIR/inner-tmp.
 inner_bats() {
   local file=$BATS_TEST_TMPDIR/inner.bats
   printf '%s\n' "load '$TESTS_DIR/helpers/common'" \
