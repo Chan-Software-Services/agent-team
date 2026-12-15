@@ -132,7 +132,7 @@ design_section() {
   local sentences="in one or two sentences"
   [[ ${2-} != verify ]] || sentences+=" (a round that only edited the PR body has no design to judge, and says so in one line)"
   echo "Before \`## Not verified\`, $1 holds a \`## Design\` section answering, for the whole change, \"does this add a special case where a design change would remove the class?\" $sentences, and, when the project keeps \`docs/adr/\`, naming the ADRs the change touches.
-  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is \`blocking\`, naming the ADR's number; any other design smell, the hard question answered yes included, is a \`note: design\`, a plain note of its scope, queued with the task's review notes, which a project with \`design_watch\` holds for the weekly architecture review, and never sent back."
+  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is \`blocking\`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a \`note: design\`, a plain note of its scope, queued with the task's review notes, which a project with \`design_watch\` holds for the weekly architecture review, and never sent back."
 }
 
 # Everything under the task's directory, for "nothing written".
@@ -363,7 +363,7 @@ EOF
     'gh pr create --repo Chan-Software-Services/agent-team --base main --head feat/T14-team-tooling'
   # The PR body and the gate's intent open with what the PR changes, never the task's id and goal.
   assert_contains "$(<"$TEAM_HOME/tasks/T14/brief-builder-deliver.md")" \
-    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge word, the body ends with a `## Before the merge word` section, which is the body'"'"'s last since `team-merge` reads every line from that heading to the end as part of it, one open box (`- [ ] `) per step naming who does it and the check that shows it done; never tick one yourself.'
+    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge word, the body ends with a `## Before the merge word` section holding one open box (`- [ ] `) per step, naming who does it and the check that shows it done; never tick one yourself. No section follows it, since `team-merge` reads every line from that heading to the body'"'"'s end.'
   refute_grep -F '"T12: value of goal"' "$TEAM_HOME/tasks/T12/brief-builder-fix.md"
   refute_grep -F '"T14: value of goal"' "$TEAM_HOME/tasks/T14/brief-builder-deliver.md"
   refute_grep no-mistakes "$TEAM_HOME/tasks/T14/brief-builder-fix.md"
@@ -627,7 +627,7 @@ the checks
 - There is no PR yet: the builder stopped before the no-mistakes gate, which runs once this review passes or its findings are fixed, and reviews the code line by line after you.
 - Write your findings to `.scratch/task/review.md`, numbered, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and one scope, `change` (a line the branch adds or changes) or `before` (code it did not change).
   Before `## Not verified`, it holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences, and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
-  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR's number; any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
+  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
   End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
 - Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; the counts, numbers and areas as `.scratch/task/review.md` gives them.
@@ -853,6 +853,8 @@ $(checked)
   refute_grep -F 'widening' "$TEAM_HOME/tasks/T14/brief-review.md"
   run_bin -0 team-brief T14 verify --name verify --set pr=$pr --set head="${heads[T14]}" --set findings=3
   refute_grep -F 'widening' "$output"
+  # It holds a fix it names to the same rule, but for a widening finding's.
+  assert_contains "$(<"$output")" "are one you have checked as you check the change; where you have not, name only the behaviour that must hold."
 }
 
 @test "each review brief asks for a Not verified section before the counts, and each that posts names the refusal" {
@@ -891,6 +893,7 @@ $(names_fix)
   assert_contains "$(<"$output")" "$written \`.work/task/rereview.md\`.
   $(design_section "\`.work/task/rereview.md\`" verify)
   $(not_verified .work/task/rereview.md posts)
+  A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
   # Before the PR they post nothing, so the sentence ends at its count.
   run_bin -0 team-brief T12 rereview --name rereview --set head="${heads[T12]}" --set "since=the fix"
@@ -902,6 +905,7 @@ $(names_fix)
   assert_contains "$(<"$output")" "$written \`.scratch/task/rereview.md\`.
   $(design_section "\`.scratch/task/rereview.md\`" verify)
   $(not_verified .scratch/task/rereview.md)
+  A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count"
 }
 
@@ -990,7 +994,7 @@ $(names_fix)
   open_t12
   event T12 interview-conversation '{conversation: "1565400000000000012"}'
   local template glossary
-  glossary='   When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary'"'"'s words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan'"'"'s design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add with the next number, or `none`.'
+  glossary='   When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary'"'"'s words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan'"'"'s design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add under a dated name, `YYYY-MM-DD-<slug>.md`, or `none`.'
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T12 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
     grep -A1 -F '   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section' "$output" | tail -n 1 | grep -qxF -- "$glossary" ||
@@ -1488,8 +1492,9 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 
 - Add the result to `.work/task/review.md` under a heading naming `def5678`, its new findings numbered on from the last, each with its file and line, one kind, `blocking`, `note: correctness`, `note: security`, `note: real-data`, `note: design` or `note`, and its scope, `change`; then write the same result alone to `.work/task/rereview.md`.
   Before `## Not verified`, `.work/task/rereview.md` holds a `## Design` section answering, for the whole change, "does this add a special case where a design change would remove the class?" in one or two sentences (a round that only edited the PR body has no design to judge, and says so in one line), and, when the project keeps `docs/adr/`, naming the ADRs the change touches.
-  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR's number; any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
+  A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
   Before its counts, `.work/task/rereview.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count, and `team-review-comment` refuses to post a file without it.
+  A fix you name and a test plan's expected result are one you have checked as you check the change; where you have not, name only the behaviour that must hold.
   Give in it the count of each kind among the findings that stand at `def5678`, its new ones and any finding sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` notes it counts, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
@@ -2922,9 +2927,9 @@ Task directory: `.work/task/` in the worktree (excluded from git): `spec.md`, `t
 2. Read `.work/task/spec.md`, every note in `.work/task/build-notes/` and `.work/task/handoff.md` when it exists, so you resolve each conflict as the task means it; delete `handoff.md` once the merge is pushed.
 3. Merge `origin/main` with a merge commit (`git merge origin/main`, never a rebase), and note each file that conflicted.
    If `git merge-base --is-ancestor origin/main HEAD` already holds, there is nothing to merge: after a conflict, nothing to push either, so make step 7's report with no conflicts; after a failed trial merge, go to step 4's fix of what failed.
-4. Resolve each conflict so both sides keep what they meant; a resolution that is a judgment call on behaviour goes to the coordinator as a `question` report, `<the conflict> | options: ...`; then commit the merge.
-   Then find what the merge made false, a file, command, flag, setting or path that one side renames or removes and the other still names, and fix it in a commit of its own.
-   After a failed trial merge the merge is clean and what it made false is what failed: `coordinator` sends you each check the trial merge failed, with its link, so reproduce each on the merged head and fix it there; when you were sent none, report a `question`, `which checks failed on the trial merge`.
+4. Resolve each conflict so both sides keep what they meant; a resolution that is a judgment call on behaviour goes to the coordinator as a `question` report, `<the conflict> | options: ...`.
+   Then find what the merge made false, a file, command, flag, setting or path that one side renames or removes and the other still names, and fix it before you commit the merge, so the fix is part of the merge commit; when git committed a clean merge already, or a fix step 5 needs comes later, put it into that commit while it is unpushed (`git commit --amend --no-edit`): Daniel's merge word holds through a merge of the base, never through a commit of its own after it.
+   After a failed trial merge what it made false is what failed: `coordinator` sends you each check the trial merge failed, with its link, so reproduce each on the merged head and fix it there, as a commit of its own when step 3 found nothing to merge; when you were sent none, report a `question`, `which checks failed on the trial merge`.
 5. Run the tests the merge reaches, those of each file that conflicted and of step 4's fixes: Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go.
    Fix the branch until they pass on one head.
 6. Push the branch.
@@ -3468,7 +3473,7 @@ Task directory: '
   run_bin -0 team-brief T14 builder-fix --name fix --toolkit browser --set "goal=the goal" --set commits=feat \
     --set read=nothing
   brief=$(<"$output")
-  assert_contains "$brief" "never tick one yourself.
+  assert_contains "$brief" "reads every line from that heading to the body's end.
    $asks, on the worktree's own stack seeded with fixture data alone, never production's or any real person's data:"
   assert_contains "$brief" "at your head, and, where the screen exists on \`origin/main\`, before it, from there: commit everything, \`git switch --detach origin/main\`, capture, then \`git switch feat/T14-team-tooling\`"
   assert_contains "$brief" "keep them in the worktree's \`.scratch/shots/\`, outside the task directory, which \`team-close\` removes"

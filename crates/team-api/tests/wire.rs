@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::path::PathBuf;
 
@@ -227,6 +231,26 @@ fn an_append_request_takes_an_optional_key_and_wait() {
             wait_seconds: None,
             key: None,
         }
+    );
+}
+
+#[test]
+fn an_ask_request_carries_its_call_id_only_when_it_has_one() {
+    let older = serde_json::json!({"task": "T1", "id": "q1", "file": "/q.md"});
+    let read: team_api::wire::AskRequest =
+        serde_json::from_value(older.clone()).expect("an ask with no call id parses");
+    assert_eq!(read.call, None);
+    assert_eq!(serde_json::to_value(&read).expect("writes"), older);
+
+    let called = team_api::wire::AskRequest {
+        call: Some("0123456789abcdef0123456789abcdef".to_owned()),
+        ..read
+    };
+    let written = serde_json::to_value(&called).expect("writes");
+    assert_eq!(written["call"], "0123456789abcdef0123456789abcdef");
+    assert_eq!(
+        serde_json::from_value::<team_api::wire::AskRequest>(written).expect("reads back"),
+        called
     );
 }
 

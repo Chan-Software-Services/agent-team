@@ -1087,9 +1087,9 @@ awaiting() {
   append_as team-log "{$at}"
   assert_equal "$status" "0"
   assert_equal "$(after_opened | jq -c '[.id, .script != null]')" '["fix",false]'
-  # An answered's item, the waiting list's number, and its message, the word teamd read back, are
-  # teamd's alone.
-  assert_equal "$(jq -c '.kinds.answered.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"item":"teamd","message":"teamd"}'
+  # An answered's item, the waiting list's number, its message, the word teamd read back, and its
+  # act_key are teamd's alone.
+  assert_equal "$(jq -c '.kinds.answered.field_writers' "$REPO_ROOT/bin/lib/ledger-contract.json")" '{"item":"teamd","message":"teamd","act_key":"teamd"}'
   at='"ts":"2026-10-22T02:00:01Z","task":"T7","event":"answered","id":"fix","answer":"3 yes"'
   append_as team-log "{$at,\"item\":3}"
   assert_equal "$status" "1"

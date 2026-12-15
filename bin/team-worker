@@ -814,8 +814,13 @@ if [[ $role != ops ]]; then
     base=$(team_project "$launch_project" base) || exit 1
     base_ref=origin/$base
     fetch_rc=0
-    fetch_err=$(GIT_TERMINAL_PROMPT=0 wt_run "$worktree" bounded "$FETCH_SECONDS" git -C "$worktree" fetch --quiet --no-tags origin \
-      "+refs/heads/$base:refs/remotes/origin/$base" 2>&1 >/dev/null) || fetch_rc=$?
+    # The fetch lock's wait is no longer than the fetch's own bound (fetch_locked), and its reason
+    # lands in the same file as git's.
+    fetch_err_file=$(team_mktemp)
+    TEAM_FETCH_LOCK_WAIT=$FETCH_SECONDS GIT_TERMINAL_PROMPT=0 wt_run "$worktree" fetch_locked --stderr "$fetch_err_file" "$worktree" \
+      bounded "$FETCH_SECONDS" git -C "$worktree" fetch --quiet --no-tags origin \
+      "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null || fetch_rc=$?
+    fetch_err=$(<"$fetch_err_file")
     if ((fetch_rc)); then
       if ((fetch_rc == 124)); then
         fetch_why="no answer within $FETCH_SECONDS s"

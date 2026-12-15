@@ -31,8 +31,8 @@
 # - A pull request that changes a doctor line is checked by the main checkout's line, which may
 #   fail a machine already switched to the pull request's set-up; run that load check from dev
 #   after the merge.
-# - A toolkit whose server is in servers/node_modules starts it from the worktree's, so run the
-#   worktree's servers/install before a load check with that toolkit.
+# - Run the worktree's servers/install before a load check with --toolkit: toolkit servers load
+#   their packages from there.
 #
 # Usage: team-load-check [--codegraph] [--toolkit <name>]...
 #        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
@@ -60,18 +60,20 @@
 # The --startup form is a settings change's acceptance, on the checkout --at names, by default this
 # script's own. --role names one role with a settings/<role>.json there, by default every one but
 # worker. For each role it renders the permissions as team-worker would for task T0, with no
-# project's facts for the @PROJECT_*@ placeholders (bin/lib/role-settings.jq), and starts one
-# claude -p turn of haiku under them, in auto mode, with a fixed prompt, in an empty temporary
-# directory, with no tool, no other setting source, no MCP server and no saved session. The settings it gives that turn hold those permissions and switch off the
-# claude.ai connectors and the skill and plugin sync, so no hook, status line, env or helper of the
-# checkout runs. To the permissions it adds a canary deny rule Claude Code warns of, and it prints
-# as FAIL each line of the start's stderr that names a permission or a rule, but the canary's. A
-# start that does not warn of the canary fails, as does one claude ends in an error or does not end
-# within 120 s. It leases no slot, makes no worktree, records no drill and writes nothing in the
-# team home. Its last line is PASS (exit 0) or "load check FAILED" (exit 1). --toolkit,
-# --worktree, --request, --context or --probe with it, --at without it, a --role that is worker or
-# has no settings there, and a checkout with no settings/worker.json or no role's settings beside
-# it are each a malformed command line (exit 2).
+# project's facts for the @PROJECT_*@ placeholders (bin/lib/role-settings.jq, this script's own, not
+# the --at checkout's, so a change to the rendering is checked by the PR's own script run by hand),
+# and starts one claude -p turn of haiku under them, in auto mode, with a fixed prompt, in an empty
+# temporary directory, with no tool, no other setting source, no MCP server and no saved session.
+# The settings it gives that turn hold those permissions and switch off the claude.ai connectors and
+# the skill and plugin sync, so no hook, status line, env or helper of the checkout runs. To the
+# permissions it adds a canary deny rule Claude Code warns of, and it prints as FAIL each line of
+# the start's stderr that names a permission or a rule, but the canary's. A start that does not warn
+# of the canary fails, as does one claude ends in an error or does not end within 120 s. It leases
+# no slot, makes no worktree, records no drill and writes nothing in the team home. Its last line is
+# PASS (exit 0) or "load check FAILED" (exit 1). --toolkit, --worktree, --request, --context or
+# --probe with it, --at without it, a --role that is worker or has no settings there, and a checkout
+# with no settings/worker.json or no role's settings beside it are each a malformed command line
+# (exit 2).
 #
 # The planner form first rehearses a lease of each project whose pool is treehouse: the project's
 # lease command leases a slot from the primary checkout to a holder of this run's own,

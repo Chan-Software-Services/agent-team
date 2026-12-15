@@ -96,6 +96,18 @@ EOF
   assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, renewed 0 minutes ago; fix: team-resume --wait here, then hand off on laptop once it says this machine is ready"
 }
 
+@test "the lease line for a held lease with no renewal time still warns, with an age of 0" {
+  only_checks 220-lease.sh
+  tools_at arch
+  make_machine laptop
+  "$REPO_ROOT/bin/team-timers" disable >/dev/null
+  run -0 "$REPO_ROOT/bin/team" lease release
+  on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
+  age_lease null
+  run_bin -0 team-doctor
+  assert_equal "$(line_of lease)" "WARN lease: held by laptop, epoch 2, renewed 0 minutes ago; fix: team-resume --wait here, then hand off on laptop once it says this machine is ready"
+}
+
 @test "the lease line fails on a fenced machine, naming the holder it saw, reachable or not" {
   only_checks 220-lease.sh 240-heartbeat.sh
   tools_at arch

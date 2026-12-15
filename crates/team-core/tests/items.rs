@@ -374,6 +374,37 @@ fn an_append_after_the_start_steps_the_held_item_as_a_replay_from_the_start_does
 }
 
 #[test]
+fn an_ask_refused_as_open_already_leaves_the_answer_with_the_item_that_stands() {
+    let lines = [
+        r#"{"ts":"2026-12-07T10:00:00Z","task":"T12","event":"asked","id":"plan","text":"Approve?"}"#,
+        r#"{"ts":"2026-12-07T10:04:00Z","task":"T12","event":"asked","id":"plan","text":"Approve again?"}"#,
+        r#"{"ts":"2026-12-07T10:00:00Z","task":"T12","event":"asked","id":"plan","text":"Approve?"}"#,
+        r#"{"ts":"2026-12-07T10:05:00Z","task":"T12","event":"answered","id":"plan","answer":"yes"}"#,
+    ];
+    let replay = replay::replay(format!("{}\n", lines.join("\n")).as_bytes()).expect("the replay");
+    assert_eq!(
+        items(&replay),
+        [
+            "request/T12/plan/2026-12-07T10:00:00Z opened",
+            "request/T12/plan/2026-12-07T10:04:00Z answered",
+        ]
+    );
+    let held = replay
+        .items
+        .get(&ItemId::new(T12_REASK).expect("an item id"))
+        .expect("the item is held");
+    assert_eq!((held.opened, held.changed), (2, 4));
+    let refused: Vec<(u64, Machine)> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Item)
+        .map(|bad| (bad.line, bad.machine))
+        .collect();
+    assert_eq!(refused, [(3, Machine::Item)]);
+}
+
+#[test]
 fn numbered_parts_read_a_reply_as_daniel_types_it() {
     let table: &[(&str, u32, &[&str])] = &[
         ("3 yes, 5 no", 3, &["yes"]),
@@ -541,4 +572,60 @@ fn an_asks_record_reads_its_ids_its_answers_and_its_old_untyped_waits() {
     assert!(!items::is_topic(&events));
     let topic = [json!({"task": "T8", "event": "opened", "path": "topic"})];
     assert!(items::is_topic(&topic));
+}
+
+#[test]
+fn an_answers_text_is_the_whole_answer_or_with_an_item_that_numbers_parts_else_the_numbers_it_names()
+ {
+    assert_eq!(
+        items::answer_text("3 yes, 5 no", None),
+        Ok(vec!["3 yes, 5 no".to_owned()])
+    );
+    assert_eq!(
+        items::answer_text("3 yes, 5 no\n3 and run it", Some(3)),
+        Ok(vec!["yes".to_owned(), "and run it".to_owned()])
+    );
+    assert_eq!(
+        items::answer_text("5 yes, 4 no, 5 again", Some(3)),
+        Err(vec![4, 5])
+    );
+    assert_eq!(items::answer_text("yes", Some(3)), Err(vec![]));
+}
+
+#[test]
+fn an_act_is_found_by_its_key_and_is_void_once_its_word_is_voided_after_it() {
+    let answered = json!({"task": "T7", "event": "answered", "id": "port", "answer": "1", "message": {"door": "discord", "id": "11"}, "act_key": "answered/T7/11/port"});
+    let voided = json!({"task": "T7", "event": "word-voided", "word": "answered/T7/11"});
+    let other = json!({"task": "T7", "event": "word-voided", "word": "answered/T7/12"});
+    let events: Vec<Value> = [voided.clone(), answered.clone(), other].into();
+    assert_eq!(
+        items::act(&events, "answered/T7/11/port", "answered/T7/11"),
+        Some(items::Act::Logged(1))
+    );
+    assert_eq!(
+        items::act(&events, "answered/T7/11/login", "answered/T7/11"),
+        None
+    );
+    let events: Vec<Value> = [answered, voided].into();
+    assert_eq!(
+        items::act(&events, "answered/T7/11/port", "answered/T7/11"),
+        Some(items::Act::Voided)
+    );
+}
+
+#[test]
+fn an_answer_by_number_is_matched_on_its_key_its_message_and_its_item() {
+    let line = json!({"task": "T7", "event": "answered", "id": "port", "answer": "3 yes", "message": {"door": "discord", "id": "11"}, "item": 3, "act_key": "answered/T7/11/port"});
+    assert!(items::answered_by_number(&line, "11", 3));
+    assert!(!items::answered_by_number(&line, "11", 5));
+    assert!(!items::answered_by_number(&line, "12", 3));
+    let mut keyless = line.clone();
+    keyless
+        .as_object_mut()
+        .expect("an object")
+        .remove("act_key");
+    assert!(!items::answered_by_number(&keyless, "11", 3));
+    let mut asked = line;
+    asked["event"] = json!("asked");
+    assert!(!items::answered_by_number(&asked, "11", 3));
 }

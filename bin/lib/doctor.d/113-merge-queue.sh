@@ -16,7 +16,7 @@
 #               a repository whose default setup, cannot be read fails too, with the github login
 #               line's fix. Passes naming each project with a queue and the queue's settings, its
 #               merge method, the most entries it builds and merges at once and its check timeout
-#               ("conventioner (dev on <repo>: merge, build 2, merge 5, timeout 120 min)"), each
+#               ("conventioner (dev on <repo>: merge, build 2, merge 5, timeout 240 min)"), each
 #               project the App posts for adding the App's pin, or saying none has one; a base
 #               with no queue, an unprotected one included, is not named. Nothing is read while
 #               team project refuses the registry, which is the projects line's, or

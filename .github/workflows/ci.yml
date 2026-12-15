@@ -12,8 +12,9 @@
 # a test's teamd service ensure writes point, and names by TEAM_TEAMD, TEAM_CLI and
 # TEAM_DOOR_DISCORD, so no bats run builds them; test waits on it with the shard jobs.
 # future-clock runs the bats files a change touches with the wall clock a year ahead
-# (tests/run bats --clock-ahead 365 --touched <base>), so a test that will fail on a later date
-# fails in the PR that writes it; by hand, its clock-base input names the base, the empty tree's
+# (tests/run bats --clock-ahead 365 --touched <base> --shard <k>/<n>), so a test that will fail on
+# a later date fails in the PR that writes it, sharded as test-shards is, each shard running its
+# share of the touched files; by hand, its clock-base input names the base, the empty tree's
 # 4b825dc642cb6eb9a060e54bf8d69288fbee4904 for every bats file.
 # The shards split the bats files by each file's seconds in the latest successful CI run, which
 # shard-plan reads through the Actions API (tests/shards update --to) and hands every shard as the
@@ -44,7 +45,9 @@
 # the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
 # a trial commit, passing at once otherwise, and whole by hand; then the lease's Quint spec with
 # Apalache (tests/lease-spec), on a pull request only when a change reaches a lease path, and
-# always on a trial commit and by hand. The data job refuses what the PR
+# always on a trial commit and by hand. Before tests/run rust, the rust job starts the runner user's
+# systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service case runs
+# against it, and fails when no manager answers. The data job refuses what the PR
 # adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
 # email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
 # never a value; and, on a change bound for dev, a change that leaves a script that the base's
@@ -214,12 +217,20 @@ jobs:
   # tests/tests-run-clock.bats when it changes tests/run, tests/shards or the shim, with the wall
   # clock a year ahead (tests/helpers/clockshift.c), the tests tagged wall-clock not run. The base
   # is the one the PR's merge commit was built on, the merge queue's, else the clock-base input or
-  # origin/dev's merge base. Its limit covers a run of every file by hand, one runner's whole suite.
+  # origin/dev's merge base. It runs in shard-plan's shards as test-shards does, each shard the
+  # touched files tests/shards gives it, so a change touching most of the suite ends with its
+  # shards, and its limit is the shards'.
   future-clock:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    needs: teamd
+    timeout-minutes: 50
+    needs: [shard-plan, teamd]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}
     env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ needs.shard-plan.outputs.count }}
       JQ_VERSION: 1.8.1
       JQ_SOURCE_SHA256: 2be64e7129cecb11d5906290eba10af694fb9e3e7f9fc208a311dc33ca837eb0
       ONIG_VERSION: 6.9.10
@@ -270,6 +281,14 @@ jobs:
           echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: timings
+          path: ${{ runner.temp }}/timings
+      - name: Split by shard-plan's timings
+        run: |
+          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"
+          head -n 1 "$RUNNER_TEMP/timings/timings.tsv"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: teamd
           path: target/release
       # The artifact keeps no mode.
@@ -279,7 +298,7 @@ jobs:
           echo "TEAM_TEAMD=$PWD/target/release/teamd" >>"$GITHUB_ENV"
           echo "TEAM_CLI=$PWD/target/release/team" >>"$GITHUB_ENV"
           echo "TEAM_DOOR_DISCORD=$PWD/target/release/door-discord" >>"$GITHUB_ENV"
-      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"
+      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --shard "$SHARD/$SHARDS"
 
   test:
     runs-on: ubuntu-24.04
@@ -411,6 +430,10 @@ jobs:
   # Before a check that runs, it installs bubblewrap from Ubuntu's archive (tests/ci-apt-update
   # refreshes apt's lists from only the files that name that archive) and lets unprivileged
   # user namespaces start, which the link fetcher's sandbox needs and its tests require here.
+  # It then starts the runner user's systemd manager (loginctl enable-linger), waits at most 30
+  # seconds for systemctl --user to answer, and sets XDG_RUNTIME_DIR and AGENT_TEAM_LIVE_SYSTEMD=1
+  # for the steps after, so tests/run rust runs the Linux adapter's live service case against it;
+  # a manager that never answers fails the step.
   # Then the lease's Quint spec (tests/lease-spec: quint typecheck, and quint verify with Apalache
   # on each invariant in a run of its own, as many at once as the runner has CPUs): on a pull
   # request only when a change reaches a lease path (tests/lease-spec --changed), installing Java,
@@ -488,6 +511,26 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version
+      - name: Start the runner user's systemd manager for the live service case
+        run: |
+          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          user=$(id -un)
+          runtime=/run/user/$(id -u)
+          sudo loginctl enable-linger "$user"
+          for _ in $(seq 60); do
+            if XDG_RUNTIME_DIR=$runtime systemctl --user show -p Version 2>"$RUNNER_TEMP/systemctl.err"; then
+              echo "XDG_RUNTIME_DIR=$runtime" >>"$GITHUB_ENV"
+              echo "AGENT_TEAM_LIVE_SYSTEMD=1" >>"$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/systemctl.err" >&2
+          echo "::error::no systemd user manager answered for $user within 30 s"
+          exit 1
       - name: Check what the change reaches
         if: github.event_name != 'workflow_dispatch'
         run: tests/run rust --changed "$RUST_BASE"

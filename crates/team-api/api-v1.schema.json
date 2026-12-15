@@ -2031,6 +2031,7 @@
             "answer_not_serialized",
             "answer_refused",
             "answer_unreadable",
+            "append_key_reserved",
             "append_without_lease",
             "appended_but_missing",
             "ask_line_unreadable",
@@ -2038,6 +2039,7 @@
             "ask_refused",
             "assistant_refused",
             "body_changed",
+            "call_id_others",
             "caller_gone",
             "command_failed",
             "command_timed_out",
@@ -2071,6 +2073,7 @@
             "inbox_refused",
             "invalid_ask_id",
             "invalid_body_hash",
+            "invalid_call_id",
             "invalid_external_id",
             "invalid_finding_id",
             "invalid_handoff_id",
@@ -2138,6 +2141,7 @@
             "no_such_report",
             "no_such_route",
             "no_such_session",
+            "no_table_row",
             "not_a_door",
             "not_a_json_object",
             "not_a_pr_url",
@@ -2179,9 +2183,12 @@
             "request_unreadable",
             "reviewer_app_malformed",
             "reviewer_app_repos_malformed",
+            "runtime_dir_unnamed",
             "runtime_failed",
             "runtime_not_built",
             "send_failed",
+            "send_unanswered",
+            "sent_already",
             "service_binary_missing",
             "service_command_failed",
             "service_not_installed",
@@ -2224,7 +2231,6 @@
             "word_deleted",
             "word_edited",
             "word_has_no_text",
-            "word_logged_already",
             "word_never_logged",
             "word_not_daniels",
             "word_not_deferred",
@@ -3027,6 +3033,12 @@
             "string",
             "null"
           ]
+        },
+        "call": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -3174,6 +3186,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "call": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

@@ -209,6 +209,7 @@ pub struct Shared {
     pub doors: Doors,
     pub staging: PathBuf,
     pub keep_alive: Duration,
+    pub settle_wait: Duration,
     pub rechecks: Rechecks,
     pub inbox: inbox::Keeper,
     pub interrupted: notices::Interrupted,
@@ -874,11 +875,18 @@ async fn append(
     if request.writer == lease::WRITER {
         return Err(Error::from(TeamdReason::WriterIsTeamd));
     }
+    if let Some(key) = request
+        .key
+        .as_deref()
+        .filter(|key| team_model::report::is_report_id(key))
+    {
+        return Err(Error::from(TeamdReason::AppendKeyReserved(key.to_owned())));
+    }
     let job = Request {
         writer: request.writer,
         event: ledger::compact(&request.event),
         wait: request.wait_seconds.map(Duration::from_secs),
-        key: request.key,
+        key: request.key.map(|key| format!("wire/{key}")),
     };
     let answer = submit(shared, job, hangup).await?;
     Ok(AppendAnswer {

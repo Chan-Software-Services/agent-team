@@ -2,10 +2,12 @@
 # hooks/git/pre-commit and pre-merge-commit: with core.hooksPath set to bin/hooks/git, the code
 # repository changes only through pull requests and never takes records: every commit on dev or
 # main is refused, and on any other branch a commit that adds or changes a records path
-# (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, and staged tests
-# that tests/guard-paths --check or tests/bound-kills refuses. tests/pre-push.bats covers the
-# commits that skip these hooks.
+# (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, a staged doc that
+# team check refuses, and staged tests that tests/guard-paths --check or tests/bound-kills refuses
+# (the doc's rules are team check's own, so a stub team stands for it but in one test).
+# tests/pre-push.bats covers the commits that skip these hooks.
 
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 load helpers/common
 
 setup() {
@@ -422,4 +424,113 @@ EOF
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
   assert_contains "$stderr" "pre-merge-commit: $UNGUARDED
   tests/a.bash:1: git -C \"\$dir\" status"
+}
+
+# A team of the test's own, as TEAM_CLI: it appends its arguments as a line to
+# $BATS_TEST_TMPDIR/team-ran and prints what stdin gives, as team check's problems, then exits as
+# <status> says: team_stub <status> <<<problems
+team_stub() {
+  local lines
+  lines=$(cat)
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>%q\nprintf "%%s" %q\nexit %s\n' \
+    "$BATS_TEST_TMPDIR/team-ran" "${lines:+$lines$'\n'}" "$1" >"$BATS_TEST_TMPDIR/team-stub"
+  chmod +x "$BATS_TEST_TMPDIR/team-stub"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/team-stub
+}
+
+DOC_REFUSAL="refused: team check finds a rule of docs/rust-core.md or its glossary broken, which CI's tests/team-check.bats refuses too:"
+
+@test "a staged doc that cites a task with no row of the decisions index is refused, by team check's line" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  team_stub 1 <<<'docs/rust-core.md:7: doc.decisions-index: T802 is cited, but no row of the decisions index has it'
+  stage docs/rust-core.md
+  commit -1
+  assert_equal "$stderr" "pre-commit: $DOC_REFUSAL
+  docs/rust-core.md:7: doc.decisions-index: T802 is cited, but no row of the decisions index has it"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/team-ran")" "check --root $(git -C "${repo:?}" rev-parse --show-toplevel)"
+}
+
+@test "team check's own refusal of a staged doc, through the real team, names the line" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text docs/rust-core.md <<'EOF'
+# Doc
+[R:registry.nope] words
+EOF
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  commit -1
+  # The fixture repository holds no registry, so team check names every rule's missing home too.
+  assert_contains "$stderr" "pre-commit: $DOC_REFUSAL"
+  assert_contains "$stderr" "  docs/rust-core.md:2: registry.nope: a citation names no rule of the registry"
+}
+
+@test "a staged doc that team check passes commits, and so does each other path the doc's rules read" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  team_stub 0 </dev/null
+  stage docs/rust-core.md
+  commit -0
+  assert_equal "$stderr" ""
+  stage CONTEXT.md docs/adr/0001-a.md crates/team-model/rules/doc.toml
+  commit -0
+  assert_equal "$(grep -c . "$BATS_TEST_TMPDIR/team-ran")" 2
+  # A deleted ADR is a change the doc's decisions may name.
+  git -C "${repo:?}" rm -q docs/adr/0001-a.md
+  commit -0
+  assert_equal "$(grep -c . "$BATS_TEST_TMPDIR/team-ran")" 3
+}
+
+@test "a commit that stages none of the doc's paths does not run team check" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  team_stub 1 <<<'docs/rust-core.md:1: doc.steps: refused'
+  stage bin/team-open docs/other.md crates/team-model/src/lib.rs
+  commit -0
+  assert_equal "$stderr" ""
+  [[ ! -e $BATS_TEST_TMPDIR/team-ran ]]
+}
+
+@test "with no team built and current, team check is skipped with a line on stderr and the commit goes through" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  unset TEAM_CLI
+  git -C "${repo:?}" config --unset core.hooksPath
+  cp -R "$REPO_ROOT/bin" "$repo/bin"
+  git -C "${repo:?}" add bin
+  git -C "${repo:?}" commit -q --no-verify -m "chore: the hooks"
+  git -C "${repo:?}" config core.hooksPath bin/hooks/git
+  stage docs/rust-core.md
+  commit -0
+  assert_contains "$stderr" "pre-commit: skipped team check, which holds docs/rust-core.md's rules: team is stale: target/release/team is not built"
+  assert_contains "$stderr" "build it with cargo build --release --locked --bin team"
+  # A TEAM_CLI that is no executable is no team either.
+  export TEAM_CLI=$BATS_TEST_TMPDIR/no-team
+  stage docs/rust-core.md
+  commit -0
+  assert_contains "$stderr" "skipped team check, which holds docs/rust-core.md's rules: TEAM_CLI names $BATS_TEST_TMPDIR/no-team, which is not an executable file"
+}
+
+@test "a team check that stops with another status is no verdict on the doc, and says so" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  team_stub 75 </dev/null
+  stage docs/rust-core.md
+  commit -1
+  assert_equal "$stderr" "pre-commit: refused: team check stopped with status 75 before judging the doc's rules"
+}
+
+@test "a refused doc and a refused test are both told, and a merge commit that stops for nothing meets team check too" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  team_stub 1 <<<'CONTEXT.md:3: doc.no-retired-name: a retired name'
+  stage_text tests/a.bash <<'EOF'
+git -C "$dir" status
+EOF
+  stage CONTEXT.md
+  commit -1
+  assert_contains "$stderr" "pre-commit: $DOC_REFUSAL
+  CONTEXT.md:3: doc.no-retired-name: a retired name"
+  assert_contains "$stderr" "pre-commit: $UNGUARDED
+  tests/a.bash:1: git -C \"\$dir\" status"
+  git -C "${repo:?}" reset -q
+  git -C "${repo:?}" checkout -q -b side dev
+  stage docs/adr/0002-b.md
+  git -C "${repo:?}" commit -q --no-verify -m "chore: side"
+  git -C "${repo:?}" checkout -q feat/T1-thing
+  run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
+  assert_contains "$stderr" "pre-merge-commit: $DOC_REFUSAL"
 }

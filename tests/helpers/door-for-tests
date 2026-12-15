@@ -3,9 +3,10 @@
 # its teamd: it starts the test's own teamd serve when none serves TEAM_HOME
 # (tests/helpers/teamd-start.bash), then the run's prebuilt door-discord, DOOR_DISCORD_FOR_TESTS,
 # as setsid door-discord serve --idle-exit 60 (DOOR_TEST_IDLE_EXIT's seconds when set; a command
-# runs its scripts before its job reaches the door, over 10 seconds on a loaded machine), with the
-# test's stubs off PATH, stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/door-discord.out
-# and every other descriptor closed (fd 3 included, so bats never waits on it), its pid in
+# runs its scripts before its job reaches the door, over 10 seconds on a loaded machine), with
+# TEAM_RUNTIME_DIR the directory of teamd's socket (teamd_test_runtime_dir), the test's stubs off
+# PATH, stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/door-discord.out and every
+# other descriptor closed (fd 3 included, so bats never waits on it), its pid in
 # $BATS_TEST_TMPDIR/door-discord.pid. It then waits at most 10 seconds for the door's log
 # (door-discord/ under the sandbox's state directory) to say one more time that it connected to
 # teamd's stream. A door it started that still runs is left as it is while it started less than
@@ -40,6 +41,7 @@ if [[ -s $pid_file ]] && kill -0 "$(<"$pid_file")" 2>/dev/null; then
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/teamd-start.bash"
 teamd_test_start "${TEAMD_FOR_TESTS:?door-for-tests: TEAMD_FOR_TESTS names no teamd}"
+runtime=$(teamd_test_runtime_dir)
 
 logs=$HOME/.local/state/agent-team/door-discord
 connected() {
@@ -54,6 +56,7 @@ if setsid=$(command -v setsid); then session=("$setsid"); fi
     if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
   done
   PATH=$teamd_test_path
+  export TEAM_RUNTIME_DIR=$runtime
   exec "${session[@]}" "$door" serve --idle-exit "$idle"
 ) </dev/null >>"$directory/door-discord.out" 2>&1 &
 service=$!
