@@ -412,6 +412,24 @@ fi
 exec git "$@"
 "#;
 
+    const REFUSED_BY_HELPER: &str = r#"case "$3" in
+  hash-object|mktree) cat >/dev/null; echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; exit 0 ;;
+  commit-tree) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; exit 0 ;;
+esac
+printf 'error: records login: ~/.config/agent-team/records-token holds no fine-grained token\n' >&2
+printf "fatal: credential helper '!f() { :; }; f' told us to quit\n" >&2
+exit 128
+"#;
+
+    const REFUSED_BY_GITHUB: &str = r#"case "$3" in
+  hash-object|mktree) cat >/dev/null; echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; exit 0 ;;
+  commit-tree) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; exit 0 ;;
+esac
+printf "remote: Invalid username or password.\n" >&2
+printf "fatal: Authentication failed for 'https://worker:s3cret-word@github.com/o/r.git/'\n" >&2
+exit 128
+"#;
+
     fn record<'a>(bytes: &'a [u8], parent: Option<&'a str>) -> Record<'a> {
         Record {
             file: FILE,
@@ -428,7 +446,9 @@ exec git "$@"
     fn written(answer: Result<RecordWrite, team_model::error::Error>) -> String {
         match answer.expect("the write is answered") {
             RecordWrite::Written(tip) => tip,
-            other @ (RecordWrite::Rejected(_) | RecordWrite::Unreachable(_)) => {
+            other @ (RecordWrite::Rejected(_)
+            | RecordWrite::Unreachable(_)
+            | RecordWrite::LoginRefused(_)) => {
                 panic!("the record is not written: {other:?}")
             }
         }
@@ -579,6 +599,70 @@ exec git "$@"
             !home.join(".git/FETCH_HEAD").exists(),
             "the fetch writes no FETCH_HEAD"
         );
+    }
+
+    #[test]
+    fn a_read_stands_on_origins_answer_though_its_tracking_ref_is_locked() {
+        let root = TempDir::new().expect("a temporary directory");
+        let vcs = adapter(root.path());
+        let repos = Repos::new();
+        let home = repos.home();
+        let tip = written(vcs.write_record(home, "origin", REF, record(b"held\n", None)));
+        let lock = home.join(".git/refs/remotes/origin/records.lock");
+        fs::write(&lock, "").expect("the stale lock is left");
+        let found = || {
+            Some(RecordRead::Found {
+                tip: tip.clone(),
+                bytes: b"held\n".to_vec(),
+            })
+        };
+        assert_eq!(vcs.read_record(home, "origin", REF, FILE).ok(), found());
+        let _ = git_in(&repos.bare, &["update-ref", "-d", "refs/heads/records"]);
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::Absent),
+            "origin has no branch: absent, though the ref cannot be dropped"
+        );
+        fs::remove_file(&lock).expect("the lock goes");
+        let _ = git_in(&repos.bare, &["update-ref", "refs/heads/records", &tip]);
+        assert_eq!(vcs.read_record(home, "origin", REF, FILE).ok(), found());
+    }
+
+    #[test]
+    fn a_refused_records_login_is_told_from_an_unreachable_origin() {
+        for (name, body, said) in [
+            (
+                "the helper's own line",
+                REFUSED_BY_HELPER,
+                "git ls-remote: records login: ~/.config/agent-team/records-token holds no fine-grained token",
+            ),
+            (
+                "a GitHub refusal",
+                REFUSED_BY_GITHUB,
+                "git ls-remote: Authentication failed for 'https://github.com/o/r.git/'",
+            ),
+        ] {
+            let root = TempDir::new().expect("a temporary directory");
+            let git = root.path().join("git");
+            stub(&git, body);
+            let vcs = connect(&Settings {
+                git,
+                ..settings(root.path())
+            })
+            .expect("the adapter is made");
+            let home = root.path();
+            match vcs.read_record(home, "origin", REF, FILE) {
+                Ok(RecordRead::LoginRefused(reason)) => assert_eq!(reason, said, "{name}"),
+                other => panic!("{name}: the read is {other:?}"),
+            }
+            match vcs.write_record(home, "origin", REF, record(b"held\n", None)) {
+                Ok(RecordWrite::LoginRefused(reason)) => {
+                    assert!(reason.starts_with("git push: "), "{name}: {reason}");
+                    assert!(!reason.contains(SECRET), "{name}: {reason}");
+                }
+                other => panic!("{name}: the write is {other:?}"),
+            }
+        }
     }
 
     #[test]

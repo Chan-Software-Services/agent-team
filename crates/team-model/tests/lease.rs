@@ -996,6 +996,32 @@ fn anchor_says_an_unchanged_anchor_moves_forward_and_refuses_backwards() {
 }
 
 #[test]
+fn the_accept_prompt_says_whether_the_ledger_extends_the_anchor() {
+    let mut lease = held(OTHER, 4, 90);
+    lease.anchor = Some(Anchor::of(BASE));
+    let before = seen(lease, None);
+    let ledger = grown();
+    let head = &Anchor::of(BASE).head[..12];
+    let holder = typing(OTHER, OTHER);
+    let steal = steal_accepting(&before, &ledger, Some(&holder), None);
+    let Ok(Outcome::Ask(ask)) = steal else {
+        panic!("the steal did not ask for the count: {steal:?}");
+    };
+    assert_eq!(
+        ask.prompt(),
+        format!(
+            "The team home's ledger has 3 lines and extends the lease's anchor (line 2, head {head}).\nType its line count to accept it as the team's record: "
+        )
+    );
+    assert_eq!(
+        Ask::accept_ledger(&before, &rewritten()).prompt(),
+        format!(
+            "The team home's ledger has 3 lines and does not extend the lease's anchor (line 2, head {head}).\nType its line count to accept it as the team's record: "
+        )
+    );
+}
+
+#[test]
 fn accept_ledger_takes_the_lease_at_the_typed_count_and_refuses_a_wrong_one() {
     let mut lease = released_by(OTHER, 4);
     lease.anchor = Some(Anchor::of(BASE));

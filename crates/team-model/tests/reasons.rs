@@ -909,6 +909,15 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "GitHub is unreachable (git fetch timed out); nothing changed",
         ),
         (
+            Reason::from(LeaseReason::RecordsLoginRefused {
+                    reason: "git ls-remote: records login: no token".to_owned(),
+                    what: "nothing changed".to_owned(),
+                }),
+            "records_login_refused",
+            Class::Refused,
+            "the records login was refused (git ls-remote: records login: no token); nothing changed; team-doctor names what to fix",
+        ),
+        (
             Reason::from(LeaseReason::LeaseMoved {
                     attempts: 10,
                     last: "stale info".to_owned(),

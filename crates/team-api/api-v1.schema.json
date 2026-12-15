@@ -2137,6 +2137,7 @@
             "proposal_proposed_already",
             "queue_refused",
             "random_bytes_unavailable",
+            "records_login_refused",
             "registry_missing",
             "registry_not_toml",
             "registry_problems",

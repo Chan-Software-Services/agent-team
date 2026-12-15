@@ -662,6 +662,7 @@ pub enum Ask {
     AcceptLedger {
         lines: u64,
         anchor: Anchor,
+        extends: bool,
     },
 }
 
@@ -680,9 +681,11 @@ impl Ask {
 
     #[must_use]
     pub fn accept_ledger(seen: &Seen, ledger: &[u8]) -> Self {
+        let anchor = seen.lease.anchor_or_unanchored();
         Ask::AcceptLedger {
             lines: Anchor::of(ledger).lines,
-            anchor: seen.lease.anchor_or_unanchored(),
+            extends: anchor.extends(ledger),
+            anchor,
         }
     }
 
@@ -702,8 +705,17 @@ impl Ask {
                 Age(*age_minutes),
                 freshness(*stale)
             ),
-            Ask::AcceptLedger { lines, anchor } => format!(
-                "The team home's ledger has {lines} lines and does not extend the lease's anchor (line {}, head {}).\nType its line count to accept it as the team's record: ",
+            Ask::AcceptLedger {
+                lines,
+                anchor,
+                extends,
+            } => format!(
+                "The team home's ledger has {lines} lines and {} the lease's anchor (line {}, head {}).\nType its line count to accept it as the team's record: ",
+                if *extends {
+                    "extends"
+                } else {
+                    "does not extend"
+                },
                 anchor.lines,
                 short(&anchor.head)
             ),

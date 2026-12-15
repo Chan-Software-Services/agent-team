@@ -52,6 +52,7 @@ struct Records {
     tips: BTreeMap<(String, String), String>,
     commits: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     reject_next: Option<String>,
+    login_refused: Option<String>,
 }
 
 impl Records {
@@ -76,6 +77,10 @@ impl FakeVcs {
             github: Mutex::new(github),
             records: Mutex::default(),
         }
+    }
+
+    pub fn set_login_refused(&self, reason: Option<&str>) {
+        self.kept(|records| records.login_refused = reason.map(str::to_owned));
     }
 
     pub fn reject_next_write(&self, reason: &str) {
@@ -179,6 +184,9 @@ impl Vcs for FakeVcs {
             return Ok(RecordRead::Unreachable(UNREACHABLE.to_owned()));
         }
         self.kept(|records| {
+            if let Some(reason) = &records.login_refused {
+                return Ok(RecordRead::LoginRefused(reason.clone()));
+            }
             let Some(tip) = records.tips.get(&(remote.to_owned(), ref_name.to_owned())) else {
                 return Ok(RecordRead::Absent);
             };
@@ -206,6 +214,9 @@ impl Vcs for FakeVcs {
             return Ok(RecordWrite::Unreachable(UNREACHABLE.to_owned()));
         }
         self.kept(|records| {
+            if let Some(reason) = &records.login_refused {
+                return Ok(RecordWrite::LoginRefused(reason.clone()));
+            }
             if let Some(reason) = records.reject_next.take() {
                 return Ok(RecordWrite::Rejected(reason));
             }

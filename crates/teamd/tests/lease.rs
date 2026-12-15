@@ -127,7 +127,10 @@ impl Teamd {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, .. } => Some(tip),
-            RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_) => None,
+            RecordRead::Absent
+            | RecordRead::NoRemote
+            | RecordRead::Unreachable(_)
+            | RecordRead::LoginRefused(_) => None,
         }
     }
 
@@ -149,7 +152,9 @@ impl Teamd {
             .expect("the fake writes")
         {
             RecordWrite::Written(tip) => tip,
-            other @ (RecordWrite::Rejected(_) | RecordWrite::Unreachable(_)) => {
+            other @ (RecordWrite::Rejected(_)
+            | RecordWrite::Unreachable(_)
+            | RecordWrite::LoginRefused(_)) => {
                 panic!("the seed was not written: {other:?}")
             }
         }
@@ -180,7 +185,10 @@ impl Teamd {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, bytes } => Lease::parse(&tip, &bytes).expect("a lease"),
-            other @ (RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_)) => {
+            other @ (RecordRead::Absent
+            | RecordRead::NoRemote
+            | RecordRead::Unreachable(_)
+            | RecordRead::LoginRefused(_)) => {
                 panic!("origin holds no lease: {other:?}")
             }
         }

@@ -232,7 +232,15 @@ mod tests {
                 Some("laptop"),
                 None,
             ),
-            (Ask::AcceptLedger { lines: 12, anchor }, None, Some(12)),
+            (
+                Ask::AcceptLedger {
+                    lines: 12,
+                    anchor,
+                    extends: false,
+                },
+                None,
+                Some(12),
+            ),
         ] {
             let (answer, accepted) = answer(Done::Ask {
                 ask,

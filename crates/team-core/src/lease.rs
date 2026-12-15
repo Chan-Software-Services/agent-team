@@ -71,6 +71,7 @@ pub struct Shown {
 enum Read {
     Origin { tip: String, lease: Lease },
     Unreachable(String),
+    LoginRefused(String),
 }
 
 pub struct Leases<'a> {
@@ -113,9 +114,9 @@ impl<'a> Leases<'a> {
         let offline = self.offline()?;
         let (lease, unconfirmed) = match self.read()? {
             Read::Origin { lease, .. } => (lease, None),
-            Read::Unreachable(reason) => (
+            answer @ (Read::Unreachable(_) | Read::LoginRefused(_)) => (
                 self.last_known()?.unwrap_or_else(Lease::released),
-                Some(unreachable(reason, UNCONFIRMED)),
+                Some(unanswered(answer, UNCONFIRMED)),
             ),
         };
         let mut seen = self.seen(lease)?;
@@ -212,7 +213,9 @@ impl<'a> Leases<'a> {
         for attempt in 1..=self.attempts {
             let (tip, lease) = match self.read()? {
                 Read::Origin { tip, lease } => (tip, lease),
-                Read::Unreachable(reason) => return Err(unreachable(reason, UNCHANGED)),
+                answer @ (Read::Unreachable(_) | Read::LoginRefused(_)) => {
+                    return Err(unanswered(answer, UNCHANGED));
+                }
             };
             let seen = self.seen(lease)?;
             match decide(&seen)? {
@@ -229,6 +232,9 @@ impl<'a> Leases<'a> {
                     RecordWrite::Rejected(reason) => last = reason,
                     RecordWrite::Unreachable(reason) => {
                         return Err(unreachable(reason, UNANSWERED));
+                    }
+                    RecordWrite::LoginRefused(reason) => {
+                        return Err(refused_login(reason, UNANSWERED));
                     }
                 },
                 Outcome::Nothing(text) => return Ok(Done::Nothing(text)),
@@ -321,13 +327,18 @@ impl<'a> Leases<'a> {
             };
             self.write_probe(&probe.counted_from(last.as_ref().ok().and_then(Option::as_ref)))
         };
+        let refused = matches!(answer, RecordRead::LoginRefused(_));
         let (tip, lease) = match answer {
-            RecordRead::Unreachable(reason) => {
+            RecordRead::Unreachable(reason) | RecordRead::LoginRefused(reason) => {
                 let (tip, lease) = last
                     .clone()?
                     .map_or((None, None), |probe| (probe.tip, probe.lease));
                 probed(false, tip, lease)?;
-                return Ok(Read::Unreachable(reason));
+                return Ok(if refused {
+                    Read::LoginRefused(reason)
+                } else {
+                    Read::Unreachable(reason)
+                });
             }
             RecordRead::NoRemote => {
                 return Err(Error::from(LeaseReason::LeaseNoRemote(
@@ -562,6 +573,21 @@ fn unreachable(reason: String, what: &str) -> Error {
         reason,
         what: what.to_owned(),
     })
+}
+
+fn refused_login(reason: String, what: &str) -> Error {
+    Error::from(LeaseReason::RecordsLoginRefused {
+        reason,
+        what: what.to_owned(),
+    })
+}
+
+fn unanswered(answer: Read, what: &str) -> Error {
+    match answer {
+        Read::LoginRefused(reason) => refused_login(reason, what),
+        Read::Unreachable(reason) => unreachable(reason, what),
+        Read::Origin { .. } => unreachable(String::new(), what),
+    }
 }
 
 fn line(value: &impl Serialize, pretty: bool, path: &Path) -> Result<Vec<u8>, Error> {
