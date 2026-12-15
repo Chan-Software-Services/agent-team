@@ -1289,6 +1289,19 @@ team-ci-wait: the checks on a1b2c3d did not pass:
 team-ci-wait: the checks on a1b2c3d did not pass:
   infrastructure: future-clock never started: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/75); rerun it with gh run rerun 7001 --job 75 --repo owner/proj, then run team-ci-wait again
   roll-up: test, of future-clock, left out"
+  # A shard of future-clock's matrix, named as test-shards' are, makes the roll-up of test too.
+  checks 0 "$(check test FAILURE 7001 71)" "$(check "test-shards (1)" SUCCESS 7001 72)" "$(check "future-clock (1)" SUCCESS 7001 73)" \
+    "$(check "future-clock (2)" FAILURE 7001 75)"
+  job 0 75 "" "Set up job=skipped" "Run tests/run bats --clock-ahead 365=skipped"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  roll-up: test, of future-clock (2), left out"
+  # A check only named like future-clock makes none.
+  checks 0 "$(check test FAILURE 7001 71)" "$(check "future-clockwise (2)" FAILURE 7001 75)"
+  job 0 71 "GitHub Actions 3" "Set up job=success" "Every shard and the future clock passed=failure"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
   # A future-clock of another run makes no roll-up of test.
   checks 0 "$(check test FAILURE 7001 71)" "$(check future-clock FAILURE 7002 75)"
   job 0 71 "GitHub Actions 3" "Set up job=success" "Every shard and the future clock passed=failure"
