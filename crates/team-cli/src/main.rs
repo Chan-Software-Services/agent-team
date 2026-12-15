@@ -17,6 +17,7 @@ mod post;
 mod project;
 mod queue;
 mod queue_list;
+mod queue_review;
 mod render;
 mod report;
 mod sessions;
@@ -1438,6 +1439,7 @@ mod tests {
                 &["team", "queue", "set"],
                 &["team", "queue", "list"],
                 &["team", "queue", "waits"],
+                &["team", "queue", "review"],
                 &["team", "queue", "check"],
                 &["team", "queue", "tidy"],
                 &["team", "queue", "import"],
@@ -2009,6 +2011,9 @@ mod tests {
             "team queue drop a-slug",
             "team queue take T7",
             "team queue take team a-slug",
+            "team queue review --done --json",
+            "team queue review --done --handoff 7",
+            "team queue review --handoff H7",
             "team queue waits --older soon",
             "team queue propose a-slug --project p --summary s --body b.md --kind chore",
             "team queue amend a-slug --alone maybe",

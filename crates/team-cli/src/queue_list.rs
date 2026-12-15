@@ -454,7 +454,7 @@ pub fn check_text(answer: &QueueAnswer) -> String {
         .collect()
 }
 
-fn ran(
+pub(crate) fn ran(
     platform: &dyn Platform,
     spec: ProcessSpec,
     name: &str,
@@ -489,7 +489,7 @@ fn tildes(text: &str) -> String {
     }
 }
 
-fn object(text: &str, name: &str, schema: &str) -> Result<Value, String> {
+pub(crate) fn object(text: &str, name: &str, schema: &str) -> Result<Value, String> {
     match serde_json::from_str::<Value>(text) {
         Ok(value) if value.get("error").and_then(Value::as_str).is_some() => {
             Err(value["error"].as_str().unwrap_or_default().to_owned())
@@ -499,7 +499,7 @@ fn object(text: &str, name: &str, schema: &str) -> Result<Value, String> {
     }
 }
 
-fn script(bin: &Path, name: &str, arguments: &[&str]) -> ProcessSpec {
+pub(crate) fn script(bin: &Path, name: &str, arguments: &[&str]) -> ProcessSpec {
     let mut spec = ProcessSpec::new(bin.join(name)).args(arguments.iter().map(OsString::from));
     spec.stdout = Stdio::Capture;
     spec.stderr = Stdio::Capture;

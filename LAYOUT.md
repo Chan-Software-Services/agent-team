@@ -127,6 +127,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/check.rs`: `team check`, the rule registry's and the doc's tables' check, with `--write`, over the checkout at `--root` (the code checkout by default): the real `Tree` over git's file list and the symbol finders, with `src/check/tests.rs`.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing.
+    - `src/queue_review.rs`: the queue review's due rule, from the week's reset in `team-quota status --json` or a week after the last review, its line, its finding for `team queue list` and its JSON, which `team queue review` prints.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
   - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, deadlines, the system clock, the fake a test moves, and the contract suite both run.
@@ -308,6 +309,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/team-owe.bats`: `team owe` against the test's own `teamd serve`: add, done and renew with `team-current`'s grammar, each list's session alone, a met condition closed `done`, and `team-current reconcile --migrate-requests`'s move of the lists' asks and owes.
   - `tests/team-post-worker.bats`: `team post` from a worker session: a planner or a topic session posts only to its own task's interview conversation, `bin/lib/post-checks` running before the content scan, against the stub Discord and the test's door.
   - `tests/team-queue-import.bats`: `team queue import` on `tests/fixtures/queue/` against the test's own `teamd serve`: each file's proposal, approval, opening and findings logged once, the files removed, a rerun and a restart logging nothing again, a bad file left and named.
+  - `tests/team-queue-review.bats`: `team queue review` and `team queue list` against the test's own `teamd serve` and a stub `team-quota`: the due line after a passed reset and gone after `--done`, the logged event, a failing quota with no review, and the weekly fallback.
   - `tests/team-reports-resend.bats`: a report `team mcp` sends while no `teamd` serves, sent again under its id until the test's `teamd serve` starts and records it once.
   - `tests/team-reports-reviewer.bats`: the reviewer's verdict, the gate, the plain done and an ops session's done end to end, each kind's events and refusals against its fixture's, a verdict's review held in its verdict's `pending`.
   - `tests/team-reports.bats`: a report end to end, `team mcp` on stdin to the test's own `teamd serve` to the ledger and the verdict, and each simple kind's events and refusals against its fixture's.
