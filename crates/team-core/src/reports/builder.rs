@@ -247,7 +247,7 @@ fn pr_url(url: &str) -> Option<(&str, u64)> {
     if parts.next().is_some() || !word(owner) || !word(name) || pull != "pull" || !digits {
         return None;
     }
-    let repo = &rest[..owner.len() + 1 + name.len()];
+    let (repo, _) = rest.split_at_checked(owner.len() + 1 + name.len())?;
     Some((repo, number.parse().ok()?))
 }
 
@@ -382,9 +382,13 @@ fn renamed(
 }
 
 fn names_task(branch: &str, task: &str) -> bool {
-    branch.match_indices(task).any(|(at, _)| {
-        let before = branch[..at].chars().next_back();
-        let after = branch[at + task.len()..].chars().next();
+    branch.match_indices(task).any(|(at, found)| {
+        let before = branch
+            .get(..at)
+            .and_then(|before| before.chars().next_back());
+        let after = branch
+            .get(at + found.len()..)
+            .and_then(|after| after.chars().next());
         before.is_none_or(|letter| !letter.is_alphanumeric())
             && after.is_none_or(|letter| !letter.is_ascii_digit())
     })
@@ -491,11 +495,9 @@ fn opens_a_box(line: &str) -> bool {
     let after_marker = if let Some(rest) = line.strip_prefix(['-', '*', '+']) {
         rest
     } else {
-        let digits = line.len()
-            - line
-                .trim_start_matches(|letter: char| letter.is_ascii_digit())
-                .len();
-        match line[digits..].strip_prefix(['.', ')']) {
+        let after_digits = line.trim_start_matches(|letter: char| letter.is_ascii_digit());
+        let digits = line.len() - after_digits.len();
+        match after_digits.strip_prefix(['.', ')']) {
             Some(rest) if digits > 0 => rest,
             Some(_) | None => return false,
         }

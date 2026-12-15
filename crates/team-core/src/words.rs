@@ -245,7 +245,7 @@ fn standing(events: &[Value], at: usize, event: &Value) -> Result<Option<ReadKin
         }
         Some("answered") => {
             let id = text(event, "id").ok_or("it names no ask id")?;
-            let script = items::latest_asked(&events[..at], id)
+            let script = items::latest_asked(events.get(..at).unwrap_or_default(), id)
                 .is_some_and(|asked| asked.get("script").is_some());
             let ran = later
                 .iter()
