@@ -6,8 +6,8 @@
 //                             (1 refused or failed, 2 usage error)
 //   homePath(env)             LEARNING_MEDIA_HOME, "~" expanded, else ~/learning-media; a value
 //                             that is not absolute is a usage error
-//   homeRefusal(home)         the refusal's message when the home resolves inside a checkout of
-//                             the public repository, else null
+//   homeRefusal(home, advice) the refusal's message when the home resolves inside a checkout of
+//                             the public repository, ending in the advice, else null
 //   existingHome(env)         the home of a command that needs one made: refused, or missing,
 //                             are both errors
 import { execFileSync } from "node:child_process";
@@ -60,8 +60,8 @@ export function repositoryOf(url) {
   return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
 }
 
-export function homeRefusal(home) {
-  const message = `media: the media home ${home} is inside a checkout of the public agent-team repository; set LEARNING_MEDIA_HOME to a private place`;
+export function homeRefusal(home, advice = "set LEARNING_MEDIA_HOME to a private place") {
+  const message = `media: the media home ${home} is inside a checkout of the public agent-team repository; ${advice}`;
   const at = nearestExisting(home);
   if (inside(at, realpathSync(checkoutDir))) return message;
   const ours = repositoryOf(originOf(checkoutDir));

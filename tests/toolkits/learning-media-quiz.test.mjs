@@ -1,23 +1,27 @@
 // The learning-media toolkit's quiz kind: each type's validation and marking through the loaded
 // type modules, the page media check and media export build, that page taken in headless Chromium
 // (every type right and wrong, the keys, "Take again" reshuffling, nothing stored and no request,
-// no sideways scroll at 390 px), the self-check's failures, and the steps from a passing check to
-// the export, driven through scripts/media on a temporary media home.
+// no sideways scroll at 390 px), the self-check's failures, the steps from a passing check to the
+// export, driven through scripts/media on a temporary media home, the quiz's worked example and its
+// rerun to an export taken offline, and the making-a-quiz skill and the README's words for it.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, describe, test } from "node:test";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
+import { owned, ownedPid } from "./helpers/process.mjs";
 
 const toolkit = join(repoRoot, "toolkits", "learning-media");
 const script = join(toolkit, "scripts", "media");
 const quizLib = join(toolkit, "lib", "kinds", "quiz");
 const { loadTypes, typeNames, validateQuiz } = await import(pathToFileURL(join(quizLib, "types.mjs")).href);
 const { buildPage } = await import(pathToFileURL(join(quizLib, "build.mjs")).href);
+const { noteBody, noteLine, readNotes } = await import(pathToFileURL(join(toolkit, "lib", "review", "notes.mjs")).href);
+const { serverRuns } = await import(pathToFileURL(join(toolkit, "lib", "review", "review.mjs")).href);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 // A missing engine skips its cases with the reason, and fails them in CI, where every engine runs.
@@ -823,4 +827,230 @@ describe("from a passing check to the export", () => {
     assert.deepEqual([stale.code, stale.err], [1, "media: the current draft of quiz/planets has no passing check in round 1; run media check first\n"]);
     assert.equal(sha256(readFileSync(file)), sha256(buildPage(planets())));
   });
+});
+
+// The quiz's worked example: its files, media example copying it into a media home, and
+// examples/rerun walking it through both rounds to the export, which is then taken offline.
+describe("the quiz's worked example", () => {
+  const example = join(toolkit, "examples", "quiz");
+  const rerun = join(toolkit, "examples", "rerun");
+  const exampleJson = (name) => JSON.parse(readFileSync(join(example, name), "utf8"));
+  const exampleText = (name) => readFileSync(join(example, name), "utf8");
+  const filesUnder = (dir, at = "") =>
+    readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(dir, join(at, entry.name)) : [join(at, entry.name)])).sort();
+
+  test("holds 10 questions on the planets in all seven types through two rounds, with round 1's notes each answered", () => {
+    assert.deepEqual(filesUnder(example), ["brief.md", "look-1.md", "look-2.md", "notes-1.json", "outline.md", "revision-1.md", "round-1/quiz.json", "round-2/quiz.json"]);
+    for (const round of ["round-1", "round-2"]) {
+      const { quiz, problems } = validateQuiz(exampleText(`${round}/quiz.json`));
+      assert.deepEqual(problems, [], `${round}'s quiz has problems`);
+      assert.equal(quiz.questions.length, 10, round);
+      assert.deepEqual([...new Set(quiz.questions.map((q) => q.type))].sort(), [...typeNames()].sort(), `${round} does not use all seven types`);
+    }
+    assert.notEqual(exampleText("round-1/quiz.json"), exampleText("round-2/quiz.json"));
+    assert.match(exampleText("brief.md"), /worked example/i);
+    assert.match(exampleText("brief.md"), /planets/i);
+    const outline = exampleText("outline.md").split("\n").filter((line) => /^\d+\. /.test(line));
+    assert.equal(outline.length, 10, "the outline has a numbered line per question");
+    const notes = exampleJson("notes-1.json");
+    assert.ok(Array.isArray(notes) && notes.length >= 3, "notes-1.json holds at least three notes");
+    for (const note of notes) assert.equal(noteBody(note).problem, undefined, JSON.stringify(note));
+    const kinds = notes.map((note) => note.anchor?.kind ?? null);
+    assert.ok(kinds.includes("element") && kinds.includes("text"), `the notes' anchors are ${kinds}`);
+    const answered = exampleText("revision-1.md").split("\n").map((line) => line.match(/^- (n1-\d+): \S/)?.[1]).filter(Boolean);
+    assert.deepEqual(answered, notes.map((_, i) => `n1-${i + 1}`), "revision-1.md answers each note in order");
+    for (const look of ["look-1.md", "look-2.md"]) assert.ok(exampleText(look).trim().length > 0, `${look} is empty`);
+  });
+
+  test("is copied by media example into a media home at its first round's draft, and a second copy or a home in the repository is refused", () => {
+    const home = join(tempDir("media-example"), "home");
+    const made = media("/unused", ["example", "quiz", home]);
+    const dir = join(home, "quizzes", "example");
+    assert.deepEqual([made.code, made.err], [0, ""]);
+    assert.equal(made.out, `media: made quiz/example in ${dir} from the quiz's worked example, its round 1 draft in draft/; next: with LEARNING_MEDIA_HOME=${home}, Daniel approves the outline (media approve quiz/example)\n`);
+    assert.equal(readFileSync(join(home, ".gitignore"), "utf8"), "*/*/work/\n");
+    assert.deepEqual(readdirSync(dir).sort(), ["brief.md", "draft", "export", "outline.md", "piece.json", "rounds"]);
+    for (const name of ["brief.md", "outline.md"]) assert.equal(readFileSync(join(dir, name), "utf8"), exampleText(name));
+    assert.equal(readFileSync(join(dir, "draft", "quiz.json"), "utf8"), exampleText("round-1/quiz.json"));
+    assert.deepEqual([readdirSync(join(dir, "rounds")), readdirSync(join(dir, "export"))], [[], []]);
+    const data = JSON.parse(readFileSync(join(dir, "piece.json"), "utf8"));
+    assert.deepEqual({ ...data, created: undefined }, { format: 1, kind: "quiz", slug: "example", title: exampleJson("round-1/quiz.json").title, created: undefined, round: null, outline_approval: null, exported: null });
+    assert.equal(media(home, ["status", "quiz/example"]).out, "quiz/example, no round yet: next: Daniel approves the outline (media approve)\n");
+
+    const again = media(home, ["example", "quiz", home]);
+    assert.deepEqual([again.code, again.err], [1, `media: quiz/example already exists in ${home}; media status quiz/example says where it is\n`]);
+    assert.deepEqual(readdirSync(join(home, "quizzes")), ["example"], "the refused copy left a directory");
+
+    const inRepo = join(repoRoot, `media-example-${process.pid}`);
+    const refused = media(home, ["example", "quiz", inRepo]);
+    assert.deepEqual([refused.code, refused.err], [1, `media: the media home ${inRepo} is inside a checkout of the public agent-team repository; give media example a media home outside it\n`]);
+    assert.ok(!existsSync(inRepo), "the refused example wrote its home");
+
+    const noKind = media(home, ["example", "film", home]);
+    assert.equal(noKind.code, 2);
+    assert.match(noKind.err, /^media: no kind film in film\/example; a piece is <kind>\/<slug>, its kind one of quiz/);
+    const usage = media(home, ["example", "quiz"]);
+    assert.deepEqual([usage.code, usage.err], [2, "media: this command takes <kind> <media home>; media --help shows the usage\n"]);
+  });
+
+  test("is refused by examples/rerun in a media home inside the repository, before any step", () => {
+    const inRepo = join(repoRoot, `media-rerun-${process.pid}`);
+    const result = spawnSync(rerun, ["quiz", inRepo], { encoding: "utf8", env: gitEnv });
+    assert.deepEqual([result.status, result.stdout, result.stderr], [1, "", `media: the media home ${inRepo} is inside a checkout of the public agent-team repository; give examples/rerun a media home outside it\n`]);
+    assert.ok(!existsSync(inRepo), "the refused rerun wrote its home");
+    const usage = spawnSync(rerun, ["quiz"], { encoding: "utf8", env: gitEnv });
+    assert.equal(usage.status, 2);
+    assert.match(usage.stderr, /^examples\/rerun: usage: examples\/rerun <kind> <media home>\n/);
+  });
+
+  test("is walked by examples/rerun from media example to the export, round 1's notes posted through the review server, and the export is taken offline", async (t) => {
+    if (!withChromium(t)) return;
+    const home = join(tempDir("media-rerun"), "home");
+    const dir = join(home, "quizzes", "example");
+    const child = owned(t, spawn(rerun, ["quiz", home], { env: gitEnv, stdio: ["ignore", "pipe", "pipe"] }));
+    const output = { out: "", err: "" };
+    child.stdout.on("data", (chunk) => {
+      output.out += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      output.err += chunk;
+    });
+    // The review server outlives the media review that starts it; end it with the test whatever happens.
+    const review = join(dir, "work", "review.json");
+    const watch = setInterval(() => {
+      if (existsSync(review)) {
+        clearInterval(watch);
+        ownedPid(t, JSON.parse(readFileSync(review, "utf8")).pid);
+      }
+    }, 50);
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    clearInterval(watch);
+    assert.equal(code, 0, output.out + output.err);
+    assert.equal(output.err, "");
+
+    const lines = output.out.trimEnd().split("\n");
+    const steps = lines.filter((line) => line.startsWith("== "));
+    assert.deepEqual(steps, [
+      `== media example quiz ${home}`,
+      "== media approve quiz/example",
+      "== media check quiz/example",
+      "== the agent's look, from look-1.md, into rounds/1/check.md",
+      "== media review quiz/example --no-open",
+      "== round 1's 4 notes, from notes-1.json, posted to the review page and sent",
+      "== media notes quiz/example",
+      "== round-2/ into draft/, and revision-1.md into rounds/1/revision.md",
+      "== media check quiz/example",
+      "== the agent's look, from look-2.md, into rounds/2/check.md",
+      "== media export quiz/example",
+    ]);
+    const file = join(dir, "export", "example.html");
+    assert.equal(lines.at(-1), file, "the rerun does not end with the export's path");
+    assert.ok(lines.includes("media: the check of quiz/example, round 1, passed; look at each screenshot rounds/1/check.md lists and write your look there"));
+    assert.ok(lines.includes("media: the check of quiz/example, round 2, passed; look at each screenshot rounds/2/check.md lists and write your look there"));
+    assert.ok(lines.some((line) => /^media: review page for quiz\/example, round 1: http:\/\/127\.0\.0\.1:\d+\/[^/]+\/$/.test(line)));
+
+    // The notes went through the server as the page sends them: each one sent, in one batch, as written.
+    const notes = exampleJson("notes-1.json");
+    const sent = readNotes({ dir }, 1);
+    assert.deepEqual(sent.map((note) => [note.id, note.anchor, note.text, note.sent, note.batch]), notes.map((note, i) => [`n1-${i + 1}`, note.anchor, note.text, true, 1]));
+    for (const note of sent) assert.ok(lines.includes(noteLine(note)), `media notes did not print ${noteLine(note)}`);
+
+    const round2 = exampleJson("round-2/quiz.json");
+    assert.equal(readFileSync(file, "utf8"), buildPage(round2));
+    assert.equal(readFileSync(join(dir, "draft", "quiz.json"), "utf8"), exampleText("round-2/quiz.json"));
+    assert.equal(readFileSync(join(dir, "rounds", "1", "revision.md"), "utf8"), exampleText("revision-1.md"));
+    for (const n of [1, 2]) {
+      const check = readFileSync(join(dir, "rounds", String(n), "check.md"), "utf8");
+      assert.match(check, /^Result: passed$/m);
+      assert.equal(sectionOf(check, "## The agent's look").trim(), exampleText(`look-${n}.md`).trim());
+    }
+    const data = JSON.parse(readFileSync(join(dir, "piece.json"), "utf8"));
+    assert.equal(data.round, 2);
+    assert.deepEqual([data.exported.round, data.exported.file], [2, "export/example.html"]);
+    assert.ok(!serverRuns(JSON.parse(readFileSync(review, "utf8"))), "the export left the review server running");
+    assert.match(media(home, ["status", "quiz/example"]).out, /^quiz\/example, round 2: exported \d{4}-\d{2}-\d{2} \(round 2\)\n$/);
+
+    // The export as Daniel takes it months later: the file opened offline, every question right.
+    const browser = await playwright.chromium.launch({ headless: true });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, offline: true });
+    const url = pathToFileURL(file).href;
+    const seen = { requests: [], errors: [] };
+    await context.route(/^(https?|wss?|ftp):/, (route) => route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    page.on("request", (request) => {
+      if (request.url() !== url) seen.requests.push(request.url());
+    });
+    page.on("console", (message) => {
+      if (message.type() === "error") seen.errors.push(message.text());
+    });
+    page.on("pageerror", (error) => seen.errors.push(error.message));
+    await page.goto(url);
+    assert.equal(await page.title(), round2.title);
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    const byId = new Map(round2.questions.map((q) => [q.id, q]));
+    for (let i = 0; i < round2.questions.length; i += 1) {
+      const question = byId.get(await page.locator(".screen.question").getAttribute("data-question-id"));
+      const { answer } = await import(pathToFileURL(loadTypes().get(question.type).driver).href);
+      await answer({ page, area: page.locator(".screen.question .answer"), question, right: true, keys: false });
+      await page.getByRole("button", { name: "Check", exact: true }).click();
+      assert.equal((await page.locator(".feedback .verdict").textContent()).trim(), "Correct", question.id);
+      await page.getByRole("button", { name: i === round2.questions.length - 1 ? "See score" : "Next", exact: true }).click();
+    }
+    assert.equal((await page.locator(".score .result").textContent()).trim(), "Score: 10 of 10");
+    assert.deepEqual(seen, { requests: [], errors: [] });
+  });
+});
+
+// The skill that walks a quiz's rounds, and the README's words for a quiz and its example.
+describe("the making-a-quiz skill and the README", () => {
+  const skill = readFileSync(join(toolkit, "skills", "making-a-quiz", "SKILL.md"), "utf8");
+  const readme = readFileSync(join(toolkit, "README.md"), "utf8");
+
+  test("names when to use it, reads docs/rounds.md first, and holds the quiz's part", () => {
+    const front = skill.match(/^---\nname: (.+)\ndescription: (.+)\n---\n/);
+    assert.ok(front, "SKILL.md's front matter is not a name and a description");
+    assert.equal(front[1], "making-a-quiz");
+    assert.match(front[2], /Use when Daniel asks for a quiz/);
+    const body = skill.slice(front[0].length);
+    const firstStep = body.split("\n").find((line) => /^(1\.|- )/.test(line));
+    assert.match(firstStep, /\$\{CLAUDE_PLUGIN_ROOT\}\/docs\/rounds\.md/, "the skill's first step is not reading docs/rounds.md");
+    for (const heading of ["## The brief", "## The outline", "## The draft", "## The self-check's screenshots", "## The export"]) {
+      assert.ok(body.includes(`\n${heading}\n`), `the skill has no "${heading}" section`);
+    }
+    for (const word of ["50", "quiz.json", "media check", "1280x800", "390x844", "media export", "on Daniel's word", "${CLAUDE_PLUGIN_ROOT}/examples/quiz"]) {
+      assert.ok(body.includes(word), `the skill does not say ${word}`);
+    }
+    for (const type of typeNames()) assert.ok(body.includes(`\`${type}\``), `the skill does not name the type ${type}`);
+  });
+
+  test("the README tells how to use it for a quiz and how to rerun the quiz's worked example", () => {
+    const use = sectionOf(readme, "## Use it");
+    assert.match(use, /quiz/);
+    assert.match(use, /making-a-quiz/);
+    const rerunSection = sectionOf(readme, "## Rerun the worked examples");
+    assert.ok(rerunSection.includes("toolkits/learning-media/examples/rerun quiz "), "the README does not give the quiz's rerun");
+  });
+
+  test("has no em dash and one sentence per line in the toolkit's Markdown", () => {
+    const markdown = filesUnderToolkit().filter((file) => file.endsWith(".md"));
+    for (const file of filesUnderToolkit()) assert.ok(!readFileSync(join(toolkit, file), "utf8").includes("\u2014"), `${file} holds an em dash`);
+    for (const file of markdown) {
+      let fenced = false;
+      // A skill's front matter is YAML, its description one value, so the rule starts after it.
+      const body = readFileSync(join(toolkit, file), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "");
+      for (const line of body.split("\n")) {
+        if (line.startsWith("```")) fenced = !fenced;
+        if (fenced || line.startsWith("|")) continue;
+        // A list marker and an inline code span's content are not sentences of the line.
+        const text = line.replace(/^\s*(\d+\.|[-*])\s+/, "").replace(/`[^`]*`/g, "`code`");
+        assert.ok(!/[a-z0-9)`"*][.?!] +[A-Z`]/.test(text), `${file} holds two sentences on one line: ${line}`);
+      }
+    }
+  });
+
+  function filesUnderToolkit(at = "") {
+    return readdirSync(join(toolkit, at), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? (entry.name === "node_modules" ? [] : filesUnderToolkit(join(at, entry.name))) : [join(at, entry.name)]));
+  }
 });

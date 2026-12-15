@@ -35,8 +35,6 @@ A piece is named `<kind>/<slug>`, as `quiz/planets`, and lives in `<media home>/
 11. **Export.** Only when Daniel says to export, run `media export <piece>`.
     It refuses while the outline changed since its approval, while the draft has no passing check, or while your look is not written, and writes the piece's file under `export/`.
 
-In this version `media review` and `media notes` are not there yet; until they are, take Daniel's markup in the conversation.
-
 ## The two approvals that are Daniel's alone
 
 - The outline: `media approve` runs only on Daniel's explicit approval of the outline in the conversation.

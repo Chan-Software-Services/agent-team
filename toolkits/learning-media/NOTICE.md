@@ -11,6 +11,7 @@ Each toolkit file that adapts one starts with a comment naming the project, its 
 - Files that adapt it:
   - `lib/kinds/quiz/page/quiz.js`
   - `lib/kinds/quiz/page/quiz.css`
+  - `skills/making-a-quiz/SKILL.md`
 - Ideas taken without text:
   - a question as `{q, options, answer, why}`, which the quiz's `prompt`, `options`, `answer` and `explanation` follow;
   - the verdict in words, never a colour alone;
@@ -20,7 +21,9 @@ Each toolkit file that adapts one starts with a comment naming the project, its 
   - one question at a time;
   - the primary button solid and the secondary one a ghost;
   - escaping `</script>` in data inlined into a page;
-  - design tokens at `:root`.
+  - design tokens at `:root`;
+  - a pre-flight checklist before a draft is shown, which the skill's drafting rules follow;
+  - a screenshot pass at a wide and a narrow viewport, which the skill's self-check reading follows.
 
 Its licence:
 

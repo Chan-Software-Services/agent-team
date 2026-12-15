@@ -4,8 +4,9 @@
 //   main(argv)   runs one command and resolves to its exit code: 0 done, 1 refused or a check
 //                failed, 2 usage error
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { doctor } from "./doctor.mjs";
 import { draftFiles, draftHash, placeholder, readJson, sha256, writeAtomic } from "./files.mjs";
@@ -60,16 +61,26 @@ function needDraft(piece) {
   if (draftFiles(paths.draft(piece)).length === 0) throw new MediaError(`media: ${piece.name} has no draft yet; write it in ${paths.draft(piece)}`);
 }
 
+const refuseExisting = (piece) => {
+  if (existsSync(piece.dir)) throw new MediaError(`media: ${piece.name} already exists in ${piece.home}; media status ${piece.name} says where it is`);
+};
+
+// The home, with its .gitignore that keeps each piece's work/ (screenshots, the review server's
+// record) out of a repository Daniel may make of it.
+function makeHome(home) {
+  mkdirSync(home, { recursive: true });
+  const ignore = join(home, ".gitignore");
+  if (!existsSync(ignore)) writeFileSync(ignore, "*/*/work/\n");
+}
+
 async function commandNew(args) {
   const { values, positionals } = parse(args, { title: { type: "string" } }, ["kind", "slug"]);
   const home = homePath();
   const piece = await parsePiece(home, `${positionals[0]}/${positionals[1]}`);
   const refusal = homeRefusal(home);
   if (refusal) throw new MediaError(refusal);
-  if (existsSync(piece.dir)) throw new MediaError(`media: ${piece.name} already exists in ${home}; media status ${piece.name} says where it is`);
-  mkdirSync(home, { recursive: true });
-  const ignore = join(home, ".gitignore");
-  if (!existsSync(ignore)) writeFileSync(ignore, "*/*/work/\n");
+  refuseExisting(piece);
+  makeHome(home);
   for (const dir of ["draft", "rounds", "export"]) mkdirSync(join(piece.dir, dir), { recursive: true });
   writeAtomic(paths.brief(piece), piece.module.briefTemplate);
   writePiece(piece, {
@@ -83,6 +94,50 @@ async function commandNew(args) {
     exported: null,
   });
   print(`media: made ${piece.name} in ${piece.dir}; next: write the brief`);
+  return 0;
+}
+
+// The kind's worked example, as a piece at its first round's draft with its outline not yet
+// approved: examples/rerun walks it from there. The piece is built beside its place and moved in,
+// so a failure leaves no half piece; the build's name is no slug, so no command lists it.
+async function commandExample(args) {
+  const { positionals } = parse(args, {}, ["kind", "media home"]);
+  const raw = positionals[1];
+  const home = resolve(raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw);
+  const piece = await parsePiece(home, `${positionals[0]}/example`);
+  const refusal = homeRefusal(home, "give media example a media home outside it");
+  if (refusal) throw new MediaError(refusal);
+  const example = join(toolkitDir, "examples", piece.kind);
+  if (!existsSync(join(example, "round-1"))) throw new MediaError(`media: the ${piece.kind} kind has no worked example yet`);
+  refuseExisting(piece);
+  makeHome(home);
+  mkdirSync(join(home, piece.module.plural), { recursive: true });
+  const build = mkdtempSync(join(home, piece.module.plural, ".example-"));
+  try {
+    const built = { ...piece, dir: build };
+    for (const dir of ["draft", "rounds", "export"]) mkdirSync(join(build, dir));
+    for (const file of ["brief.md", "outline.md"]) copyFileSync(join(example, file), join(build, file));
+    let title = piece.slug;
+    for (const file of readdirSync(join(example, "round-1")).sort()) {
+      copyFileSync(join(example, "round-1", file), join(build, "draft", file));
+      if (file.endsWith(".json") && title === piece.slug) title = readJson(join(example, "round-1", file)).title ?? title;
+    }
+    writePiece(built, {
+      format: 1,
+      kind: piece.kind,
+      slug: piece.slug,
+      title,
+      created: new Date().toISOString(),
+      round: null,
+      outline_approval: null,
+      exported: null,
+    });
+    renameSync(build, piece.dir);
+  } catch (error) {
+    rmSync(build, { recursive: true, force: true });
+    throw error;
+  }
+  print(`media: made ${piece.name} in ${piece.dir} from the ${piece.kind}'s worked example, its round 1 draft in draft/; next: with LEARNING_MEDIA_HOME=${home}, Daniel approves the outline (media approve ${piece.name})`);
   return 0;
 }
 
@@ -296,11 +351,12 @@ async function commandDoctor(args) {
 
 const lookWrittenIn = (piece, n) => lookWritten(readText(join(paths.round(piece, n), "check.md")));
 
-const notYet = new Set(["frame", "render", "example"]);
+const notYet = new Set(["frame", "render"]);
 
 const commands = {
   doctor: commandDoctor,
   new: commandNew,
+  example: commandExample,
   status: commandStatus,
   approve: commandApprove,
   check: commandCheck,
