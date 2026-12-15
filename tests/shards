@@ -14,13 +14,14 @@
 #                                         files at once: the fewest, from 3 to 8, whose largest ends
 #                                         within 30 minutes by the weights, each shard's files
 #                                         started in the order above, each as one ends, as tests/run
-#                                         starts them. The weights update writes are seconds at
-#                                         the speed of a CI run's median runner, so by them a
-#                                         runner up to 1.67 times as slow as that ends its shard
-#                                         in 50 minutes, the test-shards job's limit; the runners
-#                                         of the 20 CI runs up to 2026-12-14 were at most 1.41
-#                                         times as slow. The committed tests/timings.tsv is not
-#                                         scaled until update next writes it.
+#                                         starts them. The weights are seconds at the speed of
+#                                         the median runner of the CI run that wrote them (see
+#                                         update), and a run is planned by the run before it, so
+#                                         a runner 1.67 times as slow as that run's median reaches
+#                                         the test-shards job's 50-minute limit, with its setup
+#                                         steps still to count; of 40 CI runs up to 2026-12-15 the
+#                                         slowest job was 1.54 times its predecessor's median, so
+#                                         its shard ended in 46 minutes.
 #                                         Prints "count=<n>" and "shards=[1,...,<n>]", the lines
 #                                         CI's shard-plan job writes to GITHUB_OUTPUT, and on stderr
 #                                         each shard's minutes, rounded up to a tenth, and files; a
@@ -35,8 +36,8 @@
 #                                         of 5 seconds or more both there and in the timings being
 #                                         replaced, of its seconds over theirs, and a job with fewer
 #                                         than 3 such files is taken as it printed; so a file is not
-#                                         weighed by the runner it landed on, which in a run of the 20
-#                                         runs up to 2026-12-14 ran up to 1.6 times as fast as another's;
+#                                         weighed by the runner it landed on, which within one of
+#                                         those 40 runs was up to 1.7 times as fast as another's;
 #                                         no CI shard job runs on macOS, so
 #                                         each file keeps the macOS seconds tests/timings.tsv had,
 #                                         and a file it lacks has none; a run whose shard jobs printed
