@@ -287,6 +287,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `teamd-bin/`: the `claude` and `gh` of a test's own `teamd serve`, ahead of the test's stubs: `claude` lists the sessions `as_launch` sends reports as, and `gh` runs a test's `teamd-stubs/gh`; each hands any other call on.
     - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat --no-lease-watch --no-inbox` for its team home, ending once idle.
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
+    - `teamd-paths.bash`: the key, instance lock and socket paths of a home's test `teamd serve`, which `teamd-start.bash` and `common.bash` source.
   - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed, `writer.rs` among them; `--changed` checks only then.
   - `tests/lease-spec.bats`: runs `tests/lease-spec` on stub `quint`, `java` and `cargo`.
   - `tests/leftovers.bats`: what a bats file's tests leave running is ended before bats removes the run directory, and a test that left a process no helper starts is named.

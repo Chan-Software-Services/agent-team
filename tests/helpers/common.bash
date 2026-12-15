@@ -39,6 +39,9 @@ source "$REPO_ROOT/bin/lib/platform.sh"
 # The teardown_file of every bats file, which ends what its tests left running.
 # shellcheck source=tests/helpers/leftovers.bash
 source "$TESTS_DIR/helpers/leftovers.bash"
+# Where a test's teamd serve keeps its lock and socket (teamd_test_key, teamd_test_instance, teamd_test_socket).
+# shellcheck source=tests/helpers/teamd-paths.bash
+source "$TESTS_DIR/helpers/teamd-paths.bash"
 PAUSE_SLEEP=$(type -P sleep)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
@@ -512,7 +515,8 @@ pause() {
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait for it
 # to let the lock go and then for the process to be gone (or a zombie its parent has yet to reap),
-# which it is not the moment the lock is free. The waits are on those events and on no clock: teamd's
+# which it is not the moment the lock is free, read with the machine's ps (command -p), which a test's
+# ps stub, answering every pid as a live process, would keep waiting. The waits are on those events and on no clock: teamd's
 # own stop may take as long as the bounds on its drain, loops, writer, lease watch, connections and
 # runtime allow, and a loaded machine stretches it, so a test that stops it is bounded by the
 # runner's per-test timeout alone. Nothing when none serves the home.
@@ -523,7 +527,7 @@ teamd_test_stop() {
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
   flock "$instance" true
-  while stat=$(ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
+  while stat=$(command -p ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
     pause 0.05
   done
 }
@@ -632,16 +636,6 @@ mcp_report() {
     echo "mcp_report: team report show $1 $id --json failed" >&2
     return 1
   }
-}
-
-# teamd_test_instance: the path of the instance lock of TEAM_HOME's teamd serve, under HOME's
-# state directory, named by the first 12 hex of the sha256 of the home's resolved path; a failure
-# when the home cannot be resolved.
-teamd_test_instance() {
-  local resolved key
-  resolved=$(cd -P -- "$TEAM_HOME" 2>/dev/null && pwd -P) || return 1
-  read -r key _ < <(printf %s "$resolved" | sha256sum)
-  printf '%s\n' "$HOME/.local/state/agent-team/teamd-${key:0:12}.lock"
 }
 
 # seeded_probe: the path of the lease watch's probe when tests/helpers/team-for-tests wrote it, which
@@ -1279,27 +1273,28 @@ fake_main_start() {
 }
 
 # fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
-# and return once it is gone, as systemd's stop does: a new teamd is refused the home while the old
-# one holds it. One still there 10 seconds after TERM ends the stub as failed.
+# and return once it is gone (or a zombie its parent has yet to reap), as systemd's stop does: a new
+# teamd is refused the home while the old one holds it. The wait is on that event and on no clock, as
+# teamd_test_stop's is, since a loaded machine stretches a process's stop: the runner's per-test
+# timeout bounds it.
 fake_main_stop() {
-  local pid tick
+  local pid stat
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
   [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
-  # command -p keeps a test's sleep stub out of the wait.
-  for ((tick = 0; tick < 200; tick++)); do
-    kill -0 "$pid" 2>/dev/null || return 0
+  # command -p keeps a test's ps and sleep stubs out of the wait.
+  while kill -0 "$pid" 2>/dev/null; do
+    stat=$(command -p ps -o stat= -p "$pid" || true)
+    [[ -n $stat && $stat != Z* ]] || return 0
     command -p sleep 0.05
   done
-  echo "fake_main_stop: $2's main process $pid still runs 10 seconds after TERM" >&2
-  exit 1
 }
 
 # fake_service_lines: what both service manager stubs start with, the functions above and what they
 # call and read.
 fake_service_lines() {
   declare -p PAUSE_SLEEP TESTS_DIR
-  declare -f pause teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
+  declare -f pause teamd_test_key teamd_test_instance_path teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
 }
 
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each

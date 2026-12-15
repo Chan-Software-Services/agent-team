@@ -44,7 +44,7 @@ service_pid() {
   local first
   first=$(service_pid)
   kill -0 "$first"
-  [[ -S $(echo "$XDG_RUNTIME_DIR"/agent-team/teamd-*.sock) ]]
+  [[ -S $(teamd_test_socket) ]]
   # Its stderr, where it says only warnings, goes to the test's directory.
   [[ -f $(echo "$BATS_TEST_TMPDIR"/teamd-*.log) ]]
   thread T2
@@ -133,7 +133,7 @@ service_pid() {
   assert_equal "$status" 1
   run service_pid
   assert_equal "$status" 1
-  [[ ! -e $(echo "$XDG_RUNTIME_DIR"/agent-team/teamd-*.sock) ]]
+  [[ ! -e $(teamd_test_socket) ]]
   thread T2
   [[ $(service_pid) != "$first" ]]
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T1 T2"
@@ -159,18 +159,49 @@ service_pid() {
   done
 }
 
+# The process state teamd_test_stop waits on is the machine's, never a test's ps: a stub ps that
+# answers every pid as a live sleeper would keep the wait going for as long as the test lasts.
+@test "teamd_test_stop ends the home's service when the test stubs ps, reading the machine's process state" {
+  thread T1
+  local first
+  first=$(service_pid)
+  stub_command ps
+  stub_reply ps "  500     1 sleep 300"
+  teamd_test_stop
+  run -1 kill -0 "$first"
+  run service_pid
+  assert_equal "$status" 1
+}
+
+# The fake service manager's stop waits for the main process, however long it takes, as systemd's
+# stop does: the per-test timeout bounds it.
+@test "the fake systemctl stop waits for a main process that exits 12 seconds after TERM" {
+  fake_service_managers
+  local units=$HOME/.config/systemd/user program=$BATS_TEST_TMPDIR/slow-door pid
+  mkdir -p "$units"
+  printf '#!%s\ntrap %q TERM\n%q 300 &\nwait\n' "$(command -v bash)" "kill \$!; $PAUSE_SLEEP 12; exit 0" "$PAUSE_SLEEP" >"$program"
+  chmod +x "$program"
+  printf '[Service]\nExecStart=%s serve\n' "$program" >"$units/agent-team-door-discord.service"
+  run -0 systemctl --user start agent-team-door-discord.service
+  pid=$(<"$HOME/.fake-systemd/agent-team-door-discord.service.MainPID")
+  kill -0 "$pid"
+  run -0 systemctl --user stop agent-team-door-discord.service
+  run -1 kill -0 "$pid"
+}
+
 # A stand-in for a service that lets its instance lock go on TERM and takes <seconds> more to exit:
 # fake_slow_service <instance> <sleep> <seconds>, which holds the lock, writes its pid there and
-# stays, with the pid of the <sleep> it stays on in <instance>.sleeper.
+# stays, with the pid of the <sleep> it stays on in <instance>.sleeper. It waits once, so it ends by
+# itself when that sleep ends, 30 seconds on, with no TERM, as a run killed before its stop leaves it.
 fake_slow_service() {
-  setsid bash -c '
+  bash -c '
     exec 9>"$1"
     flock -n 9
     echo $$ >&9
     trap "exec 9>&- ; \"\$2\" \$3 ; kill \$! ; exit 0" TERM
     "$2" 30 9>&- 3>&- &
     echo $! >"$1.sleeper"
-    while :; do wait; done
+    wait
   ' fake-service "$1" "$2" "$3" 3>&- &
 }
 
@@ -203,6 +234,22 @@ slow_stop_test() {
 # clock.
 @test "teamd_test_stop waits for a service that exits more than 5 seconds after TERM" {
   slow_stop_test 7
+}
+
+@test "a stand-in service ends by itself once its sleeper ends, with no TERM" {
+  local instance pid sleeper tick
+  instance=$(teamd_test_instance)
+  mkdir -p "$(dirname "$instance")"
+  fake_slow_service "$instance" "$PAUSE_SLEEP" 1
+  for ((tick = 0; tick < 100; tick++)); do
+    [[ -s $instance.sleeper ]] && ! flock -n "$instance" true && break
+    pause 0.05
+  done
+  read -r pid <"$instance"
+  read -r sleeper <"$instance.sleeper"
+  kill -0 "$pid"
+  kill "$sleeper"
+  gone_or_zombie "$pid"
 }
 
 @test "with_lifecycle_from stops the service, so the next append's service reads the cutover" {
@@ -250,7 +297,7 @@ slow_stop_test() {
   done
   run kill -0 "$pid"
   assert_equal "$status" 1
-  [[ ! -e $(echo "$XDG_RUNTIME_DIR"/agent-team/teamd-*.sock) ]]
+  [[ ! -e $(teamd_test_socket) ]]
 }
 
 @test "the launcher and its service run none of the test's stubs, so a stub sleep counting a script's looks sees no call of theirs" {
