@@ -255,7 +255,6 @@ slow_stop_test() {
 
 @test "the launcher and its service run none of the test's stubs, so a stub sleep counting a script's looks sees no call of theirs" {
   stub_command sleep flock sha256sum setsid tail
-  : >"$STUB_CALLS/curl.log"
   thread T1
   thread T2
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl" | paste -sd' ')" "T1 T2"
