@@ -700,9 +700,18 @@ logged_after_team_ask() {
   assert_equal "$status" 0
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
-  # An ask answered is answered once.
-  run_bin -1 --separate-stderr team answer team sign-in 1564000000000000020
+  # The same command run again answers as the first run did and logs nothing.
+  local before
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team answer team sign-in 1564000000000000020
+  assert_equal "$output" "Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+  # An ask answered is answered once: another message is refused.
+  message "$COORDINATOR" 1564000000000000023 757 "Six a minute."
+  run_bin -1 --separate-stderr team answer team sign-in 1564000000000000023
   assert_equal "$stderr" "team has no open ask sign-in; its asks: none"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
 @test "an ask of the team's own is answered from a thread under #assistant with --channel" {

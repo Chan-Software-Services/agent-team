@@ -893,16 +893,24 @@ async fn team_answer(
 ) -> Result<AnswerAskAnswer, Error> {
     let message = request.message.as_str();
     let id = ask_id(request.id.as_deref().unwrap_or_default(), answer_refused)?;
+    let reference = DoorRef::discord(message)?;
     let (found, ids) = owes::team_ask(shared, &id).await?;
-    let Some(asked) = found else {
-        let asks = if ids.is_empty() {
-            "none".to_owned()
-        } else {
-            ids.join(", ")
-        };
-        return Err(answer_refused(&format!(
-            "team has no open ask {id}; its asks: {asks}"
-        )));
+    let (place, added, logs) = match found {
+        Some(asked) => (asked.place, asked.added, true),
+        None => {
+            let events = events_of(shared, &TaskId::team()).await?;
+            let Some((place, added)) = team_answered_from(&events, &id, &reference) else {
+                let asks = if ids.is_empty() {
+                    "none".to_owned()
+                } else {
+                    ids.join(", ")
+                };
+                return Err(answer_refused(&format!(
+                    "team has no open ask {id}; its asks: {asks}"
+                )));
+            };
+            (place, added, false)
+        }
     };
     lease_refusal(shared, ANSWERS).await?;
     let (places, named) = match &request.channel {
@@ -924,9 +932,7 @@ async fn team_answer(
         ),
     };
     let rules = ReadKind::Answer.rules(&named, None)?;
-    let reference = DoorRef::discord(message)?;
-    let question = asked
-        .place
+    let question = place
         .strip_prefix("Discord ")
         .filter(|question| discord_id(question));
     let since = match question {
@@ -935,8 +941,8 @@ async fn team_answer(
             message: DoorRef::discord(question)?,
         },
         None => SinceAsked::At(Since {
-            bound: Bound::At(Ts::new(&asked.added)?),
-            what: format!("the team asked {id} at {}", asked.added),
+            bound: Bound::At(Ts::new(&added)?),
+            what: format!("the team asked {id} at {added}"),
         }),
     };
     let (read, since) = read_back(shared, &reference, places, Some(since)).await?;
@@ -953,13 +959,39 @@ async fn team_answer(
     if verified.content.trim().is_empty() {
         return Err(Error::from(WordReason::WordHasNoText(message.to_owned())));
     }
-    owes::answered(shared, &id, reference).await?;
+    if logs {
+        owes::answered(shared, &id, reference).await?;
+    }
     Ok(AnswerAskAnswer {
         task: TEAM_TASK.to_owned(),
         id,
         text: vec![verified.content],
         push: None,
     })
+}
+
+/// The place and time the team's ask `id` was opened with, when it is closed
+/// as answered from `message`: a rerun of the command that answered it.
+fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(String, String)> {
+    let key = team_ask_key(id);
+    let message = json!(message);
+    events
+        .iter()
+        .filter(|opened| opened["event"] == "item-opened" && opened["key"] == key.as_str())
+        .find(|opened| {
+            events.iter().any(|closed| {
+                closed["event"] == "item-closed"
+                    && closed["item"] == opened["item"]
+                    && closed["reason"] == "answered"
+                    && closed["message"] == message
+            })
+        })
+        .and_then(|opened| {
+            Some((
+                opened["where"].as_str()?.to_owned(),
+                opened["since"].as_str()?.to_owned(),
+            ))
+        })
 }
 
 async fn numbered(
