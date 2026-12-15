@@ -49,7 +49,8 @@ function media(home, args, { entry = script } = {}) {
   return { code: result.status, out: result.stdout, err: result.stderr };
 }
 
-// A quiz of the three types, in order, its options in order, so a test knows what each shows.
+// A quiz of the seven types, one question each, its options in order, so a test knows what each
+// shows.
 const planets = () => ({
   format: 1,
   title: "Planets & <moons>",
@@ -59,10 +60,34 @@ const planets = () => ({
     { id: "largest", type: "single", prompt: "Which planet is largest?", options: ["Mercury", "Jupiter", "Mars"], answer: 1, explanation: "Jupiter holds more mass than every other planet together.", source: "NASA, Jupiter facts" },
     { id: "giants", type: "multiple", prompt: "Which are gas giants?", options: ["Jupiter", "Earth", "Saturn", "Mars"], answer: [0, 2], explanation: "Jupiter and Saturn are mostly hydrogen and helium." },
     { id: "venus", type: "truefalse", prompt: "Venus is hotter than Mercury.", answer: true, explanation: "Its thick air traps the heat.", source: "NASA, Venus facts" },
+    { id: "red-spot", type: "typed", prompt: "Which planet has the Great Red Spot?", answer: ["Jupiter", "the planet Jupiter"], explanation: "The Great Red Spot is a storm on Jupiter." },
+    { id: "jupiter-width", type: "number", prompt: "How wide is Jupiter at its equator?", answer: 142984, tolerance: 1000, unit: "km", explanation: "About eleven Earths side by side.", source: "NASA, Jupiter facts" },
+    { id: "from-sun", type: "order", prompt: "Put these planets in order from the Sun, nearest first.", items: ["Mercury", "Venus", "Earth", "Mars"], explanation: "The four rocky planets come first." },
+    { id: "moons", type: "match", prompt: "Match each moon to its planet.", pairs: [["Titan", "Saturn"], ["Phobos", "Mars"], ["Io", "Jupiter"]], explanation: "Titan is Saturn's largest moon, Phobos the larger of Mars's two, Io the nearest of Jupiter's large four." },
   ],
 });
-const shownOf = { largest: "Jupiter", giants: "Jupiter; Saturn", venus: "True" };
-const labelOf = { single: "Pick one", multiple: "Pick all that apply", truefalse: "True or false" };
+const shownOf = {
+  largest: "Jupiter",
+  giants: "Jupiter; Saturn",
+  venus: "True",
+  "red-spot": "Jupiter",
+  "jupiter-width": "142,984 km (± 1,000)",
+  "from-sun": "Mercury; Venus; Earth; Mars",
+  moons: "Titan → Saturn; Phobos → Mars; Io → Jupiter",
+};
+const labelOf = {
+  single: "Pick one",
+  multiple: "Pick all that apply",
+  truefalse: "True or false",
+  typed: "Type the answer",
+  number: "Type a number",
+  order: "Put in order",
+  match: "Match the pairs",
+};
+// What each driver's wrong answer leaves marked once checked: [right, wrong]. multiple's drops a
+// right option, typed's and number's mark their one field, order's swaps the first two items and
+// match's the first two pairs.
+const marksOfWrong = { largest: [1, 1], giants: [2, 0], venus: [1, 1], "red-spot": [0, 1], "jupiter-width": [0, 1], "from-sun": [2, 2], moons: [1, 2] };
 
 const piecePaths = (home, slug = "planets") => {
   const dir = join(home, "quizzes", slug);
@@ -104,8 +129,8 @@ describe("the quiz types", () => {
   const one = (type) => types.get(type);
 
   test("are found by listing lib/kinds/quiz/types/, each with its label and its Playwright driver", () => {
-    for (const name of ["single", "multiple", "truefalse"]) {
-      assert.ok(typeNames().includes(name), `typeNames() does not hold ${name}`);
+    assert.deepEqual(typeNames(), Object.keys(labelOf).sort());
+    for (const name of typeNames()) {
       assert.equal(one(name).label, labelOf[name]);
       assert.ok(existsSync(one(name).driver), `${name} has no driver`);
     }
@@ -161,6 +186,90 @@ describe("the quiz types", () => {
     assert.deepEqual(truefalse.check({ answer: true }, false), { correct: false, shown: "True" });
     assert.deepEqual(truefalse.check({ answer: false }, false), { correct: true, shown: "False" });
   });
+
+  test("typed takes a list of accepted answers, and compares after NFC, trimming, one space and, unless case_sensitive, lower case", () => {
+    const q = (fields) => ({ id: "q", type: "typed", ...fields });
+    const typed = one("typed");
+    assert.deepEqual(typed.validate(q({ answer: ["Jupiter"] })), []);
+    assert.deepEqual(typed.validate(q({ answer: ["Jupiter"], case_sensitive: true })), []);
+    assert.deepEqual(typed.validate(q({ answer: [] })), ["answer must be a list of at least one accepted answer"]);
+    assert.deepEqual(typed.validate(q({ answer: "Jupiter" })), ["answer must be a list of at least one accepted answer"]);
+    assert.deepEqual(typed.validate(q({ answer: ["Jupiter", "  "] })), ["each accepted answer must be non-empty text"]);
+    assert.deepEqual(typed.validate(q({ answer: ["Jupiter", 5] })), ["each accepted answer must be non-empty text"]);
+    assert.deepEqual(typed.validate(q({ answer: ["Jupiter"], case_sensitive: "yes" })), ["case_sensitive, when there is one, must be true or false"]);
+    const asked = q({ answer: ["Café au lait", "latte"] });
+    assert.deepEqual(typed.check(asked, "Café au lait"), { correct: true, shown: "Café au lait" });
+    assert.deepEqual(typed.check(asked, "  CAFÉ   au\tLAIT "), { correct: true, shown: "Café au lait" });
+    assert.deepEqual(typed.check(asked, "Latte"), { correct: true, shown: "Café au lait" });
+    assert.deepEqual(typed.check(asked, "Cafe au lait"), { correct: false, shown: "Café au lait" });
+    assert.deepEqual(typed.check(asked, "café au lait please"), { correct: false, shown: "Café au lait" });
+    assert.deepEqual(typed.check(asked, ""), { correct: false, shown: "Café au lait" });
+    assert.deepEqual(typed.check(asked, null), { correct: false, shown: "Café au lait" });
+    const exact = q({ answer: ["NaCl"], case_sensitive: true });
+    assert.deepEqual(typed.check(exact, " NaCl "), { correct: true, shown: "NaCl" });
+    assert.deepEqual(typed.check(exact, "nacl"), { correct: false, shown: "NaCl" });
+  });
+
+  test("number reads the typed text without spaces and thousands commas, is right within the tolerance, and shows the unit", () => {
+    const q = (fields) => ({ id: "q", type: "number", ...fields });
+    const number = one("number");
+    assert.deepEqual(number.validate(q({ answer: 2 })), []);
+    assert.deepEqual(number.validate(q({ answer: -0.5, tolerance: 0.1, unit: "m" })), []);
+    assert.deepEqual(number.validate(q({ answer: "2" })), ["answer must be a number"]);
+    assert.deepEqual(number.validate(q({})), ["answer must be a number"]);
+    assert.deepEqual(number.validate(q({ answer: 2, tolerance: -1 })), ["tolerance, when there is one, must be a number of 0 or more"]);
+    assert.deepEqual(number.validate(q({ answer: 2, tolerance: "1" })), ["tolerance, when there is one, must be a number of 0 or more"]);
+    assert.deepEqual(number.validate(q({ answer: 2, unit: " " })), ["unit, when there is one, must be non-empty text"]);
+    const width = q({ answer: 142984, tolerance: 1000, unit: "km" });
+    const shown = "142,984 km (± 1,000)";
+    for (const text of ["142984", "142,984", " 142 984 ", "143,984", "141984.0", "142,000.5"]) {
+      assert.deepEqual(number.check(width, text), { correct: true, shown }, text);
+    }
+    for (const text of ["143,985", "141983.9", "-142984", "142.984", "142,984 km", "1e5", "", null]) {
+      assert.deepEqual(number.check(width, text), { correct: false, shown }, String(text));
+    }
+    const exact = q({ answer: -2.5 });
+    assert.deepEqual(number.check(exact, "-2.5"), { correct: true, shown: "-2.5" });
+    assert.deepEqual(number.check(exact, "- 2.50"), { correct: true, shown: "-2.5" });
+    assert.deepEqual(number.check(exact, "-2.51"), { correct: false, shown: "-2.5" });
+    assert.deepEqual(number.check(exact, "+2.5"), { correct: false, shown: "-2.5" });
+    assert.deepEqual(number.check(exact, "-2,5"), { correct: false, shown: "-2.5" });
+    assert.deepEqual(number.check(q({ answer: 0.5 }), ".5"), { correct: true, shown: "0.5" });
+  });
+
+  test("order takes 2 to 8 distinct items, right only in the given order", () => {
+    const q = (fields) => ({ id: "q", type: "order", ...fields });
+    const order = one("order");
+    assert.deepEqual(order.validate(q({ items: ["a", "b"] })), []);
+    assert.deepEqual(order.validate(q({ items: ["a"] })), ["items must be a list of 2 to 8"]);
+    assert.deepEqual(order.validate(q({ items: Array.from({ length: 9 }, (_, i) => `i${i}`) })), ["items must be a list of 2 to 8"]);
+    assert.deepEqual(order.validate(q({ items: ["a", ""] })), ["each item must be non-empty text"]);
+    assert.deepEqual(order.validate(q({ items: ["a", "b", "a"] })), ["item a is listed twice"]);
+    const asked = q({ items: ["Mercury", "Venus", "Earth"] });
+    assert.deepEqual(order.check(asked, [0, 1, 2]), { correct: true, shown: "Mercury; Venus; Earth" });
+    assert.deepEqual(order.check(asked, [1, 0, 2]), { correct: false, shown: "Mercury; Venus; Earth" });
+    assert.deepEqual(order.check(asked, [0, 1]), { correct: false, shown: "Mercury; Venus; Earth" });
+    assert.deepEqual(order.check(asked, null), { correct: false, shown: "Mercury; Venus; Earth" });
+  });
+
+  test("match takes 2 to 8 pairs of distinct sides, right only when every pair matches", () => {
+    const q = (fields) => ({ id: "q", type: "match", ...fields });
+    const match = one("match");
+    assert.deepEqual(match.validate(q({ pairs: [["a", "1"], ["b", "2"]] })), []);
+    assert.deepEqual(match.validate(q({ pairs: [["a", "1"]] })), ["pairs must be a list of 2 to 8"]);
+    assert.deepEqual(match.validate(q({ pairs: Array.from({ length: 9 }, (_, i) => [`l${i}`, `r${i}`]) })), ["pairs must be a list of 2 to 8"]);
+    assert.deepEqual(match.validate(q({ pairs: [["a", "1"], ["b"]] })), ["each pair must be [left, right], both non-empty text"]);
+    assert.deepEqual(match.validate(q({ pairs: [["a", "1"], ["b", " "]] })), ["each pair must be [left, right], both non-empty text"]);
+    assert.deepEqual(match.validate(q({ pairs: [["a", "1"], ["a", "2"]] })), ["left item a is listed twice"]);
+    assert.deepEqual(match.validate(q({ pairs: [["a", "1"], ["b", "1"]] })), ["right item 1 is listed twice"]);
+    const asked = q({ pairs: [["Titan", "Saturn"], ["Phobos", "Mars"], ["Io", "Jupiter"]] });
+    const shown = "Titan → Saturn; Phobos → Mars; Io → Jupiter";
+    assert.deepEqual(match.check(asked, [0, 1, 2]), { correct: true, shown });
+    assert.deepEqual(match.check(asked, [1, 0, 2]), { correct: false, shown });
+    assert.deepEqual(match.check(asked, [0, 0, 2]), { correct: false, shown });
+    assert.deepEqual(match.check(asked, [0, 1]), { correct: false, shown });
+    assert.deepEqual(match.check(asked, null), { correct: false, shown });
+  });
 });
 
 describe("a quiz.json's validation", () => {
@@ -192,9 +301,9 @@ describe("a quiz.json's validation", () => {
       "question Bad Id: prompt must be non-empty text",
       "question Bad Id: explanation must be non-empty text",
       "question Bad Id: source, when there is one, must be non-empty text",
-      'question 6: id must be lowercase letters, digits and "-"',
-      `question 6: type "essay" is not one of ${typeNames().join(", ")}`,
-      "question 7: must be an object",
+      'question 10: id must be lowercase letters, digits and "-"',
+      `question 10: type "essay" is not one of ${typeNames().join(", ")}`,
+      "question 11: must be an object",
     ]);
   });
 
@@ -202,7 +311,18 @@ describe("a quiz.json's validation", () => {
     const quiz = planets();
     quiz.questions[0].answer = 3;
     quiz.questions[2].answer = "yes";
-    assert.deepEqual(validateQuiz(JSON.stringify(quiz)).problems, ["question largest: answer 3 is out of range, options run 0 to 2", "question venus: answer must be true or false"]);
+    quiz.questions[3].answer = [];
+    quiz.questions[4].answer = "142,984";
+    quiz.questions[5].items = ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"];
+    quiz.questions[6].pairs = [["Titan", "Saturn"]];
+    assert.deepEqual(validateQuiz(JSON.stringify(quiz)).problems, [
+      "question largest: answer 3 is out of range, options run 0 to 2",
+      "question venus: answer must be true or false",
+      "question red-spot: answer must be a list of at least one accepted answer",
+      "question jupiter-width: answer must be a number",
+      "question from-sun: items must be a list of 2 to 8",
+      "question moons: pairs must be a list of 2 to 8",
+    ]);
   });
 });
 
@@ -215,7 +335,7 @@ describe("the built page", () => {
     assert.ok(data, "the page holds no quiz-data element");
     assert.ok(!data.includes("<"), "the quiz's data holds a raw <");
     assert.deepEqual(JSON.parse(data), planets());
-    for (const name of ["single", "multiple", "truefalse"]) assert.ok(html.includes(`type: "${name}"`), `the page does not inline the ${name} type`);
+    for (const name of typeNames()) assert.ok(html.includes(`type: "${name}"`), `the page does not inline the ${name} type`);
     assert.doesNotMatch(html, /https?:\/\//, "the page names an address it could load");
   });
 
@@ -292,17 +412,17 @@ describe("the quiz page in Chromium", () => {
       assert.equal(await page.title(), "Planets & <moons>");
       assert.equal(await text(".start .title"), "Planets & <moons>");
       assert.equal(await text(".start .description"), "Five minutes on the planets. </script><!-- stays text");
-      assert.equal(await text(".start .count"), "3 questions");
+      assert.equal(await text(".start .count"), "7 questions");
       assert.ok(await button("Start").isVisible());
       await page.keyboard.press("Enter");
-      assert.equal(await text(".question .position"), "Question 1 of 3");
+      assert.equal(await text(".question .position"), "Question 1 of 7");
       await storesNothing();
     } finally {
       await context.close();
     }
   });
 
-  test("takes every type right by its keys at 1280x800: 1-9 pick, Enter checks and then goes on", async (t) => {
+  test("takes every type right by its keys at 1280x800: 1-9 pick, typing, Space on Up and Down, arrows in a select, Enter checks and then goes on", async (t) => {
     if (!withChromium(t)) return;
     const quiz = planets();
     const { context, page, text, button, storesNothing } = await open(quiz, { width: 1280, height: 800 });
@@ -310,7 +430,7 @@ describe("the quiz page in Chromium", () => {
       await button("Start").click();
       for (const [i, question] of quiz.questions.entries()) {
         const screen = page.locator(".screen.question");
-        assert.equal(await text(".question .position"), `Question ${i + 1} of 3`);
+        assert.equal(await text(".question .position"), `Question ${i + 1} of 7`);
         assert.equal(await page.locator(".progress[role=progressbar]").getAttribute("aria-valuenow"), String(i));
         assert.equal(await screen.getAttribute("data-type"), question.type);
         assert.equal(await text(".question .kind"), labelOf[question.type]);
@@ -330,10 +450,10 @@ describe("the quiz page in Chromium", () => {
         assert.match(await screen.getAttribute("class"), /\bis-right\b/);
         assert.ok((await page.locator(".answer .right").count()) > 0, "the right option is not marked");
         assert.equal(await page.locator(".answer .wrong").count(), 0);
-        assert.ok(await button(i === 2 ? "See score" : "Next").isVisible());
+        assert.ok(await button(i === 6 ? "See score" : "Next").isVisible());
         await page.keyboard.press("Enter");
       }
-      assert.equal(await text(".score .result"), "Score: 3 of 3");
+      assert.equal(await text(".score .result"), "Score: 7 of 7");
       assert.equal(await text(".score .missed-heading"), "Missed");
       assert.equal(await text(".score .missed-none"), "None");
       assert.ok(await button("Take again").isVisible());
@@ -358,16 +478,18 @@ describe("the quiz page in Chromium", () => {
         assert.equal(await text(".feedback .shown"), `Answer: ${shownOf[question.id]}`);
         assert.equal(await text(".feedback .explanation"), question.explanation);
         assert.match(await page.locator(".screen.question").getAttribute("class"), /\bis-wrong\b/);
-        // The right options marked, and the pick's wrong one; multiple's driver drops a right one.
-        assert.equal(await page.locator(".answer .right").count(), Array.isArray(question.answer) ? question.answer.length : 1);
-        assert.equal(await page.locator(".answer .wrong").count(), question.type === "multiple" ? 0 : 1);
-        assert.ok(await page.locator(".answer button").first().isDisabled(), "the options stay open after Check");
+        const [right, wrong] = marksOfWrong[question.id];
+        assert.equal(await page.locator(".answer .right").count(), right, `${question.id}'s right marks`);
+        assert.equal(await page.locator(".answer .wrong").count(), wrong, `${question.id}'s wrong marks`);
+        const controls = page.locator(".answer").locator("button, input, select");
+        assert.ok((await controls.count()) > 0);
+        for (const control of await controls.all()) assert.ok(await control.isDisabled(), `a control of ${question.id} stays open after Check`);
         await noSidewaysScroll(`question ${question.id} after Check`);
-        await button(i === 2 ? "See score" : "Next").click();
+        await button(i === 6 ? "See score" : "Next").click();
       }
-      assert.equal(await text(".score .result"), "Score: 0 of 3");
+      assert.equal(await text(".score .result"), "Score: 0 of 7");
       const missed = page.locator(".score ul.missed li");
-      assert.equal(await missed.count(), 3);
+      assert.equal(await missed.count(), 7);
       for (const [i, question] of quiz.questions.entries()) {
         assert.equal((await missed.nth(i).locator(".prompt").textContent()).trim(), question.prompt);
         assert.equal((await missed.nth(i).locator(".shown").textContent()).trim(), `Answer: ${shownOf[question.id]}`);
@@ -417,6 +539,132 @@ describe("the quiz page in Chromium", () => {
     }
   });
 
+  // A quiz of one question, as `fields` make it.
+  const oneQuestion = (fields) => ({
+    format: 1,
+    title: "One",
+    description: "",
+    shuffle: { questions: false, options: false },
+    questions: [{ id: "q", prompt: "Answer this.", explanation: "Because.", ...fields }],
+  });
+
+  test("typed gives a labelled text box, focused, whose blank text keeps Check off", async (t) => {
+    if (!withChromium(t)) return;
+    const { context, page, text, button, storesNothing } = await open(oneQuestion({ type: "typed", answer: ["Ganymede"] }), { width: 1280, height: 800 });
+    try {
+      await button("Start").click();
+      const box = page.getByRole("textbox", { name: "Your answer" });
+      assert.ok(await box.evaluate((element) => element === document.activeElement), "the text box is not focused");
+      await page.keyboard.type("   ");
+      assert.ok(await button("Check").isDisabled(), "Check is on for blank text");
+      // A digit is typed, never taken as a pick.
+      await page.keyboard.type("ganymede 3");
+      assert.equal(await box.inputValue(), "   ganymede 3");
+      await box.fill("  GANYMEDE ");
+      assert.ok(await button("Check").isEnabled());
+      await page.keyboard.press("Enter");
+      assert.equal(await text(".feedback .verdict"), "Correct");
+      await storesNothing();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("number shows its unit, keeps Check off for text it cannot read, and takes a negative with thousands commas", async (t) => {
+    if (!withChromium(t)) return;
+    const { context, page, text, button, storesNothing } = await open(oneQuestion({ type: "number", answer: -12345.5, unit: "m" }), { width: 390, height: 844 });
+    try {
+      await button("Start").click();
+      const box = page.getByRole("textbox", { name: "Your answer, in m" });
+      assert.equal(await text(".answer .unit"), "m");
+      for (const unread of ["twelve", "12.3.4", "1e4", "--5"]) {
+        await box.fill(unread);
+        assert.ok(await button("Check").isDisabled(), `Check is on for ${unread}`);
+      }
+      await box.fill("-12,345.5");
+      assert.ok(await button("Check").isEnabled());
+      await button("Check").click();
+      assert.equal(await text(".feedback .verdict"), "Correct");
+      await storesNothing();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("order never shows its items already in order, moves them by Up and Down, and keeps the focus on the moved item", async (t) => {
+    if (!withChromium(t)) return;
+    const items = ["Mercury", "Venus", "Earth"];
+    const { context, page, button, storesNothing } = await open(oneQuestion({ type: "order", items }), { width: 1280, height: 800 });
+    const shown = () => page.locator(".answer [data-item]").evaluateAll((rows) => rows.map((row) => Number(row.dataset.item)));
+    try {
+      const seen = new Set();
+      for (let take = 0; take < 12; take += 1) {
+        if (take > 0) await page.reload();
+        await button("Start").click();
+        const order = await shown();
+        assert.deepEqual([...order].sort(), [0, 1, 2]);
+        assert.notDeepEqual(order, [0, 1, 2], "the items were shown already in order");
+        seen.add(order.join(""));
+      }
+      assert.ok(seen.size > 1, "twelve takes showed the items in one order");
+
+      const rows = page.locator(".answer [data-item]");
+      assert.ok(await rows.first().getByRole("button", { name: /^Up, / }).isDisabled(), "the first row's Up is on");
+      assert.ok(await rows.last().getByRole("button", { name: /^Down, / }).isDisabled(), "the last row's Down is on");
+      assert.equal(await rows.first().getByRole("button").last().textContent(), "Down");
+      assert.ok(await button("Check").isDisabled(), "Check is on before a move");
+      const [first, second, third] = await shown();
+      await page.getByRole("button", { name: `Down, ${items[first]}`, exact: true }).focus();
+      await page.keyboard.press(" ");
+      assert.deepEqual(await shown(), [second, first, third]);
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), `Down, ${items[first]}`);
+      await page.keyboard.press(" ");
+      assert.deepEqual(await shown(), [second, third, first]);
+      // On the last row Down is off, so the focus goes to its Up.
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), `Up, ${items[first]}`);
+      assert.ok(await button("Check").isEnabled());
+      await storesNothing();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("match gives each left item a select of the right items, shuffled, and keeps Check off until each is chosen", async (t) => {
+    if (!withChromium(t)) return;
+    // A right item longer than a phone is wide: its select must still fit the row, never scroll it.
+    const pairs = [["Titan", "Saturn"], ["Phobos", "Mars"], ["Io", "Jupiter"], ["Triton", "Neptune, the eighth and farthest planet from the Sun"]];
+    const { context, page, button, storesNothing, noSidewaysScroll } = await open(oneQuestion({ type: "match", pairs }), { width: 390, height: 844 });
+    try {
+      const seen = new Set();
+      for (let take = 0; take < 8; take += 1) {
+        if (take > 0) await page.reload();
+        await button("Start").click();
+        const options = await page.getByLabel("Titan", { exact: true }).locator("option").evaluateAll((all) => all.map((option) => [option.value, option.textContent]));
+        assert.deepEqual(options[0], ["", "Choose"]);
+        assert.deepEqual(options.slice(1).sort(), pairs.map(([, right], index) => [String(index), right]).sort());
+        seen.add(options.map(([value]) => value).join(""));
+      }
+      assert.ok(seen.size > 1, "eight takes showed the right items in one order");
+      await noSidewaysScroll("match question");
+
+      for (const [index, [left]] of pairs.entries()) {
+        const select = page.getByLabel(left, { exact: true });
+        assert.equal(await select.inputValue(), "");
+        assert.ok(await button("Check").isDisabled(), `Check is on with ${left} not chosen`);
+        await select.selectOption(String(index));
+      }
+      assert.ok(await button("Check").isEnabled());
+      await page.getByLabel("Io", { exact: true }).selectOption("");
+      assert.ok(await button("Check").isDisabled(), "Check is on after Io went back to Choose");
+      await page.getByLabel("Io", { exact: true }).selectOption("2");
+      await button("Check").click();
+      assert.equal(await page.locator(".answer .right").count(), 4);
+      await storesNothing();
+    } finally {
+      await context.close();
+    }
+  });
+
   test("starts afresh on a reload, keeping nothing of the take", async (t) => {
     if (!withChromium(t)) return;
     const quiz = planets();
@@ -426,11 +674,11 @@ describe("the quiz page in Chromium", () => {
       await page.locator('.answer [data-option="1"]').click();
       await button("Check").click();
       await button("Next").click();
-      assert.equal(await text(".question .position"), "Question 2 of 3");
+      assert.equal(await text(".question .position"), "Question 2 of 7");
       await page.reload();
-      assert.equal(await text(".start .count"), "3 questions");
+      assert.equal(await text(".start .count"), "7 questions");
       await button("Start").click();
-      assert.equal(await text(".question .position"), "Question 1 of 3");
+      assert.equal(await text(".question .position"), "Question 1 of 7");
       await storesNothing();
     } finally {
       await context.close();
