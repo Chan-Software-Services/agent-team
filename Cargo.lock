@@ -1886,6 +1886,7 @@ dependencies = [
 name = "team-model"
 version = "0.1.0"
 dependencies = [
+ "jiff 1.0.3",
  "proptest",
  "regex",
  "schemars 1.2.3",

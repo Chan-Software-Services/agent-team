@@ -88,6 +88,7 @@ mod id;
 mod item;
 mod lease;
 mod ledger;
+mod machine;
 mod platform;
 mod report;
 mod teamd;
@@ -104,6 +105,7 @@ pub use id::IdReason;
 pub use item::ItemReason;
 pub use lease::LeaseReason;
 pub use ledger::LedgerReason;
+pub use machine::MachineReason;
 pub use platform::PlatformReason;
 pub use report::ReportReason;
 pub use teamd::TeamdReason;
@@ -236,6 +238,7 @@ pub enum Reason {
     Word(WordReason),
     Door(DoorReason),
     Config(ConfigReason),
+    Machine(MachineReason),
 }
 
 pub const TABLES: &[(&str, &[(&str, Class)])] = &[
@@ -254,6 +257,7 @@ pub const TABLES: &[(&str, &[(&str, Class)])] = &[
     ("word", WordReason::ROWS),
     ("door", DoorReason::ROWS),
     ("config", ConfigReason::ROWS),
+    ("machine", MachineReason::ROWS),
 ];
 
 impl Reason {
@@ -273,6 +277,7 @@ impl Reason {
             Reason::Guard(reason) => reason.id(),
             Reason::Item(reason) => reason.id(),
             Reason::Word(reason) => reason.id(),
+            Reason::Machine(reason) => reason.id(),
             Reason::Door(reason) => reason.id(),
             Reason::Config(reason) => reason.id(),
         }
@@ -294,6 +299,7 @@ impl Reason {
             Reason::Guard(reason) => reason.class(),
             Reason::Item(reason) => reason.class(),
             Reason::Word(reason) => reason.class(),
+            Reason::Machine(reason) => reason.class(),
             Reason::Door(reason) => reason.class(),
             Reason::Config(reason) => reason.class(),
         }
@@ -316,6 +322,7 @@ impl fmt::Display for Reason {
             Reason::Guard(reason) => reason.fmt(formatter),
             Reason::Item(reason) => reason.fmt(formatter),
             Reason::Word(reason) => reason.fmt(formatter),
+            Reason::Machine(reason) => reason.fmt(formatter),
             Reason::Door(reason) => reason.fmt(formatter),
             Reason::Config(reason) => reason.fmt(formatter),
         }
@@ -397,6 +404,12 @@ impl From<ItemReason> for Reason {
 impl From<WordReason> for Reason {
     fn from(reason: WordReason) -> Self {
         Reason::Word(reason)
+    }
+}
+
+impl From<MachineReason> for Reason {
+    fn from(reason: MachineReason) -> Self {
+        Reason::Machine(reason)
     }
 }
 

@@ -114,7 +114,8 @@
 // queued or running ("a switch is already running"); while it runs the status says "Collecting
 // selection...", and its line there ("Sent selection <id>: <n> items" or why it failed) stands
 // until the next selection or the page loads anew, a switch that only resizes the page showing it
-// again. Each change of the state is pushed to the window's page while it is on localhost.
+// again (not a mobile size in WebKit, which opens a fresh context). Each change of the state is
+// pushed to the window's page while it is on localhost.
 // A window whose page or browser Daniel closes is dropped (status's window null, "no window")
 // while the host runs on; `proto open` opens a new one.
 // An error answers { error: "<one line>" }: 400 a bad body, target or URL (one off localhost is
@@ -197,7 +198,8 @@ let collapsed = false;
 let placing = null;
 // Whether a selection is being collected, the last one stored, { id, items }, and the last
 // collection's line, which stands until the next selection or the page loads anew: a switch that
-// only resizes the page shows it again.
+// only resizes the page shows it again, but not a mobile size in WebKit, which opens a fresh
+// context.
 let selecting = false;
 let lastSelection = null;
 let collectionLine = null;

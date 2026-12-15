@@ -91,7 +91,7 @@ fn each_transition_of_the_word_machine_is_the_specs() {
             "deferred defer deferred-already",
             "deferred confirm logged",
             "deferred void voided",
-            "voided log logged-already",
+            "voided log voided-already",
             "voided defer voided-already",
             "voided confirm voided-already",
             "voided void voided-already",
@@ -138,8 +138,8 @@ fn each_refusal_is_refused_with_its_words_and_moves_nothing() -> Result<(), Stri
     assert_eq!(
         refused(words.step(&word, WordInput::Log)),
         said(
-            "word_logged_already",
-            "word merge-approved/T12/1001 was logged already"
+            "word_voided_already",
+            "word merge-approved/T12/1001 is void"
         )
     );
     assert_eq!(
@@ -244,7 +244,7 @@ fn a_second_line_of_a_word_held_logs_nothing_new_and_leaves_its_state() -> Resul
         .apply(&approved("5")?)
         .and_then(Result::err)
         .map(|error| error.reason.id().to_owned());
-    assert_eq!(refused.as_deref(), Some("word_logged_already"));
+    assert_eq!(refused.as_deref(), Some("word_voided_already"));
     assert_eq!(words.state(&word), Some(WordState::Voided));
     assert_eq!(words.state(&other), Some(WordState::Logged));
     Ok(())
@@ -346,7 +346,6 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
     assert_eq!(
         words
             .words()
-            .iter()
             .map(|(word, state)| format!("{word} {}", state.name()))
             .collect::<Vec<_>>(),
         [

@@ -449,7 +449,8 @@ fn run_service(
             .ok_or_else(|| Error::from(PlatformReason::UnitPathUnwritable(PathBuf::from(&path))))?;
         service::spec(&platform.team_home()?, code, path)
     };
-    let door_spec = |code: &Path| service::door_spec(&platform.team_home()?, code);
+    let door_spec =
+        |code: &Path| service::door_spec(&platform.team_home()?, &platform.runtime_dir(), code);
     let built = code_dir();
     let line = match command {
         ServiceCommand::Install => service::install(platform, &spec(&built)?)?,
