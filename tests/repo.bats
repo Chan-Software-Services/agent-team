@@ -3815,8 +3815,7 @@ so_many() { local i; for ((i = 0; i < $1; i++)); do echo "$2"; done; }
 @test "the committed timings plan every shard within its 30 minutes on four CPUs" {
   local shard limit
   unset TEAM_HOME TESTS_TIMINGS
-  # 30 minutes at the median runner's speed, 1.5 times over, ends inside the shard job's own limit,
-  # which the header's 1.67 holds to.
+  # 30 minutes half again as slow ends inside the shard job's own limit.
   limit=$(sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/s/^    timeout-minutes: \([0-9]*\)$/\1/p' "$REPO_ROOT/.github/workflows/ci.yml")
   ((limit * 2 > 30 * 3)) || { echo "test-shards' limit, '$limit' minutes, is not above 1.5 times 30" >&2; return 1; }
   GITHUB_ACTIONS='' run -0 --separate-stderr "$REPO_ROOT/tests/shards" plan 4
@@ -5221,7 +5220,7 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$(printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30')"
 }
 
-# tests/shards update on a CI run whose two shard jobs ran at different speeds: the first job's
+# tests/shards update on a CI run whose first two shard jobs ran at different speeds: the first job's
 # files took what the timings it replaces had them take, the second's twice that. Each job's
 # seconds are brought to the run's median speed, so a file is not weighed by the runner it landed
 # on: the median job here is half way between the two.

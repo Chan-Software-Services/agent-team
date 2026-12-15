@@ -14,11 +14,13 @@
 #                                         files at once: the fewest, from 3 to 8, whose largest ends
 #                                         within 30 minutes by the weights, each shard's files
 #                                         started in the order above, each as one ends, as tests/run
-#                                         starts them. The weights are seconds at the speed of a
-#                                         CI run's median runner (see update), so a runner up to
-#                                         1.67 times as slow as that ends its shard in 50 minutes,
-#                                         the test-shards job's limit; the runners of the 20 CI
-#                                         runs up to 2026-12-14 were at most 1.41 times as slow.
+#                                         starts them. The weights update writes are seconds at
+#                                         the speed of a CI run's median runner, so by them a
+#                                         runner up to 1.67 times as slow as that ends its shard
+#                                         in 50 minutes, the test-shards job's limit; the runners
+#                                         of the 20 CI runs up to 2026-12-14 were at most 1.41
+#                                         times as slow. The committed tests/timings.tsv is not
+#                                         scaled until update next writes it.
 #                                         Prints "count=<n>" and "shards=[1,...,<n>]", the lines
 #                                         CI's shard-plan job writes to GITHUB_OUTPUT, and on stderr
 #                                         each shard's minutes, rounded up to a tenth, and files; a

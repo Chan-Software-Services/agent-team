@@ -25,7 +25,7 @@
 # By the same timings shard-plan also says how many shards there are (tests/shards plan, for its
 # runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
 # from 3 to 8, whose largest ends within 30 minutes by seconds at the speed of the run's median
-# runner (tests/shards update), so a runner up to 1.67 times as slow still ends inside the shard
+# runner when it read a run (tests/shards update), so a runner up to 1.67 times as slow still ends inside the shard
 # job's 50 minutes; a shard still over at 8 is a warning annotation.
 # A newer run cancels an older one of the same event and ref, a pull request's (its
 # refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
