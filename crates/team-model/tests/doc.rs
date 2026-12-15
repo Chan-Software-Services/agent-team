@@ -285,6 +285,48 @@ fn a_decision_in_two_rows_landing_nowhere_cited_twice_elsewhere_or_nowhere_is_na
 }
 
 #[test]
+fn a_decision_landing_in_a_dated_adr_is_linked_by_its_name_and_a_label_other_than_the_file_is_named()
+ {
+    let tree = Memory::default().file(
+        "docs/adr/2026-12-16-dated-way.md",
+        &text(&[
+            "---",
+            "layer: implementation",
+            "kind: adr",
+            "describes: [bin/x]",
+            "verified: 2026-12-16",
+            "sources: [H1, H2, H3]",
+            "status: accepted",
+            "---",
+            "",
+            "# A dated way",
+        ]),
+    );
+    let doc = text(&[
+        "# Doc",
+        "",
+        "## Decisions index",
+        "",
+        "<!-- data: decisions -->",
+        "",
+        "| Id | Says | Supersedes | Lands in |",
+        "| - | - | - | - |",
+        "| H1 | x | - | [ADR 2026-12-16-dated-way](adr/2026-12-16-dated-way.md) |",
+        "| H2 | x | - | [ADR 2026-12-16](adr/2026-12-16-dated-way.md) |",
+        "| H3 | x | - | [ADR 2026-12-17-dated-way](adr/2026-12-16-dated-way.md) |",
+        "",
+        "<!-- /data: decisions -->",
+    ]);
+    assert_eq!(
+        line_and_reason(&decision_problems(&tree, "docs/doc.md", &doc)),
+        expected(&[
+            "10: H2 lands in neither a link to a section, an ADR's link nor superseded",
+            "11: H3 lands in neither a link to a section, an ADR's link nor superseded",
+        ])
+    );
+}
+
+#[test]
 fn a_decision_landing_in_an_adrs_link_whose_file_is_missing_or_whose_sources_do_not_list_it_is_named()
  {
     let tree = Memory::default()
