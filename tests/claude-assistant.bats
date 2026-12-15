@@ -701,9 +701,10 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
 
 @test "its role triggers exactly its plugin's skills, and its header names the plugin" {
   local role=$REPO_ROOT/roles/assistant.md skills=$REPO_ROOT/plugins/assistant-skills/skills
-  # Each "`<name>` skill" the role names, against each directory of the plugin's skills.
+  # Each "`<name>` skill" the role names, against each directory of the plugin's skills and the code's consult skill (in claude/skills, which every role may name).
   assert_equal "$(grep -oE '`[a-z]+(-[a-z]+)*` skill' "$role" | sed -E 's/^`([^`]*)`.*/\1/' | sort -u | paste -sd ' ')" \
-    "$(cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')"
+    "$( (cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n'; echo consult) | sort | paste -sd ' ')"
+  [[ -d $REPO_ROOT/claude/skills/consult ]]
   grep -qF '`walk` skill' "$role"
   run_bin -0 claude-assistant --help
   assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "its skills, walk, load from plugins/assistant-skills; no other session loads them"
