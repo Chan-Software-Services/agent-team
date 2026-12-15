@@ -2,7 +2,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask, QueueWait};
@@ -11,7 +10,6 @@ use team_model::registry::Provider;
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 pub const SCHEMA: &str = "team-queue/2";
-pub const WAITS_SCHEMA: &str = "team-queue-waits/2";
 const PLAN_SCHEMA: &str = "team-capacity-plan/1";
 const COSTS_SCHEMA: &str = "team-capacity-costs/1";
 const CAPACITY_LIMIT: Duration = Duration::from_secs(120);
@@ -53,23 +51,6 @@ pub struct Listed {
     pub unranked: Vec<QueueItem>,
     pub problems: Vec<QueueProblem>,
     pub findings: Vec<Finding>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Wait {
-    pub proposal: String,
-    pub waits: String,
-    pub since: String,
-    pub days: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Waits {
-    pub schema: &'static str,
-    pub days: u32,
-    pub count: usize,
-    pub says: String,
-    pub waits: Vec<Wait>,
 }
 
 pub struct Capacity {
@@ -403,50 +384,6 @@ pub fn text(listed: &Listed, answer: &QueueAnswer) -> String {
     section("Unranked", &unranked, &|item| {
         format!("- {}: {}", item.proposal, item.problems.join("; "))
     });
-    lines.join("\n") + "\n"
-}
-
-#[must_use]
-pub fn waits(answer: &QueueAnswer, days: u32, now: Timestamp) -> Waits {
-    let bound = i64::from(days) * 86_400;
-    let mut waits: Vec<Wait> = answer
-        .items
-        .iter()
-        .filter(|item| item.opened.is_none())
-        .filter_map(|item| {
-            let waits = item.waits.as_ref()?;
-            let since: Timestamp = waits.since.parse().ok()?;
-            (now.as_second() - since.as_second() > bound).then(|| Wait {
-                proposal: item.proposal.clone(),
-                waits: waits.text.clone(),
-                since: waits.since.clone(),
-                days: waits.days,
-            })
-        })
-        .collect();
-    waits.sort_by(|one, other| (&one.since, &one.proposal).cmp(&(&other.since, &other.proposal)));
-    Waits {
-        schema: WAITS_SCHEMA,
-        days,
-        count: waits.len(),
-        says: format!(
-            "{} older than {}",
-            count(waits.len(), "wait"),
-            count(days as usize, "day")
-        ),
-        waits,
-    }
-}
-
-#[must_use]
-pub fn waits_text(waits: &Waits) -> String {
-    let mut lines = vec![waits.says.clone()];
-    lines.extend(
-        waits
-            .waits
-            .iter()
-            .map(|wait| format!("- {}: {}: {}", wait.proposal, age(wait.days), wait.waits)),
-    );
     lines.join("\n") + "\n"
 }
 

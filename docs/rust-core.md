@@ -1030,6 +1030,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723, tested by `tests/team-merge.bats` |
 | 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
+| 5b | The findings `team queue list --json` makes (`queue-ready`, `queue`, `queue-review-due`) become attention items, with the same texts and next steps | Kept: T843's `queue-review-due`, made in Rust by `team queue list` and passed on by `team-sweep`'s queue relay, tested by `tests/team-queue-review.bats` |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
 | 5b | A plan's approval records the sha256 of each ticket file beside `plan.md`'s, `spec.md`'s and `scope.txt`'s, and a done ticket whose file changed since opens an attention item naming it and the tickets it blocks; the engine never undoes a done ticket (T767 Q4) | New |
 | 5b | An event kind the enum does not name is refused at every schema version but the two historical kinds of version 0, which are named (T767 Q19) | New |

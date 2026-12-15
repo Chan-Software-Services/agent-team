@@ -2,7 +2,8 @@
 # team queue review: the record of the last queue review, a queue-reviewed ledger event that
 # team queue review --done appends, and the due line it gives team queue list --json (the
 # queue-review-due finding) and team queue review: due once the weekly quota reset has passed with
-# no review since it, else 7 days after the last review when no quota reading can be had.
+# no review since it, else 7 days after the last review when no quota reading can be had; and the
+# age of a proposal's waits line, which team queue list shows beside each wait.
 
 load helpers/common
 
@@ -65,6 +66,19 @@ quota_reset_ago() {
 printf '{"schema":"team-quota/1","windows":{"seven_day":{"resets_at":"%s"}}}\n' \
   "$(cat "$BATS_TEST_TMPDIR/resets-at")"
 SH
+}
+
+# Log <id>, approved, proposed <days> days ago with the fields given:
+# waits_proposal <days> <id> [<jq object of fields>]
+waits_proposal() {
+  queue_proposal "$(ago "$1")" "$2" "${3:-{\}}"
+  queue_event "$(ago "$1")" team proposal-approved "$2" '{by: "import"}'
+}
+
+# list --json's waiting proposals, each as {proposal, days}, one compact line.
+ages() {
+  guard_sandbox && "$CODE_CHECKOUT/bin/team" queue list --json |
+    jq -c '[.waiting[] | {proposal, days: .waits.days}]'
 }
 
 # A queue-reviewed event logged by hand <days> days ago: reviewed_ago <days> [<hand-off>]
@@ -255,4 +269,43 @@ review_text() {
   assert_equal "$output" ""
   run_bin -75 --separate-stderr team queue review --json
   assert_equal "$output" ""
+}
+
+@test "a waits line's age is from the event that last set it, never another field's change" {
+  waits_proposal 20 a-kept '{waits: "Daniel'"'"'s word"}'
+  waits_proposal 20 b-changed '{waits: "the vendor'"'"'s reply"}'
+  # Another field of a-kept changes later, and b-changed's waits is set again.
+  queue_event "$(ago 3)" team proposal-amended a-kept '{summary: "the kept one, reworded"}'
+  queue_event "$(ago 3)" team proposal-amended b-changed '{waits: "the vendor'"'"'s second reply"}'
+  assert_equal "$(ages)" '[{"proposal":"a-kept","days":20},{"proposal":"b-changed","days":3}]'
+  # The text shows each age beside its wait, before the conditions not met.
+  opened_task T7
+  waits_proposal 2 d-both '{waits: "the vendor'"'"'s reply", after: ["T7 merged"]}'
+  waits_proposal 0 e-today '{waits: "Daniel'"'"'s word"}'
+  run_bin -0 --separate-stderr team queue list
+  assert_equal "$stderr" ""
+  assert_contains "$output" "- a-kept (proj, priority 1, S): the kept one, reworded; waits for Daniel's word (20 days)"
+  assert_contains "$output" "- d-both (proj, priority 1, S): the d-both; waits for the vendor's reply (2 days), T7 merged"
+  assert_contains "$output" "- e-today (proj, priority 1, S): the e-today; waits for Daniel's word (under a day)"
+  # --json gives waits as {text, since, days}, and null for a proposal that waits on nothing.
+  waits_proposal 1 f-ready
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -c '.waiting[] | select(.proposal == "a-kept") | .waits | {text, days, since: (.since | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))}' <<<"$output")" \
+    '{"text":"Daniel'"'"'s word","days":20,"since":true}'
+  assert_equal "$(jq -c '.ready[] | {proposal, waits}' <<<"$output")" '{"proposal":"f-ready","waits":null}'
+}
+
+@test "the view never shows a wait's age, so it does not change from day to day" {
+  waits_proposal 20 a-old '{waits: "Daniel'"'"'s word"}'
+  # teamd writes the view after a proposal event on the machine that holds the lease.
+  "$REPO_ROOT/bin/team" lease take >/dev/null
+  run_bin -0 team queue amend a-old --size M
+  # teamd writes it after the answer, so the test waits up to 10 seconds for the line.
+  local line="- a-old (proj, priority 1, M): the a-old; waits for Daniel's word"
+  for _ in {1..100}; do
+    [[ $(cat "$TEAM_HOME/tasks/queue.md" 2>/dev/null) != *"$line"* ]] || break
+    pause 0.1
+  done
+  assert_contains "$(cat "$TEAM_HOME/tasks/queue.md")" "$line"
+  [[ $(cat "$TEAM_HOME/tasks/queue.md") != *"days)"* ]]
 }

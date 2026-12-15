@@ -313,7 +313,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["memory", "collect", "T1"],
     &["findings", "triage", "T1/2026-12-04T10:15:00Z/1", "drop"],
     &["memory", "ticket", "--summary", "a summary", "M1"],
-    &["queue", "waits", "--json"],
+    &["queue", "review", "--json"],
     &["status"],
     &["sessions"],
     &["report", "show", "T1", "20261204T101500Z-0a1b2c"],

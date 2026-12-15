@@ -150,7 +150,6 @@ tests/team-project.bats	13	17
 tests/team-queue-list.bats	45	
 tests/team-queue-notes.bats	28	
 tests/team-queue-tidy.bats	21	
-tests/team-queue-waits.bats	10	
 tests/team-queue.bats	18	
 tests/team-quota.bats	34	
 tests/team-records-rewrite.bats	12	27

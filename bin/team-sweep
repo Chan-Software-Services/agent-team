@@ -291,6 +291,9 @@
 #                  problems: "queue: <n> problem(s) in the queue: <the first two>; next: fix each
 #                  proposal team queue check names"; or, when team queue fails or prints no
 #                  team-queue/2 view, "queue: <its last line on stderr>: fix what team queue names"
+#   queue-review-due  after queue, with task and session null: team queue list's, once the week's
+#                  reset has passed with no queue review since it: the due line, then "run the
+#                  queue-review skill" (team queue review --help has its words)
 #   current-stale  after it, with task and session null: the current items whose task closed, and
 #                  the until items on a task T<m> merged that closed with no merge (each by T<m>),
 #                  as team-current check --json names them: "current: <n> item(s) name a closed task:

@@ -2674,7 +2674,7 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; 
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
-# list --json's object ($queue), its findings (queue-ready, queue) as team queue made them, then
+# list --json's object ($queue), its findings (queue-ready, queue, queue-review-due) as team queue made them, then
 # team-current check --json's ($current), one current-stale finding naming each item whose task
 # closed, and each until item on a task T<m> merged that closed with no merge (its closed entry's
 # task being T<m>), counting items by id, so an item with both entries is one, then team-current due --json's for the coordinator's list ($due), one current-due finding

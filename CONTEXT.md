@@ -84,6 +84,10 @@ _Avoid_: `list_waiting`
 **The queue**:
 The task queue, the proposals approved and not yet opened.
 
+**Queue review**:
+The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
+It ends in one list of what waits on Daniel.
+
 **Body store**:
 The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
 
