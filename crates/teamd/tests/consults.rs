@@ -130,7 +130,7 @@ fn take(local: &Local, writer: &mut Writer, request: ConsultRecordRequest) -> Co
     .expect("taken")
     {
         Changed::Recorded(answer) => answer,
-        Changed::Listed(_) => panic!("another answer"),
+        Changed::Listed(_) | Changed::Evidence(_) => panic!("another answer"),
     }
 }
 
@@ -142,7 +142,7 @@ fn list(
     let clock = FakeClock::new(Timestamp::now());
     match consults::changed(local.platform.as_ref(), writer, Change::List(query), &clock) {
         Ok(Changed::Listed(answer)) => Ok(answer),
-        Ok(Changed::Recorded(_)) => panic!("another answer"),
+        Ok(Changed::Recorded(_) | Changed::Evidence(_)) => panic!("another answer"),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -458,4 +458,38 @@ fn a_ref_that_two_records_share_is_refused_with_decision_elevens_words() {
         error.contains("ref 0123456789ab names two consults: give more of it"),
         "{error}"
     );
+}
+
+#[test]
+fn the_evidence_lists_each_recorded_consult_with_its_task_and_each_citation() {
+    let record = "ab".repeat(32);
+    let local = Local::new(&[
+        opened("T830"),
+        json!({"ts": "2026-11-03T00:00:00Z", "task": "T830", "event": "consult-cited",
+            "record": record, "recommends": "A", "by": "ask q1"}),
+    ]);
+    let mut writer = local.writer();
+    let answer = take(
+        &local,
+        &mut writer,
+        good(CHOOSE, CHOOSE_VERDICT, Some("T830")),
+    );
+    assert_eq!(answer.outcome, "recorded", "{answer:?}");
+    let clock = FakeClock::new(Timestamp::now());
+    let Changed::Evidence(evidence) = consults::changed(
+        local.platform.as_ref(),
+        &mut writer,
+        Change::Evidence,
+        &clock,
+    )
+    .expect("read") else {
+        panic!("another answer");
+    };
+    assert_eq!(evidence.consulted.len(), 1);
+    assert_eq!(
+        evidence.consulted[0].task.as_ref().map(ToString::to_string),
+        Some("T830".to_owned())
+    );
+    assert_eq!(evidence.cited.len(), 1);
+    assert_eq!(evidence.cited[0].recommends, "A");
 }

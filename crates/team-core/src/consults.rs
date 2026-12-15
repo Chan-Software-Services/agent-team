@@ -18,9 +18,19 @@ pub struct Line {
     pub why: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cited {
+    pub ts: Ts,
+    pub task: TaskId,
+    pub record: BodyHash,
+    pub recommends: String,
+    pub by: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Consults {
     lines: Vec<Line>,
+    cited: Vec<Cited>,
 }
 
 impl Consults {
@@ -30,6 +40,16 @@ impl Consults {
     }
 
     pub fn apply(&mut self, event: &Event) {
+        if let EventKind::ConsultCited(cited) = &event.kind {
+            self.cited.push(Cited {
+                ts: event.ts.clone(),
+                task: event.task.clone(),
+                record: cited.record.clone(),
+                recommends: cited.recommends.clone(),
+                by: cited.by.clone(),
+            });
+            return;
+        }
         let EventKind::Consulted(consulted) = &event.kind else {
             return;
         };
@@ -55,5 +75,10 @@ impl Consults {
     #[must_use]
     pub fn lines(&self) -> &[Line] {
         &self.lines
+    }
+
+    #[must_use]
+    pub fn cited(&self) -> &[Cited] {
+        &self.cited
     }
 }

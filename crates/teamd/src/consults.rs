@@ -11,7 +11,8 @@ use team_core::consults::Line;
 use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
 use team_model::consult::{
-    Judgement, Margin, Packet, Record, RecordFields, Stronger, Subject, ref_of, resolve_ref,
+    Citation, Consulted, Judgement, Margin, Packet, Record, RecordFields, Stronger, Subject,
+    ref_of, resolve_ref,
 };
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::ids::{BodyHash, TaskId, Ts};
@@ -31,12 +32,20 @@ const GONE: &str = "the record file is missing or changed";
 pub enum Change {
     Record(Box<ConsultRecordRequest>),
     List(ConsultListQuery),
+    Evidence,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Evidence {
+    pub consulted: Vec<Consulted>,
+    pub cited: Vec<Citation>,
 }
 
 #[derive(Debug)]
 pub enum Changed {
     Recorded(ConsultRecordAnswer),
     Listed(ConsultListAnswer),
+    Evidence(Evidence),
 }
 
 fn refused(why: String) -> Error {
@@ -49,7 +58,14 @@ pub async fn record(
 ) -> Result<ConsultRecordAnswer, Error> {
     match run(&shared, Change::Record(Box::new(request))).await? {
         Changed::Recorded(answer) => Ok(answer),
-        Changed::Listed(_) => Err(unexpected()),
+        Changed::Listed(_) | Changed::Evidence(_) => Err(unexpected()),
+    }
+}
+
+pub async fn evidence(shared: &Shared) -> Result<Evidence, Error> {
+    match run(shared, Change::Evidence).await? {
+        Changed::Evidence(evidence) => Ok(evidence),
+        Changed::Recorded(_) | Changed::Listed(_) => Err(unexpected()),
     }
 }
 
@@ -59,7 +75,7 @@ pub async fn list(
 ) -> Result<ConsultListAnswer, Error> {
     match run(&shared, Change::List(query)).await? {
         Changed::Listed(answer) => Ok(answer),
-        Changed::Recorded(_) => Err(unexpected()),
+        Changed::Recorded(_) | Changed::Evidence(_) => Err(unexpected()),
     }
 }
 
@@ -96,6 +112,34 @@ pub fn changed(
             taken(platform, writer, *request, &at).map(Changed::Recorded)
         }
         Change::List(query) => listed(platform, writer, &query).map(Changed::Listed),
+        Change::Evidence => Ok(Changed::Evidence(evidence_of(writer))),
+    }
+}
+
+fn evidence_of(writer: &Writer) -> Evidence {
+    let consults = &writer.replay().consults;
+    Evidence {
+        consulted: consults
+            .lines()
+            .iter()
+            .filter(|line| line.recorded)
+            .filter_map(|line| {
+                Some(Consulted {
+                    record: line.record.clone()?,
+                    task: Some(line.task.clone()).filter(|task| !task.is_team()),
+                    at: line.ts.clone(),
+                })
+            })
+            .collect(),
+        cited: consults
+            .cited()
+            .iter()
+            .map(|cited| Citation {
+                record: cited.record.clone(),
+                recommends: cited.recommends.clone(),
+                at: cited.ts.clone(),
+            })
+            .collect(),
     }
 }
 

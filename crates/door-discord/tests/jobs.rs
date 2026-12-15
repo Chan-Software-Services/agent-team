@@ -430,6 +430,38 @@ fn post_sends_attachments_on_the_first_message_as_multipart() {
     assert!(text.ends_with(&format!("--{boundary}--\r\n")));
 }
 
+#[test]
+fn post_sends_a_markdown_record_but_not_other_plain_bytes() {
+    let fixture = Fixture::new();
+    let record = fixture.file("0f0f.md", b"# verdict\n");
+    fixture.discord.on(
+        &format!("POST channels/{INTERVIEW}/messages"),
+        vec![ok(json!({"id": "903"}))],
+    );
+    let answer = fixture.post(json!({
+        "place": "interview",
+        "text": "look",
+        "attachments": [{"path": record, "name": "0f0f.md"}],
+    }));
+    assert_eq!(
+        answer["attachments"],
+        json!([{"message": discord("903"), "name": "0f0f.md"}])
+    );
+    let text = fixture.discord.calls()[0].text();
+    assert!(text.contains(
+        "name=\"files[0]\"; filename=\"0f0f.md\"\r\nContent-Type: text/markdown\r\n\r\n# verdict\n\r\n"
+    ));
+    let binary = fixture.file("1a1a.md", &[0xff, 0xfe, 0x00]);
+    let refused = fixture.post(json!({
+        "place": "interview",
+        "text": "look",
+        "attachments": [{"path": binary, "name": "1a1a.md"}],
+    }));
+    let (class, reason) = failure(&refused);
+    assert_eq!(class, "refused");
+    assert!(reason.contains("not a PNG, JPEG, WebP or GIF"), "{reason}");
+}
+
 fn form_files(call: &fake::Call) -> Vec<String> {
     call.text()
         .split("name=\"files[")

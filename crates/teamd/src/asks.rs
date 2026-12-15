@@ -8,7 +8,7 @@ use team_api::door::{
     PlaceRole, PostJob, ReadSourceJob, SourceAnswer,
 };
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
-use team_core::door::{self, DEADLINE};
+use team_core::door::DEADLINE;
 use team_core::items;
 use team_core::items::owes::team_ask_key;
 use team_core::writer::Batched;
@@ -23,6 +23,7 @@ use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
 
 use crate::api::Shared;
+use crate::ask_consults;
 use crate::inbox;
 use crate::owes;
 use crate::posts::{
@@ -99,6 +100,8 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             file.display()
         )));
     }
+    let consulted = ask_consults::check(&shared, Some(&task), &id, &question, &events).await?;
+    question = consulted.text.clone();
     let script = match &request.script {
         None => None,
         Some(script) => {
@@ -140,9 +143,16 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             line["ts"] = json!(now());
             line.to_string()
         })
+        .chain(
+            ask_consults::lines(&consulted.cited, &now())
+                .iter()
+                .map(Value::to_string),
+        )
         .collect();
     ledger::check(WRITER, &checked.join("\n"))?;
-    let attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
+    let mut attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
+    let recorded = attachments.len();
+    attachments.extend(consulted.records);
     lease_refusal(&shared, POSTS).await?;
     let ping = items::ping(&task, conversation.id(), &line);
     let staged_question = Staged::write(&shared, format!("{question}\n").as_bytes())?;
@@ -191,7 +201,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     .await;
     let mut attached = Vec::new();
     if let Some(answer) = &posted.answer {
-        for image in &answer.attachments {
+        for image in answer.attachments.iter().take(recorded) {
             attached.push(json!({
                 "task": task.as_str(),
                 "event": "attachment-posted",
@@ -278,6 +288,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let mut asked = Value::Object(asked);
     asked["ts"] = json!(ts);
     lines.push(asked);
+    lines.extend(ask_consults::lines(&consulted.cited, &ts));
     let question_refs: Vec<&DoorRef> = posted
         .answer
         .as_ref()
@@ -337,6 +348,8 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
             file.display()
         )));
     }
+    let consulted = ask_consults::check(&shared, None, &id, &question, &[]).await?;
+    let question = consulted.text.clone();
     let line = items::first_line(&question);
     if line.contains(" | ") {
         return Err(ask_refused(
@@ -349,6 +362,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     let staged = Staged::write(&shared, format!("{question}\n").as_bytes())?;
     scan_files(&shared, "team-ask", None, &[staged.path.as_path()]).await?;
     drop(staged);
+    let attachments = consulted.records;
 
     let effect = EffectKey {
         effect: EffectKind::DoorPost.into(),
@@ -362,11 +376,11 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     let coordinator = "the post to #coordinator";
     let posted = post(
         &shared,
-        (coordinator, door::post_deadline(0)),
+        (coordinator, StagedAttachment::deadline(&attachments)),
         PostJob {
             place: DoorPlace::Channel(DoorChannel::Coordinator),
             text: question,
-            attachments: Vec::new(),
+            attachments: attachments.iter().map(StagedAttachment::for_door).collect(),
             mentions: DoorMentions::Users,
             mention_owner: true,
             flags: 0,
@@ -411,7 +425,13 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
             text: line,
             place: format!("Discord {}", first.id()),
             messages,
-            after: vec![settled],
+            after: std::iter::once(settled)
+                .chain(
+                    ask_consults::lines(&consulted.cited, &now())
+                        .iter()
+                        .map(Value::to_string),
+                )
+                .collect(),
         },
     )
     .await?;
