@@ -7,7 +7,7 @@ description: Run agent-team's weekly queue review from reading to the answers. U
 
 A queue review is the weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
 `team queue review` does the part a script can do: it re-checks each wait against the ledger, the calendar and the Rust core's steps table, and sorts each proposal under a hint (ready now, waits on Daniel, waits on the team, or stale), with the clocks that run out before the next review.
-You confirm or move each hint by judgment, clear the waits that ended, open what is ready as room allows, drop what is stale, and end with one list of what waits on Daniel, which the assistant holds for their next `/walk`.
+You confirm or move each hint by judgment, clear the waits that ended, open what is ready as room allows, drop what is stale, and end with one list of what waits on Daniel, which the assistant holds for their next walk.
 The review is no task: it opens no thread and changes no code.
 
 1. **Read.** Run `team queue review` and `team queue review --json`.
@@ -32,7 +32,7 @@ The review is no task: it opens no thread and changes no code.
    - Then `Opened:`, `Made ready:` and `Dropped:` lines naming the proposals, the opened with their task numbers and the dropped with their reasons.
    - Then a `## Waits on you` section, one line for each item, `**<n>** - <id>: <question>; options: ...; recommended: ...`, the numbers bold and never a Markdown ordered list, which Discord renumbers.
    - The clocks' lines go last in the section.
-   - The file ends asking the assistant to hold the list for Daniel's next `/walk`.
+   - The file ends asking the assistant to hold the list for Daniel's next walk.
    Run `team-assistant send walkthrough --file <list>`, then send `assistant` the line `COORDINATOR H<n> walkthrough`, the id the script printed.
    With nothing on Daniel, send no hand-off.
 5. **Record.** Run `team queue review --done --handoff H<n>`, or `--done` alone with no hand-off.
