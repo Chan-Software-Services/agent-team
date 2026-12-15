@@ -3325,7 +3325,7 @@ SH
 
 # T886: Linux refuses one argument over 128 KB, and a queue of 131,436 bytes made every sweep exit 126
 # on "jq: Argument list too long".
-@test "a team queue view of over 256 KB does not stop the sweep: it ends 1 with its findings, and 0 with none" {
+@test "a team queue view of over 256 KB does not stop the sweep: it ends 1 with the queue's finding, and with none of the queue's when the view has none" {
   queue_room
   opened T3
   launch T3 builder 4f2a9c1e
