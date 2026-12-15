@@ -42,7 +42,7 @@ section() {
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8179
+ROLE_CAPS="assistant 8175
 assistant-read 4476
 builder 3882
 ops 5735
@@ -63,7 +63,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29670
+manual_bytes=29666
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -740,11 +740,12 @@ $WORKER_INSTRUCTIONS"
 
 # T295: after a pass the coordinator's checks wait, team-next T<n> --ci, waits on the PR's checks,
 # not a worker; its reruns are a sanctioned write beside team-merge and team-catch-up, and the merge
-# still needs every check green on the exact head.
+# still needs every check green on the exact head. A new repository by team-repo-create on Daniel's
+# word is another sanctioned action.
 @test "the manual arms the checks wait at the pass and the catch-up, names its reruns among the sanctioned actions, and keeps the merge green" {
   local merge
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
-  grep -qxF -- "- You change projects only through the scripts' sanctioned actions: making and returning worktrees, fetching, merging through \`team-merge\` and \`team-catch-up\`, and the checks wait's reruns of an infrastructure failure." "$manual"
+  grep -qxF -- "- You change projects only through the scripts' sanctioned actions: making and returning worktrees, fetching, merging through \`team-merge\` and \`team-catch-up\`, the checks wait's reruns of an infrastructure failure, and a new repository by \`team-repo-create\` on Daniel's word." "$manual"
   assert_contains "$merge" "On a reviewer's pass on a PR, \`team-next\` logs the pass, refusing a pass whose PR head moved, and says to arm the checks wait, \`team-next T<n> --ci\` with Bash \`run_in_background\`, which prints the next step once the checks end (the merge ask, a fix round or a \`blocked:\` line; on exit 75, arm it again)"
   assert_contains "$merge" "\`team-catch-up T<n>\` when the merge is clean, which needs no rereview and says to arm \`team-next T<n> --ci\` again"
   section coordinator 'Branches and merging' | grep -qF "and never red: every required check, the project's local checks (which \`team-merge\` runs through \`team-checks\`) and \`agent-review\` green on the exact head; the checks wait of step 6 waits on them with \`team-ci-wait\`, which always ends."
