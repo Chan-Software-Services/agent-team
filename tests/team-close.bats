@@ -451,6 +451,24 @@ EOF
   assert_contains "$stderr" "team-close: removed .scratch/shots/ of $slot"
 }
 
+# A Rust project's worktree builds into its own ignored target/, which git worktree remove takes
+# with the worktree, so a returned git slot holds no build output (a treehouse slot would).
+@test "a returned git worktree takes its ignored target/ build output with it" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  # The project's .gitignore ignores target/, as agent-team's does.
+  echo /target/ >>"$(git -C "${slot:?}" rev-parse --git-path info/exclude)"
+  mkdir -p "$slot/target/debug/deps" "$slot/target/release"
+  echo object >"$slot/target/debug/deps/libx.rlib"
+  echo binary >"$slot/target/release/teamd"
+  git -C "${slot:?}" check-ignore -q target/debug/deps/libx.rlib
+  work_and_push "$slot" feature.txt
+  run_bin -0 team-close T1
+  [[ ! -e $slot/target ]]
+  [[ ! -e $slot ]]
+  assert_equal "$(git -C "${home:?}" worktree list | wc -l)" "1"
+}
+
 @test "a kept worktree keeps its .scratch/shots/, and the worktree returned beside it does not" {
   run_bin -0 team-open home feature feat work "Do the work"
   run_bin -0 team-open --task T1 --add conv feat move
