@@ -5332,6 +5332,37 @@ fn a_word_logged_again_is_answered_as_the_first_time_with_no_read_and_no_second_
 }
 
 #[test]
+fn two_logs_of_one_word_at_once_log_one_line_and_both_get_its_push() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let line = merge_word_on(7, "abcdef1234567");
+    let one = log_word_in_thread(&home, line.clone());
+    let first_read = door_job(&door, &mut jobs);
+    let two = log_word_in_thread(&home, line);
+    let second_read = door_job(&door, &mut jobs);
+    for read in [first_read, second_read] {
+        door.door_result(
+            &read.id,
+            &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+        )
+        .expect("the read's result is taken");
+    }
+    for caller in [one, two] {
+        assert_eq!(
+            caller.join().expect("the caller ends").expect("the word"),
+            merge_answer()
+        );
+    }
+    assert_eq!(lines_of(&home, "merge-approved").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn one_message_that_approves_two_prs_logs_two_lines_under_two_act_keys() {
     let (home, token) = asking_home();
     home.append_outside(PR);
