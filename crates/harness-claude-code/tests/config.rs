@@ -38,14 +38,22 @@ fn the_team_server_runs_team_mcp_for_the_task_and_session() {
 }
 
 #[test]
-fn the_codegraph_server_serves_the_worktree_always_loaded_with_telemetry_off() {
+fn the_codegraph_server_runs_the_launcher_in_the_worktree_through_sh_always_loaded_with_telemetry_and_watchdogs_off()
+ {
     assert_eq!(
         mcp_servers(&[codegraph()]),
         json!({"mcpServers": {
             "codegraph": {
-                "command": "/usr/local/bin/codegraph",
-                "args": ["serve", "--mcp", "--path", "/work/tree with space", "--no-telemetry"],
-                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
+                "command": "/bin/sh",
+                "args": [
+                    "-c",
+                    "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry",
+                    "codegraph-serve",
+                    "/work/tree with space",
+                    "/usr/local/bin/codegraph"
+                ],
+                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1", "CODEGRAPH_NO_WATCHDOG": "1"},
+                "timeout": 120_000,
                 "alwaysLoad": true
             }
         }})
@@ -62,11 +70,33 @@ fn both_servers_render_side_by_side() {
                 "args": ["mcp", "--task", "T7", "--session", "T7-builder-04"]
             },
             "codegraph": {
-                "command": "/usr/local/bin/codegraph",
-                "args": ["serve", "--mcp", "--path", "/work/tree with space", "--no-telemetry"],
-                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
+                "command": "/bin/sh",
+                "args": [
+                    "-c",
+                    "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry",
+                    "codegraph-serve",
+                    "/work/tree with space",
+                    "/usr/local/bin/codegraph"
+                ],
+                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1", "CODEGRAPH_NO_WATCHDOG": "1"},
+                "timeout": 120_000,
                 "alwaysLoad": true
             }
         }})
+    );
+}
+
+#[test]
+fn a_worktree_with_a_space_a_quote_and_a_dollar_is_passed_whole_as_an_argument() {
+    let worktree = "/work/it's a \"tree\" $HOME";
+    let rendered = mcp_servers(&[BuiltinServer::CodeGraph {
+        program: PathBuf::from("/usr/local/bin/codegraph"),
+        worktree: PathBuf::from(worktree),
+    }]);
+    let entry = &rendered["mcpServers"]["codegraph"];
+    assert_eq!(entry["args"][3], worktree);
+    assert_eq!(
+        entry["args"][1],
+        "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry"
     );
 }

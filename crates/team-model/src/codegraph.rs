@@ -223,6 +223,32 @@ pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
     servers
 }
 
+/// CodeGraph's bundled launcher, given the real path of the `codegraph` found on `PATH`, the
+/// operating system and the architecture (`std::env::consts::OS` and `ARCH`): the program the npm
+/// package's `npm-shim.js` starts beside its own Node, a candidate until it is found to be a file.
+#[must_use]
+pub fn bundled_launcher(real: &Path, os: &str, arch: &str) -> Option<PathBuf> {
+    if real.file_name()? != "npm-shim.js" {
+        return None;
+    }
+    let os = match os {
+        "linux" => "linux",
+        "macos" => "darwin",
+        _ => return None,
+    };
+    let arch = match arch {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return None,
+    };
+    Some(
+        real.parent()?
+            .join("node_modules/@colbymchenry")
+            .join(format!("codegraph-{os}-{arch}"))
+            .join("bin/codegraph"),
+    )
+}
+
 pub fn simple_commands(command: &str) -> Vec<SimpleCommand> {
     let mut reader = Reader {
         chars: command.chars().collect(),
