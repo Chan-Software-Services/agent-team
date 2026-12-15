@@ -44,6 +44,7 @@ struct Fields {
     summary: String,
     priority: Number,
     size: ProposalSize,
+    path: Option<String>,
     after: Vec<String>,
     waits: Option<Wait>,
     from: Vec<TaskId>,
@@ -275,6 +276,7 @@ impl Queue {
                     summary: proposed.summary.clone(),
                     priority: proposed.priority.clone(),
                     size: proposed.size,
+                    path: proposed.path.as_deref().and_then(said),
                     after: proposed.after.clone().unwrap_or_default(),
                     waits: proposed.waits.as_deref().and_then(wait),
                     from: proposed.from.clone().unwrap_or_default(),
@@ -300,6 +302,9 @@ impl Queue {
             set(&mut fields.takes, amended.takes.as_ref());
             if let Some(guarded) = &amended.guarded {
                 fields.guarded = said(guarded);
+            }
+            if let Some(path) = &amended.path {
+                fields.path = said(path);
             }
             if amended.body.is_some() {
                 fields.body_set = event.ts.clone();
@@ -391,6 +396,16 @@ impl Condition {
     }
 }
 
+#[must_use]
+pub fn after_form(text: &str) -> Option<String> {
+    (Condition::of(text) == Condition::Malformed).then(|| {
+        format!(
+            "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
+            quoted(text)
+        )
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outside {
     pub projects: Result<Vec<String>, String>,
@@ -418,6 +433,7 @@ pub struct Item {
     pub proposed: Ts,
     pub priority: Number,
     pub size: ProposalSize,
+    pub path: Option<String>,
     pub after: Vec<After>,
     pub waits: Option<Wait>,
     pub from: Vec<TaskId>,
@@ -854,6 +870,7 @@ impl<'fold> Fold<'fold> {
             proposed: fields.proposed.clone(),
             priority: fields.priority.clone(),
             size: fields.size,
+            path: fields.path.clone(),
             after,
             waits: fields.waits.clone(),
             from: fields.from.clone(),
@@ -971,10 +988,7 @@ impl<'fold> Fold<'fold> {
             | Condition::Phase(..)
             | Condition::Closed(_)
             | Condition::Date(_) => None,
-            Condition::Malformed => Some(format!(
-                "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
-                quoted(text)
-            )),
+            Condition::Malformed => after_form(text),
             Condition::Left(id) if self.queued.contains_key(id) || self.left.contains_key(id) => {
                 None
             }
@@ -1080,9 +1094,13 @@ impl Item {
             .guarded
             .as_ref()
             .map_or(String::new(), |guarded| format!(", guarded: {guarded}"));
+        let path = self
+            .path
+            .as_ref()
+            .map_or(String::new(), |path| format!(", path: {path}"));
         let alone = if self.alone { ", alone" } else { "" };
         format!(
-            "({}, priority {}, {}{guarded}{alone})",
+            "({}, priority {}, {}{path}{guarded}{alone})",
             self.project,
             self.priority,
             self.size.as_str()

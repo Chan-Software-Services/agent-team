@@ -122,6 +122,9 @@
 // refused before anything opens), 401, 404, 503 an engine unavailable or failing to start or
 // load, with its reason; 409 a switch while another runs, or a capture into a directory another
 // capture is writing. Window operations run one at a time, in the order they came.
+// The host's stop closes the browser of a capture under way whole, with no wait for the guard's
+// answers (launched.mjs's closeGuarded), so a row whose navigation off localhost was blocked a
+// moment before is not covered by that wait.
 // `protocol` is 2; a client refuses a host that answers another.
 // The selections are stored in the runtime directory (payload.mjs), where a stop leaves them; a
 // host removes what an earlier one left half collected once it holds the socket.

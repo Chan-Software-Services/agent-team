@@ -847,6 +847,25 @@ fn an_amendment_changes_only_the_fields_it_names_and_an_empty_one_clears() {
 }
 
 #[test]
+fn a_proposals_path_is_carried_shown_amended_and_cleared_by_an_empty_one() {
+    let mut ledger = Ledger::new();
+    ledger.queued("a-one", &json!({"path": "research", "guarded": "ci"}));
+    assert_eq!(ledger.item("a-one").path.as_deref(), Some("research"));
+    assert_eq!(
+        ledger.sections(),
+        "\n## Ready, ranked\n\n1. a-one (proj, priority 2, S, path: research, guarded: ci): a-one\n"
+    );
+    ledger.amend("a-one", START, &json!({"priority": 1}));
+    assert_eq!(ledger.item("a-one").path.as_deref(), Some("research"));
+    ledger.amend("a-one", START, &json!({"path": "feature"}));
+    assert_eq!(ledger.item("a-one").path.as_deref(), Some("feature"));
+    ledger.amend("a-one", START, &json!({"path": ""}));
+    assert_eq!(ledger.item("a-one").path, None);
+    ledger.queued("b-two", &json!({}));
+    assert_eq!(ledger.item("b-two").path, None);
+}
+
+#[test]
 fn a_body_changed_by_hand_or_gone_is_a_problem_of_its_proposal_and_any_other_of_none() {
     let mut ledger = Ledger::new();
     ledger.opened(&["T5"]);

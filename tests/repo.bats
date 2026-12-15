@@ -5244,6 +5244,45 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$(printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30')"
 }
 
+# tests/shards update on a CI run whose first two shard jobs ran at different speeds: the first job's
+# files took what the timings it replaces had them take, the second's twice that. Each job's
+# seconds are brought to the run's median speed, so a file is not weighed by the runner it landed
+# on: the median job here is half way between the two.
+@test "tests/shards update brings each shard job's seconds to the run's median speed, by the files it shares with the timings it replaces" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  mkdir -p "$copy/tests"
+  copy_bin "$copy/bin"
+  link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
+  stub_script gh <<'SH'
+case "$*" in
+  "run view 4242 --json jobs,headSha,createdAt")
+    echo '{"headSha": "abcdef1234567890", "createdAt": "2026-10-31T12:00:00Z", "jobs": [
+      {"databaseId": 11, "name": "test-shards (1)"}, {"databaseId": 12, "name": "test-shards (2)"},
+      {"databaseId": 13, "name": "test-shards (3)"}]}' ;;
+  "run view 4242 --job 11 --log")
+    printf 'test-shards (1)\tRun tests\t2026-10-31T12:01:00.1Z ok tests/a.bats (100s)\n'
+    printf 'test-shards (1)\tRun tests\t2026-10-31T12:01:00.2Z ok tests/b.bats (100s)\n'
+    printf 'test-shards (1)\tRun tests\t2026-10-31T12:01:00.3Z ok tests/c.bats (100s)\n' ;;
+  "run view 4242 --job 12 --log")
+    printf 'test-shards (2)\tRun tests\t2026-10-31T12:01:00.4Z ok tests/d.bats (200s)\n'
+    printf 'test-shards (2)\tRun tests\t2026-10-31T12:01:00.5Z ok tests/e.bats (200s)\n'
+    printf 'test-shards (2)\tRun tests\t2026-10-31T12:01:00.6Z ok tests/f.bats (200s)\n' ;;
+  "run view 4242 --job 13 --log")
+    # A job with too few files in the timings to measure its speed is taken as it is: g.bats is
+    # new, and h.bats too short to weigh.
+    printf 'test-shards (3)\tRun tests\t2026-10-31T12:01:00.7Z ok tests/g.bats (60s)\n'
+    printf 'test-shards (3)\tRun tests\t2026-10-31T12:01:00.8Z ok tests/h.bats (2s)\n' ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+SH
+  printf '# timings\nfile\tlinux\tmacos\n' >"$copy/tests/timings.tsv"
+  for name in a b c d e f; do printf 'tests/%s.bats\t100\t\n' "$name" >>"$copy/tests/timings.tsv"; done
+  printf 'tests/h.bats\t2\t\n' >>"$copy/tests/timings.tsv"
+  run -0 --separate-stderr "$copy/tests/shards" update 4242
+  assert_equal "$(grep -v '^#' "$copy/tests/timings.tsv")" "$(printf 'file\tlinux\tmacos\ntests/a.bats\t150\t\ntests/b.bats\t150\t\ntests/c.bats\t150\t\ntests/d.bats\t150\t\ntests/e.bats\t150\t\ntests/f.bats\t150\t\ntests/g.bats\t60\t\ntests/h.bats\t2\t')"
+}
+
 # tests/shards update ending by die after it made its scratch, on a gh stub whose CI run 4343
 # has no shard job and whose run 4444's shard job log cannot be read.
 @test "tests/shards update that ends by die after making its scratch leaves nothing in its TMPDIR" {
