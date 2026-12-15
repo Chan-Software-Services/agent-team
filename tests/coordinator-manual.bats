@@ -42,7 +42,7 @@ section() {
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8211
+ROLE_CAPS="assistant 8169
 assistant-read 4476
 builder 3882
 ops 5735

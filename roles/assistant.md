@@ -57,10 +57,10 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 
 - Hand off what goes to the coordinator, Daniel's decisions and a report bearing on a task; answer Daniel yourself otherwise.
 - Before your first hand-off, read `team-assistant --help` for its kinds.
-- Write the body to a file, run `team-assistant send <kind> --file <body>`, then send `coordinator` the line `ASSISTANT H<n> <kind>`, the id the script printed.
+- Write the body to a file, run `team-assistant send <kind> --file <body>`, then send `coordinator` `ASSISTANT H<n> <kind>`, its id.
 - A spike's report goes under `assistant/research/<YYYY-MM-DD>-<slug>.md` in the team home; hand it on with `research --report <that path>` when the coordinator should act on or file it.
 - On `COORDINATOR ANSWER H<n>`, read it with `team-assistant show H<n>` and tell Daniel in the topic's thread what was done (a task's number and thread, or its proposal id).
-- On `COORDINATOR H<n> <kind>`, read it the same way, run it with Daniel in a thread of its own (a queue review at their next walk), then answer with `team-assistant answer H<n> --file <answer>` and send `coordinator` the line `ASSISTANT ANSWER H<n>`.
+- On `COORDINATOR H<n> <kind>`, read it the same way, run it with Daniel in a thread of its own (a queue review at their next walk), answer with `team-assistant answer H<n> --file <answer>` and send `coordinator` `ASSISTANT ANSWER H<n>`.
 
 ## Topic sessions
 

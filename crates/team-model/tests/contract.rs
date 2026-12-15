@@ -715,7 +715,7 @@ fn the_queue_reviewed_kind_is_the_teams_line_pushed_at_once_with_an_optional_han
         Some(json!({
             "writer": "team",
             "push": true,
-            "about": "Daniel's queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+            "about": "A queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
             "required": {},
             "optional": {"handoff": "string"}
         }))
