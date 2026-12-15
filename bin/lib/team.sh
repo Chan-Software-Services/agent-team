@@ -253,15 +253,16 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE=''
 # while it is down dies with "teamd is not running for <home>: ...". The event must meet
 # the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
 # script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
-# the event's compact line, its keys in the order given, with "v":1 and "prev" (the hash chain)
-# after them. No string in it may hold what the records hook refuses (an address at a public
-# provider), since the ledger is append-only and that line would fail every later commit of it:
-# an event that holds an address is first refused here when it holds no object or more than one,
-# then checked against the contract by teamd ledger check, then for the address, so the
-# refusals come in the order they always did. These checks read the event alone, before the lock.
+# the event's compact line, its keys in the order given, with "v" (the version team-model's
+# rename.rs names, 2) and "prev" (the hash chain) after them. No string in it may hold what the
+# records hook refuses (an address at a public provider), since the ledger is append-only and
+# that line would fail every later commit of it: an event that holds an address is first refused
+# here when it holds no object or more than one, then checked against the contract by teamd ledger
+# check, then for the address, so the refusals come in the order they always did. These checks read
+# the event alone, before the lock.
 # Under the lock, the event of a writer in bin/lib/lifecycle.json's refusing_writers is checked
-# against the task's state, its events read from the ledger and folded, so no other writer
-# appends between the read and the append. An event the table takes is appended with nothing
+# against the task's state in the replay teamd's writer holds, not the ledger read afresh, so no
+# other writer appends between the check and the append. An event the table takes is appended with nothing
 # said. One it refuses is, from the table's lifecycle_from on, refused, "refusing a ledger event:
 # lifecycle: <problems joined by ; >", with nothing appended; the table's is 2026-11-15T11:58:29Z,
 # so it refuses every event logged now. With a lifecycle_from that is null or after the event's
