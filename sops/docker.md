@@ -92,7 +92,7 @@ It is one only when all of these hold:
 `down` and `up` then say on stderr that it was started outside `team-stack` and name how many of its objects lack the labels, and take it down as `down` does, its logs saved as `stack-logs/<task>-<project>-<service>.log` by `up`; `up` then starts a fresh stack, seeded, labelled with the task, so its data is lost.
 `env`, `seed` and `stop` refuse it, naming `down` and `up` as the ways out.
 `ls`, `sweep` and `reap` class and treat it as before.
-`team-close` runs `down`, so a close takes it down with the rest of the worktree's stacks.
+`team-close` runs `down`, so a close takes the worktree's own unlabelled stack down with the rest of its stacks; an instance with no team label left on any object is not found, and stays.
 
 Every stack starts fresh for its task:
 
