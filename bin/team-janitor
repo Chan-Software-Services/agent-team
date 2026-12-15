@@ -209,8 +209,8 @@
 # the .team-janitor-trim.* directories an earlier run left (real directories of this user's, never
 # links), counted in the record's trimmed_today. The trim is one line, the
 # newest picked directory's mtime in UTC as its "since" and the removed paths last (one a cargo
-# took the lock of meanwhile, or whose removal failed, is not named or counted, and with none
-# removed there is no line):
+# took the lock of meanwhile, or whose rename failed, is not named or counted, one renamed away
+# whose removal failed is, and with none renamed away there is no line):
 #   trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)
 # and when what is left is still over the cap, every older directory gone, it says so once a local
 # day, which is no failure:

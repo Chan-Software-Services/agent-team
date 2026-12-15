@@ -85,7 +85,7 @@ Worktrees share compiled code through `sccache`'s content-addressed cache, never
   A cargo that starts meanwhile finds no directory and builds afresh, never a half-removed one.
   Each run but a dry run first removes the `.team-janitor-trim.*` directories an earlier, stopped run left (real directories of this user's, never links), and counts them in the record's `trimmed_today`.
 - **Failure**: a removal that fails is one line on stderr (`team-janitor: could not trim <directory>: <mv's or rm's last line>`), the others go on, and the run exits 1.
-  A directory left because a cargo took its lock meanwhile, or because its removal failed, is not in the trim line, the day's file or the record's count; with none removed there is no trim line.
+  A directory left because a cargo took its lock meanwhile, or because its rename failed, is not in the trim line, the day's file or the record's count; one renamed away whose removal then failed is, and the next run removes it; with none renamed away there is no trim line.
   A registry that cannot be read fails the Rust part alone: `team-janitor: cannot read the project registry: <its first error line>`, nothing trimmed, the job and Go parts having run.
 - When what is left is still over the cap, every older entry gone, the run says so once a local day, which is no failure.
 
@@ -98,7 +98,7 @@ Why whole profile directories: cargo reads a profile's `deps`, `build` and `incr
 - Each clearing is one line on stdout, with the tmp's size and the why: `cleared the job tmp of T422's builder 0f178ea8 (9.5 GiB; done and idle 26 h)`.
 - Each trim is one line, the newest removed entry's mtime in UTC as its "since": `trimmed the Go build cache /home/d/.cache/go-build from 14.2 GiB to 8.0 GiB: 31204 entries unused since 2026-11-20T03:12Z`.
   The over-cap line is `the Go build cache <path> holds 12.1 GiB, over its 10.0 GiB cap, the rest used in the last 2 h; kept`.
-- Each Rust trim is one line too, the newest removed directory's mtime in UTC as its "since" and the removed paths last: `trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)`.
+- Each Rust trim is one line too, the newest picked directory's mtime in UTC as its "since" and the removed paths last: `trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)`.
   Its over-cap line is `Rust build output holds 45.0 GiB in 6 worktrees, over its 40.0 GiB cap, the rest built in the last 2 h or in use; kept`.
 - The job part runs first, the Go part after it and the Rust part last, each whatever the others did, so a session list that cannot be read still lets the trims run, and a Rust part that fails still lets the job tmps be cleared and the Go cache trimmed.
 - Each line is also appended, as `- HH:MM <line>` in local time, to `~/.local/state/agent-team/janitor/disk-<local date>.md`, titled `# Disk cleared on <machine>, <date>`; a day with no clearing, trim or over-cap line has no file.
