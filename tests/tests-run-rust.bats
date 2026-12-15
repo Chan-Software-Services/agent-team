@@ -289,6 +289,19 @@ rust: cargo fmt --all --check"
   [[ ! -e $STUB_CALLS/team-heavy ]]
 }
 
+@test "tests/run rust --changed fails with git's error when its diff fails, a base with no merge base with HEAD, and lists nothing" {
+  local copy=$BATS_TEST_TMPDIR/copy orphan
+  rust_checkout "$copy"
+  echo 'pub fn more() {}' >>"$copy/crates/team-core/src/lib.rs"
+  orphan=$(git -C "${copy:?}" commit-tree -m orphan "$(git -C "${copy:?}" rev-parse 'HEAD^{tree}')")
+  run -1 --separate-stderr "$copy/tests/run" rust --changed "$orphan" --list
+  assert_equal "$output" ""
+  assert_contains "$stderr" "no merge base"
+  run -1 --separate-stderr "$copy/tests/run" rust --changed "$orphan"
+  assert_contains "$stderr" "no merge base"
+  [[ ! -e $STUB_CALLS/cargo.log && ! -e $STUB_CALLS/team-heavy ]]
+}
+
 # crates/team-model's lifecycle test reads bin/lib/time.jq, so a change to it alone can break it.
 @test "tests/run rust --changed runs the steps on a change to bin/lib/time.jq alone" {
   local copy=$BATS_TEST_TMPDIR/copy

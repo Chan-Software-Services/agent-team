@@ -1197,7 +1197,7 @@ closed_t1() {
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
   # The refusal is the running teamd serve's, which the append started and which waits on the same
   # bash flock.
-  [[ -S $(echo "$XDG_RUNTIME_DIR"/agent-team/teamd-*.sock) ]]
+  [[ -S $(teamd_test_socket) ]]
 }
 
 # The team home's resolved path, as teamd names it.
@@ -1205,11 +1205,9 @@ resolved_home() {
   cd -P -- "$TEAM_HOME" && pwd -P
 }
 
-# The socket of the teamd serve of TEAM_HOME, under the sandbox's XDG_RUNTIME_DIR.
+# The socket of the teamd serve of TEAM_HOME, as the helpers name it.
 home_socket() {
-  local key
-  read -r key _ < <(printf %s "$(resolved_home)" | sha256sum)
-  echo "$XDG_RUNTIME_DIR/agent-team/teamd-${key:0:12}.sock"
+  teamd_test_socket
 }
 
 @test "an append while the home's teamd is down waits its seconds and dies with the not-running words, appending nothing" {

@@ -16,13 +16,21 @@
 # rewritten, from azure.archive.ubuntu.com, then from archive.ubuntu.com, apt keeping what an
 # earlier fetch brought. The install that follows is install-deps again, under no limit.
 #
-# Exit 0 installed; 2 a malformed command line; else the failing command's own status, but 1 when
-# the last fetch outlived its limit, which it says in the form of apt's "E: Failed to fetch" line:
+# Every one of those apt runs, the install's too, reads Ubuntu's archive alone: before the first
+# fetch, tests/ci-apt-update --sources writes a copy of the runner's sources that keeps only the
+# files naming the archive, and a drop-in of apt's configuration points apt at it, so a source the
+# image ships that answers 403 (Microsoft's) fails no fetch. The copy and the drop-in go with the
+# run. The update inside each fetch drops the downloaded indexes of the sources apt was not told
+# to read, which nothing later in the job reads.
+#
+# Exit 0 installed; 2 a malformed command line; else the failing command's own status: 1 from
+# ci-apt-update when no file names the archive, before any fetch, and 1 too when the last fetch
+# outlived its limit, which it says in the form of apt's "E: Failed to fetch" line:
 # team-ci-wait reads that as the runner's failure, unless the change touches .github/ or a path the
 # step names, as its header says.
 #
 # Seams for its test: PLAYWRIGHT_DEPS_ROOT, the directory apt's etc/apt and var/cache/apt are
-# under (default /), and PLAYWRIGHT_DEPS_LIMITS, the three fetches' limits in seconds (default
+# under (default /; the sources are read from there too), and PLAYWRIGHT_DEPS_LIMITS, the three fetches' limits in seconds (default
 # "120 120 240").
 set -euo pipefail
 
@@ -46,7 +54,11 @@ saved=("$debs"/*.deb)
 ((${#saved[@]} == 0)) || cp "${saved[@]}" "$archives/"
 
 download_only=$apt/apt.conf.d/99playwright-deps
-trap 'rm -f "$download_only"' EXIT
+only_archive=$apt/apt.conf.d/99playwright-deps-sources
+sources=$(mktemp -d)
+trap 'rm -rf "$sources"; rm -f "$download_only" "$only_archive"' EXIT
+CI_APT_ROOT=${PLAYWRIGHT_DEPS_ROOT:-} "$checkout/tests/ci-apt-update" --sources "$sources"
+printf 'Dir::Etc::SourceList "%s";\nDir::Etc::SourceParts "%s";\n' "$sources/sources.list" "$sources/sources.list.d" >"$only_archive"
 echo 'APT::Get::Download-Only "true";' >"$download_only"
 
 for i in "${!mirrors[@]}"; do
