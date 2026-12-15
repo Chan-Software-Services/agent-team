@@ -35,7 +35,9 @@ section() {
 # reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is denied"
 # section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
 # The reviewer's then came down to its size when its "Fetch afresh" gave way to the review
-# briefs' line on the heads they fetched.
+# briefs' line on the heads they fetched, and Daniel's word of 2026-12-15 raised it to the role's
+# size with its 71-byte line that a finding names every other place in the change with the same
+# fault.
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
@@ -45,7 +47,7 @@ assistant-read 4476
 builder 3882
 ops 5735
 planner 3267
-reviewer 4542
+reviewer 4612
 topic 5858"
 
 @test "each role prompt but the coordinator's is at most its cap in bytes" {
@@ -847,6 +849,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF 'Only a `change` plain `note` beside another kind goes back; any other is queued as the task'"'"'s follow-up at the verdict; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.' <<<"$reviewer"
   grep -qF 'A review that counts only plain notes is a pass: a `pass` verdict, and `agent-review` success where you set it.' <<<"$reviewer"
   grep -qF 'Find every finding in one round: a re-review reads only what changed since your head.' <<<"$reviewer"
+  grep -qF 'A finding names every other place in the change with the same fault.' <<<"$reviewer"
   grep -qF 'Untrue text in an instruction file (a role prompt, a brief template, a skill, an SOP, a `CLAUDE.md` or `AGENTS.md`) is `note: correctness`, since agents act on it; a doc claim that hides a gap in a guard or a check is `note: security`.' <<<"$reviewer"
   # Every review brief's verdict report names both lists of plain notes, which team-next queues by
   # number; a verify raises no before note.
