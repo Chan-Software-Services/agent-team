@@ -13,11 +13,10 @@ use team_model::role::Role;
 use team_platform::{Finished, ProcessSpec, Stdio};
 
 use super::simple::{Check, Events, text_value};
-use super::{Context, Fields, Sender, Unlogged};
+use super::{Context, Fields, PULL_HOST, Sender, Unlogged, is_sha, pr_url};
 use crate::ledger::ledger_path;
 
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
-const GITHUB: &str = "https://github.com/";
 
 #[derive(Deserialize)]
 struct Ticket {
@@ -135,10 +134,10 @@ pub fn pr(
 ) -> Result<Vec<(&'static str, Fields)>, Unlogged> {
     let mut check = Check::new("pr");
     let url = check.filled("url", &pr.url);
-    let parsed = pr_url(url);
+    let parsed = pr_url(url).and_then(|(repo, number)| Some((repo, number.parse::<u64>().ok()?)));
     if !url.is_empty() && parsed.is_none() {
         check.refuse(format!(
-            "the pr report's url is a PR's full url, {GITHUB}<owner>/<repo>/pull/<number>; got '{url}'"
+            "the pr report's url is a PR's full url, {PULL_HOST}<owner>/<repo>/pull/<number>; got '{url}'"
         ));
     }
     if let Some(merged) = &pr.merged {
@@ -157,7 +156,7 @@ pub fn pr(
     let project = project_of(context, task, &events, &repo, url)?;
     let read = context
         .vcs
-        .pr(&format!("{GITHUB}{repo}/pull/{number}"))
+        .pr(&format!("{PULL_HOST}{repo}/pull/{number}"))
         .map_err(|error| {
             unlogged(error, |error| {
                 format!("{error}, so the pr report logged nothing")
@@ -228,27 +227,6 @@ fn sha_field<'text>(check: &mut Check, field: &str, text: &'text str) -> &'text 
         ));
     }
     sha
-}
-
-fn is_sha(text: &str) -> bool {
-    (7..=40).contains(&text.len())
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn pr_url(url: &str) -> Option<(&str, u64)> {
-    let rest = url.strip_prefix(GITHUB)?;
-    let rest = rest.strip_suffix('/').unwrap_or(rest);
-    let mut parts = rest.split('/');
-    let (owner, name, pull, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    let word = |part: &str| !part.is_empty() && !part.contains(char::is_whitespace);
-    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
-    if parts.next().is_some() || !word(owner) || !word(name) || pull != "pull" || !digits {
-        return None;
-    }
-    let repo = &rest[..owner.len() + 1 + name.len()];
-    Some((repo, number.parse().ok()?))
 }
 
 fn unlogged(error: Error, refusal: impl FnOnce(&Error) -> String) -> Unlogged {
