@@ -210,10 +210,7 @@ impl Call<'_> {
     }
 }
 
-/// What git's stderr says of a refused login, lower-cased: the records helper's own line first, then
-/// the patterns of `login_refused_by` in `bin/lib/github-login.sh`, its bash twin, which says the
-/// same in one grep; a change to either list changes the other.
-const LOGIN_REFUSED_BY: [&str; 12] = [
+const LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH: [&str; 12] = [
     "error: records login: ",
     "authentication failed",
     "could not read username",
@@ -230,10 +227,11 @@ const LOGIN_REFUSED_BY: [&str; 12] = [
 
 fn login_refused(stderr: &str) -> bool {
     let stderr = stderr.to_lowercase();
-    LOGIN_REFUSED_BY.iter().any(|said| stderr.contains(said))
+    LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH
+        .iter()
+        .any(|said| stderr.contains(said))
 }
 
-/// A failed call to the remote: the reason, and whether git said the login was refused.
 struct NetFailure {
     reason: String,
     login_refused: bool,
