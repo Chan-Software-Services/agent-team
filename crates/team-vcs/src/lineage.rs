@@ -173,14 +173,11 @@ pub fn origin(git: &impl Git, dir: &Path, moves: &RepoMoves) -> Result<Option<St
 }
 
 fn repo_of(url: &str) -> Option<String> {
-    let is_separator = |one: char| matches!(one, ':' | '/');
-    let name_at = url.rfind(is_separator)? + 1;
-    let owner_end = name_at - 1;
-    if !url[owner_end..].starts_with('/') {
+    let (head, name) = url.rsplit_once('/')?;
+    if name.contains(':') {
         return None;
     }
-    let owner_at = url[..owner_end].rfind(is_separator)? + 1;
-    let (owner, name) = (&url[owner_at..owner_end], &url[name_at..]);
+    let (_, owner) = head.rsplit_once([':', '/'])?;
     (!owner.is_empty() && !name.is_empty()).then(|| format!("{owner}/{name}"))
 }
 
