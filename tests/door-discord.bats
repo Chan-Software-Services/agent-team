@@ -71,13 +71,14 @@ door_log() {
 
 @test "the door refuses to start without its token, saying how to make one" {
   rm "$HOME/.local/state/agent-team/doors/discord.token"
-  run --separate-stderr "$DOOR_DISCORD_FOR_TESTS" serve --idle-exit 1
+  # The runtime directory teamd service ensure writes into the door's unit; the door needs one to start.
+  TEAM_RUNTIME_DIR=$BATS_TEST_TMPDIR/run run --separate-stderr "$DOOR_DISCORD_FOR_TESTS" serve --idle-exit 1
   assert_equal "$status" 1
   [[ $stderr == "door-discord: cannot read the door's token at $HOME/.local/state/agent-team/doors/discord.token: "*"; teamd door token --door discord writes it" ]]
 }
 
 @test "the door refuses a Discord base off loopback and plain https" {
-  TEAM_DISCORD_API=http://example.invalid/api/v10 run --separate-stderr "$DOOR_DISCORD_FOR_TESTS" serve --idle-exit 1
+  TEAM_RUNTIME_DIR=$BATS_TEST_TMPDIR/run TEAM_DISCORD_API=http://example.invalid/api/v10 run --separate-stderr "$DOOR_DISCORD_FOR_TESTS" serve --idle-exit 1
   assert_equal "$status" 1
   assert_equal "$stderr" "door-discord: TEAM_DISCORD_API is honoured only when it starts with http://127.0.0.1: or https://, not http://example.invalid/api/v10"
 }

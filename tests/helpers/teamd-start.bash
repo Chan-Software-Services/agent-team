@@ -38,6 +38,9 @@
 # line, as teamd's every start does. A service that exits before it serves (a newer ledger) is said
 # with its log's last line, and the launcher exits as it did; one that never answers is exit 75. A
 # home that cannot be resolved starts nothing, left to the client to refuse in its words.
+#
+# teamd_test_runtime_dir (tests/helpers/teamd-paths.bash) prints the directory the service serves its
+# socket in, which door-for-tests names to the door as TEAM_RUNTIME_DIR.
 
 # shellcheck source=tests/helpers/teamd-paths.bash
 source "$(dirname "${BASH_SOURCE[0]}")/teamd-paths.bash"
@@ -66,8 +69,7 @@ teamd_test_start() {
   fi
   key=$(teamd_test_key "$home") || return 0
   instance=$(teamd_test_instance_path "$key")
-  : "${XDG_RUNTIME_DIR:?teamd-start: XDG_RUNTIME_DIR is not set}"
-  socket=$(teamd_test_socket_path "$key")
+  socket=$(teamd_test_socket_path "$key") || exit 1
   if teamd_test_answers "$socket"; then return 0; fi
   directory=${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}
   exec {start}>>"$directory/teamd-start.lock"

@@ -6,6 +6,7 @@ pub mod door;
 pub mod fake;
 pub mod help;
 pub mod paths;
+pub mod report_tool;
 pub mod schema;
 pub mod staging;
 pub mod verbs;

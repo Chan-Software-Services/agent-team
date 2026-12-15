@@ -183,18 +183,24 @@ fn a_version_0_line_after_the_chain_began_is_named() {
 }
 
 #[test]
-fn a_line_that_is_not_json_after_the_chain_began_carries_no_v() {
+fn a_line_that_is_no_json_object_after_the_chain_began_breaks_it_there() {
     let mut ledger = Vec::new();
     chained(&mut ledger, "T1");
-    ledger.extend_from_slice(b"\n");
-    chained(&mut ledger, "T2");
+    for line in [&b"not json"[..], b"", b"[1]"] {
+        ledger.extend_from_slice(line);
+        ledger.push(b'\n');
+        chained(&mut ledger, "T2");
+    }
+    ledger.extend_from_slice(b"{\"task\":\"T3\",\"v\"");
+    let broken = |line| {
+        (
+            line,
+            "is not a JSON object, so the chain that began at line 1 is broken here".to_owned(),
+        )
+    };
     assert_eq!(
         breaks(&ledger),
-        vec![(
-            2,
-            "carries no v after the chain began at line 1, so it was written outside the Rust append"
-                .to_owned()
-        )]
+        vec![broken(2), broken(4), broken(6), broken(8)]
     );
 }
 
@@ -219,21 +225,6 @@ fn a_chained_line_with_no_prev_or_one_not_a_string_says_so() {
                 )
             ),
         ]
-    );
-}
-
-#[test]
-fn a_torn_last_line_counts_as_a_line() {
-    let mut ledger = Vec::new();
-    chained(&mut ledger, "T1");
-    ledger.extend_from_slice(b"{\"task\":\"T2\",\"v\"");
-    assert_eq!(
-        breaks(&ledger),
-        vec![(
-            2,
-            "carries no v after the chain began at line 1, so it was written outside the Rust append"
-                .to_owned()
-        )]
     );
 }
 

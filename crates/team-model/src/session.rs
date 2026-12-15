@@ -1,9 +1,14 @@
+use std::collections::HashMap;
+use std::convert::Infallible;
+
 use serde::Serialize;
 
+use crate::error::Error;
 use crate::event::{Event, EventKind, Launch};
 use crate::ids::TaskId;
 use crate::lifecycle::named;
 use crate::role::Role;
+use crate::store::stepped;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionRef<'a>(&'a str);
@@ -104,11 +109,21 @@ pub static TABLE: &[Transition] = &[
 ];
 
 #[must_use]
-pub fn transition(from: Option<SessionLife>, input: SessionInput) -> Option<SessionLife> {
+pub fn transition(from: Option<SessionLife>, input: SessionInput) -> Option<Option<SessionLife>> {
     TABLE
         .iter()
         .find(|row| row.from == from && row.input == input)
-        .map_or(from, |row| row.to)
+        .map(|row| row.to)
+}
+
+pub fn step(from: Option<SessionLife>, input: SessionInput) -> Result<Option<SessionLife>, Error> {
+    stepped(
+        "session",
+        from.map(SessionLife::name),
+        input.name(),
+        transition(from, input).map(Ok),
+        |never: Infallible| match never {},
+    )
 }
 
 impl SessionInput {
@@ -149,16 +164,18 @@ impl TaskSession {
         }
     }
 
-    fn step(&mut self, input: SessionInput) {
-        if let Some(life) = transition(Some(self.life), input) {
+    fn step(&mut self, input: SessionInput) -> Result<(), Error> {
+        if let Some(life) = step(Some(self.life), input)? {
             self.life = life;
         }
+        Ok(())
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Sessions {
     known: Vec<TaskSession>,
+    by_task: HashMap<TaskId, Vec<usize>>,
 }
 
 impl Sessions {
@@ -171,36 +188,50 @@ impl Sessions {
     pub fn fold<'event>(events: impl IntoIterator<Item = &'event Event>) -> Sessions {
         let mut sessions = Sessions::new();
         for event in events {
-            sessions.apply(event);
+            let _refused = sessions.apply(event);
         }
         sessions
     }
 
-    pub fn apply(&mut self, event: &Event) {
+    pub fn apply(&mut self, event: &Event) -> Result<(), Error> {
         if let EventKind::Launch(launch) = &event.kind {
-            self.launch(&event.task, launch);
+            self.launch(&event.task, launch)
         } else if let EventKind::Stowed(_) = &event.kind {
-            self.step_task(&event.task, SessionInput::Stow);
+            self.step_task(&event.task, SessionInput::Stow)
         } else if let EventKind::Closed(_) = &event.kind {
-            self.step_task(&event.task, SessionInput::Close);
+            self.step_task(&event.task, SessionInput::Close)
+        } else {
+            Ok(())
         }
     }
 
-    fn launch(&mut self, task: &TaskId, launch: &Launch) {
-        for other in self.known.iter_mut().filter(|other| {
-            other.task == *task
-                && other.session != launch.session
+    fn place(&self, task: &TaskId, session: &str) -> Option<usize> {
+        places_in(&self.by_task, task).iter().copied().find(|&at| {
+            self.known
+                .get(at)
+                .is_some_and(|known| known.session == session)
+        })
+    }
+
+    fn launch(&mut self, task: &TaskId, launch: &Launch) -> Result<(), Error> {
+        let Sessions { known, by_task } = self;
+        for &at in places_in(by_task, task) {
+            let Some(other) = known.get_mut(at) else {
+                continue;
+            };
+            if other.session != launch.session
                 && other.role == launch.role
                 && other.ticket == launch.ticket
                 && (other.project.is_none()
                     || launch.project.is_none()
                     || other.project == launch.project)
-        }) {
-            other.step(SessionInput::Supersede);
+            {
+                other.step(SessionInput::Supersede)?;
+            }
         }
         let input = SessionInput::of_brief(launch.brief.as_deref());
-        let Some(life) = transition(self.life(task, &launch.session), input) else {
-            return;
+        let Some(life) = step(self.life(task, &launch.session), input)? else {
+            return Ok(());
         };
         let session = TaskSession {
             task: task.clone(),
@@ -213,26 +244,35 @@ impl Sessions {
             life,
         };
         match self
-            .known
-            .iter_mut()
-            .find(|known| known.task == *task && known.session == launch.session)
+            .place(task, &launch.session)
+            .and_then(|at| self.known.get_mut(at))
         {
             Some(known) => *known = session,
-            None => self.known.push(session),
+            None => {
+                self.by_task
+                    .entry(task.clone())
+                    .or_default()
+                    .push(self.known.len());
+                self.known.push(session);
+            }
         }
+        Ok(())
     }
 
-    fn step_task(&mut self, task: &TaskId, input: SessionInput) {
-        for known in self.known.iter_mut().filter(|known| known.task == *task) {
-            known.step(input);
+    fn step_task(&mut self, task: &TaskId, input: SessionInput) -> Result<(), Error> {
+        let Sessions { known, by_task } = self;
+        for &at in places_in(by_task, task) {
+            if let Some(known) = known.get_mut(at) {
+                known.step(input)?;
+            }
         }
+        Ok(())
     }
 
     #[must_use]
     pub fn life(&self, task: &TaskId, session: &str) -> Option<SessionLife> {
-        self.known
-            .iter()
-            .find(|known| known.task == *task && known.session == session)
+        self.place(task, session)
+            .and_then(|at| self.known.get(at))
             .map(|known| known.life)
     }
 
@@ -246,4 +286,8 @@ impl Sessions {
             .iter()
             .filter(|known| known.life != SessionLife::Ended)
     }
+}
+
+fn places_in<'held>(by_task: &'held HashMap<TaskId, Vec<usize>>, task: &TaskId) -> &'held [usize] {
+    by_task.get(task).map_or(&[], Vec::as_slice)
 }

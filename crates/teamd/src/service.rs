@@ -71,13 +71,16 @@ pub fn spec(team_home: &Path, code: &Path, path: &str) -> Result<ServiceSpec, Er
     })
 }
 
-pub fn door_spec(team_home: &Path, code: &Path) -> Result<ServiceSpec, Error> {
+pub fn door_spec(team_home: &Path, runtime_dir: &Path, code: &Path) -> Result<ServiceSpec, Error> {
     Ok(ServiceSpec {
         name: DOOR_NAME.to_owned(),
         description: "The agent team's Discord door, which runs teamd's Discord jobs".to_owned(),
         program: code.join("target/release/door-discord"),
         args: vec!["serve".to_owned()],
-        environment: vec![("TEAM_HOME".to_owned(), text(team_home)?)],
+        environment: vec![
+            ("TEAM_HOME".to_owned(), text(team_home)?),
+            ("TEAM_RUNTIME_DIR".to_owned(), text(runtime_dir)?),
+        ],
         working_directory: None,
         watchdog: None,
         stop_limit: None,

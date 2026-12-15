@@ -20,17 +20,30 @@ teamd_test_instance_path() {
   printf '%s\n' "$HOME/.local/state/agent-team/teamd-$1.lock"
 }
 
-# teamd_test_socket_path <key>: the path of the socket of the teamd serve with that key, by the
-# launcher's rule: under XDG_RUNTIME_DIR when it is absolute on a Linux kernel (teamd reads it there
-# alone, by the machine's own kernel, whatever uname a test stubs), else under
-# ~/.local/state/agent-team/run/.
-teamd_test_socket_path() {
-  local runtime=${XDG_RUNTIME_DIR-}
-  if [[ $(command -p uname -s) == Linux && $runtime == /* ]]; then
-    printf '%s\n' "$runtime/agent-team/teamd-$1.sock"
-  else
-    printf '%s\n' "$HOME/.local/state/agent-team/run/teamd-$1.sock"
+# teamd_test_runtime_dir: the directory teamd serves its socket in, by the launcher's rule: under
+# XDG_RUNTIME_DIR when it is absolute on a Linux kernel (teamd reads it there alone, by the machine's
+# own kernel, whatever uname a test stubs), else under ~/.local/state/agent-team/run/. door-for-tests
+# names it to the door as TEAM_RUNTIME_DIR, as teamd service ensure does in the door's unit. A failure
+# when XDG_RUNTIME_DIR is not set.
+teamd_test_runtime_dir() {
+  local runtime=${XDG_RUNTIME_DIR:-}
+  if [[ -z $runtime ]]; then
+    echo "teamd-start: XDG_RUNTIME_DIR is not set" >&2
+    return 1
   fi
+  if [[ $(command -p uname -s) == Linux && $runtime == /* ]]; then
+    printf '%s\n' "$runtime/agent-team"
+  else
+    printf '%s\n' "$HOME/.local/state/agent-team/run"
+  fi
+}
+
+# teamd_test_socket_path <key>: the path of the socket of the teamd serve with that key, in
+# teamd_test_runtime_dir; a failure when that has none.
+teamd_test_socket_path() {
+  local runtime
+  runtime=$(teamd_test_runtime_dir) || return 1
+  printf '%s\n' "$runtime/teamd-$1.sock"
 }
 
 # teamd_test_instance: the path of the instance lock of TEAM_HOME's teamd serve (a test for another

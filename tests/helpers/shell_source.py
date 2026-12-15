@@ -10,7 +10,7 @@ commands are commands of their own, a group of their own, listed before the comm
 in. A newline or an operator (a pipe, ;, &, &&, ||, a parenthesis) ends a command.
 line_finder(text) gives the line_of function the Lexer takes; raw(text, w) a word as written;
 shell_files(root) every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
-tests/run's shell_scripts rule (.sh, .bash or .bats, or a sh or bash shebang); usage(path) a
+bin/lib/shell-files.sh, which it runs (.sh, .bash or .bats, or a sh or bash shebang); usage(path) a
 script's header, its --help.
 """
 
@@ -22,9 +22,7 @@ NAME = r"(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)"
 PLAIN = re.compile(rf"^({NAME})(\[[^\]]*\])?$")
 GUARDED = re.compile(rf"^({NAME})(\[[^\]]*\])?:\?")
 OPERATORS = set(";&|()<>")
-SHEBANG = re.compile(r"^#!.*\b(ba)?sh\b")
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[^\s;&|()<>'\"\\])+)")
-
 
 
 class Expansion:
@@ -270,23 +268,16 @@ def line_finder(text):
 
 
 def shell_files(root):
+    """The tests' source files of the repository at root, as (path, full path): the shell files under
+    tests/ but tests/vendor/ and tests/fixtures/, as bin/lib/shell-files.sh reads them, the one rule
+    that tests/run and the git pre-commit hook read too."""
     listed = subprocess.run(["git", "-C", root, "ls-files", "-z", "tests"], check=True,
-                            capture_output=True, text=True).stdout.split("\0")
-    files = []
-    for path in sorted(p for p in listed if p):
-        if path.startswith(("tests/vendor/", "tests/fixtures/")):
-            continue
-        full = os.path.join(root, path)
-        if not os.path.isfile(full):
-            continue
-        if path.endswith((".sh", ".bash", ".bats")):
-            files.append(path)
-            continue
-        with open(full, "rb") as f:
-            first = f.readline().decode("utf-8", "replace")
-        if SHEBANG.match(first):
-            files.append(path)
-    return [(path, os.path.join(root, path)) for path in files]
+                            capture_output=True).stdout
+    lib = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin", "lib", "shell-files.sh")
+    chosen = subprocess.run(
+        ["bash", "-c", 'source "$1" && tests_source_paths | shell_files_among "$2"', "bash", lib, root],
+        input=listed, check=True, capture_output=True).stdout.decode("utf-8", "surrogateescape")
+    return [(path, os.path.join(root, path)) for path in sorted(p for p in chosen.split("\0") if p)]
 
 
 def usage(path):

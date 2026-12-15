@@ -146,12 +146,8 @@ fn whole_seconds(span: Duration) -> u64 {
 fn element<'text>(text: &'text str, tag: &str) -> Option<(&'text str, &'text str)> {
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
-    let start = text.find(&open)? + open.len();
-    let length = text[start..].find(&close)?;
-    Some((
-        &text[start..start + length],
-        &text[start + length + close.len()..],
-    ))
+    let (_, opened) = text.split_once(&open)?;
+    opened.split_once(&close)
 }
 
 #[must_use]

@@ -5,9 +5,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, REPORT_WAIT};
+use team_api::report_tool::tool_schema;
 use team_model::error::{Class, Error, FileAction, PlatformReason};
 use team_model::ids::{TaskId, Ts};
-use team_model::report::{Body, Outcome, Report, Verdict, report_id, tool_schema};
+use team_model::report::{Body, Outcome, Report, Verdict, report_id};
 use team_platform::Platform;
 
 const PROTOCOL: &str = "2025-06-18";
