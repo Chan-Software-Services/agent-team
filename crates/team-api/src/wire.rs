@@ -1091,6 +1091,13 @@ pub struct QueueTask {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueReviewed {
+    pub ts: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QueueAnswer {
     pub items: Vec<QueueItem>,
     pub left: Vec<QueueLeft>,
@@ -1098,6 +1105,8 @@ pub struct QueueAnswer {
     pub text: String,
     #[serde(default)]
     pub tasks: Vec<QueueTask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<QueueReviewed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

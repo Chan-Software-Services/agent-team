@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use team_api::wire::{
-    QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueTask, QueueWait,
+    QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueReviewed, QueueTask,
+    QueueWait,
 };
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
@@ -48,6 +49,7 @@ pub struct Seen {
     pub view: View,
     pub changed: Vec<Changed>,
     pub tasks: Vec<OpenTask>,
+    pub reviewed: Option<QueueReviewed>,
 }
 
 pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Result<Seen, Error> {
@@ -98,6 +100,10 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
         view,
         changed: outside.store.changed,
         tasks: queue::open_task_facts(replay),
+        reviewed: replay.queue.reviewed().map(|reviewed| QueueReviewed {
+            ts: reviewed.ts.clone(),
+            handoff: reviewed.handoff.clone(),
+        }),
     })
 }
 
@@ -180,11 +186,22 @@ pub(crate) async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String
 
 pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {
     let seen = seen(&shared, Pass::Read).await?;
-    Ok(answer(&seen.view, &seen.tasks, SystemTime::now()))
+    Ok(answer(
+        &seen.view,
+        &seen.tasks,
+        seen.reviewed,
+        SystemTime::now(),
+    ))
 }
 
-fn answer(view: &View, tasks: &[OpenTask], now: SystemTime) -> QueueAnswer {
+fn answer(
+    view: &View,
+    tasks: &[OpenTask],
+    reviewed: Option<QueueReviewed>,
+    now: SystemTime,
+) -> QueueAnswer {
     QueueAnswer {
+        reviewed,
         tasks: tasks
             .iter()
             .map(|open| QueueTask {

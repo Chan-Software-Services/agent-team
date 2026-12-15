@@ -732,11 +732,7 @@ fn the_queue_reviewed_kind_is_the_teams_line_pushed_at_once_with_an_optional_han
         CONTRACT.append_problems(&line("team"), "teamd"),
         ["queue-reviewed events are written by team, not teamd"]
     );
-    assert!(
-        !CONTRACT
-            .append_problems(&line("T1"), "team")
-            .is_empty()
-    );
+    assert!(!CONTRACT.append_problems(&line("T1"), "team").is_empty());
 }
 
 #[test]

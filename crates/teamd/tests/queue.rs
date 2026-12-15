@@ -315,6 +315,30 @@ fn the_queue_is_read_with_the_registry_the_plans_and_the_bodies() {
 }
 
 #[test]
+fn the_answer_carries_the_latest_queue_review_with_its_hand_off_and_none_before() {
+    let before = Home::new();
+    before.ledger(&[opened("T2")]);
+    assert_eq!(before.serve().queue().reviewed, None);
+    let home = Home::new();
+    let review = |ts: &str, fields: &Value| {
+        let mut event = json!({"ts": ts, "task": "team", "event": "queue-reviewed"});
+        event
+            .as_object_mut()
+            .expect("an object")
+            .extend(fields.as_object().expect("the fields").clone());
+        event
+    };
+    home.ledger(&[
+        opened("T2"),
+        review("2026-12-01T10:00:00Z", &json!({"handoff": "H3"})),
+        review("2026-12-08T11:30:00Z", &json!({})),
+    ]);
+    let reviewed = home.serve().queue().reviewed.expect("a review is kept");
+    assert_eq!(reviewed.ts, "2026-12-08T11:30:00Z");
+    assert_eq!(reviewed.handoff, None);
+}
+
+#[test]
 fn a_registry_that_cannot_be_read_is_a_problem_of_no_proposal() {
     let home = Home::new();
     home.ledger(&[proposed("a-one", &json!({"project": "nope"}))]);
