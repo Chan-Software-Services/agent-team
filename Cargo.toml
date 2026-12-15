@@ -64,3 +64,9 @@ unimplemented = "warn"
 dbg_macro = "warn"
 wildcard_enum_match_arm = "warn"
 match_wildcard_for_single_variants = "warn"
+
+# A dev or test build keeps line tables alone of the debug info: debug info was 88% of a test
+# build's binaries' bytes (T859), and a panic's file and line need no debug info at all.
+# The test profile inherits dev; release carries no debug info by default.
+[profile.dev]
+debug = "line-tables-only"

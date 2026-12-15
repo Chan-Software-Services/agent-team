@@ -843,6 +843,9 @@ A crate is added only by a ticket that names it; `cargo-deny` gates licenses, ad
 
 Rust is installed under the home directory with rustup, the toolchain and its rust-analyzer pinned by `rust-toolchain.toml`, and cargo-nextest and sccache pinned in `bin/lib/tools.lock` with a `team-doctor` line and a `team-bootstrap` step (T370 d3).
 
+Each worktree builds into its own `target/`, and worktrees share compiled dependencies only through sccache: in one shared target directory cargo gives a workspace member the same unit in every worktree and judges it fresh by file times, so one worktree ran another's build ([ADR 0031](adr/0031-each-worktree-builds-rust-into-its-own-target-directory.md), T859).
+The dev profile keeps line tables alone of the debug info, and `team-janitor disk` trims a worktree's profile directories past a cap (`sops/disk.md`).
+
 ### Comments and `unsafe`
 
 The Rust tree is every `.rs` file under `crates/`, and it is born under a ban on code comments (H289 Q8).
@@ -1184,7 +1187,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-drill` | `team-core` | `none` | 5b | A drill's run becomes a ledger event |
 | `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff, whose release goes through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-heavy` | `team-platform` | `platform` | 5d | The heavy-run lock and its scope: the trait here, each OS's body in its own crate |
-| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp` and the home directory's caches |
+| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp`, the home directory's caches and the worktrees' Rust build output |
 | `bin/team-land` | `team-core` | `vcs` | 5d | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5c | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
@@ -1282,7 +1285,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
 | `bin/lib/delete_rules.py` | `retires` | `harness` | 8 | On Linux, where the write set is to hold a delete; macOS keeps it until its confinement is decided |
 | `bin/lib/discord-channels` | `door-discord` | `api` | 6 | Config: the door's channels, which `team.sh` reads too until step 6 |
-| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | |
+| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | The home directory's caches and the worktrees' Rust build output, as capped stores |
 | `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | 8 | One check per file, each a probe |
 | `bin/lib/drills.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/drills.json` | `team-model` | `none` | 5b | Config: the drill registry |
