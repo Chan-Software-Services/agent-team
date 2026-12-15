@@ -21,10 +21,11 @@ use team_core::writer::{self, Writer};
 use team_model::error::{Class, Error};
 use team_model::ids::{DoorKind, DoorRef};
 use team_model::lifecycle::TABLE;
-use team_platform::Platform;
 use team_platform::fake::FakePlatform;
-use teamd::api::{Publisher, Snapshot};
+use team_platform::{Environment, Platform};
+use teamd::api::{Job, Publisher, Snapshot};
 use teamd::doors::{self, Request};
+use teamd::owes::{Asking, Change, Changed};
 use teamd::stream::KEEP_ALIVE;
 use tempfile::TempDir;
 
@@ -607,4 +608,157 @@ fn a_snapshot_before_an_append_that_changes_no_effect_shares_the_effects_with_th
     assert!(!Arc::ptr_eq(&after.effects, &claimed.effects));
     assert_eq!((after.standing, claimed.standing), (0, 1));
     assert!(after.effects.interrupted().is_empty());
+}
+
+const QUIET: Duration = Duration::from_secs(2);
+
+fn candidate() -> Value {
+    json!({"key": "interview T9 9999", "rule": "interview",
+        "item": "request/interview/T9/9999", "task": "T9",
+        "text": "T9 Nine: interview under way", "link": "#9999", "since": "2026-12-08T08:00:00Z",
+        "unblocks": {"tasks": 1, "tickets": 2, "prs": 0}, "name": "interview T9 9999"})
+}
+
+/// A teamd on the fake platform that holds the lease, with an inbox rules program that answers
+/// one candidate, so an inbox listing numbers it (an append) once and then has nothing to append.
+fn holding() -> Served {
+    let root = TempDir::new().expect("a temporary directory");
+    let environment = Environment::inside(root.path());
+    let records = root.path().join("records");
+    let platform = Arc::new(
+        FakePlatform::with_environment(
+            root.path(),
+            Environment {
+                team_home: Some(records.clone().into_os_string()),
+                ..environment.clone()
+            },
+        )
+        .expect("the fake platform"),
+    );
+    platform.set_peer(Some(team_platform::socket::Peer {
+        uid: support::UID,
+        gid: support::UID,
+        pid: None,
+    }));
+    let code = root.path().join("code");
+    for directory in [
+        platform.runtime_dir(),
+        records.clone(),
+        code.join("bin/lib"),
+    ] {
+        fs::create_dir_all(directory).expect("a directory");
+    }
+    fs::write(
+        code.join("bin/lib/discord-channels"),
+        "coordinator=1\nassistant=1005\n",
+    )
+    .expect("the channels");
+    let rules = code.join("bin/lib/inbox-rules");
+    fs::write(
+        &rules,
+        format!(
+            "#!/bin/sh\n# Triggers:\n#   ran\n#\ncat <<'END'\n{}\nEND\n",
+            json!([candidate()])
+        ),
+    )
+    .expect("the rules program");
+    fs::set_permissions(&rules, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("its mode");
+    let config = environment.config_dir();
+    let state = environment.state_dir();
+    for directory in [&config, &state] {
+        fs::create_dir_all(directory).expect("a directory");
+    }
+    fs::write(config.join("machine"), "m1\n").expect("the machine is named");
+    let at = format!("{:.0}", team_clock::Timestamp::now());
+    fs::write(
+        state.join("probe.json"),
+        json!({"checked_at": at, "reachable": true, "tip": null, "lease": null}).to_string(),
+    )
+    .expect("the lease watch's probe");
+    fs::write(
+        state.join("lease.json"),
+        json!({"commit": "c0ffee", "holder": "m1", "epoch": 1, "state": "held",
+            "taken_at": at, "written_at": at})
+        .to_string(),
+    )
+    .expect("the machine's record");
+    fs::write(ledger_path(&records), format!("{}\n", line(1))).expect("the ledger");
+    let layout = Layout {
+        root,
+        platform,
+        home: records,
+        code,
+    };
+    let parts = layout.parts();
+    layout.serve(parts)
+}
+
+#[test]
+fn an_inbox_list_that_appends_nothing_publishes_no_snapshot_and_one_that_appended_did() {
+    let served = holding();
+    let client = served.client();
+    let mut snapshot = served.shared.snapshot.clone();
+    snapshot.mark_unchanged();
+    let numbered = client.list_inbox().expect("the inbox");
+    assert_eq!(numbered.items.len(), 1);
+    assert!(
+        snapshot.has_changed().expect("teamd is there"),
+        "the numbering is an append"
+    );
+    let lines = snapshot.borrow_and_update().lines;
+    let again = client.list_inbox().expect("the inbox again");
+    assert_eq!(again.items.len(), 1);
+    let began = Instant::now();
+    while began.elapsed() < QUIET {
+        assert!(
+            !snapshot.has_changed().expect("teamd is there"),
+            "a listing that appended nothing published a snapshot"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(snapshot.borrow().lines, lines);
+}
+
+#[test]
+fn an_owes_job_that_appends_nothing_publishes_no_snapshot_and_one_that_appended_did() {
+    let served = holding();
+    let mut snapshot = served.shared.snapshot.clone();
+    snapshot.mark_unchanged();
+    let writer_answers = |change: Change| {
+        let (reply, answered) = tokio::sync::oneshot::channel();
+        served
+            .shared
+            .jobs
+            .blocking_send(Job::Owes(change, reply))
+            .expect("the writer takes the job");
+        answered
+            .blocking_recv()
+            .expect("the writer answers")
+            .expect("the change is made")
+    };
+    let asked = writer_answers(Change::Ask(Asking {
+        key: "which-name".to_owned(),
+        text: "Which name?".to_owned(),
+        place: "coordinator".to_owned(),
+        messages: Vec::new(),
+        after: Vec::new(),
+    }));
+    assert!(matches!(asked, Changed::Opened(_)));
+    assert!(
+        snapshot.has_changed().expect("teamd is there"),
+        "the owe is an append"
+    );
+    let lines = snapshot.borrow_and_update().lines;
+    let read = writer_answers(Change::Prs);
+    assert!(matches!(read, Changed::Prs(_)));
+    let began = Instant::now();
+    while began.elapsed() < QUIET {
+        assert!(
+            !snapshot.has_changed().expect("teamd is there"),
+            "a job that appended nothing published a snapshot"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(snapshot.borrow().lines, lines);
 }

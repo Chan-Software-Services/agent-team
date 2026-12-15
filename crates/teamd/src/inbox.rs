@@ -243,10 +243,9 @@ pub async fn keep(shared: Arc<Shared>, mut stopping: watch::Receiver<bool>) {
         if due {
             let wait = last.map_or(Duration::ZERO, |at| SPACING.saturating_sub(at.elapsed()));
             if !forced && !wait.is_zero() {
-                tokio::select! {
-                    () = tokio::time::sleep(wait) => {}
-                    () = shared.inbox.beat.notified() => {}
-                    _ = stopping.changed() => break,
+                match spaced(wait, &shared.inbox.beat, &mut stopping).await {
+                    Some(beat) => forced |= beat,
+                    None => break,
                 }
             }
             if forced {
@@ -263,6 +262,20 @@ pub async fn keep(shared: Arc<Shared>, mut stopping: watch::Receiver<bool>) {
             () = shared.inbox.beat.notified() => forced = true,
             _ = stopping.changed() => break,
         }
+    }
+}
+
+/// Waits out the spacing: `None` when teamd stops, `Some(true)` when a heartbeat mark ended the
+/// wait (so the merged-owes pass runs at once), `Some(false)` when the time ran out.
+async fn spaced(
+    wait: Duration,
+    beat: &Notify,
+    stopping: &mut watch::Receiver<bool>,
+) -> Option<bool> {
+    tokio::select! {
+        () = tokio::time::sleep(wait) => Some(false),
+        () = beat.notified() => Some(true),
+        _ = stopping.changed() => None,
     }
 }
 
@@ -450,16 +463,19 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
     if kept_from.is_some() {
         kept.written = None;
     }
-    if kept_from.is_none() && kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
-        match shared.platform.team_home() {
-            Ok(home) => match shared
+    let mut unwritten = kept_from;
+    if unwritten.is_none() && kept.answer.is_some() && kept.written.as_ref() != Some(&text) {
+        let wrote = shared.platform.team_home().and_then(|home| {
+            shared
                 .platform
                 .replace_atomically(&home.join(WAITING), text.as_bytes())
-            {
-                Ok(()) => kept.written = Some(text.clone()),
-                Err(error) => tracing::warn!("{WAITING} could not be written: {error}"),
-            },
-            Err(error) => tracing::warn!("{WAITING} could not be written: {error}"),
+        });
+        match wrote {
+            Ok(()) => kept.written = Some(text.clone()),
+            Err(error) => {
+                tracing::warn!("{WAITING} could not be written: {error}");
+                unwritten = Some(format!("it could not be written: {error}"));
+            }
         }
     }
     let (as_of, failure) = match (&kept.failure, &kept.answer) {
@@ -531,7 +547,7 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
         text,
         as_of,
         failure,
-        unwritten: kept_from,
+        unwritten,
         posted: posted.map(|posted| InboxPost {
             at: posted.at.as_str().to_owned(),
             place: posted.place,
@@ -674,4 +690,47 @@ pub fn channel_id(code: &Path, channel: DoorChannel) -> Option<String> {
 
 fn refused(why: String) -> Error {
     Error::from(ItemReason::InboxRefused(why))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WITHIN: Duration = Duration::from_secs(1);
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_stored_beat_ends_the_wait_as_a_beat() {
+        let beat = Notify::new();
+        let (_stop, mut stopping) = watch::channel(false);
+        beat.notify_one();
+        let ended = tokio::time::timeout(
+            WITHIN,
+            spaced(Duration::from_secs(30), &beat, &mut stopping),
+        )
+        .await;
+        assert_eq!(ended, Ok(Some(true)));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_wait_with_no_beat_runs_out_its_time() {
+        let beat = Notify::new();
+        let (_stop, mut stopping) = watch::channel(false);
+        let started = Instant::now();
+        let ended = spaced(Duration::from_millis(50), &beat, &mut stopping).await;
+        assert_eq!(ended, Some(false));
+        assert!(started.elapsed() >= Duration::from_millis(50));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_stop_ends_the_wait_with_none_even_when_a_beat_waits() {
+        let beat = Notify::new();
+        let (stop, mut stopping) = watch::channel(false);
+        stop.send(true).expect("the receiver is held");
+        let ended = tokio::time::timeout(
+            WITHIN,
+            spaced(Duration::from_secs(30), &beat, &mut stopping),
+        )
+        .await;
+        assert_eq!(ended, Ok(None));
+    }
 }
