@@ -7,7 +7,7 @@ use team_api::client::{Client, ClientError};
 use team_api::paths::code_dir;
 use team_api::wire::{AnswerAskRequest, AskRequest, PushDue};
 use team_model::error::{FileAction, PlatformReason};
-use team_model::ids::TaskId;
+use team_model::ids::{AskId, TaskId};
 use team_platform::Platform;
 
 pub struct Asked {
@@ -27,16 +27,11 @@ pub fn task(word: &str) -> Result<String, String> {
 }
 
 pub fn id(word: &str) -> Result<String, String> {
-    let mut bytes = word.bytes();
-    let first = bytes
-        .next()
-        .is_some_and(|byte| byte.is_ascii_alphanumeric());
-    if first && bytes.all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) {
-        Ok(word.to_owned())
-    } else {
-        Err(format!(
+    match AskId::new(word) {
+        Ok(ask) if !ask.is_legacy() => Ok(ask.into()),
+        Ok(_) | Err(_) => Err(format!(
             "{word} is not an ask's id, which is letters, digits, dot, dash and underscore"
-        ))
+        )),
     }
 }
 
@@ -194,4 +189,22 @@ pub(crate) fn absolute(path: &Path) -> Result<PathBuf, ClientError> {
             cause: error.to_string(),
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::id;
+
+    #[test]
+    fn an_ask_id_is_letters_digits_dot_dash_and_underscore_from_a_letter_or_digit() {
+        assert_eq!(id("q1.a_b-c"), Ok("q1.a_b-c".to_owned()));
+        for word in ["-", ".x", ""] {
+            assert_eq!(
+                id(word),
+                Err(format!(
+                    "{word} is not an ask's id, which is letters, digits, dot, dash and underscore"
+                ))
+            );
+        }
+    }
 }

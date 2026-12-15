@@ -1337,7 +1337,7 @@
     },
     "item-closed": {
       "writer": "teamd",
-      "about": "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+      "about": "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; answer, the verified text of that message, for an ask of the team's own it answered; written by teamd alone, from step 4",
       "required": {
         "item": "string",
         "reason": [
@@ -1350,7 +1350,8 @@
         ]
       },
       "optional": {
-        "message": "id"
+        "message": "id",
+        "answer": "string"
       }
     },
     "item-numbered": {
