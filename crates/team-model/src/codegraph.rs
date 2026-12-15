@@ -223,9 +223,6 @@ pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
     servers
 }
 
-/// CodeGraph's bundled launcher, given the real path of the `codegraph` found on `PATH`, the
-/// operating system and the architecture (`std::env::consts::OS` and `ARCH`): the program the npm
-/// package's `npm-shim.js` starts beside its own Node, a candidate until it is found to be a file.
 #[must_use]
 pub fn bundled_launcher(real: &Path, os: &str, arch: &str) -> Option<PathBuf> {
     if real.file_name()? != "npm-shim.js" {

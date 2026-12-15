@@ -41,8 +41,6 @@ pub fn mcp(platform: &dyn Platform, request: McpRequest) -> Result<String, Error
     Ok(format!("{}\n", mcp_servers(&builtin_servers(role, &facts))))
 }
 
-/// The program CodeGraph's server runs: the npm package's bundled launcher when `found` is the
-/// package's `npm-shim.js` and the bundle for this machine is a file, else `found`.
 fn launcher_of(platform: &dyn Platform, found: PathBuf) -> Result<PathBuf, Error> {
     let Some(real) = platform.real_path(&found)? else {
         return Ok(found);

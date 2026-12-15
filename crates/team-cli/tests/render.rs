@@ -273,8 +273,6 @@ fn a_malformed_line_exits_2() {
     }
 }
 
-/// An npm layout under the tree: `bin/codegraph` links to the package's `npm-shim.js`, whose
-/// directory holds the bundle for the running OS and architecture when `bundled` says so.
 fn npm_layout(tree: &Tree, bundled: bool) -> PathBuf {
     let os = match std::env::consts::OS {
         "macos" => "darwin",
