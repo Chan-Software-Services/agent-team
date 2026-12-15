@@ -698,7 +698,7 @@ help_breaks() {
   header=$(sed -n '2s/^# \{0,1\}//p' "$1")
   [[ -n $header ]] || { echo "$1 has no header comment"; return; }
   ! "$REPO_ROOT/bin/lib/hook-paths" shim "$1" >/dev/null || return 0
-  guard_sandbox || return 1
+  guard_sandbox 2>/dev/null || { echo "$1 was not run: the sandbox guard failed"; return; }
   said=$("$1" --help </dev/null 2>&1) || { echo "$1 --help exits $?"; return; }
   [[ ${said%%$'\n'*} == "$header" ]] || echo "$1 --help opens with another line than its header's"
 }
@@ -721,6 +721,14 @@ help_breaks() {
   assert_equal "$(help_breaks "$script")" "$script has no header comment"
   printf '%s\n' '#!/usr/bin/env bash' '# A hook of its own.' 'true' 'echo other' >"$script"
   assert_equal "$(help_breaks "$script")" "$script --help opens with another line than its header's"
+}
+
+@test "a failed sandbox guard is a break help_breaks names, not an empty answer that passes" {
+  local script=$BATS_TEST_TMPDIR/a-script
+  printf '%s\n' '#!/usr/bin/env bash' '# A script of its own.' 'echo "A script of its own."' >"$script"
+  chmod +x "$script"
+  assert_equal "$(help_breaks "$script")" ""
+  assert_equal "$(HOME=/ help_breaks "$script")" "$script was not run: the sandbox guard failed"
 }
 
 # The jq programs in <root>'s bin, tests and toolkits (bin/lib's .jq modules and node_modules
