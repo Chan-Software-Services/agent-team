@@ -44,13 +44,6 @@ fn refused(why: String) -> Error {
     Error::from(ItemReason::MemoryRefused(why))
 }
 
-fn starts(lines: &[&str], at: usize) -> bool {
-    lines[at] == FENCE
-        && lines
-            .get(at + 1)
-            .is_some_and(|next| next.starts_with("name:"))
-}
-
 fn value(line: &str, key: &str) -> Option<String> {
     let text = line
         .trim_start()
@@ -69,12 +62,9 @@ pub fn valid_name(name: &str) -> bool {
     ProposalId::new(name).is_ok()
 }
 
-fn block(lines: &[&str]) -> Result<Memory, String> {
-    let close = lines[1..]
-        .iter()
-        .position(|line| *line == FENCE)
-        .map(|index| index + 1);
-    let front = &lines[1..close.unwrap_or(lines.len())];
+fn block(body: &[&str]) -> Result<Memory, String> {
+    let mut parts = body.splitn(2, |line| *line == FENCE);
+    let front = parts.next().unwrap_or_default();
     let top = |key: &str| {
         front
             .iter()
@@ -92,7 +82,7 @@ fn block(lines: &[&str]) -> Result<Memory, String> {
             "a memory may not be named {name}, which is its directory's index"
         ));
     }
-    let Some(close) = close else {
+    let Some(after) = parts.next() else {
         return Err(format!(
             "the memory {name}'s front matter has no closing ---"
         ));
@@ -101,18 +91,24 @@ fn block(lines: &[&str]) -> Result<Memory, String> {
     let Some(description) = description else {
         return Err(format!("the memory {name} has no description"));
     };
-    let mut kept = lines.len();
-    while kept > close + 1 && lines[kept - 1].trim().is_empty() {
-        kept -= 1;
-    }
-    let mut text = lines[..kept].join("\n");
+    let content = after
+        .iter()
+        .rposition(|line| !line.trim().is_empty())
+        .map_or(0, |last| last + 1);
+    let mut text = [FENCE]
+        .iter()
+        .chain(body)
+        .take(front.len() + 2 + content)
+        .copied()
+        .collect::<Vec<&str>>()
+        .join("\n");
     text.push('\n');
     Ok(Memory {
         name,
         description,
         kind: front.iter().find_map(|line| value(line, "type")),
         text,
-        first: lines[close + 1..kept]
+        first: after
             .iter()
             .map(|line| line.trim())
             .find(|line| !line.is_empty())
@@ -122,19 +118,27 @@ fn block(lines: &[&str]) -> Result<Memory, String> {
 
 #[must_use]
 pub fn split(text: &str) -> Split {
-    let lines: Vec<&str> = text.lines().collect();
-    let begins: Vec<usize> = (0..lines.len()).filter(|at| starts(&lines, *at)).collect();
+    let mut before = None;
+    let mut bodies: Vec<Vec<&str>> = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        if line == FENCE && lines.peek().is_some_and(|next| next.starts_with("name:")) {
+            bodies.push(Vec::new());
+        } else if let Some(body) = bodies.last_mut() {
+            body.push(line);
+        } else if before.is_none() && !line.trim().is_empty() {
+            before = Some(line);
+        }
+    }
     let mut split = Split::default();
-    let before = begins.first().copied().unwrap_or(lines.len());
-    if let Some(line) = lines[..before].iter().find(|line| !line.trim().is_empty()) {
+    if let Some(line) = before {
         split.unread.push(format!(
             "the text before the first memory is no memory: {}",
             line.trim()
         ));
     }
-    for (index, begin) in begins.iter().enumerate() {
-        let end = begins.get(index + 1).copied().unwrap_or(lines.len());
-        match block(&lines[*begin..end]) {
+    for body in &bodies {
+        match block(body) {
             Ok(memory) => split.memories.push(memory),
             Err(why) => split.unread.push(why),
         }

@@ -244,24 +244,26 @@ impl Task {
     }
 
     fn project_of(&self, index: usize) -> Option<&str> {
-        let review = self.marks[index].review()?;
+        let review = self.marks.get(index)?.review()?;
         let done = match &review.report {
             Some(wanted) => self.marks.iter().position(
                 |mark| matches!(mark, Mark::Done { report: Some(report), .. } if report == wanted),
             )?,
             None => {
-                let next = index
-                    + 1
-                    + self.marks[index + 1..]
-                        .iter()
-                        .position(|mark| matches!(mark, Mark::Review(_) | Mark::Done { .. }))?;
-                matches!(self.marks[next], Mark::Done { .. }).then_some(next)?
+                let (next, mark) = self
+                    .marks
+                    .iter()
+                    .enumerate()
+                    .skip(index + 1)
+                    .find(|(_, mark)| matches!(mark, Mark::Review(_) | Mark::Done { .. }))?;
+                matches!(mark, Mark::Done { .. }).then_some(next)?
             }
         };
-        let Mark::Done { session, .. } = &self.marks[done] else {
+        let Some((before, [Mark::Done { session, .. }, ..])) = self.marks.split_at_checked(done)
+        else {
             return None;
         };
-        self.marks[..done].iter().rev().find_map(|mark| {
+        before.iter().rev().find_map(|mark| {
             if let Mark::Launch {
                 session: launched,
                 project,
@@ -513,10 +515,9 @@ fn shown(recording: &Recording, folder: &str) -> (String, String) {
         return ("-".to_owned(), String::new());
     };
     let marker = format!("/{}/", recording.task_dir);
-    if let Some(at) = path.rfind(&marker)
-        && at + marker.len() < path.len()
+    if let Some((_, below)) = path.rsplit_once(&marker)
+        && !below.is_empty()
     {
-        let below = &path[at + marker.len()..];
         return (
             format!("{}/{below}", recording.task_dir),
             format!(
@@ -536,60 +537,57 @@ fn shown(recording: &Recording, folder: &str) -> (String, String) {
     }
 }
 
-struct Marker {
+struct Marker<'line> {
     hashes: usize,
     number: String,
     runs_on: bool,
-    length: usize,
+    rest: &'line str,
 }
 
-fn digits(text: &str) -> usize {
-    text.bytes().take_while(u8::is_ascii_digit).count()
+fn digits(text: &str) -> Option<(&str, &str)> {
+    let count = text.bytes().take_while(u8::is_ascii_digit).count();
+    text.split_at_checked(count)
+        .filter(|(number, _)| !number.is_empty())
 }
 
-fn numbered(line: &str) -> Option<(String, bool, usize)> {
+fn numbered(line: &str) -> Option<(String, bool, &str)> {
     if let Some(rest) = line.strip_prefix("**") {
-        let count = digits(rest);
-        if count == 0 {
-            return None;
-        }
-        let number = rest[..count].to_owned();
-        let after = &rest[count..];
-        for (tail, runs_on) in [("**. ", false), (".** ", false), (". ", true)] {
-            if after.starts_with(tail) {
-                return Some((number, runs_on, 2 + count + tail.len()));
-            }
-        }
-        return None;
+        let (number, after) = digits(rest)?;
+        return [("**. ", false), (".** ", false), (". ", true)]
+            .into_iter()
+            .find_map(|(tail, runs_on)| {
+                after
+                    .strip_prefix(tail)
+                    .map(|rest| (number.to_owned(), runs_on, rest))
+            });
     }
-    let count = digits(line);
-    (count > 0 && line[count..].starts_with(". "))
-        .then(|| (line[..count].to_owned(), false, count + 2))
+    let (number, after) = digits(line)?;
+    after
+        .strip_prefix(". ")
+        .map(|rest| (number.to_owned(), false, rest))
 }
 
-fn marker(line: &str) -> Option<Marker> {
-    let hashes = line.bytes().take_while(|byte| *byte == b'#').count();
+fn marker(line: &str) -> Option<Marker<'_>> {
+    let after_hashes = line.trim_start_matches('#');
+    let hashes = line.len() - after_hashes.len();
     if hashes > 0 {
-        let spaces = line[hashes..]
-            .bytes()
-            .take_while(|byte| *byte == b' ')
-            .count();
-        if spaces > 0
-            && let Some((number, runs_on, length)) = numbered(&line[hashes + spaces..])
+        let after_spaces = after_hashes.trim_start_matches(' ');
+        if after_spaces.len() < after_hashes.len()
+            && let Some((number, runs_on, rest)) = numbered(after_spaces)
         {
             return Some(Marker {
                 hashes,
                 number,
                 runs_on,
-                length: hashes + spaces + length,
+                rest,
             });
         }
     }
-    numbered(line).map(|(number, runs_on, length)| Marker {
+    numbered(line).map(|(number, runs_on, rest)| Marker {
         hashes: 0,
         number,
         runs_on,
-        length,
+        rest,
     })
 }
 
@@ -599,7 +597,9 @@ fn says_note(line: &str) -> bool {
         |byte: Option<u8>| byte.is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
     let bytes = lower.as_bytes();
     lower.match_indices("note").any(|(at, _)| {
-        let before = at.checked_sub(1).map(|index| bytes[index]);
+        let before = at
+            .checked_sub(1)
+            .and_then(|index| bytes.get(index).copied());
         let after = bytes.get(at + 4).copied();
         !word(before) && !word(after)
     })
@@ -614,7 +614,7 @@ fn entries(notes: &[Queued], text: Option<&str>, shown: &str) -> (String, Vec<u6
         .iter()
         .map(|queued| queued.number.to_string())
         .collect();
-    let mut blocks: HashMap<String, Vec<String>> = HashMap::new();
+    let mut blocks: HashMap<String, (String, Vec<String>)> = HashMap::new();
     let mut open: Option<String> = None;
     for line in text.unwrap_or_default().lines() {
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -627,16 +627,16 @@ fn entries(notes: &[Queued], text: Option<&str>, shown: &str) -> (String, Vec<u6
             && !blocks.contains_key(&found.number)
             && says_note(line)
         {
-            let mut first = line[found.length..].trim_start_matches(' ').to_owned();
+            let mut first = found.rest.trim_start_matches(' ').to_owned();
             if found.runs_on {
                 first.insert_str(0, "**");
             }
-            blocks.insert(found.number.clone(), vec![first]);
+            blocks.insert(found.number.clone(), (first, Vec::new()));
             open = Some(found.number);
             continue;
         }
         if let Some(open) = &open
-            && let Some(block) = blocks.get_mut(open)
+            && let Some((_, block)) = blocks.get_mut(open)
         {
             block.push(line.to_owned());
         }
@@ -650,26 +650,26 @@ fn entries(notes: &[Queued], text: Option<&str>, shown: &str) -> (String, Vec<u6
             queued.note.as_str().to_owned()
         };
         let entry = format!("- Note {} ({scope}): ", queued.number);
-        let Some(block) = blocks.get(&queued.number.to_string()) else {
+        let Some((first, block)) = blocks.get(&queued.number.to_string()) else {
             written.push_str(&format!(
                 "{entry}not found in {shown}; read it in the review there\n"
             ));
             missing.push(queued.number);
             continue;
         };
-        let mut kept = block.len();
-        while kept > 1 && blank(&block[kept - 1]) {
-            kept -= 1;
-        }
-        written.push_str(&format!("{entry}{}\n", block[0]));
-        for line in block.iter().take(kept.min(NOTE_LINES)).skip(1) {
+        let kept = block
+            .iter()
+            .rposition(|line| !blank(line))
+            .map_or(0, |last| last + 1);
+        written.push_str(&format!("{entry}{first}\n"));
+        for line in block.iter().take(kept.min(NOTE_LINES - 1)) {
             if blank(line) {
                 written.push('\n');
             } else {
                 written.push_str(&format!("    {line}\n"));
             }
         }
-        if kept > NOTE_LINES {
+        if kept >= NOTE_LINES {
             written.push_str("    (cut at 40 lines; read the rest in the review)\n");
         }
     }

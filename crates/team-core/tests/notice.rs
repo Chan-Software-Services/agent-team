@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::unreachable,
+    reason = "a failed expectation is the test's report"
+)]
 
 use serde_json::{Value, json};
 use team_core::effects::{self, Settle};
