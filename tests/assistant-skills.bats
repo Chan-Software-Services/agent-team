@@ -125,8 +125,8 @@ code_spans() {
 @test "the assistant's Hand-offs lines hold a queue review for the walk and send the hand-off ids bare" {
   local body
   body=$(role_section Hand-offs)
-  grep -qxF -- '- On `COORDINATOR H<n> <kind>`, read it the same way, run it with Daniel in a thread of its own (a queue review at their next walk), answer with `team-assistant answer H<n> --file <answer>` and send `coordinator` `ASSISTANT ANSWER H<n>`.' <<<"$body"
-  grep -qxF -- '- Write the body to a file, run `team-assistant send <kind> --file <body>`, then send `coordinator` `ASSISTANT H<n> <kind>`, its id.' <<<"$body"
+  grep -qxF -- '- On `COORDINATOR H<n> <kind>`, read it the same way, run it with Daniel in a thread of its own (a queue review at their next walk), then answer with `team-assistant answer H<n> --file <answer>` and send `coordinator` the line `ASSISTANT ANSWER H<n>`.' <<<"$body"
+  grep -qxF -- '- Write the body to a file, run `team-assistant send <kind> --file <body>`, then send `coordinator` the line `ASSISTANT H<n> <kind>`, the id the script printed.' <<<"$body"
 }
 
 @test "it points at roles/assistant.md's four sections and holds no line of them" {
