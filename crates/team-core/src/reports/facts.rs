@@ -9,8 +9,7 @@ use team_model::report::ReviewWord;
 use team_platform::config::{registry, same_path};
 use team_vcs::types::Capabilities;
 
-use super::Context;
-use super::reviewer::PULL_HOST;
+use super::{Context, PULL_HOST};
 use crate::ledger::{ledger_path, task_events};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

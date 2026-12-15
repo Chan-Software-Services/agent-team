@@ -12,7 +12,9 @@ use team_clock::FakeClock;
 use team_core::lease::{Leases, Place, Ports};
 use team_core::ledger::{self, Appended};
 use team_core::replay;
-use team_core::writer::{Batch, Fenced, Mark, Request, Unextended, Writer, fenced};
+use team_core::writer::{
+    Batch, Cause, Fenced, Mark, Replayed, Request, Unextended, Writer, fenced,
+};
 use team_harness::fake::FakeHarness;
 use team_model::chain;
 use team_model::error::{Class, Error, LeaseReason, LedgerReason, Reason};
@@ -594,7 +596,10 @@ fn an_append_from_outside_between_two_of_the_writers_is_replayed_first() {
         .expect("the outside append");
     assert_eq!(
         writer.refresh(&home.platform).expect("the refresh"),
-        Some(2)
+        Some(Replayed {
+            lines: 2,
+            cause: Cause::Outside
+        })
     );
     let retried = writer.append(&home.platform, &keyed).expect("the retry");
     assert!(retried.already);
@@ -726,7 +731,10 @@ fn a_ledger_replaced_by_one_of_the_same_length_is_replayed() {
     fs::rename(&other, home.ledger()).expect("the replacement");
     assert_eq!(
         writer.refresh(&home.platform).expect("the refresh"),
-        Some(1)
+        Some(Replayed {
+            lines: 1,
+            cause: Cause::Outside
+        })
     );
 }
 
