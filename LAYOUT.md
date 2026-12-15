@@ -154,7 +154,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
-    - `src/lease.rs`: the lease verbs and the lease watch (`teamd serve --no-lease-watch` turns it off).
+    - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, approve, drop and ticket.
     - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
