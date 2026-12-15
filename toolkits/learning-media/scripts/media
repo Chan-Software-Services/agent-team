@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// media: make a quiz, an interactive explainer or a Manim video in rounds with Daniel, each a piece
+// in the media home (LEARNING_MEDIA_HOME, else ~/learning-media), which must lie outside any
+// checkout of the public agent-team repository.
+//
+// Usage:
+//   media doctor                              each tool the toolkit needs, and the media home
+//   media new <kind> <slug> [--title <title>] makes the piece <kind>/<slug>: brief.md, draft/,
+//                                             rounds/ and export/
+//   media status [<piece>]                    each piece (or the one named), its round and its
+//                                             next step
+//   media approve <piece>                     records Daniel's approval of the piece's outline;
+//                                             only on Daniel's word
+//   media check <piece>                       the kind's self-check of the current draft, into
+//                                             rounds/<n>/check.md and check.json
+//   media export <piece>                      writes the piece's export into export/; only on
+//                                             Daniel's word
+//   media review, notes, frame, render, example
+//                                             not yet: they come with later versions
+//
+// A piece is <kind>/<slug>: kind quiz (explainer and video come later), slug a lowercase letter
+// or digit, then up to 63 more of them or "-".
+// Exit codes: 0 done, 1 refused or a check failed, 2 usage error.
+// docs/rounds.md holds the rounds, and README.md sets the media home up.
+import("../lib/cli.mjs")
+  .then(({ main }) => main(process.argv.slice(2)))
+  .then((code) => {
+    process.exitCode = code;
+  });
