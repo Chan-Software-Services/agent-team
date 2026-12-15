@@ -275,12 +275,13 @@ pub fn tool_schema() -> Value {
 
 #[must_use]
 pub fn is_report_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    let digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
-    bytes.len() == 23
-        && digits(0..8)
+    let Ok(bytes) = <&[u8; 23]>::try_from(id.as_bytes()) else {
+        return false;
+    };
+    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
+    digits(&bytes[0..8])
         && bytes[8] == b'T'
-        && digits(9..15)
+        && digits(&bytes[9..15])
         && bytes[15..17] == *b"Z-"
         && bytes[17..]
             .iter()

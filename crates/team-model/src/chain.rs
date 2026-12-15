@@ -38,11 +38,10 @@ pub fn carries_v(line: &[u8]) -> bool {
 
 #[must_use]
 pub fn last_line(ledger: &[u8]) -> Option<&[u8]> {
-    let body = ledger.strip_suffix(b"\n")?;
-    Some(match body.iter().rposition(|byte| *byte == b'\n') {
-        Some(newline) => &body[newline + 1..],
-        None => body,
-    })
+    ledger
+        .strip_suffix(b"\n")?
+        .rsplit(|byte| *byte == b'\n')
+        .next()
 }
 
 #[must_use]
