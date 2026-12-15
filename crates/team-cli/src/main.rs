@@ -842,7 +842,8 @@ impl Command {
         if let Group::Answer { words, item, .. } = &self.group {
             let wanted = if item.is_some() { 1 } else { 3 };
             if words.len() != wanted {
-                let message = "takes (T<n> | team) <id> <message id>, or <message id> with --item <n>";
+                let message =
+                    "takes (T<n> | team) <id> <message id>, or <message id> with --item <n>";
                 let kind = clap::error::ErrorKind::WrongNumberOfValues;
                 return Err(answer_usage(kind, message));
             }
@@ -1783,8 +1784,9 @@ mod tests {
             assert_eq!(parse(&words(line), &mut stderr).err(), Some(2), "{line:?}");
             let said = String::from_utf8(stderr).expect("utf-8");
             assert!(
-                said.contains("takes (T<n> | team) <id> <message id>, or <message id> with --item <n>")
-                    && said.contains("Usage: team answer"),
+                said.contains(
+                    "takes (T<n> | team) <id> <message id>, or <message id> with --item <n>"
+                ) && said.contains("Usage: team answer"),
                 "{said}"
             );
         }
