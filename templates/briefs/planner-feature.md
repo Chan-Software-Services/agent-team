@@ -17,7 +17,7 @@ Choose what the plan and the code settle, and state it in the spec.
 When decisions that are Daniel's stay open, put them to Daniel through the coordinator.
 Ask in rounds: a round asks every open decision whose prerequisites are settled, and a question whose answer hangs on one still open waits for a later round.
 A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.
-Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>` with the options you see, then a line `Recommended: <the option and why>`, so Daniel can answer by number.
+Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>` with the options you see, then a line `Recommended: <the option and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.
 Facts are yours to find, never Daniel's: look each one up in the code, the docs and the project's records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.
 
 1. Write the round to `{{worktree}}/{{task_dir}}/questions-<round>.md`, its first line saying how many questions it holds, since the ping to Daniel quotes it.
@@ -40,7 +40,8 @@ For a task with worktrees in two repositories, each repository's tickets, its ow
    Give each ticket one `Touches:` line, the paths of `scope.txt` it changes joined by ", " (`Touches: bin/team-next, tests/team-next.bats`), and keep tickets that may build at once disjoint: where two must share a file, such as a test helper or the manual, block one on the other; when a phase has tickets that may build at once, propose its cap with one `Parallel:` line in `spec.md`, a cap from 1 to 3 per phase (`Parallel: 2` or `Parallel: 2, 1`), 1 where they share too much to gain.
 3. `scope.txt`, every path the tickets change, one repository path per line: a file, or a directory ending in `/` that covers everything under it, with no leading `/`, no `.` or `..` and no glob; the coordinator puts it to Daniel with the plan, whose approval may let the PR merge with no second ask when it changes nothing outside it.
 4. Run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
-5. Report `done` with `report` `{{task_dir}}/spec.md`.
+5. Audit the plan by the `consult` skill once `team-tickets --check` passes, its record the newest change of the task: a plan file changed after it needs a fresh one, since the coordinator's plan ask cites it.
+6. Report `done` with `report` `{{task_dir}}/spec.md`.
 
 ## Rules
 

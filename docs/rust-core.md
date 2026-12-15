@@ -1739,5 +1739,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T782 Q2 | yt-dlp updates itself from its signed releases, inside the sandbox | - | [Ports and adapters](#ports-and-adapters) |
 | T785 | A Linux session's whole process enters its domain through Claude Code's launcher at step 8a, and the file tools' path check stays beside it | - | [Ports and adapters](#ports-and-adapters) |
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 0031](adr/0031-a-recommendation-reaches-daniel-only-with-a-consult.md) |
 
 <!-- /data: decisions -->
