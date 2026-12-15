@@ -76,9 +76,9 @@ The media home must be outside this repository, and must not hold the example al
 ## What it costs
 
 - In the starting context of a session, each skill's name and description, under 300 characters each.
-- A quiz's check takes about 5 seconds: the quiz taken right and wrong at 1280x800 and 390x844, and about 25 screenshots under the piece's `work/check/`, which the agent reads.
-- An explainer's check takes a few seconds: the page and each state of `states.json` at 1280x800 and 390x844, light and dark, as screenshots under the piece's `work/check/`.
-- A video's check takes about 5 seconds for the worked example's three scenes, rendering each changed scene at draft quality and making its contact sheets, and its export about 10 seconds, every scene at 1920x1080 and 60 frames a second; a longer video takes longer, and the renders stay under the piece's `work/`.
+- A quiz's check takes about 5 seconds: the quiz taken right and wrong at 1280x800 and 390x844, with screenshots of the start, each type's first question before and after Check, and both scores at each size (48 for a quiz of all seven types) under the piece's `work/check/`, which the agent reads.
+- An explainer's check takes a few seconds: the page at 1280x800 and 390x844 in light and dark, and each state of `states.json` at both sizes in light, as screenshots under the piece's `work/check/`.
+- A video's check takes about 5 seconds for the worked example's three scenes, rendering every scene at draft quality and making its contact sheets, and its export about 10 seconds, every scene at 1920x1080 and 60 frames a second; a longer video takes longer, and the renders stay under the piece's `work/`.
 - No request leaves the machine: the built page loads nothing and stores nothing, and the video's player plays the draft from the review server.
 
 ## Tests
@@ -89,4 +89,4 @@ The media home must be outside this repository, and must not hold the example al
 `tests/toolkits/learning-media-review.test.mjs` checks the review server, its page and `media notes`, and the video's panel: its scenes, a seek on a click, and a note at a moment set by the video's `currentTime`.
 `tests/toolkits/learning-media-video.test.mjs` checks `media render`, the video's self-check (its contact sheets and last frames), `media frame` and the export on a stub `manim` that writes `ffmpeg` test clips, the install lines named when `manim` or `ffmpeg` is missing, one real Manim render of a `MathTypst` formula, the video's worked example and its rerun to an export with the real Manim, the `making-a-video` skill, and this README's and `NOTICE.md`'s video parts.
 Run each with `node --test tests/toolkits/<name>.test.mjs`; the Chromium cases skip with the reason when Playwright's Chromium is not installed, and fail instead under `CI=true`.
-Its `ffmpeg` cases skip with the reason when `ffmpeg` is not on `PATH`, and its real Manim case when `manim` is not; under `LEARNING_MEDIA_TESTS=require` each fails instead, so a run on a machine set up for videos (`media doctor` passing) proves them.
+Its `ffmpeg` cases skip with the reason when `ffmpeg` is not on `PATH`, and its two real Manim cases when `manim` is not; under `LEARNING_MEDIA_TESTS=require` each fails instead, so a run on a machine set up for videos (`media doctor` passing) proves them.

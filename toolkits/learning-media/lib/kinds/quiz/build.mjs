@@ -22,7 +22,7 @@ export function buildPage(quiz) {
   const scripts = [inline("page/quiz.js", read("quiz.js"))];
   for (const type of loadTypes().values()) scripts.push(inline(`types/${type.type}.js`, type.source));
   scripts.push("startQuiz();");
-  // Every "<" of the data as <, so no "</script>" or "<!--" in a prompt can end the element.
+  // Every "<" of the data as \u003c, so no "</script>" or "<!--" in a prompt can end the element.
   const data = JSON.stringify(quiz).replace(/</g, "\\u003c");
   const fills = {
     title: escapeHtml(quiz.title),
