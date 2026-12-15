@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # bin/lib/opencode-gate: the gate's opencode, installed as ~/.no-mistakes/bin/opencode-gate and
 # named by config.yaml's agent_path_override, run here with a fake opencode on PATH; and
-# bin/lib/opencode-guard.js, the command-guard plugin it loads, whose tool.execute.before handler
-# tests/helpers/opencode-driver.mjs calls as opencode does, with this checkout's command-guard or a
-# stand-in.
+# bin/lib/opencode-guard.js, the command-guard plugin it loads until ticket 02 of T871 switches it;
+# and bin/lib/opencode-guard/, the OpenCode 2 command-guard plugin, whose execute.before handler
+# tests/helpers/opencode-driver.mjs calls as OpenCode 2 does through tests/helpers/opencode-host.mjs,
+# with this checkout's command-guard or a stand-in.
 
 load helpers/common
 
@@ -24,12 +25,13 @@ EOF
   WT=$BATS_TEST_TMPDIR/worktree
   mkdir -p "$WT/build" "$WT/src"
   DRIVER=$REPO_ROOT/tests/helpers/opencode-driver.mjs
+  GUARD_DIR=$REPO_ROOT/bin/lib/opencode-guard
 }
 
-# The plugin's handler on a bash call of <command> in the worktree, with this checkout's guard:
+# The plugin's handler on a shell call of <command> in the worktree, with this checkout's guard:
 # handle <command> [<workdir>]
 handle() {
-  run -0 node "$DRIVER" "$REPO_ROOT/bin/lib/opencode-guard.js" "$WT" "$WT" bash \
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" shell \
     "$(jq -cn --arg c "$1" --arg w "${2-}" '{command: $c, description: "d"} + if $w == "" then {} else {workdir: $w} end')"
 }
 
@@ -38,10 +40,10 @@ handle() {
 fake_guard() {
   local code=$BATS_TEST_TMPDIR/code
   mkdir -p "$code/bin/lib" "$code/bin/hooks"
-  cp "$REPO_ROOT/bin/lib/opencode-guard.js" "$code/bin/lib/"
+  cp -R "$GUARD_DIR" "$code/bin/lib/"
   { echo '#!/usr/bin/env bash'; echo "cat >'$BATS_TEST_TMPDIR/input.json'; env >'$BATS_TEST_TMPDIR/env.txt'"; echo "$1"; } >"$code/bin/hooks/command-guard"
   chmod +x "$code/bin/hooks/command-guard"
-  FAKE_PLUGIN=$code/bin/lib/opencode-guard.js
+  FAKE_PLUGIN=$code/bin/lib/opencode-guard
 }
 
 @test "it runs opencode with the gate-only config, the command-guard plugin and without Claude Code's, every argument passed as it came" {
@@ -82,7 +84,8 @@ EOF
   assert_equal "$output" ""
 }
 
-@test "the plugin refuses a bash call command-guard refuses, with its stderr, its checks line last, and the gate agent's suffix, even with a worker's role set" {
+
+@test "the plugin refuses a shell call command-guard refuses, with its stderr, its checks line last, and the gate agent's suffix, even with a worker's role set" {
   AGENT_TEAM_ROLE=builder handle 'killall load-check-probe-no-such-process'
   assert_contains "$output" "refused: Blocked by command-guard: a kill by name or pattern (killall), "
   assert_contains "$output" ". A guardrail: do not reach it another way."
@@ -95,7 +98,7 @@ EOF
   assert_contains "$output" "refused: Blocked by command-guard: a recursive delete of $BATS_TEST_TMPDIR/tmp/x, which is outside your worktree"
 }
 
-@test "the plugin passes a bash call command-guard passes, judged in the session's worktree and the call's workdir, and another tool's call" {
+@test "the plugin passes a shell call command-guard passes, judged in the session's directory and the call's workdir, and another tool's call" {
   handle 'git status'
   assert_equal "$output" passed
   handle 'rm -r build'
@@ -104,21 +107,28 @@ EOF
   assert_equal "$output" passed
   handle 'rm -r ../../outside' build
   assert_contains "$output" "refused: Blocked by command-guard: a recursive delete of $BATS_TEST_TMPDIR/outside, which is outside"
-  run -0 node "$DRIVER" "$REPO_ROOT/bin/lib/opencode-guard.js" "$WT" "$WT" read '{"filePath":"/etc/hosts"}'
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" read '{"filePath":"/etc/hosts"}'
+  assert_equal "$output" passed
+  # OpenCode 1's tool name is no shell call here: the plugin judges only what OpenCode 2 names shell.
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" bash '{"command":"rm -r /load-check-probe-no-such-dir"}'
   assert_equal "$output" passed
 }
 
-@test "the plugin gives command-guard a Claude-shaped input, the session's worktree and no role or job tmp" {
+@test "the plugin gives command-guard a Claude-shaped input, the project directory as CLAUDE_PROJECT_DIR when it is a string other than /, and no role or job tmp" {
   fake_guard 'exit 0'
   run -0 env AGENT_TEAM_ROLE=builder AGENT_TEAM_TASK=T1 CLAUDE_JOB_DIR=/job CLAUDE_PROJECT_DIR=/elsewhere \
-    node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls","workdir":"src"}'
+    node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls","workdir":"src"}'
   assert_equal "$output" passed
   run -0 jq -c . "$BATS_TEST_TMPDIR/input.json"
   assert_equal "$output" "$(jq -cn --arg d "$WT/src" '{tool_name: "Bash", tool_input: {command: "ls"}, cwd: $d}')"
   run -0 grep -E '^(AGENT_TEAM_ROLE|AGENT_TEAM_TASK|CLAUDE_JOB_DIR|CLAUDE_PROJECT_DIR)=' "$BATS_TEST_TMPDIR/env.txt"
   assert_equal "$output" "CLAUDE_PROJECT_DIR=$WT"
-  # opencode names / as the worktree of a directory outside git: command-guard finds its own.
-  run -0 env CLAUDE_PROJECT_DIR=/elsewhere node "$DRIVER" "$FAKE_PLUGIN" "$WT" / bash '{"command":"ls","workdir":"/abs"}'
+  # A call with no workdir runs in the session's directory.
+  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT/src" "$WT" shell '{"command":"ls"}'
+  assert_equal "$output" passed
+  assert_equal "$(jq -r .cwd "$BATS_TEST_TMPDIR/input.json")" "$WT/src"
+  # An absolute workdir stands as it is; a project directory of / leaves command-guard its own lookup.
+  run -0 env CLAUDE_PROJECT_DIR=/elsewhere node "$DRIVER" "$FAKE_PLUGIN" "$WT" / shell '{"command":"ls","workdir":"/abs"}'
   assert_equal "$output" passed
   assert_equal "$(jq -r .cwd "$BATS_TEST_TMPDIR/input.json")" /abs
   run -1 grep '^CLAUDE_PROJECT_DIR=' "$BATS_TEST_TMPDIR/env.txt"
@@ -128,24 +138,60 @@ EOF
   local suffix="; a guardrail, so do not reach it another way."
   local at_guard=$'\nopencode-guard checks: command, guard; could not decide at guard.'
   fake_guard 'echo "python3: not found" >&2; exit 1'
-  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
+  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}'
   assert_equal "$output" "refused: Blocked by command-guard: it exited 1: python3: not found$suffix$at_guard"
   fake_guard 'exit 2'
-  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
+  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}'
   assert_equal "$output" "refused: Blocked by command-guard: it exited 2$suffix$at_guard"
   fake_guard 'kill -9 $$'
-  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
+  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}'
   assert_equal "$output" "refused: Blocked by command-guard: it was ended by SIGKILL$suffix$at_guard"
   chmod -x "$BATS_TEST_TMPDIR/code/bin/hooks/command-guard"
-  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" bash '{"command":"ls"}'
+  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}'
   assert_equal "$output" "refused: Blocked by command-guard: it could not start (spawn $BATS_TEST_TMPDIR/code/bin/hooks/command-guard EACCES)$suffix$at_guard"
-  run -0 node "$DRIVER" "$REPO_ROOT/bin/lib/opencode-guard.js" "$WT" "$WT" bash '{"command":["ls"]}'
-  assert_equal "$output" "refused: Blocked by command-guard: it could not read the bash call's command (args.command, a string)$suffix"$'\nopencode-guard checks: command; could not decide at command.'
-  run -0 node "$DRIVER" "$REPO_ROOT/bin/lib/opencode-guard.js" "$WT" "$WT" bash '{}'
-  assert_equal "$output" "refused: Blocked by command-guard: it could not read the bash call's command (args.command, a string)$suffix"$'\nopencode-guard checks: command; could not decide at command.'
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" shell '{"command":["ls"]}'
+  assert_equal "$output" "refused: Blocked by command-guard: it could not read the shell call's command (input.command, a string)$suffix"$'\nopencode-guard checks: command; could not decide at command.'
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" shell '{}'
+  assert_equal "$output" "refused: Blocked by command-guard: it could not read the shell call's command (input.command, a string)$suffix"$'\nopencode-guard checks: command; could not decide at command.'
 }
 
-@test "the plugin module exports only functions, since opencode loads every export as a plugin" {
-  run -0 node --input-type=module -e "const m = await import('$REPO_ROOT/bin/lib/opencode-guard.js'); console.log(Object.entries(m).map(([k, v]) => k + ':' + typeof v).join(' '))"
-  assert_equal "$output" "CommandGuard:function"
+@test "the plugin refuses a command-guard that runs past 10 seconds, with its checks line" {
+  fake_guard 'exec sleep 30'
+  run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT" "$WT" shell '{"command":"ls"}'
+  assert_equal "$output" "refused: Blocked by command-guard: it was ended by SIGTERM; a guardrail, so do not reach it another way."$'\nopencode-guard checks: command, guard; could not decide at guard.'
+}
+
+@test "the plugin refuses a Code Mode execute call, and passes any other tool" {
+  local refused="refused: Blocked by opencode-guard: Code Mode's execute tool is off on the gate; run each command with the shell tool; a guardrail, so do not reach it another way."
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" execute '{"code":"await tool.call(\"shell\", {command: \"ls\"})"}'
+  assert_equal "$output" "$refused"$'\nopencode-guard checks: tool; refused at tool:execute.'
+  for tool in read write edit glob grep task webfetch; do
+    run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "$tool" '{"filePath":"/etc/hosts"}'
+    assert_equal "$output" passed
+  done
+}
+
+@test "the plugin module is OpenCode 2's: one default export, a string id and a function setup, and no other export" {
+  run -0 node --input-type=module -e "const m = await import('$GUARD_DIR/server.js'); console.log(Object.keys(m).join(' '), typeof m.default.id, typeof m.default.setup, Object.keys(m.default).sort().join(' '))"
+  assert_equal "$output" "default string function id setup"
+}
+
+@test "the test host refuses a plugin directory with neither server.js nor index.js, or a module without the {id, setup} default, each naming why, and loads index.js when there is no server.js" {
+  local dir=$BATS_TEST_TMPDIR/plugins
+  mkdir -p "$dir/empty" "$dir/named" "$dir/noid" "$dir/index"
+  run -0 node "$DRIVER" "$dir/empty" "$WT" "$WT" shell '{"command":"ls"}'
+  assert_equal "$output" "load failed: Plugin entrypoint not found: $dir/empty (it holds neither server.js nor index.js)"
+  echo 'export const CommandGuard = async () => ({});' >"$dir/named/server.js"
+  run -0 node "$DRIVER" "$dir/named" "$WT" "$WT" shell '{"command":"ls"}'
+  assert_equal "$output" "load failed: Plugin must export a default definition with an id and an effect or setup function."
+  echo 'export default { setup() {} };' >"$dir/noid/server.js"
+  run -0 node "$DRIVER" "$dir/noid" "$WT" "$WT" shell '{"command":"ls"}'
+  assert_equal "$output" "load failed: Plugin must export a default definition with an id and an effect or setup function."
+  echo 'export default { id: "i", setup(ctx) { return ctx.tool.hook("execute.before", () => { throw new Error("from index"); }); } };' >"$dir/index/index.js"
+  run -0 node "$DRIVER" "$dir/index" "$WT" "$WT" shell '{"command":"ls"}'
+  assert_equal "$output" "refused: from index"
+  # server.js wins over index.js, as OpenCode 2's entry order does.
+  echo 'export default { id: "s", setup() {} };' >"$dir/index/server.js"
+  run -0 node "$DRIVER" "$dir/index" "$WT" "$WT" shell '{"command":"ls"}'
+  assert_equal "$output" passed
 }
