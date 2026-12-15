@@ -1285,6 +1285,21 @@ fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
 }
 
 #[test]
+fn task_events_and_by_task_read_a_moved_repos_url_as_its_new_owners() {
+    let home = Home::new();
+    home.write(concat!(
+        r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"pr","url":"https://github.com/chanjdaniel/agent-team/pull/7","head":"1111111"}"#,
+        "\n"
+    ));
+    let new_owners = "https://github.com/Chan-Software-Services/agent-team/pull/7";
+    let events = task_events(&home.platform, &home.ledger(), "T1").expect("T1's lines");
+    assert_eq!(events[0]["url"], new_owners);
+    let tasks = ledger::by_task(&home.platform, &home.ledger()).expect("the tasks");
+    assert_eq!(tasks[0].0, "T1");
+    assert_eq!(tasks[0].1[0]["url"], new_owners);
+}
+
+#[test]
 fn every_reader_refuses_a_newer_version_line() {
     let home = Home::new();
     home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n");

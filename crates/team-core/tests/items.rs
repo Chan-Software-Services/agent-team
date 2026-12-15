@@ -374,6 +374,37 @@ fn an_append_after_the_start_steps_the_held_item_as_a_replay_from_the_start_does
 }
 
 #[test]
+fn an_ask_refused_as_open_already_leaves_the_answer_with_the_item_that_stands() {
+    let lines = [
+        r#"{"ts":"2026-12-07T10:00:00Z","task":"T12","event":"asked","id":"plan","text":"Approve?"}"#,
+        r#"{"ts":"2026-12-07T10:04:00Z","task":"T12","event":"asked","id":"plan","text":"Approve again?"}"#,
+        r#"{"ts":"2026-12-07T10:00:00Z","task":"T12","event":"asked","id":"plan","text":"Approve?"}"#,
+        r#"{"ts":"2026-12-07T10:05:00Z","task":"T12","event":"answered","id":"plan","answer":"yes"}"#,
+    ];
+    let replay = replay::replay(format!("{}\n", lines.join("\n")).as_bytes()).expect("the replay");
+    assert_eq!(
+        items(&replay),
+        [
+            "request/T12/plan/2026-12-07T10:00:00Z opened",
+            "request/T12/plan/2026-12-07T10:04:00Z answered",
+        ]
+    );
+    let held = replay
+        .items
+        .get(&ItemId::new(T12_REASK).expect("an item id"))
+        .expect("the item is held");
+    assert_eq!((held.opened, held.changed), (2, 4));
+    let refused: Vec<(u64, Machine)> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Item)
+        .map(|bad| (bad.line, bad.machine))
+        .collect();
+    assert_eq!(refused, [(3, Machine::Item)]);
+}
+
+#[test]
 fn numbered_parts_read_a_reply_as_daniel_types_it() {
     let table: &[(&str, u32, &[&str])] = &[
         ("3 yes, 5 no", 3, &["yes"]),

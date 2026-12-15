@@ -176,11 +176,11 @@ fn the_fold_reads_claims_and_settles_by_key_skips_refused_ones_and_other_events_
     ];
     let effects = Effects::fold(&events);
     assert_eq!(
-        effects.keys(),
+        effects.keys().collect::<Vec<_>>(),
         [
-            (merge.clone(), EffectState::Done),
-            (post.clone(), EffectState::Claimed),
-            (label.clone(), EffectState::Failed)
+            (&merge, EffectState::Done),
+            (&post, EffectState::Claimed),
+            (&label, EffectState::Failed)
         ]
     );
     assert_eq!(effects.interrupted(), [&post]);

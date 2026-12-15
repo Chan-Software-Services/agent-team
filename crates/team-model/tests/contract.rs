@@ -8,7 +8,7 @@ use team_model::contract::{
     ACT_KEY_ABOUT, ACT_KEY_FIELD, ACT_KEY_KINDS, CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS,
     FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT,
     REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS, TEAM_ABOUT, TEAM_KINDS, TEAMD_KINDS, WIRE_ABOUT,
-    WORD_LOG_KINDS, Writers, contract_json,
+    WORD_LOG_KINDS, Writers, contract_json, line_problems,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
@@ -1279,4 +1279,27 @@ fn only_a_done_door_posts_settle_carries_its_messages() {
     let mut text = done;
     text["messages"] = json!("1501");
     assert_eq!(CONTRACT.append_problems(&text, "teamd").len(), 1);
+}
+
+#[test]
+fn ts_is_a_time_a_utc_clock_shows() {
+    let line = |ts: &str| json!({"ts": ts, "task": "T1", "event": "started"});
+    for bad in [
+        "2026-13-01T00:00:00Z",
+        "2026-10-00T00:00:00Z",
+        "2026-02-31T00:00:00Z",
+        "2026-02-29T00:00:00Z",
+        "2026-10-22T24:00:00Z",
+        "2026-10-22T01:60:00Z",
+        "2026-10-22T01:00:60Z",
+        "2026-10-22T01:00:00.5Z",
+        "-000001-01-01T00:00:00Z",
+    ] {
+        assert_eq!(
+            line_problems(&line(bad)),
+            ["ts must be a UTC time like 2026-10-22T01:00:00Z"],
+            "{bad}"
+        );
+    }
+    assert!(line_problems(&line("2028-02-29T00:00:00Z")).is_empty());
 }

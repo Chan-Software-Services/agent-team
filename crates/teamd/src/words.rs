@@ -563,11 +563,7 @@ fn doors_of(
 ) -> Vec<Door> {
     let mut doors: Vec<Door> = Vec::new();
     let mut add = |door: Door| {
-        let same = |known: &Door| match (&known.place, &door.place) {
-            (DoorPlace::Conversation(left), DoorPlace::Conversation(right)) => left == right,
-            (DoorPlace::Channel(left), DoorPlace::Channel(right)) => left == right,
-            _ => false,
-        };
+        let same = |known: &Door| known.place == door.place;
         if !doors.iter().any(same) {
             doors.push(door);
         }

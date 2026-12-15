@@ -693,6 +693,10 @@ const INTENDED_BREAKS: &[IntendedBreak] = &[
         line: r##"the verb door_result's request was changed from {"type":"object","additionalProperties":true} to {"$ref":"#/$defs/DoorJobResult"}"##,
         why_it_is_safe: TYPED_ANSWERS,
     },
+    IntendedBreak {
+        line: r#"ErrorBody.reason lost the value "word_logged_already""#,
+        why_it_is_safe: "a voided word logged again is refused as word_voided_already, which the schema already holds, and no client reads word_logged_already",
+    },
 ];
 
 fn unintended(problems: Vec<String>, intended: &[IntendedBreak]) -> Vec<String> {

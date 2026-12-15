@@ -475,7 +475,9 @@ pub fn line_problems(line: &Value) -> Vec<String> {
         .map(|key| format!("missing {key}"))
         .collect();
     if let Some(ts) = object.get("ts")
-        && !ts.as_str().is_some_and(utc_time)
+        && !ts
+            .as_str()
+            .is_some_and(|text| crate::time::utc(text).is_some())
     {
         problems.push("ts must be a UTC time like 2026-10-22T01:00:00Z".to_owned());
     }
@@ -649,19 +651,6 @@ fn jq_text(value: &Value) -> String {
             value.to_string()
         }
     }
-}
-
-fn utc_time(text: &str) -> bool {
-    const SHAPE: &[u8] = b"0000-00-00T00:00:00Z";
-    let text = text.as_bytes();
-    text.len() == SHAPE.len()
-        && text.iter().zip(SHAPE).all(|(byte, shape)| {
-            if *shape == b'0' {
-                byte.is_ascii_digit()
-            } else {
-                byte == shape
-            }
-        })
 }
 
 fn task_id(text: &str) -> bool {
@@ -869,7 +858,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets or whose tickets could not be read; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
+            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets, whose tickets could not be read, or that is a small one with no approved ticket plan (its latest plan-approved names no spec.md), whose PR is its whole scope; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
         ),
         required: &[
             ("pr", FieldType::Number),

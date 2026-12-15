@@ -3,6 +3,7 @@ use std::fmt;
 use crate::error::{EffectReason, Error};
 use crate::event::{EffectClaimed, EffectSettled, EffectSettledOutcome, EventKind};
 use crate::lifecycle::named;
+use crate::store::{Store, stepped};
 
 named! {
     EffectState {
@@ -271,10 +272,29 @@ struct Order {
     settled: Option<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Held {
+    state: EffectState,
+    order: Order,
+}
+
+pub fn step(
+    from: Option<EffectState>,
+    key: &EffectKey,
+    input: EffectInput,
+) -> Result<EffectState, Error> {
+    stepped(
+        "effect",
+        from.map(EffectState::name),
+        input.name(),
+        transition(from, input),
+        |refusal| refusal.error(key),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Effects {
-    keys: Vec<(EffectKey, EffectState)>,
-    orders: Vec<Order>,
+    held: Store<EffectKey, Held>,
     steps: usize,
 }
 
@@ -297,42 +317,34 @@ impl Effects {
 
     #[must_use]
     pub fn state(&self, key: &EffectKey) -> Option<EffectState> {
-        self.keys
-            .iter()
-            .find(|(known, _)| known == key)
-            .map(|(_, state)| *state)
+        self.held.get(key).map(|held| held.state)
     }
 
     pub fn step(&mut self, key: &EffectKey, input: EffectInput) -> Result<EffectState, Error> {
-        let from = self.state(key);
-        let to = transition(from, input)
-            .unwrap_or(Err(EffectRefusal::NoClaimStanding))
-            .map_err(|refusal| refusal.error(key))?;
+        let to = step(self.state(key), key, input)?;
         let at = self.steps;
         self.steps += 1;
-        let known = self.keys.iter_mut().zip(&mut self.orders);
-        match known.into_iter().find(|((known, _), _)| known == key) {
-            Some((entry, order)) => {
-                entry.1 = to;
+        let claimed = Order {
+            claimed: at,
+            settled: None,
+        };
+        match self.held.get_mut(key) {
+            Some(held) => {
+                held.state = to;
                 match input {
-                    EffectInput::Claim => {
-                        *order = Order {
-                            claimed: at,
-                            settled: None,
-                        }
-                    }
+                    EffectInput::Claim => held.order = claimed,
                     EffectInput::SettleDone | EffectInput::SettleFailed => {
-                        order.settled = Some(at);
+                        held.order.settled = Some(at);
                     }
                 }
             }
-            None => {
-                self.keys.push((key.clone(), to));
-                self.orders.push(Order {
-                    claimed: at,
-                    settled: None,
-                });
-            }
+            None => self.held.put(
+                key.clone(),
+                Held {
+                    state: to,
+                    order: claimed,
+                },
+            ),
         }
         Ok(to)
     }
@@ -341,30 +353,25 @@ impl Effects {
         EffectInput::of(event).map(|(key, input)| self.step(&key, input))
     }
 
-    #[must_use]
-    pub fn keys(&self) -> &[(EffectKey, EffectState)] {
-        &self.keys
+    pub fn keys(&self) -> impl Iterator<Item = (&EffectKey, EffectState)> {
+        self.held.iter().map(|(key, held)| (key, held.state))
     }
 
     #[must_use]
     pub fn done_since_settled(&self, key: &EffectKey, again: impl Fn(&EffectKey) -> bool) -> bool {
-        let known = || self.keys.iter().zip(&self.orders);
-        let Some(settled) = known()
-            .find(|((known, _), _)| known == key)
-            .and_then(|(_, order)| order.settled)
-        else {
+        let Some(settled) = self.held.get(key).and_then(|held| held.order.settled) else {
             return false;
         };
-        known().any(|((later, state), order)| {
-            *state == EffectState::Done && order.claimed > settled && again(later)
+        self.held.iter().any(|(later, held)| {
+            held.state == EffectState::Done && held.order.claimed > settled && again(later)
         })
     }
 
     #[must_use]
     pub fn interrupted(&self) -> Vec<&EffectKey> {
-        self.keys
+        self.held
             .iter()
-            .filter(|(_, state)| *state == EffectState::Claimed)
+            .filter(|(_, held)| held.state == EffectState::Claimed)
             .map(|(key, _)| key)
             .collect()
     }

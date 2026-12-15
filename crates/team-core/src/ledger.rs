@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::ser::Formatter;
 use serde_json::{Map, Value};
-use team_model::canonical::RepoMoves;
+use team_model::canonical::{RepoMoves, as_read};
 use team_model::chain::{self, lines};
 use team_model::contract::CONTRACT;
 use team_model::error::{Error, FileAction, LedgerReason, PlatformReason, Reason};
@@ -564,7 +564,7 @@ pub fn task_events(platform: &dyn Platform, path: &Path, task: &str) -> Result<V
             continue;
         }
         not_newer(index + 1, &value)?;
-        events.push(wire_upcast(&value));
+        events.push(as_read(&value));
     }
     Ok(events)
 }
@@ -610,7 +610,7 @@ pub fn tasks_of(ledger: &[u8]) -> Result<Vec<(String, Vec<Value>)>, Error> {
             order.push(task);
             Vec::new()
         });
-        events.push(wire_upcast(&value));
+        events.push(as_read(&value));
     }
     Ok(order
         .into_iter()

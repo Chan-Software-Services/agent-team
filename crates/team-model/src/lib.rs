@@ -24,6 +24,8 @@ pub mod report;
 pub mod role;
 pub mod rules;
 pub mod session;
+pub mod store;
+pub mod time;
 pub mod upcast;
 pub mod verify;
 pub mod word;

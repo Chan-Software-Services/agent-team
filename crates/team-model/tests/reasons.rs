@@ -5,8 +5,8 @@ use std::time::Duration;
 use team_model::authority::{Principal, Verb};
 use team_model::error::{
     Class, ClockReason, ConfigReason, DoorReason, EffectReason, Error, FileAction, GuardReason,
-    HarnessReason, IdReason, ItemReason, LastLook, LeaseReason, LedgerReason, PlatformReason,
-    Reason, ReportReason, TABLES, TeamdReason, VcsReason, WordReason,
+    HarnessReason, IdReason, ItemReason, LastLook, LeaseReason, LedgerReason, MachineReason,
+    PlatformReason, Reason, ReportReason, TABLES, TeamdReason, VcsReason, WordReason,
 };
 use team_model::ids::{Adapter, BodyHash, DoorKind};
 use team_model::lease::{Anchor, NotHolding};
@@ -78,6 +78,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "home_unset",
             Class::Refused,
             "HOME names no directory, so the team's paths have no home to start from",
+        ),
+        (
+            Reason::from(PlatformReason::RuntimeDirUnnamed),
+            "runtime_dir_unnamed",
+            Class::Refused,
+            "TEAM_RUNTIME_DIR names no absolute directory, so the door cannot find teamd; run teamd service ensure, which writes it into the door's unit",
         ),
         (
             Reason::from(PlatformReason::TeamHomeUnnamed),
@@ -199,6 +205,16 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "effect_no_claim_standing",
             Class::Refused,
             "effect merge T1 pr-1 has no claim standing",
+        ),
+        (
+            Reason::from(MachineReason::NoTableRow {
+                machine: "word",
+                from: "voided",
+                input: "log",
+            }),
+            "no_table_row",
+            Class::Bug,
+            "the word table has no row for log from voided",
         ),
         (
             Reason::from(LedgerReason::NotAJsonObject("[1]".to_owned())),
@@ -1333,12 +1349,6 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "word_never_logged",
             Class::Refused,
             "word resumed/T1/2 was never logged",
-        ),
-        (
-            Reason::from(WordReason::WordLoggedAlready("resumed/T1/2".to_owned())),
-            "word_logged_already",
-            Class::Refused,
-            "word resumed/T1/2 was logged already",
         ),
         (
             Reason::from(WordReason::WordDeferredAlready("resumed/T1/2".to_owned())),

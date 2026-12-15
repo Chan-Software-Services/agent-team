@@ -187,7 +187,10 @@ fn assert_folded_as_a_full_replay(home: &Home, writer: &Writer) {
     let full = replay::replay(text.as_bytes()).expect("the full replay");
     assert_eq!(writer.replay().report, full.report);
     assert_eq!(writer.replay().prev, chain::prev(text.as_bytes()));
-    assert_eq!(writer.replay().effects.keys(), full.effects.keys());
+    assert_eq!(
+        writer.replay().effects.keys().collect::<Vec<_>>(),
+        full.effects.keys().collect::<Vec<_>>()
+    );
     assert!(chain::verify(text.as_bytes()).is_empty());
 }
 

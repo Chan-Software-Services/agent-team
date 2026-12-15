@@ -143,49 +143,17 @@ string_id!(
 
 string_id!(
     Ts,
-    |text| {
-        text.len() == TS_SHAPE.len()
-            && text.bytes().zip(TS_SHAPE.bytes()).all(|(byte, shape)| {
-                if shape == b'0' {
-                    byte.is_ascii_digit()
-                } else {
-                    byte == shape
-                }
-            })
-    },
+    |text| crate::time::utc(text).is_some(),
     IdReason::InvalidTs
 );
-
-const TS_SHAPE: &str = "0000-00-00T00:00:00Z";
 
 impl Ts {
     #[must_use]
     pub fn at(time: SystemTime) -> Ts {
-        let seconds = time
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
-        let days = i64::try_from(seconds / 86_400).unwrap_or(i64::MAX);
-        let of_day = seconds % 86_400;
-        let shifted = days + 719_468;
-        let era = shifted.div_euclid(146_097);
-        let day_of_era = shifted.rem_euclid(146_097);
-        let year_of_era =
-            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-        let shifted_month = (5 * day_of_year + 2) / 153;
-        let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-        let month = if shifted_month < 10 {
-            shifted_month + 3
-        } else {
-            shifted_month - 9
-        };
-        let year = year_of_era + era * 400 + i64::from(month <= 2);
-        Ts(format!(
-            "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-            of_day / 3_600,
-            of_day % 3_600 / 60,
-            of_day % 60
-        ))
+        let seconds = time.duration_since(UNIX_EPOCH).map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        });
+        Ts(crate::time::whole_second(seconds).to_string())
     }
 }
 
@@ -821,12 +789,24 @@ mod tests {
         let early = Ts::new("2026-10-22T01:00:00Z").unwrap();
         let late = Ts::new("2026-12-01T00:00:00Z").unwrap();
         assert!(early < late);
+        assert_eq!(
+            Ts::new("2028-02-29T00:00:00Z").unwrap().as_str(),
+            "2028-02-29T00:00:00Z"
+        );
         for bad in [
             "2026-10-22T01:00:00",
             "2026-10-22 01:00:00Z",
             "2026-10-22T01:00:00.5Z",
             "2026-10-22T01:00:00+00:00",
             "26-10-22T01:00:00Z",
+            "2026-13-01T00:00:00Z",
+            "2026-10-00T00:00:00Z",
+            "2026-02-31T00:00:00Z",
+            "2026-02-29T00:00:00Z",
+            "2026-10-22T24:00:00Z",
+            "2026-10-22T01:60:00Z",
+            "2026-10-22T01:00:60Z",
+            "-000001-01-01T00:00:00Z",
         ] {
             assert_eq!(
                 refused(Ts::new(bad)),

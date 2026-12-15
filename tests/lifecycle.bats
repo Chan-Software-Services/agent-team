@@ -26,6 +26,11 @@ fold_read() {
     --arg home "$HOME" "${@:2}" "include \"ledger\"; include \"upcast\"; \$contract[0] as \$contract | map(wire_upcast) | $1"
 }
 
+# ledger_lines: the events so far, a line each, as the ledger holds them.
+ledger_lines() {
+  printf '%s\n' "${events[@]}"
+}
+
 # opened <path>: T1 opened on <path>.
 opened() {
   on opened "{project: \"proj\", path: \"$1\", type: \"feat\", title: \"The tooling\", branch: \"feat/T1-tooling\",
@@ -567,6 +572,30 @@ LEDGER
   local from
   from=$(jq -c '.lifecycle_from' "$REPO_ROOT/bin/lib/lifecycle.json")
   assert_equal "$output" '{"total":8,"from":'"$from"',"bad":[{"line":5,"task":"T3","event":"asked","ts":"2026-11-01T00:02:00Z","problems":["T3 is not opened (no opened event), and it takes only conversation and opened before its opened, not asked"]},{"line":8,"task":"T2","event":"answered","ts":"2026-11-01T00:05:00Z","problems":["T2 is closed, and a closed task takes no answered"]}]}'
+}
+
+@test "check_lifecycle reads a moved repo's PR under its new owner, as ledger_events does" {
+  # The ledger of team-model's check_lifecycle_reads_a_moved_repos_pr_as_its_new_owners_as_the_fold_does:
+  # a PR logged under the old owner and merged under the new one is one merged PR, so a closed the
+  # table takes only while merged is taken.
+  opened small
+  on pr '{url: "https://github.com/chanjdaniel/agent-team/pull/7", head: "1111111"}'
+  on merged '{pr: 7, merge: "fedcba9", head: "1111111", url: "https://github.com/Chan-Software-Services/agent-team/pull/7"}'
+  on closed
+  local from lib=$BATS_TEST_TMPDIR/lib
+  from=$(jq -c '.lifecycle_from' "$REPO_ROOT/bin/lib/lifecycle.json")
+  mkdir -p "$lib"
+  cp "$REPO_ROOT/bin/lib/ledger.jq" "$REPO_ROOT/bin/lib/upcast.jq" "$REPO_ROOT/bin/lib/repo-moves.json" "$REPO_ROOT/bin/lib/stall-limits.json" "$lib/"
+  jq '.kinds.closed.phases = ["merged"]' "$REPO_ROOT/bin/lib/lifecycle.json" >"$lib/lifecycle.json"
+  ledger_lines >"$BATS_TEST_TMPDIR/ledger.jsonl"
+  # The table as it is, the report TABLE.check_lifecycle gives, and one that takes closed only
+  # while merged.
+  for dir in "$REPO_ROOT/bin/lib" "$lib"; do
+    run jq -L "$dir" -nRc --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
+      'include "ledger"; include "upcast"; $contract[0] as $contract | check_lifecycle' <"$BATS_TEST_TMPDIR/ledger.jsonl"
+    assert_equal "$status" 0
+    assert_equal "$output" '{"total":4,"from":'"$from"',"bad":[]}'
+  done
 }
 
 @test "the team task's lines are no task's: the table neither checks nor folds them" {
