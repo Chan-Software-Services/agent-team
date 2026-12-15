@@ -784,9 +784,10 @@ def lifecycle_problems($e):
 def transition_problems($e): lifecycle | lifecycle_problems($e);
 
 # The replay of a ledger read as raw lines (jq -nR) against the table, in one pass: each line that
-# is a JSON object with a task and an event checked against its task's state before it
-# (lifecycle_problems), then folded into it; a line of the team_task is counted and skipped, and
-# any other line is team-log --check's to name. As
+# is a JSON object with a task and an event, read as ledger_events reads it (canonical_event, then
+# wire_upcast), checked against its task's state before it (lifecycle_problems), then folded into
+# it; a line of the team_task is counted and skipped, and any other line is team-log --check's to
+# name. As
 # {total (the lines), from (the table's lifecycle_from), bad: [{line, task, event, ts, problems}]}.
 def check_lifecycle:
   reduce inputs as $raw ({total: 0, tasks: {}, bad: []};
@@ -794,7 +795,7 @@ def check_lifecycle:
     | (if $raw | test("^\\s*$") then null else (try ($raw | fromjson) catch null) end) as $e
     | if ($e | type) == "object" and ($e.task | type) == "string" and ($e.event | type) == "string"
          and $e.task != team_task then
-        ($e | wire_upcast) as $e
+        ($e | canonical_event | wire_upcast) as $e
         | (.tasks[$e.task] // lifecycle_start) as $state
         | [$state | lifecycle_problems($e)] as $problems
         | (if $problems == [] then . else .bad += [{line: .total, task: $e.task, event: $e.event, ts: $e.ts, problems: $problems}] end)
@@ -1249,6 +1250,17 @@ def plan_approval:
          parallel: (.parallel // null), ts, legacy: $legacy,
          word: (if $legacy or .by != "Daniel" or .message == null then null
                 else word_of as $word | $events | word_state($word) end)} end;
+
+# Whether the task is a small one whose PR is its whole scope, with no approved ticket plan: its
+# opened event's path is small and its latest plan-approved (a withdrawal after it does not undo
+# the plan it approved) names no spec.md, the file a ticket plan's approval records beside
+# plan.md (team-log), so any ticket its builder wrote for itself is not a phase to build, and a
+# merge of its PR leaves no phase. A spec.md the approval records makes a ticket plan, whoever
+# wrote it. team_model::plan::whole_by_its_pr (crates/team-model/src/plan.rs) is its twin, which
+# teamd's pr report reads, and crates/team-model/tests/plan.rs holds the two equal.
+def whole_by_its_pr:
+  ([.[] | select(.event == "opened") | .path] | first) == "small"
+  and ([.[] | select(.event == "plan-approved")] | last | (.plan // {}) | keys | any(. == "spec.md" or endswith("/spec.md")) | not);
 
 # Whether the task's plan approval stands: plan_approval is approved and, when it is Daniel's word,
 # that word is neither voided nor deferred.

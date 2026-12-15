@@ -70,3 +70,8 @@ match_wildcard_for_single_variants = "warn"
 # The test profile inherits dev; release carries no debug info by default.
 [profile.dev]
 debug = "line-tables-only"
+
+# The release build the scripts and services run panics on an arithmetic overflow, as a test's
+# build does, and never wraps it into a wrong number.
+[profile.release]
+overflow-checks = true

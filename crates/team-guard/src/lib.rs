@@ -281,18 +281,22 @@ fn has_word(text: &str, word: &str) -> bool {
             character.is_alphanumeric() || matches!(character, '_' | '.' | '-')
         })
     };
-    text.match_indices(word).any(|(at, _)| {
-        !joined(text[..at].chars().next_back()) && !joined(text[at + word.len()..].chars().next())
+    text.match_indices(word).any(|(at, found)| {
+        let before = text.get(..at).and_then(|before| before.chars().next_back());
+        let after = text
+            .get(at + found.len()..)
+            .and_then(|after| after.chars().next());
+        !joined(before) && !joined(after)
     })
 }
 
 fn in_order(text: &str, parts: &[&str]) -> bool {
     let mut rest = text;
     for part in parts {
-        let Some(at) = rest.find(part) else {
+        let Some((_, after)) = rest.split_once(part) else {
             return false;
         };
-        rest = &rest[at + part.len()..];
+        rest = after;
     }
     true
 }

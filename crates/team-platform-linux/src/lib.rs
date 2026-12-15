@@ -27,6 +27,7 @@ const LINGER: &str = "/var/lib/systemd/linger";
 pub struct LinuxPlatform {
     environment: Environment,
     notify_socket: Option<OsString>,
+    systemctl: PathBuf,
 }
 
 #[must_use]
@@ -40,6 +41,7 @@ impl LinuxPlatform {
         Self {
             environment,
             notify_socket: None,
+            systemctl: PathBuf::from("systemctl"),
         }
     }
 
@@ -47,6 +49,21 @@ impl LinuxPlatform {
     pub fn with_notify_socket(mut self, socket: impl Into<OsString>) -> Self {
         self.notify_socket = Some(socket.into());
         self
+    }
+
+    #[must_use]
+    pub fn with_systemctl(mut self, program: impl Into<PathBuf>) -> Self {
+        self.systemctl = program.into();
+        self
+    }
+
+    #[must_use]
+    pub fn user_manager_answers(&self) -> bool {
+        self.run_systemctl(&["show", "-p", "Version"]).is_ok()
+    }
+
+    fn run_systemctl(&self, args: &[&str]) -> Result<String, Error> {
+        systemd::systemctl(self, &self.systemctl, args)
     }
 
     pub fn from_process() -> Result<Self, Error> {
@@ -242,8 +259,9 @@ impl Platform for LinuxPlatform {
         fs::create_dir_all(&directory)
             .map_err(|error| unavailable(FileAction::CreateDirectory, &directory, &error))?;
         self.replace_atomically(&path, text.as_bytes())?;
-        systemd::systemctl(self, &["daemon-reload"])?;
-        systemd::systemctl(self, &["enable", &format!("{}.service", spec.name)]).map(drop)
+        self.run_systemctl(&["daemon-reload"])?;
+        self.run_systemctl(&["enable", &format!("{}.service", spec.name)])
+            .map(drop)
     }
 
     fn service_uninstall(&self, name: &str) -> Result<(), Error> {
@@ -251,28 +269,31 @@ impl Platform for LinuxPlatform {
         if !path.exists() {
             return Ok(());
         }
-        systemd::systemctl(self, &["disable", "--now", &format!("{name}.service")])?;
+        self.run_systemctl(&["disable", "--now", &format!("{name}.service")])?;
         fs::remove_file(&path).map_err(|error| unavailable(FileAction::Remove, &path, &error))?;
-        systemd::systemctl(self, &["daemon-reload"]).map(drop)
+        self.run_systemctl(&["daemon-reload"]).map(drop)
     }
 
     fn service_start(&self, name: &str) -> Result<(), Error> {
-        systemd::systemctl(self, &["start", &self.installed_unit(name)?]).map(drop)
+        self.run_systemctl(&["start", &self.installed_unit(name)?])
+            .map(drop)
     }
 
     fn service_stop(&self, name: &str) -> Result<(), Error> {
-        systemd::systemctl(self, &["stop", &self.installed_unit(name)?]).map(drop)
+        self.run_systemctl(&["stop", &self.installed_unit(name)?])
+            .map(drop)
     }
 
     fn service_restart(&self, name: &str) -> Result<(), Error> {
-        systemd::systemctl(self, &["restart", &self.installed_unit(name)?]).map(drop)
+        self.run_systemctl(&["restart", &self.installed_unit(name)?])
+            .map(drop)
     }
 
     fn service_status(&self, name: &str) -> Result<ServiceStatus, Error> {
         if !self.unit(name)?.exists() {
             return Ok(ServiceStatus::NOT_INSTALLED);
         }
-        let status = systemd::status(self, &format!("{name}.service"))?;
+        let status = systemd::status(self, &self.systemctl, &format!("{name}.service"))?;
         Ok(ServiceStatus {
             program: status
                 .main_pid
@@ -288,7 +309,7 @@ impl Platform for LinuxPlatform {
         if !definition_is_current(&path, wanted.as_bytes(), || self.service_status(&spec.name))? {
             return Ok(false);
         }
-        systemd::reloaded_and_enabled(self, &format!("{}.service", spec.name))
+        systemd::reloaded_and_enabled(self, &self.systemctl, &format!("{}.service", spec.name))
     }
 
     fn service_environment(&self, name: &str) -> Result<Option<Vec<(String, String)>>, Error> {
@@ -386,13 +407,13 @@ pub fn sockets_held(table: &str, inodes: &[u64]) -> Vec<PathBuf> {
         .skip(1)
         .filter_map(|line| {
             let mut rest = line.trim_start();
-            let mut fields = Vec::new();
+            let mut field = "";
             for _ in 0..7 {
-                let end = rest.find(char::is_whitespace)?;
-                fields.push(&rest[..end]);
-                rest = rest[end..].trim_start();
+                let (this, after) = rest.split_once(char::is_whitespace)?;
+                field = this;
+                rest = after.trim_start();
             }
-            let inode: u64 = fields[6].parse().ok()?;
+            let inode: u64 = field.parse().ok()?;
             (inodes.contains(&inode) && rest.starts_with('/')).then(|| PathBuf::from(rest))
         })
         .collect();

@@ -2,7 +2,7 @@
 layer: implementation
 kind: adr
 describes: [crates/teamd/src/main.rs, crates/teamd/src/session.rs, crates/team-api/src/paths.rs, crates/team-api/src/staging.rs]
-verified: 2026-12-11
+verified: 2026-12-15
 sources: [T767 Q31]
 status: accepted
 ---
@@ -21,7 +21,7 @@ What only a unix has may be used directly in the binaries, in the adapters, with
 ## Consequences
 
 - `crates/teamd/src/session.rs` is to take the platform `main.rs` built, and today still picks an adapter itself.
-- The door's runtime directory is to be passed to it in its unit's environment, as `TEAM_RUNTIME_DIR`, so that `team-api`'s paths need no `cfg`; today `crates/team-api/src/paths.rs` still picks by operating system, as `crates/team-api/src/staging.rs` does for the flags it opens a directory with.
+- The door's runtime directory is passed to it in its unit's environment, as `TEAM_RUNTIME_DIR`, so `team-api`'s paths need no `cfg`; `crates/team-api/src/staging.rs` still picks by operating system for the flags it opens a directory with, which are no path.
 - `team`, a binary of its own, picks its adapter in its own `main.rs`.
 - Planning Windows starts by finding every use of what only a unix has, since the port does not hold them all.
 

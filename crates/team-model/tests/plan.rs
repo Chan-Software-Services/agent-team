@@ -1,10 +1,14 @@
 #![cfg(test)]
 
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::plan::{Plan, PlanEvent, PlanFile, PlanState, TABLE, VersionState, transition};
+use team_model::plan::{
+    Plan, PlanEvent, PlanFile, PlanState, TABLE, VersionState, transition, whole_by_its_pr,
+};
 
 fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -249,6 +253,105 @@ fn an_approvals_word_steps_by_the_word_table_as_the_replay_and_jq_step_it() {
 }
 
 #[test]
+fn a_plan_stands_only_while_daniels_word_for_it_does_as_jqs_plan_stands_says() {
+    let word = |minute: u32, kind: &str| {
+        event(
+            minute,
+            kind,
+            json!({"word": "plan-approved/T1/77", "reason": "edited"}),
+        )
+    };
+    let daniels = approved(
+        1,
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "ask": "a1", "message": {"door": "discord", "id": "77"}}),
+    );
+    let current = |events: &[Value]| {
+        let plan = Plan::fold(events);
+        (
+            plan.stands(),
+            plan.current().map(|version| version.plan.clone()),
+        )
+    };
+    let standing = (true, Some(json!({"plan.md": "aa11"})));
+    let fallen = (false, None);
+    assert_eq!(current(std::slice::from_ref(&daniels)), standing);
+    assert_eq!(
+        current(&[daniels.clone(), word(2, "word-voided")]),
+        fallen,
+        "a voided approval"
+    );
+    assert_eq!(
+        current(&[daniels.clone(), word(2, "word-deferred")]),
+        fallen,
+        "a deferred approval"
+    );
+    assert_eq!(
+        current(&[
+            daniels.clone(),
+            word(2, "word-deferred"),
+            word(3, "word-confirmed")
+        ]),
+        standing,
+        "an approval confirmed after it was deferred"
+    );
+    assert_eq!(
+        current(&[
+            daniels.clone(),
+            word(2, "word-voided"),
+            word(3, "word-confirmed")
+        ]),
+        fallen,
+        "a voided word is not confirmed"
+    );
+    assert_eq!(
+        current(&[
+            approved(1, json!({"by": "coordinator", "plan": {"plan.md": "aa11"}})),
+            word(2, "word-voided"),
+        ]),
+        standing,
+        "a coordinator's approval has no word"
+    );
+    assert_eq!(
+        current(&[approved(1, json!({"by": "Daniel"})), word(2, "word-voided")]),
+        (true, Some(Value::Null)),
+        "a legacy approval has no word"
+    );
+    assert_eq!(
+        current(&[daniels.clone(), withdrawn(2)]),
+        fallen,
+        "a withdrawn plan"
+    );
+    assert_eq!(current(&[]), fallen, "a plan never approved");
+}
+
+#[test]
+fn an_approval_whose_message_makes_no_word_id_is_still_logged_and_stands() {
+    let plan = Plan::fold(&[approved(
+        1,
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "message": {"door": "discord", "id": ""}}),
+    )]);
+    assert_eq!(plan.approval_json()["word"], json!("logged"));
+    assert_eq!(
+        plan.approval
+            .as_ref()
+            .and_then(|approval| approval.word_id.clone()),
+        None
+    );
+    assert!(plan.stands());
+    let plan = Plan::fold(&[approved(
+        1,
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "message": "77"}),
+    )]);
+    assert_eq!(
+        plan.approval
+            .as_ref()
+            .and_then(|approval| approval.word_id.as_ref())
+            .map(|word| word.as_str().to_owned()),
+        Some("plan-approved/T1/77".to_owned())
+    );
+}
+
+#[test]
 fn plan_approval_is_jqs_on_every_generated_ledger() {
     let approvals: Vec<Value> = fixture("plan-approvals.jsonl").lines().map(parse).collect();
     let cases: Vec<Value> = fixture("lifecycle-folds.jsonl")
@@ -413,5 +516,112 @@ proptest! {
             let approval = plan.approval_json();
             prop_assert_eq!(approval["state"].as_str(), Some(plan.state.name()));
         }
+    }
+}
+
+fn small_task_ledgers() -> Vec<(&'static str, Vec<Value>, bool)> {
+    let opened = |path: &str| event(0, "opened", json!({"path": path}));
+    let ticket_plan = |minute: u32| {
+        approved(
+            minute,
+            json!({"by": "Daniel", "plan": {"plan.md": "aa11", "spec.md": "bb22"}}),
+        )
+    };
+    let plain_plan =
+        |minute: u32| approved(minute, json!({"by": "Daniel", "plan": {"plan.md": "aa11"}}));
+    vec![
+        ("no approval at all", vec![opened("small")], true),
+        (
+            "a legacy approval",
+            vec![opened("small"), approved(1, json!({"by": "Daniel"}))],
+            true,
+        ),
+        (
+            "a plan with no spec",
+            vec![opened("small"), plain_plan(1)],
+            true,
+        ),
+        (
+            "a ticket plan",
+            vec![opened("small"), ticket_plan(1)],
+            false,
+        ),
+        (
+            "a withdrawal undoes no plan",
+            vec![opened("small"), ticket_plan(1), withdrawn(2)],
+            false,
+        ),
+        (
+            "the latest approval decides, a plain one",
+            vec![opened("small"), ticket_plan(1), plain_plan(2)],
+            true,
+        ),
+        (
+            "the latest approval decides, a ticket plan",
+            vec![opened("small"), plain_plan(1), ticket_plan(2)],
+            false,
+        ),
+        (
+            "a spec in a directory",
+            vec![
+                opened("small"),
+                approved(1, json!({"plan": {"tasks/T1/spec.md": "cc33"}})),
+            ],
+            false,
+        ),
+        ("a feature", vec![opened("feature")], false),
+        (
+            "a bug with a plan",
+            vec![opened("bug"), plain_plan(1)],
+            false,
+        ),
+        ("no opened event", vec![plain_plan(1)], false),
+        (
+            "the first opened event decides",
+            vec![opened("feature"), opened("small")],
+            false,
+        ),
+    ]
+}
+
+#[test]
+fn a_small_task_is_whole_by_its_pr_unless_its_latest_approval_names_a_spec() {
+    for (name, events, want) in small_task_ledgers() {
+        assert_eq!(whole_by_its_pr(&events), want, "{name}");
+    }
+}
+
+#[test]
+fn whole_by_its_pr_is_jqs_on_each_small_task_ledger() {
+    let bin_lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib");
+    for (name, events, _) in small_task_ledgers() {
+        let mut jq = Command::new("jq")
+            .arg("-s")
+            .arg("-c")
+            .arg("-L")
+            .arg(&bin_lib)
+            .arg("--slurpfile")
+            .arg("contract")
+            .arg(bin_lib.join("ledger-contract.json"))
+            .arg("--arg")
+            .arg("home")
+            .arg("/home")
+            .arg(
+                r#"include "ledger"; include "upcast"; $contract[0] as $contract | whole_by_its_pr"#,
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("jq runs");
+        let lines: String = events.iter().map(|event| format!("{event}\n")).collect();
+        jq.stdin
+            .take()
+            .expect("jq's stdin")
+            .write_all(lines.as_bytes())
+            .expect("jq reads the events");
+        let output = jq.wait_with_output().expect("jq ends");
+        assert!(output.status.success(), "jq failed on {name}");
+        let by_jq: Value = parse(&String::from_utf8(output.stdout).expect("jq writes UTF-8"));
+        assert_eq!(by_jq, json!(whole_by_its_pr(&events)), "{name}");
     }
 }

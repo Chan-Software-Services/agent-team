@@ -2,7 +2,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::canonical::RepoMoves;
-use crate::ids::WordId;
+use crate::event::{WordConfirmed, WordDeferred, WordVoided};
+use crate::ids::{DoorRef, TaskId, WordId};
 use crate::lifecycle::{get, named, or_null, same};
 use crate::word::{WordInput, WordState, Words};
 
@@ -117,7 +118,7 @@ pub struct PlanApproval {
     pub legacy: bool,
     pub word: Option<WordState>,
     #[serde(skip)]
-    pub word_id: Option<String>,
+    pub word_id: Option<WordId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -186,16 +187,14 @@ impl Plan {
                 let plan = get(event, "plan");
                 let legacy = plan.is_null();
                 let message = or_null(get(event, "message"));
-                let word_id =
-                    (!legacy && get(event, "by") == &Value::from("Daniel") && !message.is_null())
-                        .then(|| {
-                            format!(
-                                "plan-approved/{}/{}",
-                                text_of(get(event, "task")),
-                                text_of(door_id(&message))
-                            )
-                        });
-                let word = word_id.as_deref().map(|id| self.logged(id));
+                let worded =
+                    !legacy && get(event, "by") == &Value::from("Daniel") && !message.is_null();
+                let word_id = worded.then(|| word_id(event, &message)).flatten();
+                let word = worded.then(|| {
+                    word_id
+                        .as_ref()
+                        .map_or(WordState::Logged, |id| self.logged(id))
+                });
                 let approval = PlanApproval {
                     state: PlanState::Approved,
                     by: if legacy {
@@ -268,12 +267,9 @@ impl Plan {
         Some(row)
     }
 
-    fn logged(&mut self, id: &str) -> WordState {
-        let Ok(word) = WordId::new(id) else {
-            return WordState::Logged;
-        };
-        let _refused = self.words.step(&word, WordInput::Log);
-        self.words.state(&word).unwrap_or(WordState::Logged)
+    fn logged(&mut self, word: &WordId) -> WordState {
+        let _refused = self.words.step(word, WordInput::Log);
+        self.words.state(word).unwrap_or(WordState::Logged)
     }
 
     fn word_step(&mut self, event: &Value, input: WordInput) {
@@ -283,7 +279,7 @@ impl Plan {
         let _refused = self.words.step(&word, input);
         if let Some(approval) = self.approval.as_mut()
             && approval.word.is_some()
-            && approval.word_id.as_deref() == Some(word.as_str())
+            && approval.word_id.as_ref() == Some(&word)
         {
             approval.word = self.words.state(&word);
         }
@@ -295,36 +291,57 @@ impl Plan {
     }
 
     #[must_use]
+    pub fn stands(&self) -> bool {
+        self.approval.as_ref().is_some_and(|approval| {
+            approval.state == PlanState::Approved
+                && matches!(approval.word, None | Some(WordState::Logged))
+        })
+    }
+
+    #[must_use]
     pub fn current(&self) -> Option<&PlanVersion> {
         self.versions
             .last()
-            .filter(|latest| latest.state == VersionState::Approved)
+            .filter(|latest| self.stands() && latest.state == VersionState::Approved)
     }
 }
 
 fn word_input(kind: &str) -> Option<WordInput> {
     match kind {
-        "word-voided" => Some(WordInput::Void),
-        "word-deferred" => Some(WordInput::Defer),
-        "word-confirmed" => Some(WordInput::Confirm),
+        WordVoided::KIND => Some(WordInput::Void),
+        WordDeferred::KIND => Some(WordInput::Defer),
+        WordConfirmed::KIND => Some(WordInput::Confirm),
         _ => None,
     }
 }
 
-fn door_id(reference: &Value) -> &Value {
-    match reference {
-        Value::Object(fields) => fields.get("id").unwrap_or(&Value::Null),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
-            reference
-        }
-    }
+fn word_id(event: &Value, message: &Value) -> Option<WordId> {
+    let task = TaskId::new(get(event, "task").as_str()?).ok()?;
+    let door = DoorRef::read(message).ok()?;
+    WordId::of(PlanEvent::Approved.name(), &task, &door).ok()
 }
 
-fn text_of(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) | Value::Array(_) => {
-            value.to_string()
+#[must_use]
+pub fn whole_by_its_pr<'event>(events: impl IntoIterator<Item = &'event Value>) -> bool {
+    let mut small = None;
+    let mut ticket_plan = false;
+    for event in events {
+        match event.get("event").and_then(Value::as_str) {
+            Some("opened") if small.is_none() => {
+                small = Some(event.get("path").and_then(Value::as_str) == Some("small"));
+            }
+            Some("plan-approved") => {
+                ticket_plan = event
+                    .get("plan")
+                    .and_then(Value::as_object)
+                    .is_some_and(|files| {
+                        files
+                            .keys()
+                            .any(|name| name == "spec.md" || name.ends_with("/spec.md"))
+                    });
+            }
+            _ => {}
         }
     }
+    small == Some(true) && !ticket_plan
 }
