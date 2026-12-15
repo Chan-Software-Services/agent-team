@@ -30,7 +30,7 @@ struct Command {
 enum Group {
     #[command(
         about = "Connect to teamd's event stream with the door's token and answer each door job",
-        after_long_help = "Reads the team home and teamd's socket as team does, the door's token from doors/discord.token under the state directory, the bot token from the DISCORD_BOT_TOKEN line of ~/.claude/channels/discord/.env, Daniel's ids from the allowFrom of ~/.claude/channels/discord/access.json, and the channels from bin/lib/discord-channels of its code checkout with the TEAM_<NAME>_CHANNEL overrides.\nWrites its log under door-discord/ of the state directory, seven days kept, and nothing of either token anywhere.\nCalls Discord's REST API, or TEAM_DISCORD_API when that starts with http://127.0.0.1: or https://.\nReconnects to a lost stream after 1, 2, 4 and 8 seconds, then every 15.\nRefuses to start with no team home, no door token, an unreadable channels file, or another TEAM_DISCORD_API, exiting 1."
+        after_long_help = "Reads the team home as team does, teamd's socket in the directory TEAM_RUNTIME_DIR names, the door's token from doors/discord.token under the state directory, the bot token from the DISCORD_BOT_TOKEN line of ~/.claude/channels/discord/.env, Daniel's ids from the allowFrom of ~/.claude/channels/discord/access.json, and the channels from bin/lib/discord-channels of its code checkout with the TEAM_<NAME>_CHANNEL overrides.\nWrites its log under door-discord/ of the state directory, seven days kept, and nothing of either token anywhere.\nCalls Discord's REST API, or TEAM_DISCORD_API when that starts with http://127.0.0.1: or https://.\nReconnects to a lost stream after 1, 2, 4 and 8 seconds, then every 15.\nRefuses to start with no team home, no absolute TEAM_RUNTIME_DIR, no door token, an unreadable channels file, or another TEAM_DISCORD_API, exiting 1."
     )]
     Serve {
         #[arg(
@@ -68,10 +68,10 @@ fn serve(idle_exit: Option<u64>) -> Result<(), String> {
     let api = Api::new(base, discord::CALL)?;
     serve::log_to_files(&paths.state_dir())?;
     let staging =
-        staging::directory(&paths.runtime_dir(), &team_home).map_err(|error| error.to_string())?;
+        staging::directory(&paths.runtime_dir, &team_home).map_err(|error| error.to_string())?;
     let door = Door::new(api, channels, Discord::under_home(&paths.home), staging);
     let stream = Stream {
-        runtime_dir: paths.runtime_dir(),
+        runtime_dir: paths.runtime_dir,
         team_home,
         token_file,
     };

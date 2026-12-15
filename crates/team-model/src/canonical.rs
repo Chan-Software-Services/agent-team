@@ -5,6 +5,8 @@ use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::rename::wire_upcast;
+
 pub const REPO_MOVES_JSON: &str = include_str!("../../../bin/lib/repo-moves.json");
 
 const GITHUB: &str = "https://github.com/";
@@ -30,6 +32,11 @@ static GITHUB_URL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
     .ok()
 });
+
+#[must_use]
+pub fn as_read(line: &Value) -> Value {
+    RepoMoves::embedded().canonical_event(&wire_upcast(line))
+}
 
 impl RepoMoves {
     pub fn parse(text: &str) -> Result<RepoMoves, serde_json::Error> {
@@ -138,4 +145,14 @@ fn ends_a_repo(after: &str) -> bool {
             .is_some_and(|next| repo_char(next) && next != '.');
     }
     !repo_char(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_github_url_pattern_compiles() {
+        assert!(GITHUB_URL.is_some());
+    }
 }

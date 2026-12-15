@@ -200,17 +200,32 @@ pub fn staged(proposal: &ProposalId) -> PathBuf {
 
 #[must_use]
 pub fn index_line(memory: &Memory) -> String {
-    let mut line = format!("- [{}]({}.md)", memory.description, memory.name);
-    if let Some(first) = &memory.first {
-        line.push_str(" - ");
-        line.push_str(first);
-    }
-    if line.chars().count() <= LINE_CAP {
+    let link = format!("]({}.md)", memory.name);
+    let fixed = "- [".chars().count() + link.chars().count();
+    let text_room = LINE_CAP.saturating_sub(fixed);
+    let description = memory.description.chars().count();
+    if description > text_room {
+        let keep = text_room.saturating_sub(CUT.len());
+        let mut line = String::from("- [");
+        line.extend(memory.description.chars().take(keep));
+        line.push_str(CUT);
+        line.push_str(&link);
         return line;
     }
-    let mut cut: String = line.chars().take(LINE_CAP - CUT.len()).collect();
-    cut.push_str(CUT);
-    cut
+    let mut line = format!("- [{}{link}", memory.description);
+    if let Some(first) = &memory.first {
+        let room = LINE_CAP - fixed - description;
+        let separator = " - ";
+        if first.chars().count() + separator.len() <= room {
+            line.push_str(separator);
+            line.push_str(first);
+        } else if room > separator.len() + CUT.len() {
+            line.push_str(separator);
+            line.extend(first.chars().take(room - separator.len() - CUT.len()));
+            line.push_str(CUT);
+        }
+    }
+    line
 }
 
 fn links(line: &str, name: &str) -> bool {

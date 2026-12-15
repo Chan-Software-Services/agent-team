@@ -334,22 +334,40 @@ fn landing(cell: &str) -> (String, String, String) {
         return (target.to_owned(), String::new(), String::new());
     }
     if let Some(rest) = cell.strip_prefix("[ADR ")
-        && let Some((number, link)) = rest.split_once("](adr/")
+        && let Some((label, link)) = rest.split_once("](adr/")
         && let Some(file) = link.strip_suffix(')')
-        && number.len() == 4
-        && number.bytes().all(|byte| byte.is_ascii_digit())
-        && let Some(slug) = file
-            .strip_prefix(number)
-            .and_then(|rest| rest.strip_prefix('-'))
-            .and_then(|rest| rest.strip_suffix(".md"))
-        && !slug.is_empty()
-        && slug
-            .chars()
-            .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '-')
+        && let Some(stem) = file.strip_suffix(".md")
+        && adr_label_names(label, stem)
     {
-        return ("adr".to_owned(), format!("adr/{file}"), number.to_owned());
+        return ("adr".to_owned(), format!("adr/{file}"), label.to_owned());
     }
     (String::new(), String::new(), String::new())
+}
+
+fn is_kebab(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
+
+fn adr_label_names(label: &str, stem: &str) -> bool {
+    let digits = |text: &str, length: usize| {
+        text.len() == length && text.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    if digits(label, 4) {
+        return stem
+            .strip_prefix(label)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(is_kebab);
+    }
+    let parts: Vec<&str> = stem.splitn(4, '-').collect();
+    label == stem
+        && matches!(parts.as_slice(), [year, month, day, slug]
+            if digits(year, 4) && digits(month, 2) && digits(day, 2) && is_kebab(slug))
 }
 
 fn names_id(cell: &str, id: &str) -> bool {

@@ -158,6 +158,8 @@ fn a_malformed_lease_is_refused_with_lease_at_s_words() {
         with("holder", Value::Null),
         with("taken_at", json!("yesterday")),
         with("renewed_at", json!("2026-13-01T00:00:00Z")),
+        with("renewed_at", json!("2026-02-31T10:00:00Z")),
+        with("taken_at", json!("2026-12-04T12:00:60Z")),
         with("state", json!("lost")),
         with("epoch", json!("one")),
         "[]".to_owned(),
