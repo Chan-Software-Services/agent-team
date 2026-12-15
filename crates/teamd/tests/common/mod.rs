@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use team_api::paths::Paths;
+use team_platform::paths::Environment;
 use tempfile::TempDir;
 
 pub fn home() -> TempDir {
@@ -24,10 +24,12 @@ pub fn xdg_runtime_dir(home: &Path) -> PathBuf {
 }
 
 pub fn runtime_dir(home: &Path) -> PathBuf {
-    Paths {
+    Environment {
         home: home.to_path_buf(),
         team_home: None,
         runtime: cfg!(target_os = "linux").then(|| xdg_runtime_dir(home)),
+        temp: None,
+        search_path: None,
     }
     .runtime_dir()
 }

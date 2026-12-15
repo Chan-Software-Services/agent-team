@@ -38,6 +38,9 @@
 # line, as teamd's every start does. A service that exits before it serves (a newer ledger) is said
 # with its log's last line, and the launcher exits as it did; one that never answers is exit 75. A
 # home that cannot be resolved starts nothing, left to the client to refuse in its words.
+#
+# teamd_test_runtime_dir prints the directory the service serves its socket in, which door-for-tests
+# names to the door as TEAM_RUNTIME_DIR.
 
 teamd_test_path=$PATH
 if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
@@ -66,13 +69,8 @@ teamd_test_start() {
   read -r key _ < <(printf %s "$resolved" | sha256sum)
   key=${key:0:12}
   instance=$HOME/.local/state/agent-team/teamd-$key.lock
-  runtime=${XDG_RUNTIME_DIR:?teamd-start: XDG_RUNTIME_DIR is not set}
-  # teamd reads XDG_RUNTIME_DIR on Linux alone, by the machine's own kernel, whatever uname a test stubs.
-  if [[ $(command -p uname -s) == Linux && $runtime == /* ]]; then
-    socket=$runtime/agent-team/teamd-$key.sock
-  else
-    socket=$HOME/.local/state/agent-team/run/teamd-$key.sock
-  fi
+  runtime=$(teamd_test_runtime_dir) || exit 1
+  socket=$runtime/teamd-$key.sock
   if teamd_test_answers "$socket"; then return 0; fi
   directory=${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}
   exec {start}>>"$directory/teamd-start.lock"
@@ -117,6 +115,22 @@ teamd_test_start() {
     fi
   fi
   exec {start}>&-
+}
+
+# The runtime directory teamd serves its socket in, which door-for-tests names to the door as
+# TEAM_RUNTIME_DIR, as teamd service ensure does in the door's unit: teamd_test_runtime_dir. teamd
+# reads XDG_RUNTIME_DIR on Linux alone, by the machine's own kernel, whatever uname a test stubs.
+teamd_test_runtime_dir() {
+  local runtime=${XDG_RUNTIME_DIR:-}
+  if [[ -z $runtime ]]; then
+    echo "teamd-start: XDG_RUNTIME_DIR is not set" >&2
+    return 1
+  fi
+  if [[ $(command -p uname -s) == Linux && $runtime == /* ]]; then
+    printf '%s\n' "$runtime/agent-team"
+  else
+    printf '%s\n' "$HOME/.local/state/agent-team/run"
+  fi
 }
 
 # True when the service on the socket answers a request, which starts its idle time afresh, and its
