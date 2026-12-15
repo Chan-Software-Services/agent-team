@@ -92,14 +92,13 @@ impl Row {
     }
 
     fn cells(&self) -> Vec<String> {
-        let segments = self.segments();
-        if segments.len() < 3 {
-            return Vec::new();
+        match self.segments().as_slice() {
+            [_, inner @ .., _] => inner
+                .iter()
+                .map(|cell| cell.trim_matches(' ').to_owned())
+                .collect(),
+            _ => Vec::new(),
         }
-        segments[1..segments.len() - 1]
-            .iter()
-            .map(|cell| cell.trim_matches(' ').to_owned())
-            .collect()
     }
 }
 
@@ -166,13 +165,11 @@ fn read(text: &str, name: &str, columns: &[&str]) -> Result<Read, Vec<(usize, St
 fn in_code(cell: &str) -> Vec<&str> {
     let mut spans = Vec::new();
     let mut rest = cell;
-    while let Some(start) = rest.find('`') {
-        let after = &rest[start + 1..];
-        let Some(end) = after.find('`') else {
-            break;
-        };
-        spans.push(&after[..end]);
-        rest = &after[end + 1..];
+    while let Some((_, opened)) = rest.split_once('`')
+        && let Some((span, after)) = opened.split_once('`')
+    {
+        spans.push(span);
+        rest = after;
     }
     spans
 }
@@ -408,11 +405,10 @@ fn glob_matches(pattern: &str, path: &str) -> bool {
         match pattern.split_first() {
             None => path.is_empty(),
             Some((b'*', rest)) => {
-                let reach = path
-                    .iter()
-                    .position(|byte| *byte == b'/')
-                    .unwrap_or(path.len());
-                (0..=reach).any(|skip| within(rest, &path[skip..]))
+                within(rest, path)
+                    || path
+                        .split_first()
+                        .is_some_and(|(first, after)| *first != b'/' && within(pattern, after))
             }
             Some((byte, rest)) => path
                 .split_first()
@@ -560,8 +556,8 @@ pub fn record_problems(doc_path: &str, text: &str, files: &[String]) -> Vec<Prob
 }
 
 fn says_what_is_to_build(step: &str) -> bool {
-    step.find('(')
-        .is_some_and(|open| step[open + 1..].contains(')') && !step[open + 1..].starts_with(')'))
+    step.split_once('(')
+        .is_some_and(|(_, after)| after.contains(')') && !after.starts_with(')'))
 }
 
 #[must_use]
