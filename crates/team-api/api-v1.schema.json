@@ -4548,6 +4548,28 @@
             }
           ]
         },
+        "named": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueNamed"
+          }
+        },
+        "expires": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "findings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueFindingsClock"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "from": {
           "type": "array",
           "items": {
@@ -4627,6 +4649,9 @@
         },
         "met": {
           "type": "boolean"
+        },
+        "never": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4653,6 +4678,44 @@
         "text",
         "since",
         "days"
+      ]
+    },
+    "QueueNamed": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "kind"
+      ]
+    },
+    "QueueFindingsClock": {
+      "type": "object",
+      "properties": {
+        "pending": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "first": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pending",
+        "first"
       ]
     },
     "QueueLeft": {

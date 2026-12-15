@@ -1026,6 +1026,22 @@ pub struct AdoptInboxAnswer {
 pub struct QueueAfter {
     pub condition: String,
     pub met: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub never: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueNamed {
+    pub text: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueFindingsClock {
+    pub pending: usize,
+    pub first: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1053,6 +1069,12 @@ pub struct QueueItem {
     pub after: Vec<QueueAfter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<QueueWait>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<QueueNamed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub findings: Option<QueueFindingsClock>,
     pub from: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<String>,

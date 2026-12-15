@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use team_api::wire::{
-    QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueReviewed, QueueTask,
-    QueueWait,
+    QueueAfter, QueueAnswer, QueueFindingsClock, QueueItem, QueueLeft, QueueNamed, QueueProblem,
+    QueueReviewed, QueueTask, QueueWait,
 };
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
@@ -267,12 +267,27 @@ fn shown(item: &Item, rank: Option<usize>, now: SystemTime) -> QueueItem {
             .map(|after| QueueAfter {
                 condition: after.condition.clone(),
                 met: after.met,
+                never: after.never,
             })
             .collect(),
         waits: item.waits.as_ref().map(|wait| QueueWait {
             text: wait.text.clone(),
             since: wait.since.as_str().to_owned(),
             days: wait.days(now),
+        }),
+        named: item
+            .named
+            .iter()
+            .map(|named| QueueNamed {
+                text: named.text.clone(),
+                kind: named.kind.to_owned(),
+                state: named.state.map(str::to_owned),
+            })
+            .collect(),
+        expires: item.expires.clone(),
+        findings: item.findings.as_ref().map(|clock| QueueFindingsClock {
+            pending: clock.pending,
+            first: clock.first.clone(),
         }),
         from: texts(&item.from),
         opened: item.opened.as_ref().map(ToString::to_string),

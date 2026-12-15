@@ -14,6 +14,10 @@ use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readi
 use crate::bodies::Store;
 use crate::replay::Replay;
 
+mod waits;
+
+pub use waits::{Clock, Named};
+
 pub const FILE: &str = "tasks/queue.md";
 pub const GRACE: Duration = Duration::from_secs(900);
 const CITED: &str = "From the queue: `";
@@ -400,6 +404,7 @@ pub struct Outside {
 pub struct After {
     pub condition: String,
     pub met: bool,
+    pub never: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -424,6 +429,9 @@ pub struct Item {
     pub unblocks: usize,
     pub reasons: Vec<String>,
     pub problems: Vec<String>,
+    pub named: Vec<Named>,
+    pub expires: Option<String>,
+    pub findings: Option<Clock>,
     pub readiness: Readiness,
 }
 
@@ -552,6 +560,7 @@ struct Fold<'fold> {
     open: HashSet<TaskId>,
     queued: BTreeMap<&'fold ProposalId, Standing<'fold>>,
     left: HashMap<&'fold ProposalId, End>,
+    clocks: HashMap<ProposalId, Clock>,
 }
 
 #[must_use]
@@ -639,6 +648,7 @@ impl<'fold> Fold<'fold> {
             open: open_tasks(replay).into_iter().collect(),
             queued: BTreeMap::new(),
             left: HashMap::new(),
+            clocks: waits::clocks(replay),
         };
         for proposal in replay.queue.proposals.proposals() {
             if matches!(
@@ -758,6 +768,7 @@ impl<'fold> Fold<'fold> {
             .map(|(text, condition)| After {
                 condition: (*text).clone(),
                 met: self.met(condition),
+                never: fields.opened.is_none() && self.never(condition),
             })
             .collect();
         let taken = self
@@ -807,6 +818,19 @@ impl<'fold> Fold<'fold> {
         .into_iter()
         .filter_map(|(holds, fact)| holds.then_some(fact))
         .collect();
+        let unopened = fields.opened.is_none();
+        let named = fields
+            .waits
+            .as_ref()
+            .filter(|_| unopened)
+            .map(|wait| self.named(&proposal.id, &wait.text))
+            .unwrap_or_default();
+        let expires = (unopened && proposal.state == ProposalState::Proposed)
+            .then(|| waits::expires(&fields.proposed))
+            .flatten();
+        let findings = unopened
+            .then(|| self.clocks.get(&proposal.id).cloned())
+            .flatten();
         Item {
             id: proposal.id.clone(),
             kind: proposal.kind,
@@ -828,6 +852,9 @@ impl<'fold> Fold<'fold> {
             unblocks: self.unblocks(&proposal.id),
             reasons,
             problems,
+            named,
+            expires,
+            findings,
             readiness: readiness(proposal.state, &facts).unwrap_or(Readiness::Unranked),
         }
     }
