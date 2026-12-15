@@ -273,6 +273,7 @@ pub enum Verb {
     MemoryTicket,
     ConsultRecord,
     ConsultList,
+    ConsultCheck,
 }
 
 impl Verb {
@@ -328,6 +329,7 @@ impl Verb {
         Verb::MemoryTicket,
         Verb::ConsultRecord,
         Verb::ConsultList,
+        Verb::ConsultCheck,
     ];
 
     #[must_use]
@@ -384,6 +386,7 @@ impl Verb {
             Verb::MemoryTicket => "memory_ticket",
             Verb::ConsultRecord => "consult_record",
             Verb::ConsultList => "consult_list",
+            Verb::ConsultCheck => "consult_check",
         }
     }
 
@@ -435,6 +438,7 @@ impl Verb {
             | Verb::MemoryList
             | Verb::ConsultRecord
             | Verb::ConsultList
+            | Verb::ConsultCheck
             | Verb::Events
             | Verb::DoorResult => None,
         }
@@ -498,6 +502,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::MemoryTicket,
     Verb::ConsultRecord,
     Verb::ConsultList,
+    Verb::ConsultCheck,
 ];
 
 const READERS: &[Verb] = &[
@@ -512,6 +517,7 @@ const READERS: &[Verb] = &[
     Verb::UptimeStatus,
     Verb::ConsultRecord,
     Verb::ConsultList,
+    Verb::ConsultCheck,
 ];
 
 const WORK: &[Verb] = &[Verb::Post, Verb::ConsultRecord, Verb::ConsultList];

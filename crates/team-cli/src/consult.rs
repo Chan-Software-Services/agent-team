@@ -1,6 +1,8 @@
+use std::path::{Path, PathBuf};
+
 use clap::Subcommand;
 use team_api::client::{Client, ClientError};
-use team_api::wire::{ConsultListAnswer, ConsultListQuery, ConsultListed};
+use team_api::wire::{ConsultCheckRequest, ConsultListAnswer, ConsultListQuery, ConsultListed};
 use team_model::error::{ItemReason, TeamdReason};
 use team_model::ids::TaskId;
 use team_platform::Platform;
@@ -34,6 +36,37 @@ pub enum Command {
         )]
         reference: String,
     },
+    #[command(
+        about = "Check a text's consult lines and print it rendered",
+        after_long_help = "Sends teamd's consult_check verb the text of --file (and of --report, when given) for an ask or a hand-off: --for ask <id> or --for handoff <kind>. Every Recommended: line needs a Consult: <ref> recommends <label> line after it, and a research hand-off (--for handoff research) needs at least one Consult: line in its text or its report; a plan ask's id is plan, plan<digits> or plan-<word>.\nOn a pass prints the text with each Consult: line replaced by a Consulted (<mode>): line, exit 0, and teamd logs a consult-cited line for each citation; the report is checked but never rewritten. On a problem prints every problem to stderr and exits 1, logging nothing.\n--task T<n> names the task whose consults a bare ref may cite, besides the team's own.\nExits 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Check {
+        #[arg(
+            long = "for",
+            num_args = 2,
+            value_names = ["PURPOSE", "OF"],
+            required = true,
+            help = "ask <id> or handoff <kind>"
+        )]
+        purpose: Vec<String>,
+        #[arg(long, value_name = "PATH", help = "The text to check")]
+        file: PathBuf,
+        #[arg(long, value_name = "PATH", help = "A report to check, never rewritten")]
+        report: Option<PathBuf>,
+        #[arg(long, value_name = "TASK", value_parser = task, help = "The task the text is about, as T<n>")]
+        task: Option<TaskId>,
+    },
+}
+
+fn read_file(path: &Path) -> Result<String, ClientError> {
+    std::fs::read(path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .map_err(|error| {
+            ClientError::local(ItemReason::ConsultsRefused(format!(
+                "cannot read {}: {error}",
+                path.display()
+            )))
+        })
 }
 
 fn client(platform: &dyn Platform) -> Result<Client, ClientError> {
@@ -73,6 +106,26 @@ pub fn run(platform: &dyn Platform, command: Command) -> Result<String, ClientEr
                     });
             }
             Ok(shown(&answer))
+        }
+        Command::Check {
+            purpose,
+            file,
+            report,
+            task,
+        } => {
+            let [purpose, of] = purpose.as_slice() else {
+                return Err(ClientError::local(ItemReason::ConsultsRefused(
+                    "--for takes ask <id> or handoff <kind>".to_owned(),
+                )));
+            };
+            let request = ConsultCheckRequest {
+                purpose: purpose.clone(),
+                of: of.clone(),
+                text: read_file(&file)?,
+                report: report.as_deref().map(read_file).transpose()?,
+                task: task.map(|task| task.to_string()),
+            };
+            Ok(client(platform)?.consult_check(&request)?.text)
         }
         Command::Show { reference } => {
             let query = ConsultListQuery {

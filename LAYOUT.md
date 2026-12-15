@@ -125,7 +125,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/fake.rs`: behind the feature `fake`, which only dev-dependencies turn on: a server on a Unix socket that answers a client's test with scripted answers, for the tests of `team-api` and `team-cli`.
   - `team-cli/`: the `team` binary, the API client `bin/team` runs: `status`, `lease`, `guard`, `sessions`, `report show`, `post`, `ask`, `answer`, `word` (Daniel's), `conversation`, `inbox`, `owe`, `notice`, `uptime`, `queue`, `findings`, `memory`, `mcp` (reports over stdio MCP) and these:
     - `src/check.rs`: `team check`, the rule registry's and the doc's tables' check, with `--write`, over the checkout at `--root` (the code checkout by default): the real `Tree` over git's file list and the symbol finders, with `src/check/tests.rs`.
-    - `src/consult.rs`: `team consult list` and `team consult show`, the API's `consult_list` printed a line a consult or as JSON, and a record's file.
+    - `src/consult.rs`: `team consult list`, `show` and `check`: `consult_list` printed a line a consult or as JSON, a record's file, and `consult_check`'s text rendered.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
@@ -154,7 +154,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
     - `src/ask_consults.rs`: the consult check `ask` and `team_ask` run on a question before anything is posted: its `Consult:` lines against the ledger's consults, the plan's files and the record files, and the `consult-cited` lines the ask logs.
-    - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, and `consult_list`.
+    - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, approve, drop and ticket.
     - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.

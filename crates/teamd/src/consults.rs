@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use team_api::wire::{
-    ConsultListAnswer, ConsultListQuery, ConsultListed, ConsultRecordAnswer, ConsultRecordRequest,
+    ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery, ConsultListed,
+    ConsultRecordAnswer, ConsultRecordRequest,
 };
 use team_clock::Clock;
 use team_core::bodies;
@@ -11,17 +12,19 @@ use team_core::consults::Line;
 use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
 use team_model::consult::{
-    Citation, Consulted, Judgement, Margin, Packet, Record, RecordFields, Stronger, Subject,
-    ref_of, resolve_ref,
+    self, Checked, Citation, Consulted, Judgement, Margin, Packet, Purpose, Record, RecordFields,
+    Request, Stronger, Subject, ref_of, resolve_ref,
 };
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::ids::{BodyHash, TaskId, Ts};
+use team_model::lease::POSTS;
 use team_model::lifecycle::Status;
 use team_platform::Platform;
 use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
-use crate::posts::{APPEND_WAIT, WRITER};
+use crate::ask_consults;
+use crate::posts::{self, APPEND_WAIT, WRITER};
 
 const SESSION_LEN: usize = 8;
 const SUMMARY_LEN: usize = 80;
@@ -33,6 +36,7 @@ pub enum Change {
     Record(Box<ConsultRecordRequest>),
     List(ConsultListQuery),
     Evidence,
+    Check(Box<ConsultCheckRequest>),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -46,6 +50,7 @@ pub enum Changed {
     Recorded(ConsultRecordAnswer),
     Listed(ConsultListAnswer),
     Evidence(Evidence),
+    Checked(ConsultCheckAnswer),
 }
 
 fn refused(why: String) -> Error {
@@ -58,14 +63,14 @@ pub async fn record(
 ) -> Result<ConsultRecordAnswer, Error> {
     match run(&shared, Change::Record(Box::new(request))).await? {
         Changed::Recorded(answer) => Ok(answer),
-        Changed::Listed(_) | Changed::Evidence(_) => Err(unexpected()),
+        Changed::Listed(_) | Changed::Evidence(_) | Changed::Checked(_) => Err(unexpected()),
     }
 }
 
 pub async fn evidence(shared: &Shared) -> Result<Evidence, Error> {
     match run(shared, Change::Evidence).await? {
         Changed::Evidence(evidence) => Ok(evidence),
-        Changed::Recorded(_) | Changed::Listed(_) => Err(unexpected()),
+        Changed::Recorded(_) | Changed::Listed(_) | Changed::Checked(_) => Err(unexpected()),
     }
 }
 
@@ -75,7 +80,18 @@ pub async fn list(
 ) -> Result<ConsultListAnswer, Error> {
     match run(&shared, Change::List(query)).await? {
         Changed::Listed(answer) => Ok(answer),
-        Changed::Recorded(_) | Changed::Evidence(_) => Err(unexpected()),
+        Changed::Recorded(_) | Changed::Evidence(_) | Changed::Checked(_) => Err(unexpected()),
+    }
+}
+
+pub async fn check(
+    shared: Arc<Shared>,
+    request: ConsultCheckRequest,
+) -> Result<ConsultCheckAnswer, Error> {
+    posts::lease_refusal(&shared, POSTS).await?;
+    match run(&shared, Change::Check(Box::new(request))).await? {
+        Changed::Checked(answer) => Ok(answer),
+        Changed::Recorded(_) | Changed::Listed(_) | Changed::Evidence(_) => Err(unexpected()),
     }
 }
 
@@ -113,7 +129,72 @@ pub fn changed(
         }
         Change::List(query) => listed(platform, writer, &query).map(Changed::Listed),
         Change::Evidence => Ok(Changed::Evidence(evidence_of(writer))),
+        Change::Check(request) => {
+            let at = format!("{:.0}", clock.now());
+            checked(platform, writer, &request, &at).map(Changed::Checked)
+        }
     }
+}
+
+fn checked(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    request: &ConsultCheckRequest,
+    at: &str,
+) -> Result<ConsultCheckAnswer, Error> {
+    let purpose = match request.purpose.as_str() {
+        "ask" => Purpose::Ask {
+            id: request.of.clone(),
+        },
+        "handoff" => Purpose::Handoff {
+            kind: request.of.clone(),
+        },
+        other => {
+            return Err(refused(format!(
+                "a consult check is for an ask or a handoff, not {other}"
+            )));
+        }
+    };
+    let task = request
+        .task
+        .as_deref()
+        .map(TaskId::new)
+        .transpose()
+        .map_err(|error| refused(error.to_string()))?;
+    let evidence = evidence_of(writer);
+    let home = writer.home().to_path_buf();
+    let judged = consult::check(
+        &Request {
+            purpose: &purpose,
+            task: task.as_ref(),
+            text: &request.text,
+            report: request.report.as_deref(),
+            consulted: &evidence.consulted,
+            cited: &evidence.cited,
+            plan: &[],
+        },
+        &|line| {
+            let path = consult::record_path(line.task.as_ref(), &line.record);
+            platform.read(&home.join(path)).ok().flatten()
+        },
+    );
+    let Checked { text, cited, .. } = judged.map_err(|problems| {
+        refused(format!(
+            "the consult lines are refused:\n- {}",
+            problems.join("\n- ")
+        ))
+    })?;
+    let events = ask_consults::lines(&cited, at);
+    if !events.is_empty() {
+        let batch = Batch {
+            writer: WRITER.to_owned(),
+            events: events.iter().map(Value::to_string).collect(),
+            wait: Some(APPEND_WAIT),
+            key: None,
+        };
+        writer.append_all_unless_gone(platform, &batch, &|| false)?;
+    }
+    Ok(ConsultCheckAnswer { text })
 }
 
 fn evidence_of(writer: &Writer) -> Evidence {

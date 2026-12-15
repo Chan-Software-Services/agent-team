@@ -1099,6 +1099,22 @@ sha() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
+@test "plan-approved by Daniel answers a plan ask alone: plan, plan<n> or plan-<word>, and refuses any other id, logging nothing" {
+  plan_task
+  local before plan_id
+  run_bin -0 team-log T14 asked id=q1 'text=Which store?'
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T14 plan-approved by=Daniel ask=q1 message="$(soon)"
+  assert_equal "$output" "team-log: q1 is not a plan ask (plan, plan<n> or plan-<word>), so the plan was not checked for its consult"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  for plan_id in plan plan2 plan-p5; do
+    run_bin -0 team-log T14 asked id=$plan_id 'text=Approve the plan?'
+    run_bin -0 team-log T14 plan-approved by=Daniel ask=$plan_id message="$(soon)"
+    assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ask)" "$plan_id"
+    run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
+  done
+}
+
 @test "plan-approved refuses a task whose worktree is not on this machine, since its spec and scope.txt cannot be hashed" {
   plan_task
   local before
@@ -1173,11 +1189,11 @@ sha() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
   # The same files approved again by Daniel, after the withdrawal, are a new approval, and the
   # coordinator may approve a changed plan once Daniel's stands.
-  run_bin -0 team-log T14 asked id=again 'text=Approve the plan again?'
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=again message="$(soon)"
+  run_bin -0 team-log T14 asked id=plan-again 'text=Approve the plan again?'
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan-again message="$(soon)"
   run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
-  run_bin -0 team-log T14 asked id=third 'text=Approve it once more?'
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=third message="$(soon)"
+  run_bin -0 team-log T14 asked id=plan-third 'text=Approve it once more?'
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan-third message="$(soon)"
   echo "# the spec, changed" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -0 team-log --check

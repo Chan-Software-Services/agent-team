@@ -66,6 +66,7 @@ fn every_target() -> Vec<Target> {
         Target::MemoryTicket,
         Target::ConsultRecord,
         Target::ConsultList,
+        Target::ConsultCheck,
     ]
 }
 
@@ -141,6 +142,7 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::MemoryTicket, Method::Post, "/v1/memory/ticket"),
             (Verb::ConsultRecord, Method::Post, "/v1/consults/record"),
             (Verb::ConsultList, Method::Get, "/v1/consults"),
+            (Verb::ConsultCheck, Method::Post, "/v1/consults/check"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );

@@ -8,13 +8,17 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use team_api::wire::{
-    ConsultListAnswer, ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest,
+    ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery,
+    ConsultRecordAnswer, ConsultRecordRequest,
 };
 use team_clock::{FakeClock, Timestamp};
 use team_core::bodies::STORE;
 use team_core::ledger::ledger_path;
 use team_core::writer::Writer;
+use team_model::authority::{Principal, SessionKind, Verb, authorize};
+use team_model::error::{GuardReason, Reason};
 use team_model::lifecycle::TABLE;
+use team_model::role::Role;
 use team_platform::fake::FakePlatform;
 use team_platform::{Environment, Platform};
 use teamd::consults::{self, Change, Changed};
@@ -130,7 +134,7 @@ fn take(local: &Local, writer: &mut Writer, request: ConsultRecordRequest) -> Co
     .expect("taken")
     {
         Changed::Recorded(answer) => answer,
-        Changed::Listed(_) | Changed::Evidence(_) => panic!("another answer"),
+        Changed::Listed(_) | Changed::Evidence(_) | Changed::Checked(_) => panic!("another answer"),
     }
 }
 
@@ -142,7 +146,9 @@ fn list(
     let clock = FakeClock::new(Timestamp::now());
     match consults::changed(local.platform.as_ref(), writer, Change::List(query), &clock) {
         Ok(Changed::Listed(answer)) => Ok(answer),
-        Ok(Changed::Recorded(_) | Changed::Evidence(_)) => panic!("another answer"),
+        Ok(Changed::Recorded(_) | Changed::Evidence(_) | Changed::Checked(_)) => {
+            panic!("another answer")
+        }
         Err(error) => Err(error.to_string()),
     }
 }
@@ -492,4 +498,158 @@ fn the_evidence_lists_each_recorded_consult_with_its_task_and_each_citation() {
     );
     assert_eq!(evidence.cited.len(), 1);
     assert_eq!(evidence.cited[0].recommends, "A");
+}
+
+fn check(
+    local: &Local,
+    writer: &mut Writer,
+    request: ConsultCheckRequest,
+) -> Result<ConsultCheckAnswer, String> {
+    let clock = FakeClock::new(Timestamp::now());
+    match consults::changed(
+        local.platform.as_ref(),
+        writer,
+        Change::Check(Box::new(request)),
+        &clock,
+    ) {
+        Ok(Changed::Checked(answer)) => Ok(answer),
+        Ok(Changed::Recorded(_) | Changed::Listed(_) | Changed::Evidence(_)) => {
+            panic!("another answer")
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn handoff(kind: &str, text: String) -> ConsultCheckRequest {
+    ConsultCheckRequest {
+        purpose: "handoff".to_owned(),
+        of: kind.to_owned(),
+        text,
+        report: None,
+        task: Some("T830".to_owned()),
+    }
+}
+
+fn cited(local: &Local) -> Vec<Value> {
+    local
+        .ledger()
+        .into_iter()
+        .filter(|line| line["event"] == "consult-cited")
+        .collect()
+}
+
+#[test]
+fn a_research_hand_off_that_cites_a_consult_is_rendered_and_each_citation_logged() {
+    let local = Local::new(&[opened("T830")]);
+    let mut writer = local.writer();
+    let answer = take(
+        &local,
+        &mut writer,
+        good(CHOOSE, CHOOSE_VERDICT, Some("T830")),
+    );
+    let reference = answer.reference.expect("a reference");
+    let before = local.ledger().len();
+    let text = format!("Which store?\nRecommended: A\nConsult: {reference} recommends A\n");
+    let checked = check(&local, &mut writer, handoff("research", text)).expect("a pass");
+    assert!(
+        checked.text.contains("Consulted (choose): holds;"),
+        "{}",
+        checked.text
+    );
+    assert!(!checked.text.contains("Consult: "), "{}", checked.text);
+    let lines = cited(&local);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["task"], "T830");
+    assert_eq!(lines[0]["recommends"], "A");
+    assert_eq!(lines[0]["by"], "handoff research");
+    assert_eq!(lines[0]["record"].as_str().map(str::len), Some(64));
+    assert_eq!(local.ledger().len(), before + 1);
+}
+
+#[test]
+fn a_hand_off_with_a_problem_is_refused_with_every_problem_and_appends_nothing() {
+    let local = Local::new(&[opened("T830")]);
+    let mut writer = local.writer();
+    let before = local.ledger().len();
+    let text = "Which store?\nRecommended: A\nRecommended: B\n".to_owned();
+    let why = check(&local, &mut writer, handoff("decision", text)).expect_err("refused");
+    assert!(
+        why.contains("line 2: Recommended: has no Consult: line"),
+        "{why}"
+    );
+    assert!(
+        why.contains("line 3: Recommended: has no Consult: line"),
+        "{why}"
+    );
+    assert_eq!(local.ledger().len(), before);
+    assert!(cited(&local).is_empty());
+}
+
+#[test]
+fn a_research_hand_off_with_no_consult_line_is_refused() {
+    let local = Local::new(&[opened("T830")]);
+    let mut writer = local.writer();
+    let why = check(
+        &local,
+        &mut writer,
+        handoff("research", "Findings.\n".to_owned()),
+    )
+    .expect_err("refused");
+    assert!(
+        why.contains("a research hand-off needs at least one Consult: line"),
+        "{why}"
+    );
+    assert!(cited(&local).is_empty());
+}
+
+#[test]
+fn a_decision_hand_off_with_no_recommendation_passes_unchanged_and_logs_nothing() {
+    let local = Local::new(&[opened("T830")]);
+    let mut writer = local.writer();
+    let checked = check(
+        &local,
+        &mut writer,
+        handoff("decision", "Which store?\n".to_owned()),
+    )
+    .expect("a pass");
+    assert_eq!(checked.text, "Which store?\n");
+    assert!(cited(&local).is_empty());
+}
+
+#[test]
+fn a_purpose_that_is_neither_ask_nor_handoff_is_refused() {
+    let local = Local::new(&[opened("T830")]);
+    let mut writer = local.writer();
+    let request = ConsultCheckRequest {
+        purpose: "post".to_owned(),
+        ..handoff("research", "x\n".to_owned())
+    };
+    let why = check(&local, &mut writer, request).expect_err("refused");
+    assert!(why.contains("post"), "{why}");
+}
+
+#[test]
+fn a_work_session_is_refused_the_check_and_a_conversation_session_is_granted_it() {
+    let work = Principal::Session {
+        kind: SessionKind::Work,
+        role: Role::Builder,
+        task: None,
+    };
+    let refused = authorize(&work, Verb::ConsultCheck).expect_err("a work session");
+    assert_eq!(
+        refused.reason,
+        Reason::from(GuardReason::VerbNotGranted {
+            principal: work,
+            verb: Verb::ConsultCheck
+        })
+    );
+    for kind in [SessionKind::Conversation, SessionKind::Judgment] {
+        let session = Principal::Session {
+            kind,
+            role: Role::Assistant,
+            task: None,
+        };
+        assert!(authorize(&session, Verb::ConsultCheck).is_ok(), "{kind:?}");
+    }
+    assert!(authorize(&Principal::DanielAtCommandLine, Verb::ConsultCheck).is_ok());
 }

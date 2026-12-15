@@ -461,6 +461,16 @@
       "answer": {
         "$ref": "#/$defs/ConsultListAnswer"
       }
+    },
+    "consult_check": {
+      "method": "POST",
+      "path": "/v1/consults/check",
+      "request": {
+        "$ref": "#/$defs/ConsultCheckRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConsultCheckAnswer"
+      }
     }
   },
   "error": {
@@ -5582,6 +5592,48 @@
         "outcome",
         "session",
         "summary"
+      ]
+    },
+    "ConsultCheckRequest": {
+      "type": "object",
+      "properties": {
+        "purpose": {
+          "type": "string"
+        },
+        "of": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "report": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "purpose",
+        "of",
+        "text"
+      ]
+    },
+    "ConsultCheckAnswer": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
       ]
     },
     "ErrorEnvelope": {

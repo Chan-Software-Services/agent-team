@@ -17,21 +17,22 @@ use tokio::task::JoinHandle;
 use crate::verbs::{Method, Target};
 use crate::wire::{
     AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
-    AskRequest, ConsultListAnswer, ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest,
-    ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorBody, ErrorEnvelope,
-    FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer,
-    FindingsTriageRequest, FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
-    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
-    LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
-    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer,
-    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
-    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
-    QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
-    SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
-    UptimeStatusAnswer, canonical_home, socket_path,
+    AskRequest, ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery,
+    ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
+    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult,
+    DoorResultAnswer, ErrorBody, ErrorEnvelope, FindingsListAnswer, FindingsRecordAnswer,
+    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest, FrameFault, Hello,
+    InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
+    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
+    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
+    MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
+    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, canonical_home,
+    socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -396,6 +397,17 @@ impl Client {
     ) -> Result<ConsultRecordAnswer, ClientError> {
         self.call(
             &Target::ConsultRecord,
+            Some(body(request, &self.socket)?),
+            CONSULT_WAIT,
+        )
+    }
+
+    pub fn consult_check(
+        &self,
+        request: &ConsultCheckRequest,
+    ) -> Result<ConsultCheckAnswer, ClientError> {
+        self.call(
+            &Target::ConsultCheck,
             Some(body(request, &self.socket)?),
             CONSULT_WAIT,
         )

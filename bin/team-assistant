@@ -32,6 +32,12 @@
 # in full; any kind may name one. --task names an open task, on which the ledger logs handoff
 # (state sent). A body or answer that is no text, an image or holds an address at a public
 # provider, which the records refuse, is refused.
+# A research hand-off, and a decision whose body holds a Recommended: or Consult: line, has its
+# consults checked before anything is written, by team consult check --for handoff <kind> (--report
+# and --task as given): a consult line that fails the check ends send, exit 1, with the check's
+# lines on stderr; teamd not answering ends it, exit 75, "teamd did not answer, so this hand-off's
+# consults cannot be checked: send it once teamd runs"; else the hand-off's body is the rendered
+# text, and the report is checked, never rewritten. Any other body is written as it is, unchecked.
 # Under the ledger's lock it writes assistant/handoffs/H<n>.md, n one more than the highest in
 # assistant/handoffs.jsonl: front matter (id, kind, from, to, sent, and task, daniel_message,
 # daniel_channel and report when given), a blank line, then the body; and appends {ts, id,
@@ -331,6 +337,22 @@ case $command in
     [[ -z $task ]] || open_task_events "$task" >/dev/null
     lease_check "hands nothing off: the assistant and the coordinator on the holder do"
     if [[ -n $daniel ]]; then daniel_word "$daniel" "$channel" >/dev/null; fi
+    rendered=''
+    if [[ $kind == research || ( $kind == decision && -n $(grep -E '^(Recommended|Consult):' -- "$file" || true) ) ]]; then
+      cli=$(team_cli_path) || die "cannot check this hand-off's consults"
+      check=(consult check --for handoff "$kind" --file "$file")
+      if [[ -n $report ]]; then check+=(--report "$TEAM_HOME/$report"); fi
+      if [[ -n $task ]]; then check+=(--task "$task"); fi
+      rendered=$scratch/rendered
+      status=0
+      TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" "${check[@]}" >"$rendered" || status=$?
+      if ((status == 75)); then
+        echo "${0##*/}: teamd did not answer, so this hand-off's consults cannot be checked: send it once teamd runs" >&2
+        exit 75
+      elif ((status != 0)); then
+        exit 1
+      fi
+    fi
 
     sent=$(date -u +%FT%TZ)
     {
@@ -346,7 +368,7 @@ case $command in
         if [[ -n $daniel ]]; then printf 'daniel_message: %s\ndaniel_channel: %s\n' "$daniel" "$channel"; fi
         if [[ -n $report ]]; then printf 'report: %s\n' "$report"; fi
         printf -- '---\n\n'
-        text_of "$file"
+        text_of "${rendered:-$file}"
       } >"$out"
       jq -nc --arg ts "$sent" --arg id "$id" --arg kind "$kind" --arg from "$me" --arg to "$other" --arg task "$task" \
         --arg daniel "$daniel" --arg channel "$channel" --arg report "$report" \

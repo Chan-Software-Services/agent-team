@@ -543,6 +543,10 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| consults::record(shared, request)).await?)
         }
+        Target::ConsultCheck => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| consults::check(shared, request)).await?)
+        }
         Target::ConsultList => {
             let query = team_api::wire::ConsultListQuery::parse(request.uri().query())
                 .map_err(|why| Error::from(team_model::error::ItemReason::ConsultsRefused(why)))?;

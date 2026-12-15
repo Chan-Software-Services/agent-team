@@ -407,6 +407,9 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
                 &file,
                 "Q1",
             ],
+            vec![
+                "consult", "check", "--for", "handoff", "research", "--file", &file,
+            ],
         ];
         let lines = EVERY_COMMAND_THAT_CALLS_TEAMD
             .iter()
@@ -869,4 +872,133 @@ fn consult_show_prints_the_record_file() {
         seen.lock().expect("lock")[0].as_deref(),
         Some("ref=0123456789ab")
     );
+}
+
+#[test]
+fn consult_check_sends_the_files_and_prints_the_rendered_text() {
+    let fixture = fixture();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    serving(&fixture, move |call| {
+        log.lock()
+            .expect("lock")
+            .push((call.method.clone(), call.path.clone(), call.body.clone()));
+        Reply::json(200, r#"{"text":"Consulted (choose): holds\n"}"#.to_owned())
+    });
+    let text_file = fixture.user.join("body.md");
+    std::fs::write(
+        &text_file,
+        "Recommended: A\nConsult: 0123456789ab recommends A\n",
+    )
+    .expect("a file");
+    let report = fixture.user.join("report.md");
+    std::fs::write(&report, "findings\n").expect("a file");
+
+    let output = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "handoff",
+            "research",
+            "--file",
+            &text_file.display().to_string(),
+            "--report",
+            &report.display().to_string(),
+            "--task",
+            "T7",
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "Consulted (choose): holds\n");
+    let seen = seen.lock().expect("lock");
+    assert_eq!(seen[0].0, "POST");
+    assert_eq!(seen[0].1, "/v1/consults/check");
+    let sent: Value = serde_json::from_str(&seen[0].2).expect("json");
+    assert_eq!(
+        sent,
+        serde_json::json!({
+            "purpose": "handoff", "of": "research",
+            "text": "Recommended: A\nConsult: 0123456789ab recommends A\n",
+            "report": "findings\n", "task": "T7"
+        })
+    );
+}
+
+#[test]
+fn consult_check_prints_a_refusal_on_stderr_and_exits_1() {
+    let fixture = fixture();
+    serve_whatever_is_asked(
+        &fixture,
+        answered_error(
+            Class::Refused,
+            "consults_refused",
+            "the consult lines are refused:\n- line 1: Recommended: has no Consult: line",
+        ),
+    );
+    let text_file = fixture.user.join("body.md");
+    std::fs::write(&text_file, "Recommended: A\n").expect("a file");
+
+    let output = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "ask",
+            "q1",
+            "--file",
+            &text_file.display().to_string(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(
+        text(&output.stderr),
+        "the consult lines are refused:\n- line 1: Recommended: has no Consult: line\n"
+    );
+}
+
+#[test]
+fn consult_check_names_a_file_it_cannot_read_and_a_missing_service_exits_75() {
+    let fixture = fixture();
+    let missing = fixture.user.join("none.md");
+
+    let unread = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "handoff",
+            "decision",
+            "--file",
+            &missing.display().to_string(),
+        ],
+    );
+    assert_eq!(unread.status.code(), Some(1));
+    assert!(
+        text(&unread.stderr).contains("cannot read"),
+        "{}",
+        text(&unread.stderr)
+    );
+
+    let present = fixture.user.join("body.md");
+    std::fs::write(&present, "x\n").expect("a file");
+    let down = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "handoff",
+            "decision",
+            "--file",
+            &present.display().to_string(),
+        ],
+    );
+    assert_eq!(down.status.code(), Some(75));
 }

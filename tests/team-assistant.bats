@@ -91,6 +91,20 @@ records_state() {
     cat "$TEAM_HOME/ledger.jsonl"; } | sha256sum
 }
 
+# A consult the consultant's stop hook records (team hook consult-record), the packet of a choose
+# consult with no task and a verdict that ranks A first: recorded_consult prints its ref.
+recorded_consult() {
+  local transcript=$BATS_TEST_TMPDIR/agent.jsonl packet verdict
+  packet=$'Mode: choose\nQuestion: Which store holds the records?\nOptions:\nA. The team home\nB. The code checkout\n\nEvidence:\nE1. "records live in the team home" - CLAUDE.md\n'
+  verdict=$'```verdict\nranking: A, B\nmargin: clear\nreason: the first is simpler\nweakest: one quote\n```\n'
+  jq -nc --arg packet "$packet" '{type: "user", message: {role: "user", content: $packet}}' >"$transcript"
+  jq -nc '{type: "assistant", message: {role: "assistant", model: "claude-opus-5-5", content: [{type: "text", text: "Done."}]}}' >>"$transcript"
+  jq -nc --arg t "$transcript" --arg v "$verdict" '{session_id: "0a1b2c3d-4e5f-6789-abcd-ef0123456789", hook_event_name: "SubagentStop",
+    agent_id: "a1b2c3", agent_type: "consultant", agent_transcript_path: $t, last_assistant_message: $v}' |
+    AGENT_TEAM_ROLE=coordinator TEAM_HOME=$TEAM_HOME "$TEAM_CLI" hook consult-record
+  TEAM_HOME=$TEAM_HOME "$TEAM_CLI" consult list --json | jq -r '.[0].reference'
+}
+
 @test "the assistant's note is a file and a log line, committed and pushed, printing its id and path" {
   printf 'The doctor line is slow.\n' >"$body"
   AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant send note --file "$body"
@@ -175,7 +189,7 @@ ledger.jsonl"
 @test "a research hand-off names its report under assistant/research/" {
   mkdir -p "$TEAM_HOME/assistant/research"
   echo "# Findings" >"$TEAM_HOME/assistant/research/2026-11-14-doctor.md"
-  printf 'The doctor is slow on docker info.\n' >"$body"
+  printf 'The doctor is slow on docker info.\nConsult: %s recommends A\n' "$(recorded_consult)" >"$body"
   AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant send research --file "$body" \
     --report "$TEAM_HOME/assistant/research/2026-11-14-doctor.md"
   assert_equal "$(sed -n 7p "$TEAM_HOME/assistant/handoffs/H1.md")" "report: assistant/research/2026-11-14-doctor.md"
@@ -189,6 +203,66 @@ assistant/research/2026-11-14-doctor.md"
   AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant send research --file "$body" \
     --report assistant/research/2026-11-14-doctor.md
   assert_equal "$(handoffs | tail -n 1 | jq -r .report)" "assistant/research/2026-11-14-doctor.md"
+}
+
+@test "a decision with a Recommended: line and no consult is refused with the check's line, writing nothing" {
+  local before
+  printf 'Hold T7 until Monday.\nRecommended: A\n' >"$body"
+  before=$(records_state)
+  AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send decision --file "$body" \
+    --daniel "$DANIEL" --channel "$THREAD"
+  assert_contains "$stderr" "line 2: Recommended: has no Consult: line after it"
+  assert_equal "$output" ""
+  assert_equal "$(records_state)" "$before"
+}
+
+@test "a decision whose consult is valid is written with the consult line rendered" {
+  local ref
+  ref=$(recorded_consult)
+  printf 'Hold T7 until Monday.\nRecommended: A\nConsult: %s recommends A\n' "$ref" >"$body"
+  AGENT_TEAM_ROLE=assistant run_bin -0 --separate-stderr team-assistant send decision --file "$body" \
+    --daniel "$DANIEL" --channel "$THREAD"
+  assert_equal "$output" "H1 assistant/handoffs/H1.md"
+  assert_contains "$(cat "$TEAM_HOME/assistant/handoffs/H1.md")" "Consulted (choose): "
+  [[ $(cat "$TEAM_HOME/assistant/handoffs/H1.md") != *"Consult: $ref"* ]]
+  assert_equal "$(jq -r 'select(.event == "consult-cited") | .by' "$TEAM_HOME/ledger.jsonl")" "handoff decision"
+}
+
+@test "a research hand-off with no consult is refused, writing nothing" {
+  local before
+  mkdir -p "$TEAM_HOME/assistant/research"
+  echo "# Findings" >"$TEAM_HOME/assistant/research/2026-11-14-doctor.md"
+  printf 'The doctor is slow on docker info.\n' >"$body"
+  before=$(records_state)
+  AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send research --file "$body" \
+    --report assistant/research/2026-11-14-doctor.md
+  assert_contains "$stderr" "a research hand-off needs at least one Consult: line"
+  assert_equal "$(records_state)" "$before"
+}
+
+@test "a decision with neither a Recommended: nor a Consult: line is sent with no check run" {
+  local stand_in=$BATS_TEST_TMPDIR/team-never
+  printf '#!/usr/bin/env bash\nif [[ ${1-} == consult ]]; then echo checked >>"%s/checked"; exit 75; fi\nexec %s "$@"\n' \
+    "$BATS_TEST_TMPDIR" "$REPO_ROOT/tests/helpers/team-for-tests" >"$stand_in"
+  chmod +x "$stand_in"
+  printf 'Daniel holds T7.\n' >"$body"
+  TEAM_CLI=$stand_in AGENT_TEAM_ROLE=assistant run_bin -0 team-assistant send decision --file "$body" \
+    --daniel "$DANIEL" --channel "$THREAD"
+  assert_equal "$output" "H1 assistant/handoffs/H1.md"
+  [[ ! -e $BATS_TEST_TMPDIR/checked ]]
+}
+
+@test "teamd not answering refuses a hand-off that needs its consults checked, exit 75, writing nothing" {
+  local stand_in=$BATS_TEST_TMPDIR/team-down before
+  printf '#!/usr/bin/env bash\nif [[ ${1-} == consult ]]; then echo "team: teamd did not answer" >&2; exit 75; fi\nexec %s "$@"\n' \
+    "$REPO_ROOT/tests/helpers/team-for-tests" >"$stand_in"
+  chmod +x "$stand_in"
+  printf 'Hold T7 until Monday.\nRecommended: A\nConsult: 0123456789ab recommends A\n' >"$body"
+  before=$(records_state)
+  TEAM_CLI=$stand_in AGENT_TEAM_ROLE=assistant run_bin -75 --separate-stderr team-assistant send decision --file "$body" \
+    --daniel "$DANIEL" --channel "$THREAD"
+  assert_contains "$stderr" "team-assistant: teamd did not answer, so this hand-off's consults cannot be checked: send it once teamd runs"
+  assert_equal "$(records_state)" "$before"
 }
 
 @test "a worker session is refused every form, writing and reading nothing" {
