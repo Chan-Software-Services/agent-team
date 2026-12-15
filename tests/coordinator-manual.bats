@@ -35,8 +35,9 @@ section() {
 # reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is denied"
 # section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
 # The reviewer's then came down to its size when its "Fetch afresh" gave way to the review
-# briefs' line on the heads they fetched, and Daniel's word of 2026-12-15 raised it by 71 bytes,
-# its line that a finding names every other place in the change with the same fault.
+# briefs' line on the heads they fetched, and Daniel's word of 2026-12-15 raised it to the role's
+# size with its 71-byte line that a finding names every other place in the change with the same
+# fault.
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
