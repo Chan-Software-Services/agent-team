@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use team_model::plan::{Plan, PlanEvent, PlanFile, PlanState, TABLE, VersionState, transition};
+use team_model::plan::{
+    Plan, PlanEvent, PlanFile, PlanState, TABLE, VersionState, transition, whole_by_its_pr,
+};
 
 fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -414,4 +416,45 @@ proptest! {
             prop_assert_eq!(approval["state"].as_str(), Some(plan.state.name()));
         }
     }
+}
+
+#[test]
+fn a_small_task_is_whole_by_its_pr_unless_its_latest_approval_names_a_spec() {
+    let opened = |path: &str| event(0, "opened", json!({"path": path}));
+    let ticket_plan = |minute: u32| {
+        approved(
+            minute,
+            json!({"by": "Daniel", "plan": {"plan.md": "aa11", "spec.md": "bb22"}}),
+        )
+    };
+    let plain_plan =
+        |minute: u32| approved(minute, json!({"by": "Daniel", "plan": {"plan.md": "aa11"}}));
+    let whole = |events: &[Value]| whole_by_its_pr(events);
+    assert!(whole(&[opened("small")]), "no approval at all");
+    assert!(
+        whole(&[opened("small"), approved(1, json!({"by": "Daniel"}))]),
+        "a legacy approval"
+    );
+    assert!(whole(&[opened("small"), plain_plan(1)]));
+    assert!(!whole(&[opened("small"), ticket_plan(1)]));
+    assert!(
+        !whole(&[opened("small"), ticket_plan(1), withdrawn(2)]),
+        "a withdrawal undoes no plan"
+    );
+    assert!(
+        whole(&[opened("small"), ticket_plan(1), plain_plan(2)]),
+        "the latest approval decides"
+    );
+    assert!(!whole(&[opened("small"), plain_plan(1), ticket_plan(2)]));
+    assert!(!whole(&[
+        opened("small"),
+        approved(1, json!({"plan": {"tasks/T1/spec.md": "cc33"}}))
+    ]));
+    assert!(!whole(&[opened("feature")]), "only a small task");
+    assert!(!whole(&[opened("bug"), plain_plan(1)]));
+    assert!(!whole(&[plain_plan(1)]), "no opened event");
+    assert!(
+        !whole(&[opened("feature"), opened("small")]),
+        "the first opened event"
+    );
 }
