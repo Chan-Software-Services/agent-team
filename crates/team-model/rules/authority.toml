@@ -27,7 +27,7 @@ test = { file = "crates/team-model/tests/authority.rs", name = "a_judgment_sessi
 
 [[rule]]
 id = "authority.verbs.work"
-sentence = "A work session may call the post verb and the consult verbs alone."
+sentence = "A work session may call the post verb, consult_record and consult_list alone."
 decisions = ["T648 Q3"]
 home = { table = "authority::VERBS" }
 test = { file = "crates/team-model/tests/authority.rs", name = "a_work_session_holds_post_and_the_consult_verbs" }

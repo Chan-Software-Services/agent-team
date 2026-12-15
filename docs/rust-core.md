@@ -142,7 +142,7 @@ Each side store becomes ledger events, a projection, a declared metric or text, 
 | `notices.json` | Ledger events (step 4) |
 | `tasks/queued/` | Gone: proposals, ledger events (step 4) |
 | `proposals/` | Write-once body files, named by the sha256 the ledger's events carry ([ADR 0030](adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md)) |
-| `consults/`, `tasks/<T>/consults/` | Write-once record files, named by the sha256 the ledger's `consulted` lines carry (ADR 0031) |
+| `consults/`, `tasks/<T>/consults/` | Write-once record files, named by the sha256 the ledger's `consulted` lines carry (the ADR of 2026-12-15 on consults) |
 | `tasks/queue.md` | A projection |
 | `level.jsonl` | A declared metric |
 | `usage/` | A declared metric |
@@ -1763,6 +1763,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T785 | A Linux session's whole process enters its domain through Claude Code's launcher at step 8a, and the file tools' path check stays beside it | - | [Ports and adapters](#ports-and-adapters) |
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T809 spec | An act's key is on its ledger line, and a post that may have gone is never posted again | - | [Effects and failure](#effects-and-failure) |
-| T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 0031](adr/0031-a-recommendation-reaches-daniel-only-with-a-consult.md) |
+| T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult](adr/2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult.md) |
 
 <!-- /data: decisions -->
