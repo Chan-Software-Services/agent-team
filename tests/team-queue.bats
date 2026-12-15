@@ -160,6 +160,22 @@ a-one: it takes itself"
 ["team","proposal-amended","a-one"]'
 }
 
+@test "propose and amend take a path of feature, bug, small or research, refuse another, list it, and an empty one clears it" {
+  run_bin -2 --separate-stderr team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path topic
+  assert_contains "$stderr" "topic is not a path, which is feature, bug, small, research"
+  assert_equal "$(logged)" ""
+  run_bin -0 team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path research
+  run_bin -0 team queue amend a-one --path bug
+  run_bin -2 --separate-stderr team queue amend a-one --path topic
+  assert_contains "$stderr" "topic is not a path"
+  run_bin -0 team queue approve a-one --by coordinator --reason "test"
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -r '.ready[0].path' <<<"$output")" bug
+  run_bin -0 team queue amend a-one --path=
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -r '.ready[0].path // "none"' <<<"$output")" none
+}
+
 @test "the view ranks the ready proposals, then lists the waiting, opened and unranked ones, taken ones under their taker, and teamd writes it on the lease holder" {
   verbs_opened T5 T7
   "$REPO_ROOT/bin/team" lease take >/dev/null

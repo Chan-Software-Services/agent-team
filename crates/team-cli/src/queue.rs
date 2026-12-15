@@ -8,7 +8,7 @@ use team_api::wire::{
     QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
 };
 use team_model::error::ItemReason;
-use team_model::event::ProposalSize;
+use team_model::event::{PROPOSAL_PATHS, ProposalSize};
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
@@ -39,7 +39,7 @@ pub enum Command {
             ArgGroup::new("change")
                 .required(true)
                 .multiple(true)
-                .args(["project", "summary", "body", "kind", "priority", "size", "after", "waits", "from", "guarded", "alone", "takes"])
+                .args(["project", "summary", "body", "kind", "priority", "size", "path", "after", "waits", "from", "guarded", "alone", "takes"])
         )
     )]
     Amend {
@@ -194,6 +194,13 @@ pub struct Fields {
     pub size: Option<ProposalSize>,
     #[arg(
         long,
+        value_name = "PATH",
+        value_parser = path,
+        help = "The path its task opens on, feature, bug, small or research, when the size's is not the one: team-open --queued opens a research item only on its path; an empty value, as --path=, clears it"
+    )]
+    pub path: Option<String>,
+    #[arg(
+        long,
         value_name = "CONDITIONS",
         help = "What must hold first, joined by commas"
     )]
@@ -247,6 +254,17 @@ fn size(word: &str) -> Result<ProposalSize, String> {
     })
 }
 
+fn path(word: &str) -> Result<String, String> {
+    (word.is_empty() || PROPOSAL_PATHS.contains(&word))
+        .then(|| word.to_owned())
+        .ok_or_else(|| {
+            format!(
+                "{word} is not a path, which is {}",
+                PROPOSAL_PATHS.join(", ")
+            )
+        })
+}
+
 fn parts(text: Option<String>) -> Option<Vec<String>> {
     text.map(|text| {
         text.split(',')
@@ -264,6 +282,7 @@ fn queue_fields(fields: Fields, project: Option<String>, summary: Option<String>
         summary,
         priority: fields.priority.map(u64::from),
         size: fields.size.map(|size| size.as_str().to_owned()),
+        path: fields.path,
         after: parts(fields.after),
         waits: fields.waits,
         from: parts(fields.from),

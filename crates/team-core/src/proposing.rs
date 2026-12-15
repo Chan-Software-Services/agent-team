@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use team_model::error::{Error, ItemReason};
-use team_model::event::{FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize};
+use team_model::event::{
+    FindingFate, FindingNote, PROPOSAL_PATHS, ProposalApprovedBy, ProposalKind, ProposalSize,
+};
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState};
 
@@ -33,6 +35,7 @@ pub struct Fields {
     pub summary: Option<String>,
     pub priority: Option<u64>,
     pub size: Option<ProposalSize>,
+    pub path: Option<String>,
     pub after: Option<Vec<String>>,
     pub waits: Option<String>,
     pub from: Option<Vec<TaskId>>,
@@ -65,6 +68,9 @@ impl Fields {
         }
         if let Some(size) = self.size {
             put("size", json!(size.as_str()));
+        }
+        if let Some(path) = self.path.as_ref().filter(|path| every || !path.is_empty()) {
+            put("path", json!(path));
         }
         let listed = |values: &[String]| every || !values.is_empty();
         if let Some(after) = self.after.as_ref().filter(|after| listed(after)) {
@@ -126,6 +132,12 @@ impl Fields {
             && !(1..=4).contains(&priority)
         {
             problems.push(format!("priority {priority} is not 1, 2, 3 or 4"));
+        }
+        if let Some(path) = &self.path
+            && !path.is_empty()
+            && !PROPOSAL_PATHS.contains(&path.as_str())
+        {
+            problems.push(format!("path {path} is not {}", PROPOSAL_PATHS.join(", ")));
         }
         if let Some(waits) = &self.waits {
             one_line("waits line", waits, &mut problems);
@@ -567,6 +579,7 @@ fn merge(into: &mut Fields, from: Fields) {
         summary,
         priority,
         size,
+        path,
         after,
         waits,
         from: tasks,
@@ -579,6 +592,7 @@ fn merge(into: &mut Fields, from: Fields) {
     into.summary = summary.or(into.summary.take());
     into.priority = priority.or(into.priority);
     into.size = size.or(into.size);
+    into.path = path.or(into.path.take());
     into.after = after.or(into.after.take());
     into.waits = waits.or(into.waits.take());
     into.from = tasks.or(into.from.take());
@@ -1036,6 +1050,7 @@ pub fn import(
         summary: Some(summary),
         priority: Some(priority),
         size: Some(size),
+        path: None,
         after: Some(after),
         waits: waits.filter(|_| !waiting).map(str::to_owned),
         from: Some(from.clone()),

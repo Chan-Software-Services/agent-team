@@ -235,6 +235,11 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
+/// The paths a proposal can carry for `team-open --queued`, which opens its task on that path
+/// rather than the one its size picks: the paths a queued item is built on, not the others
+/// `team-open` takes (retro, architecture and topic open by other means).
+pub const PROPOSAL_PATHS: &[&str] = &["feature", "bug", "small", "research"];
+
 pub type FieldSpec = (&'static str, FieldType, bool);
 
 macro_rules! events {
@@ -1057,6 +1062,7 @@ events! {
         priority: Number = "priority",
         size: ProposalSize = "size",
         body: BodyHash = "body",
+        path: Option<String> = "path",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",
         from: Option<Vec<TaskId>> = "from",
@@ -1072,6 +1078,7 @@ events! {
         summary: Option<String> = "summary",
         priority: Option<Number> = "priority",
         size: Option<ProposalSize> = "size",
+        path: Option<String> = "path",
         body: Option<BodyHash> = "body",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",
