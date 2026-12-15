@@ -1456,10 +1456,10 @@ def bypass_text($on):
     else "lets \(.actors | join(", ")) merge past its required checks" end;
 
 # Whether a failure entry of team-ci-wait's is a job that has not completed, so no failure of any
-# class: infrastructure of kind queued or stuck (waiting for a runner, or started and silent) or
-# missing (not reported while a workflow run there was open). team-ci-wait lists them when its own
-# clock ran out first, but the run may go on and pass, so a PR the queue merges after is no merge
-# over a failure, and one it drops on its check timeout is one to enqueue again.
+# class: infrastructure of kind queued (waiting for a runner), stuck (still pending though its run
+# completed) or missing (not reported while a workflow run there was open). team-ci-wait lists
+# them when its own clock ran out first, but the run may still pass, so a PR the queue merges
+# after is no merge over a failure, and one it drops on its check timeout is one to enqueue again.
 def pending_job:
   .class == "infrastructure" and (.kind | IN("queued", "stuck", "missing"));
 # A list of failure entries without its jobs not completed.
@@ -1501,7 +1501,8 @@ def merged_over_lines:
 # no PR), the PR left the queue with no team-merge to log its dequeued, a push having dropped it,
 # and it is null.
 # round_due says the queue dropped the PR for a failure of its own on the trial merge (a failed of
-# class pr, with no job not completed beside it: runner_backlog) with no pr event of the URL and no review of the task since: the head passed what the
+# class pr, with no job not completed beside it unless a rules failure stands too: runner_backlog)
+# with no pr event of the URL and no review of the task since: the head passed what the
 # trial merge failed, so it is the builder's merge-base round, then a rereview, never a second
 # enqueue of the same head; beside a rules failure too, since the queue cancels the rest of a trial
 # commit it gives up, so a roll-up whose shards it cancelled reads as the rules' once no run is
